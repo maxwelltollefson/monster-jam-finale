@@ -5,10 +5,12 @@ import { LAYER_NON_MOVING, PhysicsCtx } from './physics';
 import { Materials } from './assets';
 import { buildDirt, Dirt } from './ruts';
 import { buildCars, Cars, CarModel, CarSpot, addCookieCars } from './crush';
+import { addPropColliders, describePropColliders, PropColliderInfo, PROP_FRICTION } from './propColliders';
 import {
   TerrainGrid, makeTerrainGrid, loadTerrain, terrainHeightAt, terrainSlopeAt,
   terrainBounds, terrainMaxHeight, buildTerrainCollider, TerrainCollider, makeApronMaterial,
 } from './trackTerrain';
+import { buildTrackDecals } from './trackDecals';
 
 // Dirt half extents. The real Allegiant 2026 terrain (public/assets/track/terrain.json) covers
 // x -40..40, z -64..66, so the half extents are 40 x 65 about the origin. Nothing else in the
@@ -28,6 +30,11 @@ const WALL = { x: 39, zMin: -63.5, zMax: 65 };
 const BOWL = { a: 42, b: 68, n: 4, rows: 26, rise: 0.84, run: 0.98, y0: 1.55, seg: 160 };
 
 // ------------------------------------------------------------------ physics ----
+
+/** Jolt's live body count (PhysicsSystem::GetNumBodies); -1 when the binding is unavailable. */
+function bodyCount(ctx: PhysicsCtx): number {
+  try { return ctx.system.GetNumBodies(); } catch { return -1; }
+}
 
 function staticBox(ctx: PhysicsCtx, cx: number, cy: number, cz: number, hx: number, hy: number, hz: number, quat?: any) {
   const { Jolt, bodyInterface } = ctx;
@@ -362,9 +369,14 @@ function buildStadium(scene: THREE.Scene, mats: Materials) {
 /** Places one GLB; resolves true only when the mesh actually landed in the scene. */
 type PlaceFn = (url: string, x: number, y: number, z: number, scale: number, yaw?: number) => Promise<boolean>;
 
+/** Places one GLB and hands back the object that was added (null when it failed). */
+type PlaceObjectFn = (url: string, x: number, y: number, z: number, scale: number, yaw?: number) => Promise<THREE.Object3D | null>;
+
 interface ModelStore {
   /** Fetches each url once, then hands out a clone per placement. Never rejects. */
   place: PlaceFn;
+  /** Same, but resolves the placed object so a collider can be built from its mesh. */
+  placeObject: PlaceObjectFn;
 }
 
 /** GLB store: repeat props (6 barricades, 4 tyres, the clump scatter) cost one download each. */
@@ -395,22 +407,24 @@ function makeModelStore(scene: THREE.Scene): ModelStore {
     }
     return p;
   };
-  const place: PlaceFn = (url, x, y, z, scale, yaw = 0) =>
+  const placeObject: PlaceObjectFn = (url, x, y, z, scale, yaw = 0) =>
     load(url).then((root) => {
-      if (!root) return false;
+      if (!root) return null;
       try {
         const o = root.clone(true);
         o.position.set(x, y, z);
         o.rotation.y = yaw;
         o.scale.setScalar(scale);
         scene.add(o);
-        return true;
+        return o;
       } catch (err) {
         console.warn('[props] clone failed', url, err);
-        return false;
+        return null;
       }
     });
-  return { place };
+  const place: PlaceFn = (url, x, y, z, scale, yaw = 0) =>
+    placeObject(url, x, y, z, scale, yaw).then((o) => o !== null);
+  return { place, placeObject };
 }
 
 // ---- the authored Allegiant track furniture ------------------------------------------
@@ -422,8 +436,10 @@ function makeModelStore(scene: THREE.Scene): ModelStore {
 // The authored y values are heights above the dirt plane and all three props are MEANT to be
 // planted in the terrain: the miniflip's top edge (1.797 m) is level with the sculpted dirt
 // plateau it sits in, the pipe lies half buried along the platform lip, and the trenchbox is sunk
-// 1.96 m into the south ridge with 1.46 m of it standing proud. They carry NO physics body - they
-// are dressing, exactly like the Polyl Haven props below.
+// 1.96 m into the south ridge with 1.46 m of it standing proud. They used to carry NO physics
+// body at all, which is why the truck drove straight through them; each one is now backed by
+// static Jolt colliders built from its own mesh (see propColliders.ts), sunk into the dirt with
+// it. The Polyl Haven dressing props below are still visual only.
 
 const TRACK_BASE = './assets/models/track/';
 const PROPS_URL = './assets/track/props.json';
@@ -594,6 +610,20 @@ export interface Arena {
    * creeps backwards (measured: 8.4 mph and rolling at z -19 after 5 s of idle stepSim).
    */
   spawn: { x: number; y: number; z: number };
+  /**
+   * Static Jolt colliders for the authored MJTrackPropPack props (miniflip / pipe /
+   * trenchbox). One body per material, built from the mesh that is drawn, filled in by
+   * `ready`; `bodiesBefore` / `bodiesAfter` are Jolt's GetNumBodies() either side of the
+   * synchronous block that adds them.
+   */
+  props: {
+    colliders: PropColliderInfo[];
+    bodiesBefore: number;
+    bodiesAfter: number;
+    friction: number;
+    /** true once every authored prop has been placed and collided. */
+    ready: boolean;
+  };
 }
 
 export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials, carModels: CarModel[] = []): Arena {
@@ -611,6 +641,11 @@ export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
     maxHeight: 0, loaded: false,
   };
   const spawn: Arena['spawn'] = { x: 0, y: 1.46, z: -12 };
+
+  // The authored prop colliders (filled in `ready`, once each GLB has been placed).
+  const props: Arena['props'] = {
+    colliders: [], bodiesBefore: 0, bodiesAfter: 0, friction: PROP_FRICTION, ready: false,
+  };
 
   // Under-terrain safety floor with its top at y 0: the terrain minimum is 0 and the dirt floor
   // sits at 0.07, so this never fights the height field - it only catches anything that would
@@ -680,6 +715,8 @@ export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
     } else {
       console.warn('[terrain] terrain.json did not load — the arena keeps the flat dirt floor');
     }
+    // 1b) the track's paint: 516 DecalRoad splines draped on the terrain, 2 draw calls (trackDecals.ts)
+    await buildTrackDecals(scene, { grid }).catch((e) => console.warn('[decals] paint layer skipped', e));
     const gy = (x: number, z: number): number => terrainHeightAt(grid, x, z) - 0.01;
     spawn.y = terrainHeightAt(grid, spawn.x, spawn.z);
 
@@ -701,13 +738,32 @@ export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
     cars.register(layout, carModels, 0);
 
     // 3) the authored MJTrackPropPack props at their authored position / yaw / scale
+    // Every one of them is loaded first, then (in one synchronous block, so Jolt's body count
+    // brackets exactly these bodies) given static colliders built from the mesh just placed.
     const jobs: Promise<unknown>[] = [];
-    for (const p of await readAuthoredProps()) {
-      jobs.push(store.place(
+    const authored = await readAuthoredProps();
+    const placedProps = await Promise.all(authored.map((p) =>
+      store.placeObject(
         `${TRACK_BASE}${p.model}.glb`,
         p.pos[0], p.pos[1], p.pos[2], p.scale, (p.yawDeg * Math.PI) / 180,
-      ));
+      ).then((object) => ({ p, object }))));
+    props.bodiesBefore = bodyCount(ctx);
+    for (const { p, object } of placedProps) {
+      if (!object) { console.warn('[props] not placed, no collider:', p.model); continue; }
+      const info = addPropColliders(ctx, object, { model: p.model, pos: p.pos, yawDeg: p.yawDeg, scale: p.scale });
+      if (info) props.colliders.push(info);
     }
+    props.bodiesAfter = bodyCount(ctx);
+    props.ready = true;
+    const addedBodies = props.bodiesAfter - props.bodiesBefore;
+    console.info('[props] static colliders', {
+      props: props.colliders.length,
+      bodies: addedBodies,
+      bodiesBefore: props.bodiesBefore,
+      bodiesAfter: props.bodiesAfter,
+      friction: props.friction,
+      detail: props.colliders.map(describePropColliders),
+    });
 
     // 4) dressing, seated on the dirt
     for (const [x, z, yaw, scale, url] of DRESSING) jobs.push(store.place(url, x, gy(x, z), z, scale, yaw));
@@ -726,5 +782,5 @@ export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
     });
   })();
 
-  return { ready, dirt, cars, crowdCount: crowd.count, crowdInstances: [crowd.inst], terrain, spawn };
+  return { ready, dirt, cars, crowdCount: crowd.count, crowdInstances: [crowd.inst], terrain, spawn, props };
 }

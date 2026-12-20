@@ -18,7 +18,7 @@
 
 import { AudioUnlock, UnlockDebug } from './audioIOS';
 import {
-  NativeEngine, WorkletEngine, loadEngineWorklet, V8_CROSS,
+  NativeEngine, WorkletEngine, loadEngineWorklet, V8_CROSS, blowerHz,
   EngineVoice, EngineSpec,
 } from './audioEngine';
 
@@ -51,6 +51,8 @@ export interface AudioDebug extends UnlockDebug {
 }
 
 const REDLINE_RPM = 7000;
+/** Rev-limiter bounce rate on the native path (the worklet has its own, LIM_HZ in its LIM_*). */
+const LIMITER_HZ = 5;
 const MAX_ONESHOTS_PER_WINDOW = 8;
 const ONESHOT_WINDOW_MS = 200;
 
@@ -146,6 +148,8 @@ export class EngineAudio {
   private intakeBp!: BiquadFilterNode;
   private raspBp!: BiquadFilterNode;
   private blowerOsc!: OscillatorNode;
+  private blowerOsc2!: OscillatorNode;
+  private blowerG2!: GainNode;
   private blowerGain!: GainNode;
   private transOsc!: OscillatorNode;
   private transGain!: GainNode;
@@ -157,6 +161,9 @@ export class EngineAudio {
   private crowdFilter!: BiquadFilterNode;
   private limitOsc!: OscillatorNode;
   private limitDepth!: GainNode;
+  private limitPitchDepth!: GainNode;
+  /** ctx.currentTime of the next limiter pop (native path). 0 = armed. */
+  private popNextAt = 0;
 
   private noiseBuf!: AudioBuffer;
   private graphNodes = 0;
@@ -282,14 +289,25 @@ export class EngineAudio {
     // ---- engine: firing-order wavetable banks (stock nodes, always available) ----
     this.voice = new NativeEngine(ctx, this.engMix, this.engineSpec);
 
-    // ---- rev limiter chop for the native path: audio-rate square on the engine mix ----
+    // ---- rev limiter for the native path: a soft fuel-cut BOUNCE ----
+    // A 5 Hz sine on the engine-mix gain (a square here is a bitcrusher: the previous version
+    // was a 26 Hz square, which gated the mix at audio rate and read as a buzz) plus a matching
+    // ~1 % pitch sag while the fuel is cut. The bright exhaust pop per bounce is a one-shot,
+    // see maybeLimiterPop().
     this.limitOsc = ctx.createOscillator();
-    this.limitOsc.type = 'square';
-    this.limitOsc.frequency.value = 26;
+    this.limitOsc.type = 'sine';
+    this.limitOsc.frequency.value = LIMITER_HZ;
     this.limitDepth = ctx.createGain();
     this.limitDepth.gain.value = 0;
     this.limitOsc.connect(this.limitDepth);
     this.limitDepth.connect(this.engMix.gain);
+    this.limitPitchDepth = ctx.createGain();
+    this.limitPitchDepth.gain.value = 0;
+    this.limitOsc.connect(this.limitPitchDepth);
+    const native = this.voice as NativeEngine;
+    if (native && native.pitchParams) {
+      for (const p of native.pitchParams) this.limitPitchDepth.connect(p);
+    }
     this.limitOsc.start();
 
     const noiseSrc = (rate: number, loopOffset: number): AudioBufferSourceNode => {
@@ -323,15 +341,24 @@ export class EngineAudio {
     this.raspBp.connect(this.raspGain);
     this.raspGain.connect(this.engMix);
 
-    // ---- supercharger / blower whine: a sine that tracks rpm ----
+    // ---- supercharger: belt-driven mesh whine, rpm-locked (no spool, no lag) ----
+    // Fundamental = rpm/60 * BLOWER_ORDER (see audioEngine.ts) plus a gear-mesh 2nd partial.
     this.blowerOsc = ctx.createOscillator();
     this.blowerOsc.type = 'sine';
-    this.blowerOsc.frequency.value = 620;
+    this.blowerOsc.frequency.value = blowerHz(1200);
     this.blowerGain = ctx.createGain();
     this.blowerGain.gain.value = 0;
     this.blowerOsc.connect(this.blowerGain);
+    this.blowerOsc2 = ctx.createOscillator();
+    this.blowerOsc2.type = 'sine';
+    this.blowerOsc2.frequency.value = blowerHz(1200) * 2;
+    this.blowerG2 = ctx.createGain();
+    this.blowerG2.gain.value = 0.34;                     // gear-mesh 2nd partial
+    this.blowerOsc2.connect(this.blowerG2);
+    this.blowerG2.connect(this.blowerGain);
     this.blowerGain.connect(this.engMix);
     this.blowerOsc.start();
+    this.blowerOsc2.start();
 
     // ---- transmission whine: gear-mesh tone, independent of engine load ----
     this.transOsc = ctx.createOscillator();
@@ -409,20 +436,29 @@ export class EngineAudio {
     // ---- engine ----
     if (this.voice) this.voice.update(r, thr, load);
 
-    // ---- rev limiter (native path only; the worklet chops on its own audio clock) ----
+    // ---- rev limiter (native path only; the worklet bounces on its own audio clock) ----
     if (!this.workletActive) {
       const limiting = r > REDLINE_RPM * 0.965;
       const base = 0.9;
-      this.engMix.gain.setTargetAtTime(limiting ? base * 0.5 : base, t, 0.05);
-      this.limitDepth.gain.setTargetAtTime(limiting ? base * 0.42 : 0, t, 0.04);
+      // gain swings ±0.38 around 0.74*base at 5 Hz: a smooth dip-and-recover, no edges
+      this.engMix.gain.setTargetAtTime(limiting ? base * 0.82 : base, t, 0.05);
+      this.limitDepth.gain.setTargetAtTime(limiting ? base * 0.38 : 0, t, 0.05);
+      // the crank sags ~1.2 % while the injectors are off, so the note dips in pitch too
+      this.limitPitchDepth.gain.setTargetAtTime(limiting ? (r / 120) * 0.012 : 0, t, 0.05);
+      if (limiting) this.maybeLimiterPop(t, r);
 
       // ---- engine stems the worklet would otherwise render ----
       this.intakeGain.gain.setTargetAtTime(0.03 + 0.11 * thr * (0.3 + 0.7 * rn), t, 0.07);
       this.intakeBp.frequency.setTargetAtTime(240 + 900 * rn, t, 0.08);
       this.raspGain.gain.setTargetAtTime(0.02 + 0.11 * load * rn, t, 0.07);
       this.raspBp.frequency.setTargetAtTime(clamp((r / 15) * 3.4, 180, 6200), t, 0.06);
-      this.blowerOsc.frequency.setTargetAtTime(clamp((r / 60) * 31, 120, 5200), t, 0.05);
-      this.blowerGain.gain.setTargetAtTime(0.006 + 0.075 * (0.25 + 0.75 * thr) * rn, t, 0.07);
+      // supercharger: rpm-locked gear-mesh whine (rpm/60*BLOWER_ORDER) + 2nd partial. No spool:
+      // a belt-driven blower is a function of rpm, so the pitch moves with the engine with no
+      // lag — hence a short time constant, not a slow spool ramp.
+      const whineHz = clamp(blowerHz(r), 120, 9000);
+      this.blowerOsc.frequency.setTargetAtTime(whineHz, t, 0.02);
+      this.blowerOsc2.frequency.setTargetAtTime(clamp(whineHz * 2, 240, 12000), t, 0.02);
+      this.blowerGain.gain.setTargetAtTime(0.006 + 0.04 * (0.3 + 0.7 * thr) * rn, t, 0.05);
     }
 
     // ---- transmission whine: gear-mesh tone, drops a step on every upshift ----
@@ -464,6 +500,35 @@ export class EngineAudio {
     if (this.prevThr > 0.25 && thr < 0.12 && r > 2200) this.overrunUntil = t + 1.6;
     if (t < this.overrunUntil && thr < 0.2 && r > 1800) this.maybeCrackle(t, r);
     this.prevThr = thr;
+  }
+
+  /**
+   * One limiter bounce: the unburnt charge in the pipes lights off, so the fuel cut is heard as
+   * a brighter, sharper pop than the exhaust note itself. One per bounce (LIMITER_HZ), shared
+   * one-shot budget with the impacts, and it only allocates when a pop actually fires.
+   */
+  private maybeLimiterPop(t: number, r: number): void {
+    if (t < this.popNextAt) return;
+    this.popNextAt = t + 1 / LIMITER_HZ;
+    if (!this.allowOneShot()) return;
+    const ctx = this.unlock.ctx!;
+    const rn = clamp01(r / REDLINE_RPM);
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.playbackRate.value = 1.1 + Math.random() * 0.5;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 3000 + 1600 * rn;              // brighter than the exhaust note
+    bp.Q.value = 1.15;
+    const dur = 0.03 + Math.random() * 0.015;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.10, t + 0.002);    // 2 ms attack, ~30 ms decay
+    g.gain.exponentialRampToValueAtTime(0.0006, t + dur);
+    src.connect(bp); bp.connect(g); g.connect(this.engBus);
+    src.start(t, Math.random() * 1.5, dur + 0.01);
+    src.stop(t + dur + 0.02);
+    this.dispose(src, bp, g);
   }
 
   /**

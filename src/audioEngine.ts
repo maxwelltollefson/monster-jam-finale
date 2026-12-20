@@ -5,8 +5,8 @@
  *
  *  - `NativeEngine` — additive/firing-order wavetable engine built only from stock nodes
  *    (two `OscillatorNode`s carrying `PeriodicWave`s whose partials are the Fourier series of
- *    that bank's real combustion pulse train, through a waveshaper, a tracking low-pass and a
- *    peaking EQ). 11 nodes total, no per-frame allocation, works in every browser including
+ *    that bank's real combustion pulse train, through a waveshaper, a tracking low-pass, a
+ *    chest low shelf and a peaking EQ). 11 nodes total, no per-frame allocation, works in every browser including
  *    iOS Safari over plain http:// (where AudioWorklet does not exist — it is secure-context
  *    only: `BaseAudioContext.audioWorklet` is exposed only in secure contexts, and the iPhone
  *    gets this dev server at http://<lan-ip>:8777). This is the path that always runs.
@@ -14,7 +14,8 @@
  *  - `WorkletEngine` — an AudioWorklet firing-order pulse synth (`public/audio/engine-worklet.js`):
  *    every combustion event is a synthesized pressure pulse fired on the audio clock at its
  *    real crank angle, per bank, with per-cylinder header delay/pitch/level variance, exhaust
- *    formants, intake/exhaust noise bands, blower whine and a rev-limiter chop. Used whenever
+ *    formants, intake/exhaust noise bands, a belt-driven supercharger whine and a soft,
+ *    bouncing fuel-cut rev limiter. Used whenever
  *    `ctx.audioWorklet` exists (desktop, https, installed PWA); the native engine is muted
  *    under it so the two never double-voice.
  *
@@ -45,6 +46,24 @@ const TABLE_N = 1024;
 const HARMONICS = 160;
 /** RPM the pulse shape is baked at; the osc frequency scales the whole table. */
 const NOMINAL_RPM = 1900;
+
+/**
+ * Supercharger, not turbo. The engine is blown: a belt-driven twin-screw sits on top of the
+ * big-block, and a belt has no inertia state, so its whine is a pure multiple of crankshaft rpm
+ * and starts on the same sample the throttle does — no spool, no lag, no turbine whistle.
+ *
+ * 4-lobe rotors x 2 rotors = 8 meshing events per rotor revolution, overdriven 3.0x off the
+ * crank (7.5" crank pulley : 2.5" blower pulley):
+ *
+ *   whineHz = rpm / 60 * lobes * pulleyRatio = rpm / 60 * 8 * 3 = rpm / 60 * BLOWER_ORDER
+ *
+ * = 0.4 x rpm: 480 Hz at idle, 1.6 kHz at 4000, 2.8 kHz at 7000 rpm.
+ */
+export const BLOWER_ORDER = 24;
+/** Blower gear-mesh frequency for an engine rpm (Hz). */
+export function blowerHz(rpm: number): number {
+  return (rpm / 60) * BLOWER_ORDER;
+}
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -125,12 +144,27 @@ export function buildBankTable(spec: EngineSpec, bank: 0 | 1, seed = 0x9e37): Ba
   for (let s = 0; s < TABLE_N; s++) { const a = Math.abs(x[s]); if (a > peak) peak = a; }
   for (let s = 0; s < TABLE_N; s++) x[s] /= peak;
 
-  // combustion overdrive: the nonlinearity that makes the tone read as "cylinder" not "sine"
-  for (let s = 0; s < TABLE_N; s++) x[s] = Math.tanh(1.35 * x[s]);
+  // Combustion overdrive: the nonlinearity that makes the tone read as "cylinder" not "sine".
+  // It is biased, so the positive and negative half-cycles are not mirror images — that
+  // asymmetry is what puts the even orders of the firing line (2x, 4x, ...) into a blown
+  // big-block. A symmetric waveshaper only ever makes odd ones.
+  const BIAS = 0.16;
+  const BIAS_OUT = Math.tanh(1.35 * BIAS);
+  for (let s = 0; s < TABLE_N; s++) x[s] = Math.tanh(1.35 * (x[s] + BIAS)) - BIAS_OUT;
 
-  // DC removal (Safari dislikes a non-zero DC term in a PeriodicWave)
+  // Crank-order chest. The table is one 720° cycle = two crank revolutions, so partial 2 of the
+  // table is the crank order and partial 1 the half order. A supercharged big-block carries a
+  // lot of energy down there; without it the note reads thin at idle.
+  for (let s = 0; s < TABLE_N; s++) {
+    const t = s / TABLE_N;
+    x[s] += 0.26 * Math.sin(4 * Math.PI * t) + 0.11 * Math.sin(2 * Math.PI * t + 0.9);
+  }
+
+  // renormalise, then DC removal (Safari dislikes a non-zero DC term in a PeriodicWave)
+  peak = 1e-9;
+  for (let s = 0; s < TABLE_N; s++) { const a = Math.abs(x[s]); if (a > peak) peak = a; }
   let mean = 0;
-  for (let s = 0; s < TABLE_N; s++) mean += x[s];
+  for (let s = 0; s < TABLE_N; s++) { x[s] /= peak; mean += x[s]; }
   mean /= TABLE_N;
   for (let s = 0; s < TABLE_N; s++) x[s] -= mean;
 
@@ -146,8 +180,10 @@ export function buildBankTable(spec: EngineSpec, bank: 0 | 1, seed = 0x9e37): Ba
       re += x[s] * Math.cos(a);
       im += x[s] * Math.sin(a);
     }
-    real[k] = re * k2;
-    imag[k] = im * k2;
+    // even-harmonic emphasis: +22 % on every even partial of the cycle
+    const even = (k & 1) === 0 ? 1.22 : 1;
+    real[k] = re * k2 * even;
+    imag[k] = im * k2 * even;
     mag[k] = Math.hypot(real[k], imag[k]);
   }
   return { real, imag, mag };
@@ -197,6 +233,7 @@ export class NativeEngine implements EngineVoice {
   private drive: GainNode;
   private shaper: WaveShaperNode;
   private tone: BiquadFilterNode;
+  private chest: BiquadFilterNode;
   private peak: BiquadFilterNode;
   private out: GainNode;
   private level = 1;
@@ -240,12 +277,19 @@ export class NativeEngine implements EngineVoice {
     this.tone.Q.value = 0.9;
     this.shaper.connect(this.tone);
 
+    // chest: low shelf under the firing note — the supercharged bottom end
+    this.chest = ctx.createBiquadFilter();
+    this.chest.type = 'lowshelf';
+    this.chest.frequency.value = 70;
+    this.chest.gain.value = 5;
+    this.tone.connect(this.chest);
+
     this.peak = ctx.createBiquadFilter();
     this.peak.type = 'peaking';
     this.peak.frequency.value = 1150;
     this.peak.Q.value = 1.1;
     this.peak.gain.value = 6;
-    this.tone.connect(this.peak);
+    this.chest.connect(this.peak);
 
     this.out = ctx.createGain();
     this.out.gain.value = 0;
@@ -256,7 +300,15 @@ export class NativeEngine implements EngineVoice {
     this.oscB.start();
 
     this.nodes.push(this.oscA, this.oscB, this.gA, this.gB, this.sum, this.drive, this.shaper,
-      this.tone, this.peak, this.out);
+      this.tone, this.chest, this.peak, this.out);
+  }
+
+  /**
+   * The two crank-oscillator frequency params. A caller can add a signal to them — the page's
+   * rev limiter feeds a ~1 % sag in here so the note dips in pitch while the fuel is cut.
+   */
+  get pitchParams(): AudioParam[] {
+    return [this.oscA.frequency, this.oscB.frequency];
   }
 
   update(rpm: number, throttle: number, load: number): void {
@@ -271,9 +323,11 @@ export class NativeEngine implements EngineVoice {
     this.oscA.frequency.setTargetAtTime(cyc, t, tc);
     this.oscB.frequency.setTargetAtTime(cyc * 1.0015, t, tc); // tiny detune = width
     this.drive.gain.setTargetAtTime(0.22 + 0.62 * thr + 0.16 * rn, t, 0.06);
-    this.tone.frequency.setTargetAtTime(420 + 5200 * rn + 900 * thr, t, 0.05);
-    this.peak.frequency.setTargetAtTime(620 + 1500 * rn, t, 0.08);
-    this.peak.gain.setTargetAtTime(4 + 8 * thr, t, 0.08);
+    this.tone.frequency.setTargetAtTime(380 + 4300 * rn + 800 * thr, t, 0.05);
+    // the chest shelf's corner climbs with rpm so it always sits under the firing note
+    this.chest.frequency.setTargetAtTime(52 + 46 * rn, t, 0.1);
+    this.peak.frequency.setTargetAtTime(560 + 1400 * rn, t, 0.08);
+    this.peak.gain.setTargetAtTime(5 + 8 * thr, t, 0.08);
     this.out.gain.setTargetAtTime(this.level * (0.16 + 0.2 * ld), t, 0.07);
   }
 
@@ -352,7 +406,7 @@ export interface WorkletLoad {
  * compiled-module cache per URL), so the query string is what makes an updated engine actually
  * reach a returning player. Dev is `no-cache`, production is not.
  */
-export const WORKLET_REV = 2;
+export const WORKLET_REV = 3;
 
 /**
  * Load the pulse-synth worklet. Never throws and never rejects: any failure (no

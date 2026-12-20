@@ -1,0 +1,309 @@
+/**
+ * Static colliders for the authored MJTrackPropPack props on the Allegiant track
+ * (public/assets/models/track/{miniflip,pipe,trenchbox}.glb, placed from props.json).
+ *
+ * Those three TSStatics are the only real track furniture in the level and until now they
+ * were dressing only: the truck drove straight through the MiniFlip's tyre crest, the pipe
+ * and the trench box. This module turns each placed GLB into Jolt static bodies built from
+ * the mesh that is actually drawn, so the collider and the art cannot drift apart:
+ *
+ *   - `MeshShapeSettings` (trimesh) for shells that a convex hull cannot represent:
+ *     the MiniFlip's concave kicker face and the open steel trench shield. A hull of the
+ *     trench box is a solid block whose invisible side walls stand ~1 m proud of the ridge,
+ *     which the truck would drive up; the authored shell is exact.
+ *   - `ConvexHullShapeSettings` for the solid parts (the MiniFlip tyre stack, the pipe, the
+ *     dirt topper). A hull contains every vertex, so its surface is always at or above the
+ *     visual mesh and never dips into it; Jolt's 5 cm convex radius rounds the ridges so the
+ *     truck slides over the crest instead of catching on it.
+ *
+ * Geometry is transformed into WORLD space with the placed object's own matrixWorld (the
+ * prop's position / yaw / uniform scale, including any node transforms inside the GLB) and
+ * the body is created at the identity transform. Measured against jolt-physics 1.1.2: a
+ * ConvexHullShape stores its vertices relative to its own center of mass and reports that
+ * as GetCenterOfMass(), so an identity body puts the hull exactly where the input vertices
+ * were - no COM compensation is needed (verified in the live game: a sphere dropped on the
+ * pipe crown rests with its bottom at 0.950 m against a 0.955 m crown, and one dropped on
+ * the trench box's steel rim rests at exactly 3.048 m, the mesh top).
+ *
+ * Agreement between the collider surface and the mesh that is drawn, read back out of Jolt
+ * with ShapeGetTriangles and sampled on a 0.1 m grid over each prop's footprint (__MJ probe):
+ *   pipe      0 mm mean / 0 mm worst (hull of a cylinder is the cylinder; 168/168 cells)
+ *   trenchbox 12 mm mean / 80 mm worst - the Dirt_Topper hull bridges the dips in the dirt
+ *             mound; the steel Trench_Box_A trimesh is exact; top 3.416 vs 3.414 drawn
+ *   miniflip  9 mm mean at the crest, top 1.793 vs 1.793 drawn; the Tires hull is rounded by
+ *             the convex radius by 4 mm in 5 of 596 cells (never more)
+ *
+ * The props are sunk in the sculpted terrain by design (see the note in arena.ts: the
+ * MiniFlip's top edge is level with the plateau, the pipe lies half buried at the platform
+ * lip, the trench box is 1.96 m into the south ridge). The collider is sunk with them - that
+ * is correct, not a bug: the height field is the ground there and the collider only adds the
+ * part of the prop that stands proud of the dirt. Nothing is nudged "up" to make the prop
+ * feel bigger than it looks: the MiniFlip is buried up to its tyre crest (0.85 m2 of its
+ * footprint stands proud of the dirt, max 0.13 m), the pipe 0.16 m, the trench box 1.45 m.
+ */
+import * as THREE from 'three';
+import { LAYER_NON_MOVING, PhysicsCtx } from './physics';
+
+export type PropColliderKind = 'trimesh' | 'hull';
+
+/** Rubber-on-dirt feel. Jolt combines friction geometrically, so 0.8 on a 0.5 terrain = 0.63. */
+export const PROP_FRICTION = 0.8;
+/** No bounce: the props are dirt and steel, not trampolines. */
+export const PROP_RESTITUTION = 0.0;
+
+/**
+ * Collider rule per model, keyed on the glTF material name (lowercased). Anything not listed
+ * gets a convex hull per material, which is the safe default: a hull can only ever add
+ * surface, never remove it.
+ */
+const PROP_RULES: Record<string, { trimesh?: string[] }> = {
+  // 8Pack_Ramps_Red: a concave transition (1.05 m rise over 0.98 m run, steepening to 45 deg).
+  // Its hull would cut the corner by ~15 cm, so the kicker face is a trimesh; the 13 740-tri
+  // tyre stack behind it (8Pack_Tires) is a solid mound and is hulled.
+  miniflip: { trimesh: ['8pack_ramps_red'] },
+  // Trench_Box_A is an open steel shield with a buried skirt: a trimesh keeps it hollow.
+  // Dirt_Topper (the dirt mounded over the fill) is a solid and is hulled.
+  trenchbox: { trimesh: ['trench_box_a'] },
+};
+
+/** One Jolt static body built from one material of one GLB. */
+export interface PropColliderPart {
+  /** glTF material the geometry came from. */
+  material: string;
+  kind: PropColliderKind;
+  /** triangles in the source mesh for this material. */
+  sourceTris: number;
+  /** vertices handed to Jolt (hulls: deduplicated to 1 mm). */
+  points: number;
+  /** world-space bounds of the geometry. */
+  min: [number, number, number];
+  max: [number, number, number];
+  /** Jolt body handle and its BodyID, for the probes (bodyInterface.RemoveBody(id)). */
+  body: any;
+  bodyId: any;
+}
+
+/** Everything one authored prop contributed. */
+export interface PropColliderInfo {
+  model: string;
+  pos: [number, number, number];
+  yawDeg: number;
+  scale: number;
+  /** Total source triangles across every part. */
+  sourceTris: number;
+  parts: PropColliderPart[];
+  /** Highest world y any collider vertex reaches (the visual top of the prop). */
+  topY: number;
+  minY: number;
+}
+
+interface Soup {
+  material: string;
+  /** world-space positions, 3 floats per vertex. */
+  positions: number[];
+  /** triangle indices into `positions`. */
+  indices: number[];
+}
+
+/** Walks a placed prop and collects its triangles in world space, grouped by material. */
+function collectByMaterial(root: THREE.Object3D): Soup[] {
+  const soups = new Map<string, Soup>();
+  const v = new THREE.Vector3();
+
+  const soupFor = (material: string): Soup => {
+    let s = soups.get(material);
+    if (!s) { s = { material, positions: [], indices: [] }; soups.set(material, s); }
+    return s;
+  };
+
+  root.updateWorldMatrix(true, true);
+  root.traverse((o: any) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry) return;
+    const geo = mesh.geometry as THREE.BufferGeometry;
+    const pos = geo.getAttribute('position');
+    if (!pos || pos.count === 0) return;
+    const mats: THREE.Material[] = Array.isArray(mesh.material) ? mesh.material : [mesh.material as THREE.Material];
+    const index = geo.getIndex();
+    const m = mesh.matrixWorld;
+
+    // three's GLTFLoader makes one Mesh per glTF primitive with a single material, so the
+    // common case is one group covering the whole geometry. Multi-material geometries carry
+    // `groups` with a materialIndex; honour those when they are there.
+    const ranges: { material: string; start: number; count: number }[] = [];
+    const total = index ? index.count : pos.count;
+    if (Array.isArray(mesh.material) && geo.groups && geo.groups.length) {
+      for (const g of geo.groups) {
+        const mat = mats[g.materialIndex ?? 0] || mats[0];
+        ranges.push({ material: (mat && mat.name) || `mat${g.materialIndex ?? 0}`, start: g.start, count: Math.min(g.count, total - g.start) });
+      }
+    } else {
+      const mat = mats[0];
+      ranges.push({ material: (mat && mat.name) || mesh.name || 'mesh', start: 0, count: total });
+    }
+
+    for (const r of ranges) {
+      if (r.count < 3) continue;
+      const soup = soupFor(r.material);
+      const remap = new Map<number, number>();
+      const put = (src: number): number => {
+        let k = remap.get(src);
+        if (k === undefined) {
+          k = soup.positions.length / 3;
+          remap.set(src, k);
+          const si = index ? index.getX(src) : src;
+          v.fromBufferAttribute(pos as any, si).applyMatrix4(m);
+          soup.positions.push(v.x, v.y, v.z);
+        }
+        return k;
+      };
+      for (let i = 0; i + 2 < r.count; i += 3) {
+        const a = put(r.start + i), b = put(r.start + i + 1), c = put(r.start + i + 2);
+        if (a === b || b === c || a === c) continue;          // degenerate, Jolt rejects these
+        soup.indices.push(a, b, c);
+      }
+    }
+  });
+
+  return [...soups.values()].filter((s) => s.indices.length >= 3);
+}
+
+/** Unique points of a soup on a 1 mm grid — three repeats a position per normal / uv seam. */
+function uniquePoints(s: Soup): Float32Array {
+  const seen = new Set<string>();
+  const out: number[] = [];
+  const p = s.positions;
+  for (let i = 0; i < p.length; i += 3) {
+    const key = `${Math.round(p[i] * 1000)},${Math.round(p[i + 1] * 1000)},${Math.round(p[i + 2] * 1000)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(p[i], p[i + 1], p[i + 2]);
+  }
+  return Float32Array.from(out);
+}
+
+/** Max convex hull input; the three props here top out at ~1 500 unique points. */
+const MAX_HULL_POINTS = 8000;
+
+function makeShapeSettings(Jolt: any, kind: PropColliderKind, s: Soup): { settings: any; points: number } | null {
+  if (kind === 'trimesh') {
+    const verts = new Jolt.VertexList();
+    verts.reserve(s.positions.length / 3);
+    for (let i = 0; i < s.positions.length; i += 3) {
+      verts.push_back(new Jolt.Float3(s.positions[i], s.positions[i + 1], s.positions[i + 2]));
+    }
+    const tris = new Jolt.IndexedTriangleList();
+    tris.reserve(s.indices.length / 3);
+    for (let i = 0; i < s.indices.length; i += 3) {
+      tris.push_back(new Jolt.IndexedTriangle(s.indices[i], s.indices[i + 1], s.indices[i + 2], 0, 0));
+    }
+    return { settings: new Jolt.MeshShapeSettings(verts, tris, new Jolt.PhysicsMaterialList()), points: s.positions.length / 3 };
+  }
+
+  const uniq = uniquePoints(s);
+  if (uniq.length / 3 < 4) return null;
+  const stride = Math.max(1, Math.ceil(uniq.length / 3 / MAX_HULL_POINTS));
+  const pts = new Jolt.ArrayVec3();
+  pts.reserve(Math.ceil(uniq.length / 3 / stride));
+  for (let i = 0; i < uniq.length; i += 3 * stride) pts.push_back(new Jolt.Vec3(uniq[i], uniq[i + 1], uniq[i + 2]));
+  const settings = new Jolt.ConvexHullShapeSettings();
+  settings.mPoints = pts;
+  // Jolt insets the hull by the convex radius and puts a rounded margin back: flat faces stay
+  // exactly on the authored planes, edges and ridges round off (at most 5 cm), so nothing can
+  // catch on a lip and the hull can never sit below the mesh it was built from.
+  settings.mMaxConvexRadius = 0.05;
+  settings.mHullTolerance = 1e-3;
+  return { settings, points: pts.size() };
+}
+
+function kindFor(model: string, material: string): PropColliderKind {
+  const rule = PROP_RULES[model.toLowerCase()];
+  const list = rule && rule.trimesh;
+  if (list && list.includes(material.toLowerCase())) return 'trimesh';
+  return 'hull';
+}
+
+/**
+ * Builds one Jolt static body per material of a placed prop, straight from the rendered mesh.
+ * `root` must already be in the scene and positioned (its matrixWorld is what gets read).
+ * Never throws: a shape Jolt rejects is warned about and skipped, so the arena still boots.
+ */
+export function addPropColliders(
+  ctx: PhysicsCtx,
+  root: THREE.Object3D,
+  spec: { model: string; pos: [number, number, number]; yawDeg: number; scale: number },
+): PropColliderInfo | null {
+  const { Jolt, bodyInterface } = ctx;
+  let soups: Soup[];
+  try {
+    soups = collectByMaterial(root);
+  } catch (err) {
+    console.warn('[props] could not read the mesh for', spec.model, err);
+    return null;
+  }
+  if (!soups.length) {
+    console.warn('[props] no triangles to collide', spec.model);
+    return null;
+  }
+
+  const parts: PropColliderPart[] = [];
+  let sourceTris = 0;
+  let topY = -Infinity, minY = Infinity;
+
+  for (const soup of soups) {
+    const kind = kindFor(spec.model, soup.material);
+    sourceTris += soup.indices.length / 3;
+    const min: [number, number, number] = [Infinity, Infinity, Infinity];
+    const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < soup.positions.length; i += 3) {
+      for (let k = 0; k < 3; k++) {
+        const val = soup.positions[i + k];
+        if (val < min[k]) min[k] = val;
+        if (val > max[k]) max[k] = val;
+      }
+    }
+    topY = Math.max(topY, max[1]);
+    minY = Math.min(minY, min[1]);
+
+    try {
+      const built = makeShapeSettings(Jolt, kind, soup);
+      if (!built) { console.warn('[props] nothing to build for', spec.model, soup.material); continue; }
+      const result = built.settings.Create();
+      if (!result.IsValid()) {
+        console.warn('[props] Jolt rejected the shape for', spec.model, soup.material, kind);
+        continue;
+      }
+      const shape = result.Get();
+      const bcs = new Jolt.BodyCreationSettings(
+        shape, new Jolt.RVec3(0, 0, 0), Jolt.Quat.prototype.sIdentity(),
+        Jolt.EMotionType_Static, LAYER_NON_MOVING,
+      );
+      bcs.mFriction = PROP_FRICTION;
+      bcs.mRestitution = PROP_RESTITUTION;
+      const body = bodyInterface.CreateBody(bcs);
+      bodyInterface.AddBody(body.GetID(), Jolt.EActivation_DontActivate);
+      parts.push({
+        material: soup.material, kind,
+        sourceTris: soup.indices.length / 3, points: built.points,
+        min, max, body, bodyId: body.GetID(),
+      });
+    } catch (err) {
+      console.warn('[props] collider build failed for', spec.model, soup.material, err);
+    }
+  }
+
+  if (!parts.length) return null;
+  return {
+    model: spec.model, pos: spec.pos, yawDeg: spec.yawDeg, scale: spec.scale,
+    sourceTris, parts, topY, minY,
+  };
+}
+
+/** One-line summary for the boot log / arena.propInfo. */
+export function describePropColliders(info: PropColliderInfo): string {
+  const parts = info.parts
+    .map((p) => `${p.material}:${p.kind}(${p.sourceTris} tris, ${p.points} pts)`)
+    .join(' + ');
+  return `${info.model} @ (${info.pos[0]}, ${info.pos[1]}, ${info.pos[2]}) yaw ${info.yawDeg} x${info.scale}: `
+    + `${parts} -> y ${info.minY.toFixed(3)}..${info.topY.toFixed(3)}`;
+}

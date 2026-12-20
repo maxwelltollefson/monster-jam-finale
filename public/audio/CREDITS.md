@@ -4,7 +4,7 @@
 
 | file | what | licence |
 |---|---|---|
-| `engine-worklet.js` | AudioWorklet firing-order combustion-pulse engine (mono, mixed by the page) | MIT (this project) |
+| `engine-worklet.js` | AudioWorklet firing-order combustion-pulse engine — supercharged big-block, soft bouncing fuel-cut rev limiter (mono, mixed by the page) | MIT (this project) |
 | `CREDITS.md` | this file | — |
 
 **No audio sample files are shipped.** Every sound in the game is synthesised at runtime, so
@@ -25,7 +25,7 @@ there is no attribution requirement and no payload to download.
 
 **Decision: keep the procedural firing-order synth, ship no samples.** It is the only option that
 follows rpm *continuously* (idle 1200 → redline 7000, 6:1), needs no download, carries no
-attribution obligation, and costs 11 KB.
+attribution obligation, and costs 19 KB.
 
 ## `engine-worklet.js` — firing-order combustion-pulse engine
 
@@ -45,14 +45,46 @@ Modelled on, and credited to:
 
 - **`WorkletEngine`** — `public/audio/engine-worklet.js`. One pressure pulse per firing at its real
   crank angle, per bank, with deterministic per-cylinder header delay / level / pitch variance,
-  per-bank exhaust overdrive + formant, tracking low-pass and high-pass, intake noise, exhaust
-  rasp, high-rpm scream, two-partial roots-blower whine (~31 lobes/rev), rev-limiter chop. Used
-  whenever `ctx.audioWorklet` exists (desktop, https, installed PWA).
+  per-bank exhaust overdrive + formant, a biased (even-harmonic) overdrive, a chest low shelf, a
+  crank-order sub, tracking low-pass and high-pass, intake noise, exhaust rasp, a belt-driven
+  supercharger whine and a soft bouncing fuel-cut rev limiter. Used whenever `ctx.audioWorklet`
+  exists (desktop, https, installed PWA).
 - **`NativeEngine`** — stock nodes only: two `OscillatorNode`s carrying `PeriodicWave`s whose
   partials are the Fourier series of each bank's real pulse train (160 partials, built at first
-  unlock) into a tanh waveshaper, a tracking low-pass and a peaking EQ. 10 nodes, no per-frame
-  allocation. **This is what an iPhone gets over plain `http://<lan-ip>:8777`**, because
-  `BaseAudioContext.audioWorklet` is secure-context only.
+  unlock) into a tanh waveshaper, a tracking low-pass, a chest low shelf and a peaking EQ. 11
+  nodes, no per-frame allocation. **This is what an iPhone gets over plain
+  `http://<lan-ip>:8777`**, because `BaseAudioContext.audioWorklet` is secure-context only.
+
+## Supercharged, not turbocharged
+
+There is no turbo anywhere in the audio: no spool, no lag, no turbine whistle (the old
+high-rpm "scream" noise band that ramped in above 0.62 of redline is gone). The engine is
+belt-driven blown, so the whine is a pure function of crankshaft rpm:
+
+    whineHz = rpm / 60 * lobes * pulleyRatio = rpm / 60 * 8 * 3.0 = rpm / 60 * 24 = 0.4 * rpm
+
+(4-lobe twin-screw rotors, 2 rotors = 8 mesh events per rotor revolution, overdriven 3.0x off the
+crank — 7.5" crank pulley : 2.5" blower pulley). That is 480 Hz at the 1200 rpm idle, 1600 Hz at
+4000, 2800 Hz at 7000, with gear-mesh partials at 2x (5.6 kHz at redline) and 3x, a half-order
+rotor-pass growl and a narrow noise band riding the mesh frequency for the mechanical edge. It
+is mixed low: measured -16 dB under the firing line at 4000 rpm. A throttle stab arms a short
+belt "chirp" (the 3rd partial jumps for ~30 ms) — an amplitude emphasis, not a pitch ramp, so
+the pitch itself always follows rpm on the same sample.
+
+## Rev limiter: a soft fuel-cut bounce, not a gate
+
+The limit is a fuel cut on the audio clock, not amplitude chopping:
+
+- 5 Hz bounce: 45 % of each 200 ms cycle is fuel-off, so the gaps are 90 ms
+  (~10 cut events in 2 s at redline).
+- The cut edge is a one-pole smoothed envelope (3 ms), so the gain can never step: the
+  combustion path falls to 0.16 of its level and recovers. Injectors stop firing during the gap.
+- The crank sags 1.2 % while the fuel is cut, so the note's pitch dips — that is what reads as
+  rpm bouncing off the chip.
+- Each cut fires a brighter exhaust pop (bandpass 2.6-4.5 kHz, 16 ms decay): the unburnt charge
+  in the pipes lighting off.
+- The belt-driven blower keeps turning through the cut (it only ducks 35 %), which is what makes
+  the gap sound like a fuel cut instead of a gate slamming shut.
 
 Around the engine (`src/audio.ts`): intake roar, exhaust rasp band, supercharger whine, per-gear
 transmission whine, dirt/tyre rumble (speed + wheel slip + contact), air-time wind, crowd bed,
