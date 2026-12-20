@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#0a0a0c" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="mobile-web-app-capable" content="yes" />
+<title>Monster Jam: The Real Finale</title>
+<link rel="manifest" href="./manifest.webmanifest" />
+<link rel="apple-touch-icon" href="./icons/icon-192.png" />
+<style>
+  :root { --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
+          --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: #fff; -webkit-user-select: none; user-select: none; touch-action: none; }
+  #app { position: fixed; inset: 0; }
+  canvas { display: block; width: 100%; height: 100%; }
+
+  /* ---------- HUD ---------- */
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+  .panel { position: absolute; background: rgba(8,10,14,.62); border: 1px solid rgba(255,255,255,.12);
+    border-radius: 10px; padding: 8px 12px; backdrop-filter: blur(6px); }
+  #clock { top: calc(12px + var(--safe-t)); left: 50%; transform: translateX(-50%); text-align: center;
+    font-variant-numeric: tabular-nums; }
+  #clock .t { font-size: 40px; font-weight: 800; letter-spacing: 1px; line-height: 1; }
+  #clock .lbl { font-size: 10px; letter-spacing: 3px; opacity: .65; text-transform: uppercase; }
+  #scoreBadge { top: calc(12px + var(--safe-t)); right: calc(12px + var(--safe-r)); text-align: right; }
+  #scoreBadge .n { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  #scoreBadge .lbl { font-size: 10px; letter-spacing: 2px; opacity: .6; text-transform: uppercase; }
+  #drive { bottom: calc(10px + var(--safe-b)); left: calc(12px + var(--safe-l));
+    font-variant-numeric: tabular-nums; font-size: 12px; line-height: 1.45; min-width: 172px; }
+  #drive b { font-size: 22px; }
+  .bar { height: 6px; border-radius: 4px; background: rgba(255,255,255,.13); overflow: hidden; margin: 3px 0 5px; }
+  .bar > i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg,#39d353,#d7ff3a 65%,#ff3b30); }
+  #title { position: absolute; top: calc(70px + var(--safe-t)); left: calc(14px + var(--safe-l));
+    font-size: 11px; letter-spacing: 3px; text-transform: uppercase; opacity: .75; }
+  #title b { display: block; font-size: 15px; letter-spacing: .5px; text-transform: none; }
+  #hint { position: absolute; bottom: calc(76px + var(--safe-b)); left: 50%; transform: translateX(-50%);
+    font-size: 12px; opacity: .85; text-align: center; background: rgba(8,10,14,.55); padding: 6px 12px;
+    border-radius: 20px; transition: opacity .6s; }
+  #msg { position: absolute; top: 42%; left: 50%; transform: translate(-50%,-50%); font-size: 34px;
+    font-weight: 900; text-align: center; letter-spacing: 1px; text-shadow: 0 3px 24px rgba(0,0,0,.8);
+    opacity: 0; transition: opacity .25s; }
+
+  /* ---------- touch controls ---------- */
+  #touch { position: fixed; inset: 0; z-index: 20; display: none; }
+  #touch.on { display: block; }
+  #steerPad { position: absolute; left: calc(14px + var(--safe-l)); bottom: calc(90px + var(--safe-b));
+    width: 190px; height: 190px; border-radius: 50%; background: rgba(255,255,255,.07);
+    border: 2px solid rgba(255,255,255,.22); touch-action: none; }
+  #steerKnob { position: absolute; left: 50%; top: 50%; width: 74px; height: 74px; margin: -37px 0 0 -37px;
+    border-radius: 50%; background: rgba(255,255,255,.32); border: 2px solid rgba(255,255,255,.55); }
+  .pedal { position: absolute; right: calc(14px + var(--safe-r)); width: 120px; border-radius: 16px;
+    background: rgba(255,255,255,.1); border: 2px solid rgba(255,255,255,.28); display: flex;
+    align-items: center; justify-content: center; font-weight: 800; font-size: 15px; letter-spacing: 1px;
+    touch-action: none; }
+  #gas { bottom: calc(170px + var(--safe-b)); height: 128px; }
+  #brake { bottom: calc(20px + var(--safe-b)); height: 128px; }
+  .pedal.down { background: rgba(255,180,60,.45); }
+  #steerMode { position: absolute; right: calc(14px + var(--safe-r)); bottom: calc(306px + var(--safe-b));
+    padding: 10px 14px; border-radius: 12px; background: rgba(255,255,255,.1);
+    border: 2px solid rgba(255,255,255,.28); font-size: 12px; font-weight: 700; letter-spacing: 1px; }
+
+  /* ---------- loading ---------- */
+  #boot { position: fixed; inset: 0; z-index: 50; background: #05060a; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 16px; transition: opacity .5s; }
+  #boot .brand { font-size: 13px; letter-spacing: 6px; text-transform: uppercase; opacity: .55; }
+  #boot .name { font-size: 30px; font-weight: 900; letter-spacing: 1px; text-align: center; line-height: 1.1; }
+  #boot .sub { font-size: 12px; opacity: .65; letter-spacing: 2px; }
+  #boot .prog { width: 220px; height: 4px; background: rgba(255,255,255,.12); border-radius: 3px; overflow: hidden; }
+  #boot .prog > i { display: block; height: 100%; width: 5%; background: #ffd400; transition: width .3s; }
+  #boot .err { color: #ff6b6b; font-size: 12px; max-width: 80vw; text-align: center; white-space: pre-wrap; }
+  body.ready #boot { opacity: 0; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<div id="hud">
+  <div id="title">Monster Jam <b>Son-uva Digger · Allegiant Stadium</b></div>
+  <div id="clock" class="panel"><div class="t" id="clockT">2:00</div><div class="lbl">Freestyle</div></div>
+  <div id="scoreBadge" class="panel"><div class="n" id="scoreN">—</div><div class="lbl">Judges /30</div></div>
+  <div id="drive" class="panel">
+    <b id="spd">0</b> <span style="opacity:.6">mph</span>
+    <div class="bar"><i id="rpmBar"></i></div>
+    <div>RPM <span id="rpm">0</span> · GEAR <span id="gear">1</span></div>
+    <div style="opacity:.7">4WS <span id="steerModeTxt">FWD</span> · SUSP <span id="susp">0</span> in</div>
+    <div style="opacity:.55">air <span id="airT">0.0</span>s · best <span id="airBest">0.0</span>s</div>
+  </div>
+  <div id="hint">W/S throttle · A/D steer · R rear-steer · C camera · Space handbrake</div>
+  <div id="msg"></div>
+</div>
+
+<div id="touch">
+  <div id="steerPad"><div id="steerKnob"></div></div>
+  <div class="pedal" id="gas">GAS</div>
+  <div class="pedal" id="brake">BRAKE</div>
+  <div id="steerMode">4WS: FWD</div>
+</div>
+
+<div id="boot">
+  <div class="brand">Monster Jam</div>
+  <div class="name">The Real Finale</div>
+  <div class="sub">ALLEGIANT STADIUM · LAS VEGAS</div>
+  <div class="prog"><i id="bootBar"></i></div>
+  <div class="sub" id="bootTxt">starting engine…</div>
+  <div class="err" id="bootErr"></div>
+</div>
+
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

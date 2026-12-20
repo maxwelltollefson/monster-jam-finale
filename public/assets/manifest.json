@@ -1,0 +1,39 @@
+{
+ "textures": {
+  "brown_mud": {
+   "diff": "assets/tex/brown_mud/brown_mud_diff_2k.jpg",
+   "nor_gl": "assets/tex/brown_mud/brown_mud_nor_gl_2k.jpg",
+   "arm": "assets/tex/brown_mud/brown_mud_arm_2k.jpg"
+  },
+  "muddy_tracks": {
+   "diff": "assets/tex/muddy_tracks/muddy_tracks_diff_2k.jpg",
+   "nor_gl": "assets/tex/muddy_tracks/muddy_tracks_nor_gl_2k.jpg",
+   "arm": "assets/tex/muddy_tracks/muddy_tracks_arm_2k.jpg"
+  },
+  "metal_plate": {
+   "diff": "assets/tex/metal_plate/metal_plate_diff_2k.jpg",
+   "nor_gl": "assets/tex/metal_plate/metal_plate_nor_gl_2k.jpg",
+   "arm": "assets/tex/metal_plate/metal_plate_arm_2k.jpg"
+  },
+  "rubber_tiles": {
+   "diff": "assets/tex/rubber_tiles/rubber_tiles_diff_2k.jpg",
+   "nor_gl": "assets/tex/rubber_tiles/rubber_tiles_nor_gl_2k.jpg",
+   "arm": "assets/tex/rubber_tiles/rubber_tiles_arm_2k.jpg"
+  },
+  "concrete_floor_01": {
+   "diff": "assets/tex/concrete_floor_01/concrete_floor_01_diff_2k.jpg",
+   "nor_gl": "assets/tex/concrete_floor_01/concrete_floor_01_nor_gl_2k.jpg",
+   "arm": "assets/tex/concrete_floor_01/concrete_floor_01_arm_2k.jpg"
+  }
+ },
+ "models": {
+  "flood_lights": "assets/models/flood_lights/flood_lights_1k.gltf",
+  "old_tyre": "assets/models/old_tyre/old_tyre_1k.gltf",
+  "portable_searchlight": "assets/models/portable_searchlight/portable_searchlight_1k.gltf",
+  "concrete_road_barrier_02": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf",
+  "covered_car": "assets/models/covered_car/covered_car_1k.gltf"
+ },
+ "hdris": [
+  "assets/hdri/stadium_01_1k.hdr"
+ ]
+}
