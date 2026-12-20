@@ -5,9 +5,12 @@
     "driver": "Bari Musawwir",
     "body": "assets/models/trucks/zombie/body.glb",
     "skin": "BM_Skin_Zombie_b.color.dds",
+    "bodySource": "2008CustomZombie/2008CustomZombie.dae",
+    "skinSource": "2008CustomZombie/BM_Skin_Zombie_b.color.dds",
     "lengthM": 5.18,
     "tris": 59993,
-    "bytes": 2203396
+    "bytes": 2203396,
+    "note": "Pack skin 'Zombie' (2008CustomZombie/skin.materials.json)."
   },
   "report": {
     "id": "zombie",

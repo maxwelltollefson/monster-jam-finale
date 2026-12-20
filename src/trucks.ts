@@ -32,28 +32,62 @@ export interface TruckDef {
 
 export const DEFAULT_TRUCK_ID = 'sonuvadigger';
 
-/** Menu content before (or without) the generated catalog. */
+/** Menu content before (or without) the generated catalog. Mirrors trucks.json (tools/convert_trucks.py). */
 export const FALLBACK_TRUCKS: TruckDef[] = [
   {
     id: 'sonuvadigger',
     name: 'Son-uva Digger',
     driver: 'Ryan Anderson',
     body: 'assets/models/trucks/sonuvadigger/body.glb',
-    skin: 'sonuvadigger',
+    skin: 'BM_Skin_SonUvaDigger2024_b.color.dds',
+    lengthM: 5.18,
   },
   {
     id: 'gravedigger',
     name: 'Grave Digger',
-    driver: 'Adam Anderson',
+    driver: 'Dennis Anderson',
     body: 'assets/models/trucks/gravedigger/body.glb',
-    skin: 'gravedigger',
+    skin: 'BM_skin_GraveDiggerGrandma2012.color.dds',
+    lengthM: 5.18,
+  },
+  {
+    id: 'gravediggerlegend',
+    name: 'Grave Digger the Legend',
+    driver: 'Adam Anderson',
+    body: 'assets/models/trucks/gravediggerlegend/body.glb',
+    skin: 'BM_skin_GraveDiggerTheLegend2011_b.color.dds',
+    lengthM: 5.18,
   },
   {
     id: 'megalodon',
     name: 'Megalodon',
-    driver: 'Todd LeDuc',
+    driver: 'Multiple drivers',
     body: 'assets/models/trucks/megalodon/body.glb',
-    skin: 'megalodon',
+    skin: 'BM_Skin_2017CustomShark_Megalodon.color.dds',
+    lengthM: 5.18,
+  },
+  {
+    id: 'dragon',
+    name: 'Dragon',
+    driver: 'Coty Saucier',
+    body: 'assets/models/trucks/dragon/body.glb',
+    skin: 'BM_Skin_Dragon.color.dds',
+    lengthM: 5.18,
+  },
+  {
+    id: 'zombie',
+    name: 'Zombie',
+    driver: 'Bari Musawwir',
+    body: 'assets/models/trucks/zombie/body.glb',
+    skin: 'BM_Skin_Zombie_b.color.dds',
+    lengthM: 5.18,
+  },
+  {
+    id: 'fordf150',
+    name: 'Ford F-150',
+    driver: '',
+    body: 'assets/models/trucks/fordf150/body.glb',
+    lengthM: 5.18,
   },
 ];
 

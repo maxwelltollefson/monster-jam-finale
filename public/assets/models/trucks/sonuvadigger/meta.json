@@ -5,9 +5,12 @@
     "driver": "Ryan Anderson",
     "body": "assets/models/trucks/sonuvadigger/body.glb",
     "skin": "BM_Skin_SonUvaDigger2024_b.color.dds",
+    "bodySource": "1951FordPanelVan/BM_Body_1951FordPanelVan.dae",
+    "skinSource": "1948WillysPanelVan/BM_Skin_SonUvaDigger2024_b.color.dds",
     "lengthM": 5.18,
     "tris": 59978,
-    "bytes": 2541488
+    "bytes": 2541488,
+    "note": "Son-uva Digger livery (pack: 1948WillysPanelVan, the real Son-uva Digger body; pack default = SonUvaDigger2024). That body ships no .dae, so the shell is the 1951 Ford panel van - the only panel-van mesh in the pack."
   },
   "report": {
     "id": "sonuvadigger",

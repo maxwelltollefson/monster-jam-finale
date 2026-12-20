@@ -5,39 +5,64 @@
     "driver": "Ryan Anderson",
     "body": "assets/models/trucks/sonuvadigger/body.glb",
     "skin": "BM_Skin_SonUvaDigger2024_b.color.dds",
+    "bodySource": "1951FordPanelVan/BM_Body_1951FordPanelVan.dae",
+    "skinSource": "1948WillysPanelVan/BM_Skin_SonUvaDigger2024_b.color.dds",
     "lengthM": 5.18,
     "tris": 59978,
-    "bytes": 2541488
+    "bytes": 2541488,
+    "note": "Son-uva Digger livery (pack: 1948WillysPanelVan, the real Son-uva Digger body; pack default = SonUvaDigger2024). That body ships no .dae, so the shell is the 1951 Ford panel van - the only panel-van mesh in the pack."
   },
   {
     "id": "gravedigger",
     "name": "Grave Digger",
     "driver": "Dennis Anderson",
     "body": "assets/models/trucks/gravedigger/body.glb",
-    "skin": "BM_skin_GraveDiggerTheLegend2011_b.color.dds",
+    "skin": "BM_skin_GraveDiggerGrandma2012.color.dds",
+    "bodySource": "1951FordPanelVan/BM_Body_1951FordPanelVan.dae",
+    "skinSource": "1951FordPanelVan/BM_skin_GraveDiggerGrandma2012.color.dds",
     "lengthM": 5.18,
     "tris": 59978,
-    "bytes": 2412676
+    "bytes": 2450376,
+    "note": "Grave Digger 1 'Grandma' livery - the original 1951 Ford Panel Van Grave Digger (Dennis Anderson). The modern Grave Digger fleet (1950 Chevy panel van, skins GraveDigger18..45) ships no mesh in the pack, so its livery cannot be used on this shell without clipping the wordmark."
+  },
+  {
+    "id": "gravediggerlegend",
+    "name": "Grave Digger the Legend",
+    "driver": "Adam Anderson",
+    "body": "assets/models/trucks/gravediggerlegend/body.glb",
+    "skin": "BM_skin_GraveDiggerTheLegend2011_b.color.dds",
+    "bodySource": "1951FordPanelVan/BM_Body_1951FordPanelVan.dae",
+    "skinSource": "1951FordPanelVan/BM_skin_GraveDiggerTheLegend2011_b.color.dds",
+    "lengthM": 5.18,
+    "tris": 59978,
+    "bytes": 2412676,
+    "note": "Grave Digger the Legend (FELD, 2011-2015, driven by Adam Anderson) - a 1951 Ford Panel Van, so this mesh IS the truck's real body."
   },
   {
     "id": "megalodon",
     "name": "Megalodon",
-    "driver": "Alex Blackwell",
+    "driver": "Multiple drivers",
     "body": "assets/models/trucks/megalodon/body.glb",
     "skin": "BM_Skin_2017CustomShark_Megalodon.color.dds",
+    "bodySource": "2017CustomShark/BM_Body_2017CustomShark.dae",
+    "skinSource": "2017CustomShark/BM_Skin_2017CustomShark_Megalodon.color.dds",
     "lengthM": 5.18,
     "tris": 59986,
-    "bytes": 2274048
+    "bytes": 2274048,
+    "note": "FELD-owned custom shark body (pack: 2017CustomShark). Megalodon is a multi-driver truck - the pack ships 16 driver-named Megalodon skins (Sanford, Tulachka, Crocker, Zimmer, Nock, Blackwell, ...), so no single driver is claimed here."
   },
   {
     "id": "dragon",
     "name": "Dragon",
     "driver": "Coty Saucier",
     "body": "assets/models/trucks/dragon/body.glb",
-    "skin": "BM_Skin_2018CustomDragon_Dragon.color.dds",
+    "skin": "BM_Skin_Dragon.color.dds",
+    "bodySource": "2018CustomDragon/BM_Body_2018CustomDragon.dae",
+    "skinSource": "2018CustomDragon/BM_Skin_Dragon.color.dds",
     "lengthM": 5.18,
     "tris": 38906,
-    "bytes": 1572108
+    "bytes": 1572092,
+    "note": "Pack skin 'Dragon' (2018CustomDragon/skin.materials.json). Dragon Ice and DragonFire liveries ship in the same folder."
   },
   {
     "id": "zombie",
@@ -45,18 +70,24 @@
     "driver": "Bari Musawwir",
     "body": "assets/models/trucks/zombie/body.glb",
     "skin": "BM_Skin_Zombie_b.color.dds",
+    "bodySource": "2008CustomZombie/2008CustomZombie.dae",
+    "skinSource": "2008CustomZombie/BM_Skin_Zombie_b.color.dds",
     "lengthM": 5.18,
     "tris": 59993,
-    "bytes": 2203396
+    "bytes": 2203396,
+    "note": "Pack skin 'Zombie' (2008CustomZombie/skin.materials.json)."
   },
   {
     "id": "fordf150",
     "name": "Ford F-150",
-    "driver": "Blue Thunder",
+    "driver": "",
     "body": "assets/models/trucks/fordf150/body.glb",
-    "skin": "BM_Body_2008FordF150.dae",
+    "skin": null,
+    "bodySource": "2008FordF150/BM_Body_2008FordF150.dae",
+    "skinSource": null,
     "lengthM": 5.18,
     "tris": 59987,
-    "bytes": 3022436
+    "bytes": 3022436,
+    "note": "Bare 2008 Ford F-150 shell - the Blue Thunder body style (FELD, 2001-2011 and 2013-2023). The pack ships no Blue Thunder livery or driver for it, so this is the untextured shell only; no driver is claimed."
   }
 ]

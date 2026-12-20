@@ -1,0 +1,384 @@
+{
+  "catalog": {
+    "id": "gravediggerlegend",
+    "name": "Grave Digger the Legend",
+    "driver": "Adam Anderson",
+    "body": "assets/models/trucks/gravediggerlegend/body.glb",
+    "skin": "BM_skin_GraveDiggerTheLegend2011_b.color.dds",
+    "bodySource": "1951FordPanelVan/BM_Body_1951FordPanelVan.dae",
+    "skinSource": "1951FordPanelVan/BM_skin_GraveDiggerTheLegend2011_b.color.dds",
+    "lengthM": 5.18,
+    "tris": 59978,
+    "bytes": 2412676,
+    "note": "Grave Digger the Legend (FELD, 2011-2015, driven by Adam Anderson) - a 1951 Ford Panel Van, so this mesh IS the truck's real body."
+  },
+  "report": {
+    "id": "gravediggerlegend",
+    "materials": [
+      {
+        "mat": "BM_Body_1951FordPanelVan",
+        "mode": "skin",
+        "base": "BM_skin_GraveDiggerTheLegend2011_b.color.dds",
+        "normal": "BM_body_1951FordPanelVan_n.normal.dds"
+      },
+      {
+        "mat": "BM_Body_1951FordPanelVan_Lens_L",
+        "mode": "json",
+        "base": "BM_Body_1951FordPanelVan_B.color.dds",
+        "normal": "BM_body_1951FordPanelVan_n.normal.dds"
+      },
+      {
+        "mat": "BM_Body_1951FordPanelVan_Lens_R",
+        "mode": "json",
+        "base": "BM_Body_1951FordPanelVan_B.color.dds",
+        "normal": "BM_body_1951FordPanelVan_n.normal.dds"
+      },
+      {
+        "mat": "BM_Body_1951FordPanelVan_Lights_L",
+        "mode": "json",
+        "base": "BM_Body_1951FordPanelVan_B.color.dds",
+        "normal": "BM_body_1951FordPanelVan_n.normal.dds"
+      },
+      {
+        "mat": "BM_Body_1951FordPanelVan_Lights_R",
+        "mode": "json",
+        "base": "BM_Body_1951FordPanelVan_B.color.dds",
+        "normal": "BM_body_1951FordPanelVan_n.normal.dds"
+      },
+      {
+        "mat": "BM_Bolts",
+        "base": null
+      },
+      {
+        "mat": "BM_Chassis_CRD3",
+        "base": null
+      },
+      {
+        "mat": "BM_Fiberglass",
+        "base": null
+      },
+      {
+        "mat": "BM_Lexan",
+        "mode": "glass"
+      },
+      {
+        "mat": "BM_LexanBlack",
+        "mode": "glass"
+      }
+    ],
+    "notes": [],
+    "meshes": 32,
+    "tris_raw": 122272,
+    "size_raw": [
+      1.9801,
+      5.303,
+      1.5248
+    ],
+    "size_scaled": [
+      1.9341,
+      5.18,
+      1.4895
+    ],
+    "scale": 0.976804,
+    "tris": 59978,
+    "shell_pairs": [
+      {
+        "mesh": "BM_Body_1951FordPanelVan_ReardoorWindows",
+        "outer": "BM_Fiberglass",
+        "inner": "BM_Body_1951FordPanelVan",
+        "area_m2": 0.218,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.599,
+          0.401
+        ]
+      },
+      {
+        "mesh": "BM_Body_1951FordPanelVan_Lighthousing_R",
+        "outer": "BM_Body_1951FordPanelVan",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.173,
+        "covered": 1.0,
+        "normal_dot": -0.995,
+        "outward": [
+          0.731,
+          0.269
+        ]
+      },
+      {
+        "mesh": "BM_Body_1951FordPanelVan_CowlPanel",
+        "outer": "BM_Fiberglass",
+        "inner": "BM_Body_1951FordPanelVan",
+        "area_m2": 0.116,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.535,
+          0.465
+        ]
+      },
+      {
+        "mesh": "BM_Body_1951FordPanelVan_BodysidePanel_L",
+        "outer": "BM_Body_1951FordPanelVan",
+        "inner": "BM_Fiberglass",
+        "area_m2": 3.634,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.983,
+          0.017
+        ]
+      },
+      {
+        "mesh": "BM_Body_1951FordPanelVan_BodysidePanel_R",
+        "outer": "BM_Body_1951FordPanelVan",
+        "inner": "BM_Fiberglass",
+        "area_m2": 4.348,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.986,
+          0.014
+        ]
+      },
+      {
+        "mesh": "BM_Body_1951FordPanelVan_Lighthousing_L",
+        "outer": "BM_Body_1951FordPanelVan",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.173,
+        "covered": 1.0,
+        "normal_dot": -0.994,
+        "outward": [
+          0.731,
+          0.269
+        ]
+      },
+      {
+        "mesh": "BM_Body_1951FordPanelVan_ReardoorPanel",
+        "outer": "BM_Body_1951FordPanelVan",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.282,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.883,
+          0.116
+        ]
+      },
+      {
+        "mesh": "BM_Body_1951FordPanelVan_RoofPanel",
+        "outer": "BM_Body_1951FordPanelVan",
+        "inner": "BM_Fiberglass",
+        "area_m2": 3.504,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          1.0,
+          0.0
+        ]
+      },
+      {
+        "mesh": "BM_Body_1951FordPanelVan_GrillPanel",
+        "outer": "BM_Body_1951FordPanelVan",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.382,
+        "covered": 1.0,
+        "normal_dot": -0.99,
+        "outward": [
+          0.859,
+          0.141
+        ]
+      },
+      {
+        "mesh": "BM_Body_1951FordPanelVan_HoodPanel",
+        "outer": "BM_Body_1951FordPanelVan",
+        "inner": "BM_Fiberglass",
+        "area_m2": 4.231,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.936,
+          0.064
+        ]
+      },
+      {
+        "mesh": "BM_Body_1951FordPanelVan_DoorPanel",
+        "outer": "BM_Body_1951FordPanelVan",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.699,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          1.0,
+          0.0
+        ]
+      }
+    ],
+    "shell_setback": [
+      "BM_Body_1951FordPanelVan_ReardoorWindows/BM_Body_1951FordPanelVan",
+      "BM_Body_1951FordPanelVan_Lighthousing_R/BM_Fiberglass",
+      "BM_Body_1951FordPanelVan_CowlPanel/BM_Body_1951FordPanelVan",
+      "BM_Body_1951FordPanelVan_BodysidePanel_L/BM_Fiberglass",
+      "BM_Body_1951FordPanelVan_BodysidePanel_R/BM_Fiberglass",
+      "BM_Body_1951FordPanelVan_Lighthousing_L/BM_Fiberglass",
+      "BM_Body_1951FordPanelVan_ReardoorPanel/BM_Fiberglass",
+      "BM_Body_1951FordPanelVan_RoofPanel/BM_Fiberglass",
+      "BM_Body_1951FordPanelVan_GrillPanel/BM_Fiberglass",
+      "BM_Body_1951FordPanelVan_HoodPanel/BM_Fiberglass",
+      "BM_Body_1951FordPanelVan_DoorPanel/BM_Fiberglass"
+    ],
+    "shell_culled": [
+      "BM_Body_1951FordPanelVan",
+      "BM_Fiberglass"
+    ],
+    "images": [
+      {
+        "name": "BM_Body_1951FordPanelVan_B.color.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "BM_body_1951FordPanelVan_n.normal.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "BM_skin_GraveDiggerTheLegend2011_b.color.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      }
+    ],
+    "glb": {
+      "tris": 59978,
+      "verts": 56652,
+      "materials": [
+        {
+          "name": "BM_Body_1951FordPanelVan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Fiberglass",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Bolts",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Chassis_CRD3",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_1951FordPanelVan_Lens_L",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Lexan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_LexanBlack",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_1951FordPanelVan_Lights_R",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Body_1951FordPanelVan_Lens_R",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Body_1951FordPanelVan_Lights_L",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        }
+      ],
+      "images": [
+        {
+          "name": "BM_body_1951FordPanelVan_n.normal",
+          "mime": "image/jpeg",
+          "bytes": 33716
+        },
+        {
+          "name": "BM_skin_GraveDiggerTheLegend2011_b.color",
+          "mime": "image/jpeg",
+          "bytes": 82053
+        },
+        {
+          "name": "BM_Body_1951FordPanelVan_B.color",
+          "mime": "image/jpeg",
+          "bytes": 71949
+        }
+      ],
+      "bbox": {
+        "min": [
+          -0.9671,
+          -0.0003,
+          -2.59
+        ],
+        "max": [
+          0.9671,
+          1.4898,
+          2.59
+        ]
+      },
+      "bytes": 2412676,
+      "binBytes": 2371780
+    },
+    "bytes": 2412676,
+    "blend": [],
+    "over_budget": {
+      "bytes": false,
+      "tris": false
+    }
+  }
+}

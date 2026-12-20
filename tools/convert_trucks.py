@@ -48,6 +48,30 @@ JPEG_QUALITY = 88
 # ---------------------------------------------------------------------------
 # Truck table.  "skin" paths are relative to BODIES so a livery that ships in a
 # different body folder can still be used.
+#
+# Identity audit (see the pack's own <Body>/skin.materials.json, which is the
+# authoritative skin -> body table, plus the .dae files that are actually present):
+#
+#   1948WillysPanelVan  ->  Son-uva Digger 2020/2020WR/2022/2023Nitro/2024/2025/2026
+#                            (NO .dae in the pack - only a compiled .cached.dts)
+#   1950ChevyPanelVan   ->  Grave Digger 18..45 (the modern fleet), 125 skins
+#                            (NO .dae in the pack - only a compiled .cached.dts)
+#   1951FordPanelVan    ->  Grave Digger The Legend 2011..2017 + Debut
+#                            Grave Digger Grandma (GD1, the original) 2012/2017/2025
+#                            (the ONLY panel-van .dae shipped)
+#   2008CustomZombie    ->  Zombie
+#   2017CustomShark     ->  Megalodon
+#   2018CustomDragon    ->  Dragon / Dragon Ice
+#   2008FordF150        ->  no livery at all in the pack (Blue Thunder's real body
+#                            style is the 2008/2010 Ford F-150, but no Blue Thunder
+#                            skin ships here, so none is invented for it)
+#
+# The 1948 Willys and 1950 Chevy bodies have no mesh in the pack, so every
+# panel-van truck is exported on the 1951 Ford panel-van shell; liveries authored
+# for a different panel-van atlas do not register perfectly on it (the rear-quarter
+# wordmark runs off the panel), which is recorded per truck in "note" and shown in
+# trucks.json.  Nothing here is guessed: each skin is the one the pack's own
+# skin.materials.json assigns to that truck/body.
 # ---------------------------------------------------------------------------
 TRUCKS = [
     {
@@ -58,6 +82,9 @@ TRUCKS = [
         "dae": "BM_Body_1951FordPanelVan.dae",
         "mainMat": "BM_Body_1951FordPanelVan",
         "skin": "1948WillysPanelVan/BM_Skin_SonUvaDigger2024_b.color.dds",
+        "note": ("Son-uva Digger livery (pack: 1948WillysPanelVan, the real Son-uva Digger body; "
+                 "pack default = SonUvaDigger2024). That body ships no .dae, so the shell is the "
+                 "1951 Ford panel van - the only panel-van mesh in the pack."),
     },
     {
         "id": "gravedigger",
@@ -66,16 +93,34 @@ TRUCKS = [
         "dir": "1951FordPanelVan",
         "dae": "BM_Body_1951FordPanelVan.dae",
         "mainMat": "BM_Body_1951FordPanelVan",
+        "skin": "1951FordPanelVan/BM_skin_GraveDiggerGrandma2012.color.dds",
+        "note": ("Grave Digger 1 'Grandma' livery - the original 1951 Ford Panel Van Grave Digger "
+                 "(Dennis Anderson). The modern Grave Digger fleet (1950 Chevy panel van, skins "
+                 "GraveDigger18..45) ships no mesh in the pack, so its livery cannot be used on "
+                 "this shell without clipping the wordmark."),
+    },
+    {
+        "id": "gravediggerlegend",
+        "name": "Grave Digger the Legend",
+        "driver": "Adam Anderson",
+        "dir": "1951FordPanelVan",
+        "dae": "BM_Body_1951FordPanelVan.dae",
+        "mainMat": "BM_Body_1951FordPanelVan",
         "skin": "1951FordPanelVan/BM_skin_GraveDiggerTheLegend2011_b.color.dds",
+        "note": ("Grave Digger the Legend (FELD, 2011-2015, driven by Adam Anderson) - a 1951 Ford "
+                 "Panel Van, so this mesh IS the truck's real body."),
     },
     {
         "id": "megalodon",
         "name": "Megalodon",
-        "driver": "Alex Blackwell",
+        "driver": "Multiple drivers",
         "dir": "2017CustomShark",
         "dae": "BM_Body_2017CustomShark.dae",
         "mainMat": "BM_Body_2017CustomShark",
         "skin": "2017CustomShark/BM_Skin_2017CustomShark_Megalodon.color.dds",
+        "note": ("FELD-owned custom shark body (pack: 2017CustomShark). Megalodon is a multi-driver "
+                 "truck - the pack ships 16 driver-named Megalodon skins (Sanford, Tulachka, "
+                 "Crocker, Zimmer, Nock, Blackwell, ...), so no single driver is claimed here."),
     },
     {
         "id": "dragon",
@@ -84,7 +129,9 @@ TRUCKS = [
         "dir": "2018CustomDragon",
         "dae": "BM_Body_2018CustomDragon.dae",
         "mainMat": "BM_Body_2018CustomDragon",
-        "skin": "2018CustomDragon/BM_Skin_2018CustomDragon_Dragon.color.dds",
+        "skin": "2018CustomDragon/BM_Skin_Dragon.color.dds",
+        "note": ("Pack skin 'Dragon' (2018CustomDragon/skin.materials.json). Dragon Ice and "
+                 "DragonFire liveries ship in the same folder."),
     },
     {
         "id": "zombie",
@@ -94,15 +141,19 @@ TRUCKS = [
         "dae": "2008CustomZombie.dae",
         "mainMat": "BM_Body_2008CustomZombie",
         "skin": "2008CustomZombie/BM_Skin_Zombie_b.color.dds",
+        "note": "Pack skin 'Zombie' (2008CustomZombie/skin.materials.json).",
     },
     {
         "id": "fordf150",
         "name": "Ford F-150",
-        "driver": "Blue Thunder",
+        "driver": "",
         "dir": "2008FordF150",
         "dae": "BM_Body_2008FordF150.dae",
         "mainMat": "BM_Body_2008FordF150",
         "skin": None,                       # no liveries shipped with this body
+        "note": ("Bare 2008 Ford F-150 shell - the Blue Thunder body style (FELD, 2001-2011 and "
+                 "2013-2023). The pack ships no Blue Thunder livery or driver for it, so this is "
+                 "the untextured shell only; no driver is claimed."),
     },
 ]
 
@@ -716,12 +767,18 @@ def convert(truck_id):
         "name": truck["name"],
         "driver": truck["driver"],
         "body": "assets/models/trucks/%s/body.glb" % truck["id"],
-        "skin": os.path.basename(skin_path) if skin_path else os.path.basename(truck["dae"]),
+        # the livery actually painted into the GLB (None when the pack ships none for this body)
+        "skin": os.path.basename(skin_path) if skin_path else None,
+        # provenance, straight from the source tree: which mesh and which livery folder
+        "bodySource": "%s/%s" % (truck["dir"], truck["dae"]),
+        "skinSource": truck["skin"],
         "lengthM": round(max(glb["bbox"]["max"][0] - glb["bbox"]["min"][0],
                              glb["bbox"]["max"][2] - glb["bbox"]["min"][2]), 3),
         "tris": glb["tris"],
         "bytes": glb["bytes"],
     }
+    if truck.get("note"):
+        meta["note"] = truck["note"]
     with open(os.path.join(OUT_ROOT, truck["id"], "meta.json"), "w", encoding="utf-8") as fh:
         json.dump({"catalog": meta, "report": report}, fh, indent=2)
     print("MJTRUCK " + json.dumps({"catalog": meta, "tris": glb["tris"],

@@ -2,12 +2,15 @@
   "catalog": {
     "id": "fordf150",
     "name": "Ford F-150",
-    "driver": "Blue Thunder",
+    "driver": "",
     "body": "assets/models/trucks/fordf150/body.glb",
-    "skin": "BM_Body_2008FordF150.dae",
+    "skin": null,
+    "bodySource": "2008FordF150/BM_Body_2008FordF150.dae",
+    "skinSource": null,
     "lengthM": 5.18,
     "tris": 59987,
-    "bytes": 3022436
+    "bytes": 3022436,
+    "note": "Bare 2008 Ford F-150 shell - the Blue Thunder body style (FELD, 2001-2011 and 2013-2023). The pack ships no Blue Thunder livery or driver for it, so this is the untextured shell only; no driver is claimed."
   },
   "report": {
     "id": "fordf150",

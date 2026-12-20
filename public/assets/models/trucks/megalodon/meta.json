@@ -2,12 +2,15 @@
   "catalog": {
     "id": "megalodon",
     "name": "Megalodon",
-    "driver": "Alex Blackwell",
+    "driver": "Multiple drivers",
     "body": "assets/models/trucks/megalodon/body.glb",
     "skin": "BM_Skin_2017CustomShark_Megalodon.color.dds",
+    "bodySource": "2017CustomShark/BM_Body_2017CustomShark.dae",
+    "skinSource": "2017CustomShark/BM_Skin_2017CustomShark_Megalodon.color.dds",
     "lengthM": 5.18,
     "tris": 59986,
-    "bytes": 2274048
+    "bytes": 2274048,
+    "note": "FELD-owned custom shark body (pack: 2017CustomShark). Megalodon is a multi-driver truck - the pack ships 16 driver-named Megalodon skins (Sanford, Tulachka, Crocker, Zimmer, Nock, Blackwell, ...), so no single driver is claimed here."
   },
   "report": {
     "id": "megalodon",

@@ -4,10 +4,13 @@
     "name": "Grave Digger",
     "driver": "Dennis Anderson",
     "body": "assets/models/trucks/gravedigger/body.glb",
-    "skin": "BM_skin_GraveDiggerTheLegend2011_b.color.dds",
+    "skin": "BM_skin_GraveDiggerGrandma2012.color.dds",
+    "bodySource": "1951FordPanelVan/BM_Body_1951FordPanelVan.dae",
+    "skinSource": "1951FordPanelVan/BM_skin_GraveDiggerGrandma2012.color.dds",
     "lengthM": 5.18,
     "tris": 59978,
-    "bytes": 2412676
+    "bytes": 2450376,
+    "note": "Grave Digger 1 'Grandma' livery - the original 1951 Ford Panel Van Grave Digger (Dennis Anderson). The modern Grave Digger fleet (1950 Chevy panel van, skins GraveDigger18..45) ships no mesh in the pack, so its livery cannot be used on this shell without clipping the wordmark."
   },
   "report": {
     "id": "gravedigger",
@@ -15,7 +18,7 @@
       {
         "mat": "BM_Body_1951FordPanelVan",
         "mode": "skin",
-        "base": "BM_skin_GraveDiggerTheLegend2011_b.color.dds",
+        "base": "BM_skin_GraveDiggerGrandma2012.color.dds",
         "normal": "BM_body_1951FordPanelVan_n.normal.dds"
       },
       {
@@ -253,7 +256,7 @@
         ]
       },
       {
-        "name": "BM_skin_GraveDiggerTheLegend2011_b.color.dds",
+        "name": "BM_skin_GraveDiggerGrandma2012.color.dds",
         "src": [
           4096,
           4096
@@ -346,9 +349,9 @@
           "bytes": 33716
         },
         {
-          "name": "BM_skin_GraveDiggerTheLegend2011_b.color",
+          "name": "BM_skin_GraveDiggerGrandma2012.color",
           "mime": "image/jpeg",
-          "bytes": 82053
+          "bytes": 119755
         },
         {
           "name": "BM_Body_1951FordPanelVan_B.color",
@@ -368,10 +371,10 @@
           2.59
         ]
       },
-      "bytes": 2412676,
-      "binBytes": 2371780
+      "bytes": 2450376,
+      "binBytes": 2409480
     },
-    "bytes": 2412676,
+    "bytes": 2450376,
     "blend": [],
     "over_budget": {
       "bytes": false,
