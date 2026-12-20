@@ -61,33 +61,41 @@ export interface Truck {
 
 function makeTireGeometry(r: number, w: number, rimR: number): THREE.BufferGeometry {
   const hw = w / 2;
+  // Jolt drives this tyre at exactly TRUCK.wheelRadius, so the carcass drops below `r`
+  // and the tread lugs are the outermost surface, never past `r`.
+  const lugDepth = 0.100;            // radial size of one lug block
+  const lugOuter = r - 0.002;        // lug face, a hair inside the rolling radius
+  const crown = lugOuter - 0.052;    // carcass crown radius under the lugs
   // cross section: bead -> sidewall bulge -> shoulder -> tread -> mirror
   const prof: THREE.Vector2[] = [
     new THREE.Vector2(rimR, -hw * 0.72),
     new THREE.Vector2(rimR + 0.09, -hw * 0.95),
     new THREE.Vector2(rimR + 0.26, -hw * 1.00),
-    new THREE.Vector2(r - 0.20, -hw * 1.00),
-    new THREE.Vector2(r - 0.07, -hw * 0.90),
-    new THREE.Vector2(r - 0.012, -hw * 0.66),
-    new THREE.Vector2(r, 0),
-    new THREE.Vector2(r - 0.012, hw * 0.66),
-    new THREE.Vector2(r - 0.07, hw * 0.90),
-    new THREE.Vector2(r - 0.20, hw * 1.00),
+    new THREE.Vector2(crown - 0.146, -hw * 1.00),
+    new THREE.Vector2(crown - 0.040, -hw * 0.90),
+    new THREE.Vector2(crown - 0.012, -hw * 0.66),
+    new THREE.Vector2(crown, 0),
+    new THREE.Vector2(crown - 0.012, hw * 0.66),
+    new THREE.Vector2(crown - 0.040, hw * 0.90),
+    new THREE.Vector2(crown - 0.146, hw * 1.00),
     new THREE.Vector2(rimR + 0.26, hw * 1.00),
     new THREE.Vector2(rimR + 0.09, hw * 0.95),
     new THREE.Vector2(rimR, hw * 0.72),
   ];
   const parts: THREE.BufferGeometry[] = [new THREE.LatheGeometry(prof, 60)];
 
-  // aggressive staggered tread blocks (3 rows, 32 lugs each)
-  const N = 32;
+  // aggressive staggered tread blocks (3 rows, 40 lugs each, deeper lug inset
+  // so the blocks read as blocks instead of a smooth band)
+  const N = 40;
+  const lugW = 0.085;                // tangential width of a lug (pitch ~0.124)
+  const lugL = hw * 0.34;            // axial length of a lug
+  const lugR = lugOuter - lugDepth / 2;
   for (let row = 0; row < 3; row++) {
-    const yOff = (row - 1) * hw * 0.42;
+    const yOff = (row - 1) * hw * 0.44;
     const phase = (row % 2) * (Math.PI / N);
-    const lugR = r - 0.030;
     for (let i = 0; i < N; i++) {
       const a = (i / N) * Math.PI * 2 + phase;
-      const g = new THREE.BoxGeometry(0.115, hw * 0.36, 0.155);
+      const g = new THREE.BoxGeometry(lugDepth, lugL, lugW);
       const m = new THREE.Matrix4().makeRotationY(-a);
       m.setPosition(Math.cos(a) * lugR, yOff, Math.sin(a) * lugR);
       g.applyMatrix4(m);
@@ -143,6 +151,10 @@ function makeSpringGeometry(radius: number, height: number, turns: number, tubeR
   return new THREE.TubeGeometry(curve, N * 3, tubeR, 7, false);
 }
 
+/** Door-window aperture in the side profile, as [z, height-above-ground]. Shared by the
+ *  shell cut-out, the flank decal cut-out and the window trim so the three stay aligned. */
+const APERTURE = { zRear: 0.24, zFront: 1.02, zFrontTop: 0.94, yLow: 2.46, yHigh: 2.94 };
+
 /** 1950 Willys panel van side silhouette, authored as [z, height-above-ground]. */
 function bodyShellGeometry(originH: number, width: number): THREE.BufferGeometry {
   const pts: [number, number][] = [
@@ -156,6 +168,22 @@ function bodyShellGeometry(originH: number, width: number): THREE.BufferGeometry
     if (i === 0) shape.moveTo(v.x, v.y); else shape.lineTo(v.x, v.y);
   });
   shape.closePath();
+
+  // Door-window aperture. The shell is extruded across the full width, so one cut in the
+  // side profile becomes a tunnel through the cab: both door windows get real depth and
+  // the roll cage / driver sit inside it. The cut clears the roof line by >0.15 m, well
+  // beyond the 0.06 m bevel, so the bevel never self-intersects.
+  const win = new THREE.Path();
+  ([
+    [APERTURE.zRear, APERTURE.yLow], [APERTURE.zFront, APERTURE.yLow],
+    [APERTURE.zFrontTop, APERTURE.yHigh], [APERTURE.zRear, APERTURE.yHigh],
+  ] as [number, number][]).forEach(([z, gy], i) => {
+    const v = new THREE.Vector2(z, gy - originH);
+    if (i === 0) win.moveTo(v.x, v.y); else win.lineTo(v.x, v.y);
+  });
+  win.closePath();
+  shape.holes.push(win);
+
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth: width, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.06,
     bevelSegments: 3, steps: 1, curveSegments: 2,
@@ -169,6 +197,39 @@ function bodyShellGeometry(originH: number, width: number): THREE.BufferGeometry
 function tubeCurve(points: number[][], radius: number, seg = 26): THREE.BufferGeometry {
   const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(p[0], p[1], p[2])));
   return new THREE.TubeGeometry(curve, seg, radius, 9, false);
+}
+
+/**
+ * A flank decal plane with a rectangular cut-out (the door-window aperture), UV-mapped
+ * exactly like PlaneGeometry(w, h) so the decal canvas lands where it always did and the
+ * graphics stop at the window instead of floating across the opening.
+ */
+function flankDecalGeometry(
+  w: number, h: number, holeX: [number, number], holeY: [number, number],
+): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(-w / 2, -h / 2);
+  shape.lineTo(w / 2, -h / 2);
+  shape.lineTo(w / 2, h / 2);
+  shape.lineTo(-w / 2, h / 2);
+  shape.closePath();
+  const hole = new THREE.Path();
+  hole.moveTo(holeX[0], holeY[0]);
+  hole.lineTo(holeX[1], holeY[0]);
+  hole.lineTo(holeX[1], holeY[1]);
+  hole.lineTo(holeX[0], holeY[1]);
+  hole.closePath();
+  shape.holes.push(hole);
+  const geo = new THREE.ShapeGeometry(shape, 1);
+  const pos = geo.attributes.position;
+  const uv = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    uv[i * 2] = (pos.getX(i) + w / 2) / w;
+    uv[i * 2 + 1] = (pos.getY(i) + h / 2) / h;
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.computeVertexNormals();
+  return geo;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -200,6 +261,7 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
   root.name = 'Son-uva Digger';
   scene.add(root);
 
+
   // ---------- wheels ----------
   const tireGeo = makeTireGeometry(R, TRUCK.wheelWidth, 0.345);
   const rimGeo = makeRimGeometry(0.345, TRUCK.wheelWidth);
@@ -228,46 +290,205 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
   shell.castShadow = true; shell.receiveShadow = true;
   root.add(shell);
 
-  // livery decals on both flanks (canvas texture, transparent background)
-  const decalGeo = new THREE.PlaneGeometry(3.9, 1.05);
+  // The extrusion puts the painted surface (|x| <= BW/2) 0.06 m outside the authored
+  // silhouette and the flat flank panels at |x| = BW/2 + bevelThickness, so everything
+  // stuck on the body is measured from those planes, not from BW/2.
+  const SHELL_X = BW / 2 + 0.05;     // 0.85 m — outer face of the flat flank panel
+  const TRIM_X = SHELL_X + 0.012;    // 0.862 m — 12 mm proud of the paint
+
+  // livery decals on both flanks (canvas texture, transparent background), trimmed at the
+  // door-window aperture so the graphics stop at the window instead of spanning the opening
+  const decalY = 2.44, decalZ = -0.15;
   for (const sx of [1, -1]) {
-    const decal = new THREE.Mesh(decalGeo, mats.livery);
-    decal.position.set(sx * (BW / 2 + 0.055), 2.44 - O, -0.15);
+    // local +X maps to -Z on the right flank and +Z on the left, so the cut-out mirrors
+    const xA = sx > 0 ? decalZ - APERTURE.zFront : APERTURE.zRear - decalZ;
+    const xB = sx > 0 ? decalZ - APERTURE.zRear : APERTURE.zFront - decalZ;
+    const decal = new THREE.Mesh(
+      flankDecalGeometry(
+        3.9, 1.05,
+        [Math.min(xA, xB), Math.max(xA, xB)],
+        [APERTURE.yLow - decalY, APERTURE.yHigh - decalY],
+      ),
+      mats.livery,
+    );
+    decal.name = sx > 0 ? 'livery-decal-R' : 'livery-decal-L';
+    decal.position.set(sx * (SHELL_X + 0.005), decalY - O, decalZ);
     decal.rotation.y = sx * Math.PI / 2;
     root.add(decal);
   }
 
-  // glass
-  const glassGeo = new THREE.BoxGeometry(0.02, 0.62, 0.78);
+  // ---------- mud decals (mats.mudDecal: alpha-tested splatter, polygon-offset) ----------
+  const mudGeo = new THREE.PlaneGeometry(3.70, 0.60);
   for (const sx of [1, -1]) {
-    const side = new THREE.Mesh(glassGeo, mats.glass);
-    side.position.set(sx * (BW / 2 - 0.01), 2.70 - O, 0.62);
-    root.add(side);
+    const mud = new THREE.Mesh(mudGeo, mats.mudDecal);
+    mud.name = sx > 0 ? 'mud-flank-R' : 'mud-flank-L';
+    mud.position.set(sx * TRIM_X, 2.06 - O, -0.25);
+    mud.rotation.y = sx * Math.PI / 2;
+    mud.renderOrder = 2;   // draw after the livery so splatter sits over the paint work
+    root.add(mud);
   }
-  const windshield = new THREE.Mesh(new THREE.BoxGeometry(BW - 0.22, 0.02, 0.80), mats.glass);
-  windshield.position.set(0, 2.72 - O, 1.24);
-  windshield.rotation.x = -0.72;
+  // tailgate: the rear panel is the wall at |x| <= 0.80, its face runs
+  // z = -2.341 + 0.143 * (y - 2.15), so the decal sits just behind the deepest point.
+  const mudTail = new THREE.Mesh(new THREE.PlaneGeometry(1.44, 0.40), mats.mudDecal);
+  mudTail.name = 'mud-tailgate';
+  mudTail.position.set(0, 2.30 - O, -2.370);
+  mudTail.rotation.y = Math.PI;   // faces -Z, out the back
+  mudTail.renderOrder = 2;
+  root.add(mudTail);
+
+  // ---------- greenhouse: door-window trim, glass, mirrors ----------
+  // The cab interior is the tunnel cut through the shell (see bodyShellGeometry): the
+  // aperture measures z 0.24-1.02, y 2.46-2.94 at the flank and closes to z 0.30-0.96,
+  // y 2.52-2.88 inside, so the cage and driver are framed by the door windows.
+  const trimSill = new THREE.BoxGeometry(0.05, 0.055, 0.92);
+  const trimHeader = new THREE.BoxGeometry(0.05, 0.05, 0.92);
+  const trimPost = new THREE.BoxGeometry(0.05, 0.56, 0.05);
+  const trimMidZ = (APERTURE.zRear + APERTURE.zFront) / 2;
+  const trimMidY = (APERTURE.yLow + APERTURE.yHigh) / 2;
+  for (const sx of [1, -1]) {
+    const sill = new THREE.Mesh(trimSill, mats.frame);
+    sill.name = 'window-trim-sill';
+    sill.position.set(sx * TRIM_X, APERTURE.yLow - 0.025 - O, trimMidZ);
+    const header = new THREE.Mesh(trimHeader, mats.frame);
+    header.name = 'window-trim-header';
+    header.position.set(sx * TRIM_X, APERTURE.yHigh + 0.025 - O, trimMidZ);
+    const bPost = new THREE.Mesh(trimPost, mats.frame);
+    bPost.name = 'window-trim-bpost';
+    bPost.position.set(sx * TRIM_X, trimMidY - O, APERTURE.zRear - 0.025);
+    const aPost = new THREE.Mesh(trimPost, mats.frame);
+    aPost.name = 'window-trim-apost';
+    aPost.position.set(sx * TRIM_X, trimMidY - O, (APERTURE.zFront + APERTURE.zFrontTop) / 2 + 0.025);
+    aPost.rotation.x = -0.165;   // leans with the raked front edge of the aperture
+    for (const bar of [sill, header, bPost, aPost]) {
+      bar.castShadow = true; bar.receiveShadow = true;
+      root.add(bar);
+    }
+  }
+
+  // windscreen: the cowl facet of the shell runs through (y 2.606, z 1.434) with normal
+  // (0, 0.447, 0.894); the glass is laid 20 mm off it at the same rake, in a dark frame.
+  const windshield = new THREE.Group();
+  windshield.name = 'windshield';
+  windshield.position.set(0, 2.836 - O, 1.342);
+  windshield.rotation.x = 1.107;
+  const wsGlass = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.03, 0.28), mats.glass);
+  wsGlass.name = 'glass-windshield';
+  windshield.add(wsGlass);
+  const wsFrameX = new THREE.BoxGeometry(1.34, 0.05, 0.04);
+  const wsFrameZ = new THREE.BoxGeometry(0.04, 0.05, 0.36);
+  for (const sz of [1, -1]) {
+    const bar = new THREE.Mesh(wsFrameX, mats.frame);
+    bar.position.set(0, 0.006, sz * 0.16);
+    windshield.add(bar);
+  }
+  for (const sx of [1, -1]) {
+    const bar = new THREE.Mesh(wsFrameZ, mats.frame);
+    bar.position.set(sx * 0.655, 0.006, 0);
+    windshield.add(bar);
+  }
+  windshield.traverse((o) => { o.castShadow = true; o.receiveShadow = true; });
   root.add(windshield);
-  const rearGlass = new THREE.Mesh(new THREE.BoxGeometry(BW - 0.24, 0.46, 0.02), mats.glass);
-  rearGlass.position.set(0, 2.60 - O, -2.10);
-  rearGlass.rotation.x = 0.2;
+
+  // rear glass: the tailgate wall runs z = -2.341 + 0.143 * (y - 2.15), same slope as
+  // rotation.x = 0.142, so the pane lies flat on it with the frame standing proud.
+  const rearGlass = new THREE.Group();
+  rearGlass.name = 'rear-glass';
+  rearGlass.position.set(0, 2.60 - O, -2.267);
+  rearGlass.rotation.x = 0.142;
+  const rgPane = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.40, 0.03), mats.glass);
+  rgPane.name = 'glass-rear';
+  rearGlass.add(rgPane);
+  const rgFrameY = new THREE.BoxGeometry(1.30, 0.05, 0.05);
+  const rgFrameX = new THREE.BoxGeometry(0.05, 0.50, 0.05);
+  for (const sy of [1, -1]) {
+    const bar = new THREE.Mesh(rgFrameY, mats.frame);
+    bar.position.set(0, sy * 0.225, -0.014);
+    rearGlass.add(bar);
+  }
+  for (const sx of [1, -1]) {
+    const bar = new THREE.Mesh(rgFrameX, mats.frame);
+    bar.position.set(sx * 0.645, 0, -0.014);
+    rearGlass.add(bar);
+  }
+  rearGlass.traverse((o) => { o.castShadow = true; o.receiveShadow = true; });
   root.add(rearGlass);
 
+  // door mirrors on the A-pillar, kept inside the 0.92 m collider half-width
+  const mirrorArmGeo = new THREE.BoxGeometry(0.06, 0.028, 0.028);
+  const mirrorHeadGeo = new THREE.BoxGeometry(0.045, 0.15, 0.09);
+  const mirrorFaceGeo = new THREE.BoxGeometry(0.032, 0.11, 0.012);
+  for (const sx of [1, -1]) {
+    const arm = new THREE.Mesh(mirrorArmGeo, mats.frame);
+    arm.name = 'mirror-arm';
+    arm.position.set(sx * (SHELL_X + 0.035), 2.72 - O, 1.10);
+    arm.castShadow = true;
+    const head = new THREE.Mesh(mirrorHeadGeo, mats.paintDark);
+    head.name = 'mirror-head';
+    head.position.set(sx * (SHELL_X + 0.043), 2.72 - O, 1.10);
+    head.castShadow = true;
+    const face = new THREE.Mesh(mirrorFaceGeo, mats.chrome);
+    face.name = 'mirror-face';
+    face.position.set(sx * (SHELL_X + 0.043), 2.72 - O, 1.048);
+    root.add(arm, head, face);
+  }
+
+  // ---------- driver + roll cage, seen through the door windows ----------
+  const driverMat = new THREE.MeshStandardMaterial({ color: 0x121419, roughness: 0.85, metalness: 0.1 });
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.13, 18, 14), mats.paintDark);
+  helmet.name = 'driver-helmet';
+  helmet.position.set(0, 2.70 - O, 0.60);
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.06, 0.03), mats.accent);
+  visor.name = 'driver-visor';
+  visor.position.set(0, 2.72 - O, 0.715);
+  const shoulders = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.28, 0.30), driverMat);
+  shoulders.name = 'driver-shoulders';
+  shoulders.position.set(0, 2.50 - O, 0.60);
+  const seatBack = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.52, 0.12), driverMat);
+  seatBack.name = 'driver-seat';
+  seatBack.position.set(0, 2.62 - O, 0.40);
+  helmet.castShadow = true; helmet.receiveShadow = true;
+  shoulders.castShadow = true; shoulders.receiveShadow = true;
+  root.add(helmet, visor, shoulders, seatBack);
+
+  // roll cage: main hoop behind the seat, A-pillar legs, door bars (low tube segments)
+  const cageMain = new THREE.Mesh(tubeCurve([
+    [-0.52, 2.34 - O, 0.36], [-0.50, 2.64 - O, 0.32], [-0.36, 2.82 - O, 0.31],
+    [0, 2.85 - O, 0.31],
+    [0.36, 2.82 - O, 0.31], [0.50, 2.64 - O, 0.32], [0.52, 2.34 - O, 0.36],
+  ], 0.03, 12), mats.frame);
+  cageMain.name = 'cage-main-hoop';
+  cageMain.castShadow = true;
+  root.add(cageMain);
+  for (const sx of [1, -1]) {
+    const leg = new THREE.Mesh(tubeCurve([
+      [sx * 0.46, 2.30 - O, 1.02], [sx * 0.48, 2.60 - O, 0.96], [sx * 0.45, 2.80 - O, 0.88],
+    ], 0.03, 8), mats.frame);
+    leg.name = 'cage-a-pillar';
+    const door = new THREE.Mesh(tubeCurve([
+      [sx * 0.50, 2.56 - O, 0.34], [sx * 0.52, 2.58 - O, 0.64], [sx * 0.48, 2.62 - O, 0.92],
+    ], 0.028, 8), mats.frame);
+    door.name = 'cage-door-bar';
+    leg.castShadow = true; door.castShadow = true;
+    root.add(leg, door);
+  }
+
   // grille, headlights (purple LED), bumpers
+  // The shell's nose wall sits at z ~ 2.37-2.38, so the grille and lamps are mounted on
+  // that face rather than buried 50 mm inside it.
   const grille = new THREE.Mesh(new THREE.BoxGeometry(BW * 0.78, 0.30, 0.07), mats.chrome);
-  grille.position.set(0, 2.28 - O, 2.29);
+  grille.position.set(0, 2.28 - O, 2.365);
   root.add(grille);
   const ledMat = new THREE.MeshStandardMaterial({
-    color: 0x1a0a30, emissive: 0x9a55ff, emissiveIntensity: 2.2, roughness: 0.25, metalness: 0.2,
+    color: 0x1a0a30, emissive: 0x9a55ff, emissiveIntensity: 1.1, roughness: 0.25, metalness: 0.2,
   });
   const lampHousing = new THREE.MeshStandardMaterial({ color: 0x1b1d22, roughness: 0.5, metalness: 0.6 });
   for (const sx of [-0.52, 0.52]) {
     const housing = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.155, 0.09, 22), lampHousing);
     housing.rotation.x = Math.PI / 2;
-    housing.position.set(sx, 2.36 - O, 2.26);
+    housing.position.set(sx, 2.36 - O, 2.36);
     const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.125, 0.02, 22), ledMat);
     lens.rotation.x = Math.PI / 2;
-    lens.position.set(sx, 2.36 - O, 2.215);
+    lens.position.set(sx, 2.36 - O, 2.412);
     root.add(housing, lens);
   }
   const bumperF = new THREE.Mesh(new THREE.BoxGeometry(BW + 0.1, 0.16, 0.14), mats.chrome);
@@ -276,15 +497,65 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
   bumperR.position.set(0, 1.96 - O, -2.30);
   root.add(bumperF, bumperR);
   // tail lights + rear plate
-  const tailMat = new THREE.MeshStandardMaterial({ color: 0x3a0508, emissive: 0xd41a1a, emissiveIntensity: 1.6, roughness: 0.4 });
+  const tailMat = new THREE.MeshStandardMaterial({ color: 0x3a0508, emissive: 0xd41a1a, emissiveIntensity: 1.0, roughness: 0.4 });
   for (const sx of [-0.56, 0.56]) {
     const tail = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.16, 0.05), tailMat);
-    tail.position.set(sx, 2.18 - O, -2.30);
+    tail.position.set(sx, 2.18 - O, -2.36);
     root.add(tail);
   }
   const plate = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.24, 0.03), mats.chrome);
   plate.position.set(0, 1.98 - O, -2.33);
   root.add(plate);
+
+  // ---------- hood pins + hinges ----------
+  // The hood/top wall runs y ~ 2.62 at z 1.66 and 2.60 at z 2.0, so the pin plates sit
+  // on those heights with the pins standing 33 mm proud.
+  const pinGeo = new THREE.CylinderGeometry(0.024, 0.024, 0.05, 12);
+  const pinPlateGeo = new THREE.BoxGeometry(0.075, 0.012, 0.075);
+  for (const sx of [-0.60, 0.60]) {
+    for (const [pinY, pinZ] of [[2.643, 1.66], [2.620, 2.00]]) {
+      const pin = new THREE.Mesh(pinGeo, mats.chrome);
+      pin.name = 'hood-pin';
+      pin.position.set(sx, pinY - O, pinZ);
+      pin.castShadow = true;
+      const plate = new THREE.Mesh(pinPlateGeo, mats.frame);
+      plate.name = 'hood-pin-plate';
+      plate.position.set(sx, pinY - O - 0.014, pinZ);
+      root.add(pin, plate);
+    }
+  }
+  const hingeGeo = new THREE.BoxGeometry(0.14, 0.035, 0.07);
+  for (const sx of [-0.58, 0.58]) {
+    const hinge = new THREE.Mesh(hingeGeo, mats.frame);
+    hinge.name = 'hood-hinge';
+    hinge.position.set(sx, 2.670 - O, 1.45);
+    hinge.castShadow = true;
+    root.add(hinge);
+  }
+
+  // ---------- roof clearance-light bar ----------
+  // Roof line measured at y 3.137 (z 1.0) and 3.170 (z 0.9); rail + four amber pods sit
+  // on it with the pod tops level with the highest point of the roof (3.22).
+  const amberMat = new THREE.MeshStandardMaterial({
+    color: 0xffb020, emissive: 0xff9200, emissiveIntensity: 1.7, roughness: 0.32, metalness: 0.1,
+  });
+  const lightBar = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.045, 0.06), mats.chrome);
+  lightBar.name = 'light-bar';
+  lightBar.position.set(0, 3.155 - O, 1.00);
+  lightBar.castShadow = true;
+  root.add(lightBar);
+  const podHousingGeo = new THREE.BoxGeometry(0.155, 0.085, 0.11);
+  const podLensGeo = new THREE.BoxGeometry(0.12, 0.05, 0.02);
+  for (const px of [-0.42, -0.14, 0.14, 0.42]) {
+    const pod = new THREE.Mesh(podHousingGeo, lampHousing);
+    pod.name = 'light-pod';
+    pod.position.set(px, 3.1775 - O, 1.02);
+    pod.castShadow = true;
+    const lens = new THREE.Mesh(podLensGeo, amberMat);
+    lens.name = 'light-pod-lens';
+    lens.position.set(px, 3.1775 - O, 1.083);
+    root.add(pod, lens);
+  }
 
   // blown methanol big block + bug-catcher scoop through the hood
   const hoodY = 2.58 - O;

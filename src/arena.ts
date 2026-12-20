@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { LAYER_NON_MOVING, PhysicsCtx } from './physics';
@@ -6,10 +7,13 @@ import { Materials } from './assets';
 import { buildDirt, Dirt } from './ruts';
 import { buildCars, Cars, CarModel, CarSpot } from './crush';
 
-export const FIELD = { x: 30, z: 18 }; // half extents of the dirt floor (60 x 36 m)
-const APRON = 7;                        // concrete surround width
-const STAND_DEPTH = 17;
-const STAND_HEIGHT = 19;
+export const FIELD = { x: 30, z: 18 };   // dirt floor half extents (60 x 36 m)
+const APRON = 4.5;                        // concrete strip between dirt and the front wall
+
+// stadium bowl
+const BOWL = { a: 34.5, b: 22.5, n: 4, rows: 26, rise: 0.84, run: 0.98, y0: 1.55, seg: 112 };
+
+// ------------------------------------------------------------------ physics ----
 
 function staticBox(ctx: PhysicsCtx, cx: number, cy: number, cz: number, hx: number, hy: number, hz: number, quat?: any) {
   const { Jolt, bodyInterface } = ctx;
@@ -23,139 +27,246 @@ function staticBox(ctx: PhysicsCtx, cx: number, cy: number, cz: number, hx: numb
   return body;
 }
 
-function addConvex(ctx: PhysicsCtx, pts: THREE.Vector3[], mat: THREE.Material, scene: THREE.Scene) {
-  const { Jolt, bodyInterface } = ctx;
-  const geo = new ConvexGeometry(pts);
+// ------------------------------------------------------------------ terrain ----
+
+/** Smooth dirt ramp: subdivided grid with a rounded profile, blended into the floor at its edges. */
+function dirtRamp(scene: THREE.Scene, ctx: PhysicsCtx, mat: THREE.Material,
+  cx: number, cz: number, len: number, wid: number, height: number, yaw = 0, type: 'wedge' | 'mound' = 'wedge') {
+  const NX = 26, NZ = 26;
+  const geo = new THREE.PlaneGeometry(wid, len, NX, NZ);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const cos = Math.cos(yaw), sin = Math.sin(yaw);
+  const pts: THREE.Vector3[] = [];
+  const colors: number[] = [];
+
+  for (let i = 0; i < pos.count; i++) {
+    const lx = pos.getX(i);           // across (width)
+    const lz = pos.getY(i);           // along (length)
+    const u = lx / (wid / 2);         // -1..1
+    let h: number;
+    if (type === 'wedge') {
+      const t = THREE.MathUtils.clamp((lz + len / 2) / len, 0, 1);   // 0 at the foot, 1 at the lip
+      const prof = Math.pow(Math.sin((t * Math.PI) / 2), 1.35);
+      const cross = Math.cos(THREE.MathUtils.clamp(u, -1, 1) * Math.PI / 2);
+      h = height * prof * Math.pow(Math.max(0, cross), 0.55);
+    } else {
+      const r = Math.hypot(lx / (wid / 2), lz / (len / 2));
+      const prof = Math.pow(Math.cos(THREE.MathUtils.clamp(r, 0, 1) * Math.PI / 2), 1.6);
+      h = height * prof;
+    }
+    // lumpy dirt noise so it does not read as a plastic wedge
+    h += Math.sin(lx * 1.7 + cz) * 0.05 + Math.cos(lz * 2.3 + cx) * 0.04 + Math.sin((lx + lz) * 0.9) * 0.03;
+    if (h < 0.02) h = -0.07;          // dip the rim under the floor so there is no seam
+    const wx = cx + lx * cos + lz * sin;
+    const wz = cz - lx * sin + lz * cos;
+    pos.setXYZ(i, wx, h, wz);
+    if (h > 0.05) pts.push(new THREE.Vector3(wx, h * 0.93, wz));
+    // shade: crests lighter/dustier, feet darker
+    const k = THREE.MathUtils.clamp(h / height, 0, 1);
+    const shade = 0.72 + k * 0.42;
+    colors.push(shade, shade * 0.99, shade * 0.97);
+  }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+
+  const hw = wid / 2, hl = len / 2;
+  for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+    const lx = sx * hw, lz = sz * hl;
+    pts.push(new THREE.Vector3(cx + lx * cos + lz * sin, -0.05, cz - lx * sin + lz * cos));
+  }
+
   geo.computeVertexNormals();
+  // the displaced grid inherits PlaneGeometry's winding, which can end up facing the floor
+  {
+    const nrm = geo.attributes.normal as THREE.BufferAttribute;
+    let sumY = 0;
+    for (let i = 0; i < nrm.count; i++) sumY += nrm.getY(i);
+    if (sumY < 0) {
+      const idx = geo.index!;
+      const arr = idx.array as Uint16Array | Uint32Array;
+      for (let i = 0; i < arr.length; i += 3) {
+        const t = arr[i + 1]; arr[i + 1] = arr[i + 2]; arr[i + 2] = t;
+      }
+      idx.needsUpdate = true;
+      geo.computeVertexNormals();
+    }
+  }
   const mesh = new THREE.Mesh(geo, mat);
   mesh.castShadow = true; mesh.receiveShadow = true;
   scene.add(mesh);
 
+  const Jolt = ctx.Jolt;
   const settings = new Jolt.ConvexHullShapeSettings();
-  settings.mMaxConvexRadius = 0.05;
+  settings.mMaxConvexRadius = 0.06;
   for (const p of pts) settings.mPoints.push_back(new Jolt.Vec3(p.x, p.y, p.z));
   const shape = settings.Create().Get();
   const bcs = new Jolt.BodyCreationSettings(shape, new Jolt.RVec3(0, 0, 0), Jolt.Quat.prototype.sIdentity(),
     Jolt.EMotionType_Static, LAYER_NON_MOVING);
-  const body = bodyInterface.CreateBody(bcs);
-  bodyInterface.AddBody(body.GetID(), Jolt.EActivation_DontActivate);
+  const body = ctx.bodyInterface.CreateBody(bcs);
+  ctx.bodyInterface.AddBody(body.GetID(), Jolt.EActivation_DontActivate);
   return { mesh, body };
 }
 
-/** Dirt ramp / mound built from a footprint rectangle and a peak height. */
-function dirtRamp(scene: THREE.Scene, ctx: PhysicsCtx, mat: THREE.Material,
-  cx: number, cz: number, len: number, wid: number, height: number, yaw = 0, type: 'wedge' | 'mound' = 'wedge') {
-  const pts: THREE.Vector3[] = [];
-  const cos = Math.cos(yaw), sin = Math.sin(yaw);
-  const tf = (x: number, y: number, z: number) =>
-    new THREE.Vector3(cx + x * cos + z * sin, y, cz - x * sin + z * cos);
+// ------------------------------------------------------------------ stadium ----
 
-  if (type === 'wedge') {
-    const hw = wid / 2, hl = len / 2;
-    pts.push(tf(-hw, -0.4, -hl), tf(hw, -0.4, -hl));
-    pts.push(tf(hw, height, hl), tf(-hw, height, hl)); // high edge
-    pts.push(tf(-hw, -0.35, hl - 0.5), tf(hw, -0.35, hl - 0.5));
-  } else {
-    const R = len / 2, rw = wid / 2;
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2;
-      pts.push(tf(Math.cos(a) * rw, -0.3, Math.sin(a) * R));
+/** Superellipse outline point at angle t, pushed out by `s` metres, at height y. */
+function ringPoint(t: number, s: number, y: number, out = new THREE.Vector3()) {
+  const c = Math.cos(t), sn = Math.sin(t);
+  const e = 2 / BOWL.n;
+  const px = Math.sign(c) * Math.pow(Math.abs(c), e) * (BOWL.a + s);
+  const pz = Math.sign(sn) * Math.pow(Math.abs(sn), e) * (BOWL.b + s);
+  return out.set(px, y, pz);
+}
+
+/** Horizontal strip (seat deck) between two outline offsets at height y. */
+function ringStrip(s0: number, s1: number, y: number, uvScale = 0.15): THREE.BufferGeometry {
+  const N = BOWL.seg;
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  const A = new THREE.Vector3(), B = new THREE.Vector3();
+  let run = 0;
+  const prev = ringPoint(0, (s0 + s1) / 2, y, new THREE.Vector3());
+  for (let i = 0; i <= N; i++) {
+    const t = (i / N) * Math.PI * 2;
+    ringPoint(t, s0, y, A);
+    ringPoint(t, s1, y, B);
+    run += A.distanceTo(prev) * 0.5 + B.distanceTo(prev) * 0.5;
+    prev.copy(A);
+    pos.push(A.x, A.y, A.z, B.x, B.y, B.z);
+    uv.push(run * uvScale, 0, run * uvScale, (s1 - s0) * uvScale);
+    if (i < N) {
+      const a = i * 2;
+      idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
     }
-    pts.push(tf(0, height, 0));
-    pts.push(tf(0, height * 0.6, R * 0.45), tf(0, height * 0.6, -R * 0.45));
-    pts.push(tf(rw * 0.45, height * 0.6, 0), tf(-rw * 0.45, height * 0.6, 0));
   }
-  return addConvex(ctx, pts, mat, scene);
-}
-
-/** Crush sedan (static for now; crush physics arrives with the damage module). */
-function makeCrushCar(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
-  x: number, y: number, z: number, yaw: number, color: THREE.Color) {
-  const g = new THREE.Group();
-  const bodyMat = mats.carBody.clone();
-  bodyMat.color = color;
-  const lower = new THREE.Mesh(new THREE.BoxGeometry(4.55, 0.72, 1.86), bodyMat);
-  lower.position.y = 0.72 + y;
-  lower.castShadow = true; lower.receiveShadow = true;
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.62, 1.66), bodyMat);
-  cabin.position.set(-0.18, 1.39 + y, 0);
-  cabin.castShadow = true;
-  const glass = new THREE.Mesh(new THREE.BoxGeometry(2.19, 0.46, 1.68), mats.carGlass);
-  glass.position.set(-0.18, 1.42 + y, 0);
-  // sloped windscreen + boot lid so the pile reads as cars, not bricks
-  const wind = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.60, 1.62), mats.carGlass);
-  wind.position.set(0.95, 1.30 + y, 0);
-  wind.rotation.z = 0.62;
-  const hood = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.16, 1.80), bodyMat);
-  hood.position.set(1.62, 1.09 + y, 0);
-  hood.rotation.z = -0.06;
-  const boot = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.18, 1.80), bodyMat);
-  boot.position.set(-1.72, 1.10 + y, 0);
-  g.add(lower, cabin, glass, wind, hood, boot);
-  const wg = new THREE.CylinderGeometry(0.33, 0.33, 0.24, 14);
-  wg.rotateX(Math.PI / 2);
-  for (const [wx, wz] of [[1.45, 0.88], [1.45, -0.88], [-1.45, 0.88], [-1.45, -0.88]]) {
-    const w = new THREE.Mesh(wg, mats.rubber);
-    w.position.set(wx, 0.33 + y, wz);
-    g.add(w);
-  }
-  g.position.set(x, 0, z);
-  g.rotation.y = yaw;
-  scene.add(g);
-
-  const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
-  const Jolt = ctx.Jolt;
-  const jq = new Jolt.Quat(q.x, q.y, q.z, q.w);
-  staticBox(ctx, x, 0.72 + y, z, 2.28, 0.36, 0.93, jq);
-  staticBox(ctx, x, 1.40 + y, z, 1.18, 0.33, 0.85, jq);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
   return g;
 }
 
-/** Single stadium stand: sloped crowd seating facing the field. */
-function standSide(scene: THREE.Scene, mats: Materials, L: number) {
-  const g = new THREE.Group();
-  const hw = L / 2;
-
-  // crowd seating plane (faces -Z, i.e. toward the field)
-  // winding chosen so the seating faces the field (-Z locally)
-  const pos = new Float32Array([
-    -hw, 1.4, 0, hw, STAND_HEIGHT, STAND_DEPTH, hw, 1.4, 0,
-    -hw, 1.4, 0, -hw, STAND_HEIGHT, STAND_DEPTH, hw, STAND_HEIGHT, STAND_DEPTH,
-  ]);
-  const reps = Math.max(1, Math.round(L / 11));
-  const uv = new Float32Array([
-    0, 0, reps, 2.4, reps, 0,
-    0, 0, 0, 2.4, reps, 2.4,
-  ]);
-  const seatGeo = new THREE.BufferGeometry();
-  seatGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  seatGeo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  seatGeo.computeVertexNormals();
-  const seats = new THREE.Mesh(seatGeo, mats.crowd);
-  seats.receiveShadow = false;
-  g.add(seats);
-
-  // front wall under the seating + railing
-  const wall = new THREE.Mesh(new THREE.BoxGeometry(L, 1.4, 0.5), mats.concrete);
-  wall.position.set(0, 0.7, -0.25);
-  g.add(wall);
-
-  // back wall
-  const back = new THREE.Mesh(new THREE.BoxGeometry(L, STAND_HEIGHT + 6, 1.2), mats.paintDark);
-  back.position.set(0, (STAND_HEIGHT + 6) / 2, STAND_DEPTH + 0.6);
-  g.add(back);
-
-  // LED ribbon on the front wall
-  const ribbon = new THREE.Mesh(new THREE.PlaneGeometry(L, 1.05), mats.ledRibbon);
-  ribbon.position.set(0, 0.75, -0.52);
-  ribbon.rotation.y = Math.PI;
-  g.add(ribbon);
-
+/** Vertical strip (riser) between two heights at outline offset s. */
+function ringRiser(s: number, y0: number, y1: number, uvScale = 0.15): THREE.BufferGeometry {
+  const N = BOWL.seg;
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  const A = new THREE.Vector3(), B = new THREE.Vector3();
+  let run = 0;
+  const prev = ringPoint(0, s, y0, new THREE.Vector3());
+  for (let i = 0; i <= N; i++) {
+    const t = (i / N) * Math.PI * 2;
+    ringPoint(t, s, y0, A);
+    ringPoint(t, s, y1, B);
+    run += A.distanceTo(prev);
+    prev.copy(A);
+    pos.push(A.x, A.y, A.z, B.x, B.y, B.z);
+    uv.push(run * uvScale, 0, run * uvScale, (y1 - y0) * uvScale);
+    if (i < N) {
+      const a = i * 2;
+      idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
   return g;
+}
+
+/** One seated spectator (very low poly: torso + head + legs), origin at seat height. */
+function spectatorGeometry(): THREE.BufferGeometry {
+  const torso = new THREE.BoxGeometry(0.44, 0.56, 0.34);
+  torso.translate(0, 0.28, 0);
+  const shoulders = new THREE.BoxGeometry(0.50, 0.16, 0.30);
+  shoulders.translate(0, 0.55, 0);
+  const head = new THREE.IcosahedronGeometry(0.125, 0);
+  head.scale(1, 1.15, 1);
+  head.translate(0, 0.78, 0);
+  const legs = new THREE.BoxGeometry(0.36, 0.22, 0.52);
+  legs.translate(0, 0.11, 0.22);
+  const parts = [torso, shoulders, head, legs].map((g) => (g.index ? g.toNonIndexed() : g));
+  const merged = mergeGeometries(parts, false)!;
+  merged.computeVertexNormals();
+  // skin-toned heads, clothes tinted per instance
+  const n = merged.attributes.position.count;
+  const col = new Float32Array(n * 3).fill(1);
+  const hIdx0 = parts[0].attributes.position.count + parts[1].attributes.position.count - 1; // head spans this range
+  const headStart = parts[0].attributes.position.count + parts[1].attributes.position.count;
+  const headCount = parts[2].attributes.position.count;
+  for (let i = headStart; i < Math.min(n, headStart + headCount); i++) {
+    col[i * 3 + 0] = 0.86; col[i * 3 + 1] = 0.66; col[i * 3 + 2] = 0.52;
+  }
+  merged.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return merged;
+}
+
+function buildCrowd(scene: THREE.Scene, mats: Materials, density: number) {
+  const geo = spectatorGeometry();
+  const dummy = new THREE.Object3D();
+  const P = new THREE.Vector3();
+  const matrices: number[] = [];
+  const colors: number[] = [];
+  const shades = [0x2b3a52, 0x3b3e46, 0x6b2b30, 0x8d8577, 0x24402f, 0x4a3a5c, 0x7a5a34, 0x9aa0a8, 0x1f2733, 0x5c5348];
+  const aisles = 8;
+  const aisleHalf = 0.05;
+
+  for (let r = 0; r < BOWL.rows; r++) {
+    const y = BOWL.y0 + r * BOWL.rise;
+    const sMid = r * BOWL.run + BOWL.run * 0.54;
+    // perimeter of this row
+    let per = 0;
+    let prev = ringPoint(0, sMid, y, new THREE.Vector3());
+    for (let i = 1; i <= 48; i++) {
+      ringPoint((i / 48) * Math.PI * 2, sMid, y, P);
+      per += P.distanceTo(prev);
+      prev.copy(P);
+    }
+    const count = Math.max(8, Math.floor(per / (0.62 / density)));
+    // aisle centre points for this row (world space) so exclusion is measured in metres
+    const aislePts: THREE.Vector3[] = [];
+    for (let a = 0; a < aisles; a++) {
+      aislePts.push(ringPoint((a / aisles) * Math.PI * 2, sMid, y, new THREE.Vector3()));
+    }
+    for (let i = 0; i < count; i++) {
+      const t = (i / count) * Math.PI * 2 + (r % 2) * (Math.PI / count);
+      ringPoint(t, sMid + (Math.random() - 0.5) * 0.3, y, P);
+      let inAisle = false;
+      for (const ap of aislePts) {
+        if (Math.hypot(P.x - ap.x, P.z - ap.z) < 0.75) { inAisle = true; break; }
+      }
+      if (inAisle) continue;
+      if (Math.random() < 0.1) continue;        // some empty seats
+
+      dummy.position.copy(P);
+      dummy.lookAt(P.x * 0.2, y + 1.1, P.z * 0.2);
+      dummy.rotateY(Math.PI);
+      dummy.scale.setScalar(0.8 + Math.random() * 0.2);
+      dummy.updateMatrix();
+      matrices.push(...dummy.matrix.elements);
+      const c = new THREE.Color(shades[(Math.random() * shades.length) | 0]);
+      c.multiplyScalar((0.6 + Math.random() * 0.4) * (1 - 0.42 * (r / BOWL.rows)));
+      colors.push(c.r, c.g, c.b);
+    }
+  }
+
+  const count = colors.length / 3;
+  const inst = new THREE.InstancedMesh(geo, mats.crowd3d, count);
+  inst.instanceMatrix.array.set(matrices);
+  inst.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(colors), 3);
+  inst.instanceMatrix.needsUpdate = true;
+  inst.frustumCulled = false;
+  inst.castShadow = false;
+  inst.receiveShadow = false;
+  scene.add(inst);
+  return count;
 }
 
 function buildStadium(scene: THREE.Scene, mats: Materials) {
-  // concrete apron around the dirt
+  // ---- apron ----
   const apron = new THREE.Mesh(
     new THREE.PlaneGeometry((FIELD.x + APRON) * 2 + 0.5, (FIELD.z + APRON) * 2 + 0.5), mats.concrete);
   apron.rotation.x = -Math.PI / 2;
@@ -163,149 +274,210 @@ function buildStadium(scene: THREE.Scene, mats: Materials) {
   apron.receiveShadow = true;
   scene.add(apron);
 
-  const sx = FIELD.x + APRON, sz = FIELD.z + APRON;
+  // ---- front wall + LED ribbon around the field ----
+  const wall = new THREE.Mesh(ringRiser(0.2, 0.0, BOWL.y0, 0.2), mats.wallConcrete);
+  wall.receiveShadow = true;
+  scene.add(wall);
+  const ribbon = new THREE.Mesh(ringRiser(0.16, BOWL.y0 - 1.05, BOWL.y0 - 0.15, 0.06), mats.ledRibbon);
+  scene.add(ribbon);
 
-  // four stands
-  const north = standSide(scene, mats, sx * 2 + 8);
-  north.position.set(0, 0, sz);
-  scene.add(north);
-  const south = standSide(scene, mats, sx * 2 + 8);
-  south.position.set(0, 0, -sz);
-  south.rotation.y = Math.PI;
-  scene.add(south);
-  const east = standSide(scene, mats, sz * 2 + 8);
-  east.position.set(sx, 0, 0);
-  east.rotation.y = -Math.PI / 2;
-  scene.add(east);
-  const west = standSide(scene, mats, sz * 2 + 8);
-  west.position.set(-sx, 0, 0);
-  west.rotation.y = Math.PI / 2;
-  scene.add(west);
-
-  // roof: dark deck with trusses
-  const roofMat = new THREE.MeshStandardMaterial({ color: 0x0a0c10, roughness: 0.95, metalness: 0.25 });
-  const roofY = STAND_HEIGHT + 7;
-  const roof = new THREE.Mesh(new THREE.BoxGeometry((sx + STAND_DEPTH) * 2, 1.2, (sz + STAND_DEPTH) * 2), roofMat);
-  roof.position.y = roofY;
-  scene.add(roof);
-  const trussMat = new THREE.MeshStandardMaterial({ color: 0x14171c, roughness: 0.8, metalness: 0.5 });
-  for (let i = -6; i <= 6; i++) {
-    const truss = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.0, (sz + STAND_DEPTH) * 2), trussMat);
-    truss.position.set(i * 9.2, roofY - 0.9, 0);
-    scene.add(truss);
+  // ---- seating bowl: rows of deck + riser ----
+  const seatGeos: THREE.BufferGeometry[] = [];
+  const riserGeos: THREE.BufferGeometry[] = [];
+  for (let r = 0; r < BOWL.rows; r++) {
+    const y = BOWL.y0 + r * BOWL.rise;
+    const s0 = r * BOWL.run, s1 = (r + 1) * BOWL.run;
+    seatGeos.push(ringStrip(s0, s1, y));
+    riserGeos.push(ringRiser(s1, y, y + BOWL.rise));
   }
-  for (let i = -3; i <= 3; i++) {
-    const truss = new THREE.Mesh(new THREE.BoxGeometry((sx + STAND_DEPTH) * 2, 0.9, 0.6), trussMat);
-    truss.position.set(0, roofY - 0.8, i * 9.5);
-    scene.add(truss);
-  }
+  const seats = new THREE.Mesh(mergeGeometries(seatGeos, false)!, mats.seatDeck);
+  seats.receiveShadow = true;
+  scene.add(seats);
+  const risers = new THREE.Mesh(mergeGeometries(riserGeos, false)!, mats.riserConcrete);
+  risers.receiveShadow = true;
+  scene.add(risers);
 
-  // videoboard hanging at the south end
-  const board = new THREE.Mesh(new THREE.BoxGeometry(18, 7.6, 0.5), mats.videoboard);
-  board.position.set(0, roofY - 6.5, -(sz - 2));
-  board.rotation.y = 0;
-  scene.add(board);
-  const boardBack = new THREE.Mesh(new THREE.BoxGeometry(18.6, 8.2, 0.3), trussMat);
-  boardBack.position.set(0, roofY - 6.5, -(sz - 1.7));
-  scene.add(boardBack);
-
-  // floodlight banks + volumetric haze cones
-  const lampMat = new THREE.MeshBasicMaterial({ color: 0xfff4de });
-  const hazeMat = new THREE.MeshBasicMaterial({
-    color: 0xffe9c4, transparent: true, opacity: 0.045, depthWrite: false,
-    blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-  });
-  const banks: [number, number][] = [[-26, -17], [26, -17], [-26, 17], [26, 17]];
-  for (const [bx, bz] of banks) {
-    const bank = new THREE.Group();
-    for (let r = 0; r < 2; r++) {
-      for (let c = 0; c < 5; c++) {
-        const lamp = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.22, 1.2), lampMat);
-        lamp.position.set((c - 2) * 2.3, 0, (r - 0.5) * 1.5);
-        bank.add(lamp);
-      }
+  // aisle strips (world-space ~1.1 m wide, scaled per row so the superellipse does not widen them)
+  const aisleGeos: THREE.BufferGeometry[] = [];
+  for (let a = 0; a < 8; a++) {
+    const t = (a / 8) * Math.PI * 2;
+    for (let r = 0; r < BOWL.rows; r++) {
+      const y = BOWL.y0 + r * BOWL.rise;
+      const s0 = r * BOWL.run, s1 = (r + 1) * BOWL.run;
+      const rr = (BOWL.a + BOWL.b) / 2 + r * BOWL.run;
+      const halfAng = Math.min(0.16, 0.55 / rr);
+      const A = ringPoint(t - halfAng, s0, y), B = ringPoint(t + halfAng, s0, y);
+      const C = ringPoint(t - halfAng, s1, y), D = ringPoint(t + halfAng, s1, y);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute([
+        A.x, A.y + 0.03, A.z, B.x, B.y + 0.03, B.z, C.x, C.y + 0.03, C.z,
+        B.x, B.y + 0.03, B.z, D.x, D.y + 0.03, D.z, C.x, C.y + 0.03, C.z,
+      ], 3));
+      g.computeVertexNormals();
+      aisleGeos.push(g);
     }
-    bank.position.set(bx, roofY - 1.8, bz);
-    bank.lookAt(0, 1.5, 0);
-    scene.add(bank);
-
-    // fake light shaft
-    const coneLen = 26;
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(9.5, coneLen, 20, 1, true), hazeMat);
-    cone.position.set(bx * 0.86, roofY - 1.8 - coneLen / 2 + 1, bz * 0.86);
-    scene.add(cone);
-
-    const sp = new THREE.SpotLight(0xfff2dc, 2600, 95, 0.8, 0.6, 1.9);
-    sp.position.set(bx, roofY - 1.8, bz);
-    sp.target.position.set(bx * 0.15, 0, bz * 0.15);
-    scene.add(sp, sp.target);
   }
+  scene.add(new THREE.Mesh(mergeGeometries(aisleGeos, false)!, mats.aisleMat));
+
+  // ---- 3D crowd ----
+  const crowdCount = buildCrowd(scene, mats, 1.15);
+
+  // ---- upper deck (textured ring) + suite band ----
+  const sTop = BOWL.rows * BOWL.run;
+  const yTop = BOWL.y0 + BOWL.rows * BOWL.rise;
+  scene.add(new THREE.Mesh(ringRiser(sTop + 0.2, yTop, yTop + 9), mats.crowd));
+  scene.add(new THREE.Mesh(ringRiser(sTop + 0.1, yTop - 2.0, yTop - 0.5, 0.1), mats.suiteGlow));
+
+  // ---- roof ring + trusses ----
+  const roofDeck = new THREE.Mesh(mergeGeometries([ringStrip(sTop + 0.2, sTop + 27, yTop + 11)], false)!, mats.roofMat);
+  scene.add(roofDeck);
+  const soffit = new THREE.Mesh(mergeGeometries([ringStrip(sTop + 0.2, sTop + 27, yTop + 9.6)], false)!, mats.roofMat);
+  scene.add(soffit);
+
+  const trussGeos: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 16; i++) {
+    const t = (i / 16) * Math.PI * 2;
+    const a = ringPoint(t, 5, yTop + 10.6, new THREE.Vector3());
+    const b = ringPoint(t, sTop + 2, yTop + 10.6, new THREE.Vector3());
+    const dir = new THREE.Vector3().subVectors(b, a);
+    const len = dir.length();
+    const box = new THREE.BoxGeometry(0.42, 0.42, len);
+    const m = new THREE.Matrix4().lookAt(a, b, new THREE.Vector3(0, 1, 0));
+    m.setPosition(new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5));
+    box.applyMatrix4(m);
+    trussGeos.push(box);
+  }
+  for (const rr of [11, 25, sTop]) {
+    const p: number[] = [], idx: number[] = [];
+    const N = 72;
+    for (let i = 0; i <= N; i++) {
+      const t = (i / N) * Math.PI * 2;
+      const pt = ringPoint(t, rr, yTop + 10.2, new THREE.Vector3());
+      p.push(pt.x, pt.y - 0.25, pt.z, pt.x, pt.y + 0.25, pt.z);
+      if (i < N) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((p.length / 3) * 2), 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    trussGeos.push(g);
+  }
+  scene.add(new THREE.Mesh(mergeGeometries(trussGeos, false)!, mats.trussMat));
+
+  // ---- canopy lighting: warm LED strips around the roof fascia and soffit ring ----
+  for (const [sOff, yOff, thick] of [[sTop + 0.4, yTop + 9.4, 0.55], [sTop + 8, yTop + 9.45, 0.4]] as [number, number, number][]) {
+    const strip = new THREE.Mesh(ringRiser(sOff, yTop + yOff, yTop + yOff + thick, 0.02), mats.canopyLed);
+    scene.add(strip);
+  }
+  // soft downlight panel ring under the canopy edge so the roof is never a black void
+  const soffitGlow = new THREE.Mesh(ringStrip(sTop + 2, sTop + 9, yTop + 9.5, 0.02), mats.canopyGlow);
+  scene.add(soffitGlow);
+
+  // ---- hanging videoboard ----
+  const board = new THREE.Mesh(new THREE.BoxGeometry(19, 8.4, 19), mats.videoboard);
+  board.position.y = yTop + 6.2;
+  scene.add(board);
+  const boardFrame = new THREE.Mesh(new THREE.BoxGeometry(20.4, 9.8, 20.4), mats.trussMat);
+  boardFrame.position.y = yTop + 6.2;
+  scene.add(boardFrame);
+  const hanger = new THREE.Mesh(new THREE.BoxGeometry(1.2, 6.5, 1.2), mats.trussMat);
+  hanger.position.y = yTop + 10.6;
+  scene.add(hanger);
+
+  // ---- floodlight rigs + haze ----
+  const banks: [number, number][] = [[-24, -15], [24, -15], [-24, 15], [24, 15], [0, -19], [0, 19]];
+  for (const [bx, bz] of banks) {
+    const rig = new THREE.Group();
+    rig.add(new THREE.Mesh(new THREE.BoxGeometry(9, 0.5, 0.5), mats.trussMat));
+    for (let c = 0; c < 4; c++) {
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.9, 0.9), mats.lampFace);
+      lamp.position.set((c - 1.5) * 2.2, -0.5, 0);
+      rig.add(lamp);
+      const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.1, 0.7, 12, 1, true), mats.trussMat);
+      shade.position.set((c - 1.5) * 2.2, -1.05, 0);
+      rig.add(shade);
+    }
+    rig.position.set(bx, yTop + 7.4, bz);
+    rig.lookAt(0, 1, 0);
+    scene.add(rig);
+
+  }
+
+  return crowdCount;
 }
+
+// ------------------------------------------------------------------ props ----
 
 export interface Arena {
   ready: Promise<void>;
   dirt: Dirt;
   cars: Cars;
+  crowdCount: number;
 }
 
 export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials, carModels: CarModel[] = []): Arena {
   // ---------- dirt floor + apron ground collider ----------
-  staticBox(ctx, 0, -0.5, 0, FIELD.x + APRON, 0.5, FIELD.z + APRON);
+  staticBox(ctx, 0, -0.5, 0, FIELD.x + APRON + 1, 0.5, FIELD.z + APRON + 1);
   const dirt = buildDirt(scene, mats, FIELD.x, FIELD.z);
 
-  // invisible boundary walls so the truck cannot leave the building
+  // invisible boundary walls
   const bx = FIELD.x + APRON, bz = FIELD.z + APRON;
-  staticBox(ctx, bx + 0.6, 4, 0, 0.6, 5, bz + 1);
-  staticBox(ctx, -(bx + 0.6), 4, 0, 0.6, 5, bz + 1);
+  staticBox(ctx, bx + 0.6, 4, 0, 0.6, 5, bz + 22);
+  staticBox(ctx, -(bx + 0.6), 4, 0, 0.6, 5, bz + 22);
   staticBox(ctx, 0, 4, bz + 0.6, bx + 1, 5, 0.6);
   staticBox(ctx, 0, 4, -(bz + 0.6), bx + 1, 5, 0.6);
 
-  buildStadium(scene, mats);
+  const crowdCount = buildStadium(scene, mats);
 
   // ---------- lights ----------
-  const key = new THREE.DirectionalLight(0xfff0d8, 1.95);
-  key.position.set(18, 46, 22);
+  const key = new THREE.DirectionalLight(0xfff1dc, 2.7);
+  key.position.set(16, 52, 24);
   key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048);
-  const d = 30;
-  key.shadow.camera.left = -d; key.shadow.camera.right = d;
-  key.shadow.camera.top = d; key.shadow.camera.bottom = -d;
-  key.shadow.camera.near = 1; key.shadow.camera.far = 120;
-  key.shadow.bias = -0.0007;
-  key.shadow.normalBias = 0.035;
+  key.shadow.mapSize.set(4096, 4096);
+  key.shadow.camera.left = -34; key.shadow.camera.right = 34;
+  key.shadow.camera.top = 30; key.shadow.camera.bottom = -30;
+  key.shadow.camera.near = 1; key.shadow.camera.far = 130;
+  key.shadow.bias = -0.0009;
+  key.shadow.normalBias = 0.05;
+  key.shadow.radius = 3;
   scene.add(key);
 
-  const hemi = new THREE.HemisphereLight(0x2b3a58, 0x1a1410, 0.42);
-  scene.add(new THREE.AmbientLight(0x33405c, 0.55));
-  const fill = new THREE.DirectionalLight(0xbfd4ff, 0.55);
-  fill.position.set(-16, 12, -20);
-  scene.add(fill);
-  scene.add(hemi);
+  scene.add(new THREE.HemisphereLight(0x2b3b5c, 0x241a12, 0.36));
+
+  const floods: [number, number, number][] = [[-26, 30, -16], [26, 30, -16], [-26, 30, 16], [26, 30, 16]];
+  for (const [fx, fy, fz] of floods) {
+    const sp = new THREE.SpotLight(0xffe9c8, 1500, 80, 0.62, 0.75, 1.5);
+    sp.position.set(fx, fy, fz);
+    sp.target.position.set(fx * 0.25, 0, fz * 0.25);
+    scene.add(sp, sp.target);
+  }
+  const rim = new THREE.SpotLight(0x9db8ff, 700, 90, 0.7, 0.9, 1.6);
+  rim.position.set(0, 34, -22);
+  rim.target.position.set(0, 0, 6);
+  scene.add(rim, rim.target);
 
   // ---------- dirt features ----------
   const rampMat = mats.rampDirt;
-  dirtRamp(scene, ctx, rampMat, -19, 0, 9, 7.5, 2.1, Math.PI / 2, 'wedge');   // big launch ramp facing +X
-  dirtRamp(scene, ctx, rampMat, -4, 0, 8, 7.5, 1.7, -Math.PI / 2, 'wedge');   // landing ramp
-  for (let i = 0; i < 3; i++) {
-    dirtRamp(scene, ctx, rampMat, 8 + i * 6.5, -8, 5.2, 5.2, 1.15, 0, 'mound');
-  }
-  dirtRamp(scene, ctx, rampMat, 16, 7, 7.5, 7.5, 1.9, 0, 'mound');            // centre step-up
-  dirtRamp(scene, ctx, rampMat, -22, -11, 8, 6.5, 1.35, 0.4, 'wedge');        // side kicker
+  dirtRamp(scene, ctx, rampMat, -19, 0, 10, 8.2, 2.35, Math.PI / 2, 'wedge');
+  dirtRamp(scene, ctx, rampMat, -5.5, 0, 8.5, 8.2, 1.55, -Math.PI / 2, 'wedge');
+  for (let i = 0; i < 3; i++) dirtRamp(scene, ctx, rampMat, 8 + i * 6.5, -9, 5.4, 5.4, 1.05, 0, 'mound');
+  dirtRamp(scene, ctx, rampMat, 16, 7.5, 8.6, 8.6, 1.85, 0, 'mound');
+  dirtRamp(scene, ctx, rampMat, -22, -11.5, 8, 6.6, 1.25, 0.4, 'wedge');
+  dirtRamp(scene, ctx, rampMat, 9.5, 2.5, 6.4, 6.4, 1.35, 0, 'mound');      // tabletop between the rollers
+  dirtRamp(scene, ctx, rampMat, -8.0, -10.5, 7.5, 6.0, 1.15, 1.15, 'wedge'); // angled kicker off the south lane
 
-  // ---------- crush cars (dynamic, crushable) ----------
+  // ---------- crush cars ----------
   // models: 0 taxi, 1 police, 2 bus, 3 fire truck
   const carLayout: CarSpot[] = [
     [-9.0, 6.5, 0, 0, 0], [-6.4, 6.5, 0, 0, 1], [-1.2, 6.5, 0, 0, 0], [1.6, 6.5, 0, 0, 1],
-    // tight cluster of wrecks (physics stacks them when the truck hits them)
     [2.6, 10.8, 0.05, 0, 0], [2.9, 10.4, 0.35, 0, 1], [5.6, 10.9, -0.1, 0, 1], [5.2, 10.3, -0.45, 0, 0],
-    // school bus across the east end, fire truck across the west
     [19.5, -2.2, Math.PI / 2, 0, 2], [-16.5, 10.4, Math.PI / 2, 0, 3],
-    // loose wrecks
     [-13, -7.5, 0.6, 0, 0], [21.0, -8.0, -0.7, 0, 1],
   ];
   const cars = buildCars(scene, ctx, mats, carLayout, carModels);
 
-  // ---------- photoreal props (Poly Haven CC0 scans) ----------
+  // ---------- props ----------
   const gltf = new GLTFLoader();
   const ready = (async () => {
     const place = (url: string, x: number, y: number, z: number, scale: number, yaw = 0) =>
@@ -337,18 +509,21 @@ export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
       place('./assets/models/old_tyre/old_tyre_1k.gltf', 27.4, 0.02, -11.6, 0.65, 0.9),
       place('./assets/models/covered_car/covered_car_1k.gltf', -26.5, 0, 9.5, 1.15, 0.8),
       place('./assets/models/portable_searchlight/portable_searchlight_1k.gltf', 26.0, 0, 13.5, 1.1, -0.6),
-      place('./assets/models/flood_lights/flood_lights_1k.gltf', -33.5, 0.6, 20.5, 1.6, 0.9),
-      place('./assets/models/flood_lights/flood_lights_1k.gltf', 33.5, 0.6, 20.5, 1.6, -0.9),
-      // downloaded track dressing (CC0 pack)
-      place('./assets/models/prop-barricade/barricade.glb', -8.0, 0, 17.4, 1, 0),
-      place('./assets/models/prop-barricade/barricade.glb', -4.4, 0, 17.4, 1, 0),
-      place('./assets/models/prop-barricade/barricade.glb', 4.4, 0, 17.4, 1, 0),
-      place('./assets/models/prop-barricade/barricade.glb', 8.0, 0, 17.4, 1, 0),
-      place('./assets/models/prop-cones/cones.glb', -16, 0, 15.5, 1.2, 0.4),
+      place('./assets/models/prop-barricade/barricade.glb', -8.0, 0, 17.6, 1, 0),
+      place('./assets/models/prop-barricade/barricade.glb', -4.4, 0, 17.6, 1, 0),
+      place('./assets/models/prop-barricade/barricade.glb', 4.4, 0, 17.6, 1, 0),
+      place('./assets/models/prop-barricade/barricade.glb', 8.0, 0, 17.6, 1, 0),
+      place('./assets/models/prop-cones/cones.glb', -16, 0, 15.2, 1.2, 0.4),
       place('./assets/models/prop-cones/cones.glb', 16, 0, 15.0, 1.2, -0.5),
-      place('./assets/models/prop-cones/cones.glb', 24, 0, -10.0, 1.2, 1.2),
+      place('./assets/models/prop-cones/cones.glb', 24.5, 0, -10.0, 1.2, 1.2),
+      place('./assets/models/prop-cones/cones.glb', 0, 0, 16.4, 1.1, 0.1),
+      place('./assets/models/prop-cones/cones.glb', -20, 0, -16.4, 1.1, 2.4),
+      place('./assets/models/prop-barricade/barricade.glb', -14.0, 0, 17.6, 1, 0),
+      place('./assets/models/prop-barricade/barricade.glb', 14.0, 0, 17.6, 1, 0),
+      place('./assets/models/prop-barricade/barricade.glb', 0.0, 0, -17.4, 1, Math.PI),
+      place('./assets/models/prop-barricade/barricade.glb', 4.0, 0, -17.4, 1, Math.PI),
     ]);
   })();
 
-  return { ready, dirt, cars };
+  return { ready, dirt, cars, crowdCount };
 }

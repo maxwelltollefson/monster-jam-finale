@@ -19,9 +19,24 @@ export interface Materials {
   frame: THREE.MeshStandardMaterial;
   spring: THREE.MeshStandardMaterial;
   livery: THREE.MeshStandardMaterial;
+  mudDecal: THREE.MeshStandardMaterial;
   crowd: THREE.MeshBasicMaterial;
+  crowd3d: THREE.MeshStandardMaterial;
+  seatDeck: THREE.MeshStandardMaterial;
+  riserConcrete: THREE.MeshStandardMaterial;
+  aisleMat: THREE.MeshStandardMaterial;
+  suiteGlow: THREE.MeshBasicMaterial;
+  roofMat: THREE.MeshStandardMaterial;
+  trussMat: THREE.MeshStandardMaterial;
+  lampFace: THREE.MeshBasicMaterial;
+  haze: THREE.MeshBasicMaterial;
+  wallConcrete: THREE.MeshStandardMaterial;
+  canopyLed: THREE.MeshBasicMaterial;
+  canopyGlow: THREE.MeshBasicMaterial;
   ledRibbon: THREE.MeshBasicMaterial;
   videoboard: THREE.MeshBasicMaterial;
+  dustSprite: THREE.Texture;
+  contactShadow: THREE.MeshBasicMaterial;
 }
 
 const TEX_BASE = './assets/tex/';
@@ -49,7 +64,6 @@ function makeLiveryTexture(): THREE.CanvasTexture {
   const g = cv.getContext('2d')!;
   g.clearRect(0, 0, cv.width, cv.height);
 
-  // purple -> electric blue slash field sweeping from the front (right) to the rear (left)
   const field = g.createLinearGradient(1024, 0, 0, 288);
   field.addColorStop(0.0, 'rgba(96,32,190,0.95)');
   field.addColorStop(0.45, 'rgba(40,72,220,0.95)');
@@ -64,7 +78,6 @@ function makeLiveryTexture(): THREE.CanvasTexture {
   g.closePath();
   g.fill();
 
-  // orange/yellow flame licks along the lower front
   const flame = (x0: number, len: number, h: number, hue: number) => {
     g.beginPath();
     g.moveTo(x0, 288);
@@ -79,7 +92,6 @@ function makeLiveryTexture(): THREE.CanvasTexture {
   flame(170, 190, 82, 46);
   flame(100, 130, 58, 16);
 
-  // white pinstripe along the beltline
   g.strokeStyle = 'rgba(255,255,255,0.85)';
   g.lineWidth = 5;
   g.beginPath();
@@ -87,7 +99,6 @@ function makeLiveryTexture(): THREE.CanvasTexture {
   g.bezierCurveTo(700, 34, 420, 76, 60, 40);
   g.stroke();
 
-  // logotype
   g.font = 'italic 900 96px Impact, "Arial Black", sans-serif';
   g.textBaseline = 'middle';
   g.lineWidth = 10;
@@ -105,26 +116,49 @@ function makeLiveryTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** Stadium crowd: rows of coloured dots (reads as 60k people from any camera in the arena). */
+/** Mud splatter for the lower body panels (alpha texture used as a decal). */
+function makeMudTexture(): THREE.CanvasTexture {
+  const cv = document.createElement('canvas');
+  cv.width = 512; cv.height = 256;
+  const g = cv.getContext('2d')!;
+  g.clearRect(0, 0, 512, 256);
+  let seed = 4242;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+  // heavy band along the bottom edge, thinning upward
+  for (let i = 0; i < 1400; i++) {
+    const y = 256 - Math.pow(rnd(), 1.7) * 190;
+    const x = rnd() * 512;
+    const r = 1 + rnd() * 7;
+    const a = 0.12 + rnd() * 0.5 * (1 - (256 - y) / 200);
+    g.fillStyle = `rgba(${72 + rnd() * 30 | 0}, ${54 + rnd() * 24 | 0}, ${36 + rnd() * 18 | 0}, ${a.toFixed(2)})`;
+    g.beginPath();
+    g.ellipse(x, y, r * 1.6, r, rnd() * 3, 0, Math.PI * 2);
+    g.fill();
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Stadium crowd (upper deck only): rows of blobs, reads as a packed stand from distance. */
 function makeCrowdTexture(): THREE.CanvasTexture {
   const cv = document.createElement('canvas');
   cv.width = 512; cv.height = 512;
   const g = cv.getContext('2d')!;
-  g.fillStyle = '#14171f';
+  g.fillStyle = '#0a0c11';
   g.fillRect(0, 0, 512, 512);
   const palette = ['#d8d8de', '#2b3f6b', '#8a2230', '#c9b178', '#1d6b46', '#5a3c86', '#b25a1c', '#dcdcdc', '#33383f'];
   let seed = 1337;
   const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
-  // seat rows
   for (let row = 0; row < 26; row++) {
     const y = row * 20 + 8;
-    g.fillStyle = 'rgba(24,27,34,0.95)';
+    g.fillStyle = 'rgba(20,23,30,0.95)';
     g.fillRect(0, y + 9, 512, 7);
     for (let i = 0; i < 64; i++) {
       const x = i * 8 + 4 + rnd() * 2;
-      if (rnd() < 0.12) continue; // empty seats
+      if (rnd() < 0.14) continue;
       g.fillStyle = palette[Math.floor(rnd() * palette.length)];
-      g.globalAlpha = 0.65 + rnd() * 0.35;
+      g.globalAlpha = 0.55 + rnd() * 0.45;
       g.beginPath();
       g.arc(x, y + rnd() * 3, 2.4 + rnd() * 1.2, 0, Math.PI * 2);
       g.fill();
@@ -134,6 +168,7 @@ function makeCrowdTexture(): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(10, 1.4);
   tex.anisotropy = 4;
   return tex;
 }
@@ -151,78 +186,137 @@ function makeLedRibbonTexture(text: string): THREE.CanvasTexture {
   g.font = '900 78px Impact, "Arial Black", sans-serif';
   g.textBaseline = 'middle';
   g.fillStyle = '#e8ddff';
-  for (let i = 0; i < 4; i++) {
-    g.fillText(text, 30 + i * 512, 68);
-  }
+  for (let i = 0; i < 4; i++) g.fillText(text, 30 + i * 512, 68);
   g.fillStyle = 'rgba(255,170,60,0.85)';
   g.fillRect(0, 0, 2048, 7);
   g.fillRect(0, 121, 2048, 7);
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
-  tex.repeat.set(6, 1);
+  tex.repeat.set(1, 1);
   return tex;
 }
 
 function makeVideoBoardTexture(): THREE.CanvasTexture {
   const cv = document.createElement('canvas');
-  cv.width = 512; cv.height = 256;
+  cv.width = 712; cv.height = 320;
   const g = cv.getContext('2d')!;
-  const grad = g.createLinearGradient(0, 0, 0, 256);
+  const grad = g.createLinearGradient(0, 0, 0, 320);
   grad.addColorStop(0, '#0b0f1c');
   grad.addColorStop(1, '#1a0a2e');
   g.fillStyle = grad;
-  g.fillRect(0, 0, 512, 256);
+  g.fillRect(0, 0, 712, 320);
   g.fillStyle = '#ffd400';
-  g.fillRect(0, 0, 512, 10);
+  g.fillRect(0, 0, 712, 12);
   g.fillStyle = '#ffffff';
-  g.font = '900 54px Impact, "Arial Black", sans-serif';
+  g.font = '900 68px Impact, "Arial Black", sans-serif';
   g.textAlign = 'center';
-  g.fillText('MONSTER JAM', 256, 88);
-  g.font = '700 34px Impact, "Arial Black", sans-serif';
+  g.fillText('MONSTER JAM', 356, 110);
+  g.font = '700 40px Impact, "Arial Black", sans-serif';
   g.fillStyle = '#b98cff';
-  g.fillText('WORLD FINALS · LAS VEGAS', 256, 140);
-  g.font = '700 28px Impact, "Arial Black", sans-serif';
+  g.fillText('WORLD FINALS · LAS VEGAS', 356, 176);
+  g.font = '700 34px Impact, "Arial Black", sans-serif';
   g.fillStyle = '#ffd400';
-  g.fillText('FREESTYLE', 256, 196);
+  g.fillText('FREESTYLE', 356, 246);
   const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Soft elliptical contact shadow blob. */
+function makeContactShadowTexture(): THREE.Texture {
+  const cv = document.createElement('canvas');
+  cv.width = 128; cv.height = 128;
+  const g = cv.getContext('2d')!;
+  const gr = g.createRadialGradient(64, 64, 4, 64, 64, 62);
+  gr.addColorStop(0, 'rgba(0,0,0,0.85)');
+  gr.addColorStop(0.55, 'rgba(0,0,0,0.45)');
+  gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Radial gradient used for dust puffs. */
+function makeDustTexture(): THREE.Texture {
+  const cv = document.createElement('canvas');
+  cv.width = 64; cv.height = 64;
+  const g = cv.getContext('2d')!;
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(198,170,132,0.85)');
+  gr.addColorStop(0.45, 'rgba(170,142,106,0.42)');
+  gr.addColorStop(1, 'rgba(150,124,92,0)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Equirect backdrop: dark arena roof fading into warm haze at the horizon. */
+function makeBackdropTexture(): THREE.Texture {
+  const cv = document.createElement('canvas');
+  cv.width = 1024; cv.height = 512;
+  const g = cv.getContext('2d')!;
+  const gr = g.createLinearGradient(0, 0, 0, 512);
+  gr.addColorStop(0.0, '#05060a');
+  gr.addColorStop(0.42, '#0a0d16');
+  gr.addColorStop(0.62, '#191622');
+  gr.addColorStop(0.78, '#2a2030');
+  gr.addColorStop(1.0, '#0b0a0e');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 1024, 512);
+  // faint glow band from the stands
+  const gl = g.createRadialGradient(512, 330, 10, 512, 330, 420);
+  gl.addColorStop(0, 'rgba(96,70,120,0.35)');
+  gl.addColorStop(1, 'rgba(20,16,30,0)');
+  g.fillStyle = gl;
+  g.fillRect(0, 0, 1024, 512);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
 export async function loadMaterials(renderer: THREE.WebGLRenderer, scene: THREE.Scene): Promise<Materials> {
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
-  const aniso = Math.min(8, maxAniso);
+  const aniso = Math.min(16, maxAniso);
   const loader = new THREE.TextureLoader();
 
-  // ---- HDRI: stadium_01 for image-based lighting / reflections ----
+  // ---- HDRI: image-based lighting / reflections ----
   try {
     const hdr = await new HDRLoader().loadAsync('./assets/hdri/stadium_01_1k.hdr');
     hdr.mapping = THREE.EquirectangularReflectionMapping;
     const pmrem = new THREE.PMREMGenerator(renderer);
     const env = pmrem.fromEquirectangular(hdr).texture;
     scene.environment = env;
-    scene.environmentIntensity = 0.42;
+    scene.environmentIntensity = 0.55;
     hdr.dispose();
     pmrem.dispose();
   } catch (e) {
     console.warn('[assets] HDRI failed, continuing without IBL', e);
   }
+  scene.background = makeBackdropTexture();
+  scene.backgroundIntensity = 0.9;
 
-  const mud = loadSet(loader, 'brown_mud', [20, 12], aniso);
-  const mud2 = loadSet(loader, 'muddy_tracks', [12, 8], aniso);
+  const mud = loadSet(loader, 'brown_mud', [9, 6], aniso);
+  const mud2 = loadSet(loader, 'muddy_tracks', [7, 5], aniso);
   const steel = loadSet(loader, 'metal_plate', [3, 3], aniso);
   const rubberTex = loadSet(loader, 'rubber_tiles', [3, 3], aniso);
   const concrete = loadSet(loader, 'concrete_floor_01', [6, 6], aniso);
 
   const dirt = new THREE.MeshStandardMaterial({
     map: mud.map, normalMap: mud.nor, roughnessMap: mud.arm, metalnessMap: mud.arm, aoMap: mud.arm,
-    roughness: 1, metalness: 0, color: 0x8a7c68, normalScale: new THREE.Vector2(1.5, 1.5),
+    roughness: 1, metalness: 0, color: 0x8e7c64, normalScale: new THREE.Vector2(2.3, 2.3),
+    vertexColors: true,
   });
 
   const dirtRough = new THREE.MeshStandardMaterial({
     map: mud2.map, normalMap: mud2.nor, roughnessMap: mud2.arm, aoMap: mud2.arm,
-    roughness: 1, metalness: 0, color: 0x7d705c, normalScale: new THREE.Vector2(1.3, 1.3),
+    roughness: 1, metalness: 0, color: 0x9c8a74, normalScale: new THREE.Vector2(1.6, 1.6),
+    vertexColors: true,
   });
   const rampDirt = dirtRough.clone();
 
@@ -232,27 +326,27 @@ export async function loadMaterials(renderer: THREE.WebGLRenderer, scene: THREE.
   });
 
   const chrome = new THREE.MeshStandardMaterial({
-    color: 0xf4f6fa, metalness: 1.0, roughness: 0.07, envMapIntensity: 3.4,
+    color: 0xf4f6fa, metalness: 1.0, roughness: 0.07, envMapIntensity: 3.0,
     normalMap: steel.nor, normalScale: new THREE.Vector2(0.2, 0.2),
   });
 
   const rim = new THREE.MeshStandardMaterial({
-    color: 0xa8adb6, metalness: 1.0, roughness: 0.30, envMapIntensity: 1.8,
+    color: 0xa8adb6, metalness: 1.0, roughness: 0.30, envMapIntensity: 2.0,
     normalMap: steel.nor, normalScale: new THREE.Vector2(0.5, 0.5),
   });
 
   const frame = new THREE.MeshStandardMaterial({
-    color: 0x1c1f25, metalness: 0.85, roughness: 0.42, envMapIntensity: 1.2,
+    color: 0x1c1f25, metalness: 0.85, roughness: 0.42, envMapIntensity: 1.3,
     normalMap: steel.nor, normalScale: new THREE.Vector2(0.6, 0.6),
   });
 
   const spring = new THREE.MeshStandardMaterial({
-    color: 0xd7dbe2, metalness: 1.0, roughness: 0.18, envMapIntensity: 2.2,
+    color: 0xd7dbe2, metalness: 1.0, roughness: 0.18, envMapIntensity: 2.4,
   });
 
   const concreteMat = new THREE.MeshStandardMaterial({
     map: concrete.map, normalMap: concrete.nor, roughnessMap: concrete.arm, aoMap: concrete.arm,
-    roughness: 1, metalness: 0, color: 0x7c828c,
+    roughness: 1, metalness: 0, color: 0x4e535b,
   });
 
   const rubber = new THREE.MeshStandardMaterial({
@@ -263,7 +357,7 @@ export async function loadMaterials(renderer: THREE.WebGLRenderer, scene: THREE.
 
   const paint = new THREE.MeshPhysicalMaterial({
     color: 0x07090f, metalness: 0.6, roughness: 0.22,
-    clearcoat: 1.0, clearcoatRoughness: 0.05, envMapIntensity: 2.8,
+    clearcoat: 1.0, clearcoatRoughness: 0.05, envMapIntensity: 3.0,
   });
 
   const paintDark = new THREE.MeshPhysicalMaterial({
@@ -273,35 +367,70 @@ export async function loadMaterials(renderer: THREE.WebGLRenderer, scene: THREE.
 
   const accent = new THREE.MeshPhysicalMaterial({
     color: 0x8a3cff, metalness: 0.5, roughness: 0.28,
-    clearcoat: 1.0, clearcoatRoughness: 0.08, envMapIntensity: 1.6,
+    clearcoat: 1.0, clearcoatRoughness: 0.08, envMapIntensity: 1.8,
   });
 
   const glass = new THREE.MeshPhysicalMaterial({
     color: 0x0a0f14, metalness: 0.0, roughness: 0.06, transmission: 0.0,
-    opacity: 0.80, transparent: true, envMapIntensity: 2.0,
+    opacity: 0.82, transparent: true, envMapIntensity: 2.2,
   });
 
   const livery = new THREE.MeshStandardMaterial({
     map: makeLiveryTexture(), transparent: true, alphaTest: 0.35,
-    metalness: 0.35, roughness: 0.32, envMapIntensity: 1.4,
+    metalness: 0.35, roughness: 0.32, envMapIntensity: 1.6,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   });
 
-  // self-lit so the stands stay readable in the dark bowl like a real lit stadium
-  const crowdMat = new THREE.MeshBasicMaterial({ map: makeCrowdTexture(), color: 0x9aa2b4, side: THREE.DoubleSide });
-  crowdMat.toneMapped = true;
+  const mudDecal = new THREE.MeshStandardMaterial({
+    map: makeMudTexture(), transparent: true, alphaTest: 0.08, roughness: 0.95, metalness: 0.0,
+    polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, depthWrite: false,
+  });
 
-  const ledRibbon = new THREE.MeshBasicMaterial({ map: makeLedRibbonTexture('MONSTER JAM WORLD FINALS') });
+  // ---- stadium ----
+  const crowdMat = new THREE.MeshBasicMaterial({ map: makeCrowdTexture(), color: 0x6e7688, side: THREE.DoubleSide });
+  const crowd3d = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.94, metalness: 0.0, vertexColors: true });
+
+  const seatDeck = new THREE.MeshStandardMaterial({
+    color: 0x1b2330, roughness: 0.95, metalness: 0.05, map: concrete.map, roughnessMap: concrete.arm,
+    side: THREE.DoubleSide,
+  });
+  const riserConcrete = new THREE.MeshStandardMaterial({
+    map: concrete.map, normalMap: concrete.nor, roughnessMap: concrete.arm, roughness: 1, metalness: 0,
+    color: 0x3d424b, side: THREE.DoubleSide,
+  });
+  const aisleMat = new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.9, metalness: 0.08, side: THREE.DoubleSide });
+  const suiteGlow = new THREE.MeshBasicMaterial({ color: 0xd8a869, side: THREE.DoubleSide });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x232b36, roughness: 0.78, metalness: 0.45, emissive: 0x121822, emissiveIntensity: 0.9, side: THREE.DoubleSide });
+  const trussMat = new THREE.MeshStandardMaterial({ color: 0x2a3038, roughness: 0.55, metalness: 0.7, side: THREE.DoubleSide });
+  const lampFace = new THREE.MeshBasicMaterial({ color: 0xffd9a6, side: THREE.DoubleSide });
+  const haze = new THREE.MeshBasicMaterial({
+    color: 0xffe6c0, transparent: true, opacity: 0.035, depthWrite: false,
+    blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  });
+  const wallConcrete = new THREE.MeshStandardMaterial({
+    color: 0x2a2f37, roughness: 0.92, metalness: 0.05, map: concrete.map, roughnessMap: concrete.arm,
+    side: THREE.DoubleSide,
+  });
+
+  const ledRibbon = new THREE.MeshBasicMaterial({ map: makeLedRibbonTexture('MONSTER JAM WORLD FINALS'), color: 0xcfd0ff, side: THREE.DoubleSide });
+  const canopyLed = new THREE.MeshBasicMaterial({ color: 0xffcf8a, side: THREE.DoubleSide });
+  const canopyGlow = new THREE.MeshBasicMaterial({ color: 0x5b6a82, side: THREE.DoubleSide });
   const videoboard = new THREE.MeshBasicMaterial({ map: makeVideoBoardTexture() });
 
   const carBody = new THREE.MeshStandardMaterial({
-    color: 0x8f9299, metalness: 0.55, roughness: 0.55, envMapIntensity: 0.8,
+    color: 0x8f9299, metalness: 0.55, roughness: 0.55, envMapIntensity: 0.9,
   });
   const carGlass = new THREE.MeshStandardMaterial({ color: 0x0b1016, metalness: 0.2, roughness: 0.25 });
 
   return {
     dirt, dirtRough, steel: steelMat, concrete: concreteMat, paint, paintDark, accent,
     chrome, rubber, glass, rampDirt, carBody, carGlass,
-    rim, frame, spring, livery, crowd: crowdMat, ledRibbon, videoboard,
+    rim, frame, spring, livery, mudDecal, crowd: crowdMat, crowd3d,
+    seatDeck, riserConcrete, aisleMat, suiteGlow, roofMat, trussMat, lampFace, haze, wallConcrete,
+    ledRibbon, videoboard, canopyLed, canopyGlow, dustSprite: makeDustTexture(),
+    contactShadow: new THREE.MeshBasicMaterial({
+      map: makeContactShadowTexture(), transparent: true, opacity: 0.34, depthWrite: false,
+      color: 0x000000, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+    }),
   };
 }

@@ -11,9 +11,33 @@ import { Game, TruckSnapshot } from './game';
 import { Ui } from './ui';
 import { audio } from './audio';
 import { Fireworks, Replay } from './fx';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
+import { Dust } from './dust';
 
 const FIXED_DT = 1 / 120;
 const MAX_STEPS_PER_FRAME = 6;
+
+/** Chase-camera tuning. */
+const CAM_DIST = 12.4;
+const CAM_HEIGHT = 4.9;
+const CAM_LOOK_AHEAD = 4.6;
+const CAM_LOOK_Y = 1.9;
+const CAM_FOV_BASE = 58;
+const CAM_FOV_SPEED_GAIN = 0.22;
+const CAM_FOV_SPEED_CAP = 40; // mph
+/** Landing shake: peak metres of jitter for a full-strength impact. */
+const CAM_SHAKE_MAX = 0.16;
+const CAM_SHAKE_DECAY = 7;
+
+/** Knock-up dust budget: hot loops at 120 Hz must not flood the particle pool. */
+const MAX_PUFFS_PER_STEP = 2;
+
+/** Strength (0..1) of the most recent landing, consumed by the camera shake. */
+let lastLandImpact = 0;
 
 const bootBar = document.getElementById('bootBar') as HTMLElement;
 const bootTxt = document.getElementById('bootTxt') as HTMLElement;
@@ -33,7 +57,8 @@ async function main() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.92;
+  // OutputPass does the tone mapping + sRGB encode now, so the exposure is applied there
+  renderer.toneMappingExposure = 1.15;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -41,12 +66,45 @@ async function main() {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x05070c);
-  scene.fog = new THREE.FogExp2(0x0a0f1c, 0.0075);
+  scene.fog = new THREE.FogExp2(0x191620, 0.0125);
 
   const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.2, 400);
   camera.position.set(0, 6, -16);
 
+  // ---------- post-processing: render -> bloom -> tone map/sRGB -> SMAA ----------
+  // Order matters: OutputPass performs the ACES tone map + sRGB encode, so bloom must run
+  // on the linear HDR buffer before it, and SMAA anti-aliases the final display image.
+  let composer: EffectComposer | null = null;
+  let bloomPass: UnrealBloomPass | null = null;
+  let smaaPass: SMAAPass | null = null;
+  try {
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const c = new EffectComposer(renderer);
+    c.addPass(new RenderPass(scene, camera));
+    bloomPass = new UnrealBloomPass(new THREE.Vector2(vw, vh), 0.26, 0.7, 0.9);
+    c.addPass(bloomPass);
+    c.addPass(new OutputPass());
+    smaaPass = new SMAAPass();
+    c.addPass(smaaPass);
+    c.setPixelRatio(renderer.getPixelRatio());
+    c.setSize(vw, vh); // forwards the size to every pass, bloom and SMAA included
+    composer = c;
+  } catch (e) {
+    console.warn('[post] composer unavailable — rendering direct', e);
+    composer = null;
+    bloomPass = null;
+    smaaPass = null;
+  }
+
+  /** Single render funnel: composer when available, plain forward render otherwise. */
+  function render() {
+    if (composer) composer.render();
+    else renderer.render(scene, camera);
+  }
+
   const mats: Materials = await loadMaterials(renderer, scene);
+  const dust = new Dust(scene, mats.dustSprite);
+  dust.setViewport(window.innerHeight, renderer.getPixelRatio());
 
   progress(46, 'loading wreck models…');
   const carModels = await loadCarModels([
@@ -128,6 +186,10 @@ async function main() {
   const camLook = new THREE.Vector3(0, 2, -6);
   const tmpV = new THREE.Vector3();
   const tmpF = new THREE.Vector3();
+  /** Decaying landing-impact shake (1 = as hard as it gets), driven from afterStep. */
+  let camShake = 0;
+  /** Smoothed speed-driven field of view. */
+  let camFov = camera.fov;
 
   const _up = new THREE.Vector3();
   const _fwd = new THREE.Vector3();
@@ -178,14 +240,39 @@ async function main() {
     const speedMps = tel.speedMph * 0.44704;
     const bp = truck.body.GetPosition();
     _bp.set(bp.GetX(), bp.GetY(), bp.GetZ());
+    // refresh the body frame here: the wheel offsets below must use this step's rotation
+    const bq = truck.body.GetRotation();
+    _q.set(bq.GetX(), bq.GetY(), bq.GetZ(), bq.GetW());
+    const lv = truck.body.GetLinearVelocity();
+    const vxT = lv.GetX();
+    const vzT = lv.GetZ();
+    let puffs = 0;
     // tire stamps: wheel x/z comes from the body transform + the fixed hub offsets
     for (let i = 0; i < 4; i++) {
       if (!tel.contact[i]) continue;
       const sx = i % 2 === 0 ? 1 : -1;
       const sz = i < 2 ? 1 : -1;
       _wp.set(sx * TRUCK.track * 0.5, -0.7, sz * TRUCK.wheelbase * 0.5).applyQuaternion(_q).add(_bp);
-      const dig = 0.00022 + Math.min(0.0024, (tel.wheelSlip[i] ?? 0) * 0.0010);
+      const slip = tel.wheelSlip[i] ?? 0;
+      const dig = 0.00022 + Math.min(0.0024, slip * 0.0010);
       arena.dirt.stamp(_wp.x, _wp.z, dig, 0.55);
+
+      // roost: a contacting tire that is slipping or simply rolling fast throws dust
+      if (puffs >= MAX_PUFFS_PER_STEP) continue;
+      if (slip <= 0.15 && speedMps <= 4) continue;
+      puffs++;
+      const strength = Math.min(1, slip * 0.55 + (speedMps > 4 ? 0.2 : 0));
+      const groundY = Math.max(0.05, _wp.y - TRUCK.wheelRadius);
+      dust.emit(
+        _wp.x + (Math.random() - 0.5) * 0.5,
+        groundY + Math.random() * 0.25,
+        _wp.z + (Math.random() - 0.5) * 0.5,
+        vxT * 0.28 + (Math.random() - 0.5) * 1.8,
+        0.55 + Math.random() * 1.2 + strength * 1.1,
+        vzT * 0.28 + (Math.random() - 0.5) * 1.8,
+        0.55 + Math.random() * 0.45 + strength * 0.35,
+        0.7 + Math.random() * 0.7,
+      );
     }
     const crushEvents = arena.cars.update(dt, _bp, speedMps);
     if (crushEvents > 0) game.noteObstacles(crushEvents);
@@ -195,6 +282,26 @@ async function main() {
     if (prevAirborne && snap.grounded) {
       const s = Math.min(1, Math.abs(prevYVel) / 11);
       if (s > 0.18) audio.impact(s);
+      if (s > 0.04) {
+        lastLandImpact = Math.max(lastLandImpact, s);
+        camShake = Math.max(camShake, s); // camera kick, decays in updateCamera
+        const n = Math.min(20, 12 + Math.round(8 * s));
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * Math.PI * 2 + Math.random() * 0.6;
+          const r = 0.7 + Math.random() * 1.7;
+          const out = 1.4 + Math.random() * 2.4 + s * 2.2;
+          dust.emit(
+            _bp.x + Math.cos(a) * r,
+            Math.max(0.06, snap.y - TRUCK.originHeight + 0.1 + Math.random() * 0.35),
+            _bp.z + Math.sin(a) * r,
+            vxT * 0.35 + Math.cos(a) * out,
+            0.9 + Math.random() * 1.8 + s * 1.6,
+            vzT * 0.35 + Math.sin(a) * out,
+            0.8 + Math.random() * 0.7 + s * 0.6,
+            0.8 + Math.random() * 0.8,
+          );
+        }
+      }
     }
     prevAirborne = !snap.grounded;
     prevYVel = snap.yVel;
@@ -222,6 +329,12 @@ async function main() {
 
   let menuAngle = 0;
 
+  /** Ease the lens home when the chase cam is not driving it. */
+  function relaxFov(dt: number) {
+    camFov += (62 - camFov) * (1 - Math.exp(-dt * 4));
+    if (Math.abs(camera.fov - camFov) > 0.01) { camera.fov = camFov; camera.updateProjectionMatrix(); }
+  }
+
   function updateCamera(dt: number) {
     if (game.phase === 'menu') {
       // slow beauty orbit behind the event menu
@@ -229,6 +342,7 @@ async function main() {
       const p = truck.root.position;
       camera.position.set(p.x + Math.cos(menuAngle) * 15.5, p.y + 4.4, p.z + Math.sin(menuAngle) * 15.5);
       camera.lookAt(p.x, p.y + 1.1, p.z);
+      relaxFov(dt);
       return;
     }
     if (camMode === 'free') {
@@ -249,19 +363,38 @@ async function main() {
       const flip = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
       camera.quaternion.multiply(flip);
       camera.rotation.x -= 0.06;
+      relaxFov(dt);
       return;
     }
-    const dist = 13.4, height = 5.8;
+    const dist = CAM_DIST, height = CAM_HEIGHT;
     tmpV.copy(p).addScaledVector(tmpF, -dist);
     tmpV.y = p.y + height;
     const kPos = 1 - Math.exp(-dt * 3.2);
     camPos.lerp(tmpV, kPos);
     // look target: slightly ahead of the truck
-    tmpV.copy(p).addScaledVector(tmpF, 4.0);
-    tmpV.y = p.y + 2.0;
+    tmpV.copy(p).addScaledVector(tmpF, CAM_LOOK_AHEAD);
+    tmpV.y = p.y + CAM_LOOK_Y;
     camLook.lerp(tmpV, 1 - Math.exp(-dt * 6.5));
     camera.position.copy(camPos);
     camera.lookAt(camLook);
+
+    // speed widens the lens: 58 deg at rest, ~67 flat out
+    const speedMph = truck.telemetry().speedMph;
+    const targetFov = CAM_FOV_BASE + Math.min(CAM_FOV_SPEED_CAP, Math.max(0, speedMph)) * CAM_FOV_SPEED_GAIN;
+    camFov += (targetFov - camFov) * (1 - Math.exp(-dt * 3.0));
+    if (Math.abs(camera.fov - camFov) > 0.01) { camera.fov = camFov; camera.updateProjectionMatrix(); }
+
+    // landing kick: random jitter that dies away fast
+    camShake *= Math.exp(-dt * CAM_SHAKE_DECAY);
+    if (camShake > 0.002) {
+      const amp = CAM_SHAKE_MAX * camShake;
+      camera.position.x += (Math.random() - 0.5) * 2 * amp;
+      camera.position.y += (Math.random() - 0.5) * 2 * amp;
+      camera.position.z += (Math.random() - 0.5) * 2 * amp;
+      camera.rotation.z += (Math.random() - 0.5) * 0.03 * camShake;
+    } else if (camShake !== 0) {
+      camShake = 0;
+    }
   }
 
   // ---------- main loop ----------
@@ -285,7 +418,8 @@ async function main() {
     camera.position.set(fr.x + Math.cos(replayAngle) * r, fr.y + 3.6, fr.z + Math.sin(replayAngle) * r);
     camera.lookAt(fr.x, fr.y + 1.3, fr.z);
     fireworks.update(dt);
-    renderer.render(scene, camera);
+    dust.update(dt, camera); // let the roost die off while the replay spins
+    render();
     frameCount++;
   }
 
@@ -312,24 +446,37 @@ async function main() {
     arena.dirt.flush();
     updateCamera(dt);
     fireworks.update(dt);
+    dust.update(dt, camera);
 
     const tel = truck.telemetry();
     updateHud(tel, null);
     audio.update(tel.rpm, game.phase === 'running' ? inputs.lastThrottle : 0, tel.speedMph * 0.44704, game.phase === 'running');
 
-    renderer.render(scene, camera);
+    render();
     frameCount++;
   }
 
   window.addEventListener('resize', () => {
-    camera.aspect = window.innerWidth / window.innerHeight;
+    const w = window.innerWidth, h = window.innerHeight;
+    camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setSize(w, h);
+    // composer.setSize pushes the pixel-ratio-scaled size down to every pass (bloom + SMAA)
+    if (composer) {
+      composer.setPixelRatio(renderer.getPixelRatio());
+      composer.setSize(w, h);
+    }
+    dust.setViewport(h, renderer.getPixelRatio());
   });
 
   // ---------- debug / verification handle ----------
   (window as any).__MJ = {
-    THREE, scene, camera, renderer, ctx, truck, inputs, game, ui, arena,
+    THREE, scene, camera, renderer, ctx, truck, inputs, game, ui, arena, dust,
+    composer, bloomPass, smaaPass,
+    get postEnabled() { return composer !== null; },
+    get dustAlive() { return dust.alive; },
+    get lastLandImpact() { return lastLandImpact; },
+    render,
     get frame() { return frameCount; },
     state() {
       const t = truck.telemetry();
@@ -342,6 +489,7 @@ async function main() {
         speedMph: t.speedMph, rpm: t.rpm, gear: t.gear,
         suspIn: t.suspIn, contact: t.contact, steerMode: truck.steerMode,
         timer: game.timer, airTime: game.stats.airTime, bestAir: game.stats.maxAir, camMode,
+        fov: camera.fov, dust: dust.alive,
         phase: game.phase, stats: game.stats, lastResult: game.lastResult,
       };
     },

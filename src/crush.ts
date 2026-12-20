@@ -17,6 +17,7 @@ export interface CrushCar {
   crush: number;
   hx: number; hy: number; hz: number;
   flat: boolean;
+  blob: THREE.Mesh;
 }
 
 export interface Cars {
@@ -146,7 +147,18 @@ function makeCar(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
   bi.AddBody(body.GetID(), Jolt.EActivation_Activate);
 
   g.userData.body = body;
-  return { group: g, body, crush: 0, hx, hy, hz, flat: false };
+
+  // soft contact shadow that follows the wreck on the dirt
+  const blobGeo = new THREE.PlaneGeometry(1, 1);
+  blobGeo.rotateX(-Math.PI / 2);
+  const blob = new THREE.Mesh(blobGeo, mats.contactShadow);
+  blob.scale.set(wid * 1.1, 1, len * 1.08);
+  blob.position.set(x, 0.035, z);
+  blob.quaternion.copy(q);
+  blob.renderOrder = 1;
+  scene.add(blob);
+
+  return { group: g, body, crush: 0, hx, hy, hz, flat: false, blob };
 }
 
 export type CarSpot = [number, number, number, number?, number?]; // x, z, yaw, baseY?, modelIndex?
@@ -169,6 +181,10 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
       const br = car.body.GetRotation();
       car.group.position.set(bp.GetX(), bp.GetY(), bp.GetZ());
       car.group.quaternion.set(br.GetX(), br.GetY(), br.GetZ(), br.GetW());
+      // keep the contact shadow on the ground under the body, yaw-aligned
+      car.blob.position.set(bp.GetX(), 0.035, bp.GetZ());
+      const qy = Math.atan2(2 * (br.GetW() * br.GetY() + br.GetX() * br.GetZ()), 1 - 2 * (br.GetY() * br.GetY() + br.GetX() * br.GetX()));
+      car.blob.rotation.y = qy;
       const v = car.body.GetLinearVelocity();
       const vx = v.GetX(), vy = v.GetY(), vz = v.GetZ();
       const pv = prevVel[i];
