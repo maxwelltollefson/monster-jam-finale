@@ -93,7 +93,7 @@ const FALLBACK_TRUCKS: GarageTruckDef[] = [
     body: 'assets/models/trucks/sonuvadigger/body.glb', skin: 'sonuvadigger', lengthM: 5.18,
   },
   {
-    id: 'gravedigger', name: 'Grave Digger', driver: 'Adam Anderson',
+    id: 'gravedigger', name: 'Grave Digger', driver: 'Dennis Anderson',
     body: 'assets/models/trucks/gravedigger/body.glb', skin: 'gravedigger', lengthM: 5.18,
   },
   {

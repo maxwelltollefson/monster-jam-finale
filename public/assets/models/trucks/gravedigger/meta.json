@@ -4,53 +4,47 @@
     "name": "Grave Digger",
     "driver": "Dennis Anderson",
     "body": "assets/models/trucks/gravedigger/body.glb",
-    "skin": "BM_skin_GraveDiggerGrandma2012.color.dds",
-    "bodySource": "1951FordPanelVan/BM_Body_1951FordPanelVan.dae",
-    "skinSource": "1951FordPanelVan/BM_skin_GraveDiggerGrandma2012.color.dds",
+    "skin": "BM_Skin_GraveDigger36_DAnderson2021_b.color.dds",
+    "bodySource": "1950ChevyPanelVan/BM_Body_1950ChevyPanelVan.cached.dts",
+    "skinSource": "1950ChevyPanelVan/BM_Skin_GraveDigger36_DAnderson2021_b.color.dds",
     "lengthM": 5.18,
-    "tris": 59978,
-    "bytes": 2450376,
-    "note": "Grave Digger 1 'Grandma' livery - the original 1951 Ford Panel Van Grave Digger (Dennis Anderson). The modern Grave Digger fleet (1950 Chevy panel van, skins GraveDigger18..45) ships no mesh in the pack, so its livery cannot be used on this shell without clipping the wordmark."
+    "tris": 59985,
+    "bytes": 2195340,
+    "note": "The modern Grave Digger fleet body: the 1950 Chevy Panel Van, which the pack ships only as a compiled Torque shape (BM_Body_1950ChevyPanelVan.cached.dts), decoded by tools/dts_to_glb.py. Livery = Grave Digger #36, Dennis Anderson, 2021 - the newest Dennis Anderson Grave Digger livery in the pack (skins GraveDigger18..45 all ship for this body)."
   },
   "report": {
     "id": "gravedigger",
     "materials": [
       {
-        "mat": "BM_Body_1951FordPanelVan",
+        "mat": "BM_Body_1950ChevyPanelVan",
         "mode": "skin",
-        "base": "BM_skin_GraveDiggerGrandma2012.color.dds",
-        "normal": "BM_body_1951FordPanelVan_n.normal.dds"
+        "base": "BM_Skin_GraveDigger36_DAnderson2021_b.color.dds",
+        "normal": "BM_body_1950ChevyPanelVan_n.normal.dds"
       },
       {
-        "mat": "BM_Body_1951FordPanelVan_Lens_L",
+        "mat": "BM_Body_1950ChevyPanelVan_Lens_L",
         "mode": "json",
-        "base": "BM_Body_1951FordPanelVan_B.color.dds",
-        "normal": "BM_body_1951FordPanelVan_n.normal.dds"
+        "base": "BM_Body_1950ChevyPanelVan_b.color.dds",
+        "normal": "BM_body_1950ChevyPanelVan_n.normal.dds"
       },
       {
-        "mat": "BM_Body_1951FordPanelVan_Lens_R",
+        "mat": "BM_Body_1950ChevyPanelVan_Lens_R",
         "mode": "json",
-        "base": "BM_Body_1951FordPanelVan_B.color.dds",
-        "normal": "BM_body_1951FordPanelVan_n.normal.dds"
+        "base": "BM_Body_1950ChevyPanelVan_b.color.dds",
+        "normal": "BM_body_1950ChevyPanelVan_n.normal.dds"
       },
       {
-        "mat": "BM_Body_1951FordPanelVan_Lights_L",
+        "mat": "BM_Body_1950ChevyPanelVan_Lights_L",
         "mode": "json",
-        "base": "BM_Body_1951FordPanelVan_B.color.dds",
-        "normal": "BM_body_1951FordPanelVan_n.normal.dds"
+        "base": "BM_Body_1950ChevyPanelVan_b.color.dds"
       },
       {
-        "mat": "BM_Body_1951FordPanelVan_Lights_R",
+        "mat": "BM_Body_1950ChevyPanelVan_Lights_R",
         "mode": "json",
-        "base": "BM_Body_1951FordPanelVan_B.color.dds",
-        "normal": "BM_body_1951FordPanelVan_n.normal.dds"
+        "base": "BM_Body_1950ChevyPanelVan_b.color.dds"
       },
       {
         "mat": "BM_Bolts",
-        "base": null
-      },
-      {
-        "mat": "BM_Chassis_CRD3",
         "base": null
       },
       {
@@ -67,62 +61,115 @@
       }
     ],
     "notes": [],
-    "meshes": 32,
-    "tris_raw": 122272,
+    "dts": {
+      "file": "BM_Body_1950ChevyPanelVan.cached.dts",
+      "objects": 24,
+      "tris": 103892,
+      "materials": [
+        "BM_Body_1950ChevyPanelVan",
+        "BM_Fiberglass",
+        "BM_Bolts",
+        "BM_Lexan",
+        "BM_LexanBlack",
+        "BM_Body_1950ChevyPanelVan_Lens_R",
+        "BM_Body_1950ChevyPanelVan_Lens_L",
+        "BM_Body_1950ChevyPanelVan_Lights_R",
+        "BM_Body_1950ChevyPanelVan_Lights_L"
+      ],
+      "decoder": "tools/dts_to_glb.py"
+    },
+    "meshes": 24,
+    "tris_raw": 103892,
     "size_raw": [
-      1.9801,
-      5.303,
-      1.5248
+      1.8581,
+      5.0535,
+      1.572
     ],
     "size_scaled": [
-      1.9341,
+      1.9046,
       5.18,
-      1.4895
+      1.6114
     ],
-    "scale": 0.976804,
-    "tris": 59978,
+    "scale": 1.02503,
+    "tris": 59985,
     "shell_pairs": [
       {
-        "mesh": "BM_Body_1951FordPanelVan_ReardoorWindows",
-        "outer": "BM_Fiberglass",
-        "inner": "BM_Body_1951FordPanelVan",
-        "area_m2": 0.218,
+        "mesh": "BM_Body_1950ChevyPanelVan_RoofPanel",
+        "outer": "BM_Body_1950ChevyPanelVan",
+        "inner": "BM_Fiberglass",
+        "area_m2": 3.3,
         "covered": 1.0,
         "normal_dot": -1.0,
         "outward": [
-          0.599,
-          0.401
+          1.0,
+          0.0
         ]
       },
       {
-        "mesh": "BM_Body_1951FordPanelVan_Lighthousing_R",
-        "outer": "BM_Body_1951FordPanelVan",
+        "mesh": "BM_Body_1950ChevyPanelVan_Lighthousing_R",
+        "outer": "BM_Body_1950ChevyPanelVan",
         "inner": "BM_Fiberglass",
-        "area_m2": 0.173,
+        "area_m2": 0.118,
         "covered": 1.0,
-        "normal_dot": -0.995,
+        "normal_dot": -0.987,
         "outward": [
-          0.731,
-          0.269
+          0.817,
+          0.183
         ]
       },
       {
-        "mesh": "BM_Body_1951FordPanelVan_CowlPanel",
-        "outer": "BM_Fiberglass",
-        "inner": "BM_Body_1951FordPanelVan",
-        "area_m2": 0.116,
+        "mesh": "BM_Body_1950ChevyPanelVan_Lighthousing_L",
+        "outer": "BM_Body_1950ChevyPanelVan",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.118,
+        "covered": 1.0,
+        "normal_dot": -0.988,
+        "outward": [
+          0.817,
+          0.183
+        ]
+      },
+      {
+        "mesh": "BM_Body_1950ChevyPanelVan_HoodPanel",
+        "outer": "BM_Body_1950ChevyPanelVan",
+        "inner": "BM_Fiberglass",
+        "area_m2": 3.644,
         "covered": 1.0,
         "normal_dot": -1.0,
         "outward": [
-          0.535,
-          0.465
+          0.942,
+          0.058
         ]
       },
       {
-        "mesh": "BM_Body_1951FordPanelVan_BodysidePanel_L",
-        "outer": "BM_Body_1951FordPanelVan",
+        "mesh": "BM_Body_1950ChevyPanelVan_DoorPanel",
+        "outer": "BM_Body_1950ChevyPanelVan",
         "inner": "BM_Fiberglass",
-        "area_m2": 3.634,
+        "area_m2": 1.058,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.979,
+          0.021
+        ]
+      },
+      {
+        "mesh": "BM_Body_1950ChevyPanelVan_CowlPanel",
+        "outer": "BM_Body_1950ChevyPanelVan",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.385,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          1.0,
+          0.0
+        ]
+      },
+      {
+        "mesh": "BM_Body_1950ChevyPanelVan_BodysidePanel_R",
+        "outer": "BM_Body_1950ChevyPanelVan",
+        "inner": "BM_Fiberglass",
+        "area_m2": 4.639,
         "covered": 1.0,
         "normal_dot": -1.0,
         "outward": [
@@ -131,110 +178,35 @@
         ]
       },
       {
-        "mesh": "BM_Body_1951FordPanelVan_BodysidePanel_R",
-        "outer": "BM_Body_1951FordPanelVan",
+        "mesh": "BM_Body_1950ChevyPanelVan_BodysidePanel_L",
+        "outer": "BM_Body_1950ChevyPanelVan",
         "inner": "BM_Fiberglass",
-        "area_m2": 4.348,
+        "area_m2": 3.747,
         "covered": 1.0,
         "normal_dot": -1.0,
         "outward": [
-          0.986,
-          0.014
-        ]
-      },
-      {
-        "mesh": "BM_Body_1951FordPanelVan_Lighthousing_L",
-        "outer": "BM_Body_1951FordPanelVan",
-        "inner": "BM_Fiberglass",
-        "area_m2": 0.173,
-        "covered": 1.0,
-        "normal_dot": -0.994,
-        "outward": [
-          0.731,
-          0.269
-        ]
-      },
-      {
-        "mesh": "BM_Body_1951FordPanelVan_ReardoorPanel",
-        "outer": "BM_Body_1951FordPanelVan",
-        "inner": "BM_Fiberglass",
-        "area_m2": 1.282,
-        "covered": 1.0,
-        "normal_dot": -1.0,
-        "outward": [
-          0.883,
-          0.116
-        ]
-      },
-      {
-        "mesh": "BM_Body_1951FordPanelVan_RoofPanel",
-        "outer": "BM_Body_1951FordPanelVan",
-        "inner": "BM_Fiberglass",
-        "area_m2": 3.504,
-        "covered": 1.0,
-        "normal_dot": -1.0,
-        "outward": [
-          1.0,
-          0.0
-        ]
-      },
-      {
-        "mesh": "BM_Body_1951FordPanelVan_GrillPanel",
-        "outer": "BM_Body_1951FordPanelVan",
-        "inner": "BM_Fiberglass",
-        "area_m2": 0.382,
-        "covered": 1.0,
-        "normal_dot": -0.99,
-        "outward": [
-          0.859,
-          0.141
-        ]
-      },
-      {
-        "mesh": "BM_Body_1951FordPanelVan_HoodPanel",
-        "outer": "BM_Body_1951FordPanelVan",
-        "inner": "BM_Fiberglass",
-        "area_m2": 4.231,
-        "covered": 1.0,
-        "normal_dot": -1.0,
-        "outward": [
-          0.936,
-          0.064
-        ]
-      },
-      {
-        "mesh": "BM_Body_1951FordPanelVan_DoorPanel",
-        "outer": "BM_Body_1951FordPanelVan",
-        "inner": "BM_Fiberglass",
-        "area_m2": 0.699,
-        "covered": 1.0,
-        "normal_dot": -1.0,
-        "outward": [
-          1.0,
-          0.0
+          0.958,
+          0.042
         ]
       }
     ],
     "shell_setback": [
-      "BM_Body_1951FordPanelVan_ReardoorWindows/BM_Body_1951FordPanelVan",
-      "BM_Body_1951FordPanelVan_Lighthousing_R/BM_Fiberglass",
-      "BM_Body_1951FordPanelVan_CowlPanel/BM_Body_1951FordPanelVan",
-      "BM_Body_1951FordPanelVan_BodysidePanel_L/BM_Fiberglass",
-      "BM_Body_1951FordPanelVan_BodysidePanel_R/BM_Fiberglass",
-      "BM_Body_1951FordPanelVan_Lighthousing_L/BM_Fiberglass",
-      "BM_Body_1951FordPanelVan_ReardoorPanel/BM_Fiberglass",
-      "BM_Body_1951FordPanelVan_RoofPanel/BM_Fiberglass",
-      "BM_Body_1951FordPanelVan_GrillPanel/BM_Fiberglass",
-      "BM_Body_1951FordPanelVan_HoodPanel/BM_Fiberglass",
-      "BM_Body_1951FordPanelVan_DoorPanel/BM_Fiberglass"
+      "BM_Body_1950ChevyPanelVan_RoofPanel/BM_Fiberglass",
+      "BM_Body_1950ChevyPanelVan_Lighthousing_R/BM_Fiberglass",
+      "BM_Body_1950ChevyPanelVan_Lighthousing_L/BM_Fiberglass",
+      "BM_Body_1950ChevyPanelVan_HoodPanel/BM_Fiberglass",
+      "BM_Body_1950ChevyPanelVan_DoorPanel/BM_Fiberglass",
+      "BM_Body_1950ChevyPanelVan_CowlPanel/BM_Fiberglass",
+      "BM_Body_1950ChevyPanelVan_BodysidePanel_R/BM_Fiberglass",
+      "BM_Body_1950ChevyPanelVan_BodysidePanel_L/BM_Fiberglass"
     ],
     "shell_culled": [
-      "BM_Body_1951FordPanelVan",
+      "BM_Body_1950ChevyPanelVan",
       "BM_Fiberglass"
     ],
     "images": [
       {
-        "name": "BM_Body_1951FordPanelVan_B.color.dds",
+        "name": "BM_Body_1950ChevyPanelVan_b.color.dds",
         "src": [
           4096,
           4096
@@ -245,7 +217,7 @@
         ]
       },
       {
-        "name": "BM_body_1951FordPanelVan_n.normal.dds",
+        "name": "BM_body_1950ChevyPanelVan_n.normal.dds",
         "src": [
           4096,
           4096
@@ -256,7 +228,7 @@
         ]
       },
       {
-        "name": "BM_skin_GraveDiggerGrandma2012.color.dds",
+        "name": "BM_Skin_GraveDigger36_DAnderson2021_b.color.dds",
         "src": [
           4096,
           4096
@@ -268,11 +240,11 @@
       }
     ],
     "glb": {
-      "tris": 59978,
-      "verts": 56652,
+      "tris": 59985,
+      "verts": 45331,
       "materials": [
         {
-          "name": "BM_Body_1951FordPanelVan",
+          "name": "BM_Body_1950ChevyPanelVan",
           "alphaMode": "OPAQUE",
           "doubleSided": false,
           "hasBaseTex": true,
@@ -293,20 +265,6 @@
           "hasNormalTex": false
         },
         {
-          "name": "BM_Chassis_CRD3",
-          "alphaMode": "OPAQUE",
-          "doubleSided": true,
-          "hasBaseTex": false,
-          "hasNormalTex": false
-        },
-        {
-          "name": "BM_Body_1951FordPanelVan_Lens_L",
-          "alphaMode": "OPAQUE",
-          "doubleSided": true,
-          "hasBaseTex": true,
-          "hasNormalTex": true
-        },
-        {
           "name": "BM_Lexan",
           "alphaMode": "OPAQUE",
           "doubleSided": true,
@@ -321,60 +279,67 @@
           "hasNormalTex": false
         },
         {
-          "name": "BM_Body_1951FordPanelVan_Lights_R",
+          "name": "BM_Body_1950ChevyPanelVan_Lens_R",
           "alphaMode": "OPAQUE",
           "doubleSided": true,
           "hasBaseTex": true,
           "hasNormalTex": true
         },
         {
-          "name": "BM_Body_1951FordPanelVan_Lens_R",
+          "name": "BM_Body_1950ChevyPanelVan_Lens_L",
           "alphaMode": "OPAQUE",
           "doubleSided": true,
           "hasBaseTex": true,
           "hasNormalTex": true
         },
         {
-          "name": "BM_Body_1951FordPanelVan_Lights_L",
+          "name": "BM_Body_1950ChevyPanelVan_Lights_R",
           "alphaMode": "OPAQUE",
           "doubleSided": true,
           "hasBaseTex": true,
-          "hasNormalTex": true
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_1950ChevyPanelVan_Lights_L",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": false
         }
       ],
       "images": [
         {
-          "name": "BM_body_1951FordPanelVan_n.normal",
+          "name": "BM_body_1950ChevyPanelVan_n.normal",
           "mime": "image/jpeg",
-          "bytes": 33716
+          "bytes": 45943
         },
         {
-          "name": "BM_skin_GraveDiggerGrandma2012.color",
+          "name": "BM_Skin_GraveDigger36_DAnderson2021_b.color",
           "mime": "image/jpeg",
-          "bytes": 119755
+          "bytes": 223838
         },
         {
-          "name": "BM_Body_1951FordPanelVan_B.color",
+          "name": "BM_Body_1950ChevyPanelVan_b.color",
           "mime": "image/jpeg",
-          "bytes": 71949
+          "bytes": 82783
         }
       ],
       "bbox": {
         "min": [
-          -0.9671,
-          -0.0003,
+          -0.9523,
+          -0.0,
           -2.59
         ],
         "max": [
-          0.9671,
-          1.4898,
-          2.59
+          0.9523,
+          1.6114,
+          2.5902
         ]
       },
-      "bytes": 2450376,
-      "binBytes": 2409480
+      "bytes": 2195340,
+      "binBytes": 2163080
     },
-    "bytes": 2450376,
+    "bytes": 2195340,
     "blend": [],
     "over_budget": {
       "bytes": false,

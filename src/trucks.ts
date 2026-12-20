@@ -47,7 +47,7 @@ export const FALLBACK_TRUCKS: TruckDef[] = [
     name: 'Grave Digger',
     driver: 'Dennis Anderson',
     body: 'assets/models/trucks/gravedigger/body.glb',
-    skin: 'BM_skin_GraveDiggerGrandma2012.color.dds',
+    skin: 'BM_Skin_GraveDigger36_DAnderson2021_b.color.dds',
     lengthM: 5.18,
   },
   {

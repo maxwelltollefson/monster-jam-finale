@@ -5,25 +5,25 @@
     "driver": "Ryan Anderson",
     "body": "assets/models/trucks/sonuvadigger/body.glb",
     "skin": "BM_Skin_SonUvaDigger2024_b.color.dds",
-    "bodySource": "1951FordPanelVan/BM_Body_1951FordPanelVan.dae",
+    "bodySource": "1948WillysPanelVan/BM_Body_1948WillysPanelVan.cached.dts",
     "skinSource": "1948WillysPanelVan/BM_Skin_SonUvaDigger2024_b.color.dds",
     "lengthM": 5.18,
-    "tris": 59978,
-    "bytes": 2541488,
-    "note": "Son-uva Digger livery (pack: 1948WillysPanelVan, the real Son-uva Digger body; pack default = SonUvaDigger2024). That body ships no .dae, so the shell is the 1951 Ford panel van - the only panel-van mesh in the pack."
+    "tris": 59991,
+    "bytes": 3214500,
+    "note": "Son-uva Digger on its real body: the 1948 Willys Panel Van. The pack ships that body only as a compiled Torque shape (BM_Body_1948WillysPanelVan.cached.dts), decoded to a mesh by tools/dts_to_glb.py. Pack default skin = SonUvaDigger2024 (1948WillysPanelVan/main.materials.json)."
   },
   {
     "id": "gravedigger",
     "name": "Grave Digger",
     "driver": "Dennis Anderson",
     "body": "assets/models/trucks/gravedigger/body.glb",
-    "skin": "BM_skin_GraveDiggerGrandma2012.color.dds",
-    "bodySource": "1951FordPanelVan/BM_Body_1951FordPanelVan.dae",
-    "skinSource": "1951FordPanelVan/BM_skin_GraveDiggerGrandma2012.color.dds",
+    "skin": "BM_Skin_GraveDigger36_DAnderson2021_b.color.dds",
+    "bodySource": "1950ChevyPanelVan/BM_Body_1950ChevyPanelVan.cached.dts",
+    "skinSource": "1950ChevyPanelVan/BM_Skin_GraveDigger36_DAnderson2021_b.color.dds",
     "lengthM": 5.18,
-    "tris": 59978,
-    "bytes": 2450376,
-    "note": "Grave Digger 1 'Grandma' livery - the original 1951 Ford Panel Van Grave Digger (Dennis Anderson). The modern Grave Digger fleet (1950 Chevy panel van, skins GraveDigger18..45) ships no mesh in the pack, so its livery cannot be used on this shell without clipping the wordmark."
+    "tris": 59985,
+    "bytes": 2195340,
+    "note": "The modern Grave Digger fleet body: the 1950 Chevy Panel Van, which the pack ships only as a compiled Torque shape (BM_Body_1950ChevyPanelVan.cached.dts), decoded by tools/dts_to_glb.py. Livery = Grave Digger #36, Dennis Anderson, 2021 - the newest Dennis Anderson Grave Digger livery in the pack (skins GraveDigger18..45 all ship for this body)."
   },
   {
     "id": "gravediggerlegend",

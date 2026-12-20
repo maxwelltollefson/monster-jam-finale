@@ -1,10 +1,23 @@
 """Convert Beam-Monsters monster-truck bodies + livery skins into game-ready GLBs.
 
-Source: tools/bm/chassis/vehicles/BMChassisPack/Main/Common/Bodies/<Body>/<Body>.dae
-        (Collada, Z-up, metres) plus the pack's .dds PBR maps.
+Source: tools/bm/chassis/vehicles/BMChassisPack/Main/Common/Bodies/<Body>/
+          <Body>.dae                      (Collada, Z-up, metres)   -- 8 of the 8 bodies,
+          <Body>.cached.dts               (BeamNG v31 shape, msgpack+zstd) -- for the
+                                                                        bodies that ship
+                                                                        no .dae
+        plus the pack's .dds PBR maps.
+
+The 1948 Willys Panel Van (Son-uva Digger) and the 1950 Chevy Panel Van (the modern Grave
+Digger fleet) are compiled shapes only: no .dae.  tools/dts_to_glb.py decodes them
+(msgpack + zstd -> vertices/normals/UVs/triangles/material indices) into a .npz, and this
+script builds the Blender meshes straight from that - same normalisation, materials,
+decimation, shell culling and export as the .dae route.
+
+    python tools/dts_to_glb.py --mesh <file.cached.dts> <cache>/<truck id>.npz
+    blender -b -P tools/convert_trucks.py -- <truck id>
 
 What it does per truck:
-  * imports the .dae
+  * imports the .dae (or builds the meshes from the decoded .dts)
   * throws away the imported materials and rebuilds one opaque Principled BSDF per
     material slot, textured from the pack's *.materials.json (authoritative
     material->map table) or, failing that, by name matching
@@ -25,6 +38,7 @@ import os
 import re
 import struct
 import sys
+import tempfile
 
 try:
     import bpy
@@ -39,6 +53,9 @@ BODIES = os.path.join(HERE, "bm", "chassis", "vehicles", "BMChassisPack",
                       "Main", "Common", "Bodies")
 OUT_ROOT = os.path.join(ROOT, "public", "assets", "models", "trucks")
 
+# Decoded .cached.dts geometry (tools/dts_to_glb.py --mesh) is cached per truck id here.
+DTS_CACHE = os.environ.get("MJ_DTS_CACHE") or os.path.join(tempfile.gettempdir(), "mj_dts_cache")
+
 TARGET_LEN = 5.18          # metres, longest horizontal axis
 TEX_SIZE = 1024            # max image edge after downscale
 MAX_TRIS = 60000
@@ -47,18 +64,20 @@ JPEG_QUALITY = 88
 
 # ---------------------------------------------------------------------------
 # Truck table.  "skin" paths are relative to BODIES so a livery that ships in a
-# different body folder can still be used.
+# different body folder can still be used.  "dae" is the mesh source when the pack
+# ships one; "dts" is the compiled Torque shape used when it does not (decoded by
+# tools/dts_to_glb.py into DTS_CACHE/<id>.npz).
 #
 # Identity audit (see the pack's own <Body>/skin.materials.json, which is the
-# authoritative skin -> body table, plus the .dae files that are actually present):
+# authoritative skin -> body table, plus the meshes that are actually present):
 #
-#   1948WillysPanelVan  ->  Son-uva Digger 2020/2020WR/2022/2023Nitro/2024/2025/2026
-#                            (NO .dae in the pack - only a compiled .cached.dts)
-#   1950ChevyPanelVan   ->  Grave Digger 18..45 (the modern fleet), 125 skins
-#                            (NO .dae in the pack - only a compiled .cached.dts)
+#   1948WillysPanelVan  ->  Son-uva Digger 2020/2020WR/2022/2024/2025Anaheim/2026
+#                            (no .dae - BM_Body_1948WillysPanelVan.cached.dts)
+#   1950ChevyPanelVan   ->  Grave Digger 18..45 (the modern fleet), 109 liveries
+#                            (no .dae - BM_Body_1950ChevyPanelVan.cached.dts)
 #   1951FordPanelVan    ->  Grave Digger The Legend 2011..2017 + Debut
 #                            Grave Digger Grandma (GD1, the original) 2012/2017/2025
-#                            (the ONLY panel-van .dae shipped)
+#                            (the only panel-van .dae shipped)
 #   2008CustomZombie    ->  Zombie
 #   2017CustomShark     ->  Megalodon
 #   2018CustomDragon    ->  Dragon / Dragon Ice
@@ -66,38 +85,38 @@ JPEG_QUALITY = 88
 #                            style is the 2008/2010 Ford F-150, but no Blue Thunder
 #                            skin ships here, so none is invented for it)
 #
-# The 1948 Willys and 1950 Chevy bodies have no mesh in the pack, so every
-# panel-van truck is exported on the 1951 Ford panel-van shell; liveries authored
-# for a different panel-van atlas do not register perfectly on it (the rear-quarter
-# wordmark runs off the panel), which is recorded per truck in "note" and shown in
-# trucks.json.  Nothing here is guessed: each skin is the one the pack's own
-# skin.materials.json assigns to that truck/body.
+# Every truck is exported on its OWN body: Son-uva Digger on the 1948 Willys shape and
+# Grave Digger on the 1950 Chevy shape, decoded from the compiled .dts, so the livery
+# atlases register on the panel they were painted for.  Nothing here is guessed: each
+# skin is the one the pack's own skin.materials.json assigns to that truck/body.
 # ---------------------------------------------------------------------------
 TRUCKS = [
     {
         "id": "sonuvadigger",
         "name": "Son-uva Digger",
         "driver": "Ryan Anderson",
-        "dir": "1951FordPanelVan",
-        "dae": "BM_Body_1951FordPanelVan.dae",
-        "mainMat": "BM_Body_1951FordPanelVan",
+        "dir": "1948WillysPanelVan",
+        "dts": "BM_Body_1948WillysPanelVan.cached.dts",
+        "mainMat": "BM_Body_1948WillysPanelVan",
         "skin": "1948WillysPanelVan/BM_Skin_SonUvaDigger2024_b.color.dds",
-        "note": ("Son-uva Digger livery (pack: 1948WillysPanelVan, the real Son-uva Digger body; "
-                 "pack default = SonUvaDigger2024). That body ships no .dae, so the shell is the "
-                 "1951 Ford panel van - the only panel-van mesh in the pack."),
+        "note": ("Son-uva Digger on its real body: the 1948 Willys Panel Van. The pack ships "
+                 "that body only as a compiled Torque shape (BM_Body_1948WillysPanelVan"
+                 ".cached.dts), decoded to a mesh by tools/dts_to_glb.py. Pack default skin = "
+                 "SonUvaDigger2024 (1948WillysPanelVan/main.materials.json)."),
     },
     {
         "id": "gravedigger",
         "name": "Grave Digger",
         "driver": "Dennis Anderson",
-        "dir": "1951FordPanelVan",
-        "dae": "BM_Body_1951FordPanelVan.dae",
-        "mainMat": "BM_Body_1951FordPanelVan",
-        "skin": "1951FordPanelVan/BM_skin_GraveDiggerGrandma2012.color.dds",
-        "note": ("Grave Digger 1 'Grandma' livery - the original 1951 Ford Panel Van Grave Digger "
-                 "(Dennis Anderson). The modern Grave Digger fleet (1950 Chevy panel van, skins "
-                 "GraveDigger18..45) ships no mesh in the pack, so its livery cannot be used on "
-                 "this shell without clipping the wordmark."),
+        "dir": "1950ChevyPanelVan",
+        "dts": "BM_Body_1950ChevyPanelVan.cached.dts",
+        "mainMat": "BM_Body_1950ChevyPanelVan",
+        "skin": "1950ChevyPanelVan/BM_Skin_GraveDigger36_DAnderson2021_b.color.dds",
+        "note": ("The modern Grave Digger fleet body: the 1950 Chevy Panel Van, which the pack "
+                 "ships only as a compiled Torque shape (BM_Body_1950ChevyPanelVan.cached.dts), "
+                 "decoded by tools/dts_to_glb.py. Livery = Grave Digger #36, Dennis Anderson, "
+                 "2021 - the newest Dennis Anderson Grave Digger livery in the pack "
+                 "(skins GraveDigger18..45 all ship for this body)."),
     },
     {
         "id": "gravediggerlegend",
@@ -619,6 +638,68 @@ def cull_double_shells(objects, report):
     return pairs
 
 
+def build_dts_meshes(truck, report):
+    """Build the Blender meshes straight from the decoded .cached.dts (see module docstring).
+
+    The .npz holds, per TSShape object: positions, per-vertex normals, UVs, triangle indices
+    and the DTS material index of every triangle (tools/dts_to_glb.py --mesh).  Coordinates
+    are the shape's own (Torque Z-up, metres) - identical to what the .dae route imports, so
+    the normalisation below and the exporter's Y-up conversion put the body in the same
+    orientation as every other truck.
+    """
+    import numpy as np
+    npz = os.path.join(DTS_CACHE, truck["id"] + ".npz")
+    if not os.path.isfile(npz):
+        raise SystemExit("missing %s\n  run: python tools/dts_to_glb.py --mesh "
+                         "tools/bm/.../Bodies/%s/%s %s" % (npz, truck["dir"], truck["dts"], npz))
+    z = np.load(npz, allow_pickle=False)
+    meta = json.loads(str(z["meta"]))
+    report["dts"] = {"file": meta["file"], "objects": len(meta["meshes"]),
+                     "tris": meta["tris"], "materials": meta["materials"],
+                     "decoder": "tools/dts_to_glb.py"}
+
+    # one Blender material per DTS material, in DTS index order: polygon.material_index
+    # therefore IS the DTS material index, and rebuild_materials() matches them by name.
+    mats = []
+    for nm in meta["materials"]:
+        m = bpy.data.materials.new(nm)
+        m.use_nodes = True
+        mats.append(m)
+
+    scene = bpy.context.scene
+    objs = []
+    for desc in meta["meshes"]:
+        k = desc["key"]
+        pos = np.ascontiguousarray(z[k + "_pos"], dtype=np.float32)
+        nrm = np.ascontiguousarray(z[k + "_nrm"], dtype=np.float32)
+        uv = np.ascontiguousarray(z[k + "_uv"], dtype=np.float32)
+        tri = np.ascontiguousarray(z[k + "_tri"], dtype=np.int32)
+        tmat = np.ascontiguousarray(z[k + "_mat"], dtype=np.int32)
+        me = bpy.data.meshes.new(desc["name"])
+        me.from_pydata(pos.tolist(), [], tri.tolist())
+        me.update()
+        for m in mats:
+            me.materials.append(m)
+        me.polygons.foreach_set("material_index", tmat)
+        me.polygons.foreach_set("use_smooth", np.ones(len(tri), dtype=bool))
+        uvl = me.uv_layers.new(name="UVMap")
+        # loop order == face order == tri order, so the per-vertex UVs map straight through
+        uvl.data.foreach_set("uv", np.ascontiguousarray(uv[tri.reshape(-1)]).reshape(-1))
+        try:
+            me.normals_split_custom_set_from_vertices(nrm.tolist())
+        except Exception as exc:
+            report["notes"].append("custom normals failed on %s: %s" % (desc["name"], exc))
+        me.update()
+        o = bpy.data.objects.new(desc["name"], me)
+        scene.collection.objects.link(o)
+        if desc["meshType"] != 0:
+            report["notes"].append("%s is mesh type %d" % (desc["name"], desc["meshType"]))
+        objs.append(o)
+    report["meshes"] = len(objs)
+    report["tris_raw"] = int(sum(len(z[d["key"] + "_tri"]) for d in meta["meshes"]))
+    return objs
+
+
 def bake_world_transforms(meshes):
     """Bake each object's world matrix into its mesh, then drop hierarchy."""
     worlds = {o.name: o.matrix_world.copy() for o in meshes}
@@ -652,9 +733,12 @@ def convert(truck_id):
         raise SystemExit("unknown truck id %r (have: %s)" %
                          (truck_id, ", ".join(t["id"] for t in TRUCKS)))
     bodydir = os.path.join(BODIES, truck["dir"])
-    dae = os.path.join(bodydir, truck["dae"])
-    if not os.path.isfile(dae):
+    dts_source = truck.get("dts")
+    dae = None if dts_source else os.path.join(bodydir, truck["dae"])
+    if dae and not os.path.isfile(dae):
         raise SystemExit("missing dae " + dae)
+    if dts_source and not os.path.isfile(os.path.join(bodydir, dts_source)):
+        raise SystemExit("missing dts " + os.path.join(bodydir, dts_source))
     skin_path = None
     if truck.get("skin"):
         skin_path = os.path.join(BODIES, truck["skin"])
@@ -663,13 +747,15 @@ def convert(truck_id):
 
     report = {"id": truck["id"], "materials": [], "notes": []}
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.wm.collada_import(filepath=dae)
-
-    scene = bpy.context.scene
-    for o in list(scene.objects):
-        if o.type != "MESH":
-            bpy.data.objects.remove(o, do_unlink=True)
-    meshes = [o for o in scene.objects if o.type == "MESH"]
+    if dts_source:
+        meshes = build_dts_meshes(truck, report)
+    else:
+        bpy.ops.wm.collada_import(filepath=dae)
+        scene = bpy.context.scene
+        for o in list(scene.objects):
+            if o.type != "MESH":
+                bpy.data.objects.remove(o, do_unlink=True)
+        meshes = [o for o in scene.objects if o.type == "MESH"]
     report["meshes"] = len(meshes)
     report["tris_raw"] = tri_count(meshes)
 
@@ -698,6 +784,14 @@ def convert(truck_id):
     report["scale"] = round(s, 6)
     report["tris"] = tri_count(meshes)
 
+    # ---- z-fight: backface-cull the two-sided shell, set the liner back ------
+    # The decoded shapes are dense (215 884 tris on the Willys): detect the coincident
+    # outer/liner pair on the FULL-RESOLUTION mesh, where the two surfaces are exactly
+    # coincident, and decimate afterwards so the cull flag survives the collapse.
+    if dts_source:
+        cull_double_shells(meshes, report)
+        bpy.context.view_layer.update()
+
     # ---- decimate to budget -------------------------------------------------
     if report["tris"] > MAX_TRIS:
         for _pass in range(3):
@@ -721,9 +815,9 @@ def convert(truck_id):
                 o.select_set(False)
         report["tris"] = tri_count(meshes)
 
-    # ---- z-fight: backface-cull the two-sided shell, set the liner back ------
-    cull_double_shells(meshes, report)
-    bpy.context.view_layer.update()
+    if not dts_source:
+        cull_double_shells(meshes, report)
+        bpy.context.view_layer.update()
 
     # ---- images: cap at 1024 px --------------------------------------------
     report["images"] = []
@@ -770,7 +864,7 @@ def convert(truck_id):
         # the livery actually painted into the GLB (None when the pack ships none for this body)
         "skin": os.path.basename(skin_path) if skin_path else None,
         # provenance, straight from the source tree: which mesh and which livery folder
-        "bodySource": "%s/%s" % (truck["dir"], truck["dae"]),
+        "bodySource": "%s/%s" % (truck["dir"], truck.get("dts") or truck.get("dae")),
         "skinSource": truck["skin"],
         "lengthM": round(max(glb["bbox"]["max"][0] - glb["bbox"]["min"][0],
                              glb["bbox"]["max"][2] - glb["bbox"]["min"][2]), 3),
