@@ -36,8 +36,8 @@ export const TRUCK = {
   // Anti-roll 6200/4200 -> 7600/5200 with the grip rise (see GRIP_SCALE): more μ means more roll
   // moment in a full-lock turn, and the earlier sweep showed ×1.50 tipping the truck onto two
   // wheels through the skidpad. 5600/3600 sat at 0.87 g lateral and 4-6 deg of roll.
-  antiRollFront: 8400,   // N/m roll-bar stiffness between FL/FR (was 6200; 11000 before that)
-  antiRollRear: 5700,    // N/m roll-bar stiffness between BL/BR (was 4200; 8000 before that)
+  antiRollFront: 9800,   // N/m roll-bar stiffness between FL/FR (was 6200; 11000 before that)
+  antiRollRear: 6600,    // N/m roll-bar stiffness between BL/BR (was 4200; 8000 before that)
   frontSteer: 0.52,      // rad (~30 deg)
   rearSteer: 0.42,       // rad (~24 deg) when 4WS is engaged
   // ENGINE TORQUE: 1050 N·m at the crank, NOT 1900. The number is set by the tires, not by the
@@ -206,7 +206,7 @@ export const DEFAULT_TUNING: TruckTuning = {
   tirePressureRear: 8,
   engineTorqueScale: 1,
   finalDrive: TRUCK.diffRatio,                   // 18.65
-  cgOffset: -0.14,
+  cgOffset: -0.20,
   massScale: 1,
 };
 
@@ -339,7 +339,10 @@ const FRICTION_LATERAL_ORIGINAL: [number, number][] = [
  * the skidpad (35 deg of roll against 4-6 deg at x1.40). The extra 14 % here is paired with the
  * anti-roll rise in TRUCK (6200/4200 -> 7600/5200) and measured: see the roll numbers in the note.
  */
-const GRIP_SCALE = 0.90;
+const GRIP_SCALE = 0.72;
+// Lateral grip is deliberately a bit lower than longitudinal: the truck should slide through a corner
+// rather than trip over its own inside wheels (user: 'if I turn I flip over, it needs to slide a little').
+const GRIP_LAT_SCALE = 0.82;
 
 /** Tire pressure the two curves above were tuned at. */
 const TIRE_REFERENCE_PSI = 8;
@@ -1518,7 +1521,7 @@ export function createTruck(
     // Grip curves, scaled by tire pressure (see FRICTION_LONGITUDINAL / FRICTION_LATERAL for what
     // the base points are and why). 8 psi — the stock pressure — scales by exactly 1.0.
     writeFrictionCurve(w.mLongitudinalFriction, FRICTION_LONGITUDINAL_ORIGINAL, grip * GRIP_SCALE);
-    writeFrictionCurve(w.mLateralFriction, FRICTION_LATERAL_ORIGINAL, grip * GRIP_SCALE);
+    writeFrictionCurve(w.mLateralFriction, FRICTION_LATERAL_ORIGINAL, grip * GRIP_SCALE * GRIP_LAT_SCALE);
 
     vehicle.mWheels.push_back(w);
     wheelSettings.push(w);
@@ -1773,7 +1776,7 @@ export function createTruck(
         w.mInertia = 0.5 * TRUCK.wheelMass * radius * radius;
         const grip = gripScale(psi);
         writeFrictionCurve(w.mLongitudinalFriction, FRICTION_LONGITUDINAL_ORIGINAL, grip * GRIP_SCALE);
-        writeFrictionCurve(w.mLateralFriction, FRICTION_LATERAL_ORIGINAL, grip * GRIP_SCALE);
+        writeFrictionCurve(w.mLateralFriction, FRICTION_LATERAL_ORIGINAL, grip * GRIP_SCALE * GRIP_LAT_SCALE);
       }
       applyWheelVisualScale();   // converted tyres grow/shrink with the radius Jolt rolls on
 
