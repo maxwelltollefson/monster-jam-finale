@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { LAYER_MOVING, PhysicsCtx } from './physics';
 import { Materials } from './assets';
 import { tryHeroBody } from './heroModel';
@@ -35,6 +36,159 @@ export const TRUCK = {
   roofHeight: 3.20,
 };
 
+// ----------------------------------------------------------------- tuning ----
+//
+// LIVE TUNING CONTRACT. A tuning UI keeps a TruckTuning, pushes it into the running truck with
+// `truck.applyTuning(t)` and reads it back with `truck.getTuning()`. Ranges come from
+// `tuningLimits()`, anything a slider hands over is clamped by `sanitizeTuning()` (NaN and
+// missing fields included), and DEFAULT_TUNING is exactly the truck this file has always built.
+//
+// Every field is live — none of them needs the body, the constraint or the wheels rebuilt.
+// Measured on this exact Jolt build in a headless probe (VehicleConstraint already created):
+//   spring rate   1.09 -> 1.60 Hz      frame 1.416 -> 1.680 m above ground
+//   preload       +0.12 m              frame 1.416 -> 1.537 m
+//   travel        0.82 -> 0.52 m       frame 1.416 -> 1.115 m
+//   tire radius   +2.4 % (14 psi)      frame 1.416 -> 1.437 m
+//   grip curve    peak x 0.10          4 s launch 32.0 -> 18.2 mph (wheels spin up)
+//   anti-roll     6200 -> 0            one-wheel 0.5 m step articulation 0.824 -> 0.846 m
+//   mMaxTorque    1650 -> 3300 N·m     4 s launch 32.0 -> 46.8 mph
+//   final drive   18.65 -> 9.0         4 s launch 32.1 mph in 2nd -> 27.4 mph in 1st
+//   mass          x1.25 / x0.80        invMass 1.837e-4 -> 1.470e-4 / 2.297e-4, 4 s launch
+//                                      28.7 / 35.3 mph, ride height unchanged (Jolt derives the
+//                                      spring rate from the local effective mass)
+//   CG offset     -0.14 -> +0.10       full-lock corner roll 6.97 -> 9.81 deg
+
+export interface TruckTuning {
+  springRateFront: number;   // Hz ride frequency, front coil-overs — 0.7–1.8
+  springRateRear: number;    // Hz ride frequency, rear coil-overs — 0.7–1.8
+  damping: number;           // damping ratio (both axles) — 0.15–0.6
+  antiRollFront: number;     // N/m sway-bar stiffness between FL/FR — 0–12000
+  antiRollRear: number;      // N/m sway-bar stiffness between BL/BR — 0–12000
+  rideHeight: number;        // m added to suspension preload: + raises, - lowers — -0.08–+0.12
+  travel: number;            // m of usable suspension travel; suspMin stays 0.20 — 0.5–0.95
+  tirePressureFront: number; // psi — 6–14 (8 = stock)
+  tirePressureRear: number;  // psi — 6–14 (8 = stock)
+  engineTorqueScale: number; // multiplier on TRUCK.fMaxTorque — 0.6–1.4
+  finalDrive: number;        // differential ratio, both axles — 12–24 (18.65 = stock)
+  cgOffset: number;          // m centre-of-mass offset, negative = lower — -0.30–+0.10
+  massScale: number;         // multiplier on TRUCK.mass — 0.8–1.25
+}
+
+/**
+ * Stock truck — the numbers createTruck has always used, so `applyTuning(DEFAULT_TUNING)`
+ * (or no tuning at all) leaves the handling exactly as it was.
+ * cgOffset -0.14 is the COM offset the chassis collider has always been built with.
+ */
+export const DEFAULT_TUNING: TruckTuning = {
+  springRateFront: TRUCK.suspFrequency,          // 1.09 Hz
+  springRateRear: TRUCK.suspFrequency,           // 1.09 Hz
+  damping: TRUCK.suspDampingRatio,               // 0.32
+  antiRollFront: TRUCK.antiRollFront,            // 6200
+  antiRollRear: TRUCK.antiRollRear,              // 4200
+  rideHeight: 0,
+  travel: TRUCK.suspMax - TRUCK.suspMin,         // 0.82 m (suspMin 0.20 .. suspMax 1.02)
+  tirePressureFront: 8,
+  tirePressureRear: 8,
+  engineTorqueScale: 1,
+  finalDrive: TRUCK.diffRatio,                   // 18.65
+  cgOffset: -0.14,
+  massScale: 1,
+};
+
+/** Slider contract for one tuning value. */
+export interface TuningLimit {
+  min: number;
+  max: number;
+  step: number;
+  unit: string;
+  label: string;
+}
+
+const TUNING_LIMITS: Record<keyof TruckTuning, TuningLimit> = {
+  springRateFront: { min: 0.7, max: 1.8, step: 0.01, unit: 'Hz', label: 'Spring rate — front' },
+  springRateRear: { min: 0.7, max: 1.8, step: 0.01, unit: 'Hz', label: 'Spring rate — rear' },
+  damping: { min: 0.15, max: 0.6, step: 0.01, unit: 'ratio', label: 'Damping' },
+  antiRollFront: { min: 0, max: 12000, step: 100, unit: 'N/m', label: 'Anti-roll — front' },
+  antiRollRear: { min: 0, max: 12000, step: 100, unit: 'N/m', label: 'Anti-roll — rear' },
+  rideHeight: { min: -0.08, max: 0.12, step: 0.005, unit: 'm', label: 'Ride height' },
+  travel: { min: 0.5, max: 0.95, step: 0.01, unit: 'm', label: 'Suspension travel' },
+  tirePressureFront: { min: 6, max: 14, step: 0.5, unit: 'psi', label: 'Tire pressure — front' },
+  tirePressureRear: { min: 6, max: 14, step: 0.5, unit: 'psi', label: 'Tire pressure — rear' },
+  engineTorqueScale: { min: 0.6, max: 1.4, step: 0.01, unit: 'x', label: 'Engine torque' },
+  finalDrive: { min: 12, max: 24, step: 0.05, unit: ':1', label: 'Final drive' },
+  cgOffset: { min: -0.30, max: 0.10, step: 0.01, unit: 'm', label: 'CG offset' },
+  massScale: { min: 0.8, max: 1.25, step: 0.01, unit: 'x', label: 'Mass' },
+};
+
+/** Min/max/step for every tuning value, plus the unit and a label a UI can print. Fresh copies,
+ *  so a caller that mutates the table cannot corrupt the limits the truck enforces. */
+export function tuningLimits(): Record<keyof TruckTuning, { min: number; max: number; step: number; unit: string; label: string }> {
+  const out = {} as Record<keyof TruckTuning, { min: number; max: number; step: number; unit: string; label: string }>;
+  for (const key of Object.keys(TUNING_LIMITS) as (keyof TruckTuning)[]) out[key] = { ...TUNING_LIMITS[key] };
+  return out;
+}
+
+/** Clamp a partial tuning to `tuningLimits()`, fill in what is missing from DEFAULT_TUNING and
+ *  drop anything that is not a finite number (NaN, null, undefined, strings). */
+export function sanitizeTuning(t: Partial<TruckTuning>): TruckTuning {
+  const out: TruckTuning = { ...DEFAULT_TUNING };
+  if (!t || typeof t !== 'object') return out;
+  for (const key of Object.keys(TUNING_LIMITS) as (keyof TruckTuning)[]) {
+    const v = (t as Record<string, unknown>)[key];
+    if (typeof v !== 'number' || !Number.isFinite(v)) continue;   // keep the default
+    const lim = TUNING_LIMITS[key];
+    out[key] = v < lim.min ? lim.min : v > lim.max ? lim.max : v;
+  }
+  return out;
+}
+
+/**
+ * Base tire grip curves, before tire pressure scales them. These are the numbers the truck has
+ * always run on and must stay the source of truth: `writeFrictionCurve` rewrites the Jolt curves
+ * from here every time, so repeated tuning never compounds onto itself.
+ *
+ * Longitudinal (x = slip ratio |ωR - v| / |v|): peak moved from 9 % slip down to 6 % and up from
+ * 1.20 to 1.45, then held near 1.1 out to 50 % slip and 1.02 beyond it — Jolt clamps the curve at
+ * the last point, and a standing start has slip → ∞, so that last value is what the truck launches
+ * (and restarts on a climb) with. Was 0.84 there: a dead stop on a slope had almost no grip.
+ *
+ * Lateral (x is in DEGREES — WheelWV feeds RadiansToDegrees(lateral slip angle) in): the old
+ * 0.14/0.55/1.20 points were effectively radians, so the tire peaked at 0.14° and sat on a flat
+ * 0.80 everywhere real, i.e. it understeered and then washed out. Peak 1.26 at 5°, still 1.12 at
+ * 15°, 0.92 at 35°.
+ */
+const FRICTION_LONGITUDINAL: [number, number][] = [
+  [0.00, 1.25], [0.06, 1.45], [0.15, 1.40], [0.50, 1.12], [1.20, 1.05],
+];
+const FRICTION_LATERAL: [number, number][] = [
+  [0.0, 1.05], [5.0, 1.26], [15.0, 1.12], [35.0, 0.92],
+];
+
+/** Tire pressure the two curves above were tuned at. */
+const TIRE_REFERENCE_PSI = 8;
+
+/**
+ * Grip multiplier for a tire pressure: 0.02 of peak grip per psi, so 6 psi bites and 14 psi
+ * slides. The slope is the requested `1.10 - 0.02 * (psi - 8)`, divided by its own value at
+ * 8 psi so the stock pressure stays exactly 1.0x — otherwise every tire would get a phantom
+ * 10 % more grip at the default setting and the handling that was tuned on this truck would
+ * be gone.
+ */
+function gripScale(psi: number): number {
+  return (1.10 - 0.02 * (psi - TIRE_REFERENCE_PSI)) / 1.10;
+}
+
+/** Rolling radius for a tire pressure: 0.4 % of radius per psi about the 8 psi default. */
+function tireRadius(psi: number): number {
+  return TRUCK.wheelRadius * (1 + (psi - TIRE_REFERENCE_PSI) * 0.004);
+}
+
+/** Rewrite a Jolt LinearCurve from the base points, scaled. Clear() first: no accumulation. */
+function writeFrictionCurve(curve: any, points: [number, number][], scale: number): void {
+  curve.Clear();
+  for (const [x, y] of points) curve.AddPoint(x, y * scale);
+}
+
 export const WHEEL_FL = 0, WHEEL_FR = 1, WHEEL_BL = 2, WHEEL_BR = 3;
 export type SteerMode = 'FWD' | '4WS' | 'CRAB';
 
@@ -63,6 +217,10 @@ export interface Truck {
   updateWheels(): void;
   telemetry(): TruckTelemetry;
   wheelWorlds: THREE.Vector3[];
+  /** Push a tuning into the live Jolt vehicle (see the implementation for what goes where). */
+  applyTuning(tuning: TruckTuning): void;
+  /** The tuning the truck is running right now — a copy, so mutating it changes nothing. */
+  getTuning(): TruckTuning;
 }
 
 // ---------------------------------------------------------------- geometry ----
@@ -145,6 +303,63 @@ function makeRimGeometry(rimR: number, w: number): THREE.BufferGeometry {
   merged.rotateZ(Math.PI / 2);
   merged.computeVertexNormals();
   return merged;
+}
+
+// --------------------------------------------------- converted wheel model ----
+//
+// The converted Firestone wheel, three GLBs authored in one shared wheel space: axle along +X,
+// origin at the wheel centre, tyre 1.6764 m dia x 1.0922 m wide (66x43 in — exactly
+// TRUCK.wheelRadius / TRUCK.wheelWidth, so the mounted wheel needs no scale). The rim's bead ring
+// and the planetary hub are already where they bolt onto the tyre, so the three can be parented
+// at identity.
+//
+// firestone.glb is the tyre — without it there is nothing to show and the procedural tire above
+// stays. beadlock.glb (rim + beadlock ring) and hub.glb (planetary hub) are dress parts: each is
+// optional, because a rim with no hub still reads as a wheel while no tyre at all does not.
+
+const WHEEL_TIRE_URL = './assets/models/tires/firestone.glb';
+const WHEEL_DRESS_URLS = [
+  './assets/models/tires/beadlock.glb',
+  './assets/models/tires/hub.glb',
+];
+
+let wheelProtoPromise: Promise<THREE.Object3D | null> | null = null;
+
+/** The wheel to clone onto each hub, or null when the tyre GLB is not on disk. Loaded once. */
+function loadWheelPrototype(): Promise<THREE.Object3D | null> {
+  if (!wheelProtoPromise) wheelProtoPromise = buildWheelPrototype();
+  return wheelProtoPromise;
+}
+
+async function buildWheelPrototype(): Promise<THREE.Object3D | null> {
+  const loader = new GLTFLoader();
+  const proto = new THREE.Group();
+  proto.name = 'wheel-glb';
+
+  const add = async (url: string): Promise<boolean> => {
+    try {
+      const gltf = await loader.loadAsync(url);
+      const model = (gltf.scene ?? gltf.scenes?.[0]) as THREE.Object3D | undefined;
+      if (!model) return false;
+      model.traverse((o: any) => {
+        if (!o.isMesh) return;
+        o.castShadow = true;
+        o.receiveShadow = true;
+      });
+      proto.add(model);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  if (!(await add(WHEEL_TIRE_URL))) {
+    console.info(`[truck] no converted tyre at ${WHEEL_TIRE_URL} — keeping the procedural tires`);
+    return null;
+  }
+  for (const url of WHEEL_DRESS_URLS) await add(url);
+  console.info(`[truck] converted Firestone wheel loaded (${proto.children.length} parts)`);
+  return proto;
 }
 
 function makeSpringGeometry(radius: number, height: number, turns: number, tubeR: number): THREE.BufferGeometry {
@@ -258,8 +473,12 @@ function aim(mesh: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3, baseLen: numb
 
 // ------------------------------------------------------------------ build ----
 
-export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials): Truck {
+export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials, inputTuning?: TruckTuning): Truck {
   const { Jolt, system, bodyInterface } = ctx;
+  // Live tuning, sanitised on the way in. Everything below is built from `tuning` rather than
+  // from TRUCK, so the truck always starts out running exactly what getTuning() reports and
+  // DEFAULT_TUNING (or no 4th argument at all) reproduces the stock truck.
+  let tuning: TruckTuning = sanitizeTuning(inputTuning ?? {});
   const O = TRUCK.originHeight;
   const R = TRUCK.wheelRadius;
   const halfTrack = TRUCK.track / 2;
@@ -273,6 +492,10 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
 
 
   // ---------- wheels ----------
+  // Each wheel group lives in the hub frame Jolt reports (local X = axle) and holds two sets of
+  // parts: the procedural tire + rim + beadlock ring below, and — once the converted Firestone
+  // wheel has loaded — the real wheel in their place. The swap only ever touches the children of
+  // the group, never the group transform, so the physics keeps driving the same node.
   const tireGeo = makeTireGeometry(R, TRUCK.wheelWidth, 0.345);
   const rimGeo = makeRimGeometry(0.345, TRUCK.wheelWidth);
   const ringGeo = new THREE.TorusGeometry(0.325, 0.022, 8, 36);
@@ -282,17 +505,23 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
   });
 
   const wheelGroups: THREE.Group[] = [];
+  const wheelFallback: THREE.Group[] = [];
   for (let i = 0; i < 4; i++) {
     const g = new THREE.Group();
+    g.name = `wheel-${i}`;
+    const proc = new THREE.Group();
+    proc.name = 'wheel-procedural';
     const tire = new THREE.Mesh(tireGeo, mats.rubber);
     tire.castShadow = true; tire.receiveShadow = true;
     const rim = new THREE.Mesh(rimGeo, mats.rim);
     rim.castShadow = true;
     const ringA = new THREE.Mesh(ringGeo, ringMat); ringA.position.x = TRUCK.wheelWidth * 0.33;
     const ringB = new THREE.Mesh(ringGeo, ringMat); ringB.position.x = -TRUCK.wheelWidth * 0.33;
-    g.add(tire, rim, ringA, ringB);
+    proc.add(tire, rim, ringA, ringB);
+    g.add(proc);
     root.add(g);
     wheelGroups.push(g);
+    wheelFallback.push(proc);
   }
 
   // ---------- body shell ----------
@@ -680,22 +909,32 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
     { h: [0.74, 0.30, 0.65], c: [0, 0.21, -1.30] },  // tail:  y -0.09 .. +0.51, z -1.95 .. -0.65
   ];
   const chassisRadius = 0.12;
-  const compound = new Jolt.StaticCompoundShapeSettings();
   const noRot = Jolt.Quat.prototype.sIdentity();
-  for (const b of chassisBoxes) {
-    const sub = new Jolt.BoxShapeSettings(
-      new Jolt.Vec3(b.h[0], b.h[1], b.h[2]),
-      chassisRadius,
-      null,
-    );
-    compound.AddShape(new Jolt.Vec3(b.c[0], b.c[1], b.c[2]), noRot, sub, 0);
-  }
-  // COM stays on the frame (offset 0, was +0.02): the mass sits ~1.40 m off the ground, under the
-  // collider volume, so the tall soft body still resists tipping — and body.GetPosition() is then
-  // exactly the body origin the visuals are authored around.
-  const comOffset = new Jolt.Vec3(0, -0.14, 0);   // lower CG: resists roll-over without killing articulation
-  const offShapeSettings = new Jolt.OffsetCenterOfMassShapeSettings(comOffset, compound);
-  const shapeResult = offShapeSettings.Create();
+  /**
+   * Chassis collider for a given centre-of-mass offset. A factory rather than a one-off because
+   * the COM is the only tuning value Jolt cannot write onto a live body: there is no runtime
+   * setter for it, so `applyTuning` swaps in a freshly built shape instead (same three boxes,
+   * new OffsetCenterOfMassShape) with SetShape(..., inUpdateMassProperties = false), which
+   * leaves the mass and inertia tensor alone and only moves the COM.
+   */
+  const makeChassisShape = (cgY: number): any => {
+    const compound = new Jolt.StaticCompoundShapeSettings();
+    for (const b of chassisBoxes) {
+      const sub = new Jolt.BoxShapeSettings(
+        new Jolt.Vec3(b.h[0], b.h[1], b.h[2]),
+        chassisRadius,
+        null,
+      );
+      compound.AddShape(new Jolt.Vec3(b.c[0], b.c[1], b.c[2]), noRot, sub, 0);
+    }
+    // COM stays on the frame (offset 0, was +0.02): the mass sits ~1.40 m off the ground, under the
+    // collider volume, so the tall soft body still resists tipping — and body.GetPosition() is then
+    // exactly the body origin the visuals are authored around. DEFAULT_TUNING.cgOffset = -0.14 m is
+    // the stock value: lower CG, resists roll-over without killing articulation.
+    const offShapeSettings = new Jolt.OffsetCenterOfMassShapeSettings(new Jolt.Vec3(0, cgY, 0), compound);
+    return offShapeSettings.Create();
+  };
+  let shapeResult: any = makeChassisShape(tuning.cgOffset);
   const chassisShape = shapeResult.Get();
 
   const spawn = new Jolt.RVec3(0, O + 1.5, -14);
@@ -703,7 +942,7 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
     chassisShape, spawn, Jolt.Quat.prototype.sIdentity(), Jolt.EMotionType_Dynamic, LAYER_MOVING,
   );
   bodySettings.mOverrideMassProperties = Jolt.EOverrideMassProperties_CalculateInertia;
-  bodySettings.mMassPropertiesOverride.mMass = TRUCK.mass;
+  bodySettings.mMassPropertiesOverride.mMass = TRUCK.mass * tuning.massScale;
   bodySettings.mFriction = 0.35;
   // The vehicle must never fall asleep: Jolt's wheel forces do not wake a sleeping body.
   bodySettings.mAllowSleeping = false;
@@ -726,14 +965,19 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
   const wheelSettings: any[] = [];
   for (const d of wheelDefs) {
     const w = new Jolt.WheelSettingsWV();
+    // wheelDefs is FL, FR, BL, BR, so the front axle is the pair with z > 0
+    const front = d.z > 0;
+    const psi = front ? tuning.tirePressureFront : tuning.tirePressureRear;
+    const radius = tireRadius(psi);
+    const grip = gripScale(psi);
     w.mPosition = new Jolt.Vec3(d.x, 0, d.z);
-    w.mRadius = R;
+    w.mRadius = radius;
     w.mWidth = TRUCK.wheelWidth;
     w.mMaxSteerAngle = d.steer;
-    w.mSuspensionMinLength = TRUCK.suspMin;
-    w.mSuspensionMaxLength = TRUCK.suspMax;
-    w.mSuspensionPreloadLength = TRUCK.suspPreload;   // 0.05 m: spring still pushing at full droop
-    w.mInertia = 0.5 * TRUCK.wheelMass * R * R;
+    w.mSuspensionMinLength = TRUCK.suspMin;                             // 0.20 m bump stop, never tuned
+    w.mSuspensionMaxLength = TRUCK.suspMin + tuning.travel;             // 0.20 + travel (0.82 m stock = 1.02)
+    w.mSuspensionPreloadLength = TRUCK.suspPreload + tuning.rideHeight; // 0.05 m: spring still pushing at full droop
+    w.mInertia = 0.5 * TRUCK.wheelMass * radius * radius;
     w.mAngularDamping = 0.15;
     w.mMaxBrakeTorque = 9000;
     w.mMaxHandBrakeTorque = d.z < 0 ? 5000 : 0;
@@ -747,25 +991,13 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
     // the body from pogo-ing on landing without going stiff.
     const spring = w.mSuspensionSpring;
     spring.mMode = Jolt.ESpringMode_FrequencyAndDamping;
-    spring.mFrequency = TRUCK.suspFrequency;          // 1.09 Hz (was 1.32)
-    spring.mDamping = TRUCK.suspDampingRatio;         // 0.32 (was 0.36)
+    spring.mFrequency = front ? tuning.springRateFront : tuning.springRateRear;  // 1.09 Hz stock
+    spring.mDamping = tuning.damping;                                            // 0.32 stock
 
-    // Longitudinal grip (x = slip ratio |ωR - v| / |v|). Peak moved from 9 % slip down to 6 % and
-    // up from 1.20 to 1.45, then held near 1.1 out to 50 % slip and 1.02 beyond it — Jolt clamps
-    // the curve at the last point, and a standing start has slip → ∞, so that last value is what
-    // the truck launches (and restarts on a climb) with. Was 0.84 there: a dead stop on a slope
-    // had almost no grip.
-    const lf = w.mLongitudinalFriction;
-    lf.Clear();
-    lf.AddPoint(0.00, 1.25); lf.AddPoint(0.06, 1.45); lf.AddPoint(0.15, 1.40);
-    lf.AddPoint(0.50, 1.12); lf.AddPoint(1.20, 1.05);
-    // Lateral grip (x is in DEGREES — WheelWV feeds RadiansToDegrees(lateral slip angle) in). The
-    // old 0.14/0.55/1.20 points were effectively radians, so the tire peaked at 0.14° and sat on a
-    // flat 0.80 everywhere real, i.e. it understeered and then washed out. Peak 1.40 at 5°, still
-    // 1.20 at 15°, 0.95 at 35°.
-    const lat = w.mLateralFriction;
-    lat.Clear();
-    lat.AddPoint(0.0, 1.05); lat.AddPoint(5.0, 1.26); lat.AddPoint(15.0, 1.12); lat.AddPoint(35.0, 0.92);
+    // Grip curves, scaled by tire pressure (see FRICTION_LONGITUDINAL / FRICTION_LATERAL for what
+    // the base points are and why). 8 psi — the stock pressure — scales by exactly 1.0.
+    writeFrictionCurve(w.mLongitudinalFriction, FRICTION_LONGITUDINAL, grip);
+    writeFrictionCurve(w.mLateralFriction, FRICTION_LATERAL, grip);
 
     vehicle.mWheels.push_back(w);
     wheelSettings.push(w);
@@ -773,7 +1005,7 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
 
   // controller: engine + 3-speed auto + 4WD diffs
   const ctrl = new Jolt.WheeledVehicleControllerSettings();
-  ctrl.mEngine.mMaxTorque = TRUCK.fMaxTorque;
+  ctrl.mEngine.mMaxTorque = TRUCK.fMaxTorque * tuning.engineTorqueScale;
   ctrl.mEngine.mMinRPM = TRUCK.idleRPM;
   ctrl.mEngine.mMaxRPM = TRUCK.maxRPM;
   ctrl.mEngine.mInertia = 0.9;
@@ -806,14 +1038,14 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
   ctrl.mDifferentials.clear();
   const front = new Jolt.VehicleDifferentialSettings();
   front.mLeftWheel = WHEEL_FL; front.mRightWheel = WHEEL_FR;
-  front.mDifferentialRatio = TRUCK.diffRatio;
+  front.mDifferentialRatio = tuning.finalDrive;
   // Limited slip 1.5 -> 1.3: the diff locks (sends the torque to the wheel that still has grip)
   // at a smaller left/right speed difference, which is what a lifted wheel needs.
   front.mLeftRightSplit = 0.5; front.mLimitedSlipRatio = 1.3; front.mEngineTorqueRatio = 0.5;
   ctrl.mDifferentials.push_back(front);
   const rear = new Jolt.VehicleDifferentialSettings();
   rear.mLeftWheel = WHEEL_BL; rear.mRightWheel = WHEEL_BR;
-  rear.mDifferentialRatio = TRUCK.diffRatio;
+  rear.mDifferentialRatio = tuning.finalDrive;
   rear.mLeftRightSplit = 0.5; rear.mLimitedSlipRatio = 1.3; rear.mEngineTorqueRatio = 0.5;
   ctrl.mDifferentials.push_back(rear);
   ctrl.mDifferentialLimitedSlipRatio = 1.4;   // 1.6 -> 1.4: bias torque to the slower axle sooner
@@ -827,9 +1059,9 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
   // other three stay planted (front bar is stiffer than the rear, as on the real truck).
   vehicle.mAntiRollBars.clear();
   const barF = new Jolt.VehicleAntiRollBar();
-  barF.mLeftWheel = WHEEL_FL; barF.mRightWheel = WHEEL_FR; barF.mStiffness = TRUCK.antiRollFront;
+  barF.mLeftWheel = WHEEL_FL; barF.mRightWheel = WHEEL_FR; barF.mStiffness = tuning.antiRollFront;
   const barR = new Jolt.VehicleAntiRollBar();
-  barR.mLeftWheel = WHEEL_BL; barR.mRightWheel = WHEEL_BR; barR.mStiffness = TRUCK.antiRollRear;
+  barR.mLeftWheel = WHEEL_BL; barR.mRightWheel = WHEEL_BR; barR.mStiffness = tuning.antiRollRear;
   vehicle.mAntiRollBars.push_back(barF);
   vehicle.mAntiRollBars.push_back(barR);
 
@@ -852,6 +1084,11 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
   const pFrameA = new THREE.Vector3();
   const pFrameB = new THREE.Vector3();
 
+  // COM offset the live body's chassis shape currently carries, and whether this Jolt build lets
+  // us swap that shape at all (see applyTuning).
+  let appliedCg = tuning.cgOffset;
+  let cgLive = true;
+
   const truck: Truck = {
     root, body, constraint, controller,
     prevPos: new THREE.Vector3(), currPos: new THREE.Vector3(),
@@ -863,6 +1100,101 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
       truck.steerMode = m;
       const rearAngle = m === 'FWD' ? 0 : (m === '4WS' ? -TRUCK.rearSteer : TRUCK.rearSteer);
       for (const wi of [WHEEL_BL, WHEEL_BR]) wheelSettings[wi].mMaxSteerAngle = rearAngle;
+    },
+
+    /**
+     * Push a tuning into the live Jolt vehicle. Safe to call at any time — parked, mid-air or at
+     * speed — and never rebuilds the body, the constraint or the wheels. Every value is live:
+     *
+     *   spring rate   -> WheelSettingsWV.mSuspensionSpring.mFrequency, per axle (FL/FR, BL/BR)
+     *   damping       -> .mSuspensionSpring.mDamping, all four corners
+     *   ride height   -> .mSuspensionPreloadLength = suspPreload + rideHeight, which raises or
+     *                    lowers the whole truck (+0.12 m of preload lifted the frame 1.416 -> 1.537 m)
+     *   travel        -> .mSuspensionMaxLength = suspMin + travel; suspMin stays at 0.20 m
+     *   tire pressure -> .mRadius, .mInertia and both grip curves, per axle
+     *   anti-roll     -> constraint.GetAntiRollBars().at(0|1).mStiffness
+     *   engine torque -> controller.GetEngine().mMaxTorque
+     *   final drive   -> controller.GetDifferentials().at(0|1).mDifferentialRatio
+     *   mass          -> body.GetMotionProperties().ScaleToMass(TRUCK.mass * massScale)
+     *   cg offset     -> a freshly built chassis shape (same three boxes, new COM offset) swapped
+     *                    onto the live body with SetShape(..., inUpdateMassProperties = false,
+     *                    Activate), which keeps mass and inertia untouched and only moves the COM.
+     *                    This is the one value that needs an allocation per change; if a future
+     *                    Jolt build refuses the swap it is caught, and cgOffset then stays a
+     *                    build-time-only value for the rest of the session.
+     *
+     * Steering geometry (mMaxSteerAngle) belongs to setSteerMode and is deliberately untouched.
+     * Fields that are missing or not finite numbers keep their current value, so a UI can push a
+     * partial object or a half-edited slider without the rest of the truck snapping back to stock.
+     */
+    applyTuning(next: TruckTuning): void {
+      const merged: any = { ...tuning };
+      if (next && typeof next === 'object') {
+        for (const key of Object.keys(merged) as (keyof TruckTuning)[]) {
+          const v: any = (next as any)[key];
+          if (typeof v === 'number' && Number.isFinite(v)) merged[key] = v;
+        }
+      }
+      const t = sanitizeTuning(merged);
+      tuning = t;
+
+      // --- springs, dampers, ride height, travel, tires -------------------------------------
+      for (let i = 0; i < 4; i++) {
+        const front = i === WHEEL_FL || i === WHEEL_FR;
+        const psi = front ? t.tirePressureFront : t.tirePressureRear;
+        const w = wheelSettings[i];
+        const spring = w.mSuspensionSpring;
+        spring.mMode = Jolt.ESpringMode_FrequencyAndDamping;
+        spring.mFrequency = front ? t.springRateFront : t.springRateRear;
+        spring.mDamping = t.damping;
+        w.mSuspensionPreloadLength = TRUCK.suspPreload + t.rideHeight;
+        w.mSuspensionMaxLength = TRUCK.suspMin + t.travel;
+        const radius = tireRadius(psi);
+        w.mRadius = radius;
+        w.mInertia = 0.5 * TRUCK.wheelMass * radius * radius;
+        const grip = gripScale(psi);
+        writeFrictionCurve(w.mLongitudinalFriction, FRICTION_LONGITUDINAL, grip);
+        writeFrictionCurve(w.mLateralFriction, FRICTION_LATERAL, grip);
+      }
+      applyWheelVisualScale();   // converted tyres grow/shrink with the radius Jolt rolls on
+
+      // --- anti-roll bars: bar 0 is the front axle, bar 1 the rear ---------------------------
+      const bars = constraint.GetAntiRollBars();
+      if (bars && bars.size() >= 2) {
+        bars.at(0).mStiffness = t.antiRollFront;
+        bars.at(1).mStiffness = t.antiRollRear;
+      }
+
+      // --- engine + final drive (the live objects, not the settings they were built from) ----
+      const engine = controller.GetEngine();
+      if (engine) engine.mMaxTorque = TRUCK.fMaxTorque * t.engineTorqueScale;
+      const diffs = controller.GetDifferentials();
+      if (diffs) {
+        for (let i = 0; i < diffs.size(); i++) diffs.at(i).mDifferentialRatio = t.finalDrive;
+      }
+
+      // --- mass: scales inverse mass and inertia together. Ride height does not move, because
+      // Jolt derives the spring rate from the local effective mass each step. ----------------
+      const mp = body.GetMotionProperties();
+      if (mp) mp.ScaleToMass(TRUCK.mass * t.massScale);
+
+      // --- centre of gravity -----------------------------------------------------------------
+      if (cgLive && Math.abs(t.cgOffset - appliedCg) > 1.0e-4) {
+        try {
+          const res = makeChassisShape(t.cgOffset);
+          bodyInterface.SetShape(body.GetID(), res.Get(), false, Jolt.EActivation_Activate);
+          shapeResult = res;         // the body holds its own ref; this keeps ours alive too
+          appliedCg = t.cgOffset;
+        } catch (err) {
+          cgLive = false;            // build-time-only COM on this build; keep the rest working
+        }
+      }
+    },
+
+    /** The tuning the truck is running right now: what createTruck was given plus every
+     *  applyTuning since. A copy — mutating it changes nothing until it is applied back. */
+    getTuning(): TruckTuning {
+      return { ...tuning };
     },
 
     drive(forward, right, brake, handbrake) {
@@ -941,6 +1273,46 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
       };
     },
   };
+
+  // ---------- converted wheels ----------
+  // Hot-swap the procedural tire + rim for the converted Firestone wheel as soon as it lands.
+  // Nothing about the wheel pipeline changes: updateWheels still writes the Jolt hub transform
+  // (position + quaternion) onto the group, and the GLB wheel is just a child of that group.
+  //
+  // Measured on this Jolt build, the hub frame's local +X points to -X of the vehicle on every
+  // corner (GetWheelLocalTransform(1,0,0) comes back as -X for FL, FR, BL and BR alike), so:
+  //   FR/BR sit at -X and their +X faces outboard -> the wheel goes on as authored;
+  //   FL/BL sit at +X and their +X faces inboard   -> turned 180 deg about Y, which puts the
+  //     rim's beadlock ring and bolts (authored on +X) outboard and the planetary hub inboard.
+  //
+  // The wheel is scaled by tireRadius(psi) / TRUCK.wheelRadius (exactly 1.0 at the stock 8 psi),
+  // so the visible diameter keeps matching the radius Jolt rolls on when tire pressure is tuned.
+  const wheelModels: THREE.Object3D[] = [];
+  const wheelVisualScale = (i: number): number => {
+    const front = i === WHEEL_FL || i === WHEEL_FR;
+    const psi = front ? tuning.tirePressureFront : tuning.tirePressureRear;
+    return tireRadius(psi) / TRUCK.wheelRadius;
+  };
+  const applyWheelVisualScale = (): void => {
+    for (let i = 0; i < wheelModels.length; i++) {
+      const w = wheelModels[i];
+      if (w) w.scale.setScalar(wheelVisualScale(i));
+    }
+  };
+  void loadWheelPrototype().then((proto) => {
+    if (!proto) return;                       // no GLB on disk: the procedural tire is the wheel
+    for (let i = 0; i < 4; i++) {
+      const wheel = proto.clone(true);        // geometry + materials are shared, the node is not
+      if (i === WHEEL_FL || i === WHEEL_BL) wheel.rotation.y = Math.PI;   // outboard face on +X
+      wheel.scale.setScalar(wheelVisualScale(i));
+      wheelFallback[i].removeFromParent();    // procedural tire + rim + beadlock rings out
+      wheelGroups[i].add(wheel);
+      wheelModels[i] = wheel;
+    }
+    console.info('[truck] converted Firestone wheels mounted on all four hubs');
+    // the procedural tire/rim/ring geometry is now referenced by nothing: give its buffers back
+    tireGeo.dispose(); rimGeo.dispose(); ringGeo.dispose();
+  });
 
   // if a converted body model is installed (./assets/models/hero/body.glb) it replaces the shell
   void tryHeroBody(root, shellGroup);

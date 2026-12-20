@@ -1,0 +1,158 @@
+{
+ "models": [
+  {
+   "id": "miniflip",
+   "file": "miniflip.glb",
+   "sizeM": [
+    4.064,
+    1.797,
+    2.107
+   ],
+   "tris": 14774,
+   "bytes": 505112,
+   "source": "MiniFlip.dae",
+   "materials": [
+    "8Pack_Ramps_Red",
+    "8Pack_Tires"
+   ],
+   "url": "assets/models/track/miniflip.glb"
+  },
+  {
+   "id": "pipe",
+   "file": "pipe.glb",
+   "sizeM": [
+    4.589,
+    0.342,
+    0.339
+   ],
+   "tris": 256,
+   "bytes": 15528,
+   "source": "MJPipe.dae",
+   "materials": [
+    "MJMetalPipe"
+   ],
+   "url": "assets/models/track/pipe.glb"
+  },
+  {
+   "id": "trenchbox",
+   "file": "trenchbox.glb",
+   "sizeM": [
+    6.115,
+    3.419,
+    6.306
+   ],
+   "tris": 7492,
+   "bytes": 858688,
+   "source": "TrenchBoxA.dae",
+   "materials": [
+    "Trench_Box_A",
+    "Dirt_Topper"
+   ],
+   "url": "assets/models/track/trenchbox.glb"
+  },
+  {
+   "id": "dirtclumps",
+   "file": "dirtclumps.glb",
+   "sizeM": [
+    1.168,
+    0.043,
+    0.974
+   ],
+   "tris": 578,
+   "bytes": 95732,
+   "source": "DirtClumps.dae",
+   "materials": [
+    "DirtClumps"
+   ],
+   "url": "assets/models/track/dirtclumps.glb"
+  },
+  {
+   "id": "gravelclumps",
+   "file": "gravelclumps.glb",
+   "sizeM": [
+    1.168,
+    0.043,
+    0.978
+   ],
+   "tris": 424,
+   "bytes": 102784,
+   "source": "GravelClumps.dae",
+   "materials": [
+    "GravelClumps"
+   ],
+   "url": "assets/models/track/gravelclumps.glb"
+  }
+ ],
+ "textures": [
+  {
+   "file": "assets/tex/track/basedirt_diff_1k.jpg",
+   "source": "BaseDirt_B.color.jpg",
+   "px": [
+    1024,
+    1024
+   ],
+   "bytes": 206402,
+   "role": "basecolor"
+  },
+  {
+   "file": "assets/tex/track/basedirt_nor_1k.jpg",
+   "source": "BaseDirt_N.normal.png",
+   "px": [
+    1024,
+    1024
+   ],
+   "bytes": 1183773,
+   "role": "normal (OpenGL/+Y-up, Z rebuilt)"
+  },
+  {
+   "file": "assets/tex/track/basedirt_rough_1k.jpg",
+   "source": "BaseDirt_R.data.png",
+   "px": [
+    1024,
+    1024
+   ],
+   "bytes": 186975,
+   "role": "data (roughness/ao)"
+  },
+  {
+   "file": "assets/tex/track/basedirt_ao_1k.jpg",
+   "source": "BaseDirt_AO.data.png",
+   "px": [
+    1024,
+    1024
+   ],
+   "bytes": 387788,
+   "role": "data (roughness/ao)"
+  },
+  {
+   "file": "assets/tex/track/mj_logo_512.png",
+   "source": "BM_MonsterJamLogo_B.color.dds",
+   "px": [
+    512,
+    512
+   ],
+   "bytes": 94427,
+   "role": "decal (alpha)"
+  },
+  {
+   "file": "assets/tex/track/mj_dirt_brown_1k.jpg",
+   "source": "BaseDirt_MonsterJam_B_Brown.jpg",
+   "px": [
+    1024,
+    1024
+   ],
+   "bytes": 345387,
+   "role": "basecolor"
+  },
+  {
+   "file": "assets/tex/track/mj_dirt_black_1k.jpg",
+   "source": "BaseDirt_MonsterJam_B_Black.jpg",
+   "px": [
+    1024,
+    1024
+   ],
+   "bytes": 87118,
+   "role": "basecolor"
+  }
+ ]
+}

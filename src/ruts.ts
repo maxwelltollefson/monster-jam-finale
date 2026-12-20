@@ -1,22 +1,29 @@
 import * as THREE from 'three';
 import { Materials } from './assets';
+import { TerrainGrid, makeDirtMaterial } from './trackTerrain';
 
-/** Deformable dirt: a height-grid mesh whose vertices drop where tires spin. */
+/** Deformable dirt: the real terrain mesh, whose vertices drop where tires spin. */
 export interface Dirt {
   mesh: THREE.Mesh;
   /** Stamp a rut at world (x,z). amount in metres (positive digs down). */
   stamp(x: number, z: number, amount: number, radius: number): void;
   /** Upload pending vertex changes to the GPU. */
   flush(): void;
+  /** Deformed ground height at world (x,z): base terrain plus whatever the tires did to it. */
   heightAt(x: number, z: number): number;
+  /**
+   * Re-seat every vertex on the (possibly just-fetched) base terrain and re-drop the clods.
+   * Called once after terrain.json has been copied into the shared grid.
+   */
+  rebase(): void;
 }
 
 // ---- look tuning ------------------------------------------------------------
 /** World metres covered by one dirt-texture tile. UVs are metres / TILE_M and the map repeat is 1. */
 const TILE_M = 4.5;
-/** Deepest a rut can dig (metres). */
-const RUT_FLOOR = -0.26;
-/** Highest a berm can pile up (metres). */
+/** Deepest a rut can dig below the base terrain (metres). */
+const RUT_DEPTH = 0.26;
+/** Highest a berm can pile up above the base terrain (metres). */
 const BERM_CEIL = 0.10;
 /** Rut depth at which the vertex tint is fully "wet, compacted" dirt. */
 const WET_AT = -0.06;
@@ -31,64 +38,56 @@ const CLOD_COUNT = 420;
 const CLOD_RADIUS = 0.11;
 /** Keep the truck spawn area clear of clods. */
 const SPAWN_CLEAR_X = 0;
-const SPAWN_CLEAR_Z = -14;
-const SPAWN_CLEAR_R = 6;
+const SPAWN_CLEAR_Z = -12;
+const SPAWN_CLEAR_R = 5;
 
 /** Smoothstep, so the tint fades in instead of banding at the threshold. */
 const smooth = (t: number): number => t * t * (3 - 2 * t);
 
-export function buildDirt(scene: THREE.Scene, mats: Materials, halfX: number, halfZ: number): Dirt {
-  const NX = 150, NZ = 90;
-  const w = halfX * 2, d = halfZ * 2;
-  const cols = NX + 1, rows = NZ + 1;
-  const heights = new Float32Array(cols * rows);
-  const pos = new Float32Array(cols * rows * 3);
-  const uv = new Float32Array(cols * rows * 2);
-  const col = new Float32Array(cols * rows * 3);
-  for (let j = 0; j < rows; j++) {
-    for (let i = 0; i < cols; i++) {
-      const k = (j * cols + i) * 3;
-      const n = 0.94 + 0.08 * Math.sin(i * 0.11) * Math.cos(j * 0.09) + 0.05 * Math.sin((i + j) * 0.045);
-      col[k] = n; col[k + 1] = n * 0.995; col[k + 2] = n * 0.985;
-    }
-  }
+/**
+ * Builds the dirt floor from the real Allegiant terrain grid: one vertex per terrain sample
+ * (161 x 261 = 42 021 verts, indexed, ~84k tris), heights straight out of `grid`, plus a deformable
+ * rut layer (a delta array) that stamp() digs into and flush() pushes to the GPU.
+ * `grid` is held by reference, so terrain.json can still be in flight: rebase() re-seats every
+ * vertex (and re-drops the clods) once the real heights have been copied in.
+ */
+export function buildDirt(scene: THREE.Scene, mats: Materials, grid: TerrainGrid): Dirt {
+  const cols = grid.cols, rows = grid.rows;
+  const NX = cols - 1, NZ = rows - 1;
+  const cellX = grid.cellX, cellZ = grid.cellZ;
+  const ox = grid.originX, oz = grid.originZ;
+  const count = cols * rows;
+
+  /** rut delta on top of the base terrain (negative = dug, positive = berm). */
+  const delta = new Float32Array(count);
+  const pos = new Float32Array(count * 3);
+  const uv = new Float32Array(count * 2);
+  const col = new Float32Array(count * 3);
+  const nrm = new Float32Array(count * 3);
 
   for (let j = 0; j < rows; j++) {
     for (let i = 0; i < cols; i++) {
       const k = j * cols + i;
-      const x = -halfX + (i / NX) * w;
-      const z = -halfZ + (j / NZ) * d;
+      const x = ox + i * cellX;
+      const z = oz + j * cellZ;
       pos[k * 3 + 0] = x;
-      pos[k * 3 + 1] = 0;
+      pos[k * 3 + 1] = grid.heights[k];
       pos[k * 3 + 2] = z;
-      // UVs in world metres / TILE_M: one texture tile every TILE_M, so the 2k mud
-      // detail stays crisp instead of collapsing into moire across the whole floor.
+      // UVs in world metres / TILE_M: one texture tile every TILE_M, so the 1k dirt maps stay
+      // crisp instead of collapsing into moire across the whole floor.
       uv[k * 2 + 0] = x / TILE_M;
       uv[k * 2 + 1] = z / TILE_M;
-      col[k * 3 + 0] = 1;
-      col[k * 3 + 1] = 1;
-      col[k * 3 + 2] = 1;
     }
   }
+
   const idx = new Uint32Array(NX * NZ * 6);
   let t = 0;
   for (let j = 0; j < NZ; j++) {
     for (let i = 0; i < NX; i++) {
       const a = j * cols + i, b = a + 1, c = a + cols, e = c + 1;
-      idx[t++] = a; idx[t++] = c; idx[t++] = b;
+      idx[t++] = a; idx[t++] = c; idx[t++] = b;   // wound so the face normal points up
       idx[t++] = b; idx[t++] = c; idx[t++] = e;
     }
-  }
-
-  // The UVs above are already in tile units, so the dirt maps must not repeat again.
-  // assets.ts hands out a non-unit repeat on the mud set; those three textures are
-  // referenced only by mats.dirt, so pinning them to 1 keeps tiling at exactly TILE_M.
-  const dirtMaps = [
-    mats.dirt.map, mats.dirt.normalMap, mats.dirt.roughnessMap,
-    mats.dirt.metalnessMap, mats.dirt.aoMap,
-  ];
-  for (const tex of dirtMaps) {
-    if (tex && (tex.repeat.x !== 1 || tex.repeat.y !== 1)) tex.repeat.set(1, 1);
   }
 
   const geo = new THREE.BufferGeometry();
@@ -96,19 +95,63 @@ export function buildDirt(scene: THREE.Scene, mats: Materials, halfX: number, ha
   posAttr.setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute('position', posAttr);
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  // mats.dirt is vertexColors: true, so the mesh needs a colour attribute or it draws black.
+  // the dirt material is vertexColors: true, so the mesh needs a colour attribute or it draws black.
   const colAttr = new THREE.BufferAttribute(col, 3);
   colAttr.setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute('color', colAttr);
+  const nrmAttr = new THREE.BufferAttribute(nrm, 3);
+  nrmAttr.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('normal', nrmAttr);
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
-  geo.computeVertexNormals();
-  const normAttr = geo.getAttribute('normal') as THREE.BufferAttribute;
-  normAttr.setUsage(THREE.DynamicDrawUsage);
 
-  const mesh = new THREE.Mesh(geo, mats.dirt);
-  mesh.receiveShadow = true;
+  const mesh = new THREE.Mesh(geo, makeDirtMaterial(mats));
+  mesh.name = 'terrain';
+  mesh.receiveShadow = true;      // receive only: 84k tris in the shadow pass is not free
+  mesh.castShadow = false;
   mesh.frustumCulled = false;
   scene.add(mesh);
+
+  // ---- normals straight from the height grid ----------------------------------------
+  // Analytic central differences instead of geo.computeVertexNormals(): a rut flush then only
+  // re-shades the dirty rect instead of re-averaging 84k faces every frame.
+  const surf = (k: number): number => grid.heights[k] + delta[k];
+  const writeNormals = (i0: number, i1: number, j0: number, j1: number): void => {
+    for (let j = j0; j <= j1; j++) {
+      const ja = j > 0 ? j - 1 : 0, jb = j < NZ ? j + 1 : NZ;
+      for (let i = i0; i <= i1; i++) {
+        const ia = i > 0 ? i - 1 : 0, ib = i < NX ? i + 1 : NX;
+        const dx = (surf(j * cols + ib) - surf(j * cols + ia)) / ((ib - ia) * cellX);
+        const dz = (surf(jb * cols + i) - surf(ja * cols + i)) / ((jb - ja) * cellZ);
+        const inv = 1 / Math.sqrt(dx * dx + 1 + dz * dz);
+        const k = (j * cols + i) * 3;
+        nrm[k] = -dx * inv;
+        nrm[k + 1] = inv;
+        nrm[k + 2] = -dz * inv;
+      }
+    }
+  };
+
+  /** Base dirt tint (low-frequency, breaks up the 4.5 m tiling) times the rut tint. */
+  const shade = (k: number): void => {
+    const d = delta[k];
+    let r = 1, g = 1, b = 1;
+    if (d < 0) {
+      const s = smooth(Math.min(1, -d / -WET_AT));
+      r = 1 + (WET[0] - 1) * s;
+      g = 1 + (WET[1] - 1) * s;
+      b = 1 + (WET[2] - 1) * s;
+    } else if (d > 0) {
+      const s = smooth(Math.min(1, d / DRY_AT));
+      r = 1 + (DRY[0] - 1) * s;
+      g = 1 + (DRY[1] - 1) * s;
+      b = 1 + (DRY[2] - 1) * s;
+    }
+    const i = k % cols, j = (k / cols) | 0;
+    const n = 0.94 + 0.08 * Math.sin(i * 0.11) * Math.cos(j * 0.09) + 0.05 * Math.sin((i + j) * 0.045);
+    col[k * 3 + 0] = r * n;
+    col[k * 3 + 1] = g * n * 0.995;
+    col[k * 3 + 2] = b * n * 0.985;
+  };
 
   // ---- instanced dirt clods: cheap silhouette break-up across the floor --------
   const clodGeo = new THREE.IcosahedronGeometry(CLOD_RADIUS, 0);
@@ -117,19 +160,21 @@ export function buildDirt(scene: THREE.Scene, mats: Materials, halfX: number, ha
   clodGeo.computeVertexNormals();
   const clodVerts = clodGeo.getAttribute('position').count;
   const clodCol = new Float32Array(clodVerts * 3);
-  let seed = 0x5eed1234;
-  const rnd = (): number => {
-    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-    return seed / 0x7fffffff;
-  };
-  // Per-face tint so each facet catches the light differently. dirtRough is also
-  // vertexColors: true, so this geometry needs a colour attribute too.
-  for (let f = 0; f < clodVerts; f += 3) {
-    const s = 0.76 + rnd() * 0.24;
-    for (let v = f; v < f + 3; v++) {
-      clodCol[v * 3 + 0] = s;
-      clodCol[v * 3 + 1] = s * 0.97;
-      clodCol[v * 3 + 2] = s * 0.92;
+  {
+    let seed = 0x5eed1234;
+    const rnd = (): number => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return seed / 0x7fffffff;
+    };
+    // Per-face tint so each facet catches the light differently. dirtRough is also
+    // vertexColors: true, so this geometry needs a colour attribute too.
+    for (let f = 0; f < clodVerts; f += 3) {
+      const s = 0.76 + rnd() * 0.24;
+      for (let v = f; v < f + 3; v++) {
+        clodCol[v * 3 + 0] = s;
+        clodCol[v * 3 + 1] = s * 0.97;
+        clodCol[v * 3 + 2] = s * 0.92;
+      }
     }
   }
   clodGeo.setAttribute('color', new THREE.BufferAttribute(clodCol, 3));
@@ -139,101 +184,114 @@ export function buildDirt(scene: THREE.Scene, mats: Materials, halfX: number, ha
   clods.receiveShadow = true;
   clods.frustumCulled = false;
   clods.name = 'dirtClods';
-
-  const m4 = new THREE.Matrix4();
-  const quat = new THREE.Quaternion();
-  const euler = new THREE.Euler();
-  const vPos = new THREE.Vector3();
-  const vScale = new THREE.Vector3();
-  const tint = new THREE.Color();
-  const clearSq = SPAWN_CLEAR_R * SPAWN_CLEAR_R;
-  let placed = 0, guard = 0;
-  while (placed < CLOD_COUNT && guard < CLOD_COUNT * 24) {
-    guard++;
-    const x = (rnd() * 2 - 1) * (halfX - 0.35);
-    const z = (rnd() * 2 - 1) * (halfZ - 0.35);
-    const dx = x - SPAWN_CLEAR_X, dz = z - SPAWN_CLEAR_Z;
-    if (dx * dx + dz * dz < clearSq) continue;
-    const sc = 0.5 + rnd() * 1.3;                               // 0.5 .. 1.8
-    euler.set((rnd() - 0.5) * 0.6, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.6);
-    quat.setFromEuler(euler);
-    vPos.set(x, -0.02 + rnd() * 0.05, z);                       // half-buried
-    vScale.set(sc * (0.8 + rnd() * 0.45), sc * (0.55 + rnd() * 0.4), sc * (0.8 + rnd() * 0.45));
-    m4.compose(vPos, quat, vScale);
-    clods.setMatrixAt(placed, m4);
-    const kt = 0.72 + rnd() * 0.34;
-    tint.setRGB(kt, kt * 0.96, kt * 0.9);
-    clods.setColorAt(placed, tint);
-    placed++;
-  }
-  clods.instanceMatrix.needsUpdate = true;
-  if (clods.instanceColor) clods.instanceColor.needsUpdate = true;
   scene.add(clods);
 
-  const cx = w / NX, cz = d / NZ;
+  /** Drop the clods onto whatever the terrain currently is. Deterministic: same spots every call. */
+  const seatClods = (): void => {
+    let seed = 0x5eed1234;
+    const rnd = (): number => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return seed / 0x7fffffff;
+    };
+    const m4 = new THREE.Matrix4();
+    const quat = new THREE.Quaternion();
+    const euler = new THREE.Euler();
+    const vPos = new THREE.Vector3();
+    const vScale = new THREE.Vector3();
+    const tint = new THREE.Color();
+    const clearSq = SPAWN_CLEAR_R * SPAWN_CLEAR_R;
+    const minX = ox + 0.35, maxX = ox + NX * cellX - 0.35;
+    const minZ = oz + 0.35, maxZ = oz + NZ * cellZ - 0.35;
+    let placed = 0, guard = 0;
+    while (placed < CLOD_COUNT && guard < CLOD_COUNT * 40) {
+      guard++;
+      const x = minX + rnd() * (maxX - minX);
+      const z = minZ + rnd() * (maxZ - minZ);
+      const sc = 0.5 + rnd() * 1.3;                               // 0.5 .. 1.8
+      euler.set((rnd() - 0.5) * 0.6, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.6);
+      const kt = 0.72 + rnd() * 0.34;
+      // keep the spawn clear, and skip the steep ramp faces where a clod would hang off the slope
+      const dx = x - SPAWN_CLEAR_X, dz = z - SPAWN_CLEAR_Z;
+      const ci = Math.round((x - ox) / cellX), cj = Math.round((z - oz) / cellZ);
+      if (ci < 1 || cj < 1 || ci > NX - 1 || cj > NZ - 1) continue;
+      const here = grid.heights[cj * cols + ci];
+      const slope = Math.max(
+        Math.abs(grid.heights[cj * cols + ci + 1] - here),
+        Math.abs(grid.heights[cj * cols + ci - 1] - here),
+        Math.abs(grid.heights[(cj + 1) * cols + ci] - here),
+        Math.abs(grid.heights[(cj - 1) * cols + ci] - here),
+      ) / Math.max(cellX, cellZ);
+      if (slope > 0.35) continue;                                 // ~19 degrees
+      if (dx * dx + dz * dz < clearSq) continue;
+      quat.setFromEuler(euler);
+      vPos.set(x, here - 0.015 + rnd() * 0.03, z);                // half-buried
+      vScale.set(sc * (0.8 + rnd() * 0.45), sc * (0.55 + rnd() * 0.4), sc * (0.8 + rnd() * 0.45));
+      m4.compose(vPos, quat, vScale);
+      clods.setMatrixAt(placed, m4);
+      tint.setRGB(kt, kt * 0.96, kt * 0.9);
+      clods.setColorAt(placed, tint);
+      placed++;
+    }
+    clods.count = placed;
+    clods.instanceMatrix.needsUpdate = true;
+    if (clods.instanceColor) clods.instanceColor.needsUpdate = true;
+  };
+
+  // ---- initial build -----------------------------------------------------------
+  for (let k = 0; k < count; k++) shade(k);
+  writeNormals(0, NX, 0, NZ);
+  seatClods();
+
   let dirty = false;
   let minI = NX, maxI = 0, minJ = NZ, maxJ = 0;
+  const mark = (i: number, j: number): void => {
+    if (i < minI) minI = i;
+    if (i > maxI) maxI = i;
+    if (j < minJ) minJ = j;
+    if (j > maxJ) maxJ = j;
+  };
 
   const stamp: Dirt['stamp'] = (x, z, amount, radius) => {
-    const i0 = Math.max(0, Math.floor((x - radius + halfX) / cx));
-    const i1 = Math.min(NX, Math.ceil((x + radius + halfX) / cx));
-    const j0 = Math.max(0, Math.floor((z - radius + halfZ) / cz));
-    const j1 = Math.min(NZ, Math.ceil((z + radius + halfZ) / cz));
+    const i0 = Math.max(0, Math.floor((x - radius - ox) / cellX));
+    const i1 = Math.min(NX, Math.ceil((x + radius - ox) / cellX));
+    const j0 = Math.max(0, Math.floor((z - radius - oz) / cellZ));
+    const j1 = Math.min(NZ, Math.ceil((z + radius - oz) / cellZ));
     if (i1 < i0 || j1 < j0) return;
-    minI = Math.min(minI, i0); maxI = Math.max(maxI, i1);
-    minJ = Math.min(minJ, j0); maxJ = Math.max(maxJ, j1);
     for (let j = j0; j <= j1; j++) {
       for (let i = i0; i <= i1; i++) {
-        const wx = -halfX + i * cx, wz = -halfZ + j * cz;
+        const wx = ox + i * cellX, wz = oz + j * cellZ;
         const dist = Math.hypot(wx - x, wz - z);
         if (dist > radius) continue;
         const f = 1 - dist / radius;
         const k = j * cols + i;
-        const next = Math.max(RUT_FLOOR, heights[k] - amount * f * f);
-        if (next < heights[k]) { heights[k] = next; dirty = true; }
+        const next = Math.max(-RUT_DEPTH, delta[k] - amount * f * f);
+        if (next < delta[k]) {
+          delta[k] = next;
+          dirty = true;
+          mark(i, j);
+        }
       }
     }
     // small berm around the rim so the rut reads in 3D
     const rb = radius * 1.35;
-    const b0 = Math.max(0, Math.floor((x - rb + halfX) / cx));
-    const b1 = Math.min(NX, Math.ceil((x + rb + halfX) / cx));
-    const e0 = Math.max(0, Math.floor((z - rb + halfZ) / cz));
-    const e1 = Math.min(NZ, Math.ceil((z + rb + halfZ) / cz));
+    const b0 = Math.max(0, Math.floor((x - rb - ox) / cellX));
+    const b1 = Math.min(NX, Math.ceil((x + rb - ox) / cellX));
+    const e0 = Math.max(0, Math.floor((z - rb - oz) / cellZ));
+    const e1 = Math.min(NZ, Math.ceil((z + rb - oz) / cellZ));
     for (let j = e0; j <= e1; j++) {
       for (let i = b0; i <= b1; i++) {
-        const wx = -halfX + i * cx, wz = -halfZ + j * cz;
+        const wx = ox + i * cellX, wz = oz + j * cellZ;
         const dist = Math.hypot(wx - x, wz - z);
         if (dist < radius * 0.85 || dist > rb) continue;
         const f = Math.sin(((dist - radius * 0.85) / (rb - radius * 0.85)) * Math.PI);
         const k = j * cols + i;
-        const next = Math.min(BERM_CEIL, heights[k] + amount * 0.28 * f);
-        if (next === heights[k]) continue;   // already capped: nothing to upload
-        heights[k] = next;
+        const next = Math.min(BERM_CEIL, delta[k] + amount * 0.28 * f);
+        if (next === delta[k]) continue;   // already capped: nothing to upload
+        delta[k] = next;
         dirty = true;
-        minI = Math.min(minI, i); maxI = Math.max(maxI, i);
-        minJ = Math.min(minJ, j); maxJ = Math.max(maxJ, j);
+        mark(i, j);
       }
     }
-  };
-
-  /** Tint one vertex from its height: dug ruts go dark/cool, berm crests go light/warm. */
-  const shade = (k: number): void => {
-    const h = heights[k];
-    let r = 1, g = 1, b = 1;
-    if (h < 0) {
-      const s = smooth(Math.min(1, -h / -WET_AT));
-      r = 1 + (WET[0] - 1) * s;
-      g = 1 + (WET[1] - 1) * s;
-      b = 1 + (WET[2] - 1) * s;
-    } else if (h > 0) {
-      const s = smooth(Math.min(1, h / DRY_AT));
-      r = 1 + (DRY[0] - 1) * s;
-      g = 1 + (DRY[1] - 1) * s;
-      b = 1 + (DRY[2] - 1) * s;
-    }
-    col[k * 3 + 0] = r;
-    col[k * 3 + 1] = g;
-    col[k * 3 + 2] = b;
   };
 
   const flush: Dirt['flush'] = () => {
@@ -241,23 +299,37 @@ export function buildDirt(scene: THREE.Scene, mats: Materials, halfX: number, ha
     for (let j = minJ; j <= maxJ; j++) {
       for (let i = minI; i <= maxI; i++) {
         const k = j * cols + i;
-        pos[k * 3 + 1] = heights[k];
+        pos[k * 3 + 1] = grid.heights[k] + delta[k];
         shade(k);
       }
     }
+    // normals one cell wider than the vertices that moved, so the rut edge slopes correctly
+    writeNormals(Math.max(0, minI - 1), Math.min(NX, maxI + 1), Math.max(0, minJ - 1), Math.min(NZ, maxJ + 1));
     posAttr.needsUpdate = true;
     colAttr.needsUpdate = true;
-    geo.computeVertexNormals();
-    normAttr.needsUpdate = true;
+    nrmAttr.needsUpdate = true;
     dirty = false;
     minI = NX; maxI = 0; minJ = NZ; maxJ = 0;
   };
 
   const heightAt: Dirt['heightAt'] = (x, z) => {
-    const i = Math.round((x + halfX) / cx), j = Math.round((z + halfZ) / cz);
+    const i = Math.round((x - ox) / cellX), j = Math.round((z - oz) / cellZ);
     if (i < 0 || j < 0 || i > NX || j > NZ) return 0;
-    return heights[j * cols + i];
+    const k = j * cols + i;
+    return grid.heights[k] + delta[k];
   };
 
-  return { mesh, stamp, flush, heightAt };
+  const rebase: Dirt['rebase'] = () => {
+    for (let k = 0; k < count; k++) pos[k * 3 + 1] = grid.heights[k] + delta[k];
+    writeNormals(0, NX, 0, NZ);
+    for (let k = 0; k < count; k++) shade(k);
+    posAttr.needsUpdate = true;
+    colAttr.needsUpdate = true;
+    nrmAttr.needsUpdate = true;
+    seatClods();
+    dirty = false;
+    minI = NX; maxI = 0; minJ = NZ; maxJ = 0;
+  };
+
+  return { mesh, stamp, flush, heightAt, rebase };
 }

@@ -83,6 +83,70 @@ function progress(pct: number, label: string) {
   if (bootTxt) bootTxt.textContent = label;
 }
 
+// ---------------------------------------------------------------------------
+// Optional sibling modules (tuning store, tuning panel, garage overlay, truck
+// catalogue). They are resolved through import.meta.glob, which simply yields
+// no entry for a file that does not exist yet — a missing module can therefore
+// never break the build, the dev transform or the boot. Every call site is
+// guarded and falls back to the old behaviour: the plain start button still
+// starts the event, 'T' becomes a no-op, and the truck simply keeps its defaults.
+// ---------------------------------------------------------------------------
+
+/** Relative paths of the optional modules, exactly as import.meta.glob keys them. */
+const SIBLING = {
+  tuning: './tuning.ts',
+  tuningUi: './tuningUi.ts',
+  garage: './garage.ts',
+  trucks: './trucks.ts',
+} as const;
+type SiblingKey = keyof typeof SIBLING;
+
+const siblingLoaders = import.meta.glob([
+  './tuning.ts', './tuningUi.ts', './garage.ts', './trucks.ts',
+]) as Record<string, () => Promise<any>>;
+
+/** Resolved modules (null = looked up and absent, so we never ask twice). */
+const siblingModules = new Map<string, any>();
+const siblingLoads = new Map<string, Promise<any>>();
+
+/** Lazily import an optional sibling module; resolves null when it is not there. */
+function loadSibling(key: SiblingKey): Promise<any> {
+  const path = SIBLING[key];
+  if (siblingModules.has(path)) return Promise.resolve(siblingModules.get(path));
+  const inFlight = siblingLoads.get(path);
+  if (inFlight) return inFlight;
+  const loader = siblingLoaders[path];
+  if (typeof loader !== 'function') {
+    siblingModules.set(path, null); // the file does not exist (yet)
+    return Promise.resolve(null);
+  }
+  const p = loader()
+    .then((m) => { const mod = m ?? null; siblingModules.set(path, mod); return mod; })
+    .catch((e) => {
+      // A module that exists but fails to load must not take the show down with it.
+      console.warn(`[main] optional module ${path} unavailable`, e);
+      siblingModules.set(path, null);
+      return null;
+    })
+    .finally(() => { siblingLoads.delete(path); });
+  siblingLoads.set(path, p);
+  return p;
+}
+
+/** Live tuning store from `./tuning` once loaded (null while absent). */
+let tuningStore: any = null;
+/** True while the tuning overlay is open — mirrors the panel where it can tell us. */
+let tuningPanelOpen = false;
+
+/** True when a keyboard event came from a text field, so shortcuts must not steal it. */
+function isTypingTarget(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el || typeof el.tagName !== 'string') return false;
+  const tag = el.tagName.toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select') return true;
+  return el.isContentEditable === true;
+}
+
 async function main() {
   progress(8, 'starting engine…');
   const ctx: PhysicsCtx = await initPhysics();
@@ -169,11 +233,19 @@ async function main() {
 
   const inputs = new Inputs(document.body);
   window.addEventListener('keydown', (e) => {
-    if (e.key.toLowerCase() === 'v') replay.start(10);
+    const key = (e.key || '').toLowerCase();
+    if (key === 'v') replay.start(10);
+    // 'T' toggles the tuning overlay in the menu and mid-run. Panel only: no physics change,
+    // and never while the player is typing a driver name.
+    if (key === 't' && !e.ctrlKey && !e.metaKey && !e.altKey && !isTypingTarget(e.target)) {
+      void toggleTuningPanel();
+    }
   });
   const game = new Game();
   const ui = new Ui({
-    onStart: (drivers: string[], practice: boolean) => { audio.start(); audio.resume(); resetTruck(); game.beginEvent(drivers, practice); },
+    // Start goes through the garage so the player can pick a truck; without the garage
+    // module this is the old start-immediately path, unchanged.
+    onStart: (drivers: string[], practice: boolean) => { void startFlow(drivers, practice); },
     onNext: () => { resetTruck(); if (!game.nextDriver()) { ui.showMenu(true); } },
     onMenu: () => { resetTruck(); game.phase = 'menu'; game.stats = game.stats; ui.showMenu(true); },
   });
@@ -215,9 +287,200 @@ async function main() {
     else { bi.SetPosition(id, pos, Jolt.EActivation_Activate); bi.SetRotation(id, Jolt.Quat.prototype.sIdentity(), Jolt.EActivation_Activate); }
     truck.body.SetLinearVelocity(new Jolt.Vec3(0, 0, 0));
     truck.body.SetAngularVelocity(new Jolt.Vec3(0, 0, 0));
+    // a rebuilt / teleported truck keeps the user's tune
+    applyTuningToTruck();
+  }
+
+  // ---------- optional sibling systems: tuning store + panel, garage, truck catalogue ----------
+
+  /** The store's current tuning, or null when the store has not loaded. */
+  function currentTuning(): any {
+    if (!tuningStore) return null;
+    try {
+      const t = typeof tuningStore.get === 'function' ? tuningStore.get() : tuningStore.current;
+      return t ?? null;
+    } catch (e) {
+      console.warn('[tuning] could not read the store', e);
+      return null;
+    }
+  }
+
+  /** Hand a tuning object to the truck. False when there is nothing to apply it with. */
+  function applyTuningToTruck(tune?: any): boolean {
+    const t = tune ?? currentTuning();
+    if (!t) return false;
+    const apply = (truck as any).applyTuning;
+    if (typeof apply !== 'function') return false; // truck.ts build without tuning support
+    try {
+      apply.call(truck, t);
+      return true;
+    } catch (e) {
+      console.warn('[tuning] applyTuning failed', e);
+      return false;
+    }
+  }
+
+  /**
+   * Patch the live tune. Goes through the store when it is there (its subscribers — this
+   * file's included — re-apply to the truck); otherwise the patch is merged onto whatever
+   * the truck reports and applied straight to the truck.
+   */
+  function patchTuning(patch: any): boolean {
+    if (tuningStore && typeof tuningStore.set === 'function') {
+      try {
+        tuningStore.set(patch ?? {});
+        return true;
+      } catch (e) {
+        console.warn('[tuning] store.set failed — patching the truck directly', e);
+      }
+    }
+    let cur: any = null;
+    try { cur = (truck as any).getTuning?.() ?? null; } catch { cur = null; }
+    return applyTuningToTruck({ ...(cur ?? {}), ...(patch ?? {}) });
+  }
+
+  /** Ask the panel whether it is open; falls back to the flag this file keeps. */
+  function panelIsOpen(mod: any): boolean {
+    if (!mod) return tuningPanelOpen;
+    try {
+      for (const key of ['isTuningPanelOpen', 'isOpen', 'tuningPanelOpen', 'panelOpen']) {
+        const v = mod[key];
+        if (typeof v === 'function') return !!v();
+        if (typeof v === 'boolean') return v;
+      }
+    } catch { /* fall through to the local flag */ }
+    return tuningPanelOpen;
+  }
+
+  /** Open or close the tuning overlay. True when the panel took the call. */
+  async function setTuningPanel(open: boolean): Promise<boolean> {
+    const mod = await loadSibling('tuningUi');
+    if (!mod) { tuningPanelOpen = false; return false; }
+    const fn = open
+      ? (mod.openTuningPanel ?? mod.openPanel ?? mod.open)
+      : (mod.closeTuningPanel ?? mod.closePanel ?? mod.close);
+    if (typeof fn !== 'function') return false;
+    try {
+      fn();
+      tuningPanelOpen = open;
+      return true;
+    } catch (e) {
+      console.warn('[tuning] panel toggle failed', e);
+      return false;
+    }
+  }
+
+  /** 'T': toggle the overlay. Panel only — physics, inputs and the clock are untouched. */
+  async function toggleTuningPanel(): Promise<boolean> {
+    const mod = await loadSibling('tuningUi');
+    if (!mod) return false;
+    return setTuningPanel(!panelIsOpen(mod));
+  }
+
+  /** True while the garage overlay is up. */
+  let garageOpen = false;
+
+  /** Open the garage overlay if the module is there; false when it is not (or failed). */
+  async function openGarageOverlay(opts: any = {}): Promise<boolean> {
+    const mod = await loadSibling('garage');
+    const openGarage = mod?.openGarage;
+    if (typeof openGarage !== 'function') return false;
+    try {
+      const res = openGarage(opts);
+      if (res === false) { garageOpen = false; return false; }
+      garageOpen = true;
+      if (res && typeof res.then === 'function') await res;
+      // A garage that never actually appeared (no #garage overlay in index.html) must not
+      // swallow the Start press — report failure so the caller can fall back.
+      const probe = (window as any).__GARAGE?.state?.();
+      if (probe && probe.open === false) {
+        garageOpen = false;
+        return false;
+      }
+      return true;
+    } catch (e) {
+      console.warn('[garage] could not open the garage', e);
+      garageOpen = false;
+      return false;
+    }
+  }
+
+  /** The classic start path: audio, back to the start line, clock starts. */
+  function beginRun(drivers: string[], practice: boolean) {
+    audio.start();
+    audio.resume();
+    resetTruck();
+    game.beginEvent(drivers, practice);
+  }
+
+  /**
+   * `#startBtn`: the garage opens first and the player picks a truck; the event begins when
+   * it closes. If the garage module is missing (or refuses to open) this is exactly the old
+   * start-immediately flow. The run can only be started once per button press.
+   */
+  async function startFlow(drivers: string[], practice: boolean) {
+    let done = false;
+    const run = (truckId?: string) => {
+      if (done) return;
+      done = true;
+      garageOpen = false;
+      if (truckId) console.info(`[garage] truck selected: ${truckId}`);
+      beginRun(drivers, practice);
+    };
+    const opened = await openGarageOverlay({
+      drivers,
+      practice,
+      onClose: (truckId?: string) => { run(truckId); },
+      onStart: (truckId?: string) => { run(truckId); },
+    });
+    if (!opened) run(); // no garage module: keep the old behaviour
+  }
+
+  let siblingsWired = false;
+
+  /** Pull the optional modules in once: apply the stored tune, then follow changes. */
+  async function wireSiblings(): Promise<void> {
+    if (siblingsWired) return;
+    siblingsWired = true;
+
+    // 1. tuning store -> fresh truck, and again on every later change
+    const tuningMod = await loadSibling('tuning');
+    const store = tuningMod?.tuningStore ?? tuningMod?.default ?? null;
+    if (store) {
+      tuningStore = store;
+      applyTuningToTruck();
+      if (typeof store.subscribe === 'function') {
+        try {
+          store.subscribe(() => { applyTuningToTruck(); });
+        } catch (e) {
+          console.warn('[tuning] subscribe failed', e);
+        }
+      }
+    }
+
+    // 2. truck catalogue: a different body swaps the hero model in heroModel, so main only
+    //    has to keep the tune on the truck and, out of a run, put it back on the start line
+    const trucksMod = await loadSibling('trucks');
+    const onTruckChange = trucksMod?.onTruckChange;
+    if (typeof onTruckChange === 'function') {
+      try {
+        onTruckChange(() => {
+          applyTuningToTruck();
+          if (game.phase === 'menu') resetTruck();
+        });
+      } catch (e) {
+        console.warn('[trucks] onTruckChange failed', e);
+      }
+    }
   }
 
   await arena.ready.catch(() => undefined);
+  // Optional sibling systems: pull them in before the first frame, but never let a slow or
+  // missing module hold up the boot (the race caps the wait).
+  await Promise.race([
+    wireSiblings(),
+    new Promise<void>((resolve) => { setTimeout(resolve, 1500); }),
+  ]);
   progress(92, 'warming up the lights…');
 
   // ---------- run clock is owned by the Game object ----------
@@ -880,6 +1143,38 @@ async function main() {
     startReplay(seconds = 8) { return replay.start(seconds); },
     replay, fireworks,
     keyAction(a: 'steerMode' | 'camera' | 'reset') { inputs['emit'](a); },
+
+    // ---- optional sibling systems: tuning store / panel, garage (headless hooks) ----
+    /** Current tuning as the truck reports it (null when nothing was applied). */
+    tuning() { return (truck as any).getTuning ? (truck as any).getTuning() : null; },
+    /** Patch the live tune (store when present, else straight onto the truck); returns it. */
+    applyTuning(patch: any = {}) {
+      patchTuning(patch);
+      return (truck as any).getTuning ? (truck as any).getTuning() : currentTuning();
+    },
+    /** Open the garage overlay; resolves true when it opened, false when unavailable. */
+    openGarage(opts: any = {}) { return openGarageOverlay(opts); },
+    openTuning() { return setTuningPanel(true); },
+    closeTuning() { return setTuningPanel(false); },
+    /** Which optional modules exist / have loaded, plus the two overlay flags. */
+    get siblings() {
+      const present = (k: SiblingKey) => typeof siblingLoaders[SIBLING[k]] === 'function';
+      return {
+        available: {
+          tuning: present('tuning'), tuningUi: present('tuningUi'),
+          garage: present('garage'), trucks: present('trucks'),
+        },
+        loaded: {
+          tuning: siblingModules.get(SIBLING.tuning) != null,
+          tuningUi: siblingModules.get(SIBLING.tuningUi) != null,
+          garage: siblingModules.get(SIBLING.garage) != null,
+          trucks: siblingModules.get(SIBLING.trucks) != null,
+        },
+        tuningStoreAttached: tuningStore != null,
+        garageOpen,
+        tuningPanelOpen,
+      };
+    },
   };
 
   // PWA service worker (needs HTTPS or localhost; LAN http dev stays offline-free)

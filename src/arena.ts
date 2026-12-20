@@ -1,17 +1,31 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { LAYER_NON_MOVING, PhysicsCtx } from './physics';
 import { Materials } from './assets';
 import { buildDirt, Dirt } from './ruts';
-import { buildCars, Cars, CarModel, CarSpot } from './crush';
+import { buildCars, Cars, CarModel, CarSpot, addCookieCars } from './crush';
+import {
+  TerrainGrid, makeTerrainGrid, loadTerrain, terrainHeightAt, terrainSlopeAt,
+  terrainBounds, terrainMaxHeight, buildTerrainCollider, TerrainCollider, makeApronMaterial,
+} from './trackTerrain';
 
-export const FIELD = { x: 30, z: 18 };   // dirt floor half extents (60 x 36 m)
+// Dirt half extents. The real Allegiant 2026 terrain (public/assets/track/terrain.json) covers
+// x -40..40, z -64..66, so the half extents are 40 x 65 about the origin. Nothing else in the
+// project reads FIELD (the ruts module now takes the terrain grid directly); it is exported so
+// that code which wants the rough floor size can still ask for it.
+export const FIELD = { x: 40, z: 65 };
 const APRON = 4.5;                        // concrete strip between dirt and the front wall
 
-// stadium bowl
-const BOWL = { a: 34.5, b: 22.5, n: 4, rows: 26, rise: 0.84, run: 0.98, y0: 1.55, seg: 112 };
+// Invisible boundary walls. They sit just outside the playable dirt: the terrain itself has no
+// edge wall, it simply runs flat out into the concrete.
+const WALL = { x: 39, zMin: -63.5, zMax: 65 };
+
+// stadium bowl: a 4th-order superellipse that has to enclose the whole 80 x 130 m dirt field.
+// Measured against every terrain sample with height > 5 mm, the outermost one lands at
+// |x/42|^4 + |z/68|^4 = 0.958, so a 42 x 68 bowl puts the wall 1-4 m outside the dirt all the way
+// round and the apron fills the gap (the old 34.5 x 22.5 bowl was sized for the 60 x 36 m floor).
+const BOWL = { a: 42, b: 68, n: 4, rows: 26, rise: 0.84, run: 0.98, y0: 1.55, seg: 160 };
 
 // ------------------------------------------------------------------ physics ----
 
@@ -25,97 +39,6 @@ function staticBox(ctx: PhysicsCtx, cx: number, cy: number, cz: number, hx: numb
   const body = bodyInterface.CreateBody(bcs);
   bodyInterface.AddBody(body.GetID(), Jolt.EActivation_DontActivate);
   return body;
-}
-
-// ------------------------------------------------------------------ terrain ----
-
-// Ramp profile shaping. The wedge used to be pow(sin(t*pi/2), 1.35) * pow(cos(u*pi/2), 0.55).
-// The 0.55 side exponent is what stopped the truck: its flank slope reaches ~89 deg at the
-// rim, and the convex hull (built from the sampled grid nodes) could only close onto the
-// ground through a 67-69 deg skirt along both long sides - a wall. Both exponents are now
-// 1.0: one concave arc whose flanks reach the floor at a finite slope (42 deg worst case on
-// the launch ramp, 31-36 deg on the others) with the rim within 2-4 cm of the floor, so the
-// hull closes on a 42-46 deg skirt instead of a wall. Raise WEDGE_SIDE_POW to 1.2-1.3 if the
-// flanks still feel steep: that rounds the rim to ~0 deg and drops the skirt to ~30 deg.
-const WEDGE_ALONG_POW = 1.0;   // rise: sin(t*pi/2)   -> uniform climb, slope 0 at the lip
-const WEDGE_SIDE_POW = 1.0;    // flanks: cos(u*pi/2) -> slope to the ground, no cliff
-const MOUND_POW = 1.6;         // domes are 360-degree climbable already (max ~35 deg)
-
-/** Smooth dirt ramp: subdivided grid with a rounded profile, blended into the floor at its edges. */
-function dirtRamp(scene: THREE.Scene, ctx: PhysicsCtx, mat: THREE.Material,
-  cx: number, cz: number, len: number, wid: number, height: number, yaw = 0, type: 'wedge' | 'mound' = 'wedge') {
-  const NX = 26, NZ = 26;
-  const geo = new THREE.PlaneGeometry(wid, len, NX, NZ);
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-  const cos = Math.cos(yaw), sin = Math.sin(yaw);
-  const pts: THREE.Vector3[] = [];
-  const colors: number[] = [];
-
-  for (let i = 0; i < pos.count; i++) {
-    const lx = pos.getX(i);           // across (width)
-    const lz = pos.getY(i);           // along (length)
-    const u = lx / (wid / 2);         // -1..1
-    let h: number;
-    if (type === 'wedge') {
-      const t = THREE.MathUtils.clamp((lz + len / 2) / len, 0, 1);   // 0 at the foot, 1 at the lip
-      const prof = Math.pow(Math.sin((t * Math.PI) / 2), WEDGE_ALONG_POW);
-      const cross = Math.cos(THREE.MathUtils.clamp(u, -1, 1) * Math.PI / 2);
-      h = height * prof * Math.pow(Math.max(0, cross), WEDGE_SIDE_POW);
-    } else {
-      const r = Math.hypot(lx / (wid / 2), lz / (len / 2));
-      const prof = Math.pow(Math.cos(THREE.MathUtils.clamp(r, 0, 1) * Math.PI / 2), MOUND_POW);
-      h = height * prof;
-    }
-    // lumpy dirt noise so it does not read as a plastic wedge
-    h += Math.sin(lx * 1.7 + cz) * 0.05 + Math.cos(lz * 2.3 + cx) * 0.04 + Math.sin((lx + lz) * 0.9) * 0.03;
-    if (h < 0.02) h = -0.07;          // dip the rim under the floor so there is no seam
-    const wx = cx + lx * cos + lz * sin;
-    const wz = cz - lx * sin + lz * cos;
-    pos.setXYZ(i, wx, h, wz);
-    if (h > 0.05) pts.push(new THREE.Vector3(wx, h * 0.93, wz));
-    // shade: crests lighter/dustier, feet darker
-    const k = THREE.MathUtils.clamp(h / height, 0, 1);
-    const shade = 0.72 + k * 0.42;
-    colors.push(shade, shade * 0.99, shade * 0.97);
-  }
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-
-  const hw = wid / 2, hl = len / 2;
-  for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-    const lx = sx * hw, lz = sz * hl;
-    pts.push(new THREE.Vector3(cx + lx * cos + lz * sin, -0.05, cz - lx * sin + lz * cos));
-  }
-
-  geo.computeVertexNormals();
-  // the displaced grid inherits PlaneGeometry's winding, which can end up facing the floor
-  {
-    const nrm = geo.attributes.normal as THREE.BufferAttribute;
-    let sumY = 0;
-    for (let i = 0; i < nrm.count; i++) sumY += nrm.getY(i);
-    if (sumY < 0) {
-      const idx = geo.index!;
-      const arr = idx.array as Uint16Array | Uint32Array;
-      for (let i = 0; i < arr.length; i += 3) {
-        const t = arr[i + 1]; arr[i + 1] = arr[i + 2]; arr[i + 2] = t;
-      }
-      idx.needsUpdate = true;
-      geo.computeVertexNormals();
-    }
-  }
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.castShadow = true; mesh.receiveShadow = true;
-  scene.add(mesh);
-
-  const Jolt = ctx.Jolt;
-  const settings = new Jolt.ConvexHullShapeSettings();
-  settings.mMaxConvexRadius = 0.06;
-  for (const p of pts) settings.mPoints.push_back(new Jolt.Vec3(p.x, p.y, p.z));
-  const shape = settings.Create().Get();
-  const bcs = new Jolt.BodyCreationSettings(shape, new Jolt.RVec3(0, 0, 0), Jolt.Quat.prototype.sIdentity(),
-    Jolt.EMotionType_Static, LAYER_NON_MOVING);
-  const body = ctx.bodyInterface.CreateBody(bcs);
-  ctx.bodyInterface.AddBody(body.GetID(), Jolt.EActivation_DontActivate);
-  return { mesh, body };
 }
 
 // ------------------------------------------------------------------ stadium ----
@@ -279,11 +202,15 @@ function buildCrowd(scene: THREE.Scene, mats: Materials, density: number) {
 
 function buildStadium(scene: THREE.Scene, mats: Materials) {
   // ---- apron ----
+  // Concrete surround, tiled with the Allegiant apron set (colour + normal + AO) and sized to
+  // reach behind the front wall so no gap can open between the dirt and the stands.
+  const apronMat = makeApronMaterial(mats, Math.round((BOWL.a + 2) * 2 / 6), Math.round((BOWL.b + 2) * 2 / 6));
   const apron = new THREE.Mesh(
-    new THREE.PlaneGeometry((FIELD.x + APRON) * 2 + 0.5, (FIELD.z + APRON) * 2 + 0.5), mats.concrete);
+    new THREE.PlaneGeometry((BOWL.a + 2) * 2, (BOWL.b + 2) * 2), apronMat);
   apron.rotation.x = -Math.PI / 2;
   apron.position.y = -0.02;
   apron.receiveShadow = true;
+  apron.name = 'apron';
   scene.add(apron);
 
   // ---- front wall + LED ribbon around the field ----
@@ -332,7 +259,10 @@ function buildStadium(scene: THREE.Scene, mats: Materials) {
   scene.add(new THREE.Mesh(mergeGeometries(aisleGeos, false)!, mats.aisleMat));
 
   // ---- 3D crowd ----
-  const { count: crowdCount, inst: crowdInst } = buildCrowd(scene, mats, 1.15);
+  // density 0.62 (was 1.15): the bowl perimeter roughly doubled when it grew to 42 x 68 to enclose
+  // the real 80 x 130 m dirt, so the per-metre density is scaled to keep the crowd at ~10k
+  // instances instead of ~19k.
+  const { count: crowdCount, inst: crowdInst } = buildCrowd(scene, mats, 0.62);
 
   // ---- upper deck (textured ring) + suite band ----
   const sTop = BOWL.rows * BOWL.run;
@@ -421,36 +351,283 @@ function buildStadium(scene: THREE.Scene, mats: Materials) {
 
 // ------------------------------------------------------------------ props ----
 
+/** Places one GLB; resolves true only when the mesh actually landed in the scene. */
+type PlaceFn = (url: string, x: number, y: number, z: number, scale: number, yaw?: number) => Promise<boolean>;
+
+interface ModelStore {
+  /** Fetches each url once, then hands out a clone per placement. Never rejects. */
+  place: PlaceFn;
+}
+
+/** GLB store: repeat props (6 barricades, 4 tyres, the clump scatter) cost one download each. */
+function makeModelStore(scene: THREE.Scene): ModelStore {
+  const gltf = new GLTFLoader();
+  const cache = new Map<string, Promise<THREE.Object3D | null>>();
+  const load = (url: string): Promise<THREE.Object3D | null> => {
+    let p = cache.get(url);
+    if (!p) {
+      p = new Promise<THREE.Object3D | null>((resolve) => {
+        gltf.load(url, (g) => {
+          try {
+            g.scene.traverse((o: any) => {
+              if (o.isMesh) {
+                o.castShadow = true; o.receiveShadow = true;
+                const m = o.material as THREE.MeshStandardMaterial;
+                if (m && m.map) m.map.anisotropy = 8;
+              }
+            });
+            resolve(g.scene);
+          } catch (err) {
+            console.warn('[props] malformed', url, err);
+            resolve(null);
+          }
+        }, undefined, (e) => { console.warn('[props] failed', url, e); resolve(null); });
+      });
+      cache.set(url, p);
+    }
+    return p;
+  };
+  const place: PlaceFn = (url, x, y, z, scale, yaw = 0) =>
+    load(url).then((root) => {
+      if (!root) return false;
+      try {
+        const o = root.clone(true);
+        o.position.set(x, y, z);
+        o.rotation.y = yaw;
+        o.scale.setScalar(scale);
+        scene.add(o);
+        return true;
+      } catch (err) {
+        console.warn('[props] clone failed', url, err);
+        return false;
+      }
+    });
+  return { place };
+}
+
+// ---- the authored Allegiant track furniture ------------------------------------------
+// public/assets/track/props.json (extracted from the real level) lists the three MJTrackPropPack
+// TSStatics the level author placed, and public/assets/track/vehicles.json lists the four wrecked
+// spawn cars. Both fetches are guarded and both lists are inlined below with the verified values,
+// so a missing or half-written file changes nothing.
+//
+// The authored y values are heights above the dirt plane and all three props are MEANT to be
+// planted in the terrain: the miniflip's top edge (1.797 m) is level with the sculpted dirt
+// plateau it sits in, the pipe lies half buried along the platform lip, and the trenchbox is sunk
+// 1.96 m into the south ridge with 1.46 m of it standing proud. They carry NO physics body - they
+// are dressing, exactly like the Polyl Haven props below.
+
+const TRACK_BASE = './assets/models/track/';
+const PROPS_URL = './assets/track/props.json';
+const VEHICLES_URL = './assets/track/vehicles.json';
+
+interface AuthoredProp {
+  kind: string; model: string;
+  pos: [number, number, number];
+  yawDeg: number; scale: number;
+}
+
+const AUTHORED_PROPS: AuthoredProp[] = [
+  { kind: 'miniflip', model: 'miniflip', pos: [20.0663, 0, 29.3162], yawDeg: 0, scale: 1 },
+  { kind: 'pipe', model: 'pipe', pos: [-23.4104, 0.5271, -1.1984], yawDeg: -90, scale: 1.25 },
+  { kind: 'trenchbox', model: 'trenchbox', pos: [0, 0, -53.3776], yawDeg: -90, scale: 1 },
+];
+
+interface AuthoredWreck { pos: [number, number, number]; yawDeg: number; }
+
+/** The authored crush-car row: two pairs of wrecks on the banks of the two corner ramps. */
+const AUTHORED_WRECKS: AuthoredWreck[] = [
+  { pos: [-19.6749, 1.0951, 7.4936], yawDeg: -107.58 },
+  { pos: [19.9319, 1.132, 7.2886], yawDeg: 105.2 },
+  { pos: [-20.1158, 0.6416, 9.2446], yawDeg: -107.57 },
+  { pos: [20.2286, 0.5768, 9.1562], yawDeg: 105.2 },
+];
+
+/** Guarded JSON fetch. `res.ok` alone proves nothing: the dev server answers a 404 with index.html. */
+async function readJson(url: string): Promise<any | null> {
+  try {
+    const res = await fetch(url, { cache: 'no-cache' });
+    if (!res.ok) return null;
+    if (!(res.headers.get('content-type') || '').includes('json')) return null;
+    return await res.json();
+  } catch (e) {
+    console.warn('[track] could not read', url, e);
+    return null;
+  }
+}
+
+/** props.json -> authored props (falls back to the verified values above). */
+async function readAuthoredProps(): Promise<AuthoredProp[]> {
+  const json = await readJson(PROPS_URL);
+  const out: AuthoredProp[] = [];
+  for (const e of (json && Array.isArray(json.props) ? json.props : [])) {
+    const p = e && e.pos;
+    if (!p || p.length < 3) continue;
+    const pos: [number, number, number] = [Number(p[0]), Number(p[1]), Number(p[2])];
+    if (!pos.every((v) => Number.isFinite(v))) continue;
+    const model = String(e.model || e.kind || e.id || '');
+    if (!model) continue;
+    const yaw = Number(e.yawDeg), scale = Number(e.scale);
+    out.push({
+      kind: String(e.kind || model), model, pos,
+      yawDeg: Number.isFinite(yaw) ? yaw : 0,
+      scale: Number.isFinite(scale) && scale > 0.05 ? scale : 1,
+    });
+  }
+  return out.length ? out : AUTHORED_PROPS;
+}
+
+/** vehicles.json -> authored wreck row (falls back to the verified values above). */
+async function readAuthoredWrecks(): Promise<AuthoredWreck[]> {
+  const json = await readJson(VEHICLES_URL);
+  const out: AuthoredWreck[] = [];
+  for (const e of (json && Array.isArray(json.vehicles) ? json.vehicles : [])) {
+    if (e && e.hero) continue;                                 // hero vehicles are not wrecks
+    const p = e && e.pos;
+    if (!p || p.length < 3) continue;
+    const pos: [number, number, number] = [Number(p[0]), Number(p[1]), Number(p[2])];
+    if (!pos.every((v) => Number.isFinite(v))) continue;
+    const yaw = Number(e.yawDeg);
+    out.push({ pos, yawDeg: Number.isFinite(yaw) ? yaw : 0 });
+  }
+  return out.length ? out : AUTHORED_WRECKS;
+}
+
+// Dressing props around the field: [x, z, yaw, scale, url]. Their y is sampled from the terrain.
+const M_BARRIER = './assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf';
+const M_TYRE = './assets/models/old_tyre/old_tyre_1k.gltf';
+const M_BARRICADE = './assets/models/prop-barricade/barricade.glb';
+const M_CONES = './assets/models/prop-cones/cones.glb';
+
+const DRESSING: [number, number, number, number, string][] = [
+  [-26.0, 14.0, 0.2, 1, M_BARRIER],
+  [-24.5, 15.4, 0.2, 1, M_BARRIER],
+  [26.5, -14.5, -1.4, 1, M_BARRIER],
+  [-27.5, -12.0, 0.4, 0.65, M_TYRE],
+  [-26.2, -13.4, 1.1, 0.65, M_TYRE],
+  [26.5, -13.0, 2.0, 0.65, M_TYRE],
+  [27.4, -11.6, 0.9, 0.65, M_TYRE],
+  [-26.5, 9.5, 0.8, 1.15, './assets/models/covered_car/covered_car_1k.gltf'],
+  [26.0, 13.5, -0.6, 1.1, './assets/models/portable_searchlight/portable_searchlight_1k.gltf'],
+  [-8.0, 17.6, 0, 1, M_BARRICADE],
+  [-4.4, 17.6, 0, 1, M_BARRICADE],
+  [4.4, 17.6, 0, 1, M_BARRICADE],
+  [8.0, 17.6, 0, 1, M_BARRICADE],
+  [-14.0, 17.6, 0, 1, M_BARRICADE],
+  [14.0, 17.6, 0, 1, M_BARRICADE],
+  // the two south barricades used to stand at (0, -17.4) and (4, -17.4): with the real terrain that
+  // is the south approach slope (0.68 m and climbing), so they moved out onto flat dirt
+  [0.0, -21.5, Math.PI, 1, M_BARRICADE],
+  [4.0, -21.5, Math.PI, 1, M_BARRICADE],
+  [-16.0, 15.2, 0.4, 1.2, M_CONES],
+  [16.0, 15.0, -0.5, 1.2, M_CONES],
+  [24.5, -10.0, 1.2, 1.2, M_CONES],
+  // ... and the fifth cone cluster used to sit at (0, 16.4), which is 3.0 m up the north ramp
+  [0.0, 31.0, 0.1, 1.1, M_CONES],
+  [-20.0, -16.4, 2.4, 1.1, M_CONES],
+];
+
+// Optional Cookies wrecks: [x, z, yaw]. Verified flat on the real terrain (whole footprint within
+// 0.1 m); the first three are on the central platform, the rest on the low floor.
+const COOKIE_SPOTS: [number, number, number][] = [
+  [-8.0, -3.0, 0.0],
+  [11.0, 0.0, 0.0],
+  [18.0, 1.0, 0.4],
+  [-28.0, 0.0, 0.0],
+  [27.0, 6.0, 0.6],
+  [-12.0, 14.0, -1.3],
+];
+
+/** Flat-dirt scatter for the dirtclumps / gravelclumps GLBs (1.17 x 0.04 x 0.98 m clod decals). */
+function scatterClumps(
+  grid: TerrainGrid, store: ModelStore, jobs: Promise<unknown>[], count = 14, clearZ = -12,
+): void {
+  const CLUMPS = [`${TRACK_BASE}dirtclumps.glb`, `${TRACK_BASE}gravelclumps.glb`];
+  const b = terrainBounds(grid);
+  let seed = 0x1a2b3c4d;
+  const rnd = (): number => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return seed / 0x7fffffff;
+  };
+  let placed = 0, guard = 0;
+  while (placed < count && guard++ < count * 40) {
+    const x = b.minX + 2 + rnd() * (b.maxX - b.minX - 4);
+    const z = b.minZ + 2 + rnd() * (b.maxZ - b.minZ - 4);
+    const scale = 0.8 + rnd() * 0.7;
+    const yaw = rnd() * Math.PI * 2;
+    if (terrainSlopeAt(grid, x, z) > 0.08) continue;            // 4 cm decals only sit on flat dirt
+    if (Math.hypot(x, z - clearZ) < 6) continue;                // keep the spawn clear
+    jobs.push(store.place(CLUMPS[placed % CLUMPS.length], x, terrainHeightAt(grid, x, z) - 0.01, z, scale, yaw));
+    placed++;
+  }
+}
+
+// ------------------------------------------------------------------ arena ----
+
 export interface Arena {
   ready: Promise<void>;
   dirt: Dirt;
   cars: Cars;
   crowdCount: number;
   crowdInstances: THREE.InstancedMesh[];
+  /** What the ground actually is, for the headless checks (__MJ.arena.terrain). */
+  terrain: {
+    collider: TerrainCollider['kind'];
+    sampleCount: number;
+    verts: number;
+    triangles: number;
+    maxHeight: number;
+    loaded: boolean;
+  };
+  /**
+   * Where the truck should start: the flat top of the central platform (x 0, z -12, ground 1.477).
+   * The terrain under the whole 3.05 m wheelbase is 1.46-1.50 m there; at the old (0, -14) the rear
+   * axle already hangs 0.3 m down the south approach slope, so a truck with its brakes released
+   * creeps backwards (measured: 8.4 mph and rolling at z -19 after 5 s of idle stepSim).
+   */
+  spawn: { x: number; y: number; z: number };
 }
 
 export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials, carModels: CarModel[] = []): Arena {
-  // ---------- dirt floor + apron ground collider ----------
-  staticBox(ctx, 0, -0.5, 0, FIELD.x + APRON + 1, 0.5, FIELD.z + APRON + 1);
-  const dirt = buildDirt(scene, mats, FIELD.x, FIELD.z);
+  // ---------- dirt: the real Allegiant 2026 terrain ----------
+  // The grid is allocated at the shipped shape (161 x 261 @ 0.5 m) so the mesh exists immediately;
+  // terrain.json is fetched inside `ready`, then the ruts are re-seated on it and the Jolt height
+  // field is built from the same samples. If the fetch fails the heights stay 0 (flat floor) and
+  // the safety box below is the ground, exactly like the arena used to be.
+  const grid: TerrainGrid = makeTerrainGrid();
+  const dirt = buildDirt(scene, mats, grid);
 
-  // invisible boundary walls
-  const bx = FIELD.x + APRON, bz = FIELD.z + APRON;
-  staticBox(ctx, bx + 0.6, 4, 0, 0.6, 5, bz + 22);
-  staticBox(ctx, -(bx + 0.6), 4, 0, 0.6, 5, bz + 22);
-  staticBox(ctx, 0, 4, bz + 0.6, bx + 1, 5, 0.6);
-  staticBox(ctx, 0, 4, -(bz + 0.6), bx + 1, 5, 0.6);
+  const terrain: Arena['terrain'] = {
+    collider: 'none', sampleCount: 0,
+    verts: grid.cols * grid.rows, triangles: (grid.cols - 1) * (grid.rows - 1) * 2,
+    maxHeight: 0, loaded: false,
+  };
+  const spawn: Arena['spawn'] = { x: 0, y: 1.46, z: -12 };
+
+  // Under-terrain safety floor with its top at y 0: the terrain minimum is 0 and the dirt floor
+  // sits at 0.07, so this never fights the height field - it only catches anything that would
+  // otherwise fall out of the world, and it is the whole ground while terrain.json is missing.
+  staticBox(ctx, 0, -0.5, 0, FIELD.x + APRON + 1, 0.5, FIELD.z + APRON + 1);
+
+  // invisible boundary walls, just outside the playable dirt (x ±39, z -63.5..65)
+  const wx = WALL.x + 0.6;
+  const zc = (WALL.zMin + WALL.zMax) / 2, zh = (WALL.zMax - WALL.zMin) / 2;
+  staticBox(ctx, wx, 4, zc, 0.6, 5, zh + 22);
+  staticBox(ctx, -wx, 4, zc, 0.6, 5, zh + 22);
+  staticBox(ctx, 0, 4, WALL.zMax + 0.6, WALL.x + 1, 5, 0.6);
+  staticBox(ctx, 0, 4, WALL.zMin - 0.6, WALL.x + 1, 5, 0.6);
 
   const crowd = buildStadium(scene, mats);
 
   // ---------- lights ----------
   const key = new THREE.DirectionalLight(0xfff1dc, 2.7);
-  key.position.set(16, 52, 24);
+  key.position.set(18, 62, 28);
   key.castShadow = true;
   key.shadow.mapSize.set(4096, 4096);
-  key.shadow.camera.left = -34; key.shadow.camera.right = 34;
-  key.shadow.camera.top = 30; key.shadow.camera.bottom = -30;
-  key.shadow.camera.near = 1; key.shadow.camera.far = 130;
+  // the shadow frustum has to cover the whole 80 x 130 m dirt field now (was ±34 / ±30)
+  key.shadow.camera.left = -46; key.shadow.camera.right = 46;
+  key.shadow.camera.top = 72; key.shadow.camera.bottom = -72;
+  key.shadow.camera.near = 1; key.shadow.camera.far = 170;
   key.shadow.bias = -0.0009;
   key.shadow.normalBias = 0.05;
   key.shadow.radius = 3;
@@ -470,97 +647,76 @@ export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
   rim.target.position.set(0, 0, 6);
   scene.add(rim, rim.target);
 
-  // ---------- dirt features ----------
-  // Double-jump line (runs along +X): launch x -24..-14 -> landing x -9.75..-1.25 ->
-  // transition x 9..15 -> the school bus. Footprints: launch/landing z -4.1..4.1,
-  // transition z -5.7..-1.3. The transition sits at z -3.5 rather than z -2 because the
-  // tabletop rim at (9.5, 2.5) reaches z -0.7 and the rollers line is at z -9: z -3.5 is
-  // the only band with clearance to both (0.6 m each way, 1.75 m to the bus).
-  const rampMat = mats.rampDirt;
-  dirtRamp(scene, ctx, rampMat, -19, 0, 10, 8.2, 2.35, Math.PI / 2, 'wedge');       // launch, rises toward +X
-  dirtRamp(scene, ctx, rampMat, -5.5, 0, 8.5, 8.2, 1.55, -Math.PI / 2, 'wedge');    // landing, falls away toward +X
-  dirtRamp(scene, ctx, rampMat, 12, -3.5, 6.0, 4.4, 1.0, Math.PI / 2, 'wedge');     // transition for the second jump
-  for (let i = 0; i < 3; i++) dirtRamp(scene, ctx, rampMat, 8 + i * 6.5, -9, 5.4, 5.4, 1.05, 0, 'mound');
-  dirtRamp(scene, ctx, rampMat, 16, 7.5, 8.6, 8.6, 1.85, 0, 'mound');
-  // the corner kickers are domes, not wedges: a wedge's lip is a 1.15-1.25 m vertical face
-  // facing the approach, which is exactly what stopped the truck dead. A dome is climbable
-  // from every direction (~29 deg max slope) and still throws the truck off its crest.
-  dirtRamp(scene, ctx, rampMat, -22, -11.5, 8, 6.6, 1.25, 0.4, 'mound');
-  dirtRamp(scene, ctx, rampMat, 9.5, 2.5, 6.4, 6.4, 1.35, 0, 'mound');      // tabletop between the rollers
-  dirtRamp(scene, ctx, rampMat, -8.0, -10.5, 7.5, 6.0, 1.15, 1.15, 'mound'); // angled kicker off the south lane
-
   // ---------- crush cars ----------
-  // models: 0 taxi, 1 police, 2 bus, 3 fire truck
-  // Footprints as normalised by loadCarModels: taxi 5.2x2.1, police 5.15x1.9,
-  // bus 10.5x3.1, firetruck 8.5x2.8. Lanes that must stay drivable: the double-jump
-  // line (z -6..+1, x -24..30), the roller line (z -12..-6, rollers at x 8/14.5/21),
-  // the north crush row (z 7) and the south corridor (z -18..-12).
-  const carLayout: CarSpot[] = [
-    // north row: was z 6.5, where the car tails poked 0.2 m into the landing ramp
-    // footprint (z -4.1..4.1). z 7.0 leaves 0.3 m of clear dirt in front of the skirt.
-    [-9.0, 7.0, 0, 0, 0], [-6.4, 7.0, 0, 0, 1], [-1.2, 7.0, 0, 0, 0], [1.6, 7.0, 0, 0, 1],
-    // wreck pile: shifted +2 m east so the row's last car (police at x 1.6) is no longer
-    // buried 0.9-1.2 m inside it. The members' overlap with each other is deliberate.
-    [4.6, 10.8, 0.05, 0, 0], [4.9, 10.4, 0.35, 0, 1], [7.6, 10.9, -0.1, 0, 1], [7.2, 10.3, -0.45, 0, 0],
-    // school bus: was x 19.5, spanning x 14.25..24.75 across z -3.74..-0.66 - it sat right
-    // in the double-jump lane and swallowed the transition ramp's mouth. At x 22 it is
-    // 1.75 m clear of the lip and becomes the second jump's target instead.
-    [22.0, -2.2, Math.PI / 2, 0, 2], [-16.5, 10.4, Math.PI / 2, 0, 3],
-    // loose wrecks: the one at (21, -8) was in the roller line and clipped the roller at
-    // (21, -9) by 0.3 m, so it moved to the empty north-east pocket (2.25 m off the centre
-    // mound, 2.1 m off the searchlight prop). The south-west wreck is 1.5 m clear of the
-    // south kicker where it already stands.
-    [-13, -7.5, 0.6, 0, 0], [22.0, 12.0, -0.7, 0, 1],
-  ];
-  const cars = buildCars(scene, ctx, mats, carLayout, carModels);
+  // The set is built empty and filled in `ready` below, because every wreck's baseY comes from the
+  // real terrain heights: the authored wreck row sits on the banks of the two corner ramps, the
+  // school bus and the fire truck go on verified-flat low ground south of the platform, and two
+  // loose sedans share that yard. (The old layout was tuned to hand-placed ramps that no longer
+  // exist: at z 7 half of its wrecks stood inside the 2.7 m high north ramp.)
+  const cars = buildCars(scene, ctx, mats, [], carModels);
 
   // ---------- props ----------
-  const gltf = new GLTFLoader();
+  const store = makeModelStore(scene);
   const ready = (async () => {
-    const place = (url: string, x: number, y: number, z: number, scale: number, yaw = 0) =>
-      new Promise<void>((resolve) => {
-        gltf.load(url, (g) => {
-          const root = g.scene;
-          root.traverse((o: any) => {
-            if (o.isMesh) {
-              o.castShadow = true; o.receiveShadow = true;
-              const m = o.material as THREE.MeshStandardMaterial;
-              if (m && m.map) m.map.anisotropy = 8;
-            }
-          });
-          root.position.set(x, y, z);
-          root.rotation.y = yaw;
-          root.scale.setScalar(scale);
-          scene.add(root);
-          resolve();
-        }, undefined, (e) => { console.warn('[props] failed', url, e); resolve(); });
-      });
+    // 1) terrain.json -> shared grid -> re-seat the ruts -> Jolt height field
+    const loaded = await loadTerrain(grid);
+    if (loaded) {
+      dirt.rebase();
+      terrain.maxHeight = terrainMaxHeight(grid);
+      terrain.loaded = true;
+      const collider = buildTerrainCollider(ctx, grid);
+      if (collider) {
+        terrain.collider = collider.kind;
+        terrain.sampleCount = collider.sampleCount;
+      }
+    } else {
+      console.warn('[terrain] terrain.json did not load — the arena keeps the flat dirt floor');
+    }
+    const gy = (x: number, z: number): number => terrainHeightAt(grid, x, z) - 0.01;
+    spawn.y = terrainHeightAt(grid, spawn.x, spawn.z);
 
-    await Promise.all([
-      place('./assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf', -26, 0, 14, 1, 0.2),
-      place('./assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf', -24.5, 0, 15.4, 1, 0.2),
-      place('./assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf', 26.5, 0, -14.5, 1, -1.4),
-      place('./assets/models/old_tyre/old_tyre_1k.gltf', -27.5, 0.02, -12, 0.65, 0.4),
-      place('./assets/models/old_tyre/old_tyre_1k.gltf', -26.2, 0.02, -13.4, 0.65, 1.1),
-      place('./assets/models/old_tyre/old_tyre_1k.gltf', 26.5, 0.02, -13.0, 0.65, 2.0),
-      place('./assets/models/old_tyre/old_tyre_1k.gltf', 27.4, 0.02, -11.6, 0.65, 0.9),
-      place('./assets/models/covered_car/covered_car_1k.gltf', -26.5, 0, 9.5, 1.15, 0.8),
-      place('./assets/models/portable_searchlight/portable_searchlight_1k.gltf', 26.0, 0, 13.5, 1.1, -0.6),
-      place('./assets/models/prop-barricade/barricade.glb', -8.0, 0, 17.6, 1, 0),
-      place('./assets/models/prop-barricade/barricade.glb', -4.4, 0, 17.6, 1, 0),
-      place('./assets/models/prop-barricade/barricade.glb', 4.4, 0, 17.6, 1, 0),
-      place('./assets/models/prop-barricade/barricade.glb', 8.0, 0, 17.6, 1, 0),
-      place('./assets/models/prop-cones/cones.glb', -16, 0, 15.2, 1.2, 0.4),
-      place('./assets/models/prop-cones/cones.glb', 16, 0, 15.0, 1.2, -0.5),
-      place('./assets/models/prop-cones/cones.glb', 24.5, 0, -10.0, 1.2, 1.2),
-      place('./assets/models/prop-cones/cones.glb', 0, 0, 16.4, 1.1, 0.1),
-      place('./assets/models/prop-cones/cones.glb', -20, 0, -16.4, 1.1, 2.4),
-      place('./assets/models/prop-barricade/barricade.glb', -14.0, 0, 17.6, 1, 0),
-      place('./assets/models/prop-barricade/barricade.glb', 14.0, 0, 17.6, 1, 0),
-      place('./assets/models/prop-barricade/barricade.glb', 0.0, 0, -17.4, 1, Math.PI),
-      place('./assets/models/prop-barricade/barricade.glb', 4.0, 0, -17.4, 1, Math.PI),
-    ]);
+    // 2) crush cars: authored wreck row + bus / fire truck + loose sedans, all seated on the dirt
+    const wrecks = await readAuthoredWrecks();
+    const layout: CarSpot[] = [];
+    wrecks.forEach((w, i) => {
+      const x = w.pos[0], z = w.pos[2];
+      layout.push([x, z, (w.yawDeg * Math.PI) / 180, terrainHeightAt(grid, x, z), i % 2]);
+    });
+    for (const [x, z, yaw, mi] of [
+      [7.0, -23.0, Math.PI / 2, 2],      // school bus: 10.5 x 3.1 m, flat low ground south of the platform
+      [-11.0, -23.0, 0.0, 3],            // fire truck: 8.5 x 2.8 m
+      [2.0, -30.0, 0.0, 0],
+      [-25.0, -29.0, 0.35, 1],
+    ] as [number, number, number, number][]) {
+      layout.push([x, z, yaw, terrainHeightAt(grid, x, z), mi]);
+    }
+    cars.register(layout, carModels, 0);
+
+    // 3) the authored MJTrackPropPack props at their authored position / yaw / scale
+    const jobs: Promise<unknown>[] = [];
+    for (const p of await readAuthoredProps()) {
+      jobs.push(store.place(
+        `${TRACK_BASE}${p.model}.glb`,
+        p.pos[0], p.pos[1], p.pos[2], p.scale, (p.yawDeg * Math.PI) / 180,
+      ));
+    }
+
+    // 4) dressing, seated on the dirt
+    for (const [x, z, yaw, scale, url] of DRESSING) jobs.push(store.place(url, x, gy(x, z), z, scale, yaw));
+
+    // 5) dirt / gravel clump decals on the flat dirt
+    scatterClumps(grid, store, jobs);
+
+    await Promise.all(jobs);
+
+    // 6) optional Cookies wrecks, registered into the same set so arena.cars.update() drives them
+    const cookieLayout: CarSpot[] = COOKIE_SPOTS.map(([x, z, yaw]) =>
+      [x, z, yaw, terrainHeightAt(grid, x, z), 0] as CarSpot);
+    await addCookieCars(cars, cookieLayout).catch((e) => {
+      console.warn('[cars] cookies pack skipped', e);
+      return [];
+    });
   })();
 
-  return { ready, dirt, cars, crowdCount: crowd.count, crowdInstances: [crowd.inst] };
+  return { ready, dirt, cars, crowdCount: crowd.count, crowdInstances: [crowd.inst], terrain, spawn };
 }

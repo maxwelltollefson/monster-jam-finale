@@ -1,0 +1,123 @@
+{
+  "catalog": {
+    "id": "dragon",
+    "name": "Dragon",
+    "driver": "Coty Saucier",
+    "body": "assets/models/trucks/dragon/body.glb",
+    "skin": "BM_Skin_2018CustomDragon_Dragon.color.dds",
+    "lengthM": 5.18,
+    "tris": 38906,
+    "bytes": 1375808
+  },
+  "report": {
+    "id": "dragon",
+    "materials": [
+      {
+        "mat": "BM_Body_2018CustomDragon",
+        "mode": "skin",
+        "base": "BM_Skin_2018CustomDragon_Dragon.color.dds"
+      },
+      {
+        "mat": "BM_Bolts",
+        "base": null
+      },
+      {
+        "mat": "BM_Fiberglass",
+        "mode": "glass"
+      },
+      {
+        "mat": "BM_Lexan",
+        "mode": "glass"
+      }
+    ],
+    "notes": [],
+    "meshes": 19,
+    "tris_raw": 38906,
+    "size_raw": [
+      1.942,
+      5.081,
+      2.017
+    ],
+    "size_scaled": [
+      1.9799,
+      5.18,
+      2.0563
+    ],
+    "scale": 1.019494,
+    "tris": 38906,
+    "images": [
+      {
+        "name": "BM_Skin_2018CustomDragon_Dragon.color.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      }
+    ],
+    "glb": {
+      "tris": 38906,
+      "verts": 26235,
+      "materials": [
+        {
+          "name": "BM_Body_2018CustomDragon",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Bolts",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Fiberglass",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Lexan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        }
+      ],
+      "images": [
+        {
+          "name": "BM_Skin_2018CustomDragon_Dragon.color",
+          "mime": "image/jpeg",
+          "bytes": 274442
+        }
+      ],
+      "bbox": {
+        "min": [
+          -0.9899,
+          -0.0,
+          -2.59
+        ],
+        "max": [
+          0.9899,
+          2.0563,
+          2.59
+        ]
+      },
+      "bytes": 1375808,
+      "binBytes": 1347404
+    },
+    "bytes": 1375808,
+    "blend": [],
+    "over_budget": {
+      "bytes": false,
+      "tris": false
+    }
+  }
+}

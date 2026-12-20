@@ -1,0 +1,103 @@
+{
+ "cars": [
+  {
+   "id": "country-squire-80",
+   "name": "1980 Ford Country Squire",
+   "year": 1980,
+   "body": "assets/models/cookies/country-squire-80.glb",
+   "lengthM": 5.48,
+   "widthM": 2.11,
+   "heightM": 1.57,
+   "tris": 13997,
+   "bytes": 541080
+  },
+  {
+   "id": "fomoco-71",
+   "name": "1971 Fomoco LTD",
+   "year": 1971,
+   "body": "assets/models/cookies/fomoco-71.glb",
+   "lengthM": 5.49,
+   "widthM": 2.15,
+   "heightM": 1.38,
+   "tris": 28670,
+   "bytes": 1899084
+  },
+  {
+   "id": "gran-torino-75",
+   "name": "1975 Ford Gran Torino",
+   "year": 1975,
+   "body": "assets/models/cookies/gran-torino-75.glb",
+   "lengthM": 5.42,
+   "widthM": 1.98,
+   "heightM": 1.38,
+   "tris": 13996,
+   "bytes": 580736
+  },
+  {
+   "id": "impala-66",
+   "name": "1966 Chevrolet Impala",
+   "year": 1966,
+   "body": "assets/models/cookies/impala-66.glb",
+   "lengthM": 5.42,
+   "widthM": 2.1,
+   "heightM": 1.43,
+   "tris": 14000,
+   "bytes": 731048
+  },
+  {
+   "id": "lincoln-64",
+   "name": "1964 Lincoln Continental",
+   "year": 1964,
+   "body": "assets/models/cookies/lincoln-64.glb",
+   "lengthM": 5.51,
+   "widthM": 2.11,
+   "heightM": 1.39,
+   "tris": 14000,
+   "bytes": 697556
+  },
+  {
+   "id": "monaco-72",
+   "name": "1972 Dodge Monaco",
+   "year": 1972,
+   "body": "assets/models/cookies/monaco-72.glb",
+   "lengthM": 5.6,
+   "widthM": 2.1,
+   "heightM": 1.5,
+   "tris": 13995,
+   "bytes": 623160
+  },
+  {
+   "id": "riviera-64",
+   "name": "1964 Buick Riviera Coupe",
+   "year": 1964,
+   "body": "assets/models/cookies/riviera-64.glb",
+   "lengthM": 5.28,
+   "widthM": 1.97,
+   "heightM": 1.36,
+   "tris": 13999,
+   "bytes": 634940
+  },
+  {
+   "id": "toronado-72",
+   "name": "1972 Oldsmobile Toronado",
+   "year": 1972,
+   "body": "assets/models/cookies/toronado-72.glb",
+   "lengthM": 5.6,
+   "widthM": 2.1,
+   "heightM": 1.42,
+   "tris": 13996,
+   "bytes": 689008
+  },
+  {
+   "id": "town-car-88",
+   "name": "1988 Lincoln Town Car",
+   "year": 1988,
+   "body": "assets/models/cookies/town-car-88.glb",
+   "lengthM": 5.57,
+   "widthM": 1.95,
+   "heightM": 1.42,
+   "tris": 13998,
+   "bytes": 648564
+  }
+ ]
+}

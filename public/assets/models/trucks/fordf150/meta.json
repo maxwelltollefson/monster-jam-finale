@@ -1,0 +1,148 @@
+{
+  "catalog": {
+    "id": "fordf150",
+    "name": "Ford F-150",
+    "driver": "Blue Thunder",
+    "body": "assets/models/trucks/fordf150/body.glb",
+    "skin": "BM_Body_2008FordF150.dae",
+    "lengthM": 5.18,
+    "tris": 59987,
+    "bytes": 3022360
+  },
+  "report": {
+    "id": "fordf150",
+    "materials": [
+      {
+        "mat": "BM_Body_2008FordF150",
+        "base": null
+      },
+      {
+        "mat": "BM_Body_2008FordF150_Cape",
+        "base": null
+      },
+      {
+        "mat": "BM_BodyMountBolt",
+        "base": null
+      },
+      {
+        "mat": "BM_Bolts",
+        "base": null
+      },
+      {
+        "mat": "BM_Chassis_CRD3",
+        "base": null
+      },
+      {
+        "mat": "BM_Fiberglass",
+        "base": null
+      },
+      {
+        "mat": "BM_Lexan",
+        "mode": "glass"
+      },
+      {
+        "mat": "BM_lexanBlack",
+        "mode": "glass"
+      }
+    ],
+    "notes": [],
+    "meshes": 42,
+    "tris_raw": 172284,
+    "size_raw": [
+      1.892,
+      5.5104,
+      1.478
+    ],
+    "size_scaled": [
+      1.7785,
+      5.18,
+      1.3894
+    ],
+    "scale": 0.940042,
+    "tris": 59987,
+    "images": [],
+    "glb": {
+      "tris": 59987,
+      "verts": 66952,
+      "materials": [
+        {
+          "name": "BM_Bolts",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2008FordF150",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Fiberglass",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2008FordF150_Cape",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Lexan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_lexanBlack",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_BodyMountBolt",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Chassis_CRD3",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        }
+      ],
+      "images": [],
+      "bbox": {
+        "min": [
+          -0.8895,
+          0,
+          -2.5901
+        ],
+        "max": [
+          0.8895,
+          1.3893,
+          2.5899
+        ]
+      },
+      "bytes": 3022360,
+      "binBytes": 2971104
+    },
+    "bytes": 3022360,
+    "blend": [],
+    "over_budget": {
+      "bytes": false,
+      "tris": false
+    }
+  }
+}

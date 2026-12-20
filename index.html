@@ -135,6 +135,150 @@
   .total { font-size: 40px; font-weight: 900; margin-top: 8px; }
   .total span { font-size: 16px; opacity: .6; font-weight: 700; }
   .fan { font-size: 12px; opacity: .75; margin-bottom: 6px; }
+
+  /* ---------- menu: garage entry ---------- */
+  #garageBtn { display: block; width: 100%; margin: 2px 0 4px; padding: 12px 14px; border-radius: 12px;
+    border: 1px solid rgba(255,212,0,.42); background: linear-gradient(90deg, rgba(255,212,0,.15), rgba(255,138,0,.07));
+    color: #ffd400; font: inherit; font-size: 12px; font-weight: 800; letter-spacing: 3px; text-transform: uppercase;
+    cursor: pointer; transition: background .18s, border-color .18s, transform .14s; }
+  #garageBtn:hover { background: linear-gradient(90deg, rgba(255,212,0,.26), rgba(255,138,0,.14));
+    border-color: rgba(255,212,0,.72); }
+  #garageBtn:active { transform: translateY(1px); }
+
+  /* ---------- garage: truck selection ---------- */
+  #garage { z-index: 45; display: grid; align-items: stretch; justify-content: stretch;
+    padding: calc(12px + var(--safe-t)) calc(14px + var(--safe-r)) calc(12px + var(--safe-b)) calc(14px + var(--safe-l));
+    background:
+      radial-gradient(1100px 620px at 76% 12%, rgba(255,150,40,.10), transparent 62%),
+      radial-gradient(900px 620px at 14% 96%, rgba(123,44,255,.13), transparent 60%),
+      linear-gradient(180deg, rgba(7,9,13,.988), rgba(3,4,8,.996)); }
+  #garage.hidden { display: none; }
+
+  .gShell { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 12px; width: 100%;
+    max-width: 1380px; margin: 0 auto; min-height: 0; }
+
+  .gHead { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px;
+    padding-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,.09); min-width: 0; }
+  .gBrand { font-size: 10px; letter-spacing: 4.5px; text-transform: uppercase; opacity: .5; }
+  .gTitle { margin: 3px 0 0; font-size: clamp(22px, 3.2vw, 34px); font-weight: 900; letter-spacing: 7px;
+    line-height: 1; text-transform: uppercase; background: linear-gradient(90deg, #ffffff, #ffd400 62%, #ff8a00);
+    -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .gLocked { text-align: right; min-width: 0; }
+  .gLabel { display: block; font-size: 9px; letter-spacing: 2.6px; text-transform: uppercase; opacity: .5; }
+  #garageLockedName { display: block; font-size: 13px; font-weight: 800; letter-spacing: .4px; color: #ffd400;
+    margin-top: 2px; max-width: 46vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .gBody { display: grid; grid-template-columns: minmax(246px, 336px) minmax(0, 1fr);
+    grid-template-areas: "list stage"; gap: 12px; min-height: 0; }
+
+  /* truck cards */
+  .gList { grid-area: list; display: grid; grid-auto-rows: min-content; align-content: start; gap: 9px;
+    overflow-y: auto; overflow-x: hidden; padding: 2px 5px 2px 2px; min-height: 0;
+    scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.18) transparent; }
+  .gList::-webkit-scrollbar { width: 6px; }
+  .gList::-webkit-scrollbar-thumb { background: rgba(255,255,255,.16); border-radius: 3px; }
+  .gCard { position: relative; display: grid; gap: 8px; width: 100%; padding: 11px 13px 11px 16px;
+    border-radius: 14px; overflow: hidden; cursor: pointer; text-align: left; font: inherit; color: #fff;
+    -webkit-appearance: none; appearance: none; background: rgba(14,17,24,.84);
+    border: 1px solid rgba(255,255,255,.10);
+    transition: background .18s, border-color .18s, transform .18s, box-shadow .18s; }
+  .gCard::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+    background: linear-gradient(180deg, var(--c1, #7b2cff), var(--c2, #ff8a00)); opacity: .9; }
+  .gCard:hover { background: rgba(24,28,38,.94); border-color: rgba(255,255,255,.22);
+    transform: translateX(2px); }
+  .gCard:focus-visible { outline: 2px solid rgba(255,212,0,.85); outline-offset: 1px; }
+  .gCard.on { background: linear-gradient(115deg, rgba(255,212,0,.15), rgba(255,138,0,.05) 46%, rgba(14,17,24,.94));
+    border-color: rgba(255,180,60,.72);
+    box-shadow: 0 0 0 1px rgba(255,180,60,.22), 0 14px 34px rgba(255,138,0,.14); }
+  .gCard .gName { display: block; font-size: 15px; font-weight: 800; letter-spacing: .3px; line-height: 1.15;
+    padding-right: 62px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gCard .gDriver { display: block; font-size: 9.5px; letter-spacing: 2.2px; text-transform: uppercase;
+    opacity: .55; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gTag { position: absolute; right: 10px; top: 10px; display: none; padding: 2px 7px; border-radius: 999px;
+    font-size: 8px; font-weight: 900; letter-spacing: 1.4px; text-transform: uppercase;
+    background: linear-gradient(90deg, #ffd400, #ff8a00); color: #14110a; }
+  .gCard.locked .gTag { display: block; }
+  .gStats { display: grid; gap: 4px; }
+  .gStat { display: grid; grid-template-columns: 42px minmax(0, 1fr); align-items: center; gap: 7px; }
+  .gStatL { font-size: 8px; letter-spacing: 1.6px; text-transform: uppercase; opacity: .5; }
+  .gStatBar { display: block; height: 4px; border-radius: 3px; background: rgba(255,255,255,.10); overflow: hidden; }
+  .gStatBar > i { display: block; height: 100%; width: 0; border-radius: 3px;
+    background: linear-gradient(90deg, #7b2cff, #ffd400 62%, #ff8a00);
+    transition: width .5s cubic-bezier(.2, .8, .2, 1); }
+
+  /* preview stage */
+  .gStage { grid-area: stage; position: relative; min-height: 0; border-radius: 18px; overflow: hidden;
+    border: 1px solid rgba(255,255,255,.12);
+    background:
+      radial-gradient(120% 88% at 50% 6%, rgba(255,255,255,.075), rgba(255,255,255,0) 56%),
+      linear-gradient(180deg, #101420, #070810 72%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.06); }
+  .gStage::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(78% 58% at 50% 104%, rgba(255,138,0,.12), transparent 62%); }
+  #garagePreview { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .gHint { position: absolute; right: 14px; top: 12px; font-size: 9px; letter-spacing: 2.4px;
+    text-transform: uppercase; opacity: .4; pointer-events: none; }
+  .gMeta { position: absolute; left: 16px; bottom: 14px; pointer-events: none; max-width: 74%;
+    text-shadow: 0 2px 18px rgba(0,0,0,.85); }
+  .gMName { font-size: clamp(17px, 2.1vw, 26px); font-weight: 900; letter-spacing: .5px; line-height: 1.05; }
+  .gMDriver { font-size: 9.5px; letter-spacing: 3px; text-transform: uppercase; opacity: .6; margin-top: 4px; }
+  .gSpin { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: none;
+    padding: 9px 15px; border-radius: 999px; background: rgba(8,10,14,.74);
+    border: 1px solid rgba(255,255,255,.14); font-size: 9px; letter-spacing: 3px; text-transform: uppercase;
+    opacity: .9; pointer-events: none; backdrop-filter: blur(4px); }
+  .gSpin.on { display: block; }
+  .gSpin i { display: inline-block; vertical-align: middle; width: 7px; height: 7px; margin-right: 8px;
+    border-radius: 50%; background: #ffd400; animation: gPulse .9s infinite ease-in-out; }
+  @keyframes gPulse { 0%, 100% { opacity: .25; transform: scale(.7); } 50% { opacity: 1; transform: scale(1); } }
+  .gToast { position: absolute; left: 50%; bottom: 16px; transform: translate(-50%, 8px); padding: 8px 14px;
+    border-radius: 999px; background: rgba(8,10,14,.88); border: 1px solid rgba(255,255,255,.16);
+    font-size: 10px; letter-spacing: 2.4px; text-transform: uppercase; opacity: 0; pointer-events: none;
+    transition: opacity .25s, transform .25s; }
+  .gToast.on { opacity: 1; transform: translate(-50%, 0); }
+
+  /* action bar */
+  .gActions { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+  .gPick { display: grid; gap: 2px; min-width: 0; }
+  #garagePickName { font-size: 12px; font-weight: 800; letter-spacing: .4px; max-width: 40vw;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gBtnRow { display: flex; gap: 9px; justify-content: flex-end; flex: 1 1 auto; min-width: 0; }
+  .gBtn { padding: 12px 18px; border-radius: 12px; cursor: pointer; font: inherit; font-size: 12px;
+    font-weight: 800; letter-spacing: 2px; text-transform: uppercase; color: #fff;
+    border: 1px solid rgba(255,255,255,.22); background: rgba(255,255,255,.07);
+    transition: background .16s, border-color .16s, transform .14s;
+    -webkit-appearance: none; appearance: none; }
+  .gBtn:hover { background: rgba(255,255,255,.14); border-color: rgba(255,255,255,.34); }
+  .gBtn:active { transform: translateY(1px); }
+  .gBtn[disabled] { opacity: .4; cursor: default; }
+  .gBtn.gPrimary { flex: 0 1 260px; border: none; color: #14110a; font-weight: 900; letter-spacing: 2px;
+    background: linear-gradient(90deg, #ffd400, #ff8a00); box-shadow: 0 10px 30px rgba(255,138,0,.28); }
+  .gBtn.gPrimary:hover { filter: brightness(1.06); }
+
+  /* responsive: tablet / phone (down to 390 px) */
+  @media (max-width: 860px) {
+    .gBody { grid-template-columns: minmax(0, 1fr); grid-template-areas: "stage" "list";
+      grid-template-rows: minmax(170px, 1fr) auto; gap: 10px; }
+    .gList { max-height: 31vh; }
+    .gPick { display: none; }
+    .gBtnRow { justify-content: stretch; }
+    .gBtn { flex: 1 1 0; padding: 12px 8px; font-size: 11px; letter-spacing: 1.5px; }
+    .gBtn.gPrimary { flex: 1.5 1 0; }
+  }
+  @media (max-width: 430px) {
+    .gTitle { letter-spacing: 5px; font-size: 24px; }
+    #garageLockedName { max-width: 40vw; font-size: 12px; }
+    .gCard { padding: 9px 11px 9px 14px; gap: 6px; }
+    .gCard .gName { font-size: 14px; }
+    .gStats { gap: 3px; }
+    .gList { max-height: 27vh; gap: 7px; }
+    .gMeta { left: 12px; bottom: 11px; }
+    .gBtn { letter-spacing: 1.1px; font-size: 10.5px; padding: 11px 6px; }
+    .gBtnRow { gap: 7px; }
+  }
+  @media (max-height: 520px) {
+    .gList { max-height: 34vh; }
+    .gShell { gap: 8px; }
+  }
 </style>
 </head>
 <body>
@@ -181,11 +325,54 @@
       <input class="name" placeholder="Driver 3" maxlength="14" />
       <input class="name" placeholder="Driver 4" maxlength="14" />
     </div>
+    <button id="garageBtn">GARAGE</button>
     <button id="startBtn" class="cta">START FREESTYLE</button>
     <div class="lb">
       <div class="lbTitle">LEADERBOARD</div>
       <ol id="lbList"></ol>
     </div>
+  </div>
+</div>
+
+<div id="garage" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Garage — choose your truck">
+  <div class="gShell">
+    <header class="gHead">
+      <div>
+        <div class="gBrand">Monster Jam · The Real Finale</div>
+        <h1 class="gTitle">GARAGE</h1>
+      </div>
+      <div class="gLocked">
+        <span class="gLabel">On the truck</span>
+        <b id="garageLockedName">—</b>
+      </div>
+    </header>
+
+    <div class="gBody">
+      <aside class="gList" id="garageList" aria-label="Truck list"></aside>
+
+      <section class="gStage" id="garageStage" aria-label="Truck preview">
+        <canvas id="garagePreview"></canvas>
+        <div class="gHint">Studio preview · 360°</div>
+        <div class="gSpin" id="garageSpin"><i></i>loading truck</div>
+        <div class="gMeta">
+          <div class="gMName" id="garageTruckName">—</div>
+          <div class="gMDriver" id="garageTruckDriver">—</div>
+        </div>
+        <div class="gToast" id="garageToast"></div>
+      </section>
+    </div>
+
+    <footer class="gActions">
+      <div class="gPick">
+        <span class="gLabel">Selected</span>
+        <span id="garagePickName">—</span>
+      </div>
+      <div class="gBtnRow">
+        <button id="garageBack" class="gBtn" type="button">BACK</button>
+        <button id="garageTune" class="gBtn" type="button">TUNE</button>
+        <button id="garageSelect" class="gBtn gPrimary" type="button">LOCK IN</button>
+      </div>
+    </footer>
   </div>
 </div>
 
@@ -222,5 +409,6 @@
 </div>
 
 <script type="module" src="/src/main.ts"></script>
+<script type="module" src="/src/garage.ts"></script>
 </body>
 </html>

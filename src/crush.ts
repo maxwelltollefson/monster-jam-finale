@@ -23,6 +23,13 @@ export interface CrushCar {
 export interface Cars {
   list: CrushCar[];
   update(dt: number, truckPos: THREE.Vector3, speedMps: number): number;
+  /**
+   * Add more wrecks to this same set after it was built (used for the converted Cookies pack,
+   * which only arrives once its manifest and GLBs have loaded). The new wrecks join the existing
+   * update loop, so they inherit the crush physics, contact-shadow blobs and the flatten-at-0.55
+   * plate swap without the caller having to update them separately.
+   */
+  register(layout: CarSpot[], models?: CarModel[], colorOffset?: number): CrushCar[];
 }
 
 const CAR_LEN = 4.55, CAR_WID = 1.86, CAR_H = 1.24;
@@ -207,6 +214,16 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
 
   const prevVel = list.map(() => ({ x: 0, y: 0, z: 0 }));
 
+  const register: Cars['register'] = (layout, models = [], colorOffset = list.length) => {
+    const added = layout.map(([x, z, yaw, baseY = 0, mi], i) =>
+      makeCar(scene, ctx, mats, x, z, yaw,
+        new THREE.Color(colors[(colorOffset + i) % colors.length]),
+        models.length ? models[mi !== undefined ? mi % models.length : i % models.length] : undefined, baseY));
+    list.push(...added);
+    for (let i = 0; i < added.length; i++) prevVel.push({ x: 0, y: 0, z: 0 });
+    return added;
+  };
+
   const update: Cars['update'] = (dt, truckPos, speedMps) => {
     let events = 0;
     for (let i = 0; i < list.length; i++) {
@@ -270,5 +287,118 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
     return events;
   };
 
-  return { list, update };
+  return { list, update, register };
+}
+
+// ----------------------------------------------------------- converted cookies pack ----
+// The Cookies pack is a sibling conversion (public/assets/models/cookies/cars.json + <id>.glb) of
+// vintage American iron - Lincoln 64, Fomoco 71, Impala 66, Monaco 72, Gran Torino 75, Country
+// Squire 80 ... It may not exist yet, or may arrive half-written, so every step below is guarded:
+// no manifest, no file or an empty list simply contributes nothing.
+
+const COOKIE_BASE = './assets/models/cookies/';
+
+/** One entry of the converted crush-car pack. */
+export interface CookieCarSpec {
+  id: string;
+  file: string;
+  name?: string;
+  year?: number;
+  lengthM?: number;
+}
+
+/** `file` as shipped by the converter: a bare name, or a path already rooted at assets/models. */
+function cookieUrl(file: string): string {
+  const f = file.replace(/^\.?\//, '');
+  return f.includes('/') ? `./assets/models/${f}` : COOKIE_BASE + f;
+}
+
+/**
+ * Read cars.json whatever shape it landed in - a bare array, `{ cars: [...] }` or an id-keyed map -
+ * and keep only entries with a usable id. The manifest may omit `file`, in which case `<id>.glb`
+ * is the convention.
+ */
+function readCarManifest(json: any): CookieCarSpec[] {
+  const out: CookieCarSpec[] = [];
+  const seen = new Set<string>();
+  const push = (key: string | undefined, e: any) => {
+    if (typeof e === 'string') {
+      if (!/\.[a-z0-9]+$/i.test(e)) return;                  // a version string, not a file name
+      const id = key || e.replace(/^.*\//, '').replace(/\.[^.]+$/, '');
+      if (!id || seen.has(id)) return;
+      seen.add(id);
+      out.push({ id, file: e });
+      return;
+    }
+    if (!e || typeof e !== 'object') return;
+    const file = typeof e.file === 'string' && e.file ? e.file : undefined;
+    const id = (typeof e.id === 'string' && e.id) || key
+      || (file ? file.replace(/^.*\//, '').replace(/\.[^.]+$/, '') : '');
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    out.push({
+      id, file: file || `${id}.glb`,
+      name: typeof e.name === 'string' ? e.name : undefined,
+      year: typeof e.year === 'number' ? e.year : undefined,
+      lengthM: typeof e.lengthM === 'number' ? e.lengthM : undefined,
+    });
+  };
+  if (Array.isArray(json)) json.forEach((e) => push(undefined, e));
+  else if (json && typeof json === 'object') {
+    for (const [k, v] of Object.entries(json)) {
+      if (Array.isArray(v)) v.forEach((e) => push(undefined, e));
+      else push(k, v);
+    }
+  }
+  return out;
+}
+
+/**
+ * Guard against a mis-scaled export: a car that arrives 3x too big would be a wall across a lane,
+ * one 3x too small would be invisible. Anything outside a sane sedan/wagon range is rescaled to
+ * ~5.4 m, and the collider numbers are rescaled with the scene so both stay in step.
+ */
+function fitCarLength(m: CarModel, minLen = 4.4, maxLen = 6.4): CarModel {
+  if (!(m.len > 0.05) || (m.len >= minLen && m.len <= maxLen)) return m;
+  const k = THREE.MathUtils.clamp(5.4 / m.len, 0.3, 3);
+  m.scene.scale.multiplyScalar(k);
+  return { scene: m.scene, len: m.len * k, wid: m.wid * k, hgt: m.hgt * k };
+}
+
+/**
+ * Load up to `max` converted Cookies wreck models. Guarded: a missing manifest/GLB contributes
+ * nothing. The GLBs go through loadCarModels(), so they get the same length-on-+Z, wheels-on-y=0,
+ * footprint-centred, double-sided normalisation as the taxi/police/bus/firetruck set.
+ */
+export async function loadCookieCarModels(max = 6): Promise<CarModel[]> {
+  if (max <= 0) return [];
+  let specs: CookieCarSpec[];
+  try {
+    const res = await fetch(`${COOKIE_BASE}cars.json`, { cache: 'no-cache' });
+    if (!res.ok) return [];                                  // the conversion has not landed yet
+    // a missing file comes back as 200 + index.html from the dev server's SPA fallback, so only
+    // an actual JSON payload counts as the manifest.
+    if (!(res.headers.get('content-type') || '').includes('json')) return [];
+    specs = readCarManifest(await res.json());
+  } catch (e) {
+    console.warn('[cars] cookies manifest unavailable', e);
+    return [];
+  }
+  if (!specs.length) return [];
+  const models = await loadCarModels(specs.slice(0, max).map((s) => cookieUrl(s.file)));
+  return models.slice(0, max).map((m) => fitCarLength(m));
+}
+
+/**
+ * Spread the converted Cookies wrecks through the crush-car layout. One wreck per loaded model,
+ * capped at the number of spots offered (so a partial pack degrades to fewer wrecks, never to
+ * duplicates). Returns the added wrecks, or [] when the pack is unavailable.
+ */
+export async function addCookieCars(cars: Cars, layout: CarSpot[], maxModels = 6): Promise<CrushCar[]> {
+  if (!cars || !layout.length) return [];
+  const models = await loadCookieCarModels(maxModels);
+  if (!models.length) return [];
+  const spots = layout.slice(0, Math.min(layout.length, models.length));
+  console.log('[cars] cookies pack:', models.length, 'model(s) ->', spots.length, 'wreck(s)');
+  return cars.register(spots, models);
 }

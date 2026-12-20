@@ -1,0 +1,649 @@
+/**
+ * tuningUi.ts — self-contained slide-in tuning panel (own DOM + own CSS).
+ *
+ * Nothing here relies on index.html or on any other module's markup: the panel, its
+ * stylesheet and a small "TUNE" edge tab are created on demand and appended to <body>.
+ * All ids/classes are prefixed `mj-tune`/`mj-tuning` so they cannot collide with the
+ * game HUD (#hud, #menu, #scorecard, #touch, #boot, ...).
+ *
+ * It is bound straight to `tuningStore` (src/tuning.ts): every slider `input` writes
+ * through immediately — there is no APPLY button — and `tuningStore` notifies whoever
+ * wired `truck.applyTuning` in main.ts.
+ *
+ * Public API: openTuningPanel(), closeTuningPanel(), isTuningPanelOpen(),
+ *             mountTuningTab(), unmountTuningTab(), TUNING_PANEL_ID, and
+ *             window.__TUNING_UI = { open, close, store } for tests.
+ */
+import {
+  TUNING_GROUPS,
+  TUNING_KEYS,
+  TUNING_PRESETS,
+  tuningStore,
+  limitsFor,
+  formatValue,
+  defaultTuning,
+  findPreset,
+} from './tuning';
+import type { TruckTuning, TuningKey, TuningStore } from './tuning';
+
+declare global {
+  interface Window {
+    __TUNING_UI?: {
+      open: () => void;
+      close: () => void;
+      store: TuningStore;
+    };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Element ids (all created by this file)
+// ---------------------------------------------------------------------------
+
+export const TUNING_PANEL_ID = 'mj-tuning-panel';
+export const TUNING_SCRIM_ID = 'mj-tuning-scrim';
+export const TUNING_TAB_ID = 'mj-tune-tab';
+export const TUNING_STYLE_ID = 'mj-tune-style';
+
+const idRow = (k: string) => 'mj-tune-row-' + k;
+const idRange = (k: string) => 'mj-tune-range-' + k;
+const idVal = (k: string) => 'mj-tune-val-' + k;
+const idReset = (k: string) => 'mj-tune-reset-' + k;
+const idPill = (p: string) => 'mj-tune-pill-' + p;
+
+/** Keys a focused control inside the panel should own (never the truck's input handler). */
+const CONTROL_KEYS = [
+  'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown', 'Enter', ' ', 'Spacebar',
+];
+
+interface RowRefs {
+  row: HTMLElement;
+  range: HTMLInputElement;
+  val: HTMLElement;
+  reset: HTMLButtonElement;
+}
+
+// ---------------------------------------------------------------------------
+// Module state
+// ---------------------------------------------------------------------------
+
+let panelEl: HTMLElement | null = null;
+let scrimEl: HTMLElement | null = null;
+let tabEl: HTMLElement | null = null;
+let blurbEl: HTMLElement | null = null;
+let groupsEl: HTMLElement | null = null;
+
+let isOpen = false;
+let wired = false;
+let tabWanted = true;
+
+const rows: Record<string, RowRefs> = {};
+const pills: Record<string, HTMLElement> = {};
+
+// ---------------------------------------------------------------------------
+// Stylesheet
+// ---------------------------------------------------------------------------
+
+const CSS = `
+#${TUNING_PANEL_ID}{
+  position:fixed; top:0; right:0; bottom:0;
+  width:min(360px, 92vw); max-width:100vw;
+  z-index:120;
+  display:flex; flex-direction:column;
+  color:#e9edf5;
+  font:400 13px/1.25 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;
+  background:linear-gradient(180deg,rgba(20,22,30,.86),rgba(8,9,13,.94));
+  -webkit-backdrop-filter:blur(20px) saturate(150%);
+  backdrop-filter:blur(20px) saturate(150%);
+  border-left:1px solid rgba(255,255,255,.10);
+  box-shadow:-28px 0 70px rgba(0,0,0,.6);
+  padding-top:env(safe-area-inset-top);
+  padding-right:env(safe-area-inset-right);
+  transform:translateX(104%);
+  visibility:hidden;
+  pointer-events:none;
+  overscroll-behavior:contain;
+  transition:transform .26s cubic-bezier(.2,.85,.2,1), visibility 0s linear .26s;
+  box-sizing:border-box;
+}
+#${TUNING_PANEL_ID}.open{
+  transform:translateX(0);
+  visibility:visible;
+  pointer-events:auto;
+  transition:transform .26s cubic-bezier(.2,.85,.2,1), visibility 0s;
+}
+#${TUNING_PANEL_ID} *{box-sizing:border-box;}
+#mj-tune-head{
+  flex:none; display:flex; align-items:center; gap:10px;
+  padding:14px 12px 10px 16px;
+  border-bottom:1px solid rgba(255,255,255,.09);
+}
+.mj-tune-title{
+  font-size:12.5px; font-weight:900; letter-spacing:.16em; text-transform:uppercase;
+  display:flex; align-items:center; gap:8px;
+}
+.mj-tune-live{
+  font-size:9px; letter-spacing:.18em; color:#14161e; background:#ffd23f;
+  padding:3px 5px; border-radius:4px; font-weight:900;
+}
+#mj-tune-close{
+  margin-left:auto; flex:none; width:38px; height:38px; padding:0;
+  border-radius:10px; border:1px solid rgba(255,255,255,.12);
+  background:rgba(255,255,255,.05); color:#cfd6e4;
+  font-size:15px; line-height:1; cursor:pointer;
+  -webkit-tap-highlight-color:transparent;
+}
+#mj-tune-close:active{background:rgba(255,255,255,.12);}
+#mj-tune-body{
+  flex:1 1 auto; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch;
+  overscroll-behavior:contain;
+  padding:12px 14px 10px;
+  scrollbar-width:thin; scrollbar-color:rgba(255,255,255,.22) transparent;
+}
+#mj-tune-body::-webkit-scrollbar{width:8px;}
+#mj-tune-body::-webkit-scrollbar-track{background:transparent;}
+#mj-tune-body::-webkit-scrollbar-thumb{
+  background:rgba(255,255,255,.18); border-radius:4px; border:2px solid transparent; background-clip:padding-box;
+}
+#mj-tune-body::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.30); background-clip:padding-box;}
+#mj-tune-presets{display:flex; flex-wrap:wrap; gap:8px; margin:0 0 8px;}
+.mj-tune-pill{
+  flex:0 0 auto; min-height:38px; padding:0 14px; border-radius:999px;
+  border:1px solid rgba(255,255,255,.14); background:rgba(255,255,255,.05);
+  color:#c7d0e0; font:900 11px/1 inherit; letter-spacing:.1em; cursor:pointer;
+  -webkit-tap-highlight-color:transparent;
+  transition:background .15s ease, color .15s ease, border-color .15s ease;
+}
+.mj-tune-pill.on{background:#ffd23f; border-color:#ffd23f; color:#14161e;}
+.mj-tune-pill:active{transform:translateY(1px);}
+#mj-tune-blurb{
+  min-height:15px; margin:0 2px 4px; font-size:11px; line-height:1.35; color:#8b95a8;
+}
+.mj-tune-ghead{
+  display:flex; align-items:center; gap:8px;
+  margin:16px 2px 4px;
+  font-size:10px; font-weight:800; letter-spacing:.18em; text-transform:uppercase; color:#8b95a8;
+}
+.mj-tune-ghead::after{
+  content:""; flex:1 1 auto; height:1px;
+  background:linear-gradient(90deg, rgba(255,255,255,.16), rgba(255,255,255,0));
+}
+.mj-tune-row{padding:6px 0 8px; border-bottom:1px solid rgba(255,255,255,.05);}
+.mj-tune-row:last-child{border-bottom:0;}
+.mj-tune-rowtop{display:flex; align-items:center; gap:8px;}
+.mj-tune-label{
+  flex:1 1 auto; min-width:0; font-size:11.5px; font-weight:700; letter-spacing:.06em;
+  text-transform:uppercase; color:#b9c3d4;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.mj-tune-val{
+  flex:none; min-width:52px; text-align:right;
+  font-size:13px; font-weight:800; color:#fff; font-variant-numeric:tabular-nums;
+}
+.mj-tune-unit{flex:none; min-width:26px; font-size:10px; color:#7a8698;}
+.mj-tune-row.dirty .mj-tune-val{color:#ffd23f;}
+.mj-tune-x{
+  flex:none; width:28px; height:28px; padding:0; margin-left:2px;
+  border-radius:8px; border:1px solid rgba(255,255,255,.10);
+  background:rgba(255,255,255,.03); color:#5d6675;
+  font-size:15px; line-height:1; cursor:pointer;
+  -webkit-tap-highlight-color:transparent;
+  transition:color .15s ease, background .15s ease, border-color .15s ease;
+}
+.mj-tune-x:hover{color:#cfd6e4; background:rgba(255,255,255,.08);}
+.mj-tune-row.dirty .mj-tune-x{color:#cfd6e4; border-color:rgba(255,210,63,.45); background:rgba(255,210,63,.08);}
+.mj-tune-range{
+  -webkit-appearance:none; appearance:none;
+  display:block; width:100%; height:36px; margin:2px 0 0; padding:0;
+  background:transparent; cursor:pointer;
+  -webkit-tap-highlight-color:transparent;
+}
+.mj-tune-range:focus{outline:none;}
+.mj-tune-range:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px rgba(255,210,63,.45);}
+.mj-tune-range:focus-visible::-moz-range-thumb{box-shadow:0 0 0 3px rgba(255,210,63,.45);}
+.mj-tune-range::-webkit-slider-runnable-track{
+  height:6px; border-radius:3px; background:linear-gradient(90deg,#39415a,#22283a);
+}
+.mj-tune-range::-webkit-slider-thumb{
+  -webkit-appearance:none; appearance:none;
+  width:24px; height:24px; margin-top:-9px; border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#ffffff,#cfd6e4 62%,#96a1b4);
+  border:1px solid rgba(0,0,0,.4); box-shadow:0 2px 8px rgba(0,0,0,.55);
+}
+.mj-tune-range:active::-webkit-slider-thumb{
+  background:radial-gradient(circle at 35% 30%,#ffffff,#ffd23f 72%,#e0a800);
+}
+.mj-tune-range::-moz-range-track{
+  height:6px; border-radius:3px; background:linear-gradient(90deg,#39415a,#22283a);
+}
+.mj-tune-range::-moz-range-thumb{
+  width:22px; height:22px; border-radius:50%; background:#e8ecf4; border:1px solid rgba(0,0,0,.4);
+}
+#mj-tune-foot{
+  flex:none; display:flex; flex-direction:column; gap:6px;
+  padding:10px 14px calc(10px + env(safe-area-inset-bottom));
+  border-top:1px solid rgba(255,255,255,.09);
+  background:linear-gradient(180deg, rgba(0,0,0,0), rgba(0,0,0,.28));
+}
+#mj-tune-done{
+  width:100%; min-height:48px; border-radius:12px; cursor:pointer;
+  border:1px solid rgba(255,210,63,.6);
+  background:linear-gradient(180deg,#ffd23f,#f0b400); color:#14161e;
+  font:900 13px/1 inherit; letter-spacing:.16em;
+  -webkit-tap-highlight-color:transparent;
+  box-shadow:0 6px 20px rgba(255,210,63,.18);
+}
+#mj-tune-done:active{transform:translateY(1px);}
+#mj-tune-resetall{
+  align-self:center; min-height:30px; padding:6px 12px; cursor:pointer;
+  background:none; border:0; color:#7a8698;
+  font:700 10.5px/1 inherit; letter-spacing:.14em;
+  text-decoration:underline; text-underline-offset:2px;
+  -webkit-tap-highlight-color:transparent;
+}
+#mj-tune-resetall:hover{color:#c7d0e0;}
+#${TUNING_SCRIM_ID}{
+  position:fixed; inset:0; z-index:119;
+  background:rgba(4,5,9,.55);
+  opacity:0; pointer-events:none;
+  transition:opacity .2s ease;
+}
+@media (max-width:520px){
+  #${TUNING_SCRIM_ID}.on{opacity:1; pointer-events:auto;}
+}
+#${TUNING_TAB_ID}{
+  position:fixed; right:0; top:50%; transform:translateY(-50%); z-index:118;
+  padding:12px 6px; cursor:pointer;
+  writing-mode:vertical-rl; -webkit-writing-mode:vertical-rl;
+  border-radius:10px 0 0 10px; border:1px solid rgba(255,255,255,.12); border-right:0;
+  background:rgba(12,14,20,.72);
+  -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px);
+  color:#cfd6e4; font:900 10.5px/1 inherit; letter-spacing:.22em;
+  box-shadow:-6px 0 24px rgba(0,0,0,.45);
+  -webkit-tap-highlight-color:transparent;
+}
+#${TUNING_TAB_ID}:active{color:#ffd23f;}
+#${TUNING_TAB_ID}.hidden{display:none;}
+@media (prefers-reduced-motion:reduce){
+  #${TUNING_PANEL_ID}, #${TUNING_PANEL_ID}.open, #${TUNING_SCRIM_ID}{transition:none;}
+}
+`;
+
+function injectStyle(): void {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById(TUNING_STYLE_ID)) return;
+  const style = document.createElement('style');
+  style.id = TUNING_STYLE_ID;
+  style.textContent = CSS;
+  (document.head || document.documentElement).appendChild(style);
+}
+
+// ---------------------------------------------------------------------------
+// Panel construction
+// ---------------------------------------------------------------------------
+
+function buildRow(key: TuningKey): HTMLElement {
+  const lim = limitsFor(key);
+  const def = defaultTuning();
+  const cur = tuningStore.get()[key];
+  const value = typeof cur === 'number' && Number.isFinite(cur) ? cur : lim.min;
+
+  const row = document.createElement('div');
+  row.className = 'mj-tune-row';
+  row.id = idRow(key);
+  row.dataset.key = key;
+  row.title = lim.hint || lim.label;
+
+  const top = document.createElement('div');
+  top.className = 'mj-tune-rowtop';
+
+  const label = document.createElement('label');
+  label.className = 'mj-tune-label';
+  label.id = 'mj-tune-label-' + key;
+  label.htmlFor = idRange(key);
+  label.textContent = lim.label;
+
+  const val = document.createElement('span');
+  val.className = 'mj-tune-val';
+  val.id = idVal(key);
+  val.textContent = formatValue(key, value);
+
+  const unit = document.createElement('span');
+  unit.className = 'mj-tune-unit';
+  unit.id = 'mj-tune-unit-' + key;
+  unit.textContent = lim.unit;
+
+  const reset = document.createElement('button');
+  reset.type = 'button';
+  reset.className = 'mj-tune-x';
+  reset.id = idReset(key);
+  reset.textContent = '×';
+  reset.title = 'Reset ' + lim.label + ' to stock';
+  reset.setAttribute('aria-label', 'Reset ' + lim.label + ' to stock');
+  reset.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    const patch: Partial<TruckTuning> = {};
+    (patch as any)[key] = def[key];
+    tuningStore.set(patch);
+  });
+
+  top.appendChild(label);
+  top.appendChild(val);
+  top.appendChild(unit);
+  top.appendChild(reset);
+
+  const range = document.createElement('input');
+  range.type = 'range';
+  range.className = 'mj-tune-range';
+  range.id = idRange(key);
+  range.min = String(lim.min);
+  range.max = String(lim.max);
+  range.step = String(lim.step);
+  range.value = String(value);
+  range.setAttribute('aria-label', lim.label);
+  range.setAttribute('aria-valuetext', formatValue(key, value) + ' ' + lim.unit);
+
+  const commit = () => {
+    const v = Number(range.value);
+    if (!Number.isFinite(v)) return;
+    const patch: Partial<TruckTuning> = {};
+    (patch as any)[key] = v;
+    const next = tuningStore.set(patch);
+    const applied = next[key];
+    if (typeof applied === 'number') {
+      val.textContent = formatValue(key, applied);
+      range.setAttribute('aria-valuetext', formatValue(key, applied) + ' ' + lim.unit);
+    }
+  };
+  range.addEventListener('input', commit);
+  range.addEventListener('change', commit);
+
+  row.appendChild(top);
+  row.appendChild(range);
+
+  rows[key] = { row, range, val, reset };
+  return row;
+}
+
+function buildPanel(): void {
+  if (panelEl || typeof document === 'undefined') return;
+  if (!document.body) return;
+
+  injectStyle();
+
+  // scrim (only visible on narrow screens — the game stays visible while tuning)
+  scrimEl = document.createElement('div');
+  scrimEl.id = TUNING_SCRIM_ID;
+  scrimEl.addEventListener('pointerdown', (ev) => { ev.preventDefault(); closeTuningPanel(); });
+
+  panelEl = document.createElement('div');
+  panelEl.id = TUNING_PANEL_ID;
+  panelEl.className = 'mj-tune-panel';
+  panelEl.setAttribute('role', 'dialog');
+  panelEl.setAttribute('aria-label', 'Truck tuning');
+  panelEl.setAttribute('aria-hidden', 'true');
+  panelEl.innerHTML = ''
+    + '<div id="mj-tune-head">'
+    + '  <div class="mj-tune-title">Tuning <span class="mj-tune-live">Live</span></div>'
+    + '  <button id="mj-tune-close" type="button" aria-label="Close tuning">✕</button>'
+    + '</div>'
+    + '<div id="mj-tune-body">'
+    + '  <div id="mj-tune-presets"></div>'
+    + '  <div id="mj-tune-blurb"></div>'
+    + '  <div id="mj-tune-groups"></div>'
+    + '</div>'
+    + '<div id="mj-tune-foot">'
+    + '  <button id="mj-tune-done" type="button">Done</button>'
+    + '  <button id="mj-tune-resetall" type="button">Reset all</button>'
+    + '</div>';
+
+  // preset pills
+  const presetWrap = panelEl.querySelector('#mj-tune-presets') as HTMLElement | null;
+  if (presetWrap) {
+    if (!TUNING_PRESETS.length) presetWrap.style.display = 'none';
+    for (const preset of TUNING_PRESETS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mj-tune-pill';
+      b.id = idPill(preset.id);
+      b.dataset.preset = preset.id;
+      b.textContent = preset.name;
+      b.title = preset.blurb;
+      b.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        tuningStore.applyPreset(preset.id);
+      });
+      presetWrap.appendChild(b);
+      pills[preset.id] = b;
+    }
+  }
+
+  blurbEl = panelEl.querySelector('#mj-tune-blurb') as HTMLElement | null;
+  groupsEl = panelEl.querySelector('#mj-tune-groups') as HTMLElement | null;
+
+  // rows, grouped
+  if (groupsEl) {
+    for (const group of TUNING_GROUPS) {
+      const g = document.createElement('div');
+      g.className = 'mj-tune-group';
+      g.id = 'mj-tune-group-' + group.key;
+
+      const h = document.createElement('div');
+      h.className = 'mj-tune-ghead';
+      h.id = 'mj-tune-ghead-' + group.key;
+      h.textContent = group.title;
+      g.appendChild(h);
+
+      for (const key of group.keys) g.appendChild(buildRow(key));
+      groupsEl.appendChild(g);
+    }
+    // Any key in TUNING_KEYS that no group claimed still gets a row, so nothing is unreachable.
+    const orphanWrap = document.createElement('div');
+    orphanWrap.id = 'mj-tune-group-other';
+    let orphans = 0;
+    for (const key of TUNING_KEYS) {
+      if (rows[key]) continue;
+      orphanWrap.appendChild(buildRow(key));
+      orphans++;
+    }
+    if (orphans) groupsEl.appendChild(orphanWrap);
+  }
+
+  const closeBtn = panelEl.querySelector('#mj-tune-close') as HTMLElement | null;
+  if (closeBtn) closeBtn.addEventListener('click', (ev) => { ev.preventDefault(); closeTuningPanel(); });
+
+  const doneBtn = panelEl.querySelector('#mj-tune-done') as HTMLElement | null;
+  if (doneBtn) doneBtn.addEventListener('click', (ev) => { ev.preventDefault(); closeTuningPanel(); });
+
+  const resetAll = panelEl.querySelector('#mj-tune-resetall') as HTMLElement | null;
+  if (resetAll) resetAll.addEventListener('click', (ev) => { ev.preventDefault(); tuningStore.reset(); });
+
+  document.body.appendChild(scrimEl);
+  document.body.appendChild(panelEl);
+
+  if (tabWanted) mountTuningTab();
+
+  if (!wired) {
+    wired = true;
+    tuningStore.subscribe(() => refresh());
+    wireGlobalListeners();
+  }
+
+  refresh();
+}
+
+// ---------------------------------------------------------------------------
+// Live refresh from the store
+// ---------------------------------------------------------------------------
+
+function refresh(): void {
+  if (!panelEl) return;
+  const t = tuningStore.get();
+  const dirty = tuningStore.dirtyKeys(t);
+
+  for (const key of TUNING_KEYS) {
+    const refs = rows[key];
+    if (!refs) continue;
+    const lim = limitsFor(key);
+    const raw = t[key];
+    const v = typeof raw === 'number' && Number.isFinite(raw) ? raw : lim.min;
+
+    if (refs.range.min !== String(lim.min)) refs.range.min = String(lim.min);
+    if (refs.range.max !== String(lim.max)) refs.range.max = String(lim.max);
+    if (refs.range.step !== String(lim.step)) refs.range.step = String(lim.step);
+    // Same grid as the browser's own stepping, so this never fights an in-progress drag.
+    if (refs.range.value !== String(v)) refs.range.value = String(v);
+
+    refs.val.textContent = formatValue(key, v);
+    refs.range.setAttribute('aria-valuetext', formatValue(key, v) + ' ' + lim.unit);
+    refs.row.classList.toggle('dirty', !!dirty[key]);
+  }
+
+  const active = tuningStore.matchingPreset(t);
+  for (const id in pills) pills[id].classList.toggle('on', id === active);
+
+  if (blurbEl) {
+    const p = active ? findPreset(active) : null;
+    blurbEl.textContent = p ? p.blurb : 'Custom setup — no preset matches.';
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Global listeners (installed once, no-ops while the panel is closed)
+// ---------------------------------------------------------------------------
+
+function insidePanel(node: EventTarget | null): boolean {
+  return !!(node && panelEl && panelEl.contains(node as Node));
+}
+
+function onKeyDownCapture(ev: KeyboardEvent): void {
+  if (!isOpen) return;
+  if (ev.key === 'Escape' || ev.key === 'Esc') {
+    ev.preventDefault();
+    ev.stopPropagation();
+    closeTuningPanel();
+    return;
+  }
+  // A focused slider/pill keeps its own arrow/space handling; the truck's window-level
+  // input handler (src/inputs.ts) never sees those keys.
+  if (insidePanel(ev.target) && CONTROL_KEYS.indexOf(ev.key) >= 0) ev.stopPropagation();
+}
+
+function onKeyUpCapture(ev: KeyboardEvent): void {
+  if (!isOpen) return;
+  if (insidePanel(ev.target) && CONTROL_KEYS.indexOf(ev.key) >= 0) ev.stopPropagation();
+}
+
+function onPointerDownCapture(ev: PointerEvent): void {
+  if (!isOpen || !panelEl) return;
+  if (insidePanel(ev.target)) return;
+  // Clicking out on the game gives the keyboard back to the truck.
+  const active = document.activeElement as HTMLElement | null;
+  if (active && panelEl.contains(active) && typeof active.blur === 'function') active.blur();
+}
+
+function wireGlobalListeners(): void {
+  if (typeof window === 'undefined') return;
+  window.addEventListener('keydown', onKeyDownCapture, true);
+  window.addEventListener('keyup', onKeyUpCapture, true);
+  document.addEventListener('pointerdown', onPointerDownCapture, true);
+}
+
+// ---------------------------------------------------------------------------
+// Edge tab
+// ---------------------------------------------------------------------------
+
+export function mountTuningTab(): void {
+  tabWanted = true;
+  if (typeof document === 'undefined' || !document.body) return;
+  if (tabEl && tabEl.parentNode) return;
+  injectStyle();
+  const tab = document.createElement('div');
+  tab.id = TUNING_TAB_ID;
+  tab.setAttribute('role', 'button');
+  tab.setAttribute('tabindex', '0');
+  tab.setAttribute('aria-label', 'Open tuning');
+  tab.textContent = 'Tune';
+  tab.addEventListener('click', (ev) => { ev.preventDefault(); openTuningPanel(); });
+  tab.addEventListener('keydown', (ev: KeyboardEvent) => {
+    if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openTuningPanel(); }
+  });
+  document.body.appendChild(tab);
+  tabEl = tab;
+  if (isOpen) tab.classList.add('hidden');
+}
+
+export function unmountTuningTab(): void {
+  tabWanted = false;
+  if (tabEl && tabEl.parentNode) tabEl.parentNode.removeChild(tabEl);
+  tabEl = null;
+}
+
+// ---------------------------------------------------------------------------
+// Public API
+// ---------------------------------------------------------------------------
+
+export function openTuningPanel(): void {
+  if (typeof document === 'undefined' || !document.body) return;
+  if (!panelEl) buildPanel();
+  if (!panelEl) return;
+  refresh(); // paint current values before the slide-in starts
+  isOpen = true;
+  panelEl.classList.add('open');
+  panelEl.setAttribute('aria-hidden', 'false');
+  if (scrimEl) scrimEl.classList.add('on');
+  if (tabEl) tabEl.classList.add('hidden');
+  try { tuningStore.save(); } catch { /* ignore */ }
+}
+
+export function closeTuningPanel(): void {
+  isOpen = false;
+  if (!panelEl) return;
+  panelEl.classList.remove('open');
+  panelEl.setAttribute('aria-hidden', 'true');
+  if (scrimEl) scrimEl.classList.remove('on');
+  if (tabEl && tabWanted) tabEl.classList.remove('hidden');
+  try {
+    const active = document.activeElement as HTMLElement | null;
+    if (active && panelEl.contains(active) && typeof active.blur === 'function') active.blur();
+  } catch { /* ignore */ }
+  try { tuningStore.save(); } catch { /* ignore */ }
+}
+
+export function isTuningPanelOpen(): boolean {
+  return isOpen;
+}
+
+/** Re-read the store (e.g. after `window.__TUNING_UI.store.load()`). */
+export function refreshTuningPanel(): void {
+  refresh();
+}
+
+// ---------------------------------------------------------------------------
+// Boot: build lazily on first open, but offer the edge tab right away
+// ---------------------------------------------------------------------------
+
+function boot(): void {
+  if (typeof document === 'undefined') return;
+  if (document.body) {
+    if (tabWanted) mountTuningTab();
+    // ?tune / #tune opens the panel straight away (handy for tests and screenshots).
+    try {
+      const hay = (window.location.search || '') + ' ' + (window.location.hash || '');
+      if (/(?:^|[?&#\s])(?:tune|tuning)(?:=1)?(?:$|[\s&#])/.test(hay)) openTuningPanel();
+    } catch { /* ignore */ }
+  } else {
+    try {
+      document.addEventListener('DOMContentLoaded', () => { if (tabWanted) mountTuningTab(); }, { once: true });
+    } catch { /* ignore */ }
+  }
+}
+
+if (typeof window !== 'undefined') {
+  try {
+    window.__TUNING_UI = { open: openTuningPanel, close: closeTuningPanel, store: tuningStore };
+  } catch { /* ignore */ }
+}
+
+boot();

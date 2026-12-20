@@ -1,86 +1,235 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { TRUCK } from './truck';
+import {
+  DEFAULT_TRUCK_ID,
+  disposeTruckBody,
+  getSelectedTruckId,
+  loadTruckBody,
+  loadTruckCatalog,
+  onTruckChange,
+} from './trucks';
+import type { TruckDef } from './trucks';
 
 /**
- * Optional hero-body override: if ./assets/models/hero/body.glb exists it replaces the
- * procedural shell (Beam-Monsters body meshes converted to GLB land here).
+ * Hero-body override. The truck picked in the garage (`mj-truck` → trucks.ts catalog) is loaded
+ * as a GLB and mounted in place of the procedural shell:
+ *
+ *   root            body space: +Z forward, Y up, origin at TRUCK.originHeight above the ground
+ *   └─ heroBody     the GLB, rocker at TRUCK.bodyBottom − TRUCK.originHeight
+ *
+ * Anything missing (catalog, per-truck body.glb, the legacy ./assets/models/hero/body.glb) is a
+ * no-op: the procedural `shellGroup` stays visible and the truck drives exactly as authored.
  */
 export interface HeroOpts {
   targetLength?: number;   // metres, bumper to tailgate (17 ft on a Monster Jam truck)
   rockerHeight?: number;   // ground height the bottom of the body should sit at
   yaw?: number;            // extra yaw (radians) if the source model faces the wrong way
   yOffset?: number;        // manual nudge after normalisation
+  id?: string;             // force a truck id instead of the stored selection
+  noLegacy?: boolean;      // skip the last-resort ./assets/models/hero/body.glb
 }
 
+/** Last-resort single-file override kept from the original pipeline. */
+const LEGACY_DEF: TruckDef = {
+  id: 'legacy-hero',
+  name: 'Hero body',
+  driver: '',
+  body: './assets/models/hero/body.glb',
+};
+
+interface HeroState {
+  root: THREE.Group;
+  shellGroup: THREE.Group;
+  /** GLB currently parented under root as 'heroBody'; null while the procedural shell is showing. */
+  body: THREE.Object3D | null;
+  /** Truck id whose GLB is on the truck (null = procedural shell). */
+  appliedId: string | null;
+  /** Outcome of the last settled request, so a repeat pick does not re-hit the network. */
+  attemptId: string | null;
+  attemptOk: boolean;
+  /** Bumped per request: a superseded load never touches the truck. */
+  token: number;
+  pending: { id: string; promise: Promise<boolean> } | null;
+}
+
+let state: HeroState | null = null;
+let listenerBound = false;
+
+function findBody(root: THREE.Group): THREE.Object3D | null {
+  for (const c of root.children) if (c.name === 'heroBody') return c;
+  return null;
+}
+
+function ensureState(root: THREE.Group, shellGroup: THREE.Group): HeroState {
+  if (state && state.root === root) {
+    state.shellGroup = shellGroup;
+    return state;
+  }
+  state = {
+    root,
+    shellGroup,
+    body: findBody(root),
+    appliedId: null,
+    attemptId: null,
+    attemptOk: false,
+    token: 0,
+    pending: null,
+  };
+  return state;
+}
+
+/** Take the mounted body off the truck, freeing its geometries and textures. */
+function unmountBody(st: HeroState): void {
+  const old = st.body ?? findBody(st.root);
+  st.body = null;
+  if (!old) return;
+  old.removeFromParent();
+  disposeTruckBody(old);
+}
+
+/** Catalog row for an id, degrading to the default truck rather than to no truck. */
+function pickDef(catalog: TruckDef[], id: string): TruckDef | null {
+  const byId = (want: string) => catalog.find((d) => d.id === want) ?? null;
+  const hit = byId(id);
+  if (hit) return hit;
+  const fallback = byId(DEFAULT_TRUCK_ID) ?? catalog[0] ?? null;
+  if (fallback) console.info(`[hero] no truck '${id}' in the catalog — showing ${fallback.id} instead`);
+  return fallback;
+}
+
+/**
+ * Readability pass for a converted body, run once right after the GLB is mounted.
+ *
+ * The Beam-Monsters sources ship as showroom material: metalness 0.15 / roughness 0.45 /
+ * envMapIntensity 1.0, authored for a studio render. Dropped into this scene — a 2.7
+ * DirectionalLight, four 1500 cd SpotLights, a HemisphereLight, an HDRI at 0.55 and UnrealBloom
+ * on top — every panel went to white and the skin's graphics washed out. These are painted
+ * fibreglass shells, not chrome: drop the metalness, raise the roughness, and let the environment
+ * through at half strength so the livery survives. No clearcoat on purpose — it is a race body,
+ * not a show car, and a clearcoat lobe would put the hard highlight straight back.
+ */
+const BODY_MIN_ROUGHNESS = 0.55;   // was 0.45 (0.32 on the chassis, 0.08 on the Lexan)
+const BODY_MAX_METALNESS = 0.05;   // was 0.15 on the body, 0.85 on bolts/chassis
+const BODY_ENV_INTENSITY = 0.55;   // was 1.0
+
+/** Lexan/glass/plexiglass panes: see-through at a glance instead of an opaque white sheet. */
+const GLASS_NAME_RE = /lexan|glass|window/i;
+/** …but "fiberglass" is the body shell itself, not a pane: it must stay opaque. */
+const FIBREGLASS_RE = /fib(?:er|re)glass/i;
+const GLASS_OPACITY = 0.35;
+const GLASS_ROUGHNESS = 0.1;
+
+function tuneHeroMaterials(body: THREE.Object3D): void {
+  const seen = new Set<unknown>();
+  body.traverse((o: any) => {
+    if (!o.isMesh || !o.material) return;
+    const mats: any[] = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (!m || seen.has(m)) continue;       // a shared material only needs tuning once
+      seen.add(m);
+      const name = String(m.name ?? '');
+      if (typeof m.roughness === 'number') m.roughness = Math.max(m.roughness, BODY_MIN_ROUGHNESS);
+      if (typeof m.metalness === 'number') m.metalness = Math.min(m.metalness, BODY_MAX_METALNESS);
+      if (typeof m.envMapIntensity === 'number') m.envMapIntensity = BODY_ENV_INTENSITY;
+      if (GLASS_NAME_RE.test(name) && !FIBREGLASS_RE.test(name)) {
+        m.transparent = true;
+        m.opacity = GLASS_OPACITY;
+        m.roughness = GLASS_ROUGHNESS;
+        m.depthWrite = false;                 // panes must not occlude whatever is behind them
+      }
+      m.needsUpdate = true;
+    }
+  });
+}
+
+async function runApply(st: HeroState, wantId: string, opts: HeroOpts): Promise<boolean> {
+  const token = ++st.token;
+  const bodyOpts = { targetLength: opts.targetLength, yaw: opts.yaw };
+
+  const catalog = await loadTruckCatalog();
+  const def = pickDef(catalog, wantId);
+
+  let body: THREE.Object3D | null = def ? await loadTruckBody(def, bodyOpts) : null;
+  let viaLegacy = false;
+  if (!body && !opts.noLegacy) {
+    body = await loadTruckBody(LEGACY_DEF, bodyOpts);
+    viaLegacy = !!body;
+  }
+
+  if (token !== st.token) {          // a newer pick won the race — throw this one away
+    if (body) disposeTruckBody(body);
+    return false;
+  }
+
+  unmountBody(st);
+  st.attemptId = wantId;
+
+  if (!body) {
+    st.attemptOk = false;
+    st.appliedId = null;
+    st.shellGroup.visible = true;    // no usable GLB: the procedural shell is the truck
+    return false;
+  }
+
+  const rocker = opts.rockerHeight ?? TRUCK.bodyBottom;
+  body.name = 'heroBody';
+  body.position.set(0, rocker - TRUCK.originHeight + (opts.yOffset ?? 0), 0);
+  tuneHeroMaterials(body);           // showroom materials -> something this light rig can show
+  st.root.add(body);
+  st.body = body;
+  st.appliedId = def?.id ?? wantId;
+  st.attemptOk = true;
+  st.shellGroup.visible = false;     // procedural shell out, converted body in
+  console.info(
+    `[hero] body ${st.appliedId}${viaLegacy ? ' (legacy hero/body.glb)' : ''} mounted, ` +
+    `rocker ${rocker.toFixed(2)} m, length ${(opts.targetLength ?? 5.18).toFixed(2)} m`,
+  );
+  return true;
+}
+
+/**
+ * Hot-swap the hero body to the currently selected truck (garage pick, or `opts.id`).
+ * Safe to call repeatedly and concurrently: the newest request wins, earlier loads are dropped.
+ * Returns true when a GLB body is mounted, false when the procedural shell is what you get.
+ */
+export async function applySelectedTruck(
+  root: THREE.Group, shellGroup: THREE.Group, opts: HeroOpts = {},
+): Promise<boolean> {
+  const st = ensureState(root, shellGroup);
+  bindSelection();
+
+  const wantId = String(opts.id ?? getSelectedTruckId() ?? DEFAULT_TRUCK_ID).trim().toLowerCase() || DEFAULT_TRUCK_ID;
+
+  if (st.attemptId === wantId) return st.attemptOk;              // same request already settled
+  if (st.pending && st.pending.id === wantId) return st.pending.promise;
+
+  const promise = runApply(st, wantId, opts).finally(() => {
+    if (st.pending && st.pending.promise === promise) st.pending = null;
+  });
+  st.pending = { id: wantId, promise };
+  return promise;
+}
+
+/**
+ * Called by truck.ts right after the truck is built: mounts the selected truck's converted body
+ * (or leaves the procedural shell) and watches the selection so a garage pick swaps the body
+ * without a page reload.
+ */
 export async function tryHeroBody(
   root: THREE.Group, shellGroup: THREE.Group, opts: HeroOpts = {},
 ): Promise<boolean> {
-  const url = './assets/models/hero/body.glb';
-  try {
-    const head = await fetch(url, { method: 'HEAD' });
-    if (!head.ok) return false;                       // no override installed — keep the procedural body
-  } catch { return false; }
+  ensureState(root, shellGroup);
+  bindSelection();
+  return applySelectedTruck(root, shellGroup, opts);
+}
 
-  const targetLength = opts.targetLength ?? 5.18;
-  const rocker = opts.rockerHeight ?? TRUCK.bodyBottom;
-  const loader = new GLTFLoader();
-  return await new Promise<boolean>((resolve) => {
-    loader.load(url, (gltf) => {
-      const model = gltf.scene;
-      model.updateMatrixWorld(true);
-
-      // measure the pristine model once
-      let box = new THREE.Box3().setFromObject(model);
-      let size = box.getSize(new THREE.Vector3());
-
-      // stand it up if the export arrived on its nose, then put the long axis on +Z
-      if (size.y > size.x * 1.35 && size.y > size.z * 1.35) {
-        model.rotation.x -= Math.PI / 2;
-        model.updateMatrixWorld(true);
-        box = new THREE.Box3().setFromObject(model);
-        size = box.getSize(new THREE.Vector3());
-      }
-      if (size.x > size.z) {
-        model.rotation.y += Math.PI / 2;
-        if (opts.yaw) model.rotation.y += opts.yaw;
-        model.updateMatrixWorld(true);
-        box = new THREE.Box3().setFromObject(model);
-        size = box.getSize(new THREE.Vector3());
-      } else if (opts.yaw) {
-        model.rotation.y += opts.yaw;
-        model.updateMatrixWorld(true);
-        box = new THREE.Box3().setFromObject(model);
-        size = box.getSize(new THREE.Vector3());
-      }
-
-      const scale = targetLength / Math.max(size.z, 1e-3);
-      const holder = new THREE.Group();
-      holder.name = 'heroBody';
-      const centre = box.getCenter(new THREE.Vector3());
-      // centre on x/z, drop the rocker onto the frame height (body space: y = rocker - originHeight)
-      const bodyTop = rocker - TRUCK.originHeight + (opts.yOffset ?? 0);
-      model.position.sub(new THREE.Vector3(centre.x, box.min.y, centre.z));
-      model.scale.setScalar(scale);
-      model.position.multiplyScalar(scale);
-      model.position.y = bodyTop;
-      holder.add(model);
-
-      model.traverse((o: any) => {
-        if (o.isMesh) {
-          o.castShadow = true; o.receiveShadow = true;
-          const m = o.material as THREE.MeshStandardMaterial;
-          if (m) {
-            if (m.map) m.map.anisotropy = 8;
-            m.side = THREE.DoubleSide;
-          }
-        }
-      });
-
-      shellGroup.visible = false;                     // procedural body out, converted body in
-      root.add(holder);
-      console.info('[hero] using converted body model:', url, 'len', size.z.toFixed(2), '→', targetLength);
-      resolve(true);
-    }, undefined, (e) => { console.warn('[hero] body failed to load', e); resolve(false); });
+/** One process-wide listener: a garage pick re-applies onto the truck being driven. */
+function bindSelection(): void {
+  if (listenerBound) return;
+  listenerBound = true;
+  onTruckChange(() => {
+    const st = state;
+    if (!st) return;
+    void applySelectedTruck(st.root, st.shellGroup);
   });
 }
