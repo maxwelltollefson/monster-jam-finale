@@ -28,6 +28,10 @@ export interface TruckTuning {
   springRateFront: number;
   springRateRear: number;
   damping: number;
+  /** Shock compression (bump) valving ratio — the gas shock's compression tube. */
+  compressionDamping: number;
+  /** Shock rebound valving ratio — the gas shock's rebound tube. */
+  reboundDamping: number;
   antiRollFront: number;
   antiRollRear: number;
   rideHeight: number;
@@ -76,7 +80,8 @@ export interface TuningGroup {
 // ---------------------------------------------------------------------------
 
 export const TUNING_KEYS: TuningKey[] = [
-  'springRateFront', 'springRateRear', 'damping', 'antiRollFront', 'antiRollRear',
+  'springRateFront', 'springRateRear', 'damping', 'compressionDamping', 'reboundDamping',
+  'antiRollFront', 'antiRollRear',
   'rideHeight', 'travel', 'cgOffset',
   'tirePressureFront', 'tirePressureRear',
   'engineTorqueScale', 'finalDrive',
@@ -87,7 +92,8 @@ export const TUNING_GROUPS: TuningGroup[] = [
   {
     key: 'chassis',
     title: 'CHASSIS',
-    keys: ['springRateFront', 'springRateRear', 'damping', 'antiRollFront', 'antiRollRear', 'rideHeight', 'travel', 'cgOffset'],
+    keys: ['springRateFront', 'springRateRear', 'damping', 'compressionDamping', 'reboundDamping',
+           'antiRollFront', 'antiRollRear', 'rideHeight', 'travel', 'cgOffset'],
   },
   { key: 'tires', title: 'TIRES', keys: ['tirePressureFront', 'tirePressureRear'] },
   { key: 'drivetrain', title: 'DRIVETRAIN', keys: ['engineTorqueScale', 'finalDrive'] },
@@ -107,9 +113,11 @@ export const TUNING_GROUPS: TuningGroup[] = [
 export const FALLBACK_TUNING: TruckTuning = {
   springRateFront: 1.09,
   springRateRear: 1.09,
-  damping: 0.32,
-  antiRollFront: 6200,
-  antiRollRear: 4200,
+  damping: 0.45,
+  compressionDamping: 0.38,
+  reboundDamping: 0.52,
+  antiRollFront: 7600,
+  antiRollRear: 5200,
   rideHeight: 0,
   travel: 0.82,
   tirePressureFront: 8,
@@ -133,8 +141,16 @@ const FALLBACK_LIMITS: Record<TuningKey, FallbackLimit> = {
     hint: 'Rear coil-over stiffness as ride frequency. Higher = launches harder, less squat.',
   },
   damping: {
-    min: 0.15, max: 0.6, step: 0.01, unit: 'ratio', label: 'Damping',
-    hint: 'Shock damping ratio, both axles. Too low bounces, too high packs up on big hits.',
+    min: 0.15, max: 0.6, step: 0.01, unit: 'ratio', label: 'Damping (base)',
+    hint: 'Base shock valving ratio. The compression and rebound sliders below are what the shocks actually run; this is their mean, and the value an old save that only knows one damping number loads with.',
+  },
+  compressionDamping: {
+    min: 0.05, max: 0.9, step: 0.01, unit: 'ratio', label: 'Compression damping',
+    hint: 'Compression (bump) tube of the nitrogen shock. Low = the wheel eats cars and ramp lips, high = it packs up and deflects the truck.',
+  },
+  reboundDamping: {
+    min: 0.05, max: 0.9, step: 0.03, unit: 'ratio', label: 'Rebound damping',
+    hint: 'Rebound tube. Higher than compression keeps a coil-less (gas-spring) truck from pogo-ing after a landing.',
   },
   antiRollFront: {
     min: 0, max: 12000, step: 100, unit: 'N/m', label: 'Anti-roll — front',
@@ -303,8 +319,17 @@ export function sanitizeTuning(partial?: Partial<TruckTuning> | null, base?: Par
   const lim = limits();
   const def = defaultTuning();
   const seed: any = base && typeof base === 'object' ? base : def;
-  const src: any = partial && typeof partial === 'object' ? partial : {};
+  const src: any = partial && typeof partial === 'object' ? { ...partial } : {};
   const out = {} as any;
+
+  // Legacy valving: a save from before the compression/rebound split carries only `damping`.
+  // Both tubes take it, so an old save loads with the shock it was saved with (truck.ts does the
+  // same in its own sanitizeTuning, which runs at the end of this function too).
+  const hasSrc = (k: string) => typeof src[k] === 'number' && Number.isFinite(src[k]);
+  if (hasSrc('damping') && !hasSrc('compressionDamping') && !hasSrc('reboundDamping')) {
+    src.compressionDamping = src.damping;
+    src.reboundDamping = src.damping;
+  }
 
   for (const key of TUNING_KEYS) {
     const fallbackValue = finite(seed[key], def[key]);
@@ -362,6 +387,7 @@ const PRESET_SPECS: PresetSpec[] = [
     blurb: 'Stiff springs, tied-down ride height, big bars. Short-course grip.',
     mul: {
       springRateFront: 1.32, springRateRear: 1.28, damping: 1.25,
+      compressionDamping: 1.25, reboundDamping: 1.2,
       antiRollFront: 1.6, antiRollRear: 1.5,
       travel: 0.9,
       tirePressureFront: 1.15, tirePressureRear: 1.12,
@@ -375,6 +401,7 @@ const PRESET_SPECS: PresetSpec[] = [
     blurb: 'Soft and loose — soaks the big hits, leans on the bars in the turns.',
     mul: {
       springRateFront: 0.86, springRateRear: 0.84, damping: 0.9,
+      compressionDamping: 0.85, reboundDamping: 0.95,
       antiRollFront: 0.7, antiRollRear: 0.7,
       travel: 1.15,
       tirePressureFront: 0.9, tirePressureRear: 0.86,
@@ -388,6 +415,7 @@ const PRESET_SPECS: PresetSpec[] = [
     blurb: 'Stiff rear, dead-soft front, short gears. Stand it straight up.',
     mul: {
       springRateFront: 0.72, springRateRear: 1.35, damping: 1.05,
+      compressionDamping: 1.0, reboundDamping: 1.1,
       antiRollFront: 0.55, antiRollRear: 1.15,
       travel: 1,
       tirePressureFront: 0.88, tirePressureRear: 1.1,
@@ -401,6 +429,7 @@ const PRESET_SPECS: PresetSpec[] = [
     blurb: 'Max travel, low gears, air-down tires. Walks over anything in the way.',
     mul: {
       springRateFront: 0.8, springRateRear: 0.82, damping: 0.8,
+      compressionDamping: 0.78, reboundDamping: 0.85,
       antiRollFront: 0.45, antiRollRear: 0.45,
       travel: 1.35,
       tirePressureFront: 0.72, tirePressureRear: 0.72,
@@ -475,7 +504,20 @@ export class TuningStore {
   /** Merge `patch` into the live tuning (live tuning — subscribers fire immediately). */
   set(patch: Partial<TruckTuning>): TruckTuning {
     if (!patch || typeof patch !== 'object') return this.current;
-    const next = sanitizeTuning(patch, this.current);
+    // Valving is two tubes with `damping` as their base, so the three sliders stay consistent:
+    //   moving the BASE      -> both tubes follow it (a wheel with one damping number)
+    //   moving a TUBE        -> the base becomes the mean of the two (what it reports)
+    const p: any = { ...(patch as any) };
+    const num = (v: any) => typeof v === 'number' && Number.isFinite(v);
+    if (num(p.damping) && !num(p.compressionDamping) && !num(p.reboundDamping)) {
+      p.compressionDamping = p.damping;
+      p.reboundDamping = p.damping;
+    } else if ((num(p.compressionDamping) || num(p.reboundDamping)) && !num(p.damping)) {
+      const c = num(p.compressionDamping) ? p.compressionDamping : this.current.compressionDamping;
+      const r = num(p.reboundDamping) ? p.reboundDamping : this.current.reboundDamping;
+      p.damping = (c + r) * 0.5;
+    }
+    const next = sanitizeTuning(p, this.current);
     this.current = next;
     this.scheduleSave();
     this.emit();
