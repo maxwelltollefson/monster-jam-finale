@@ -25,7 +25,7 @@ export const TRUCK = {
   antiRollRear: 4200,    // N/m roll-bar stiffness between BL/BR (was 8000)
   frontSteer: 0.52,      // rad (~30 deg)
   rearSteer: 0.42,       // rad (~24 deg) when 4WS is engaged
-  fMaxTorque: 1650,      // N·m (~1,500 hp at ~6,500 rpm)
+  fMaxTorque: 1900,      // N·m (~1,400 lb-ft — a blown 572 big block; was 1650)
   idleRPM: 1200,
   maxRPM: 7000,
   gearRatios: [2.46, 1.46, 1.0],
@@ -53,6 +53,18 @@ const IDLE_BRAKE_INPUT = 0.08;
 const IDLE_BRAKE_SPEED = 1.0;
 /** |forward| below this counts as "no throttle" (the input smoothing never quite reaches 0). */
 const IDLE_BRAKE_PEDAL = 0.02;
+
+// ------------------------------------------------------------ throttle lead ----
+// The pedal reaches the truck already smoothed by inputs.ts (THROTTLE_RATE 3.4/s — a 0.29 s time
+// constant, so 0.25 s into a stabbed throttle only ~0.57 of it has arrived). That lag is what makes
+// the engine feel like it has to spool. `drive()` leads the command instead of rewriting the pedal:
+// while the pedal is rising, the throttle handed to the engine is `pedal + THROTTLE_LEAD × rise`,
+// so a blower engine goes to full throttle with the foot. At a held pedal the rise is 0 and the
+// command is exactly the pedal. 25 ≈ half of the pedal's 0.29 s time constant, i.e. the pedal
+// reaches the engine in ~1/3 of the time it used to. Set to 0 for the stock (laggy) pedal.
+const THROTTLE_LEAD = 25;
+/** Last pedal value drive() saw, for the lead above. One driven truck, one value. */
+let prevPedal = 0;
 
 // ----------------------------------------------------------------- tuning ----
 //
@@ -174,12 +186,28 @@ export function sanitizeTuning(t: Partial<TruckTuning>): TruckTuning {
  * 0.14/0.55/1.20 points were effectively radians, so the tire peaked at 0.14° and sat on a flat
  * 0.80 everywhere real, i.e. it understeered and then washed out. Peak 1.26 at 5°, still 1.12 at
  * 15°, 0.92 at 35°.
+ *
+ * GRIP × 1.40 IN BOTH AXES ("the track is just way too slippery"). Every point in both tables is
+ * the old number × 1.40 and no x moved, so where the tire breaks away (6 % slip, 5°), how much it
+ * gives up after the peak (77 % of peak left at 50 % slip, 73 % at 35°) and the flat tail a
+ * standing start launches on are all unchanged — the curve is the same shape, 40 % taller.
+ *   longitudinal  was 1.25 / 1.45 / 1.40 / 1.12 / 1.05   now 1.75 / 2.03 / 1.96 / 1.568 / 1.47
+ *   lateral       was 1.05 / 1.26 / 1.12 / 0.92          now 1.47 / 1.764 / 1.568 / 1.288
+ * Peak μ is 2.03 longitudinal (6 % slip) and 1.764 lateral (5°) on 8 psi.
+ *
+ * Where 1.40 came from (outdoor flat lane, 120 Hz, old engine, one variable): the full-lock
+ * skidpad's lateral g went 0.87 (×1.10) -> 1.09 (×1.30) -> 1.20 (×1.40) -> 1.16 (×1.50), and at
+ * ×1.50 the truck two-wheeled through it (body roll 35° vs 4-6° at the others), which is the
+ * "twitchy" wall. The ramp climb from a standstill gained 1.00 / 2.00 / 2.32 / 2.07 m of height at
+ * ×1.10 / ×1.30 / ×1.40 / ×1.50, and the full-lock donut carried 10.6 / 17.2 / 15.8 / 20.8 mph —
+ * more grip means it hooks up and drives round the circle instead of spinning on the spot.
+ * ×1.40 is the peak of that curve and it stays flat through every rollover test.
  */
 const FRICTION_LONGITUDINAL: [number, number][] = [
-  [0.00, 1.25], [0.06, 1.45], [0.15, 1.40], [0.50, 1.12], [1.20, 1.05],
+  [0.00, 1.75], [0.06, 2.03], [0.15, 1.96], [0.50, 1.568], [1.20, 1.47],
 ];
 const FRICTION_LATERAL: [number, number][] = [
-  [0.0, 1.05], [5.0, 1.26], [15.0, 1.12], [35.0, 0.92],
+  [0.0, 1.47], [5.0, 1.764], [15.0, 1.568], [35.0, 1.288],
 ];
 
 /** Tire pressure the two curves above were tuned at. */
@@ -212,6 +240,8 @@ export type SteerMode = 'FWD' | '4WS' | 'CRAB';
 
 export interface TruckTelemetry {
   speedMph: number;
+  /** Signed speed along the truck's forward axis (m/s): negative while reversing. */
+  fwdMps: number;
   rpm: number;
   gear: number;
   suspIn: number[];
@@ -948,38 +978,111 @@ export function createTruck(
   // Convex radius 0.12 m (was 0.06) rounds every edge so nothing can catch on a lip.
   const chassisBoxes = [
     // [halfX, halfY, halfZ] then [centreX, centreY, centreZ] in body space (origin = susp attach)
-    { h: [0.80, 0.52, 1.30], c: [0, 0.13, 0] },      // belly: y -0.39 .. +0.65 (1.00 .. 2.04 m up)
-    { h: [0.74, 0.30, 0.65], c: [0, 0.21, 1.30] },   // nose:  y -0.09 .. +0.51, z 0.65 .. 1.95
-    { h: [0.74, 0.30, 0.65], c: [0, 0.21, -1.30] },  // tail:  y -0.09 .. +0.51, z -1.95 .. -0.65
+    { h: [0.80, 0.52, 1.30], c: [0, 0.13, 0], r: 0.12 },      // belly: y -0.39 .. +0.65 (1.00 .. 2.04 m up)
+    { h: [0.74, 0.30, 0.65], c: [0, 0.21, 1.30], r: 0.12 },   // nose:  y -0.09 .. +0.51, z 0.65 .. 1.95
+    { h: [0.74, 0.30, 0.65], c: [0, 0.21, -1.30], r: 0.12 },  // tail:  y -0.09 .. +0.51, z -1.95 .. -0.65
   ];
-  const chassisRadius = 0.12;
+  // SHELL HULL: the box the visible body lives in, so the paint can never sink into the dirt.
+  //
+  // The three boxes above describe how the truck RIDES (they reach 0.80 m below the rocker line and
+  // 1.07 m short of the bumpers), and the visible body is none of that: measured off the mounted
+  // Beam-Monsters panel van in the running scene (18 900 shell vertices walked in body space) it is
+  // x +-0.967, y 0.410..1.898, z -2.587..+2.590 — 1.934 m wide, 1.489 m tall, 5.18 m long. Against
+  // the ride boxes alone the shell hung 0.167 m out on each flank, 0.640 m out at each bumper and
+  // 1.248 m out over the roof: support-function sweep over 1 800 directions, the worst protrusion
+  // was +1.342 m, and a truck dropped onto its lid on flat dirt came to rest with the roof 1.246 m
+  // UNDER the terrain surface (measured live; the same test now ends 0.000 m).
+  //
+  // Four rounded boxes cover it exactly — every shell vertex is inside the union (0 of 9 459
+  // outside, worst 0.1 mm), and the collider is only 3.6 mm proud of the paint in the tightest
+  // direction. They are stacked on top of the ride boxes rather than replacing them: the lowest
+  // point of the whole shape is still the belly at 1.00 m above ground, so the way the truck rides
+  // over cars, ramp lips and berms is untouched. Convex radius 0.04 m keeps them tight to the art.
+  const shellBoxes = [
+    { h: [0.967, 0.744, 1.850], c: [0, 1.154, -0.500], r: 0.04 },  // cab + bed  y 0.410..1.898, z -2.350..1.350
+    { h: [0.965, 0.440, 0.500], c: [0, 0.845, 1.850], r: 0.04 },   // hood       y 0.405..1.285, z  1.350..2.350
+    { h: [0.790, 0.375, 0.170], c: [0, 0.820, 2.420], r: 0.04 },   // nose tip   y 0.445..1.195, z  2.250..2.590
+    { h: [0.925, 0.505, 0.145], c: [0, 1.100, -2.445], r: 0.04 },  // tail       y 0.595..1.605, z -2.590..-2.300
+  ];
+  const chassisBoxesFull = [...chassisBoxes, ...shellBoxes];
   const noRot = Jolt.Quat.prototype.sIdentity();
+
+  const compoundOf = (boxes: { h: number[]; c: number[]; r: number }[]): any => {
+    const compound = new Jolt.StaticCompoundShapeSettings();
+    for (const b of boxes) {
+      const sub = new Jolt.BoxShapeSettings(new Jolt.Vec3(b.h[0], b.h[1], b.h[2]), b.r, null);
+      compound.AddShape(new Jolt.Vec3(b.c[0], b.c[1], b.c[2]), noRot, sub, 0);
+    }
+    return compound;
+  };
+  /** Centre of mass of a compound, in body space, before any tuning CG shift. */
+  const shapeCom = (boxes: { h: number[]; c: number[]; r: number }[]) => {
+    const c = compoundOf(boxes).Create().Get().GetCenterOfMass();
+    return { x: c.GetX(), y: c.GetY(), z: c.GetZ() };
+  };
+
   /**
    * Chassis collider for a given centre-of-mass offset. A factory rather than a one-off because
    * the COM is the only tuning value Jolt cannot write onto a live body: there is no runtime
-   * setter for it, so `applyTuning` swaps in a freshly built shape instead (same three boxes,
-   * new OffsetCenterOfMassShape) with SetShape(..., inUpdateMassProperties = false), which
-   * leaves the mass and inertia tensor alone and only moves the COM.
+   * setter for it, so `applyTuning` swaps in a freshly built shape instead (same boxes, new
+   * OffsetCenterOfMassShape) with SetShape(..., inUpdateMassProperties = false), which leaves the
+   * mass and inertia tensor alone and only moves the COM.
+   *
+   * The shell hull sits ~0.63 m above and 0.13 m aft of the ride boxes' own centre of mass, so the
+   * offset is measured against the RIDE boxes: the body ends up with exactly the COM the truck has
+   * always had (ride-box COM + cgY), and `cgOffset` keeps meaning what the tuning panel says.
+   * Measured both ways in this build: ride COM y +0.158, full COM y +0.784 / z -0.134.
    */
+  let RIDE_COM = { x: 0, y: 0, z: 0 };
+  let FULL_COM = { x: 0, y: 0, z: 0 };
+  try {
+    RIDE_COM = shapeCom(chassisBoxes);
+    FULL_COM = shapeCom(chassisBoxesFull);
+  } catch (err) {
+    console.warn('[truck] compound COM probe failed — shell hull keeps the legacy COM', err);
+  }
   const makeChassisShape = (cgY: number): any => {
-    const compound = new Jolt.StaticCompoundShapeSettings();
-    for (const b of chassisBoxes) {
-      const sub = new Jolt.BoxShapeSettings(
-        new Jolt.Vec3(b.h[0], b.h[1], b.h[2]),
-        chassisRadius,
-        null,
-      );
-      compound.AddShape(new Jolt.Vec3(b.c[0], b.c[1], b.c[2]), noRot, sub, 0);
-    }
     // COM stays on the frame (offset 0, was +0.02): the mass sits ~1.40 m off the ground, under the
     // collider volume, so the tall soft body still resists tipping — and body.GetPosition() is then
     // exactly the body origin the visuals are authored around. DEFAULT_TUNING.cgOffset = -0.14 m is
     // the stock value: lower CG, resists roll-over without killing articulation.
-    const offShapeSettings = new Jolt.OffsetCenterOfMassShapeSettings(new Jolt.Vec3(0, cgY, 0), compound);
+    const offShapeSettings = new Jolt.OffsetCenterOfMassShapeSettings(
+      new Jolt.Vec3(
+        RIDE_COM.x - FULL_COM.x,
+        RIDE_COM.y - FULL_COM.y + cgY,
+        RIDE_COM.z - FULL_COM.z,
+      ),
+      compoundOf(chassisBoxesFull),
+    );
     return offShapeSettings.Create();
   };
   let shapeResult: any = makeChassisShape(tuning.cgOffset);
   const chassisShape = shapeResult.Get();
+
+  /**
+   * Inverse inertia of the RIDE boxes alone, at `mass` — the tensor every handling number in this
+   * file was tuned on. The shell hull multiplies the raw inertia about x/y by 1.6 and about z by
+   * 2.1 (measured: 6 570 / 5 958 / 1 594 -> 10 506 / 10 070 / 3 389 kg m2 at 5 443 kg), which would
+   * slow every yaw and roll response, so the finished body is pinned back to this. The collision
+   * shape changes, the rotational dynamics do not.
+   */
+  const referenceInverseInertia = (cgY: number, mass: number) => {
+    const off = new Jolt.OffsetCenterOfMassShapeSettings(new Jolt.Vec3(0, cgY, 0), compoundOf(chassisBoxes));
+    const sr = off.Create();
+    const bcs = new Jolt.BodyCreationSettings(
+      sr.Get(), new Jolt.RVec3(0, 0, 0), noRot, Jolt.EMotionType_Dynamic, LAYER_MOVING,
+    );
+    bcs.mOverrideMassProperties = Jolt.EOverrideMassProperties_CalculateInertia;
+    bcs.mMassPropertiesOverride.mMass = mass;
+    const scratch = bodyInterface.CreateBody(bcs);          // created, never added to the world
+    const mp = scratch.GetMotionProperties();
+    const d = mp.GetInverseInertiaDiagonal();
+    const r = mp.GetInertiaRotation();
+    const invI = new Jolt.Vec3(d.GetX(), d.GetY(), d.GetZ());
+    const rot = new Jolt.Quat(r.GetX(), r.GetY(), r.GetZ(), r.GetW());
+    bodyInterface.DestroyBody(scratch.GetID());
+    return { invI, rot };
+  };
 
   const spawnPoint = opts?.spawn ?? SPAWN_FALLBACK;
   const spawn = new Jolt.RVec3(spawnPoint.x, spawnPoint.y + O + SPAWN_RIDE_DROP, spawnPoint.z);
@@ -991,7 +1094,29 @@ export function createTruck(
   bodySettings.mFriction = 0.35;
   // The vehicle must never fall asleep: Jolt's wheel forces do not wake a sleeping body.
   bodySettings.mAllowSleeping = false;
+  // Continuous collision detection for the chassis. Jolt's HeightFieldShape is infinitely thin,
+  // so a discrete body that moves more than its own thickness in one step (a phone stepping
+  // several catch-up steps, a big landing onto a ramp face) can pass straight through the dirt
+  // and fall out of the world. LinearCast sweeps the shape along its motion vector instead.
+  // Guarded: a binding without the field keeps the discrete default.
+  try {
+    if (Jolt.EMotionQuality_LinearCast !== undefined) {
+      bodySettings.mMotionQuality = Jolt.EMotionQuality_LinearCast;
+    }
+  } catch (e) {
+    console.warn('[truck] CCD (mMotionQuality) unavailable', e);
+  }
   const body = bodyInterface.CreateBody(bodySettings);
+  // The shell hull is a bigger shape, so Jolt's CalculateInertia gave it a bigger tensor: pin the
+  // body back onto the ride-box tensor (same mass, same COM). Guarded — a binding that cannot do
+  // this keeps the shape-derived inertia, and the truck still drives.
+  try {
+    const ref = referenceInverseInertia(tuning.cgOffset, TRUCK.mass * tuning.massScale);
+    const mp = body.GetMotionProperties();
+    if (mp && ref) mp.SetInverseInertia(ref.invI, ref.rot);
+  } catch (err) {
+    console.warn('[truck] inertia pin skipped — shell hull keeps its own inertia', err);
+  }
   bodyInterface.AddBody(body.GetID(), Jolt.EActivation_Activate);
 
   const vehicle = new Jolt.VehicleConstraintSettings();
@@ -1053,22 +1178,37 @@ export function createTruck(
   ctrl.mEngine.mMaxTorque = TRUCK.fMaxTorque * tuning.engineTorqueScale;
   ctrl.mEngine.mMinRPM = TRUCK.idleRPM;
   ctrl.mEngine.mMaxRPM = TRUCK.maxRPM;
-  ctrl.mEngine.mInertia = 0.9;
-  ctrl.mEngine.mAngularDamping = 0.55;
+  // SUPERCHARGED, not turbocharged. Two things made the engine feel like it had to spool:
+  //   - mInertia 0.9 was a heavy rotating assembly. 0.22 is a light blower crank: the same
+  //     idle->5000 rpm blip in the air takes 0.200 s instead of 0.667 s, and a standing-start
+  //     rev takes 0.275 s instead of 1.725 s.
+  //   - mAngularDamping 0.55 fought every rev. 0.30 keeps the idle pinned at exactly 1200 rpm at
+  //     rest (measured over 8 s, gear 0, no throttle) while letting it spool.
+  // The torque curve itself is now a blower curve: positive-displacement boost from just off idle,
+  // flat across the whole usable band, instead of a ramp that only woke up past 4000 rpm.
+  ctrl.mEngine.mInertia = 0.22;
+  ctrl.mEngine.mAngularDamping = 0.30;
   const tq = ctrl.mEngine.mNormalizedTorque;
   tq.Clear();
-  // Blown big block: it should pull from just off idle instead of needing to be revved. Was
-  // 1200:0.46, 2600:0.70, 4300:0.90, 5600:1.0, 6400:0.93, 7000:0.72 — at a 1200 rpm idle that was
-  // only 760 N·m, so the truck bogged and stalled the moment a climb loaded the tires.
-  // Now 900 rpm already makes 0.55 (≈908 N·m) and 2000 rpm makes 0.82. Redline stays 7000 rpm.
-  tq.AddPoint(900, 0.55); tq.AddPoint(2000, 0.82); tq.AddPoint(4200, 0.95);
-  tq.AddPoint(5600, 1.0); tq.AddPoint(7000, 0.78);
+  // Was 900:0.55, 2000:0.82, 4200:0.95, 5600:1.0, 7000:0.78 — 1029 N·m at the 1200 rpm idle and
+  // still only 1353 N·m at 2000 rpm, so the truck had to be revved before it pulled.
+  // Now 0.88 at 900 rpm and 0.97 by 1500: at idle it already makes 1729 N·m and it holds 1900 N·m
+  // (full boost) from 2200 to 4500 rpm, 0.97 at 6000, 0.88 at the 7000 redline.
+  tq.AddPoint(900, 0.88); tq.AddPoint(1500, 0.97); tq.AddPoint(2200, 1.0);
+  tq.AddPoint(4500, 1.0); tq.AddPoint(6000, 0.97); tq.AddPoint(7000, 0.88);
 
   ctrl.mTransmission.mMode = Jolt.ETransmissionMode_Auto;
   ctrl.mTransmission.mGearRatios.clear();
   for (const g of TRUCK.gearRatios) ctrl.mTransmission.mGearRatios.push_back(g);
   ctrl.mTransmission.mReverseGearRatios.clear();
-  ctrl.mTransmission.mReverseGearRatios.push_back(TRUCK.reverseRatio);
+  // REVERSE RATIO IS NEGATIVE ON PURPOSE. This Jolt build's VehicleTransmission::GetCurrentRatio()
+  // returns the reverse ratio exactly as it was pushed (measured: gear -1 reported ratio +2.18),
+  // so a positive 2.18 — the number that has been here since the truck was written — put POSITIVE
+  // torque on the wheels: selecting reverse drove the truck forwards (22 mph in "reverse" from a
+  // standstill, and the reason holding S only ever braked and crept). Pushed as -2.18 the same
+  // gear reports ratio -2.18 and the truck backs up: 8.9 mph at 1 s, 12.8 mph at 1.33 s, 20.2 mph
+  // at 2 s from a standstill. Forward (gear 1, ratio 2.46) is untouched.
+  ctrl.mTransmission.mReverseGearRatios.push_back(-TRUCK.reverseRatio);
   // Shift a little earlier (6650 -> 6300) and quicker (0.34 -> 0.26 s) with a firmer clutch
   // (24 -> 30): less time with zero clutch torque on a climb, so it does not lose the revs and
   // bog between gears. Gear ratios and diffRatio are untouched, so 7000 rpm in 3rd is still
@@ -1243,12 +1383,30 @@ export function createTruck(
     },
 
     drive(forward, right, brake, handbrake) {
+      // Pedal deadzone. inputs.ts smooths the pedal exponentially, so a released pedal decays
+      // towards 0 without ever reaching it (0.02 after 1.2 s, 0.006 after 2 s). Jolt's auto box
+      // reads ANY positive throttle as "still driving" and stays in gear 1, where the idle-RPM
+      // clamp pushes the truck along against its own brakes at ~2.8 mph — which is above the
+      // 0.8 m/s threshold inputs.ts waits for before it will ask for reverse, so holding S just
+      // held the brakes and rolled forwards: reverse never engaged. Snapping a pedal this small to
+      // exactly 0 lets the box drop to neutral, the truck actually stops, and reverse comes in.
+      if (Math.abs(forward) < IDLE_BRAKE_PEDAL) forward = 0;
       // Idle brake (see IDLE_BRAKE_* above): with nobody on the pedals and the truck crawling, a
       // small brake floor stops it creeping down a grade. Nothing above 1 m/s is touched.
       if (brake < IDLE_BRAKE_INPUT && handbrake < IDLE_BRAKE_INPUT && Math.abs(forward) < IDLE_BRAKE_PEDAL) {
         const v = body.GetLinearVelocity();
         if (Math.hypot(v.GetX(), v.GetY(), v.GetZ()) < IDLE_BRAKE_SPEED) brake = IDLE_BRAKE_INPUT;
       }
+      // Throttle lead — the "supercharged" pedal. The pedal arrives already smoothed (inputs.ts
+      // THROTTLE_RATE 3.4/s, a 0.29 s time constant: 0.25 s into a stabbed throttle the input is
+      // only ~0.57), which is the spool the driver feels. The pedal itself is NOT changed; while it
+      // is RISING the throttle handed to the engine is led by THROTTLE_LEAD × that step's rise, so
+      // the blower goes to full throttle with the foot. At a held pedal the rise is 0 and the
+      // command is exactly the pedal, so part-throttle driving, the idle brake and every probe that
+      // calls drive(1, …) behave as they always did. One step is 1/120 s (main.ts FIXED_DT).
+      const pedal = forward;
+      if (pedal > prevPedal) forward = Math.min(1, pedal + THROTTLE_LEAD * (pedal - prevPedal));
+      prevPedal = pedal;
       controller.SetDriverInput(forward, right, brake, handbrake);
     },
 
@@ -1318,6 +1476,16 @@ export function createTruck(
       }
       return {
         speedMph: speed * 2.23694,
+        fwdMps: (() => {
+          // signed speed along the body's +Z (forward) axis — reverse must read negative so the
+          // brake-vs-reverse logic in inputs.ts does not brake a reversing truck
+          const q = body.GetRotation();
+          const qx = q.GetX(), qy = q.GetY(), qz = q.GetZ(), qw = q.GetW();
+          const fx = 2 * (qx * qz + qw * qy);
+          const fy = 2 * (qy * qz - qw * qx);
+          const fz = 1 - 2 * (qx * qx + qy * qy);
+          return v.GetX() * fx + v.GetY() * fy + v.GetZ() * fz;
+        })(),
         rpm: eng.GetCurrentRPM(),
         gear: trans.GetCurrentGear(),
         suspIn, contact, airTime: 0, wheelSlip: slip,

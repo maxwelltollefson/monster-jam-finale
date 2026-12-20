@@ -108,26 +108,30 @@ const HIGH: QualityPreset = {
   maxScale: 1,
 };
 
-/** iPhone 17 Pro / Pro Max on iOS 26: fast GPU, thin thermal budget, 460-460ppi screen. */
+/**
+ * iPhone 17 Pro / Pro Max on iOS 26. Measured on this project's own frame budget: the phone
+ * path is fill-rate and shadow bound, not geometry bound (a real phone holds 60 fps at 30 % of
+ * the cost of the desktop preset), so the numbers below cut the two things that actually cost:
+ *
+ *  - pixelRatioCap 1.25 (was 1.5): a 390x844 CSS viewport is 0.51 Mpx instead of 0.74 Mpx, and
+ *    1/2.6 of the 1.33 Mpx the old Math.min(devicePixelRatio, 2) handed the renderer before the
+ *    manager ever ran. On a 460 ppi panel 1.25x is still visibly sharp.
+ *  - bloom OFF (was on at 0.5 scale): UnrealBloom is 5 fullscreen passes (downsample chain,
+ *    upsample chain, composite) on top of the render — the single most expensive thing in the
+ *    chain on an A-series GPU, for a look the phone screen barely shows.
+ *  - SMAA OFF (was on): the SMAA pass is 3 more fullscreen passes. `render()` now skips the
+ *    whole composer when bloom and SMAA are both off, so the phone pays zero post copies.
+ *  - shadowMapSize 1024 (was 2048): the key light is the only shadow caster (the four floods
+ *    do not cast), but its ortho frustum covers the whole 80 x 130 m dirt field, so the depth
+ *    pass is drawn every frame. 1024^2 is 4x cheaper than 2048^2 to render into and to sample.
+ *  - crowdFraction 0.35 (was 0.6): the crowd is one 12 k-instance InstancedMesh of 56-triangle
+ *    spectators = 676 k triangles with frustumCulled = false, i.e. 58 % of the main pass. 0.35
+ *    leaves 4.2 k spectators and 236 k triangles.
+ *  - anisotropy 4 (was 8): on a 1.25x cap the extra mip taps buy nothing visible.
+ */
 const BALANCED: QualityPreset = {
   name: 'balanced',
-  pixelRatioCap: 1.5,
-  shadowMapSize: 2048,
-  shadowsEnabled: true,
-  bloom: true,
-  bloomScale: 0.5,
-  smaa: true,
-  crowdFraction: 0.6,
-  anisotropy: 8,
-  dynamicResolution: true,
-  minScale: 0.6,
-  maxScale: 1,
-};
-
-/** Weak Android / ?q=performance: no bloom, no SMAA, 1x pixels, a third of the crowd. */
-const PERFORMANCE: QualityPreset = {
-  name: 'performance',
-  pixelRatioCap: 1,
+  pixelRatioCap: 1.25,
   shadowMapSize: 1024,
   shadowsEnabled: true,
   bloom: false,
@@ -136,7 +140,23 @@ const PERFORMANCE: QualityPreset = {
   crowdFraction: 0.35,
   anisotropy: 4,
   dynamicResolution: true,
-  minScale: 0.55,
+  minScale: 0.5,
+  maxScale: 1,
+};
+
+/** Weak Android / ?q=performance: no post at all, 1x pixels, a quarter of the crowd, 512 shadows. */
+const PERFORMANCE: QualityPreset = {
+  name: 'performance',
+  pixelRatioCap: 1,
+  shadowMapSize: 512,
+  shadowsEnabled: true,
+  bloom: false,
+  bloomScale: 0.5,
+  smaa: false,
+  crowdFraction: 0.25,
+  anisotropy: 2,
+  dynamicResolution: true,
+  minScale: 0.45,
   maxScale: 1,
 };
 
@@ -173,6 +193,29 @@ const RAISE_COOLDOWN = 0.8;
 const EMA_ALPHA = 0.08;
 const WARMUP = 1.2;        // s skipped after a preset change (shader/texture hitches)
 const CAPPED_TOL = 1.03;   // "within 3% of the display cadence" = locked, no dropped frames
+
+// ---------------------------------------------------------------------------
+// Preset ladder (the fps monitor)
+//
+// Dynamic resolution alone cannot fix a phone that is 3x over budget: it bottoms out at
+// minScale and the frame time stays high. This is the coarse control above it — step the
+// whole preset down when the measured frame time will not come back, and step it up again
+// only when there is real, *sustained* headroom. Down is 2 s above 33 ms (under 30 fps);
+// up is 5 s below 20 ms (over 50 fps). A step-up that is immediately followed by a step-down
+// doubles the next wait, so a phone that thermals in and out settles instead of flapping.
+// ---------------------------------------------------------------------------
+
+/** Presets in ascending cost order. */
+const LADDER: QualityName[] = ['performance', 'balanced', 'high'];
+const LADDER_DROP_MS = 33;       // measured frame time above this = missing 30 fps
+const LADDER_DROP_HOLD = 2;      // s it must stay there before we step the preset down
+const LADDER_UP_MS = 20;         // measured frame time below this = 50 fps or better
+const LADDER_UP_HOLD = 5;        // s it must stay there before stepping back up
+const LADDER_UP_HOLD_MAX = 60;   // s — ceiling after repeated failed step-ups
+const LADDER_FLAP_WINDOW = 12;   // s — a drop this soon after an up counts as flapping
+const LADDER_MIN_DWELL = 10;     // s — minimum time between two preset changes, either way
+const LADDER_DROP_HOLD_MAX = 24; // s — ceiling for the back-off on the drop verdict
+const LADDER_SETTLE = 60;        // s of no change before the back-offs are forgiven
 
 /** Material slots that can carry a texture worth capping. */
 const TEXTURE_SLOTS = [
@@ -340,6 +383,26 @@ export class QualityManager {
   private lastRaiseClock = -1e9;
   private frames = 0;
 
+  // --- preset ladder state (the fps monitor) -------------------------------
+  /** Accumulated s the frame time has stayed above LADDER_DROP_MS / below LADDER_UP_MS. */
+  private ladderSlow = 0;
+  private ladderFast = 0;
+  /** How long the frame time must stay under LADDER_UP_MS before stepping up (backs off). */
+  private ladderUpHold = LADDER_UP_HOLD;
+  /** Mirror of ladderUpHold for the drop verdict: a step-down that was immediately followed by
+   *  a step-up doubles the time the next drop has to be sustained for. */
+  private ladderDropHold = LADDER_DROP_HOLD;
+  private ladderUpClock = -1e9;
+  private ladderDownClock = -1e9;
+  /** True while the ladder itself is changing the preset (never counts as a user choice). */
+  private inLadder = false;
+  /** True when the preset was chosen explicitly (`?q=` or applyPreset(name)): ladder stays out. */
+  private userForced = false;
+  /** Clock (s) of the last ladder- or user-driven preset change — enforces LADDER_MIN_DWELL. */
+  private ladderChangedAt = -1e9;
+  /** How many times the ladder has changed the preset since boot (0 preset changes = no flap). */
+  private ladderChanges = 0;
+
   // --- captured originals -------------------------------------------------
   private lights: THREE.Light[] | null = null;
   private lightOrig: boolean[] = [];
@@ -358,6 +421,8 @@ export class QualityManager {
     this.requested = opts && opts.urlParam !== undefined && opts.urlParam !== null
       ? String(opts.urlParam)
       : readQualityParam();
+    // An explicit `?q=` means the player picked the preset: the fps ladder must not fight it.
+    this.userForced = normalizeQualityName(this.requested) !== null;
     this.preset = pickPreset(this.device, this.requested);
     this.applyPreset();
     this.attachResize();
@@ -372,6 +437,8 @@ export class QualityManager {
   applyPreset(name?: string): void {
     if (name !== undefined && name !== null && String(name).trim() !== '') {
       this.requested = String(name);
+      // An explicit request (player, probe, URL) outranks the fps ladder.
+      if (!this.inLadder) this.userForced = true;
     }
     this.preset = pickPreset(this.device, this.requested);
     const p = this.preset;
@@ -384,6 +451,8 @@ export class QualityManager {
     this.cooldown = 0.5;
     this.warmup = WARMUP;
     this.probeHold = PROBE_HOLD;
+    this.ladderSlow = 0;
+    this.ladderFast = 0;
 
     this.applyShadows();
     this.applyPost();
@@ -597,6 +666,9 @@ export class QualityManager {
 
     if (this.warmup > 0) { this.warmup -= dt; return; }
 
+    // ---- fps monitor: step the whole preset down/up (see the LADDER block above) ----
+    if (this.updateLadder(dt)) return;
+
     const p = this.preset;
     if (p.dynamicResolution === false) { this.slowTime = 0; this.fastTime = 0; this.pinnedTime = 0; return; }
 
@@ -640,6 +712,92 @@ export class QualityManager {
     if (locked && this.pinnedTime >= this.probeHold) {
       this.setScale(this.targetScale + RAISE_STEP, RAISE_COOLDOWN, true);
     }
+  }
+
+  /**
+   * The fps monitor. Steps the whole preset down when the measured frame time has been above
+   * LADDER_DROP_MS for LADDER_DROP_HOLD, and back up when it has been below LADDER_UP_MS for
+   * the (backing-off) ladderUpHold. Returns true when it changed the preset this frame — the
+   * caller then skips the resolution logic, because applyPreset() has just reset it.
+   *
+   * Never fires when the player chose a preset explicitly (?q= or applyPreset(name)).
+   */
+  private updateLadder(dt: number): boolean {
+    if (this.userForced) return false;
+    if (this.frames < 30) return false;                 // no verdict from the first frames
+    const i = LADDER.indexOf(this.preset.name as QualityName);
+    if (i < 0) return false;                            // a custom preset: hands off
+    const ms = this.emaMs;
+
+    // Dwell: a preset change reallocates shadow maps and render targets, so it costs a
+    // hitch of its own. Nothing is decided inside LADDER_MIN_DWELL of the last change —
+    // without this a phone that sits right on the 33 ms line can step down, recover for two
+    // seconds and step down again, and the "fix" becomes the stutter.
+    if (this.clock - this.ladderChangedAt < LADDER_MIN_DWELL) {
+      this.ladderSlow = 0;
+      this.ladderFast = 0;
+      return false;
+    }
+
+    // Forgiveness: after a long quiet spell the back-offs go back to their defaults, so a phone
+    // that has genuinely recovered is not stuck waiting a minute for its next verdict.
+    if (this.clock - Math.max(this.ladderUpClock, this.ladderDownClock, this.ladderChangedAt) >= LADDER_SETTLE) {
+      this.ladderUpHold = LADDER_UP_HOLD;
+      this.ladderDropHold = LADDER_DROP_HOLD;
+    }
+
+    if (ms > LADDER_DROP_MS) {
+      this.ladderSlow += dt;
+      this.ladderFast = 0;
+    } else if (ms < LADDER_UP_MS) {
+      this.ladderFast += dt;
+      this.ladderSlow = Math.max(0, this.ladderSlow - dt * 0.5);
+    } else {
+      // in the band between: both counters decay, nothing is decided
+      this.ladderSlow = Math.max(0, this.ladderSlow - dt * 0.5);
+      this.ladderFast = Math.max(0, this.ladderFast - dt * 0.5);
+    }
+
+    if (this.ladderSlow >= this.ladderDropHold) {
+      this.ladderSlow = 0;
+      if (i > 0) {
+        // a step-up that is followed by a step-down this soon was a bad call: wait longer next time
+        if (this.clock - this.ladderUpClock < LADDER_FLAP_WINDOW) {
+          this.ladderUpHold = Math.min(LADDER_UP_HOLD_MAX, this.ladderUpHold * 2);
+          this.ladderDropHold = Math.min(LADDER_DROP_HOLD_MAX, this.ladderDropHold * 2);
+        }
+        this.ladderDownClock = this.clock;
+        this.applyLadder(LADDER[i - 1]);
+        return true;
+      }
+      return false;                                     // already on the cheapest preset
+    }
+
+    if (this.ladderFast >= this.ladderUpHold) {
+      this.ladderFast = 0;
+      if (i < LADDER.length - 1) {
+        // and the mirror: a step-up this soon after a step-down will not be believed either
+        if (this.clock - this.ladderDownClock < LADDER_FLAP_WINDOW) {
+          this.ladderDropHold = Math.min(LADDER_DROP_HOLD_MAX, this.ladderDropHold * 2);
+        }
+        this.ladderUpClock = this.clock;
+        this.applyLadder(LADDER[i + 1]);
+        return true;
+      }
+      return false;                                     // already on the richest preset
+    }
+    return false;
+  }
+
+  /** Apply a ladder-chosen preset without counting it as a user request. */
+  private applyLadder(name: QualityName): void {
+    this.ladderChangedAt = this.clock;      // starts the dwell window
+    this.ladderChanges++;
+    this.inLadder = true;
+    try { this.applyPreset(name); } catch { /* never let the ladder break the frame */ }
+    this.inLadder = false;
+    // applyPreset clears `requested` -> keep the ladder honest about what is applied
+    this.requested = name;
   }
 
   /** Move the render scale onto the quantised grid, clamp it, and push it to the GPU. */
@@ -705,6 +863,28 @@ export class QualityManager {
       // smoothed frame interval: the CPU+GPU cost of one frame as observed at the
       // requestAnimationFrame cadence (there is no GPU timer without EXT_disjoint_timer_query)
       drawMs: Math.round(this.emaMs * 100) / 100,
+    };
+  }
+
+  /** Fps-monitor state for probes: what it is watching and what it may still do. */
+  ladderState(): {
+    preset: string; userForced: boolean; slowS: number; fastS: number;
+    upHoldS: number; dropHoldS: number; canStepDown: boolean; canStepUp: boolean; dpr: number;
+    dwellLeftS: number; changes: number;
+  } {
+    const i = LADDER.indexOf(this.preset.name as QualityName);
+    return {
+      preset: this.preset.name,
+      userForced: this.userForced,
+      slowS: Math.round(this.ladderSlow * 100) / 100,
+      fastS: Math.round(this.ladderFast * 100) / 100,
+      upHoldS: this.ladderUpHold,
+      dropHoldS: this.ladderDropHold,
+      canStepDown: !this.userForced && i > 0,
+      canStepUp: !this.userForced && i >= 0 && i < LADDER.length - 1,
+      dpr: Math.round(this.pixelRatio * 1000) / 1000,
+      dwellLeftS: Math.max(0, Math.round((LADDER_MIN_DWELL - (this.clock - this.ladderChangedAt)) * 10) / 10),
+      changes: this.ladderChanges,
     };
   }
 

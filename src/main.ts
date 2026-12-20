@@ -23,7 +23,76 @@ import { PhysicsProbe } from './physicsProbe';
 import { LIGHT_RIG, LightRig, applyLightRig } from './lighting';
 
 const FIXED_DT = 1 / 120;
-const MAX_STEPS_PER_FRAME = 3;
+
+// ---------------------------------------------------------------------------
+// Pacing: the sim must always keep real time on a slow device.
+//
+// The old loop capped the catch-up at 3 steps/frame (25 ms of sim), so a phone rendering
+// at 20-25 fps only ever advanced 25 ms per 40-50 ms frame: measured simTime/wallTime
+// 0.47-0.59 under 4x CPU throttling. Worse, the clamp did not discard the excess — the
+// accumulator grew without bound and `acc / FIXED_DT` fed to applyInterpolatedTransform()
+// (which extrapolates linearly) threw the rendered truck tens of metres off the body, which
+// is what "I drop through the bottom of the ground then pop back up" actually was: measured
+// root y -9.6 m while the body was still at y 1.83 m on the dirt.
+//
+// The rules now:
+//  - the step cap is a *safety* ceiling (spiral-of-death guard), not a pacing policy:
+//    up to MAX_STEPS_PER_FRAME steps, but never more than the per-frame physics budget;
+//  - the accumulator is clamped at MAX_ACC and whatever is thrown away is counted in
+//    droppedTime, so a stall can only ever cost MAX_ACC of sim, never the frame rate;
+//  - the interpolation alpha is clamped to [0, 1]: the visual truck may lag the body by a
+//    step, it may never be extrapolated past it.
+// ---------------------------------------------------------------------------
+/** Hard ceiling on physics steps in one frame (spiral-of-death guard, not a pacing policy:
+ *  the wall-clock budget below is what actually limits the catch-up). 32 steps is 267 ms of
+ *  sim: enough that a whole MAX_ACC backlog (250 ms) can be repaid in one frame instead of
+ *  being thrown away. Measured at 4x CPU throttle on a 390x844 phone viewport: the step cap
+ *  was being hit (stepsMax 16 with the old 16) on every boot / preset-change hitch, and each
+ *  such frame lost the time it could not simulate — 2.5 s of sim time dropped in the first
+ *  8 s of play, i.e. the "physics is too slow at the start" report. */
+const MAX_STEPS_PER_FRAME = 32;
+/** Wall-clock budget for the catch-up inside one frame (ms). It is a share of the measured
+ *  frame time, clamped: a slow frame may spend up to the max, a healthy one decays to the min.
+ *  Measured on this project: one step costs 0.13 ms at 1x CPU and ~0.85-2.3 ms inside a real
+ *  frame at 4x CPU throttle (0.94 ms of it Jolt itself), so 18 ms buys the ~7.8 steps a 46 ms
+ *  frame needs to hold real time — but only up to a 45 ms frame, because the cap bound
+ *  (18/0.4 = 45 ms) and every slower frame lost sim time. A 50 % share with a 120 ms ceiling
+ *  pays for whatever the frame can afford: 29 steps of catch-up on a 240 ms frame. The budget
+ *  is a CEILING, never a
+ *  target: the loop still stops the moment the accumulator is empty, so a healthy frame costs
+ *  one step and nothing else, and physics can never take more than half of a slow frame
+ *  (that is what keeps a slow frame from spiralling). On a 60 fps desktop the budget decays to
+ *  4 ms and the loop takes its 2 steps in 0.3 ms — nothing about the 120 Hz stepping changes. */
+// The 120 ms ceiling only binds on frames slower than 240 ms (share 0.5): measured at 4x CPU
+// throttle next to a loaded machine one step cost 4.3 ms, so a 60 ms budget could only buy 14
+// steps = 117 ms of sim per 156 ms frame — sim rate 0.75 and the play feels slow-motion, which
+// is the phone report. 120 ms lets a 240 ms frame pay for its own 29 steps.
+const PHYSICS_BUDGET_SHARE = 0.5;
+const PHYSICS_BUDGET_MIN_MS = 4;
+const PHYSICS_BUDGET_MAX_MS = 120;
+/** Most unsimulated time the accumulator will ever carry (s). Beyond this we drop time on
+ *  purpose instead of falling further behind. */
+const MAX_ACC = 0.25;
+/** Longest frame delta we will believe (s) — a tab switch or breakpoint must not teleport time. */
+const MAX_FRAME_DT = 0.5;
+
+// ---------- simulation clock instrumentation (debug/verification only) ----------
+/** Seconds of *simulated* time stepped since boot (sum of every fixed step's dt). */
+let simClock = 0;
+/** Total physics steps taken since boot. */
+let physicsSteps = 0;
+/** Seconds of accumulator time thrown away because the per-frame step cap was hit. */
+let droppedTime = 0;
+/** Physics steps taken in the most recent frame / the most in any frame since boot. */
+let frameSteps = 0;
+let frameStepsMax = 0;
+/** How often the under-terrain safety net has lifted the truck back onto the dirt. */
+let safetySnaps = 0;
+/** Smoothed frame interval (ms) — drives the per-frame physics budget. */
+let frameMsEma = 16.7;
+/** Wall clock spent in the physics loop last frame (ms) and the budget it was allowed. */
+let framePhysicsMs = 0;
+let frameBudgetMs = PHYSICS_BUDGET_MIN_MS;
 
 /** Chase-camera tuning. */
 const CAM_DIST = 12.4;
@@ -150,6 +219,12 @@ function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 async function main() {
+  /** False until the driver-assist block further down has been constructed. resetTruck() runs
+   *  once at boot, before `assist` exists, and touching it there is a TDZ throw: declaring this
+   *  with `let` further down (next to the assist block) crashed the boot with
+   *  "Cannot access 'assistReady' before initialization". `var` is hoisted-initialised. */
+  var assistReady = false;
+
   progress(8, 'starting engine…');
   const ctx: PhysicsCtx = await initPhysics();
 
@@ -203,7 +278,10 @@ async function main() {
 
   /** Single render funnel: composer when available, plain forward render otherwise. */
   function render() {
-    if (composer) composer.render();
+    // With bloom AND SMAA both off the composer is 2+ fullscreen copies for nothing, so the
+    // preset decides: `usePost` is false on the performance preset. The materials tone-map and
+    // sRGB-encode themselves (renderer.toneMapping / outputColorSpace), so the image matches.
+    if (composer && quality.usePost) composer.render();
     else renderer.render(scene, camera);
   }
 
@@ -258,6 +336,11 @@ async function main() {
   // resetTruck() returns it to; the hard-coded (0, -14) fallback in truck.ts sat on the south
   // approach slope, where the rear axle hangs down the grade and the truck rolls away on its own.
   const truck = createTruck(scene, ctx, mats, undefined, { spawn: arena.spawn });
+  // createTruck() places the body at originHeight + SPAWN_RIDE_DROP, which is below the drooped
+  // tire depth (1.858 m stock) — the four tires would start ~17 cm inside the dirt and the
+  // vehicle constraint would answer with a spring kick on the very first step. resetTruck() is
+  // the one place that knows the clearance, so the boot placement goes through it too.
+  resetTruck();
   const fireworks = new Fireworks(scene);
   const replay = new Replay(16, 120);
   let prevAirborne = false;
@@ -310,6 +393,22 @@ async function main() {
     if (a === 'reset') resetTruck();
   });
 
+  /**
+   * Body-origin clearance (m) that keeps a fully drooped tire out of the dirt. Jolt's wheels are
+   * virtual: at spawn the suspension hangs at `suspMin + travel` and the tire hangs its radius
+   * below that, so the chassis origin must sit at least this high above the surface or the tires
+   * start inside it. Stock tune (travel 0.82, 8 psi) = 0.20 + 0.82 + 0.838 = 1.858 m, which is
+   * more than originHeight + SPAWN_RIDE_DROP (1.69 m) — hence this clamp. 3 cm of air is added
+   * so a wheel never *starts* in contact.
+   */
+  function spawnClearance(tune: any): number {
+    const travel = tune && typeof tune.travel === 'number' ? tune.travel : (TRUCK.suspMax - TRUCK.suspMin);
+    const psiF = tune && typeof tune.tirePressureFront === 'number' ? tune.tirePressureFront : 8;
+    const psiR = tune && typeof tune.tirePressureRear === 'number' ? tune.tirePressureRear : 8;
+    const radius = TRUCK.wheelRadius * (1 + (Math.max(psiF, psiR) - 8) * 0.004);
+    return TRUCK.suspMin + Math.max(0, travel) + radius + 0.03;
+  }
+
   function resetTruck() {
     const Jolt = ctx.Jolt;
     const bi = ctx.bodyInterface;
@@ -319,14 +418,40 @@ async function main() {
     // approach slope, so the truck rolled away on its own as soon as the brakes came off —
     // measured 1.4 mph at 0.75 s and 8.4 mph by 5 s. The body origin sits SPAWN_RIDE_DROP above
     // its settled ride height so it drops the last few centimetres onto the springs.
+    //
+    // ...and never lower than a fully drooped tire: Jolt's wheels are virtual cast cylinders, so
+    // at spawn the suspension hangs at its maximum length, `suspMin + travel + radius` below the
+    // chassis origin (1.858 m stock). originHeight + SPAWN_RIDE_DROP is only 1.69 m, so the old
+    // placement started all four tires ~17 cm INSIDE the dirt — the vehicle constraint answered
+    // with a full-compression spring kick on every reset. Measured clearance is enforced here.
     const sp = arena.spawn;
-    const pos = new Jolt.RVec3(sp.x, sp.y + TRUCK.originHeight + SPAWN_RIDE_DROP, sp.z);
+    const rideY = Math.max(TRUCK.originHeight + SPAWN_RIDE_DROP, spawnClearance(currentTuning()));
+    const pos = new Jolt.RVec3(sp.x, sp.y + rideY, sp.z);
     if (bi.SetPositionAndRotation) bi.SetPositionAndRotation(id, pos, Jolt.Quat.prototype.sIdentity(), Jolt.EActivation_Activate);
     else { bi.SetPosition(id, pos, Jolt.EActivation_Activate); bi.SetRotation(id, Jolt.Quat.prototype.sIdentity(), Jolt.EActivation_Activate); }
     truck.body.SetLinearVelocity(new Jolt.Vec3(0, 0, 0));
     truck.body.SetAngularVelocity(new Jolt.Vec3(0, 0, 0));
     // a rebuilt / teleported truck keeps the user's tune
     applyTuningToTruck();
+    // ...and it must not be *interpolated* from wherever it was before. truck.root.position is
+    // lerp(prevPos, currPos, alpha): a teleport that leaves prev/curr on the old spot draws the
+    // truck sliding the whole way across the arena in one frame, straight through the dirt, and
+    // then snapping to the start line on the next — measured 44 m of render-vs-body divergence
+    // after a reset (soak peakRenderErr 29.6 m in live play at 4x CPU throttle). This is the
+    // "I drop through the bottom of the ground then pop back up" report, the other half of it.
+    syncVisualToBody();
+    // Boot-time call happens before `assist` exists (it is declared below): the flag, not a
+    // try/catch, keeps that first reset from being a TDZ throw.
+    if (assistReady) resetAssist();
+  }
+
+  /** Re-seat the render-side transform on the physics body right now: curr = body, prev = curr.
+   *  Every teleport (reset, probe `place`, the under-terrain safety net) must call this, or the
+   *  interpolator smears the visual truck from the old spot to the new one. */
+  function syncVisualToBody() {
+    readBodyTransform(truck);
+    latchPrevTransform(truck);
+    truck.root.position.copy(truck.currPos);
   }
 
   // ---------- optional sibling systems: tuning store + panel, garage, truck catalogue ----------
@@ -615,6 +740,7 @@ async function main() {
   /** Reused Jolt Vec3 for the air-pitch torque (WASM objects are far too costly per step). */
   let airTorqueVec: any = null;
   let rockCueOn = false;
+  assistReady = true;      // `assist` exists from here on: resets may clear it
 
   /** Show or hide the 'ROCKING' banner without stomping on the replay banner. */
   function setRockCue(on: boolean) {
@@ -830,7 +956,8 @@ async function main() {
     const inp = inputs.sample(dt);
     const tel = truck.telemetry();
     const speedMps = tel.speedMph * 0.44704;
-    inputs.lastSpeed = speedMps;
+    // signed: inputs.ts compares this against the reverse input (>0.8 m/s rolling forward → brake)
+    inputs.lastSpeed = tel.fwdMps ?? speedMps;
     if (game.phase === 'running') {
       // the assist only reshapes the drive values; inputs stays untouched for HUD and audio
       truck.drive(assistedForward(dt, inp, tel, speedMps), inp.right, inp.brake, inp.handbrake);
@@ -841,11 +968,98 @@ async function main() {
     }
     ctx.jolt.Step(dt, 1);
     readBodyTransform(truck);
+    simClock += dt;
+    physicsSteps++;
     afterStep(dt);
+  }
+
+  // ---------- under-terrain safety net ----------
+  /**
+   * The dirt surface height under a world point. `arena.dirt.heightAt` is seated on exactly the
+   * same terrain grid the Jolt height field is built from (probed: implied collider ground vs
+   * heightAt agree to within 4 cm at 10 points across the field), and it returns 0 outside the
+   * grid — where the height field is flat 0 too — so clamping at the stadium floor is safe.
+   */
+  function terrainYAt(x: number, z: number): number {
+    let h = 0;
+    try { h = arena.dirt.heightAt(x, z); } catch { h = 0; }
+    return h > 0 ? h : 0;
+  }
+
+  /**
+   * Jolt's HeightFieldShape is infinitely thin, so a body that ever gets *through* it (a big
+   * landing straight onto a ramp face, a suspension snap, a hitching phone) falls forever: there
+   * is nothing under the dirt but the flat stadium-floor box at y 0, and past the field edge
+   * nothing at all. This is the last line of defence: if the chassis ever ends up more than
+   * SAFETY_MARGIN below the surface it is LIFTED (not teleported) back onto it, counted in
+   * `safetySnaps` and reported once per event.
+   *
+   * A lift is deliberately not a reset: the truck keeps its attitude and its horizontal
+   * momentum, so a rolled truck stays rolled and keeps rolling instead of being stood back up
+   * and thrown down the start line. `resetTruck()` is the only thing that teleports, and only a
+   * run boundary (or an out-of-the-world recovery) calls it.
+   */
+  const SAFETY_MARGIN = 0.5;     // m below the dirt surface that counts as "fell through"
+  const SAFETY_FLOOR_Y = -6;     // m — below the stadium floor and the safety box: out of the world
+  /** Chassis-origin height above the surface for a truck that is NOT on its wheels (on the roof
+   *  or on its side): half the parked chassis box, so the lift puts it down resting instead of
+   *  dropping it from ride height. Measured on the settled inverted truck. */
+  const SAFETY_INVERTED_LIFT = 0.95;
+
+  function underTerrainSafety(): void {
+    const bp = truck.body.GetPosition();
+    const x = bp.GetX(), y = bp.GetY(), z = bp.GetZ();
+    const ground = terrainYAt(x, z);
+    const outOfWorld = y < SAFETY_FLOOR_Y;
+    if (!outOfWorld && y >= ground - SAFETY_MARGIN) return;
+
+    safetySnaps++;
+    const Jolt = ctx.Jolt;
+    const bi = ctx.bodyInterface;
+    const id = truck.body.GetID();
+
+    // Which way is up right now? (body rotation, not the interpolated render one)
+    const bq = truck.body.GetRotation();
+    _q.set(bq.GetX(), bq.GetY(), bq.GetZ(), bq.GetW());
+    const upY = _up.set(0, 1, 0).applyQuaternion(_q).y;
+
+    // Out of the world: back to the spawn pad, upright and at rest — that is a recovery.
+    // Below the surface: lift in place, keep the attitude, keep the rolling momentum.
+    const sp = arena.spawn;
+    const tx = outOfWorld ? sp.x : x;
+    const tz = outOfWorld ? sp.z : z;
+    const rideY = Math.max(TRUCK.originHeight + SPAWN_RIDE_DROP, spawnClearance(currentTuning()));
+    const lift = outOfWorld || upY > 0.5 ? rideY : SAFETY_INVERTED_LIFT;
+    const ty = (outOfWorld ? sp.y : ground) + lift;
+    const pos = new Jolt.RVec3(tx, ty, tz);
+    try {
+      const rot = outOfWorld ? Jolt.Quat.prototype.sIdentity()
+        : new Jolt.Quat(bq.GetX(), bq.GetY(), bq.GetZ(), bq.GetW());
+      if (bi.SetPositionAndRotation) bi.SetPositionAndRotation(id, pos, rot, Jolt.EActivation_Activate);
+      else { bi.SetPosition(id, pos, Jolt.EActivation_Activate); bi.SetRotation(id, rot, Jolt.EActivation_Activate); }
+      if (outOfWorld) {
+        truck.body.SetLinearVelocity(new Jolt.Vec3(0, 0, 0));
+        truck.body.SetAngularVelocity(new Jolt.Vec3(0, 0, 0));
+      } else {
+        // only the downward part of the velocity is cancelled: the truck was going into the dirt
+        const lv = truck.body.GetLinearVelocity();
+        const vy = lv.GetY();
+        truck.body.SetLinearVelocity(new Jolt.Vec3(lv.GetX(), vy > 0 ? vy : 0, lv.GetZ()));
+      }
+    } catch (e) {
+      console.warn('[safety] could not lift the truck out of the terrain', e);
+    }
+    // snap the visual too: curr = body, prev = curr, so the interpolation cannot smear it back
+    syncVisualToBody();
+    if (assistReady) resetAssist();
+    if (safetySnaps <= 5) {
+      console.warn(`[safety] truck was ${(ground - y).toFixed(2)} m below the dirt at (${x.toFixed(1)}, ${z.toFixed(1)}) — lifted to y ${ty.toFixed(2)} (event ${safetySnaps}${outOfWorld ? ', out of world' : ''})`);
+    }
   }
 
   /** Everything that reads the freshly stepped world: dirt ruts, crush cars, run rules. */
   function afterStep(dt: number) {
+    underTerrainSafety();
     const tel = truck.telemetry();
     const speedMps = tel.speedMph * 0.44704;
     const bp = truck.body.GetPosition();
@@ -1037,10 +1251,35 @@ async function main() {
   function frame() {
     requestAnimationFrame(frame);
     const now = performance.now();
-    const dt = Math.min((now - lastNow) / 1000, 0.05);
+    let dt = (now - lastNow) / 1000;
     lastNow = now;
-    if (replay.playing) { playReplayFrame(dt); return; }
+    // A tab switch / breakpoint / first frame can hand us a huge delta: believe at most
+    // MAX_FRAME_DT of it so one stall cannot queue up a second of physics.
+    if (!(dt > 0)) dt = 0;
+    if (dt > MAX_FRAME_DT) dt = MAX_FRAME_DT;
+    if (replay.playing) { playReplayFrame(Math.min(dt, 0.05)); return; }
+
+    // ---- catch-up: keep real time, bounded by a wall-clock budget ----------------
+    // Smoothed frame interval drives the physics budget: a frame that is already late may
+    // spend more of itself on physics, and the budget decays back to the minimum as soon as
+    // the frames recover. It takes the LARGER of the smoothed and this frame's own interval:
+    // the EMA lags a sudden slowdown by ~10 frames, and measured at 4x CPU throttle the lag
+    // alone cost 0.6 sim rate for the first 15 s of a run (frame 114 ms, EMA still 68 ms, so
+    // the budget was 34 ms instead of 57). Purely a function of measured frame times, so
+    // 60 fps and 120 Hz both settle on a budget that never interferes (they need 2 and 1
+    // steps per frame, and a step costs 0.13 ms unthrottled).
+    frameMsEma += (dt * 1000 - frameMsEma) * 0.1;
+    const frameMsNow = Math.max(frameMsEma, dt * 1000);
+    const budgetMs = Math.max(PHYSICS_BUDGET_MIN_MS,
+      Math.min(PHYSICS_BUDGET_MAX_MS, frameMsNow * PHYSICS_BUDGET_SHARE));
+
     acc += dt;
+    if (acc > MAX_ACC) {
+      // Deliberate, counted time drop: we are further behind than MAX_ACC can repair.
+      droppedTime += acc - MAX_ACC;
+      acc = MAX_ACC;
+    }
+    const budgetStart = performance.now();
     let steps = 0;
     while (acc >= FIXED_DT && steps < MAX_STEPS_PER_FRAME) {
       stepPhysics(FIXED_DT);
@@ -1049,10 +1288,27 @@ async function main() {
       if (steps === 1) {
         ui.setCountdown(game.phase === 'countdown' ? game.countdown : 0);
       }
+      // One step always runs, so the sim advances every frame; after that the frame's physics
+      // budget decides how much catch-up it may buy.
+      if (steps >= 1 && performance.now() - budgetStart >= budgetMs) break;
     }
-    if (steps === 0) { /* sub-step frame, nothing to do */ }
+    frameSteps = steps;
+    framePhysicsMs = performance.now() - budgetStart;
+    frameBudgetMs = budgetMs;
+    if (steps > frameStepsMax) frameStepsMax = steps;
+    // No debt: the accumulator never carries a whole step into the next frame. Time that did
+    // not fit in this frame's budget is dropped and counted, so the sim can fall behind by at
+    // most what one frame could not afford — it can never spiral.
+    if (acc >= FIXED_DT) {
+      const drop = Math.floor(acc / FIXED_DT) * FIXED_DT;
+      acc -= drop;
+      droppedTime += drop;
+    }
 
-    applyInterpolatedTransform(truck, acc / FIXED_DT);
+    // Interpolation alpha is clamped to [0, 1] (it is < 1 by construction after the drain):
+    // the visual truck may lag the body by one sub-step, it can never be extrapolated past it.
+    const alpha = acc <= 0 ? 0 : (acc >= FIXED_DT ? 1 : acc / FIXED_DT);
+    applyInterpolatedTransform(truck, alpha);
     truck.updateWheels();
     arena.dirt.flush();
     updateCamera(dt);
@@ -1069,7 +1325,7 @@ async function main() {
 
     const tel = truck.telemetry();
     updateHud(tel, null);
-    audio.update(tel.rpm, game.phase === 'running' ? inputs.lastThrottle : 0, tel.speedMph * 0.44704, game.phase === 'running');
+    audio.update(tel.rpm, game.phase === 'running' ? inputs.lastThrottle : 0, tel.speedMph * 0.44704, game.phase === 'running', tel);
 
     render();
     frameCount++;
@@ -1105,6 +1361,23 @@ async function main() {
     get airPitching() { return assist.airPitching; },
     render,
     get frame() { return frameCount; },
+    /** Seconds of simulated time stepped since boot — compare with performance.now() for pacing. */
+    get simTime() { return simClock; },
+    /** Total fixed physics steps since boot. */
+    get physicsSteps() { return physicsSteps; },
+    /** Accumulator seconds discarded by the per-frame step cap (should stay ~0). */
+    get droppedTime() { return droppedTime; },
+    /** Steps taken in the latest frame / the most in any frame since boot. */
+    get steps() { return frameSteps; },
+    get stepsMax() { return frameStepsMax; },
+    /** Seconds of sim time queued but not yet stepped (the catch-up debt). */
+    get pending() { return acc; },
+    /** Physics wall clock spent last frame (ms), the budget it had, and the frame-time EMA. */
+    get physicsMs() { return framePhysicsMs; },
+    get budgetMs() { return frameBudgetMs; },
+    get frameMs() { return frameMsEma; },
+    /** Times the under-terrain safety net has fired (must stay 0). */
+    get safetySnaps() { return safetySnaps; },
     state() {
       const t = truck.telemetry();
       const p = truck.root.position;
@@ -1156,6 +1429,7 @@ async function main() {
       else { bi.SetPosition(id, pos, Jolt.EActivation_Activate); bi.SetRotation(id, jq, Jolt.EActivation_Activate); }
       truck.body.SetLinearVelocity(new Jolt.Vec3(0, 0, 0));
       truck.body.SetAngularVelocity(new Jolt.Vec3(0, 0, 0));
+      syncVisualToBody();          // no interpolation smear from the pre-teleport spot
     },
     setSteerMode(m: SteerMode) {
       steerModeIdx = steerModes.indexOf(m);
