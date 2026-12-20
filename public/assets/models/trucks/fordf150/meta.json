@@ -7,7 +7,7 @@
     "skin": "BM_Body_2008FordF150.dae",
     "lengthM": 5.18,
     "tris": 59987,
-    "bytes": 3022360
+    "bytes": 3022436
   },
   "report": {
     "id": "fordf150",
@@ -60,10 +60,122 @@
     ],
     "scale": 0.940042,
     "tris": 59987,
+    "shell_pairs": [
+      {
+        "mesh": "BM_Body_2008FordF150_WindshieldBasePanel",
+        "outer": "BM_Body_2008FordF150",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.28,
+        "covered": 1.0,
+        "normal_dot": -0.999,
+        "outward": [
+          0.726,
+          0.274
+        ]
+      },
+      {
+        "mesh": "BM_Body_2008FordF150_TailgatePanel",
+        "outer": "BM_Body_2008FordF150",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.948,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          1.0,
+          0.0
+        ]
+      },
+      {
+        "mesh": "BM_Body_2008FordF150_RoofPanel",
+        "outer": "BM_Body_2008FordF150",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.387,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          1.0,
+          0.0
+        ]
+      },
+      {
+        "mesh": "BM_Body_2008FordF150_HoodPanel",
+        "outer": "BM_Body_2008FordF150",
+        "inner": "BM_Fiberglass",
+        "area_m2": 3.253,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.913,
+          0.086
+        ]
+      },
+      {
+        "mesh": "BM_Body_2008FordF150_CabsidePanel_R",
+        "outer": "BM_Body_2008FordF150",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.735,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.936,
+          0.064
+        ]
+      },
+      {
+        "mesh": "BM_Body_2008FordF150_CabsidePanel_L",
+        "outer": "BM_Body_2008FordF150",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.735,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.938,
+          0.062
+        ]
+      },
+      {
+        "mesh": "BM_Body_2008FordF150_BedsidePanel_R",
+        "outer": "BM_Body_2008FordF150",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.425,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.985,
+          0.015
+        ]
+      },
+      {
+        "mesh": "BM_Body_2008FordF150_BedsidePanel_L",
+        "outer": "BM_Body_2008FordF150",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.425,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.985,
+          0.015
+        ]
+      }
+    ],
+    "shell_setback": [
+      "BM_Body_2008FordF150_WindshieldBasePanel/BM_Fiberglass",
+      "BM_Body_2008FordF150_TailgatePanel/BM_Fiberglass",
+      "BM_Body_2008FordF150_RoofPanel/BM_Fiberglass",
+      "BM_Body_2008FordF150_HoodPanel/BM_Fiberglass",
+      "BM_Body_2008FordF150_CabsidePanel_R/BM_Fiberglass",
+      "BM_Body_2008FordF150_CabsidePanel_L/BM_Fiberglass",
+      "BM_Body_2008FordF150_BedsidePanel_R/BM_Fiberglass",
+      "BM_Body_2008FordF150_BedsidePanel_L/BM_Fiberglass"
+    ],
+    "shell_culled": [
+      "BM_Body_2008FordF150",
+      "BM_Fiberglass"
+    ],
     "images": [],
     "glb": {
       "tris": 59987,
-      "verts": 66952,
+      "verts": 66953,
       "materials": [
         {
           "name": "BM_Bolts",
@@ -75,14 +187,14 @@
         {
           "name": "BM_Body_2008FordF150",
           "alphaMode": "OPAQUE",
-          "doubleSided": true,
+          "doubleSided": false,
           "hasBaseTex": false,
           "hasNormalTex": false
         },
         {
           "name": "BM_Fiberglass",
           "alphaMode": "OPAQUE",
-          "doubleSided": true,
+          "doubleSided": false,
           "hasBaseTex": false,
           "hasNormalTex": false
         },
@@ -135,10 +247,10 @@
           2.5899
         ]
       },
-      "bytes": 3022360,
-      "binBytes": 2971104
+      "bytes": 3022436,
+      "binBytes": 2971144
     },
-    "bytes": 3022360,
+    "bytes": 3022436,
     "blend": [],
     "over_budget": {
       "bytes": false,

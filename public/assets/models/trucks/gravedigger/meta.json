@@ -7,7 +7,7 @@
     "skin": "BM_skin_GraveDiggerTheLegend2011_b.color.dds",
     "lengthM": 5.18,
     "tris": 59978,
-    "bytes": 2412408
+    "bytes": 2412676
   },
   "report": {
     "id": "gravedigger",
@@ -78,6 +78,157 @@
     ],
     "scale": 0.976804,
     "tris": 59978,
+    "shell_pairs": [
+      {
+        "mesh": "BM_Body_1951FordPanelVan_ReardoorWindows",
+        "outer": "BM_Fiberglass",
+        "inner": "BM_Body_1951FordPanelVan",
+        "area_m2": 0.218,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.599,
+          0.401
+        ]
+      },
+      {
+        "mesh": "BM_Body_1951FordPanelVan_Lighthousing_R",
+        "outer": "BM_Body_1951FordPanelVan",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.173,
+        "covered": 1.0,
+        "normal_dot": -0.995,
+        "outward": [
+          0.731,
+          0.269
+        ]
+      },
+      {
+        "mesh": "BM_Body_1951FordPanelVan_CowlPanel",
+        "outer": "BM_Fiberglass",
+        "inner": "BM_Body_1951FordPanelVan",
+        "area_m2": 0.116,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.535,
+          0.465
+        ]
+      },
+      {
+        "mesh": "BM_Body_1951FordPanelVan_BodysidePanel_L",
+        "outer": "BM_Body_1951FordPanelVan",
+        "inner": "BM_Fiberglass",
+        "area_m2": 3.634,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.983,
+          0.017
+        ]
+      },
+      {
+        "mesh": "BM_Body_1951FordPanelVan_BodysidePanel_R",
+        "outer": "BM_Body_1951FordPanelVan",
+        "inner": "BM_Fiberglass",
+        "area_m2": 4.348,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.986,
+          0.014
+        ]
+      },
+      {
+        "mesh": "BM_Body_1951FordPanelVan_Lighthousing_L",
+        "outer": "BM_Body_1951FordPanelVan",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.173,
+        "covered": 1.0,
+        "normal_dot": -0.994,
+        "outward": [
+          0.731,
+          0.269
+        ]
+      },
+      {
+        "mesh": "BM_Body_1951FordPanelVan_ReardoorPanel",
+        "outer": "BM_Body_1951FordPanelVan",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.282,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.883,
+          0.116
+        ]
+      },
+      {
+        "mesh": "BM_Body_1951FordPanelVan_RoofPanel",
+        "outer": "BM_Body_1951FordPanelVan",
+        "inner": "BM_Fiberglass",
+        "area_m2": 3.504,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          1.0,
+          0.0
+        ]
+      },
+      {
+        "mesh": "BM_Body_1951FordPanelVan_GrillPanel",
+        "outer": "BM_Body_1951FordPanelVan",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.382,
+        "covered": 1.0,
+        "normal_dot": -0.99,
+        "outward": [
+          0.859,
+          0.141
+        ]
+      },
+      {
+        "mesh": "BM_Body_1951FordPanelVan_HoodPanel",
+        "outer": "BM_Body_1951FordPanelVan",
+        "inner": "BM_Fiberglass",
+        "area_m2": 4.231,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.936,
+          0.064
+        ]
+      },
+      {
+        "mesh": "BM_Body_1951FordPanelVan_DoorPanel",
+        "outer": "BM_Body_1951FordPanelVan",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.699,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          1.0,
+          0.0
+        ]
+      }
+    ],
+    "shell_setback": [
+      "BM_Body_1951FordPanelVan_ReardoorWindows/BM_Body_1951FordPanelVan",
+      "BM_Body_1951FordPanelVan_Lighthousing_R/BM_Fiberglass",
+      "BM_Body_1951FordPanelVan_CowlPanel/BM_Body_1951FordPanelVan",
+      "BM_Body_1951FordPanelVan_BodysidePanel_L/BM_Fiberglass",
+      "BM_Body_1951FordPanelVan_BodysidePanel_R/BM_Fiberglass",
+      "BM_Body_1951FordPanelVan_Lighthousing_L/BM_Fiberglass",
+      "BM_Body_1951FordPanelVan_ReardoorPanel/BM_Fiberglass",
+      "BM_Body_1951FordPanelVan_RoofPanel/BM_Fiberglass",
+      "BM_Body_1951FordPanelVan_GrillPanel/BM_Fiberglass",
+      "BM_Body_1951FordPanelVan_HoodPanel/BM_Fiberglass",
+      "BM_Body_1951FordPanelVan_DoorPanel/BM_Fiberglass"
+    ],
+    "shell_culled": [
+      "BM_Body_1951FordPanelVan",
+      "BM_Fiberglass"
+    ],
     "images": [
       {
         "name": "BM_Body_1951FordPanelVan_B.color.dds",
@@ -115,19 +266,19 @@
     ],
     "glb": {
       "tris": 59978,
-      "verts": 56645,
+      "verts": 56652,
       "materials": [
         {
           "name": "BM_Body_1951FordPanelVan",
           "alphaMode": "OPAQUE",
-          "doubleSided": true,
+          "doubleSided": false,
           "hasBaseTex": true,
           "hasNormalTex": true
         },
         {
           "name": "BM_Fiberglass",
           "alphaMode": "OPAQUE",
-          "doubleSided": true,
+          "doubleSided": false,
           "hasBaseTex": false,
           "hasNormalTex": false
         },
@@ -217,10 +368,10 @@
           2.59
         ]
       },
-      "bytes": 2412408,
-      "binBytes": 2371556
+      "bytes": 2412676,
+      "binBytes": 2371780
     },
-    "bytes": 2412408,
+    "bytes": 2412676,
     "blend": [],
     "over_budget": {
       "bytes": false,

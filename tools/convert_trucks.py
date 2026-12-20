@@ -347,6 +347,227 @@ def _load_abs(path, srgb, loaded):
     return im
 
 
+# ---------------------------------------------------------------------------
+# z-fight: the Beam-Monsters "two-sided shell"
+#
+# Every BM body is authored as ONE surface stored TWICE in the same mesh: a painted outer face
+# (BM_Body_*, normals out) and an inner liner (BM_Fiberglass, normals in), coincident to
+# < 0.2 mm.  Exported double-sided (which is what `use_backface_culling = False` produces) the
+# GPU rasterises both in the same pixels at the same depth and the winner flips per pixel — the
+# salt-and-pepper z-fighting on the whole body.
+#
+# Backface culling kills it exactly: from outside only the painted face survives, from inside
+# only the liner.  Nothing is deleted, no geometry is moved.  The `mjTwoSidedShell` custom
+# property rides the glTF `extras` into material.userData so the runtime can re-assert
+# THREE.FrontSide (src/trucks.ts and src/garage.ts force DoubleSide on everything).
+# ---------------------------------------------------------------------------
+SHELL_AREA_TOL = 0.15             # |areaA - areaB| / max(areaA, areaB): prefilter only
+SHELL_COVER = 0.60                # >=60 % of one slot's area must LIE ON the other's surface
+SHELL_DOT = -0.5                  # ...and face the other way (a twin, not a copy)
+SHELL_GRID = 0.06                 # metres: lookup cell for the coincidence sample
+SHELL_SAMPLES = 2500              # triangles sampled per slot pair
+SHELL_PUSH = 0.0015               # metres: extra liner setback, only when it cannot be seen
+
+
+def _mesh_tri_arrays(me):
+    """Per-triangle positions, area, unit normal and material slot of a Blender mesh."""
+    import numpy as np
+    me.calc_loop_triangles()
+    lt = me.loop_triangles
+    n = len(lt)
+    if n == 0:
+        return None
+    co = np.empty(len(me.vertices) * 3, dtype=np.float64)
+    me.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    idx = np.empty(n * 3, dtype=np.int32)
+    lt.foreach_get("vertices", idx)
+    idx = idx.reshape(-1, 3)
+    mi = np.empty(n, dtype=np.int32)
+    lt.foreach_get("material_index", mi)
+    tri = co[idx]
+    cr = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    ln = np.linalg.norm(cr, axis=1)
+    return co, tri, ln * 0.5, cr / np.maximum(ln, 1e-15)[:, None], mi, idx
+
+
+def _base_mat_name(mat):
+    return re.sub(r"\.\d+$", "", mat.name) if mat is not None else ""
+
+
+def _cell_grid(tri, cell):
+    """triangle -> the grid cells its AABB touches."""
+    import numpy as np
+    lo = np.floor(tri.min(axis=1) / cell).astype(np.int64)
+    hi = np.floor(tri.max(axis=1) / cell).astype(np.int64)
+    g = {}
+    for k in range(len(tri)):
+        for x in range(lo[k, 0], hi[k, 0] + 1):
+            for y in range(lo[k, 1], hi[k, 1] + 1):
+                for z in range(lo[k, 2], hi[k, 2] + 1):
+                    g.setdefault((x, y, z), []).append(k)
+    return g
+
+
+def _lies_on(tri_a, nrm_a, area_a, tri_b, nrm_b, grid_b):
+    """How much of A lies on B's surface, and the mean normal dot of the matching faces.
+
+    Samples the centroid of a strided subset of A's triangles, finds a B triangle in the same
+    grid cell whose plane is within SHELL_COVER of the point and whose barycentric span contains
+    it.  Returns (covered_fraction, area_weighted_mean_normal_dot).
+    """
+    import numpy as np
+    n = len(tri_a)
+    if n == 0 or not grid_b:
+        return 0.0, 0.0
+    step = max(1, n // SHELL_SAMPLES)
+    idx = range(0, n, step)
+    sampled = float(area_a[::step].sum())
+    if sampled <= 1e-9:
+        return 0.0, 0.0
+    hit_area = 0.0
+    dotsum = 0.0
+    for k in idx:
+        p = tri_a[k].mean(axis=0)
+        cc = tuple(np.floor(p / SHELL_GRID).astype(np.int64))
+        for cand in grid_b.get(cc, ()):
+            tb = tri_b[cand]
+            nb = nrm_b[cand]
+            if abs(float(np.dot(p - tb[0], nb))) > SHELL_PUSH + 4e-4:
+                continue
+            v0 = tb[1] - tb[0]
+            v1 = tb[2] - tb[0]
+            v2 = p - tb[0]
+            d00 = float(v0 @ v0); d01 = float(v0 @ v1); d11 = float(v1 @ v1)
+            d20 = float(v2 @ v0); d21 = float(v2 @ v1)
+            den = d00 * d11 - d01 * d01
+            if abs(den) < 1e-18:
+                continue
+            v = (d11 * d20 - d01 * d21) / den
+            w = (d00 * d21 - d01 * d20) / den
+            if v < -0.03 or w < -0.03 or (1.0 - v - w) < -0.03:
+                continue
+            hit_area += float(area_a[k])
+            dotsum += float(nrm_a[k] @ nb) * float(area_a[k])
+            break
+    return hit_area / sampled, (dotsum / hit_area if hit_area > 0 else 0.0)
+
+
+def cull_double_shells(objects, report):
+    """Backface-cull the outer/inner pair of every two-sided shell, and set the liner back.
+
+    A two-sided shell is two material slots of ONE mesh object that carry the same surface,
+    coincident to < 1.5 mm, with opposite normals: >= 60 % of one slot's area lies on the other
+    and the faces look the other way.  Both slots get backface culling (glTF doubleSided:false) —
+    from outside only the painted face is rasterised, from inside only the liner, so the two can
+    never land in the same pixel.
+    """
+    import numpy as np
+    pairs = []                      # (outer name, inner name, area m2)
+    inner_slots = []                # (object, slot dict) to set back 1.5 mm
+    for o in objects:
+        me = o.data
+        if len(me.materials) < 2:
+            continue
+        d = _mesh_tri_arrays(me)
+        if d is None:
+            continue
+        co, tri, area, nrm, mi, _vidx = d
+        centre = co.mean(axis=0)
+        delta = tri.mean(axis=1) - centre
+        dlen = np.linalg.norm(delta, axis=1)
+        ok = dlen > 1e-3
+        outward = np.zeros(len(tri), dtype=bool)
+        outward[ok] = np.einsum("ij,ij->i", nrm[ok], delta[ok] / dlen[ok, None]) > 0.0
+
+        slots = {}
+        for k in np.unique(mi):
+            k = int(k)
+            if k < 0 or k >= len(me.materials):
+                continue
+            nm = _base_mat_name(me.materials[k])
+            if not nm:
+                continue
+            sel = mi == k
+            tot = float(area[sel].sum())
+            slots[k] = {"name": nm, "sel": sel, "area": tot,
+                        "out_frac": float(area[sel][outward[sel]].sum()) / max(tot, 1e-12)}
+        keys = sorted(slots)
+        for ii in range(len(keys)):
+            for jj in range(ii + 1, len(keys)):
+                ka, kb = keys[ii], keys[jj]
+                sa, sb = slots[ka], slots[kb]
+                big = max(sa["area"], sb["area"])
+                if big < 0.05:
+                    continue
+                if abs(sa["area"] - sb["area"]) / max(big, 1e-12) > SHELL_AREA_TOL:
+                    continue
+                sel_a, sel_b = sa["sel"], sb["sel"]
+                tri_b = tri[sel_b]
+                nrm_b = nrm[sel_b]
+                grid_b = _cell_grid(tri_b, SHELL_GRID)
+                cov_a, dot_a = _lies_on(tri[sel_a], nrm[sel_a], area[sel_a], tri_b, nrm_b, grid_b)
+                if cov_a < SHELL_COVER or dot_a > SHELL_DOT:
+                    tri_a, nrm_a = tri[sel_a], nrm[sel_a]
+                    grid_a = _cell_grid(tri_a, SHELL_GRID)
+                    cov_b, dot_b = _lies_on(tri_b, nrm_b, area[sel_b], tri_a, nrm_a, grid_a)
+                    if cov_b < SHELL_COVER or dot_b > SHELL_DOT:
+                        continue
+                    cov_a, dot_a = cov_b, dot_b
+                outer, inner = (sa, sb) if sa["out_frac"] >= sb["out_frac"] else (sb, sa)
+                pairs.append((outer["name"], inner["name"], outer["area"]))
+                inner_slots.append((o, inner))
+                report.setdefault("shell_pairs", []).append(
+                    {"mesh": o.name, "outer": outer["name"], "inner": inner["name"],
+                     "area_m2": round(outer["area"], 3), "covered": round(cov_a, 3),
+                     "normal_dot": round(dot_a, 3),
+                     "outward": [round(outer["out_frac"], 3), round(inner["out_frac"], 3)]})
+
+    culled = set()
+    for outer_name, inner_name, _slot in pairs:
+        for nm, role in ((outer_name, "outer"), (inner_name, "inner")):
+            for m in bpy.data.materials:
+                if _base_mat_name(m) == nm:
+                    m.use_backface_culling = True
+                    m["mjTwoSidedShell"] = role
+                    culled.add(nm)
+
+    # Belt and braces: set the liner back 1.5 mm so the pair is not coplanar AT ALL, in case a
+    # future renderer draws it double-sided anyway.  Only possible when the liner owns its own
+    # vertices (otherwise moving it would drag the painted face along).
+    pushed = []
+    for o, slot in inner_slots:
+        me = o.data
+        d = _mesh_tri_arrays(me)
+        if d is None:
+            continue
+        co, tri, area, nrm, mi, vidx = d
+        sel = slot["sel"]
+        v_in = np.unique(vidx[sel])
+        v_out = np.unique(vidx[~sel])
+        if np.intersect1d(v_in, v_out).size:
+            report.setdefault("notes", []).append(
+                "shell %s shares vertices with the painted face, no setback" % slot["name"])
+            continue
+        vn = np.zeros_like(co)
+        fv = vidx[sel]
+        fn = nrm[sel] * area[sel][:, None]
+        for c in range(3):
+            np.add.at(vn, fv[:, c], fn)
+        ln = np.linalg.norm(vn, axis=1)
+        good = ln > 1e-12
+        vn[good] /= ln[good, None]
+        out = co.copy()
+        out[v_in] += vn[v_in] * SHELL_PUSH
+        me.vertices.foreach_set("co", out.reshape(-1))
+        me.update()
+        pushed.append("%s/%s" % (o.name, slot["name"]))
+    if pushed:
+        report["shell_setback"] = pushed
+    report["shell_culled"] = sorted(culled)
+    return pairs
+
+
 def bake_world_transforms(meshes):
     """Bake each object's world matrix into its mesh, then drop hierarchy."""
     worlds = {o.name: o.matrix_world.copy() for o in meshes}
@@ -449,6 +670,10 @@ def convert(truck_id):
                 o.select_set(False)
         report["tris"] = tri_count(meshes)
 
+    # ---- z-fight: backface-cull the two-sided shell, set the liner back ------
+    cull_double_shells(meshes, report)
+    bpy.context.view_layer.update()
+
     # ---- images: cap at 1024 px --------------------------------------------
     report["images"] = []
     for im in list(bpy.data.images):
@@ -472,7 +697,7 @@ def convert(truck_id):
         export_materials="EXPORT", export_cameras=False, export_lights=False,
         export_animations=False, export_skins=False, export_morph=False,
         export_texcoords=True, export_normals=True, export_tangents=False,
-        export_vertex_color="NONE", use_selection=False, export_extras=False,
+        export_vertex_color="NONE", use_selection=False, export_extras=True,
         export_apply_modifiers=True,
     )
     props = bpy.ops.export_scene.gltf.get_rna_type().properties.keys()

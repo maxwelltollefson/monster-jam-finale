@@ -118,27 +118,77 @@ const GLASS_NAME_RE = /lexan|glass|window/i;
 const FIBREGLASS_RE = /fib(?:er|re)glass/i;
 const GLASS_OPACITY = 0.35;
 const GLASS_ROUGHNESS = 0.1;
+/** Negative polygon offset wins the depth test: the pane is pulled towards the camera so it
+ *  never trades places with the opaque body behind it. */
+const GLASS_OFFSET_FACTOR = -1;
+const GLASS_OFFSET_UNITS = -2;
+
+/**
+ * Two-sided shell — the z-fighting that covered the whole truck.
+ *
+ * Every Beam-Monsters body stores ONE surface TWICE: the painted outer face (`BM_Body_*`) and an
+ * inner fibreglass liner, coincident to < 0.2 mm and facing opposite ways (measured on all six
+ * bodies: 18.8 m² of paint against 18.8 m² of liner, area-weighted normal dot −1.000). Rendered
+ * double-sided, both faces land in the same pixels at the same depth and the winner flips per
+ * pixel — salt-and-pepper noise over every panel.
+ *
+ * tools/convert_trucks.py now backface-culls both slots and tags them through the glTF material
+ * extras, which GLTFLoader hands us as `material.userData.mjTwoSidedShell` ("outer" | "inner").
+ * But `dressMaterials()` in src/trucks.ts forces THREE.DoubleSide on every body material, which
+ * puts the fight straight back, so re-assert FrontSide here, after the load. The liner also gets
+ * a positive polygon offset and a later renderOrder: belt-and-braces for any path that still
+ * draws both faces.
+ */
+const SHELL_FLAG = 'mjTwoSidedShell';
+const SHELL_OFFSET_FACTOR = 1;   // pushes the liner away from the camera
+const SHELL_OFFSET_UNITS = 2;
 
 function tuneHeroMaterials(body: THREE.Object3D): void {
   const seen = new Set<unknown>();
   body.traverse((o: any) => {
     if (!o.isMesh || !o.material) return;
     const mats: any[] = Array.isArray(o.material) ? o.material : [o.material];
+    let innerShell = false;
     for (const m of mats) {
-      if (!m || seen.has(m)) continue;       // a shared material only needs tuning once
-      seen.add(m);
+      if (!m) continue;
       const name = String(m.name ?? '');
+      // The shell role is per-mesh, not per-material: two panels can share one BM_Fiberglass
+      // instance and both still have to draw after the painted shell.
+      const flagged = m.userData ? m.userData[SHELL_FLAG] : undefined;
+      const role = typeof flagged === 'string' ? flagged
+        : (FIBREGLASS_RE.test(name) ? 'inner' : '');
+      const isShell = role === 'outer' || role === 'inner';
+      if (role === 'inner') innerShell = true;
+
+      if (seen.has(m)) continue;            // a shared material only needs tuning once
+      seen.add(m);
       if (typeof m.roughness === 'number') m.roughness = Math.max(m.roughness, BODY_MIN_ROUGHNESS);
       if (typeof m.metalness === 'number') m.metalness = Math.min(m.metalness, BODY_MAX_METALNESS);
       if (typeof m.envMapIntensity === 'number') m.envMapIntensity = BODY_ENV_INTENSITY;
+
+      // --- two-sided shell: cull, and set the liner back -------------------
+      if (isShell) {
+        m.side = THREE.FrontSide;            // one face per pixel, from either side
+        if (role === 'inner') {
+          m.polygonOffset = true;
+          m.polygonOffsetFactor = SHELL_OFFSET_FACTOR;
+          m.polygonOffsetUnits = SHELL_OFFSET_UNITS;
+        }
+      }
+
+      // --- lexan: transparent, and never coplanar ---------------------------
       if (GLASS_NAME_RE.test(name) && !FIBREGLASS_RE.test(name)) {
         m.transparent = true;
         m.opacity = GLASS_OPACITY;
         m.roughness = GLASS_ROUGHNESS;
         m.depthWrite = false;                 // panes must not occlude whatever is behind them
+        m.polygonOffset = true;
+        m.polygonOffsetFactor = GLASS_OFFSET_FACTOR;
+        m.polygonOffsetUnits = GLASS_OFFSET_UNITS;
       }
       m.needsUpdate = true;
     }
+    if (innerShell) o.renderOrder = Math.max(o.renderOrder ?? 0, 1);   // liner after the shell
   });
 }
 

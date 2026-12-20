@@ -1,0 +1,74 @@
+z-fight diagnostic  (coplanar tol 1.00 mm, min area overlap 20%, sample 3000 tris/prim)
+======================================================================================================================================================
+
+### public/assets/models/trucks/dragon/body.glb   (1572108 bytes, 33 prims, 38906 tris, 4 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/trucks/fordf150/body.glb   (3022436 bytes, 53 prims, 59987 tris, 8 materials)
+  CLASS     mesh A                                         mesh B                                         overlap%     sep mm   best%
+  PARTIAL   BM_Body_2008FordF150_HoodSupport               BM_Body_2008FordF150_HoodSupportBolts             21.3%     0.485  100.0%
+
+### public/assets/models/trucks/gravedigger/body.glb   (2412676 bytes, 45 prims, 59978 tris, 10 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/trucks/megalodon/body.glb   (2274048 bytes, 34 prims, 59986 tris, 7 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/trucks/sonuvadigger/body.glb   (2541488 bytes, 45 prims, 59978 tris, 10 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/trucks/zombie/body.glb   (2203396 bytes, 8 prims, 59993 tris, 4 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/tires/beadlock.glb   (1831236 bytes, 3 prims, 11533 tris, 3 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/tires/firestone.glb   (1232356 bytes, 1 prims, 12132 tris, 1 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/tires/hub.glb   (1776184 bytes, 4 prims, 28878 tris, 4 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/cookies/country-squire-80.glb   (541080 bytes, 8 prims, 13997 tris, 8 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/cookies/fomoco-71.glb   (1899084 bytes, 4 prims, 28670 tris, 4 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/cookies/gran-torino-75.glb   (580736 bytes, 6 prims, 13996 tris, 6 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/cookies/impala-66.glb   (731048 bytes, 4 prims, 14000 tris, 4 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/cookies/lincoln-64.glb   (697556 bytes, 4 prims, 14000 tris, 4 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/cookies/monaco-72.glb   (623160 bytes, 4 prims, 13995 tris, 4 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/cookies/riviera-64.glb   (634940 bytes, 3 prims, 13999 tris, 3 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/cookies/toronado-72.glb   (689008 bytes, 8 prims, 13996 tris, 8 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/cookies/town-car-88.glb   (648564 bytes, 4 prims, 13998 tris, 4 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/track/dirtclumps.glb   (95732 bytes, 1 prims, 578 tris, 1 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/track/gravelclumps.glb   (102784 bytes, 1 prims, 424 tris, 1 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/track/miniflip.glb   (505112 bytes, 2 prims, 14774 tris, 2 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/track/pipe.glb   (15528 bytes, 1 prims, 256 tris, 1 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/track/trenchbox.glb   (858688 bytes, 2 prims, 7492 tris, 2 materials)
+  no coplanar overlapping pairs >= 20%
+
+TOTAL suspicious mesh pairs: 1 across 23 files

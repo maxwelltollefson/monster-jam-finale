@@ -7,7 +7,7 @@
     "skin": "BM_Skin_Zombie_b.color.dds",
     "lengthM": 5.18,
     "tris": 59993,
-    "bytes": 2203380
+    "bytes": 2203396
   },
   "report": {
     "id": "zombie",
@@ -49,6 +49,54 @@
     ],
     "scale": 0.943792,
     "tris": 59993,
+    "shell_pairs": [
+      {
+        "mesh": "BM_Body_2008CustomZombie_Arm_R",
+        "outer": "BM_Body_2008CustomZombie_Extras",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.427,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.75,
+          0.25
+        ]
+      },
+      {
+        "mesh": "BM_Body_2008CustomZombie_Arm_L",
+        "outer": "BM_Body_2008CustomZombie_Extras",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.427,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.75,
+          0.25
+        ]
+      },
+      {
+        "mesh": "BM_Body_2008CustomZombie",
+        "outer": "BM_Body_2008CustomZombie",
+        "inner": "BM_Fiberglass",
+        "area_m2": 14.34,
+        "covered": 1.0,
+        "normal_dot": -0.995,
+        "outward": [
+          0.915,
+          0.085
+        ]
+      }
+    ],
+    "shell_setback": [
+      "BM_Body_2008CustomZombie_Arm_R/BM_Fiberglass",
+      "BM_Body_2008CustomZombie_Arm_L/BM_Fiberglass",
+      "BM_Body_2008CustomZombie/BM_Fiberglass"
+    ],
+    "shell_culled": [
+      "BM_Body_2008CustomZombie",
+      "BM_Body_2008CustomZombie_Extras",
+      "BM_Fiberglass"
+    ],
     "images": [
       {
         "name": "BM_Body_2008CustomZombie_Extras_n.normal.dds",
@@ -97,26 +145,26 @@
     ],
     "glb": {
       "tris": 59993,
-      "verts": 37517,
+      "verts": 37516,
       "materials": [
         {
           "name": "BM_Body_2008CustomZombie_Extras",
           "alphaMode": "OPAQUE",
-          "doubleSided": true,
+          "doubleSided": false,
           "hasBaseTex": true,
           "hasNormalTex": true
         },
         {
           "name": "BM_Fiberglass",
           "alphaMode": "OPAQUE",
-          "doubleSided": true,
+          "doubleSided": false,
           "hasBaseTex": false,
           "hasNormalTex": false
         },
         {
           "name": "BM_Body_2008CustomZombie",
           "alphaMode": "OPAQUE",
-          "doubleSided": true,
+          "doubleSided": false,
           "hasBaseTex": true,
           "hasNormalTex": true
         },
@@ -162,10 +210,10 @@
           2.5896
         ]
       },
-      "bytes": 2203380,
-      "binBytes": 2194392
+      "bytes": 2203396,
+      "binBytes": 2194352
     },
-    "bytes": 2203380,
+    "bytes": 2203396,
     "blend": [],
     "over_budget": {
       "bytes": false,

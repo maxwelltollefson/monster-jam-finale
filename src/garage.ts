@@ -408,11 +408,30 @@ function prepareForStage(obj: THREE.Object3D): void {
     o.castShadow = true;
     o.receiveShadow = false; // the deck catches the shadow; self-shadowing only adds acne
     const mats: any[] = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+    let innerShell = false;
     for (const m of mats) {
       if (!m) continue;
       if (typeof m.envMapIntensity === 'number') m.envMapIntensity = 1.0;
-      if (m.side !== undefined) m.side = THREE.DoubleSide; // converted bodies are often single-sided shells
+      // Converted bodies are usually single-sided shells — but the Beam-Monsters bodies are
+      // two-sided ON PURPOSE: the painted face and the fibreglass liner are one surface stored
+      // twice, coincident to < 0.2 mm and facing opposite ways. Forcing DoubleSide on that pair
+      // is the z-fighting the garage preview showed on every panel. The converter backface-culls
+      // both slots and flags them through the material extras; honour that and only fall back to
+      // DoubleSide for the parts it left alone.
+      const shell = m.userData ? m.userData.mjTwoSidedShell : undefined;
+      const role = typeof shell === 'string' ? shell
+        : (/fib(?:er|re)glass/i.test(String(m.name ?? '')) ? 'inner' : '');
+      if (m.side !== undefined) {
+        m.side = role === 'outer' || role === 'inner' ? THREE.FrontSide : THREE.DoubleSide;
+      }
+      if (role === 'inner') {              // belt-and-braces if anything still draws both faces
+        innerShell = true;
+        m.polygonOffset = true;
+        m.polygonOffsetFactor = 1;
+        m.polygonOffsetUnits = 2;
+      }
     }
+    if (innerShell) o.renderOrder = Math.max(o.renderOrder ?? 0, 1);   // liner after the shell
   });
 }
 

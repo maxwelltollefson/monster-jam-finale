@@ -1,0 +1,138 @@
+z-fight diagnostic  (coplanar tol 1.00 mm, min area overlap 20%, sample 3000 tris/prim)
+======================================================================================================================================================
+
+### public/assets/models/trucks/dragon/body.glb   (1375808 bytes, 33 prims, 38906 tris, 4 materials)
+  DUPLICATE GEOMETRY (identical POSITION buffer):
+    keep BM_body_2018customdragon_brow_R#0                    drop BM_body_2018customdragon_brow_R#1  [identical POSITION bytes]
+    keep BM_body_2018customdragon_horn_L#0                    drop BM_body_2018customdragon_horn_L#1  [identical POSITION bytes]
+    keep BM_body_2018customdragon_spikes_FC#0                 drop BM_body_2018customdragon_spikes_FC#1  [identical POSITION bytes]
+    keep BM_body_2018customdragon_FC#0                        drop BM_body_2018customdragon_FC#1  [identical POSITION bytes]
+    keep BM_body_2018customdragon_spikes_RL#0                 drop BM_body_2018customdragon_spikes_RL#1  [identical POSITION bytes]
+    keep BM_body_2018customdragon_bedside_R#0                 drop BM_body_2018customdragon_bedside_R#1  [identical POSITION bytes]
+    keep BM_body_2018customdragon_bedside_L#0                 drop BM_body_2018customdragon_bedside_L#1  [identical POSITION bytes]
+    keep BM_body_2018customdragon_spikes_roof#0               drop BM_body_2018customdragon_spikes_roof#1  [identical POSITION bytes]
+    keep BM_body_2018customdragon_spikes_RR#0                 drop BM_body_2018customdragon_spikes_RR#1  [identical POSITION bytes]
+    keep BM_body_2018customdragon_horn_R#0                    drop BM_body_2018customdragon_horn_R#1  [identical POSITION bytes]
+    keep BM_body_2018customdragon_brow_L#0                    drop BM_body_2018customdragon_brow_L#1  [identical POSITION bytes]
+  CLASS     mesh A                                         mesh B                                         overlap%     sep mm   best%
+  DUPLICATE BM_body_2018customdragon_spikes_RR#0           BM_body_2018customdragon_spikes_RR#1             100.0%     0.000  100.0%
+  DUPLICATE BM_body_2018customdragon_spikes_RL#0           BM_body_2018customdragon_spikes_RL#1             100.0%     0.000  100.0%
+  DUPLICATE BM_body_2018customdragon_brow_R#0              BM_body_2018customdragon_brow_R#1                100.0%     0.000  100.0%
+  OVERLAY   BM_body_2018customdragon_cabside_R#0           BM_body_2018customdragon_cabside_R#1             100.0%     0.000  100.0%
+  OVERLAY   BM_body_2018customdragon_cabside_L#0           BM_body_2018customdragon_cabside_L#1             100.0%     0.000  100.0%
+  OVERLAY   BM_body_2018customdragon_roof#0                BM_body_2018customdragon_roof#1                  100.0%     0.000  100.0%
+  DUPLICATE BM_body_2018customdragon_brow_L#0              BM_body_2018customdragon_brow_L#1                100.0%     0.000  100.0%
+  DUPLICATE BM_body_2018customdragon_bedside_R#0           BM_body_2018customdragon_bedside_R#1             100.0%     0.000  100.0%
+  DUPLICATE BM_body_2018customdragon_horn_R#0              BM_body_2018customdragon_horn_R#1                100.0%     0.000  100.0%
+  DUPLICATE BM_body_2018customdragon_FC#0                  BM_body_2018customdragon_FC#1                    100.0%     0.000  100.0%
+  DUPLICATE BM_body_2018customdragon_bedside_L#0           BM_body_2018customdragon_bedside_L#1             100.0%     0.000  100.0%
+  DUPLICATE BM_body_2018customdragon_horn_L#0              BM_body_2018customdragon_horn_L#1                100.0%     0.000  100.0%
+  DUPLICATE BM_body_2018customdragon_spikes_roof#0         BM_body_2018customdragon_spikes_roof#1           100.0%     0.000  100.0%
+  DUPLICATE BM_body_2018customdragon_spikes_FC#0           BM_body_2018customdragon_spikes_FC#1             100.0%     0.000  100.0%
+
+### public/assets/models/trucks/fordf150/body.glb   (3022360 bytes, 53 prims, 59987 tris, 8 materials)
+  CLASS     mesh A                                         mesh B                                         overlap%     sep mm   best%
+  OVERLAY   BM_Body_2008FordF150_TailgatePanel#0           BM_Body_2008FordF150_TailgatePanel#1             100.0%     0.000  100.0%
+  OVERLAY   BM_Body_2008FordF150_CabsidePanel_R#0          BM_Body_2008FordF150_CabsidePanel_R#1            100.0%     0.005  100.0%
+  OVERLAY   BM_Body_2008FordF150_BedsidePanel_R#0          BM_Body_2008FordF150_BedsidePanel_R#1            100.0%     0.006  100.0%
+  OVERLAY   BM_Body_2008FordF150_RoofPanel#0               BM_Body_2008FordF150_RoofPanel#1                  99.9%     0.007  100.0%
+  OVERLAY   BM_Body_2008FordF150_BedsidePanel_L#0          BM_Body_2008FordF150_BedsidePanel_L#1             99.9%     0.006  100.0%
+  OVERLAY   BM_Body_2008FordF150_CabsidePanel_L#0          BM_Body_2008FordF150_CabsidePanel_L#1             99.9%     0.006  100.0%
+  OVERLAY   BM_Body_2008FordF150_WindshieldBasePanel#0     BM_Body_2008FordF150_WindshieldBasePanel#1        99.3%     0.007  100.0%
+  PARTIAL   BM_Body_2008FordF150_HoodPanel#0               BM_Body_2008FordF150_HoodPanel#1                  36.7%     0.037  100.0%
+  PARTIAL   BM_Body_2008FordF150_HoodSupport               BM_Body_2008FordF150_HoodSupportBolts             21.3%     0.485  100.0%
+
+### public/assets/models/trucks/gravedigger/body.glb   (2412408 bytes, 45 prims, 59978 tris, 10 materials)
+  CLASS     mesh A                                         mesh B                                         overlap%     sep mm   best%
+  OVERLAY   BM_Body_1951FordPanelVan_ReardoorWindows#0     BM_Body_1951FordPanelVan_ReardoorWindows#1       100.0%     0.000  100.0%
+  OVERLAY   BM_Body_1951FordPanelVan_DoorPanel#0           BM_Body_1951FordPanelVan_DoorPanel#1             100.0%     0.001  100.0%
+  OVERLAY   BM_Body_1951FordPanelVan_Lighthousing_R#0      BM_Body_1951FordPanelVan_Lighthousing_R#1         99.8%     0.040  100.0%
+  OVERLAY   BM_Body_1951FordPanelVan_Lighthousing_L#0      BM_Body_1951FordPanelVan_Lighthousing_L#1         99.8%     0.040  100.0%
+  OVERLAY   BM_Body_1951FordPanelVan_ReardoorPanel#0       BM_Body_1951FordPanelVan_ReardoorPanel#1          99.5%     0.025  100.0%
+  OVERLAY   BM_Body_1951FordPanelVan_CowlPanel#0           BM_Body_1951FordPanelVan_CowlPanel#1              99.5%     0.014  100.0%
+  OVERLAY   BM_Body_1951FordPanelVan_HoodPanel#0           BM_Body_1951FordPanelVan_HoodPanel#1              99.1%     0.025  100.0%
+  OVERLAY   BM_Body_1951FordPanelVan_BodysidePanel_R#0     BM_Body_1951FordPanelVan_BodysidePanel_R#1        99.0%     0.008  100.0%
+  OVERLAY   BM_Body_1951FordPanelVan_BodysidePanel_L#0     BM_Body_1951FordPanelVan_BodysidePanel_L#1        98.3%     0.004  100.0%
+  OVERLAY   BM_Body_1951FordPanelVan_RoofPanel#0           BM_Body_1951FordPanelVan_RoofPanel#1              96.6%     0.016  100.0%
+  OVERLAY?  BM_Body_1951FordPanelVan_GrillPanel#0          BM_Body_1951FordPanelVan_GrillPanel#1             67.4%     0.113  100.0%
+
+### public/assets/models/trucks/megalodon/body.glb   (2273904 bytes, 34 prims, 59986 tris, 7 materials)
+  CLASS     mesh A                                         mesh B                                         overlap%     sep mm   best%
+  OVERLAY   BM_Body_2017CustomShark_BodysidePanel_L#0      BM_Body_2017CustomShark_BodysidePanel_L#1        100.0%     0.000  100.0%
+  OVERLAY   BM_Body_2017CustomShark_BodysideFin_L#0        BM_Body_2017CustomShark_BodysideFin_L#1          100.0%     0.000  100.0%
+  OVERLAY   BM_Body_2017CustomShark_BodysideFin_R#0        BM_Body_2017CustomShark_BodysideFin_R#1          100.0%     0.000  100.0%
+  OVERLAY   BM_Body_2017CustomShark_BodysidePanel_R#0      BM_Body_2017CustomShark_BodysidePanel_R#1        100.0%     0.003  100.0%
+  OVERLAY   BM_Body_2017CustomShark_TailFin#0              BM_Body_2017CustomShark_TailFin#1                 99.9%     0.014  100.0%
+  OVERLAY   BM_Body_2017CustomShark_RoofFin#0              BM_Body_2017CustomShark_RoofFin#1                 99.9%     0.085  100.0%
+
+### public/assets/models/trucks/sonuvadigger/body.glb   (2541216 bytes, 45 prims, 59978 tris, 10 materials)
+  CLASS     mesh A                                         mesh B                                         overlap%     sep mm   best%
+  OVERLAY   BM_Body_1951FordPanelVan_ReardoorWindows#0     BM_Body_1951FordPanelVan_ReardoorWindows#1       100.0%     0.000  100.0%
+  OVERLAY   BM_Body_1951FordPanelVan_DoorPanel#0           BM_Body_1951FordPanelVan_DoorPanel#1             100.0%     0.001  100.0%
+  OVERLAY   BM_Body_1951FordPanelVan_Lighthousing_R#0      BM_Body_1951FordPanelVan_Lighthousing_R#1         99.8%     0.040  100.0%
+  OVERLAY   BM_Body_1951FordPanelVan_Lighthousing_L#0      BM_Body_1951FordPanelVan_Lighthousing_L#1         99.8%     0.040  100.0%
+  OVERLAY   BM_Body_1951FordPanelVan_ReardoorPanel#0       BM_Body_1951FordPanelVan_ReardoorPanel#1          99.5%     0.025  100.0%
+  OVERLAY   BM_Body_1951FordPanelVan_CowlPanel#0           BM_Body_1951FordPanelVan_CowlPanel#1              99.5%     0.014  100.0%
+  OVERLAY   BM_Body_1951FordPanelVan_HoodPanel#0           BM_Body_1951FordPanelVan_HoodPanel#1              99.1%     0.025  100.0%
+  OVERLAY   BM_Body_1951FordPanelVan_BodysidePanel_R#0     BM_Body_1951FordPanelVan_BodysidePanel_R#1        99.0%     0.008  100.0%
+  OVERLAY   BM_Body_1951FordPanelVan_BodysidePanel_L#0     BM_Body_1951FordPanelVan_BodysidePanel_L#1        98.3%     0.004  100.0%
+  OVERLAY   BM_Body_1951FordPanelVan_RoofPanel#0           BM_Body_1951FordPanelVan_RoofPanel#1              96.6%     0.016  100.0%
+  OVERLAY?  BM_Body_1951FordPanelVan_GrillPanel#0          BM_Body_1951FordPanelVan_GrillPanel#1             67.4%     0.113  100.0%
+
+### public/assets/models/trucks/zombie/body.glb   (2203380 bytes, 8 prims, 59993 tris, 4 materials)
+  CLASS     mesh A                                         mesh B                                         overlap%     sep mm   best%
+  OVERLAY   BM_Body_2008CustomZombie_Arm_L#0               BM_Body_2008CustomZombie_Arm_L#1                 100.0%     0.000  100.0%
+  OVERLAY   BM_Body_2008CustomZombie_Arm_R#0               BM_Body_2008CustomZombie_Arm_R#1                 100.0%     0.003  100.0%
+
+### public/assets/models/tires/beadlock.glb   (1831236 bytes, 3 prims, 11533 tris, 3 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/tires/firestone.glb   (1232356 bytes, 1 prims, 12132 tris, 1 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/tires/hub.glb   (1776184 bytes, 4 prims, 28878 tris, 4 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/cookies/country-squire-80.glb   (541080 bytes, 8 prims, 13997 tris, 8 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/cookies/fomoco-71.glb   (1899084 bytes, 4 prims, 28670 tris, 4 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/cookies/gran-torino-75.glb   (580736 bytes, 6 prims, 13996 tris, 6 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/cookies/impala-66.glb   (731048 bytes, 4 prims, 14000 tris, 4 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/cookies/lincoln-64.glb   (697556 bytes, 4 prims, 14000 tris, 4 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/cookies/monaco-72.glb   (623160 bytes, 4 prims, 13995 tris, 4 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/cookies/riviera-64.glb   (634940 bytes, 3 prims, 13999 tris, 3 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/cookies/toronado-72.glb   (689008 bytes, 8 prims, 13996 tris, 8 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/cookies/town-car-88.glb   (648564 bytes, 4 prims, 13998 tris, 4 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/track/dirtclumps.glb   (95732 bytes, 1 prims, 578 tris, 1 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/track/gravelclumps.glb   (102784 bytes, 1 prims, 424 tris, 1 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/track/miniflip.glb   (505112 bytes, 2 prims, 14774 tris, 2 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/track/pipe.glb   (15528 bytes, 1 prims, 256 tris, 1 materials)
+  no coplanar overlapping pairs >= 20%
+
+### public/assets/models/track/trenchbox.glb   (858688 bytes, 2 prims, 7492 tris, 2 materials)
+  no coplanar overlapping pairs >= 20%
+
+TOTAL suspicious mesh pairs: 53 across 23 files

@@ -228,7 +228,10 @@ function dressMaterials(root: THREE.Object3D, anisotropy: number): void {
     const mats: any[] = Array.isArray(o.material) ? o.material : [o.material];
     for (const m of mats) {
       if (!m) continue;
-      if ('side' in m) m.side = THREE.DoubleSide;   // FBX→GLB conversions frequently rely on it
+      // A two-sided shell (outer skin + inner liner coincident in the source) must stay single-sided per
+      // face or the two surfaces z-fight in the same pixels — the converter tags each material slot.
+      const shell = m.userData && m.userData.mjTwoSidedShell;
+      if ('side' in m) m.side = shell ? THREE.FrontSide : THREE.DoubleSide;
       for (const k of TEX_SLOTS) {
         const t = m[k];
         if (t && t.isTexture) t.anisotropy = anisotropy;

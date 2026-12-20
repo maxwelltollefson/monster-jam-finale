@@ -205,6 +205,14 @@ function buildStadium(scene: THREE.Scene, mats: Materials) {
   // Concrete surround, tiled with the Allegiant apron set (colour + normal + AO) and sized to
   // reach behind the front wall so no gap can open between the dirt and the stands.
   const apronMat = makeApronMaterial(mats, Math.round((BOWL.a + 2) * 2 / 6), Math.round((BOWL.b + 2) * 2 / 6));
+  // The apron plane runs under the whole dirt field, 20 mm below the terrain mesh — and 12.5 %
+  // of the terrain samples are at exactly y 0, so at 100 m+ (the camera near plane is 0.2 m, the
+  // depth step ~3 mm there) the two planes trade places and the far dirt shimmers. A positive
+  // polygon offset always loses the depth test to the terrain it sits under, with no geometric
+  // change and no gap at the dirt edge.
+  apronMat.polygonOffset = true;
+  apronMat.polygonOffsetFactor = 3;
+  apronMat.polygonOffsetUnits = 3;
   const apron = new THREE.Mesh(
     new THREE.PlaneGeometry((BOWL.a + 2) * 2, (BOWL.b + 2) * 2), apronMat);
   apron.rotation.x = -Math.PI / 2;

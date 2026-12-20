@@ -1,62 +1,62 @@
 [
- {
-  "id": "dragon",
-  "name": "Dragon",
-  "driver": "Coty Saucier",
-  "body": "assets/models/trucks/dragon/body.glb",
-  "skin": "BM_Skin_2018CustomDragon_Dragon.color.dds",
-  "lengthM": 5.18,
-  "tris": 38906,
-  "bytes": 1375808
- },
- {
-  "id": "fordf150",
-  "name": "Ford F-150",
-  "driver": "Blue Thunder",
-  "body": "assets/models/trucks/fordf150/body.glb",
-  "skin": "BM_Body_2008FordF150.dae",
-  "lengthM": 5.18,
-  "tris": 59987,
-  "bytes": 3022360
- },
- {
-  "id": "gravedigger",
-  "name": "Grave Digger",
-  "driver": "Dennis Anderson",
-  "body": "assets/models/trucks/gravedigger/body.glb",
-  "skin": "BM_skin_GraveDiggerTheLegend2011_b.color.dds",
-  "lengthM": 5.18,
-  "tris": 59978,
-  "bytes": 2412408
- },
- {
-  "id": "megalodon",
-  "name": "Megalodon",
-  "driver": "Alex Blackwell",
-  "body": "assets/models/trucks/megalodon/body.glb",
-  "skin": "BM_Skin_2017CustomShark_Megalodon.color.dds",
-  "lengthM": 5.18,
-  "tris": 59986,
-  "bytes": 2273904
- },
- {
-  "id": "sonuvadigger",
-  "name": "Son-uva Digger",
-  "driver": "Ryan Anderson",
-  "body": "assets/models/trucks/sonuvadigger/body.glb",
-  "skin": "BM_Skin_SonUvaDigger2024_b.color.dds",
-  "lengthM": 5.18,
-  "tris": 59978,
-  "bytes": 2541216
- },
- {
-  "id": "zombie",
-  "name": "Zombie",
-  "driver": "Bari Musawwir",
-  "body": "assets/models/trucks/zombie/body.glb",
-  "skin": "BM_Skin_Zombie_b.color.dds",
-  "lengthM": 5.18,
-  "tris": 59993,
-  "bytes": 2203380
- }
+  {
+    "id": "sonuvadigger",
+    "name": "Son-uva Digger",
+    "driver": "Ryan Anderson",
+    "body": "assets/models/trucks/sonuvadigger/body.glb",
+    "skin": "BM_Skin_SonUvaDigger2024_b.color.dds",
+    "lengthM": 5.18,
+    "tris": 59978,
+    "bytes": 2541488
+  },
+  {
+    "id": "gravedigger",
+    "name": "Grave Digger",
+    "driver": "Dennis Anderson",
+    "body": "assets/models/trucks/gravedigger/body.glb",
+    "skin": "BM_skin_GraveDiggerTheLegend2011_b.color.dds",
+    "lengthM": 5.18,
+    "tris": 59978,
+    "bytes": 2412676
+  },
+  {
+    "id": "megalodon",
+    "name": "Megalodon",
+    "driver": "Alex Blackwell",
+    "body": "assets/models/trucks/megalodon/body.glb",
+    "skin": "BM_Skin_2017CustomShark_Megalodon.color.dds",
+    "lengthM": 5.18,
+    "tris": 59986,
+    "bytes": 2274048
+  },
+  {
+    "id": "dragon",
+    "name": "Dragon",
+    "driver": "Coty Saucier",
+    "body": "assets/models/trucks/dragon/body.glb",
+    "skin": "BM_Skin_2018CustomDragon_Dragon.color.dds",
+    "lengthM": 5.18,
+    "tris": 38906,
+    "bytes": 1572108
+  },
+  {
+    "id": "zombie",
+    "name": "Zombie",
+    "driver": "Bari Musawwir",
+    "body": "assets/models/trucks/zombie/body.glb",
+    "skin": "BM_Skin_Zombie_b.color.dds",
+    "lengthM": 5.18,
+    "tris": 59993,
+    "bytes": 2203396
+  },
+  {
+    "id": "fordf150",
+    "name": "Ford F-150",
+    "driver": "Blue Thunder",
+    "body": "assets/models/trucks/fordf150/body.glb",
+    "skin": "BM_Body_2008FordF150.dae",
+    "lengthM": 5.18,
+    "tris": 59987,
+    "bytes": 3022436
+  }
 ]

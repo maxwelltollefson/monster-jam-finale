@@ -7,7 +7,7 @@
     "skin": "BM_Skin_2018CustomDragon_Dragon.color.dds",
     "lengthM": 5.18,
     "tris": 38906,
-    "bytes": 1375808
+    "bytes": 1572108
   },
   "report": {
     "id": "dragon",
@@ -15,7 +15,9 @@
       {
         "mat": "BM_Body_2018CustomDragon",
         "mode": "skin",
-        "base": "BM_Skin_2018CustomDragon_Dragon.color.dds"
+        "normal_mode": "name",
+        "base": "BM_Skin_2018CustomDragon_Dragon.color.dds",
+        "normal": "BM_Body_2018CustomDragon_n.normal.dds"
       },
       {
         "mat": "BM_Bolts",
@@ -23,7 +25,7 @@
       },
       {
         "mat": "BM_Fiberglass",
-        "mode": "glass"
+        "base": null
       },
       {
         "mat": "BM_Lexan",
@@ -45,7 +47,208 @@
     ],
     "scale": 1.019494,
     "tris": 38906,
+    "shell_pairs": [
+      {
+        "mesh": "BM_body_2018customdragon_brow_R",
+        "outer": "BM_Body_2018CustomDragon",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.499,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.702,
+          0.298
+        ]
+      },
+      {
+        "mesh": "BM_body_2018customdragon_horn_L",
+        "outer": "BM_Body_2018CustomDragon",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.917,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.846,
+          0.154
+        ]
+      },
+      {
+        "mesh": "BM_body_2018customdragon_spikes_FC",
+        "outer": "BM_Body_2018CustomDragon",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.356,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.525,
+          0.475
+        ]
+      },
+      {
+        "mesh": "BM_body_2018customdragon_FC",
+        "outer": "BM_Body_2018CustomDragon",
+        "inner": "BM_Fiberglass",
+        "area_m2": 2.901,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.972,
+          0.028
+        ]
+      },
+      {
+        "mesh": "BM_body_2018customdragon_spikes_RL",
+        "outer": "BM_Body_2018CustomDragon",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.4,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.598,
+          0.402
+        ]
+      },
+      {
+        "mesh": "BM_body_2018customdragon_cabside_L",
+        "outer": "BM_Body_2018CustomDragon",
+        "inner": "BM_Fiberglass",
+        "area_m2": 2.583,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.851,
+          0.149
+        ]
+      },
+      {
+        "mesh": "BM_body_2018customdragon_bedside_R",
+        "outer": "BM_Body_2018CustomDragon",
+        "inner": "BM_Fiberglass",
+        "area_m2": 2.992,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.905,
+          0.095
+        ]
+      },
+      {
+        "mesh": "BM_body_2018customdragon_bedside_L",
+        "outer": "BM_Body_2018CustomDragon",
+        "inner": "BM_Fiberglass",
+        "area_m2": 2.992,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.899,
+          0.101
+        ]
+      },
+      {
+        "mesh": "BM_body_2018customdragon_roof",
+        "outer": "BM_Body_2018CustomDragon",
+        "inner": "BM_Fiberglass",
+        "area_m2": 2.469,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.985,
+          0.015
+        ]
+      },
+      {
+        "mesh": "BM_body_2018customdragon_cabside_R",
+        "outer": "BM_Body_2018CustomDragon",
+        "inner": "BM_Fiberglass",
+        "area_m2": 2.583,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.852,
+          0.148
+        ]
+      },
+      {
+        "mesh": "BM_body_2018customdragon_spikes_roof",
+        "outer": "BM_Body_2018CustomDragon",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.619,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.539,
+          0.461
+        ]
+      },
+      {
+        "mesh": "BM_body_2018customdragon_spikes_RR",
+        "outer": "BM_Body_2018CustomDragon",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.4,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.598,
+          0.402
+        ]
+      },
+      {
+        "mesh": "BM_body_2018customdragon_horn_R",
+        "outer": "BM_Body_2018CustomDragon",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.917,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.846,
+          0.154
+        ]
+      },
+      {
+        "mesh": "BM_body_2018customdragon_brow_L",
+        "outer": "BM_Body_2018CustomDragon",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.499,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.702,
+          0.298
+        ]
+      }
+    ],
+    "shell_setback": [
+      "BM_body_2018customdragon_brow_R/BM_Fiberglass",
+      "BM_body_2018customdragon_horn_L/BM_Fiberglass",
+      "BM_body_2018customdragon_spikes_FC/BM_Fiberglass",
+      "BM_body_2018customdragon_FC/BM_Fiberglass",
+      "BM_body_2018customdragon_spikes_RL/BM_Fiberglass",
+      "BM_body_2018customdragon_cabside_L/BM_Fiberglass",
+      "BM_body_2018customdragon_bedside_R/BM_Fiberglass",
+      "BM_body_2018customdragon_bedside_L/BM_Fiberglass",
+      "BM_body_2018customdragon_roof/BM_Fiberglass",
+      "BM_body_2018customdragon_cabside_R/BM_Fiberglass",
+      "BM_body_2018customdragon_spikes_roof/BM_Fiberglass",
+      "BM_body_2018customdragon_spikes_RR/BM_Fiberglass",
+      "BM_body_2018customdragon_horn_R/BM_Fiberglass",
+      "BM_body_2018customdragon_brow_L/BM_Fiberglass"
+    ],
+    "shell_culled": [
+      "BM_Body_2018CustomDragon",
+      "BM_Fiberglass"
+    ],
     "images": [
+      {
+        "name": "BM_Body_2018CustomDragon_n.normal.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
       {
         "name": "BM_Skin_2018CustomDragon_Dragon.color.dds",
         "src": [
@@ -60,14 +263,14 @@
     ],
     "glb": {
       "tris": 38906,
-      "verts": 26235,
+      "verts": 26250,
       "materials": [
         {
           "name": "BM_Body_2018CustomDragon",
           "alphaMode": "OPAQUE",
-          "doubleSided": true,
+          "doubleSided": false,
           "hasBaseTex": true,
-          "hasNormalTex": false
+          "hasNormalTex": true
         },
         {
           "name": "BM_Bolts",
@@ -79,7 +282,7 @@
         {
           "name": "BM_Fiberglass",
           "alphaMode": "OPAQUE",
-          "doubleSided": true,
+          "doubleSided": false,
           "hasBaseTex": false,
           "hasNormalTex": false
         },
@@ -92,6 +295,11 @@
         }
       ],
       "images": [
+        {
+          "name": "BM_Body_2018CustomDragon_n.normal",
+          "mime": "image/jpeg",
+          "bytes": 195560
+        },
         {
           "name": "BM_Skin_2018CustomDragon_Dragon.color",
           "mime": "image/jpeg",
@@ -110,10 +318,10 @@
           2.59
         ]
       },
-      "bytes": 1375808,
-      "binBytes": 1347404
+      "bytes": 1572108,
+      "binBytes": 1543444
     },
-    "bytes": 1375808,
+    "bytes": 1572108,
     "blend": [],
     "over_budget": {
       "bytes": false,
