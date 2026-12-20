@@ -163,8 +163,10 @@ export class Inputs {
     this.brakeVal += (Math.max(brake, hb) - this.brakeVal) * Math.min(1, dt * 8);
 
     this.prevHandbrake = hb;
+    this.lastThrottle = this.throttle;
     return { forward: this.throttle, right: this.steer, brake: this.brakeVal, handbrake: hb };
   }
 
   lastSpeed = 0;
+  lastThrottle = 0;
 }

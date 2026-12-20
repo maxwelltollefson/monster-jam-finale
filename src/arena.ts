@@ -3,6 +3,8 @@ import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { LAYER_NON_MOVING, PhysicsCtx } from './physics';
 import { Materials } from './assets';
+import { buildDirt, Dirt } from './ruts';
+import { buildCars, Cars } from './crush';
 
 export const FIELD = { x: 30, z: 18 }; // half extents of the dirt floor (60 x 36 m)
 const APRON = 7;                        // concrete surround width
@@ -242,15 +244,14 @@ function buildStadium(scene: THREE.Scene, mats: Materials) {
 
 export interface Arena {
   ready: Promise<void>;
+  dirt: Dirt;
+  cars: Cars;
 }
 
 export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials): Arena {
   // ---------- dirt floor + apron ground collider ----------
   staticBox(ctx, 0, -0.5, 0, FIELD.x + APRON, 0.5, FIELD.z + APRON);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(FIELD.x * 2, FIELD.z * 2, 1, 1), mats.dirt);
-  floor.rotation.x = -Math.PI / 2;
-  floor.receiveShadow = true;
-  scene.add(floor);
+  const dirt = buildDirt(scene, mats, FIELD.x, FIELD.z);
 
   // invisible boundary walls so the truck cannot leave the building
   const bx = FIELD.x + APRON, bz = FIELD.z + APRON;
@@ -291,18 +292,14 @@ export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
   dirtRamp(scene, ctx, rampMat, 16, 7, 7.5, 7.5, 1.9, 0, 'mound');            // centre step-up
   dirtRamp(scene, ctx, rampMat, -22, -11, 8, 6.5, 1.35, 0.4, 'wedge');        // side kicker
 
-  // ---------- car stack ----------
-  const carColors = [0x8a1c1c, 0x1c3f8a, 0x2b2b2e, 0x7a7a80, 0x1f5a2a, 0x9a8f2a, 0x8a5a1c];
-  let ci = 0;
-  const cc = () => new THREE.Color(carColors[ci++ % carColors.length]);
-  for (let i = 0; i < 4; i++) makeCrushCar(scene, ctx, mats, -9 + i * 2.6, 0, 6.5, 0, cc());
-  makeCrushCar(scene, ctx, mats, 2.5, 0, 10.5, 0.1, cc());
-  makeCrushCar(scene, ctx, mats, 2.5, 1.42, 10.5, 0.05, cc());
-  makeCrushCar(scene, ctx, mats, 5.2, 0, 10.6, -0.08, cc());
-  makeCrushCar(scene, ctx, mats, 5.2, 1.42, 10.6, 0.06, cc());
-  makeCrushCar(scene, ctx, mats, -13, 0, -7.5, 0.6, cc());
-  makeCrushCar(scene, ctx, mats, 12, 0, 2.0, -0.4, cc());
-  makeCrushCar(scene, ctx, mats, 12.4, 1.42, 2.2, -0.35, cc());
+  // ---------- crush cars (dynamic, crushable) ----------
+  const carLayout: [number, number, number][] = [
+    [-9.0, 6.5, 0], [-6.4, 6.5, 0], [-3.8, 6.5, 0], [-1.2, 6.5, 0],
+    [2.5, 10.5, 0.1], [5.2, 10.6, -0.08],
+    [-13, -7.5, 0.6], [12, 2.0, -0.4], [14.6, 2.6, -0.3],
+    [-17, 9.0, 0.2], [19, -3.5, -0.6], [21.5, -4.0, -0.7],
+  ];
+  const cars = buildCars(scene, ctx, mats, carLayout);
 
   // ---------- photoreal props (Poly Haven CC0 scans) ----------
   const gltf = new GLTFLoader();
@@ -341,5 +338,5 @@ export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
     ]);
   })();
 
-  return { ready };
+  return { ready, dirt, cars };
 }

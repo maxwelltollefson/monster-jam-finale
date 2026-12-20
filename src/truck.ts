@@ -54,6 +54,7 @@ export interface Truck {
   drive(forward: number, right: number, brake: number, handbrake: number): void;
   updateWheels(): void;
   telemetry(): TruckTelemetry;
+  wheelWorlds: THREE.Vector3[];
 }
 
 // ---------------------------------------------------------------- geometry ----
@@ -373,8 +374,8 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
   }
 
   // ---------- Jolt vehicle ----------
-  const boxShapeSettings = new Jolt.BoxShapeSettings(new Jolt.Vec3(0.94, 0.86, 2.18), 0.05, null);
-  const comOffset = new Jolt.Vec3(0, 0.10, 0);
+  const boxShapeSettings = new Jolt.BoxShapeSettings(new Jolt.Vec3(0.92, 0.68, 2.10), 0.06, null);
+  const comOffset = new Jolt.Vec3(0, 0.02, 0);
   const offShapeSettings = new Jolt.OffsetCenterOfMassShapeSettings(comOffset, boxShapeSettings);
   const shapeResult = offShapeSettings.Create();
   const chassisShape = shapeResult.Get();
@@ -385,7 +386,7 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
   );
   bodySettings.mOverrideMassProperties = Jolt.EOverrideMassProperties_CalculateInertia;
   bodySettings.mMassPropertiesOverride.mMass = TRUCK.mass;
-  bodySettings.mFriction = 0.6;
+  bodySettings.mFriction = 0.35;
   // The vehicle must never fall asleep: Jolt's wheel forces do not wake a sleeping body.
   bodySettings.mAllowSleeping = false;
   const body = bodyInterface.CreateBody(bodySettings);
@@ -476,9 +477,9 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
 
   vehicle.mAntiRollBars.clear();
   const barF = new Jolt.VehicleAntiRollBar();
-  barF.mLeftWheel = WHEEL_FL; barF.mRightWheel = WHEEL_FR; barF.mStiffness = 2600;
+  barF.mLeftWheel = WHEEL_FL; barF.mRightWheel = WHEEL_FR; barF.mStiffness = 11000;
   const barR = new Jolt.VehicleAntiRollBar();
-  barR.mLeftWheel = WHEEL_BL; barR.mRightWheel = WHEEL_BR; barR.mStiffness = 2600;
+  barR.mLeftWheel = WHEEL_BL; barR.mRightWheel = WHEEL_BR; barR.mStiffness = 8000;
   vehicle.mAntiRollBars.push_back(barF);
   vehicle.mAntiRollBars.push_back(barR);
 
@@ -492,6 +493,7 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
 
   const wheelRight = new Jolt.Vec3(1, 0, 0);
   const wheelUp = new Jolt.Vec3(0, 1, 0);
+  const wheelWorlds = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   const pAxleF = new THREE.Vector3();
   const pAxleR = new THREE.Vector3();
   const pFrameA = new THREE.Vector3();
@@ -502,6 +504,7 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
     prevPos: new THREE.Vector3(), currPos: new THREE.Vector3(),
     prevQuat: new THREE.Quaternion(), currQuat: new THREE.Quaternion(),
     steerMode: 'FWD' as SteerMode,
+    wheelWorlds,
 
     setSteerMode(m: SteerMode) {
       truck.steerMode = m;
@@ -520,6 +523,10 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
         const q = t.GetRotation().GetQuaternion();
         wheelGroups[i].position.set(tr.GetX(), tr.GetY(), tr.GetZ());
         wheelGroups[i].quaternion.set(q.GetX(), q.GetY(), q.GetZ(), q.GetW());
+      }
+
+      for (let i = 0; i < 4; i++) {
+        wheelWorlds[i].copy(wheelGroups[i].position).applyQuaternion(root.quaternion).add(root.position);
       }
 
       // axle tubes follow the average wheel position of each end

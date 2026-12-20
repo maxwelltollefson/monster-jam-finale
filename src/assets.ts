@@ -19,7 +19,7 @@ export interface Materials {
   frame: THREE.MeshStandardMaterial;
   spring: THREE.MeshStandardMaterial;
   livery: THREE.MeshStandardMaterial;
-  crowd: THREE.MeshStandardMaterial;
+  crowd: THREE.MeshBasicMaterial;
   ledRibbon: THREE.MeshBasicMaterial;
   videoboard: THREE.MeshBasicMaterial;
 }

@@ -75,6 +75,46 @@
   #boot .prog > i { display: block; height: 100%; width: 5%; background: #ffd400; transition: width .3s; }
   #boot .err { color: #ff6b6b; font-size: 12px; max-width: 80vw; text-align: center; white-space: pre-wrap; }
   body.ready #boot { opacity: 0; pointer-events: none; }
+
+  /* ---------- overlays (menu / scorecard / countdown) ---------- */
+  .overlay { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 30%, rgba(30,12,58,.72), rgba(3,4,8,.95)); }
+  .overlay.hidden { display: none; }
+  .card { width: min(680px, 92vw); max-height: 92vh; overflow: auto; padding: 22px 26px; border-radius: 18px;
+    background: rgba(10,12,18,.92); border: 1px solid rgba(255,255,255,.14); text-align: center; }
+  .card .brand { font-size: 11px; letter-spacing: 5px; opacity: .6; text-transform: uppercase; }
+  .card h1 { font-size: 34px; margin: 6px 0 2px; letter-spacing: .5px; }
+  .card h2 { font-size: 26px; margin: 4px 0; }
+  .card .sub { font-size: 11px; letter-spacing: 2px; opacity: .65; margin-bottom: 14px; text-transform: uppercase; }
+  .row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin: 10px 0; }
+  .pill { padding: 10px 16px; border-radius: 999px; border: 1px solid rgba(255,255,255,.25);
+    background: rgba(255,255,255,.08); color: #fff; font-size: 12px; letter-spacing: 1px; font-weight: 700; cursor: pointer; }
+  .pill.on { background: linear-gradient(90deg,#7b2cff,#2a6bff); border-color: transparent; }
+  .cta { margin-top: 12px; width: 100%; padding: 14px; border-radius: 12px; border: none; cursor: pointer;
+    background: linear-gradient(90deg,#ffd400,#ff8a00); color: #14110a; font-weight: 900; font-size: 16px; letter-spacing: 1px; }
+  #names { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
+  .name { padding: 11px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.2);
+    background: rgba(255,255,255,.06); color: #fff; font-size: 14px; }
+  .lb { margin-top: 16px; text-align: left; }
+  .lbTitle { font-size: 10px; letter-spacing: 3px; opacity: .55; margin-bottom: 6px; }
+  #lbList { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+  #lbList li { display: flex; justify-content: space-between; padding: 6px 4px; border-bottom: 1px solid rgba(255,255,255,.08); }
+  #lbList li.empty { opacity: .5; justify-content: center; }
+  #countdown { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-size: 140px; font-weight: 900; z-index: 30; pointer-events: none; text-shadow: 0 8px 40px rgba(0,0,0,.7);
+    opacity: 0; transition: opacity .15s; }
+  #countdown.show { opacity: 1; }
+  .jcard { min-width: 96px; padding: 10px 14px; border-radius: 12px; background: rgba(255,255,255,.07);
+    border: 1px solid rgba(255,255,255,.16); }
+  .jcard .jl { font-size: 9px; letter-spacing: 2px; opacity: .6; }
+  .jcard .jn { font-size: 26px; font-weight: 900; }
+  .break { text-align: left; margin: 12px 0 4px; }
+  .brow { padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.08); font-size: 13px; }
+  .brow .pts { float: right; font-weight: 800; color: #ffd400; }
+  .brow .det { font-size: 11px; opacity: .65; margin-top: 3px; }
+  .total { font-size: 40px; font-weight: 900; margin-top: 8px; }
+  .total span { font-size: 16px; opacity: .6; font-weight: 700; }
+  .fan { font-size: 12px; opacity: .75; margin-bottom: 6px; }
 </style>
 </head>
 <body>
@@ -91,8 +131,47 @@
     <div style="opacity:.7">4WS <span id="steerModeTxt">FWD</span> · SUSP <span id="susp">0</span> in</div>
     <div style="opacity:.55">air <span id="airT">0.0</span>s · best <span id="airBest">0.0</span>s</div>
   </div>
-  <div id="hint">W/S throttle · A/D steer · R rear-steer · C camera · Space handbrake</div>
+  <div id="hint">W/S throttle · A/D steer · R rear-steer · C camera · V replay · Space handbrake</div>
   <div id="msg"></div>
+</div>
+
+<div id="menu" class="overlay">
+  <div class="card">
+    <div class="brand">Monster Jam</div>
+    <h1>The Real Finale</h1>
+    <div class="sub">Allegiant Stadium · Las Vegas · Freestyle</div>
+    <div class="row">
+      <button id="modeEvent" class="pill on">EVENT · 4 DRIVERS</button>
+      <button id="modePractice" class="pill">PRACTICE</button>
+    </div>
+    <div id="names">
+      <input class="name" placeholder="Driver 1 (you)" maxlength="14" />
+      <input class="name" placeholder="Driver 2" maxlength="14" />
+      <input class="name" placeholder="Driver 3" maxlength="14" />
+      <input class="name" placeholder="Driver 4" maxlength="14" />
+    </div>
+    <button id="startBtn" class="cta">START FREESTYLE</button>
+    <div class="lb">
+      <div class="lbTitle">LEADERBOARD</div>
+      <ol id="lbList"></ol>
+    </div>
+  </div>
+</div>
+
+<div id="countdown"></div>
+
+<div id="scorecard" class="overlay hidden">
+  <div class="card">
+    <div class="brand">Freestyle score</div>
+    <h2 id="scDriver">—</h2>
+    <div id="scReason" class="sub"></div>
+    <div id="scJudges" class="row"></div>
+    <div id="scBreak" class="break"></div>
+    <div id="scTotal" class="total">—</div>
+    <div id="scFan" class="fan"></div>
+    <button id="scNext" class="cta">NEXT DRIVER</button>
+    <div class="row"><button id="scMenu" class="pill">MENU</button></div>
+  </div>
 </div>
 
 <div id="touch">

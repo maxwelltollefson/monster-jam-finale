@@ -6,6 +6,10 @@ import {
   createTruck, TRUCK, Truck, SteerMode, readBodyTransform, applyInterpolatedTransform, latchPrevTransform,
 } from './truck';
 import { Inputs } from './inputs';
+import { Game, TruckSnapshot } from './game';
+import { Ui } from './ui';
+import { audio } from './audio';
+import { Fireworks, Replay } from './fx';
 
 const FIXED_DT = 1 / 120;
 const MAX_STEPS_PER_FRAME = 6;
@@ -48,8 +52,32 @@ async function main() {
 
   progress(72, 'rolling out Son-uva Digger…');
   const truck = createTruck(scene, ctx, mats);
+  const fireworks = new Fireworks(scene);
+  const replay = new Replay(16, 120);
+  let prevAirborne = false;
+  let prevYVel = 0;
 
   const inputs = new Inputs(document.body);
+  window.addEventListener('keydown', (e) => {
+    if (e.key.toLowerCase() === 'v') replay.start(10);
+  });
+  const game = new Game();
+  const ui = new Ui({
+    onStart: (drivers: string[], practice: boolean) => { audio.start(); audio.resume(); resetTruck(); game.beginEvent(drivers, practice); },
+    onNext: () => { resetTruck(); if (!game.nextDriver()) { ui.showMenu(true); } },
+    onMenu: () => { resetTruck(); game.phase = 'menu'; game.stats = game.stats; ui.showMenu(true); },
+  });
+  game.onChange = () => {
+    if (game.phase === 'ended' && game.lastResult) {
+      audio.cheer(0.085, 2.2);
+      const cols = [new THREE.Color(0xff3ba8), new THREE.Color(0x9a55ff), new THREE.Color(0xffd400), new THREE.Color(0x49b8ff)];
+      for (let i = 0; i < 4; i++) {
+        setTimeout(() => fireworks.burst(-14 + i * 10, 26 + Math.random() * 8, -6 + Math.random() * 12, cols[i % cols.length], 240, 17), i * 320);
+      }
+      ui.showScorecard(game.lastResult, game.currentIdx >= game.drivers.length - 1, game.practice);
+    }
+  };
+  ui.showMenu(true);
   let camMode: 'chase' | 'onboard' | 'free' = 'chase';
   const freeCam = { pos: new THREE.Vector3(8, 4, -18), look: new THREE.Vector3(0, 2, -14) };
   const steerModes: SteerMode[] = ['FWD', '4WS', 'CRAB'];
@@ -77,17 +105,12 @@ async function main() {
     else { bi.SetPosition(id, pos, Jolt.EActivation_Activate); bi.SetRotation(id, Jolt.Quat.prototype.sIdentity(), Jolt.EActivation_Activate); }
     truck.body.SetLinearVelocity(new Jolt.Vec3(0, 0, 0));
     truck.body.SetAngularVelocity(new Jolt.Vec3(0, 0, 0));
-    timer = 120; runStarted = false; airTime = 0; bestAir = 0;
   }
 
   await arena.ready.catch(() => undefined);
   progress(92, 'warming up the lights…');
 
-  // ---------- run clock ----------
-  let timer = 120;            // 2:00 freestyle clock
-  let runStarted = false;
-  let airTime = 0;
-  let bestAir = 0;
+  // ---------- run clock is owned by the Game object ----------
   let acc = 0;
   let lastTime = performance.now();
 
@@ -97,13 +120,78 @@ async function main() {
   const tmpV = new THREE.Vector3();
   const tmpF = new THREE.Vector3();
 
+  const _up = new THREE.Vector3();
+  const _fwd = new THREE.Vector3();
+
+  const _q = new THREE.Quaternion();
+  const _bp = new THREE.Vector3();
+  const _wp = new THREE.Vector3();
+
+  function snapshot(): TruckSnapshot {
+    const tel = truck.telemetry();
+    const bp = truck.body.GetPosition();
+    const bq = truck.body.GetRotation();
+    _q.set(bq.GetX(), bq.GetY(), bq.GetZ(), bq.GetW());
+    _up.set(0, 1, 0).applyQuaternion(_q);
+    _fwd.set(0, 0, 1).applyQuaternion(_q);
+    const av = truck.body.GetAngularVelocity();
+    const lv = truck.body.GetLinearVelocity();
+    return {
+      x: bp.GetX(), y: bp.GetY(), z: bp.GetZ(),
+      upY: _up.y,
+      pitch: Math.asin(Math.max(-1, Math.min(1, _fwd.y))),
+      yawRate: av.GetX() * _up.x + av.GetY() * _up.y + av.GetZ() * _up.z,
+      speedMph: tel.speedMph,
+      yVel: lv.GetY(),
+      contact: tel.contact,
+      wheelTravelIn: tel.suspIn,
+      grounded: tel.contact.some((c: boolean) => c),
+    };
+  }
+
   function stepPhysics(dt: number) {
     latchPrevTransform(truck);
     const inp = inputs.sample(dt);
     inputs.lastSpeed = truck.telemetry().speedMph * 0.44704;
-    truck.drive(inp.forward, inp.right, inp.brake, inp.handbrake);
+    if (game.phase === 'running') {
+      truck.drive(inp.forward, inp.right, inp.brake, inp.handbrake);
+    } else {
+      truck.drive(0, 0, 1, 1); // brakes held while the clock is not running
+    }
     ctx.jolt.Step(dt, 1);
     readBodyTransform(truck);
+    afterStep(dt);
+  }
+
+  /** Everything that reads the freshly stepped world: dirt ruts, crush cars, run rules. */
+  function afterStep(dt: number) {
+    const tel = truck.telemetry();
+    const speedMps = tel.speedMph * 0.44704;
+    const bp = truck.body.GetPosition();
+    _bp.set(bp.GetX(), bp.GetY(), bp.GetZ());
+    // tire stamps: wheel x/z comes from the body transform + the fixed hub offsets
+    for (let i = 0; i < 4; i++) {
+      if (!tel.contact[i]) continue;
+      const sx = i % 2 === 0 ? 1 : -1;
+      const sz = i < 2 ? 1 : -1;
+      _wp.set(sx * TRUCK.track * 0.5, -0.7, sz * TRUCK.wheelbase * 0.5).applyQuaternion(_q).add(_bp);
+      const dig = 0.00022 + Math.min(0.0024, (tel.wheelSlip[i] ?? 0) * 0.0010);
+      arena.dirt.stamp(_wp.x, _wp.z, dig, 0.55);
+    }
+    const crushEvents = arena.cars.update(dt, _bp, speedMps);
+    if (crushEvents > 0) game.noteObstacles(crushEvents);
+
+    const snap = snapshot();
+    // landing thump
+    if (prevAirborne && snap.grounded) {
+      const s = Math.min(1, Math.abs(prevYVel) / 11);
+      if (s > 0.18) audio.impact(s);
+    }
+    prevAirborne = !snap.grounded;
+    prevYVel = snap.yVel;
+
+    replay.push(_bp.x, _bp.y, _bp.z, _q.x, _q.y, _q.z, _q.w);
+    game.update(dt, snap, resetTruck);
   }
 
   function updateHud(tel: any, inp: any) {
@@ -115,10 +203,10 @@ async function main() {
       const avg = tel.suspIn.reduce((a: number, b: number) => a + b, 0) / 4;
       suspEl.textContent = avg.toFixed(1);
     }
-    const airEl = document.getElementById('airT'); if (airEl) airEl.textContent = airTime.toFixed(1);
-    const bestEl = document.getElementById('airBest'); if (bestEl) bestEl.textContent = bestAir.toFixed(1);
+    const airEl = document.getElementById('airT'); if (airEl) airEl.textContent = game.stats.airTime.toFixed(1);
+    const bestEl = document.getElementById('airBest'); if (bestEl) bestEl.textContent = game.stats.maxAir.toFixed(1);
     const clk = document.getElementById('clockT'); if (clk) {
-      const t = Math.max(0, timer);
+      const t = Math.max(0, game.timer);
       clk.textContent = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
     }
   }
@@ -161,11 +249,33 @@ async function main() {
   let lastNow = performance.now();
   let frameCount = 0;
 
+  let replayAngle = 0;
+
+  function playReplayFrame(dt: number) {
+    const fr = replay.sample(dt, 120);
+    const msg = document.getElementById('msg');
+    if (!fr) {
+      if (msg) { msg.style.opacity = '0'; msg.textContent = ''; }
+      return;
+    }
+    if (msg) { msg.style.opacity = '1'; msg.textContent = 'REPLAY'; }
+    truck.root.position.set(fr.x, fr.y, fr.z);
+    truck.root.quaternion.set(fr.qx, fr.qy, fr.qz, fr.qw);
+    replayAngle += dt * 0.42;
+    const r = 13.5;
+    camera.position.set(fr.x + Math.cos(replayAngle) * r, fr.y + 3.6, fr.z + Math.sin(replayAngle) * r);
+    camera.lookAt(fr.x, fr.y + 1.3, fr.z);
+    fireworks.update(dt);
+    renderer.render(scene, camera);
+    frameCount++;
+  }
+
   function frame() {
     requestAnimationFrame(frame);
     const now = performance.now();
     const dt = Math.min((now - lastNow) / 1000, 0.05);
     lastNow = now;
+    if (replay.playing) { playReplayFrame(dt); return; }
     acc += dt;
     let steps = 0;
     while (acc >= FIXED_DT && steps < MAX_STEPS_PER_FRAME) {
@@ -173,26 +283,20 @@ async function main() {
       acc -= FIXED_DT;
       steps++;
       if (steps === 1) {
-        const tel = truck.telemetry();
-        const inAir = !tel.contact.some((c: boolean) => c);
-        if (inAir && tel.speedMph > 3) {
-          airTime += FIXED_DT;
-          bestAir = Math.max(bestAir, airTime);
-        } else {
-          airTime = 0;
-        }
-        if (runStarted && timer > 0) timer = Math.max(0, timer - FIXED_DT);
-        if (!runStarted && Math.abs(tel.speedMph) > 2) runStarted = true;
+        ui.setCountdown(game.phase === 'countdown' ? game.countdown : 0);
       }
     }
     if (steps === 0) { /* sub-step frame, nothing to do */ }
 
     applyInterpolatedTransform(truck, acc / FIXED_DT);
     truck.updateWheels();
+    arena.dirt.flush();
     updateCamera(dt);
+    fireworks.update(dt);
 
     const tel = truck.telemetry();
     updateHud(tel, null);
+    audio.update(tel.rpm, game.phase === 'running' ? inputs.lastThrottle : 0, tel.speedMph * 0.44704, game.phase === 'running');
 
     renderer.render(scene, camera);
     frameCount++;
@@ -206,7 +310,7 @@ async function main() {
 
   // ---------- debug / verification handle ----------
   (window as any).__MJ = {
-    THREE, scene, camera, renderer, ctx, truck, inputs,
+    THREE, scene, camera, renderer, ctx, truck, inputs, game, ui, arena,
     get frame() { return frameCount; },
     state() {
       const t = truck.telemetry();
@@ -218,7 +322,8 @@ async function main() {
         fwd: { x: f.x, y: f.y, z: f.z },
         speedMph: t.speedMph, rpm: t.rpm, gear: t.gear,
         suspIn: t.suspIn, contact: t.contact, steerMode: truck.steerMode,
-        timer, airTime, bestAir, camMode,
+        timer: game.timer, airTime: game.stats.airTime, bestAir: game.stats.maxAir, camMode,
+        phase: game.phase, stats: game.stats, lastResult: game.lastResult,
       };
     },
     /** Run N fixed steps with a fixed input, synchronously (headless testing). */
@@ -229,6 +334,7 @@ async function main() {
         truck.drive(inp.forward, inp.right, inp.brake, inp.handbrake);
         ctx.jolt.Step(FIXED_DT, 1);
         readBodyTransform(truck);
+        afterStep(FIXED_DT);
       }
       applyInterpolatedTransform(truck, 1);
       truck.updateWheels();
@@ -257,6 +363,16 @@ async function main() {
       if (p && l) { freeCam.pos.set(p[0], p[1], p[2]); freeCam.look.set(l[0], l[1], l[2]); }
     },
     press(key: string, down = true) { if (down) inputs.keys.add(key); else inputs.keys.delete(key); },
+    /** Start an event programmatically (headless tests). */
+    startEvent(names: string[], practice = false) {
+      resetTruck();
+      game.beginEvent(names, practice);
+      if (game.phase === 'countdown') game.countdown = 0.02;
+    },
+    nextDriver() { resetTruck(); game.nextDriver(); if (game.phase === 'countdown') game.countdown = 0.02; },
+    endRunNow(reason: 'clock' | 'rollover' = 'clock') { game.endRun(reason); },
+    startReplay(seconds = 8) { return replay.start(seconds); },
+    replay, fireworks,
     keyAction(a: 'steerMode' | 'camera' | 'reset') { inputs['emit'](a); },
   };
 
