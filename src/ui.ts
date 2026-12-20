@@ -34,14 +34,14 @@ export class Ui {
       const raw = localStorage.getItem('mj-names');
       if (raw) {
         this.names = JSON.parse(raw);
-        const inputs = document.querySelectorAll<HTMLInputElement>('.name');
+        const inputs = document.querySelectorAll<HTMLInputElement>('input.name');
         inputs.forEach((inp, i) => { inp.value = this.names[i] ?? ''; });
       }
     } catch { /* ignore */ }
   }
 
   private start() {
-    const inputs = [...document.querySelectorAll<HTMLInputElement>('.name')];
+    const inputs = [...document.querySelectorAll<HTMLInputElement>('input.name')];
     const names = inputs.map((i) => i.value.trim()).filter((n) => n.length > 0);
     if (names.length === 0) names.push('Driver 1');
     this.names = inputs.map((i) => i.value.trim());
