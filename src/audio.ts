@@ -1,120 +1,520 @@
-/** Procedural WebAudio: blown big-block engine, blower whine, crowd, impact thumps, tire scrub, bottom-out clank. No sample files. */
+/**
+ * Procedural game audio: blown big-block V8, blower whine, transmission, tyre/dirt rumble,
+ * overrun crackle, air-time wind, crowd, landing/crush impacts, chassis clank, stadium reverb. No
+ * sample files (the engine wavetables are synthesised at unlock; the reverb impulse is generated
+ * in code).
+ *
+ * iOS: the AudioContext is NOT created here — `audioIOS.ts` creates it lazily inside the first
+ * real gesture (touchend/click), plays a buffer of silence to open the hardware path and
+ * resumes; this module only builds the graph once that context exists. See audioIOS.ts.
+ *
+ * Engine: `audioEngine.ts` — a firing-order wavetable engine built from stock nodes (always
+ * available) with an AudioWorklet combustion-pulse synth layered on top when `audioWorklet`
+ * exists (it does not over plain http:// on an iPhone — that is a secure-context API).
+ *
+ * Public API is unchanged: start(), resume(), update(rpm, throttle, speedMph, running),
+ * impact(strength, kind), scrub(amount), bottomOut(), cheer(amount, dur).
+ */
+
+import { AudioUnlock, UnlockDebug } from './audioIOS';
+import {
+  NativeEngine, WorkletEngine, loadEngineWorklet, V8_CROSS,
+  EngineVoice, EngineSpec,
+} from './audioEngine';
 
 /** Flavour for impact(): loose dirt thud (default) or a metallic chassis clang. */
 export type ImpactKind = 'dirt' | 'metal';
 
+/** Optional live state from the truck telemetry (all fields optional — the old 4-arg call works). */
+export interface EngineExtra {
+  /** Current gear (Jolt: 1..3, 0 neutral, <0 reverse). Drives the transmission whine. */
+  gear?: number;
+  /** Wheel contact flags — any false means the truck is in the air. */
+  contact?: boolean[];
+  /** Per-wheel slip magnitude, used for the dirt rumble grain. */
+  wheelSlip?: number[];
+  airTime?: number;
+}
+
+export interface AudioDebug extends UnlockDebug {
+  /** AudioNode objects created on the context since boot (graph + one-shots). */
+  nodes: number;
+  /** Nodes live in the persistent graph. */
+  graphNodes: number;
+  /** Which engine backend is driving: 'native' | 'worklet' | 'none'. */
+  engine: string;
+  worklet: string;
+  oneShots: number;
+  /** Overrun crackle pops fired since boot. */
+  crackle: number;
+  built: boolean;
+}
+
+const REDLINE_RPM = 7000;
+const MAX_ONESHOTS_PER_WINDOW = 8;
+const ONESHOT_WINDOW_MS = 200;
+
+// ------------------------------------------------------------------ node counter ---
+// Dev-only instrumentation so "how many audio nodes did we create" is measurable from the page
+// (`window.__AUDIO__.debug().nodes`) instead of guessed.
+
+const COUNTED_FACTORIES = [
+  'createGain', 'createOscillator', 'createBiquadFilter', 'createBufferSource', 'createConvolver',
+  'createWaveShaper', 'createDelay', 'createAnalyser', 'createDynamicsCompressor',
+  'createStereoPanner', 'createConstantSource', 'createChannelMerger', 'createChannelSplitter',
+];
+
+interface Counter { nodes: number }
+
+function installNodeCounter(ctx: any, counter: Counter): void {
+  for (const name of COUNTED_FACTORIES) {
+    const orig = ctx[name];
+    if (typeof orig !== 'function') continue;
+    ctx[name] = function patched(this: any, ...args: any[]) {
+      counter.nodes++;
+      return orig.apply(ctx, args);
+    };
+  }
+}
+
+// ------------------------------------------------------------------ stadium impulse ---
+
+function makeStadiumImpulse(ctx: BaseAudioContext, seconds = 1.25, decay = 4.2): AudioBuffer {
+  const sr = ctx.sampleRate;
+  const len = Math.max(64, Math.floor(sr * seconds));
+  const buf = ctx.createBuffer(2, len, sr);
+  const preDelay = Math.floor(sr * 0.022);         // the bowl arrives a beat after the direct sound
+  let seed = 0x2545f491;
+  const rnd = () => {
+    seed ^= seed << 13; seed >>>= 0;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5; seed >>>= 0;
+    return seed / 2147483648 - 1;
+  };
+  for (let ch = 0; ch < 2; ch++) {
+    const d = buf.getChannelData(ch);
+    let lp = 0;
+    for (let i = preDelay; i < len; i++) {
+      const t = (i - preDelay) / sr;
+      const env = Math.exp(-t * decay) * (1 - Math.exp(-t * 90));
+      const x = rnd() * env;
+      lp += (x - lp) * 0.34;                        // darken the diffuse tail
+      d[i] = lp;
+    }
+    // a few discrete early reflections off the bowl (keeps it from being a noise wash)
+    const taps = [0.031, 0.047, 0.071, 0.103];
+    for (let k = 0; k < taps.length; k++) {
+      const at = Math.floor(sr * (taps[k] + ch * 0.006));
+      if (at < len) d[at] += (k % 2 ? -0.3 : 0.34) * Math.pow(0.72, k);
+    }
+  }
+  return buf;
+}
+
+function clamp01(v: number): number { return v < 0 ? 0 : v > 1 ? 1 : v; }
+function clamp(v: number, lo: number, hi: number): number { return v < lo ? lo : v > hi ? hi : v; }
+
+// ------------------------------------------------------------------ audio engine ---
+
 export class EngineAudio {
-  ctx: AudioContext | null = null;
+  /** Live AudioContext, or null until the first user gesture (see audioIOS.ts). */
+  get ctx(): AudioContext | null { return this.unlock.ctx; }
+  set ctx(v: AudioContext | null) { this.unlock.ctx = v; }
+
+  /** True once the graph exists. */
+  get started(): boolean { return this.built; }
+
+  unlock: AudioUnlock;
+  built = false;
+  running = false;
+
+  private engineSpec: EngineSpec;
+  private counter: Counter = { nodes: 0 };
   private master!: GainNode;
-  private engGain!: GainNode;
-  private oscs: OscillatorNode[] = [];
-  private oscGains: GainNode[] = [];
-  private lp!: BiquadFilterNode;
-  private whineGain!: GainNode;
+  private engBus!: GainNode;
+  private engMix!: GainNode;
+  private verbIn!: GainNode;
+  private conv!: ConvolverNode;
+
+  private voice: EngineVoice | null = null;
+  private workletReason = 'not attempted';
+  private workletActive = false;
+
+  // stems
+  private intakeGain!: GainNode;
+  private raspGain!: GainNode;
+  private intakeBp!: BiquadFilterNode;
+  private raspBp!: BiquadFilterNode;
+  private blowerOsc!: OscillatorNode;
+  private blowerGain!: GainNode;
+  private transOsc!: OscillatorNode;
+  private transGain!: GainNode;
+  private rumbleLp!: BiquadFilterNode;
+  private rumbleGain!: GainNode;
+  private windBp!: BiquadFilterNode;
+  private windGain!: GainNode;
   private crowdGain!: GainNode;
   private crowdFilter!: BiquadFilterNode;
-  private noiseBuf!: AudioBuffer;
-  private started = false;
+  private limitOsc!: OscillatorNode;
+  private limitDepth!: GainNode;
 
-  /** Must be called from a user gesture (iOS/Chrome autoplay policy). */
-  start() {
-    if (this.started) return;
-    try {
-      const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
-      this.ctx = new Ctx();
-    } catch { return; }
-    const ctx = this.ctx!;
-    this.started = true;
+  private noiseBuf!: AudioBuffer;
+  private graphNodes = 0;
+  private oneShotStamps: number[] = [];
+  private oneShotCount = 0;
+  private lastRpm = 0;
+  /** ctx.currentTime at which the next overrun crackle pop may fire (0 = armed). */
+  private crackleNextAt = 0;
+  private crackleCount = 0;
+  /** Throttle on the previous frame — a lift-off from load arms the overrun crackle. */
+  private prevThr = 0;
+  /** ctx.currentTime until which the overrun crackle is armed. */
+  private overrunUntil = 0;
+
+  constructor(spec: EngineSpec = V8_CROSS) {
+    this.engineSpec = spec;
+    this.unlock = new AudioUnlock({
+      build: (ctx) => this.buildGraph(ctx),
+      onRunning: () => this.onRunning(),
+      onStopped: () => { this.running = false; },
+    });
+    // Document-level, capture-phase listeners. No AudioContext is created here — the listeners
+    // only fire on a real gesture.
+    this.unlock.install();
+    this.publishDebug();
+  }
+
+  // ------------------------------------------------------------------ lifecycle ---
+
+  /**
+   * Classic entry point, still called from the START handler. Legal only inside/near a gesture:
+   * outside one it is a no-op (an AudioContext born outside a gesture is dead on iOS, and the
+   * next touch creates it anyway).
+   */
+  start(): void {
+    const ctx = this.unlock.ensure();
+    if (!ctx) return;
+    this.unlock.unlock('start', true);
+  }
+
+  /** Resume an existing context. Never creates one. */
+  resume(): void {
+    this.unlock.recheck('resume');
+  }
+
+  /** Explicit unlock hook for app code: wire it to a tap/click on the canvas or START. */
+  unlockAudio(reason = 'app'): boolean {
+    return this.unlock.unlock(reason, true);
+  }
+
+  state(): string {
+    return this.unlock.ctx ? this.unlock.ctx.state : 'none';
+  }
+
+  private onRunning(): void {
+    this.running = true;
+    if (!this.workletActive && this.workletReason === 'not attempted') this.tryWorklet();
+  }
+
+  /** Load the combustion-pulse worklet; keep the native engine if anything goes wrong. */
+  private tryWorklet(): void {
+    const ctx = this.unlock.ctx;
+    if (!ctx) return;
+    this.workletReason = 'loading';
+    void loadEngineWorklet(ctx).then((res) => {
+      this.workletReason = res.reason;
+      if (!res.node || !this.engMix) return;
+      try {
+        this.counter.nodes++;
+        const wl = new WorkletEngine(ctx, this.engMix, res.node);
+        // The native engine is retired so the two never double-voice.
+        if (this.voice) this.voice.dispose();
+        this.voice = wl;
+        this.workletActive = true;
+        // The worklet renders its own intake / exhaust rasp / blower stems.
+        const t = ctx.currentTime;
+        this.intakeGain.gain.setTargetAtTime(0, t, 0.02);
+        this.raspGain.gain.setTargetAtTime(0, t, 0.02);
+        this.blowerGain.gain.setTargetAtTime(0, t, 0.02);
+        this.publishDebug();
+      } catch (e) {
+        this.workletReason = 'node failed: ' + ((e as any)?.message || e);
+      }
+    });
+  }
+
+  // ------------------------------------------------------------------ graph ---
+
+  /** Build the whole persistent graph on the freshly unlocked context. */
+  private buildGraph(ctx: AudioContext): void {
+    if (this.built) return;
+    this.built = true;
+    installNodeCounter(ctx as any, this.counter);
 
     this.master = ctx.createGain();
     this.master.gain.value = 0.85;
     this.master.connect(ctx.destination);
 
-    // ---- noise buffer (used for blower whine + crowd + impacts + scrub) ----
-    const len = ctx.sampleRate * 2;
+    // ---- stadium: generated impulse, sent from the bus ----
+    this.conv = ctx.createConvolver();
+    this.conv.buffer = makeStadiumImpulse(ctx);
+    this.verbIn = ctx.createGain();
+    this.verbIn.gain.value = 0.3;
+    this.engBus = ctx.createGain();
+    this.engBus.gain.value = 1;
+    // dry to the master, plus a reverb send into the generated stadium impulse
+    this.engBus.connect(this.master);
+    this.engBus.connect(this.verbIn);
+    this.verbIn.connect(this.conv);
+    this.conv.connect(this.master);
+
+    // ---- engine mix (the load stage everything engine-side lands on) ----
+    this.engMix = ctx.createGain();
+    this.engMix.gain.value = 0.9;
+    this.engMix.connect(this.engBus);
+
+    // ---- noise source buffer (shared by every noise stem and one-shot) ----
+    const len = Math.floor(ctx.sampleRate * 2);
     this.noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const d = this.noiseBuf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    const nd = this.noiseBuf.getChannelData(0);
+    for (let i = 0; i < len; i++) nd[i] = Math.random() * 2 - 1;
 
-    // ---- engine: fired big-block V8 = 3 layered oscillators through a soft clipper ----
-    this.engGain = ctx.createGain();
-    this.engGain.gain.value = 0.0;
-    this.lp = ctx.createBiquadFilter();
-    this.lp.type = 'lowpass';
-    this.lp.frequency.value = 900;
-    this.lp.Q.value = 1.1;
-    const shaper = ctx.createWaveShaper();
-    const curve = new Float32Array(1024);
-    for (let i = 0; i < 1024; i++) {
-      const x = (i / 1023) * 2 - 1;
-      curve[i] = Math.tanh(x * 2.2); // gentle growl
-    }
-    shaper.curve = curve;
-    this.engGain.connect(shaper);
-    shaper.connect(this.lp);
-    this.lp.connect(this.master);
+    // ---- engine: firing-order wavetable banks (stock nodes, always available) ----
+    this.voice = new NativeEngine(ctx, this.engMix, this.engineSpec);
 
-    const ratios = [1, 0.5, 2.02, 3.01];
-    const gains = [0.55, 0.5, 0.22, 0.12];
-    const types: OscillatorType[] = ['sawtooth', 'square', 'sawtooth', 'square'];
-    for (let i = 0; i < ratios.length; i++) {
-      const o = ctx.createOscillator();
-      o.type = types[i];
-      o.frequency.value = 60 * ratios[i];
-      const g = ctx.createGain();
-      g.gain.value = gains[i];
-      o.connect(g); g.connect(this.engGain);
-      o.start();
-      this.oscs.push(o);
-      this.oscGains.push(g);
-    }
+    // ---- rev limiter chop for the native path: audio-rate square on the engine mix ----
+    this.limitOsc = ctx.createOscillator();
+    this.limitOsc.type = 'square';
+    this.limitOsc.frequency.value = 26;
+    this.limitDepth = ctx.createGain();
+    this.limitDepth.gain.value = 0;
+    this.limitOsc.connect(this.limitDepth);
+    this.limitDepth.connect(this.engMix.gain);
+    this.limitOsc.start();
 
-    // ---- supercharger whine: bandpassed noise that tracks RPM ----
-    const whine = ctx.createBufferSource();
-    whine.buffer = this.noiseBuf;
-    whine.loop = true;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 2600;
-    bp.Q.value = 6;
-    this.whineGain = ctx.createGain();
-    this.whineGain.gain.value = 0.0;
-    whine.connect(bp); bp.connect(this.whineGain); this.whineGain.connect(this.master);
-    whine.start();
+    const noiseSrc = (rate: number, loopOffset: number): AudioBufferSourceNode => {
+      const s = ctx.createBufferSource();
+      s.buffer = this.noiseBuf;
+      s.loop = true;
+      s.playbackRate.value = rate;
+      s.start(ctx.currentTime, loopOffset);
+      return s;
+    };
 
-    // ---- crowd: filtered noise bed ----
-    const crowd = ctx.createBufferSource();
-    crowd.buffer = this.noiseBuf;
-    crowd.loop = true;
-    crowd.playbackRate.value = 0.7;
+    // ---- intake roar: broad noise band that follows throttle ----
+    this.intakeBp = ctx.createBiquadFilter();
+    this.intakeBp.type = 'bandpass';
+    this.intakeBp.frequency.value = 420;
+    this.intakeBp.Q.value = 0.85;
+    this.intakeGain = ctx.createGain();
+    this.intakeGain.gain.value = 0;
+    noiseSrc(1.0, 0.0).connect(this.intakeBp);
+    this.intakeBp.connect(this.intakeGain);
+    this.intakeGain.connect(this.engMix);
+
+    // ---- exhaust rasp: narrow band around 3.4x the firing frequency ----
+    this.raspBp = ctx.createBiquadFilter();
+    this.raspBp.type = 'bandpass';
+    this.raspBp.frequency.value = 600;
+    this.raspBp.Q.value = 1.7;
+    this.raspGain = ctx.createGain();
+    this.raspGain.gain.value = 0;
+    noiseSrc(1.2, 0.7).connect(this.raspBp);
+    this.raspBp.connect(this.raspGain);
+    this.raspGain.connect(this.engMix);
+
+    // ---- supercharger / blower whine: a sine that tracks rpm ----
+    this.blowerOsc = ctx.createOscillator();
+    this.blowerOsc.type = 'sine';
+    this.blowerOsc.frequency.value = 620;
+    this.blowerGain = ctx.createGain();
+    this.blowerGain.gain.value = 0;
+    this.blowerOsc.connect(this.blowerGain);
+    this.blowerGain.connect(this.engMix);
+    this.blowerOsc.start();
+
+    // ---- transmission whine: gear-mesh tone, independent of engine load ----
+    this.transOsc = ctx.createOscillator();
+    this.transOsc.type = 'sawtooth';
+    this.transOsc.frequency.value = 700;
+    const transLp = ctx.createBiquadFilter();
+    transLp.type = 'lowpass';
+    transLp.frequency.value = 2600;
+    transLp.Q.value = 3.5;
+    this.transGain = ctx.createGain();
+    this.transGain.gain.value = 0;
+    this.transOsc.connect(transLp);
+    transLp.connect(this.transGain);
+    this.transGain.connect(this.engBus);
+    this.transOsc.start();
+
+    // ---- tyres on the deformable dirt ----
+    this.rumbleLp = ctx.createBiquadFilter();
+    this.rumbleLp.type = 'lowpass';
+    this.rumbleLp.frequency.value = 190;
+    this.rumbleLp.Q.value = 0.9;
+    this.rumbleGain = ctx.createGain();
+    this.rumbleGain.gain.value = 0;
+    noiseSrc(0.8, 1.1).connect(this.rumbleLp);
+    this.rumbleLp.connect(this.rumbleGain);
+    this.rumbleGain.connect(this.engBus);
+
+    // ---- wind: air time and speed ----
+    this.windBp = ctx.createBiquadFilter();
+    this.windBp.type = 'bandpass';
+    this.windBp.frequency.value = 640;
+    this.windBp.Q.value = 0.5;
+    this.windGain = ctx.createGain();
+    this.windGain.gain.value = 0;
+    noiseSrc(1.0, 0.35).connect(this.windBp);
+    this.windBp.connect(this.windGain);
+    this.windGain.connect(this.engBus);
+
+    // ---- crowd bed ----
     this.crowdFilter = ctx.createBiquadFilter();
     this.crowdFilter.type = 'bandpass';
     this.crowdFilter.frequency.value = 620;
     this.crowdFilter.Q.value = 0.6;
     this.crowdGain = ctx.createGain();
     this.crowdGain.gain.value = 0.05;
-    crowd.connect(this.crowdFilter); this.crowdFilter.connect(this.crowdGain);
-    this.crowdGain.connect(this.master);
-    crowd.start();
+    noiseSrc(0.7, 1.6).connect(this.crowdFilter);
+    this.crowdFilter.connect(this.crowdGain);
+    this.crowdGain.connect(this.engBus);
+
+    this.graphNodes = this.counter.nodes;
+    this.publishDebug();
   }
 
-  resume() { this.ctx?.resume?.(); }
+  // ------------------------------------------------------------------ per frame ---
 
-  /** Feed live engine state every frame. */
-  update(rpm: number, throttle: number, speedMps: number, running: boolean) {
-    if (!this.started || !this.ctx) return;
-    const ctx = this.ctx;
+  /**
+   * Feed live engine state every frame.
+   * @param rpm engine rpm (Jolt GetCurrentRPM)
+   * @param throttle 0..1
+   * @param speedMps vehicle speed in m/s
+   * @param running true while the event is live (idle otherwise)
+   * @param extra optional telemetry (gear / wheel contact / slip) — the 4-argument call still works
+   */
+  update(rpm: number, throttle: number, speedMps: number, running: boolean, extra?: EngineExtra): void {
+    const ctx = this.unlock.ctx;
+    if (!this.built || !ctx) return;
     const t = ctx.currentTime;
-    const fire = Math.max(18, (rpm / 60) * 4); // V8 firing frequency (4 events / rev)
-    for (let i = 0; i < this.oscs.length; i++) {
-      const r = [1, 0.5, 2.02, 3.01][i];
-      this.oscs[i].frequency.setTargetAtTime(fire * r, t, 0.04);
+    const r = rpm > 1 ? rpm : 1;
+    const thr = clamp01(throttle || 0);
+    const sp = speedMps > 0 ? speedMps : 0;
+    const rn = clamp01(r / REDLINE_RPM);
+    const load = running ? 0.34 + 0.66 * thr : 0.25;
+    this.lastRpm = r;
+
+    // ---- engine ----
+    if (this.voice) this.voice.update(r, thr, load);
+
+    // ---- rev limiter (native path only; the worklet chops on its own audio clock) ----
+    if (!this.workletActive) {
+      const limiting = r > REDLINE_RPM * 0.965;
+      const base = 0.9;
+      this.engMix.gain.setTargetAtTime(limiting ? base * 0.5 : base, t, 0.05);
+      this.limitDepth.gain.setTargetAtTime(limiting ? base * 0.42 : 0, t, 0.04);
+
+      // ---- engine stems the worklet would otherwise render ----
+      this.intakeGain.gain.setTargetAtTime(0.03 + 0.11 * thr * (0.3 + 0.7 * rn), t, 0.07);
+      this.intakeBp.frequency.setTargetAtTime(240 + 900 * rn, t, 0.08);
+      this.raspGain.gain.setTargetAtTime(0.02 + 0.11 * load * rn, t, 0.07);
+      this.raspBp.frequency.setTargetAtTime(clamp((r / 15) * 3.4, 180, 6200), t, 0.06);
+      this.blowerOsc.frequency.setTargetAtTime(clamp((r / 60) * 31, 120, 5200), t, 0.05);
+      this.blowerGain.gain.setTargetAtTime(0.006 + 0.075 * (0.25 + 0.75 * thr) * rn, t, 0.07);
     }
-    const load = running ? 0.35 + 0.65 * Math.min(1, throttle) : 0.25;
-    this.engGain.gain.setTargetAtTime(load * 0.35, t, 0.08);
-    this.lp.frequency.setTargetAtTime(500 + Math.min(4200, rpm * 0.75) + throttle * 900, t, 0.06);
-    this.whineGain.gain.setTargetAtTime(0.02 + Math.min(0.05, speedMps * 0.004) + throttle * 0.02, t, 0.08);
-    this.crowdGain.gain.setTargetAtTime(0.045 + Math.min(0.05, speedMps * 0.002), t, 0.4);
+
+    // ---- transmission whine: gear-mesh tone, drops a step on every upshift ----
+    const gear = extra?.gear ?? 1;
+    const ratio = gear === 2 ? 1.46 : gear === 3 ? 1.0 : 2.46;
+    const meshHz = clamp((r / ratio) / 60 * 34, 90, 3200);
+    this.transOsc.frequency.setTargetAtTime(meshHz, t, 0.05);
+    this.transGain.gain.setTargetAtTime(clamp01(0.004 + 0.022 * rn + sp * 0.0006), t, 0.1);
+
+    // ---- tyres on dirt: contact + speed, grittier with slip ----
+    const contact = extra?.contact;
+    let grounded = 1;
+    if (contact && contact.length) {
+      let c = 0;
+      for (let i = 0; i < contact.length; i++) if (contact[i]) c++;
+      grounded = c / contact.length;
+    }
+    let slip = 0;
+    const slips = extra?.wheelSlip;
+    if (slips && slips.length) {
+      for (let i = 0; i < slips.length; i++) { const v = slips[i] || 0; if (v > slip) slip = v; }
+      slip = clamp01(slip);
+    }
+    const roll = clamp01(sp / 16);
+    this.rumbleGain.gain.setTargetAtTime(grounded * (0.02 + 0.09 * roll + 0.05 * slip * roll), t, 0.1);
+    this.rumbleLp.frequency.setTargetAtTime(120 + 150 * roll + 220 * slip, t, 0.1);
+
+    // ---- wind: speed plus air time ----
+    const air = contact && contact.length ? grounded < 0.25 : false;
+    this.windGain.gain.setTargetAtTime(0.004 + 0.05 * clamp01(sp / 30) + (air ? 0.035 : 0), t, 0.25);
+    this.windBp.frequency.setTargetAtTime(420 + 320 * clamp01(sp / 30) + (air ? 260 : 0), t, 0.3);
+
+    // ---- crowd ----
+    this.crowdGain.gain.setTargetAtTime(0.04 + Math.min(0.05, sp * 0.002), t, 0.4);
+
+    // ---- overrun crackle: unburnt fuel lighting off in a hot exhaust when the throttle snaps
+    // shut at speed. A lift-off from load at rpm arms it for ~1.6 s; pops are gated on the audio
+    // clock (never per frame) and share the one-shot budget with impacts. ----
+    if (this.prevThr > 0.25 && thr < 0.12 && r > 2200) this.overrunUntil = t + 1.6;
+    if (t < this.overrunUntil && thr < 0.2 && r > 1800) this.maybeCrackle(t, r);
+    this.prevThr = thr;
+  }
+
+  /**
+   * One overrun pop — a narrow, very short noise burst (the "crack"), brighter at higher rpm.
+   * Allocates nodes only when a pop actually fires, never on the frames in between.
+   */
+  private maybeCrackle(t: number, r: number): void {
+    if (t < this.crackleNextAt) return;
+    const rn = clamp01(r / REDLINE_RPM);
+    // 45–140 ms apart, tightening as the revs climb
+    this.crackleNextAt = t + 0.045 + Math.random() * (0.095 - 0.06 * rn);
+    if (!this.allowOneShot()) return;
+    const ctx = this.unlock.ctx!;
+    const s = 0.35 + 0.65 * rn;
+    const b = 0.6 + Math.random() * 0.8;
+
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.playbackRate.value = 0.7 + Math.random() * 0.8;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = clamp(1100 + 1500 * rn + Math.random() * 700, 400, 5200);
+    bp.Q.value = 5.5 + Math.random() * 5;                 // narrow: a crack, not a hiss
+
+    const dur = 0.018 + Math.random() * 0.026;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.075 * s * b, t + 0.002);   // 2 ms attack
+    g.gain.exponentialRampToValueAtTime(0.0006, t + dur);
+
+    src.connect(bp); bp.connect(g); g.connect(this.engBus);
+    src.start(t, Math.random() * 1.8, dur + 0.01);
+    src.stop(t + dur + 0.02);
+    this.dispose(src, bp, g);
+    this.crackleCount++;
+  }
+
+  // ------------------------------------------------------------------ one-shots ---
+
+  /** Rate limit so a pile-up of debris cannot spawn an unbounded number of voices. */
+  private allowOneShot(): boolean {
+    const ctx = this.unlock.ctx;
+    if (!this.built || !ctx) return false;
+    const now = performance.now();
+    const stamps = this.oneShotStamps;
+    while (stamps.length && now - stamps[0] > ONESHOT_WINDOW_MS) stamps.shift();
+    if (stamps.length >= MAX_ONESHOTS_PER_WINDOW) return false;
+    stamps.push(now);
+    this.oneShotCount++;
+    return true;
   }
 
   /**
@@ -123,9 +523,9 @@ export class EngineAudio {
    * @param kind 'dirt' (default — identical to the original voice) or 'metal'
    *             (tighter body thud, bright high-Q clang, short ringing panel overtone)
    */
-  impact(strength: number, kind: ImpactKind = 'dirt') {
-    if (!this.started || !this.ctx) return;
-    const ctx = this.ctx;
+  impact(strength: number, kind: ImpactKind = 'dirt'): void {
+    if (!this.allowOneShot()) return;
+    const ctx = this.unlock.ctx!;
     const t = ctx.currentTime;
     const s = Math.min(1, Math.max(0.15, strength));
     const metal = kind === 'metal';
@@ -138,7 +538,7 @@ export class EngineAudio {
     const g = ctx.createGain();
     g.gain.setValueAtTime((metal ? 0.24 : 0.28) * s, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + (metal ? 0.22 : 0.28));
-    thump.connect(g); g.connect(this.master);
+    thump.connect(g); g.connect(this.engBus);
     thump.start(t); thump.stop(t + 0.3);
     this.dispose(thump, g);
 
@@ -153,7 +553,7 @@ export class EngineAudio {
     const cg = ctx.createGain();
     cg.gain.setValueAtTime((metal ? 0.11 : 0.14) * s, t);
     cg.gain.exponentialRampToValueAtTime(0.001, t + (metal ? 0.22 : 0.16));
-    crunch.connect(cf); cf.connect(cg); cg.connect(this.master);
+    crunch.connect(cf); cf.connect(cg); cg.connect(this.engBus);
     crunch.start(t, Math.random(), 0.24);
     crunch.stop(t + 0.26);
     this.dispose(crunch, cf, cg);
@@ -167,7 +567,7 @@ export class EngineAudio {
       const rg = ctx.createGain();
       rg.gain.setValueAtTime(0.05 * s, t);
       rg.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
-      ring.connect(rg); rg.connect(this.master);
+      ring.connect(rg); rg.connect(this.engBus);
       ring.start(t); ring.stop(t + 0.18);
       this.dispose(ring, rg);
     }
@@ -178,9 +578,9 @@ export class EngineAudio {
    * envelope. Call on hard lateral slip or wheelspin.
    * @param amount 0..1 — scales level, burst length and pitch (clamped to 0.05..1)
    */
-  scrub(amount = 0.5) {
-    if (!this.started || !this.ctx) return;
-    const ctx = this.ctx;
+  scrub(amount = 0.5): void {
+    if (!this.allowOneShot()) return;
+    const ctx = this.unlock.ctx!;
     const t = ctx.currentTime;
     const a = Math.min(1, Math.max(0.05, amount));
 
@@ -201,7 +601,7 @@ export class EngineAudio {
     g.gain.linearRampToValueAtTime(0.16 * a, t + 0.012); // fast 12 ms attack
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
 
-    src.connect(bp); bp.connect(g); g.connect(this.master);
+    src.connect(bp); bp.connect(g); g.connect(this.engBus);
     src.start(t, Math.random() * 1.5);
     src.stop(t + dur + 0.02);
     this.dispose(src, bp, g);
@@ -211,9 +611,9 @@ export class EngineAudio {
    * Chassis bottom-out clank: short low thud (60–90 Hz sine, ~0.12 s decay)
    * plus a metallic knock (short high-Q bandpass noise ~2.5 kHz).
    */
-  bottomOut() {
-    if (!this.started || !this.ctx) return;
-    const ctx = this.ctx;
+  bottomOut(): void {
+    if (!this.allowOneShot()) return;
+    const ctx = this.unlock.ctx!;
     const t = ctx.currentTime;
 
     // ---- low thud ----
@@ -226,7 +626,7 @@ export class EngineAudio {
     tg.gain.setValueAtTime(0.0001, t);
     tg.gain.linearRampToValueAtTime(0.22, t + 0.006); // 6 ms attack
     tg.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
-    thud.connect(tg); tg.connect(this.master);
+    thud.connect(tg); tg.connect(this.engBus);
     thud.start(t); thud.stop(t + 0.14);
     this.dispose(thud, tg);
 
@@ -241,31 +641,66 @@ export class EngineAudio {
     const kg = ctx.createGain();
     kg.gain.setValueAtTime(0.09, t);
     kg.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
-    knock.connect(kf); kf.connect(kg); kg.connect(this.master);
+    knock.connect(kf); kf.connect(kg); kg.connect(this.engBus);
     knock.start(t, Math.random() * 1.5, 0.09);
     knock.stop(t + 0.1);
     this.dispose(knock, kf, kg);
   }
 
   /** Crowd roar swell (time up, big air, score reveal). */
-  cheer(amount = 0.07, dur = 1.6) {
-    if (!this.started || !this.ctx) return;
-    const ctx = this.ctx;
+  cheer(amount = 0.07, dur = 1.6): void {
+    const ctx = this.unlock.ctx;
+    if (!this.built || !ctx) return;
     const t = ctx.currentTime;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0, t);
     g.gain.linearRampToValueAtTime(amount, t + 0.25);
     g.gain.exponentialRampToValueAtTime(0.0005, t + dur);
     this.crowdFilter.connect(g);
-    g.connect(this.master);
+    g.connect(this.engBus);
     setTimeout(() => { try { this.crowdFilter.disconnect(g); g.disconnect(); } catch { /* ignore */ } }, (dur + 0.4) * 1000);
   }
 
   /** Disconnect a one-shot voice once its source has finished, so nothing leaks. */
-  private dispose(onEnd: AudioScheduledSourceNode, ...nodes: AudioNode[]) {
+  private dispose(onEnd: AudioScheduledSourceNode, ...nodes: AudioNode[]): void {
     onEnd.onended = () => {
       try { onEnd.disconnect(); } catch { /* ignore */ }
       for (const n of nodes) { try { n.disconnect(); } catch { /* ignore */ } }
+    };
+  }
+
+  // ------------------------------------------------------------------ debug ---
+
+  debug(): AudioDebug {
+    return {
+      ...this.unlock.debug(),
+      nodes: this.counter.nodes,
+      graphNodes: this.graphNodes,
+      engine: this.voice ? this.voice.kind : 'none',
+      worklet: this.workletReason,
+      oneShots: this.oneShotCount,
+      crackle: this.crackleCount,
+      built: this.built,
+    };
+  }
+
+  /** Expose the audio state for headless verification and for the dev console. */
+  private publishDebug(): void {
+    if (typeof window === 'undefined') return;
+    const w = window as any;
+    w.__AUDIO__ = {
+      debug: () => this.debug(),
+      state: () => this.state(),
+      /** The live context (null before the first gesture) — for tests and the dev console. */
+      ctx: () => this.unlock.ctx,
+      start: () => this.start(),
+      resume: () => this.resume(),
+      unlockAudio: (r?: string) => this.unlockAudio(r ?? 'debug'),
+      update: (rpm: number, thr: number, sp = 0, run = true, extra?: EngineExtra) => this.update(rpm, thr, sp, run, extra),
+      impact: (s: number, k?: ImpactKind) => this.impact(s, k),
+      scrub: (a?: number) => this.scrub(a),
+      bottomOut: () => this.bottomOut(),
+      cheer: (a?: number, d?: number) => this.cheer(a, d),
     };
   }
 }

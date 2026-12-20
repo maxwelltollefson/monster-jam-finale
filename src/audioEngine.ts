@@ -1,0 +1,388 @@
+/**
+ * Engine synthesis: firing-order driven, no sample files.
+ *
+ * Two backends behind one interface, both driven by the same engine spec:
+ *
+ *  - `NativeEngine` — additive/firing-order wavetable engine built only from stock nodes
+ *    (two `OscillatorNode`s carrying `PeriodicWave`s whose partials are the Fourier series of
+ *    that bank's real combustion pulse train, through a waveshaper, a tracking low-pass and a
+ *    peaking EQ). 11 nodes total, no per-frame allocation, works in every browser including
+ *    iOS Safari over plain http:// (where AudioWorklet does not exist — it is secure-context
+ *    only: `BaseAudioContext.audioWorklet` is exposed only in secure contexts, and the iPhone
+ *    gets this dev server at http://<lan-ip>:8777). This is the path that always runs.
+ *
+ *  - `WorkletEngine` — an AudioWorklet firing-order pulse synth (`public/audio/engine-worklet.js`):
+ *    every combustion event is a synthesized pressure pulse fired on the audio clock at its
+ *    real crank angle, per bank, with per-cylinder header delay/pitch/level variance, exhaust
+ *    formants, intake/exhaust noise bands, blower whine and a rev-limiter chop. Used whenever
+ *    `ctx.audioWorklet` exists (desktop, https, installed PWA); the native engine is muted
+ *    under it so the two never double-voice.
+ *
+ * The firing-order model follows the approach of the MIT-licensed
+ * https://github.com/rawcommit-dev/engine-sound-synth (see public/audio/CREDITS.md); the code
+ * here is an independent implementation of that model.
+ */
+
+export interface EngineSpec {
+  /** Cylinder numbers in firing order. */
+  order: number[];
+  /** Cylinders fed by bank A (the rest are bank B). */
+  bankA: number[];
+  /** Crank degrees in one full cycle: 720 for a four-stroke. */
+  cycleDeg: number;
+}
+
+/** Blown big-block V8, cross-plane crank — the monster truck's engine. */
+export const V8_CROSS: EngineSpec = {
+  order: [1, 8, 4, 3, 6, 5, 7, 2],
+  bankA: [1, 3, 5, 7],
+  cycleDeg: 720,
+};
+
+/** Samples in one synthesised cycle of the wavetable. */
+const TABLE_N = 1024;
+/** Partials kept in the PeriodicWave. Must stay well below TABLE_N / 2. */
+const HARMONICS = 160;
+/** RPM the pulse shape is baked at; the osc frequency scales the whole table. */
+const NOMINAL_RPM = 1900;
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export interface BankTable {
+  /** cos coefficients, index 0 = DC (always 0) */
+  real: Float32Array;
+  /** sin coefficients */
+  imag: Float32Array;
+  /** magnitudes of the kept partials, for tests / debug */
+  mag: Float32Array;
+}
+
+/**
+ * One combustion event of a blown V8, as a function of time since ignition (seconds).
+ * A damped pressure pulse with a fast downward pitch sweep, a second exhaust mode and the
+ * ignition click. Everything is in "cycle time" of NOMINAL_RPM so the whole table scales.
+ */
+function pulse(d: number, f0: number, amp: number): number {
+  if (d <= 0) return 0;
+  const tau = 0.0105;                     // exhaust pressure decay
+  const sweep = 0.55;                     // pitch drop after the pop
+  const ts = 0.012;
+  // closed-form integral of f0*(1 + sweep*exp(-d/ts))
+  const ph = f0 * (d + sweep * ts * (1 - Math.exp(-d / ts)));
+  const a = Math.sin(ph * 6.283185307179586) * Math.exp(-d / tau);
+  const b = 0.42 * Math.sin(ph * 6.283185307179586 * 2.05) * Math.exp(-d / (tau * 0.45));
+  const click = 0.5 * Math.exp(-d / 0.00035);
+  return amp * (a + b + click);
+}
+
+/**
+ * Fourier series of one bank's pulse train: the partials of the *real* firing pattern, so the
+ * uneven bank intervals (bank A of a cross-plane V8 fires 270°-180°-90°-180°) put the burble and
+ * the half-order components straight into the table.
+ */
+export function buildBankTable(spec: EngineSpec, bank: 0 | 1, seed = 0x9e37): BankTable {
+  const n = spec.order.length;
+  const bankSet = new Set(bank === 0 ? spec.bankA : []);
+  const cycleT = (60 / NOMINAL_RPM) * (spec.cycleDeg / 360);
+  const fireHz = NOMINAL_RPM / 60 * (n / (spec.cycleDeg / 360)); // firing frequency
+  const f0 = fireHz * 1.02;
+
+  const rnd = mulberry32(seed ^ (bank ? 0x5bd1 : 0x1f3a));
+  // deterministic per-cylinder variance: header length, level, pitch
+  const delay = new Float64Array(n);
+  const level = new Float64Array(n);
+  const pitch = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    delay[i] = (bank ? 0.0022 : 0) + rnd() * 0.0016;   // bank B sits a header-length further back
+    level[i] = 0.92 + rnd() * 0.16;
+    pitch[i] = 0.985 + rnd() * 0.03;
+  }
+
+  const x = new Float64Array(TABLE_N);
+  let peak = 1e-9;
+  for (let i = 0; i < n; i++) {
+    const inBank = bank === 0 ? bankSet.has(spec.order[i]) : !bankSet.has(spec.order[i]);
+    if (!inBank) continue;
+    const phase = i / n;                              // crank phase of this event, in cycles
+    for (let s = 0; s < TABLE_N; s++) {
+      const t = s / TABLE_N;
+      // modular time since this cylinder fired, in cycles
+      let dt = t - phase - delay[i] / cycleT;
+      dt -= Math.floor(dt);
+      const v = pulse(dt * cycleT, f0 * pitch[i], level[i]);
+      x[s] += v;
+    }
+  }
+  for (let s = 0; s < TABLE_N; s++) { const a = Math.abs(x[s]); if (a > peak) peak = a; }
+  for (let s = 0; s < TABLE_N; s++) x[s] /= peak;
+
+  // combustion overdrive: the nonlinearity that makes the tone read as "cylinder" not "sine"
+  for (let s = 0; s < TABLE_N; s++) x[s] = Math.tanh(1.35 * x[s]);
+
+  // DC removal (Safari dislikes a non-zero DC term in a PeriodicWave)
+  let mean = 0;
+  for (let s = 0; s < TABLE_N; s++) mean += x[s];
+  mean /= TABLE_N;
+  for (let s = 0; s < TABLE_N; s++) x[s] -= mean;
+
+  const real = new Float32Array(HARMONICS + 1);
+  const imag = new Float32Array(HARMONICS + 1);
+  const mag = new Float32Array(HARMONICS + 1);
+  const k2 = (2 / TABLE_N);
+  for (let k = 1; k <= HARMONICS; k++) {
+    let re = 0, im = 0;
+    const w = (2 * Math.PI * k) / TABLE_N;
+    for (let s = 0; s < TABLE_N; s++) {
+      const a = w * s;
+      re += x[s] * Math.cos(a);
+      im += x[s] * Math.sin(a);
+    }
+    real[k] = re * k2;
+    imag[k] = im * k2;
+    mag[k] = Math.hypot(real[k], imag[k]);
+  }
+  return { real, imag, mag };
+}
+
+export interface BankWaves {
+  waveA: PeriodicWave;
+  waveB: PeriodicWave;
+  tableA: BankTable;
+  tableB: BankTable;
+}
+
+/** Build both bank wavetables for a context (defaults to every AudioContext). */
+export function makeBankWaves(ctx: BaseAudioContext, spec: EngineSpec = V8_CROSS): BankWaves {
+  const tableA = buildBankTable(spec, 0);
+  const tableB = buildBankTable(spec, 1);
+  const waveA = ctx.createPeriodicWave(tableA.real, tableA.imag, { disableNormalization: false });
+  const waveB = ctx.createPeriodicWave(tableB.real, tableB.imag, { disableNormalization: false });
+  return { waveA, waveB, tableA, tableB };
+}
+
+// --------------------------------------------------------------------------- voice ---
+
+export interface EngineVoice {
+  readonly kind: 'native' | 'worklet';
+  /** Per-frame drive. rpm in rev/min, throttle 0..1, load 0..1 (throttle or idle vacuum). */
+  update(rpm: number, throttle: number, load: number): void;
+  /** Silence this voice (e.g. the worklet took over). Keep the graph connected. */
+  mute(on: boolean): void;
+  dispose(): void;
+}
+
+/**
+ * Stock-node firing-order engine: 11 nodes, zero allocations after construction.
+ * Frequency = cycle rate (rpm / 120 for a 4-stroke V8), because the wavetable holds one full
+ * 720° cycle; the oscillator's own band-limiting keeps the 160 partials from aliasing.
+ */
+export class NativeEngine implements EngineVoice {
+  readonly kind = 'native' as const;
+  readonly nodes: AudioNode[] = [];
+
+  private oscA: OscillatorNode;
+  private oscB: OscillatorNode;
+  private gA: GainNode;
+  private gB: GainNode;
+  private sum: GainNode;
+  private drive: GainNode;
+  private shaper: WaveShaperNode;
+  private tone: BiquadFilterNode;
+  private peak: BiquadFilterNode;
+  private out: GainNode;
+  private level = 1;
+  private disposed = false;
+
+  constructor(ctx: AudioContext, dest: AudioNode, spec: EngineSpec = V8_CROSS) {
+    const { waveA, waveB } = makeBankWaves(ctx, spec);
+
+    this.gA = ctx.createGain(); this.gA.gain.value = 0.55;
+    this.gB = ctx.createGain(); this.gB.gain.value = 0.45;
+    this.oscA = ctx.createOscillator();
+    this.oscB = ctx.createOscillator();
+    this.oscA.setPeriodicWave(waveA);
+    this.oscB.setPeriodicWave(waveB);
+    this.oscA.frequency.value = 1200 / 120;
+    this.oscB.frequency.value = 1200 / 120;
+    this.oscA.connect(this.gA);
+    this.oscB.connect(this.gB);
+
+    this.sum = ctx.createGain(); this.sum.gain.value = 1;
+    this.gA.connect(this.sum);
+    this.gB.connect(this.sum);
+
+    // drive (throttle) into a fixed tanh curve — the curve is never rewritten, so no
+    // Float32Array is allocated per frame; drive is the pre-gain.
+    this.drive = ctx.createGain(); this.drive.gain.value = 0.35;
+    this.shaper = ctx.createWaveShaper();
+    const curve = new Float32Array(512);
+    for (let i = 0; i < 512; i++) {
+      const xx = (i / 511) * 2 - 1;
+      curve[i] = Math.tanh(xx * 1.55);
+    }
+    this.shaper.curve = curve;
+    this.shaper.oversample = '2x';
+    this.sum.connect(this.drive);
+    this.drive.connect(this.shaper);
+
+    this.tone = ctx.createBiquadFilter();
+    this.tone.type = 'lowpass';
+    this.tone.frequency.value = 900;
+    this.tone.Q.value = 0.9;
+    this.shaper.connect(this.tone);
+
+    this.peak = ctx.createBiquadFilter();
+    this.peak.type = 'peaking';
+    this.peak.frequency.value = 1150;
+    this.peak.Q.value = 1.1;
+    this.peak.gain.value = 6;
+    this.tone.connect(this.peak);
+
+    this.out = ctx.createGain();
+    this.out.gain.value = 0;
+    this.peak.connect(this.out);
+    this.out.connect(dest);
+
+    this.oscA.start();
+    this.oscB.start();
+
+    this.nodes.push(this.oscA, this.oscB, this.gA, this.gB, this.sum, this.drive, this.shaper,
+      this.tone, this.peak, this.out);
+  }
+
+  update(rpm: number, throttle: number, load: number): void {
+    if (this.disposed) return;
+    const t = (this.oscA.context as AudioContext).currentTime;
+    const r = rpm > 1 ? rpm : 1;
+    const cyc = r / 120;                                  // 720° cycles per second
+    const thr = throttle < 0 ? 0 : throttle > 1 ? 1 : throttle;
+    const ld = load < 0 ? 0 : load > 1 ? 1 : load;
+    const rn = Math.min(1, r / 7000);
+    const tc = 0.035;
+    this.oscA.frequency.setTargetAtTime(cyc, t, tc);
+    this.oscB.frequency.setTargetAtTime(cyc * 1.0015, t, tc); // tiny detune = width
+    this.drive.gain.setTargetAtTime(0.22 + 0.62 * thr + 0.16 * rn, t, 0.06);
+    this.tone.frequency.setTargetAtTime(420 + 5200 * rn + 900 * thr, t, 0.05);
+    this.peak.frequency.setTargetAtTime(620 + 1500 * rn, t, 0.08);
+    this.peak.gain.setTargetAtTime(4 + 8 * thr, t, 0.08);
+    this.out.gain.setTargetAtTime(this.level * (0.16 + 0.2 * ld), t, 0.07);
+  }
+
+  mute(on: boolean): void {
+    if (this.disposed) return;
+    const t = (this.oscA.context as AudioContext).currentTime;
+    this.gA.gain.setTargetAtTime(on ? 0 : 0.55, t, 0.03);
+    this.gB.gain.setTargetAtTime(on ? 0 : 0.45, t, 0.03);
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const n of this.nodes) { try { (n as any).stop?.(); } catch { /* ignore */ } try { n.disconnect(); } catch { /* ignore */ } }
+    this.nodes.length = 0;
+  }
+}
+
+/**
+ * AudioWorklet firing-order engine. Same `EngineVoice` surface, so the caller never has to
+ * care which one is live. Params are AudioParams: assignment is k-rate and allocation-free.
+ */
+export class WorkletEngine implements EngineVoice {
+  readonly kind = 'worklet' as const;
+  readonly node: AudioWorkletNode;
+  private pRpm: AudioParam | null;
+  private pThr: AudioParam | null;
+  private pLoad: AudioParam | null;
+  private out: GainNode;
+  private level = 1;
+  private disposed = false;
+
+  constructor(ctx: AudioContext, dest: AudioNode, node: AudioWorkletNode) {
+    this.node = node;
+    this.pRpm = node.parameters.get('rpm') ?? null;
+    this.pThr = node.parameters.get('throttle') ?? null;
+    this.pLoad = node.parameters.get('load') ?? null;
+    this.out = ctx.createGain();
+    this.out.gain.value = 1;
+    node.connect(this.out);
+    this.out.connect(dest);
+  }
+
+  update(rpm: number, throttle: number, load: number): void {
+    if (this.disposed) return;
+    const r = rpm > 1 ? rpm : 1;
+    const thr = throttle < 0 ? 0 : throttle > 1 ? 1 : throttle;
+    const ld = load < 0 ? 0 : load > 1 ? 1 : load;
+    if (this.pRpm) this.pRpm.value = r;
+    if (this.pThr) this.pThr.value = thr;
+    if (this.pLoad) this.pLoad.value = ld;
+  }
+
+  mute(on: boolean): void {
+    if (this.disposed) return;
+    this.out.gain.value = on ? 0 : this.level;
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    try { this.node.disconnect(); } catch { /* ignore */ }
+    try { this.out.disconnect(); } catch { /* ignore */ }
+  }
+}
+
+export interface WorkletLoad {
+  available: boolean;
+  reason: string;
+  node: AudioWorkletNode | null;
+}
+
+/**
+ * Bump this whenever `public/audio/engine-worklet.js` changes. The module is fetched from
+ * `public/`, which a production host may serve with a long max-age (and the browser keeps its own
+ * compiled-module cache per URL), so the query string is what makes an updated engine actually
+ * reach a returning player. Dev is `no-cache`, production is not.
+ */
+export const WORKLET_REV = 2;
+
+/**
+ * Load the pulse-synth worklet. Never throws and never rejects: any failure (no
+ * `audioWorklet` — iOS over plain http — 404, Safari refusing the module, CSP) returns
+ * `{ node: null }` and the caller stays on the native engine.
+ */
+export async function loadEngineWorklet(ctx: AudioContext, url?: string): Promise<WorkletLoad> {
+  const aw: any = (ctx as any).audioWorklet;
+  if (!aw || typeof aw.addModule !== 'function') {
+    return { available: false, reason: 'audioWorklet unavailable (insecure context)', node: null };
+  }
+  let href = url;
+  if (!href) {
+    try {
+      const u = new URL('audio/engine-worklet.js', document.baseURI);
+      u.searchParams.set('v', String(WORKLET_REV));
+      href = u.href;
+    } catch {
+      href = 'audio/engine-worklet.js?v=' + WORKLET_REV;
+    }
+  }
+  try {
+    await aw.addModule(href);
+    const node = new AudioWorkletNode(ctx, 'mjm-engine', {
+      numberOfInputs: 0,
+      numberOfOutputs: 1,
+      outputChannelCount: [1],
+    });
+    return { available: true, reason: 'ok', node };
+  } catch (e: any) {
+    return { available: false, reason: 'addModule failed: ' + (e?.message || e), node: null };
+  }
+}
