@@ -18,6 +18,8 @@ export interface CrushCar {
   hx: number; hy: number; hz: number;
   flat: boolean;
   blob: THREE.Mesh;
+  /** Terrain height under the wreck's footprint, refreshed every update (see setGroundY). */
+  groundY: number;
 }
 
 export interface Cars {
@@ -30,7 +32,20 @@ export interface Cars {
    * plate swap without the caller having to update them separately.
    */
   register(layout: CarSpot[], models?: CarModel[], colorOffset?: number): CrushCar[];
+  /**
+   * Where the ground is, in world y, at any (x, z). The contact-shadow blobs sit on it, so a
+   * wreck up on the 1.45 m Allegiant platform gets its shadow on the platform instead of 1.4 m
+   * below it on the stadium floor. Without a callback the blobs assume a flat floor at y 0.
+   * Arena/main passes `(x, z) => arena.dirt.heightAt(x, z)`, which already includes the ruts.
+   */
+  setGroundY(fn: GroundY | null): void;
 }
+
+/** World y of the ground under a wreck at (x, z). */
+export type GroundY = (x: number, z: number) => number;
+
+/** Height the contact-shadow blob is held above the dirt, metres. */
+const BLOB_LIFT = 0.02;
 
 const CAR_LEN = 4.55, CAR_WID = 1.86, CAR_H = 1.24;
 
@@ -139,7 +154,8 @@ function proceduralCar(mats: Materials, color: THREE.Color, halfH: number): THRE
 }
 
 function makeCar(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
-  x: number, z: number, yaw: number, color: THREE.Color, model?: CarModel, baseY = 0): CrushCar {
+  x: number, z: number, yaw: number, color: THREE.Color, model?: CarModel, baseY = 0,
+  groundAt: GroundY = () => 0): CrushCar {
   const { Jolt, bodyInterface: bi } = ctx;
 
   const len = model ? model.len : CAR_LEN;
@@ -189,17 +205,20 @@ function makeCar(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
 
   g.userData.body = body;
 
-  // soft contact shadow that follows the wreck on the dirt
+  // soft contact shadow that follows the wreck on the dirt. Its y comes from the caller's ground
+  // function (the real terrain, ruts included) — a wreck sitting up on the 1.45 m platform used to
+  // get a blob at a hard-coded 0.035 m, i.e. 1.4 m below the car.
   const blobGeo = new THREE.PlaneGeometry(1, 1);
   blobGeo.rotateX(-Math.PI / 2);
   const blob = new THREE.Mesh(blobGeo, mats.contactShadow);
   blob.scale.set(wid * 1.1, 1, len * 1.08);
-  blob.position.set(x, 0.035, z);
+  const ground = groundAt(x, z);
+  blob.position.set(x, ground + BLOB_LIFT, z);
   blob.quaternion.copy(q);
   blob.renderOrder = 1;
   scene.add(blob);
 
-  return { group: g, body, crush: 0, hx, hy, hz, flat: false, blob };
+  return { group: g, body, crush: 0, hx, hy, hz, flat: false, blob, groundY: ground };
 }
 
 export type CarSpot = [number, number, number, number?, number?]; // x, z, yaw, baseY?, modelIndex?
@@ -208,9 +227,14 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
   layout: CarSpot[], models: CarModel[] = []): Cars {
   const { Jolt, bodyInterface: bi } = ctx;
   const colors = [0x8a1c1c, 0x1c3f8a, 0x2b2b2e, 0x7a7a80, 0x1f5a2a, 0x9a8f2a, 0x8a5a1c];
+  // Ground under the wrecks: replaced by setGroundY() once the arena knows its terrain (arena/
+  // main pass `dirt.heightAt`), and always read through this one binding so wrecks registered
+  // later (the Cookies pack) and the per-frame blob update see the same function.
+  let groundAt: GroundY = () => 0;
   const list: CrushCar[] = layout.map(([x, z, yaw, baseY = 0, mi], i) =>
     makeCar(scene, ctx, mats, x, z, yaw, new THREE.Color(colors[i % colors.length]),
-      models.length ? models[mi !== undefined ? mi % models.length : i % models.length] : undefined, baseY));
+      models.length ? models[mi !== undefined ? mi % models.length : i % models.length] : undefined,
+      baseY, (gx, gz) => groundAt(gx, gz)));
 
   const prevVel = list.map(() => ({ x: 0, y: 0, z: 0 }));
 
@@ -218,10 +242,22 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
     const added = layout.map(([x, z, yaw, baseY = 0, mi], i) =>
       makeCar(scene, ctx, mats, x, z, yaw,
         new THREE.Color(colors[(colorOffset + i) % colors.length]),
-        models.length ? models[mi !== undefined ? mi % models.length : i % models.length] : undefined, baseY));
+        models.length ? models[mi !== undefined ? mi % models.length : i % models.length] : undefined,
+        baseY, (gx, gz) => groundAt(gx, gz)));
     list.push(...added);
     for (let i = 0; i < added.length; i++) prevVel.push({ x: 0, y: 0, z: 0 });
     return added;
+  };
+
+  const setGroundY: Cars['setGroundY'] = (fn) => {
+    groundAt = typeof fn === 'function' ? fn : () => 0;
+    // re-seat every blob that is already in the scene, so the first frame is right too
+    for (const car of list) {
+      const p = car.body.GetPosition();
+      const x = p.GetX(), z = p.GetZ();
+      car.groundY = groundAt(x, z);
+      car.blob.position.set(x, car.groundY + BLOB_LIFT, z);
+    }
   };
 
   const update: Cars['update'] = (dt, truckPos, speedMps) => {
@@ -232,8 +268,11 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
       const br = car.body.GetRotation();
       car.group.position.set(bp.GetX(), bp.GetY(), bp.GetZ());
       car.group.quaternion.set(br.GetX(), br.GetY(), br.GetZ(), br.GetW());
-      // keep the contact shadow on the ground under the body, yaw-aligned
-      car.blob.position.set(bp.GetX(), 0.035, bp.GetZ());
+      // keep the contact shadow on the ground under the body, yaw-aligned. "Ground" is the real
+      // terrain height at the wreck (terrainHeightAt via setGroundY), so a wreck on the platform
+      // or halfway up a bank keeps its shadow under it instead of on the stadium floor.
+      car.groundY = groundAt(bp.GetX(), bp.GetZ());
+      car.blob.position.set(bp.GetX(), car.groundY + BLOB_LIFT, bp.GetZ());
       const qy = Math.atan2(2 * (br.GetW() * br.GetY() + br.GetX() * br.GetZ()), 1 - 2 * (br.GetY() * br.GetY() + br.GetX() * br.GetX()));
       car.blob.rotation.y = qy;
       const v = car.body.GetLinearVelocity();
@@ -287,7 +326,7 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
     return events;
   };
 
-  return { list, update, register };
+  return { list, update, register, setGroundY };
 }
 
 // ----------------------------------------------------------- converted cookies pack ----

@@ -5,6 +5,7 @@ import { createArena } from './arena';
 import { loadCarModels } from './crush';
 import {
   createTruck, TRUCK, Truck, TruckTelemetry, SteerMode, readBodyTransform, applyInterpolatedTransform, latchPrevTransform,
+  SPAWN_RIDE_DROP,
 } from './truck';
 import { Inputs, DriveInput } from './inputs';
 import { Game, TruckSnapshot } from './game';
@@ -19,6 +20,7 @@ import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { Dust } from './dust';
 import { QualityManager } from './quality';
 import { PhysicsProbe } from './physicsProbe';
+import { LIGHT_RIG, LightRig, applyLightRig } from './lighting';
 
 const FIXED_DT = 1 / 120;
 const MAX_STEPS_PER_FRAME = 3;
@@ -157,8 +159,10 @@ async function main() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  // OutputPass does the tone mapping + sRGB encode now, so the exposure is applied there
-  renderer.toneMappingExposure = 1.15;
+  // OutputPass does the tone mapping + sRGB encode now, so the exposure is applied there.
+  // The value lives in src/lighting.ts with the rest of the exposure decisions (see LIGHT_RIG);
+  // installLightRig() below re-applies it together with every light's intensity.
+  renderer.toneMappingExposure = LIGHT_RIG.exposure;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -181,7 +185,8 @@ async function main() {
     const vw = window.innerWidth, vh = window.innerHeight;
     const c = new EffectComposer(renderer);
     c.addPass(new RenderPass(scene, camera));
-    bloomPass = new UnrealBloomPass(new THREE.Vector2(vw, vh), 0.17, 0.62, 0.93);
+    // bloom strength / radius / threshold come from the lighting rig (src/lighting.ts)
+    bloomPass = new UnrealBloomPass(new THREE.Vector2(vw, vh), LIGHT_RIG.bloomStrength, LIGHT_RIG.bloomRadius, LIGHT_RIG.bloomThreshold);
     c.addPass(bloomPass);
     c.addPass(new OutputPass());
     smaaPass = new SMAAPass();
@@ -216,6 +221,10 @@ async function main() {
 
   progress(56, 'building the stadium…');
   const arena = createArena(scene, ctx, mats, carModels);
+  // Contact-shadow blobs follow the real terrain: the dirt grid knows the height at any (x, z),
+  // ruts included, so a wreck up on the 1.45 m platform gets its blob on the platform instead of
+  // 1.4 m below it on the stadium floor.
+  arena.cars.setGroundY((x, z) => arena.dirt.heightAt(x, z));
 
   const probe = new PhysicsProbe({ history: 120 });
   const quality = new QualityManager({
@@ -224,8 +233,31 @@ async function main() {
     scene,
   });
 
+  // ---------- exposure: one place decides the light balance (src/lighting.ts) ----------
+  // The arena builds the rig and assets.ts builds the HDRI with their own authored intensities;
+  // LIGHT_RIG rebalances the same lights (plus exposure, the HDRI's share and the bloom) so the
+  // dirt reads brown instead of pale beige and the livery stops clipping. Applied after the
+  // QualityManager because the rig owns the key light's shadow map from here on (it only ever
+  // shrinks the preset's size, so a phone preset is never raised). The dirt material rides along
+  // so the terrain can take only a slice of the HDRI while the truck's metal paint keeps its sheen.
+  const rigTargets = {
+    renderer, bloomPass,
+    dirtMaterial: (arena.dirt.mesh.material as THREE.Material | null) ?? null,
+  };
+  let lightRig: LightRig = { ...LIGHT_RIG };
+  const rigLights = applyLightRig(scene, rigTargets, lightRig);
+  /** Live re-tune of the rig (used by the probes through __MJ.setLightRig). */
+  function setLightRig(patch: Partial<LightRig> = {}): LightRig {
+    lightRig = { ...lightRig, ...patch };
+    applyLightRig(scene, rigTargets, lightRig, rigLights);
+    return lightRig;
+  }
+
   progress(72, 'rolling out Son-uva Digger…');
-  const truck = createTruck(scene, ctx, mats);
+  // The truck is built on the flat top of the central platform (arena.spawn), the same spot
+  // resetTruck() returns it to; the hard-coded (0, -14) fallback in truck.ts sat on the south
+  // approach slope, where the rear axle hangs down the grade and the truck rolls away on its own.
+  const truck = createTruck(scene, ctx, mats, undefined, { spawn: arena.spawn });
   const fireworks = new Fireworks(scene);
   const replay = new Replay(16, 120);
   let prevAirborne = false;
@@ -282,7 +314,13 @@ async function main() {
     const Jolt = ctx.Jolt;
     const bi = ctx.bodyInterface;
     const id = truck.body.GetID();
-    const pos = new Jolt.RVec3(0, TRUCK.originHeight + 1.5, -14);
+    // Spawn on the flat top of the central platform (arena.spawn: x 0, z -12, ground 1.477 m, flat
+    // across the whole 3.05 m wheelbase). The old (0, y, -14) put the rear axle 0.3 m down the south
+    // approach slope, so the truck rolled away on its own as soon as the brakes came off —
+    // measured 1.4 mph at 0.75 s and 8.4 mph by 5 s. The body origin sits SPAWN_RIDE_DROP above
+    // its settled ride height so it drops the last few centimetres onto the springs.
+    const sp = arena.spawn;
+    const pos = new Jolt.RVec3(sp.x, sp.y + TRUCK.originHeight + SPAWN_RIDE_DROP, sp.z);
     if (bi.SetPositionAndRotation) bi.SetPositionAndRotation(id, pos, Jolt.Quat.prototype.sIdentity(), Jolt.EActivation_Activate);
     else { bi.SetPosition(id, pos, Jolt.EActivation_Activate); bi.SetRotation(id, Jolt.Quat.prototype.sIdentity(), Jolt.EActivation_Activate); }
     truck.body.SetLinearVelocity(new Jolt.Vec3(0, 0, 0));
@@ -1056,6 +1094,10 @@ async function main() {
     composer, bloomPass, smaaPass,
     /** Live driver-assist state (rocking / launch ramp / air pitch). */
     assist,
+    /** Current exposure / light rig (src/lighting.ts). */
+    lightRig(): LightRig { return { ...lightRig }; },
+    /** Re-tune the rig live (probes). Returns the rig that is now applied. */
+    setLightRig(patch: Partial<LightRig> = {}): LightRig { return setLightRig(patch); },
     get postEnabled() { return composer !== null; },
     get dustAlive() { return dust.alive; },
     get lastLandImpact() { return lastLandImpact; },

@@ -36,6 +36,24 @@ export const TRUCK = {
   roofHeight: 3.20,
 };
 
+// ------------------------------------------------------------- idle brake ----
+// A monster truck parked on a grade with nobody on the pedals must not creep away on its own:
+// the arena has real sculpted terrain now (ramps, banks, the 1.45 m platform), so "spawned on the
+// flat, brakes off" is not guaranteed anywhere. The idle brake is a small floor under the brake
+// input, applied inside drive() — so it covers every caller (live steps, the rocking assist and
+// the headless __MJ.stepSim probe, which bypasses main.ts's input plumbing).
+//
+// It is deliberately NOT a handling change: it only exists while |forward| is ~0 AND the truck is
+// already crawling (< IDLE_BRAKE_SPEED), so a truck pushed at 5 mph (2.24 m/s) rolls exactly as
+// freely as before, and the brake torque it adds is 8 % of the 9000 N·m wheel brake — enough to
+// hold the truck on a ~4 degree grade, nowhere near a driver's brake.
+/** Fraction of the wheel brake torque (mMaxBrakeTorque 9000 N·m) held when nobody is on the pedals. */
+const IDLE_BRAKE_INPUT = 0.08;
+/** m/s: above this the idle brake is off, so a rolling truck is never held back. */
+const IDLE_BRAKE_SPEED = 1.0;
+/** |forward| below this counts as "no throttle" (the input smoothing never quite reaches 0). */
+const IDLE_BRAKE_PEDAL = 0.02;
+
 // ----------------------------------------------------------------- tuning ----
 //
 // LIVE TUNING CONTRACT. A tuning UI keeps a TruckTuning, pushes it into the running truck with
@@ -473,7 +491,33 @@ function aim(mesh: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3, baseLen: numb
 
 // ------------------------------------------------------------------ build ----
 
-export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials, inputTuning?: TruckTuning): Truck {
+/** Where the truck is built when the caller does not hand over a spawn point. */
+export interface TruckSpawn { x: number; y: number; z: number; }
+
+export interface TruckBuildOptions {
+  /**
+   * World position of the GROUND under the truck (arena.spawn). The body origin is placed
+   * `TRUCK.originHeight + SPAWN_RIDE_DROP` above it so the springs take up the weight on the
+   * first steps. Default: the flat top of the central platform.
+   */
+  spawn?: TruckSpawn;
+}
+
+/**
+ * Fallback spawn: the flat top of the central Allegiant platform (x 0, z -12). The terrain under
+ * the whole 3.05 m wheelbase is 1.46-1.50 m there. The previous hard-coded (0, y, -14) sat on the
+ * south approach slope — the rear axle hung 0.3 m down the grade and the truck rolled away by
+ * itself with the brakes released (measured 8.4 mph and rolling at z -19 after 5 s of idle sim).
+ */
+const SPAWN_FALLBACK: TruckSpawn = { x: 0, y: 1.477, z: -12 };
+
+/** Metres the body is created above its settled ride height, so it drops onto the springs. */
+export const SPAWN_RIDE_DROP = 0.30;
+
+export function createTruck(
+  scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
+  inputTuning?: TruckTuning, opts?: TruckBuildOptions,
+): Truck {
   const { Jolt, system, bodyInterface } = ctx;
   // Live tuning, sanitised on the way in. Everything below is built from `tuning` rather than
   // from TRUCK, so the truck always starts out running exactly what getTuning() reports and
@@ -937,7 +981,8 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
   let shapeResult: any = makeChassisShape(tuning.cgOffset);
   const chassisShape = shapeResult.Get();
 
-  const spawn = new Jolt.RVec3(0, O + 1.5, -14);
+  const spawnPoint = opts?.spawn ?? SPAWN_FALLBACK;
+  const spawn = new Jolt.RVec3(spawnPoint.x, spawnPoint.y + O + SPAWN_RIDE_DROP, spawnPoint.z);
   const bodySettings = new Jolt.BodyCreationSettings(
     chassisShape, spawn, Jolt.Quat.prototype.sIdentity(), Jolt.EMotionType_Dynamic, LAYER_MOVING,
   );
@@ -1198,6 +1243,12 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
     },
 
     drive(forward, right, brake, handbrake) {
+      // Idle brake (see IDLE_BRAKE_* above): with nobody on the pedals and the truck crawling, a
+      // small brake floor stops it creeping down a grade. Nothing above 1 m/s is touched.
+      if (brake < IDLE_BRAKE_INPUT && handbrake < IDLE_BRAKE_INPUT && Math.abs(forward) < IDLE_BRAKE_PEDAL) {
+        const v = body.GetLinearVelocity();
+        if (Math.hypot(v.GetX(), v.GetY(), v.GetZ()) < IDLE_BRAKE_SPEED) brake = IDLE_BRAKE_INPUT;
+      }
       controller.SetDriverInput(forward, right, brake, handbrake);
     },
 
