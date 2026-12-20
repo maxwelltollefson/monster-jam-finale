@@ -53,7 +53,7 @@ export const TRUCK = {
   // (a 940 N·m crank torque in 1st is the tipping point: above it the excess goes into wheelspin).
   // If the terrain body's friction is ever raised off the Jolt default 0.20 (arena.ts /
   // trackTerrain.ts set no mFriction), this number scales up with it.
-  fMaxTorque: 1050,      // N·m (~775 lb-ft at the crank; the 5:1 hub reduction is in diffRatio)
+  fMaxTorque: 1280,      // N·m (~775 lb-ft at the crank; the 5:1 hub reduction is in diffRatio)
   idleRPM: 1200,
   maxRPM: 7000,
   gearRatios: [2.46, 1.46, 1.0],
@@ -339,10 +339,10 @@ const FRICTION_LATERAL_ORIGINAL: [number, number][] = [
  * the skidpad (35 deg of roll against 4-6 deg at x1.40). The extra 14 % here is paired with the
  * anti-roll rise in TRUCK (6200/4200 -> 7600/5200) and measured: see the roll numbers in the note.
  */
-const GRIP_SCALE = 0.72;
+const GRIP_SCALE = 0.42;
 // Lateral grip is deliberately a bit lower than longitudinal: the truck should slide through a corner
 // rather than trip over its own inside wheels (user: 'if I turn I flip over, it needs to slide a little').
-const GRIP_LAT_SCALE = 0.82;
+const GRIP_LAT_SCALE = 0.70;
 
 /** Tire pressure the two curves above were tuned at. */
 const TIRE_REFERENCE_PSI = 8;
