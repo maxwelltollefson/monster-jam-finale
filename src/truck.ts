@@ -36,8 +36,8 @@ export const TRUCK = {
   // Anti-roll 6200/4200 -> 7600/5200 with the grip rise (see GRIP_SCALE): more μ means more roll
   // moment in a full-lock turn, and the earlier sweep showed ×1.50 tipping the truck onto two
   // wheels through the skidpad. 5600/3600 sat at 0.87 g lateral and 4-6 deg of roll.
-  antiRollFront: 7600,   // N/m roll-bar stiffness between FL/FR (was 6200; 11000 before that)
-  antiRollRear: 5200,    // N/m roll-bar stiffness between BL/BR (was 4200; 8000 before that)
+  antiRollFront: 9000,   // N/m roll-bar stiffness between FL/FR (was 6200; 11000 before that)
+  antiRollRear: 6200,    // N/m roll-bar stiffness between BL/BR (was 4200; 8000 before that)
   frontSteer: 0.52,      // rad (~30 deg)
   rearSteer: 0.42,       // rad (~24 deg) when 4WS is engaged
   // ENGINE TORQUE: 1050 N·m at the crank, NOT 1900. The number is set by the tires, not by the
@@ -93,7 +93,7 @@ const IDLE_BRAKE_PEDAL = 0.02;
 // pedal was touched. 10 keeps the pedal ahead of inputs.ts's smoothing (~2.5x faster) without
 // being a step; the crank's own inertia (ENGINE_INERTIA) now does the rest. Set to 0 for the
 // stock (laggy) pedal.
-const THROTTLE_LEAD = 10;
+const THROTTLE_LEAD = 3;
 /** Last pedal value drive() saw, for the lead above. One driven truck, one value. */
 let prevPedal = 0;
 
@@ -339,7 +339,7 @@ const FRICTION_LATERAL_ORIGINAL: [number, number][] = [
  * the skidpad (35 deg of roll against 4-6 deg at x1.40). The extra 14 % here is paired with the
  * anti-roll rise in TRUCK (6200/4200 -> 7600/5200) and measured: see the roll numbers in the note.
  */
-const GRIP_SCALE = 1.60;
+const GRIP_SCALE = 1.10;
 
 /** Tire pressure the two curves above were tuned at. */
 const TIRE_REFERENCE_PSI = 8;
@@ -1558,8 +1558,8 @@ export function createTruck(
   // measured 6878 rpm against 4103 rpm at the wheels in the old 0.44 s window, 6300 / 3800 now.
   // Gear ratios and diffRatio are untouched, so 7000 rpm in 3rd is still 7000/18.65 = 375 wheel
   // rpm = 32.9 m/s = 73.7 mph.
-  ctrl.mTransmission.mShiftUpRPM = 6300;
-  ctrl.mTransmission.mShiftDownRPM = 2950;
+  ctrl.mTransmission.mShiftUpRPM = 5400;
+  ctrl.mTransmission.mShiftDownRPM = 3000;
   ctrl.mTransmission.mSwitchTime = GEAR_SWITCH_TIME;
   ctrl.mTransmission.mClutchReleaseTime = CLUTCH_RELEASE_TIME;
   ctrl.mTransmission.mSwitchLatency = 0.02;

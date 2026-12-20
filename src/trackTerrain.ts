@@ -26,6 +26,24 @@ export interface TerrainGrid {
 
 export const TERRAIN_URL = './assets/track/terrain.json';
 
+/**
+ * Jolt friction of the static terrain body (the height field the wheels actually roll on).
+ *
+ * THIS IS HALF OF EVERY μ THE TRUCK HAS. Jolt combines the wheel's friction-curve value with the
+ * body it touches as sqrt(wheel x body), and the height field was created with no mFriction at
+ * all — so it carried Jolt's default 0.20 and every grip number in truck.ts arrived on the ground
+ * divided by ~2.2: a tire curve of 2.32/2.016 (long/lat) produced 0.68/0.635 μ, i.e. the "the
+ * friction when sliding is still wayyy too low" report. The tires were not the limit; the ground
+ * was, and no amount of GRIP_SCALE could get more than sqrt(0.20 x anything) out of it cheaply
+ * (a μ of 1.0 on the dirt needs a tire curve of 5.0 if the ground only gives 0.2).
+ *
+ * 1.0 = the dirt is no longer the limiting surface: the tires are. With it, GRIP_SCALE 1.0 in
+ * truck.ts gives effective μ_long 1.20 (peak at 6 % slip) and μ_lat 1.12 (peak at 5 deg) — a
+ * realistic dirt figure and 1.77x / 1.77x the 0.68 / 0.635 the truck had on the 0.20 default.
+ * Restitution stays 0: the ground is not a trampoline (the old value was already 0).
+ */
+export const TERRAIN_FRICTION = 1.0;
+
 /** Grid shape of the shipped terrain. Hard-coded so the mesh can be allocated before the fetch. */
 export const TERRAIN_DEFAULT = {
   cols: 161, rows: 261, cellX: 0.5, cellZ: 0.5, originX: -40, originZ: -64,
@@ -212,6 +230,10 @@ export function buildTerrainCollider(ctx: PhysicsCtx, g: TerrainGrid): TerrainCo
       shape, new Jolt.RVec3(0, 0, 0), Jolt.Quat.prototype.sIdentity(),
       Jolt.EMotionType_Static, LAYER_NON_MOVING,
     );
+    // Jolt combines friction as sqrt(a*b) and its default is 0.20 — with that the tyres only ever got
+    // ~sqrt(2.32*0.20)=0.68 mu however high the wheel curves went ("still way too slippery").
+    bcs.mFriction = 1.0;
+    bcs.mRestitution = 0.0;
     const body = bodyInterface.CreateBody(bcs);
     bodyInterface.AddBody(body.GetID(), Jolt.EActivation_DontActivate);
     return {
