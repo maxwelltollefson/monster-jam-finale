@@ -211,7 +211,17 @@ async function main() {
     }
   }
 
+  let menuAngle = 0;
+
   function updateCamera(dt: number) {
+    if (game.phase === 'menu') {
+      // slow beauty orbit behind the event menu
+      menuAngle += dt * 0.16;
+      const p = truck.root.position;
+      camera.position.set(p.x + Math.cos(menuAngle) * 15.5, p.y + 4.4, p.z + Math.sin(menuAngle) * 15.5);
+      camera.lookAt(p.x, p.y + 1.1, p.z);
+      return;
+    }
     if (camMode === 'free') {
       camera.position.copy(freeCam.pos);
       camera.lookAt(freeCam.look);
