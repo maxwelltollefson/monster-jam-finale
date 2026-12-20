@@ -1,4 +1,4 @@
-import { Game, RunResult, loadLeaderboard } from './game';
+import { Game, RunResult, loadLeaderboard, endReasonText } from './game';
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement | null;
 
@@ -100,11 +100,9 @@ export class Ui {
     const drv = $('scDriver'); if (drv) drv.textContent = r.driver;
     const reason = $('scReason');
     if (reason) {
-      reason.textContent = practice
-        ? 'PRACTICE RUN — no judges, no score'
-        : r.reason === 'rollover'
-          ? `RUN ENDED — ${r.stats.clockUsed >= 30 ? 'truck on its roof' : 'rolled over before the 30-second minimum'}`
-          : 'TIME UP — 2:00 freestyle complete';
+      // The wording lives in game.ts next to the rule it describes, so the card can never claim
+      // the truck "rolled over" for a run that ended some other way.
+      reason.textContent = endReasonText(r, practice);
     }
 
     const judgesEl = $('scJudges');

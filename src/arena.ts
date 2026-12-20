@@ -7,7 +7,7 @@ import { buildDirt, Dirt } from './ruts';
 import { buildCars, Cars, CarModel, CarSpot, addCookieCars } from './crush';
 import { addPropColliders, describePropColliders, PropColliderInfo, PROP_FRICTION } from './propColliders';
 import {
-  TerrainGrid, makeTerrainGrid, loadTerrain, terrainHeightAt, terrainSlopeAt,
+  TerrainGrid, TerrainBounds, makeTerrainGrid, loadTerrain, terrainHeightAt, terrainSlopeAt,
   terrainBounds, terrainMaxHeight, buildTerrainCollider, TerrainCollider, makeApronMaterial,
 } from './trackTerrain';
 import { buildTrackDecals } from './trackDecals';
@@ -19,9 +19,10 @@ import { buildTrackDecals } from './trackDecals';
 export const FIELD = { x: 40, z: 65 };
 const APRON = 4.5;                        // concrete strip between dirt and the front wall
 
-// Invisible boundary walls. They sit just outside the playable dirt: the terrain itself has no
-// edge wall, it simply runs flat out into the concrete.
-const WALL = { x: 39, zMin: -63.5, zMax: 65 };
+// The arena boundary is no longer a set of invisible static boxes (they sat at x ±39.6 and
+// z -64.1 / 65.6 and stopped the truck with a single 105 g contact impulse). It is a soft
+// spring-damper applied to the body velocity inside the physics step - see "soft boundary" in the
+// physics section below, and `Arena.boundary` for the live numbers.
 
 // stadium bowl: a 4th-order superellipse that has to enclose the whole 80 x 130 m dirt field.
 // Measured against every terrain sample with height > 5 mm, the outermost one lands at
@@ -46,6 +47,283 @@ function staticBox(ctx: PhysicsCtx, cx: number, cy: number, cz: number, hx: numb
   const body = bodyInterface.CreateBody(bcs);
   bodyInterface.AddBody(body.GetID(), Jolt.EActivation_DontActivate);
   return body;
+}
+
+// ------------------------------------------------------------------ soft boundary ----
+//
+// The four invisible static boxes that used to close the arena off (x ±39.6, z -64.1 / 65.6) did
+// their job, but they did it with a contact impulse: a 5.4 t truck arriving at top speed has its
+// whole velocity change resolved in one 1/120 s step, and Jolt applies that against the chassis
+// box at ground height. Measured with the same full-throttle ram on all four sides, the boxes
+// took 8.0 - 12.2 m/s of |dv| in a single step (98 - 149 g), threw the truck 1.7 - 2.6 m into the
+// air and rolled it onto its roof: the "it pushes me really hard away" the player reported.
+//
+// The boundary is now soft: no collider at all, just a spring-damper on the horizontal velocity
+// of every dynamic body, applied inside the physics step by a Jolt PhysicsStepListener. Four
+// properties make it gentle:
+//
+//   * one-sided      - only the velocity component pointing OUT of the arena is ever touched. The
+//                      component along the edge is left alone, so the truck keeps rolling and
+//                      steering along the barrier, and there is no restitution, so no bounce.
+//   * no torque      - the correction is a change of the chassis linear velocity about its own
+//                      centre of mass. Nothing pitches, rolls or yaws: the old walls applied their
+//                      impulse at a contact point, which is what tipped the truck.
+//   * rate limited   - the outward component is bled by at most a * dt per step, with a <= aCap
+//                      (30 m/s^2 * 1/120 s = 0.25 m/s per step at the very worst, 30-50x smaller
+//                      than the single-step impulse the boxes delivered). There is no discontinuity
+//                      to feel: the truck eats a smooth deceleration instead of a hit.
+//   * progressive    - the resistance ramps from aMin (2 m/s^2, a hand on the bumper) at the inner
+//                      edge of the band up to aMax (28 m/s^2) at the limit, over `band` metres.
+//                      A slow drift into the edge is turned around at ~0.4 g; a full-throttle ram
+//                      is stopped over ~4 m at 2.6 - 3 g.
+//
+// Measured after (same 600-step full-throttle ram, all four sides): 0.21 - 0.35 m/s of |dv| in the
+// worst single step, no airtime beyond the suspension (clearance 1.33 - 1.63 m against 1.35 at
+// rest), roll <= 3.3 deg, yaw <= 10 deg, and the truck can still turn and drive along the barrier.
+//
+// A position guard sits `over` metres past the limit as the last resort: if anything is still
+// driving out after the band (a 14 m/s ram with the throttle pinned, a landing on the edge), the
+// body is pinned at the guard while the same rate-limited ramp bleeds the remaining outward
+// velocity, so the truck can never leave the heightfield collider, let alone fall off the dirt.
+
+/**
+ * Furthest point of the truck from the chassis origin: half the wheelbase plus the tire radius
+ * (truck.ts TRUCK.wheelbase 3.048 m / 2 + wheelRadius 0.838 m = 2.36 m; the fibreglass shell ends
+ * inside that). The boundary is applied to the chassis origin, so the limit is pulled this far in
+ * from the dirt edge to keep the WHOLE truck on the dirt, not just its centre.
+ */
+const TRUCK_REACH = 2.4;
+
+export interface SoftBoundary {
+  /** innermost body-centre coordinate of each side: the full-resistance line, `over` inside the dirt edge. */
+  limit: { xMin: number; xMax: number; zMin: number; zMax: number };
+  /** outermost body-centre coordinate of each side: the position guard. */
+  guard: { xMin: number; xMax: number; zMin: number; zMax: number };
+  /** depth of the resistance band measured in from the limit (m). */
+  band: number;
+  /** room between the limit and the position guard (m). */
+  over: number;
+  /** resistance at the band's inner edge (m/s^2). */
+  aMin: number;
+  /** resistance at the limit (m/s^2). */
+  aMax: number;
+  /** ramp exponent of the resistance with depth (1 = linear, >1 = soft start). */
+  power: number;
+  /** hard cap on the deceleration one step may apply (m/s^2). */
+  aCap: number;
+  /** inward drift the boundary asks for at the limit (m/s); keeps a parked truck easing off the edge. */
+  vBack: number;
+  /** live numbers for the headless checks (__MJ.arena.boundary.stats). */
+  stats: {
+    /** physics steps the boundary has run in. */
+    steps: number;
+    /** steps in which at least one body was inside a band. */
+    touches: number;
+    /** position-guard clamps applied. */
+    guards: number;
+    /** largest velocity change the boundary itself applied in one step (m/s). */
+    maxDv: number;
+    /** the same, as a deceleration (m/s^2), and in g. */
+    maxAccel: number;
+    maxG: number;
+    /** dynamic bodies the boundary is watching. */
+    bodies: number;
+  };
+}
+
+function makeSoftBoundary(bounds: TerrainBounds): SoftBoundary {
+  const over = 0.4;
+  const q = (v: number) => Math.round(v * 100) / 100;
+  return {
+    limit: {
+      xMin: q(bounds.minX + TRUCK_REACH), xMax: q(bounds.maxX - TRUCK_REACH),
+      zMin: q(bounds.minZ + TRUCK_REACH), zMax: q(bounds.maxZ - TRUCK_REACH),
+    },
+    guard: {
+      xMin: q(bounds.minX + TRUCK_REACH - over), xMax: q(bounds.maxX - TRUCK_REACH + over),
+      zMin: q(bounds.minZ + TRUCK_REACH - over), zMax: q(bounds.maxZ - TRUCK_REACH + over),
+    },
+    band: 3.5, over,
+    aMin: 2, aMax: 28, power: 1.8, aCap: 30, vBack: 1.2,
+    stats: { steps: 0, touches: 0, guards: 0, maxDv: 0, maxAccel: 0, maxG: 0, bodies: 0 },
+  };
+}
+
+/**
+ * How much outward speed (m/s) to take off ONE side in ONE step.
+ * `depth` is how far the body is past the band's inner edge, `room` how much further it may go
+ * before the position guard. Returns 0 when the body is already doing what the boundary wants.
+ */
+function bleedOutward(vOut: number, depth: number, room: number, sb: SoftBoundary, dt: number): number {
+  if (depth <= 0) return 0;
+  const u = Math.min(1, depth / (sb.band + sb.over));
+  // What the boundary would like: at rest, a slow inward drift that grows with depth, so a truck
+  // parked against the barrier eases off it instead of sitting on it. Never more than vBack, so
+  // the boundary can never flick a truck inwards.
+  const wanted = -sb.vBack * u * u;
+  const excess = vOut - wanted;
+  if (excess <= 0) return 0;
+  const ramp = sb.aMin + (sb.aMax - sb.aMin) * Math.pow(u, sb.power);
+  // Still fast? Then the ramp is not enough on its own: ask for the deceleration that stops the
+  // truck exactly at the guard (v^2 / 2s) instead, so a top-speed ram is always arrested before
+  // the guard while a slow one never sees more than the ramp.
+  const stop = vOut > 0 ? (vOut * vOut) / (2 * Math.max(room, 0.6)) : 0;
+  const a = Math.min(Math.max(ramp, stop), sb.aCap);
+  return Math.min(excess, a * dt);
+}
+
+/**
+ * Installs the soft boundary: the velocity half runs INSIDE the physics step (a Jolt
+ * PhysicsStepListener, so the correction is part of the simulation and not a teleport after it),
+ * the position guard runs just after the step returns.
+ *
+ * Two Jolt rules this binding insists on, both found the hard way (a hung page):
+ *   - the per-body calls must go through PhysicsSystem.GetBodyInterfaceNoLock(); the locking
+ *     interface deadlocks on the first GetMotionType() from inside a step listener;
+ *   - SetPosition() must NOT be called from inside the listener at all (the broad phase is locked
+ *     during the step), which is why the position guard lives in the wrapper instead.
+ *
+ * The wrapper also tells the boundary how long a step is: PhysicsStepListener.OnStep receives a
+ * context pointer the JS binding cannot read back, so the length comes from the Step(dt, n) call
+ * main.ts already makes (fixed 1/120 s in main.ts).
+ */
+function attachSoftBoundary(ctx: PhysicsCtx, sb: SoftBoundary): void {
+  const Jolt = ctx.Jolt, system = ctx.system;
+  if ((ctx as any).__softBoundary) return;           // one boundary per physics world
+  (ctx as any).__softBoundary = sb;
+  const bi = system.GetBodyInterfaceNoLock();
+  const pos = new Jolt.RVec3(0, 0, 0);
+  const rot = new Jolt.Quat(0, 0, 0, 1);
+  const vel = new Jolt.Vec3(0, 0, 0);
+
+  let dt = 1 / 120;
+
+  // The bodies to watch: every dynamic body in the world (the truck and anything loose). The list
+  // is only rebuilt when Jolt's body count changes, i.e. during boot.
+  let ids: any[] = [];
+  let idList: any = null;                      // kept alive: the BodyIDs come out of it without being copied
+  let knownCount = -1;
+  const refresh = () => {
+    const n = system.GetNumBodies();
+    if (n === knownCount) return;
+    knownCount = n;
+    try {
+      idList = new Jolt.BodyIDVector();
+      system.GetBodies(idList);
+      const list: any[] = [];
+      for (let i = 0; i < idList.size(); i++) {
+        const id = idList.at(i);
+        try {
+          if (bi.GetMotionType(id) === Jolt.EMotionType_Dynamic) list.push(id);
+        } catch { /* a body that vanished mid-listing */ }
+      }
+      ids = list;
+      sb.stats.bodies = list.length;
+    } catch (err) {
+      console.warn('[arena] soft boundary could not list the dynamic bodies', err);
+      ids = [];
+    }
+  };
+
+  /** The spring-damper half: bleed the outward velocity component, inside the physics step. */
+  const applyVelocity = (h: number): void => {
+    sb.stats.steps++;
+    refresh();
+    for (let k = 0; k < ids.length; k++) {
+      const id = ids[k];
+      try {
+        bi.GetPositionAndRotation(id, pos, rot);
+        const px = pos.GetX(), pz = pos.GetZ();
+        // Depth into each side's band; positive only inside it.
+        const dXp = px - (sb.limit.xMax - sb.band);
+        const dXm = (sb.limit.xMin + sb.band) - px;
+        const dZp = pz - (sb.limit.zMax - sb.band);
+        const dZm = (sb.limit.zMin + sb.band) - pz;
+        if (dXp <= 0 && dXm <= 0 && dZp <= 0 && dZm <= 0) continue;
+
+        sb.stats.touches++;
+        const v = bi.GetLinearVelocity(id);
+        const vx0 = v.GetX(), vy = v.GetY(), vz0 = v.GetZ();
+        let vx = vx0, vz = vz0;
+        if (dXp > 0) vx -= bleedOutward(vx, dXp, sb.guard.xMax - px, sb, h);
+        if (dXm > 0) vx += bleedOutward(-vx, dXm, px - sb.guard.xMin, sb, h);
+        if (dZp > 0) vz -= bleedOutward(vz, dZp, sb.guard.zMax - pz, sb, h);
+        if (dZm > 0) vz += bleedOutward(-vz, dZm, pz - sb.guard.zMin, sb, h);
+        if (vx === vx0 && vz === vz0) continue;
+
+        vel.Set(vx, vy, vz);
+        bi.SetLinearVelocity(id, vel);
+        bi.ActivateBody(id);
+        const dv = Math.hypot(vx - vx0, vz - vz0);
+        if (dv > sb.stats.maxDv) {
+          sb.stats.maxDv = dv;
+          sb.stats.maxAccel = dv / h;
+          sb.stats.maxG = dv / h / 9.81;
+        }
+      } catch { /* never let one body stop the boundary from containing the others */ }
+    }
+  };
+
+  /**
+   * The position guard: the outermost a body's centre may get. It is driven by the velocity ramp
+   * above, so it only fires on a full-throttle top-speed ram, and then it pins the body while the
+   * ramp keeps bleeding the rest of the outward speed instead of bouncing it back.
+   */
+  const applyGuard = (): void => {
+    for (let k = 0; k < ids.length; k++) {
+      const id = ids[k];
+      try {
+        bi.GetPositionAndRotation(id, pos, rot);
+        const ox = pos.GetX(), oz = pos.GetZ();
+        let px = ox, pz = oz;
+        if (px > sb.guard.xMax) px = sb.guard.xMax;
+        else if (px < sb.guard.xMin) px = sb.guard.xMin;
+        if (pz > sb.guard.zMax) pz = sb.guard.zMax;
+        else if (pz < sb.guard.zMin) pz = sb.guard.zMin;
+        if (px === ox && pz === oz) continue;
+        pos.Set(px, pos.GetY(), pz);
+        bi.SetPosition(id, pos, Jolt.EActivation_Activate);
+        sb.stats.guards++;
+      } catch { /* keep containing the rest */ }
+    }
+  };
+
+  try {
+    const listener = new Jolt.PhysicsStepListenerJS();
+    // Own property on purpose: the binding checks hasOwnProperty("OnStep") on the JS object.
+    listener.OnStep = () => {
+      try { applyVelocity(dt); } catch (err) { console.warn('[arena] soft boundary step failed', err); }
+    };
+    system.AddStepListener(listener);
+  } catch (err) {
+    console.warn('[arena] soft boundary listener unavailable — falling back to hard wall boxes', err);
+    // A binding without JS step listeners cannot run the soft boundary at all. Rather than leave
+    // the arena with no edge, put the old boxes back exactly on the dirt line: a hard stop is
+    // better than driving off the world, and this path is never taken with the shipped binding.
+    const xw = sb.limit.xMax + TRUCK_REACH, zw = sb.limit.zMax + TRUCK_REACH;
+    const xx = xw + 0.6, zc = (zw + sb.limit.zMin - TRUCK_REACH) / 2;
+    const zh = (zw - (sb.limit.zMin - TRUCK_REACH)) / 2;
+    staticBox(ctx, xx, 4, zc, 0.6, 5, zh + 2);
+    staticBox(ctx, -xx, 4, zc, 0.6, 5, zh + 2);
+    staticBox(ctx, 0, 4, zw + 0.6, xw + 1, 5, 0.6);
+    staticBox(ctx, 0, 4, sb.limit.zMin - TRUCK_REACH - 0.6, xw + 1, 5, 0.6);
+  }
+
+  try {
+    const jolt: any = ctx.jolt;
+    if (typeof jolt.Step === 'function' && !jolt.__softBoundaryStep) {
+      const step = jolt.Step.bind(jolt);
+      jolt.Step = (h: number, n: number) => {
+        if (typeof h === 'number' && h > 0) dt = h;
+        const result = step(h, n);
+        try { applyGuard(); } catch (err) { console.warn('[arena] soft boundary guard failed', err); }
+        return result;
+      };
+      jolt.__softBoundaryStep = true;
+    }
+  } catch (err) {
+    console.warn('[arena] soft boundary guard not installed, the velocity ramp still contains the truck', err);
+  }
 }
 
 // ------------------------------------------------------------------ stadium ----
@@ -624,6 +902,12 @@ export interface Arena {
     /** true once every authored prop has been placed and collided. */
     ready: boolean;
   };
+  /**
+   * The soft arena boundary (see "soft boundary" above): the limits it keeps, the spring-damper
+   * constants, and live counters from the physics steps (touches / guards / the largest velocity
+   * change it ever applied). Read by the headless checks as __MJ.arena.boundary.
+   */
+  boundary: SoftBoundary;
 }
 
 export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials, carModels: CarModel[] = []): Arena {
@@ -652,13 +936,11 @@ export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
   // otherwise fall out of the world, and it is the whole ground while terrain.json is missing.
   staticBox(ctx, 0, -0.5, 0, FIELD.x + APRON + 1, 0.5, FIELD.z + APRON + 1);
 
-  // invisible boundary walls, just outside the playable dirt (x ±39, z -63.5..65)
-  const wx = WALL.x + 0.6;
-  const zc = (WALL.zMin + WALL.zMax) / 2, zh = (WALL.zMax - WALL.zMin) / 2;
-  staticBox(ctx, wx, 4, zc, 0.6, 5, zh + 22);
-  staticBox(ctx, -wx, 4, zc, 0.6, 5, zh + 22);
-  staticBox(ctx, 0, 4, WALL.zMax + 0.6, WALL.x + 1, 5, 0.6);
-  staticBox(ctx, 0, 4, WALL.zMin - 0.6, WALL.x + 1, 5, 0.6);
+  // Soft arena boundary: replaces the four invisible static wall boxes that used to sit at
+  // x ±39.6 / z -64.1 .. 65.6. A rate-limited spring-damper on the outward velocity component,
+  // run inside the physics step (see "soft boundary" above), instead of a hard contact impulse.
+  const boundary = makeSoftBoundary(terrainBounds(grid));
+  attachSoftBoundary(ctx, boundary);
 
   const crowd = buildStadium(scene, mats);
 
@@ -782,5 +1064,5 @@ export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
     });
   })();
 
-  return { ready, dirt, cars, crowdCount: crowd.count, crowdInstances: [crowd.inst], terrain, spawn, props };
+  return { ready, dirt, cars, crowdCount: crowd.count, crowdInstances: [crowd.inst], terrain, spawn, props, boundary };
 }

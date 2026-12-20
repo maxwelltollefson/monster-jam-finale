@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { LAYER_MOVING, PhysicsCtx } from './physics';
 import { Materials } from './assets';
-import { CarCrusher, GlassBurst, CRUSH, heightFraction } from './crushModels';
+import { CarCrusher, GlassBurst, CRUSH, heightFraction, shardPoolSize } from './crushModels';
 
 /** A drivable-over wreck model (downloaded car, bus, etc.) normalised to its own bounding box. */
 export interface CarModel {
@@ -68,6 +68,30 @@ export interface Cars {
   setDamage(index: number, d: number): CrushStat | null;
   /** Per-wreck damage / height / cost report (for the probes and the headless checks). */
   stats(): CrushStat[];
+  /**
+   * Crush-side health report: exceptions the update guard swallowed (with the first message),
+   * shard bursts in the air, glass materials mid-fade, and every non-finite vertex the warp
+   * had to repair. All of these must stay at zero on a healthy run.
+   */
+  audit(): CrushAudit;
+}
+
+/** Health counters for the crush system — see Cars.audit(). */
+export interface CrushAudit {
+  /** Exceptions caught by the update / setDamage guards. */
+  updateErrors: number;
+  /** Text (and stack) of the first one, null while there were none. */
+  firstError: string | null;
+  /** Glass bursts alive right now, and the cap on concurrent bursts. */
+  burstsLive: number; burstCap: number;
+  /** Wreck meshes with glass currently fading out. */
+  glassFading: number;
+  /** Vertices the warp repaired because the result was non-finite (must be 0). */
+  badVerts: number;
+  /** Vertices that arrived non-finite in the source GLBs and were repaired at bake time. */
+  badRest: number;
+  /** Shard geometries parked in the reuse pool. */
+  shardPool: number;
 }
 
 /** World y of the ground under a wreck at (x, z). */
@@ -159,6 +183,13 @@ export async function loadCarModels(urls: string[]): Promise<CarModel[]> {
               m.opacity = 1;
               console.info('[cars] repaired alpha-mask material', m.name, 'on', url);
             }
+            // ...and the opposite hazard: a material whose opacity arrived as NaN (or 0 with no
+            // alphaTest) is invisible, and a NaN there survives the clone into the deformer.
+            if (!Number.isFinite(m.opacity)) {
+              m.opacity = 1;
+              console.info('[cars] repaired non-finite opacity on', m.name, 'of', url);
+            }
+            if (m.transparent && m.depthWrite) m.depthWrite = false;   // sorting artefacts
           }
         }
       });
@@ -330,8 +361,26 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
   // this scene (18.8k-vertex Cookies wagon = 0.5-0.8 ms for a whole pass), so 9000 vertices keeps
   // the crush work at ~0.3 ms on any single frame.
   const FRAME_VERTS = 9000;
-  const MAX_BURSTS = 8;
-  let bursts = 0;
+  // Hard cap on shard bursts in the air at once. A pile-up can shatter several wrecks in the
+  // same frame; each burst is one more transparent draw call, and past three of them nobody can
+  // tell them apart. Counted from the wrecks themselves so the counter can never drift.
+  const MAX_BURSTS = 3;
+  const liveBursts = (): number => {
+    let n = 0;
+    for (const c of list) if (c.burst) n++;
+    return n;
+  };
+  /** Fault counters for audit(); the update loop never throws out into the render loop. */
+  let updateErrors = 0;
+  let firstError: string | null = null;
+  const noteError = (where: string, e: unknown): void => {
+    updateErrors++;
+    const text = `${where}: ${e && (e as any).stack ? (e as any).stack : String(e)}`;
+    if (!firstError) {
+      firstError = text;
+      console.error('[cars] crush fault (guarded, frame continues):', text);
+    }
+  };
 
   /**
    * Rebuild a wreck's box so its HEIGHT follows the roof collapse. The underside stays where it is
@@ -376,15 +425,16 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
       for (const m of car.glassMats) {
         const mm = m as THREE.MeshStandardMaterial;
         mm.transparent = true;
-        mm.depthWrite = false;
+        mm.depthWrite = false;          // transparent + depthWrite sorts the panes against each other
+        if (!(mm.opacity > 0)) mm.opacity = 1;    // never start a fade from 0 or NaN
       }
       car.glassT = 0;
       if (!d.glassMeshes.length) car.deformer?.killGlass();
     } else {
       d.killGlass();          // no pane to fade: the glass is gone the moment it breaks
     }
-    if (car.burst) { car.burst.dispose(); car.burst = null; bursts = Math.max(0, bursts - 1); }
-    if (bursts >= MAX_BURSTS) return;
+    if (car.burst) { car.burst.dispose(); car.burst = null; }
+    if (liveBursts() >= MAX_BURSTS) return;
     // sample points where the glass was, in model space, then push them into the world
     const H = d.H, W = d.W, L = d.L;
     const centres = d.glassCentres.length ? d.glassCentres : [new THREE.Vector3(0, 0.78 * H, 0)];
@@ -405,112 +455,152 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
     g.updateMatrixWorld(true);
     for (const p of origins) p.applyMatrix4(g.matrixWorld);
     mid.applyMatrix4(g.matrixWorld);
+    // A wreck whose own transform went non-finite (a physics blow-up) would put NaN into the
+    // shard positions; skip the burst instead of publishing it.
+    if (!Number.isFinite(mid.x) || !Number.isFinite(mid.y) || !Number.isFinite(mid.z)) return;
+    for (let i = origins.length - 1; i >= 0; i--) {
+      const o = origins[i];
+      if (!Number.isFinite(o.x) || !Number.isFinite(o.y) || !Number.isFinite(o.z)) origins.splice(i, 1);
+    }
+    if (!origins.length) return;
     const mat = (car.glassMats && car.glassMats[0]) || mats.carGlass;
     const burst = new GlassBurst(mat, origins, mid,
       new THREE.Vector3(vx * 0.5, vy * 0.4, vz * 0.5), car.groundY + 0.04);
     scene.add(burst.mesh);
     car.burst = burst;
-    bursts++;
+  };
+
+  /**
+   * One wreck's slice of the update: sync the visual to the body, run its glass + shard burst,
+   * and apply the truck's crush to it. Returns the number of crush events (0..1) it produced.
+   * Wrapped by the caller in a try/catch so a single bad wreck can never take the frame down.
+   */
+  const stepCar = (car: CrushCar, i: number, dt: number, truckPos: THREE.Vector3, speedMps: number): number => {
+    let events = 0;
+    const bp = car.body.GetPosition();
+    const br = car.body.GetRotation();
+    car.group.position.set(bp.GetX(), bp.GetY(), bp.GetZ());
+    car.group.quaternion.set(br.GetX(), br.GetY(), br.GetZ(), br.GetW());
+    // keep the contact shadow on the ground under the body, yaw-aligned. "Ground" is the real
+    // terrain height at the wreck (terrainHeightAt via setGroundY), so a wreck on the platform
+    // or halfway up a bank keeps its shadow under it instead of on the stadium floor.
+    car.groundY = groundAt(bp.GetX(), bp.GetZ());
+    car.blob.position.set(bp.GetX(), car.groundY + BLOB_LIFT, bp.GetZ());
+    const qy = Math.atan2(2 * (br.GetW() * br.GetY() + br.GetX() * br.GetZ()), 1 - 2 * (br.GetY() * br.GetY() + br.GetX() * br.GetX()));
+    car.blob.rotation.y = qy;
+    // the contact patch shrinks a little as the wreck spreads out and flattens
+    const spread = 1 - 0.10 * car.crush;
+    car.blob.scale.set(car.baseHx * 2 * 1.1 * spread, 1, car.baseHz * 2 * 1.08 * spread);
+    const v = car.body.GetLinearVelocity();
+    const vx = v.GetX(), vy = v.GetY(), vz = v.GetZ();
+    const pv = prevVel[i];
+    const dvx = vx - pv.x, dvy = vy - pv.y, dvz = vz - pv.z;
+    const dv = Math.hypot(dvx, dvy, dvz);
+    pv.x = vx; pv.y = vy; pv.z = vz;
+
+    // ---- glass + shard bursts keep running on a wreck that is already flat ----
+    if (car.burst && !car.burst.update(dt)) {
+      car.burst.dispose();
+      car.burst = null;
+    }
+    if (car.glassT >= 0) {
+      car.glassT += dt;
+      const k = Math.min(1, Math.max(0, car.glassT / GLASS_FADE));
+      // opacity is clamped: a NaN here (or a negative) has the same effect as the alpha-0 bug —
+      // the panes either vanish early or poison the frame
+      if (car.glassMats) for (const m of car.glassMats) (m as any).opacity = Math.max(0, Math.min(1, 1 - k));
+      if (k >= 1) {
+        if (car.glassMats) for (const m of car.glassMats) (m as any).opacity = 0;
+        car.glassT = -1; car.glassMats = null; car.deformer?.killGlass();
+      }
+    }
+
+    if (car.flat) return events;
+
+    const dx = bp.GetX() - truckPos.x, dz = bp.GetZ() - truckPos.z, dy = bp.GetY() - truckPos.y;
+    // reach that scales with the wreck so a bus is caught along its whole length, not just at its
+    // centre, while a car does not flatten its neighbours on the other side of the yard
+    const reach = 2.2 + 0.5 * Math.max(car.hx, car.hz);
+    const d2 = dx * dx + dz * dz;
+    const near = d2 < reach * reach && Math.abs(dy) < 3.2;
+    let add = 0;
+    // 1) the truck's weight ARRIVES: a vertical impulse (landing on the roof) caves the car in far
+    //    faster than shoving it sideways does — this is the big one in Monster Jam
+    if (near) {
+      const dvV = Math.abs(dvy);
+      if (dvV > 1.1) add = Math.min(0.17, dvV * 0.036);
+      // 2) real hit: the wreck got knocked about with the truck right there
+      const dvH = Math.hypot(dvx, dvz);
+      if (dvH > 1.0) add = Math.max(add, Math.min(0.09, dvH * 0.016));
+    }
+    // 3) the truck is rolling over / pressing on it: crush fast, even at a crawl, so a wreck that
+    //    ends up under the truck never turns into a wall. Under the truck's belly it goes faster.
+    if (near && speedMps > 0.6 && Math.abs(dy) < 2.2) {
+      const under = d2 < reach * reach * 0.36 && truckPos.y > bp.GetY() + car.hy * 0.5;
+      add = Math.max(add, dt * (0.55 + 0.12 * Math.min(speedMps, 8)) * (under ? 1.35 : 1));
+    }
+    if (!(add > 0)) return events;
+    bi.ActivateBody(car.body.GetID());
+
+    const before = car.crush;
+    car.crush = Math.min(1, car.crush + add);
+    if (Math.floor(car.crush / 0.25) > Math.floor(before / 0.25)) events++;
+    const c = car.crush;
+
+    if (car.deformer) {
+      // progressive crumple: the vertex data follows the damage on the shared vertex budget
+      car.deformer.setDamage(c);
+      // ...and the windows go once the cabin starts to fold
+      if (c >= CRUSH.glassBreak && !car.deformer.glassBroken) shatter(car, vx, vy, vz);
+    } else {
+      // no deformer (unreadable model): the old uniform squash is still better than nothing
+      const inner = car.group.userData.inner as THREE.Group | undefined;
+      const sy = 1 - 0.58 * c;
+      if (inner) inner.scale.set(1 + 0.20 * c, sy, 1 + 0.16 * c);
+      else car.group.scale.set(1 + 0.20 * c, sy, 1 + 0.16 * c);
+    }
+    refreshCollider(car, c);
+    return events;
   };
 
   const update: Cars['update'] = (dt, truckPos, speedMps) => {
     let events = 0;
-    for (let i = 0; i < list.length; i++) {
-      const car = list[i];
-      const bp = car.body.GetPosition();
-      const br = car.body.GetRotation();
-      car.group.position.set(bp.GetX(), bp.GetY(), bp.GetZ());
-      car.group.quaternion.set(br.GetX(), br.GetY(), br.GetZ(), br.GetW());
-      // keep the contact shadow on the ground under the body, yaw-aligned. "Ground" is the real
-      // terrain height at the wreck (terrainHeightAt via setGroundY), so a wreck on the platform
-      // or halfway up a bank keeps its shadow under it instead of on the stadium floor.
-      car.groundY = groundAt(bp.GetX(), bp.GetZ());
-      car.blob.position.set(bp.GetX(), car.groundY + BLOB_LIFT, bp.GetZ());
-      const qy = Math.atan2(2 * (br.GetW() * br.GetY() + br.GetX() * br.GetZ()), 1 - 2 * (br.GetY() * br.GetY() + br.GetX() * br.GetX()));
-      car.blob.rotation.y = qy;
-      // the contact patch shrinks a little as the wreck spreads out and flattens
-      const spread = 1 - 0.10 * car.crush;
-      car.blob.scale.set(car.baseHx * 2 * 1.1 * spread, 1, car.baseHz * 2 * 1.08 * spread);
-      const v = car.body.GetLinearVelocity();
-      const vx = v.GetX(), vy = v.GetY(), vz = v.GetZ();
-      const pv = prevVel[i];
-      const dvx = vx - pv.x, dvy = vy - pv.y, dvz = vz - pv.z;
-      const dv = Math.hypot(dvx, dvy, dvz);
-      pv.x = vx; pv.y = vy; pv.z = vz;
-
-      // ---- glass + shard bursts keep running on a wreck that is already flat ----
-      if (car.burst && !car.burst.update(dt)) {
-        car.burst.dispose();
-        car.burst = null;
-        bursts = Math.max(0, bursts - 1);
-      }
-      if (car.glassT >= 0) {
-        car.glassT += dt;
-        const k = Math.min(1, car.glassT / GLASS_FADE);
-        if (car.glassMats) for (const m of car.glassMats) (m as any).opacity = 1 - k;
-        if (k >= 1) { car.glassT = -1; car.glassMats = null; car.deformer?.killGlass(); }
+    // The crush update runs inside the fixed-step loop: an exception escaping here would abort
+    // the physics step and, through it, the whole rAF loop — i.e. a frozen or black frame. Every
+    // wreck is therefore serviced under its own guard and counted, never thrown.
+    try {
+      const step = Number.isFinite(dt) ? dt : 0;
+      for (let i = 0; i < list.length; i++) {
+        try {
+          events += stepCar(list[i], i, step, truckPos, speedMps);
+        } catch (e) {
+          noteError('wreck ' + i, e);
+          // drop this wreck's burst so a half-updated shard mesh cannot linger in the scene
+          try { if (list[i].burst) { list[i].burst.dispose(); list[i].burst = null; } } catch { /* ignore */ }
+        }
       }
 
-      if (car.flat) continue;
-
-      const dx = bp.GetX() - truckPos.x, dz = bp.GetZ() - truckPos.z, dy = bp.GetY() - truckPos.y;
-      // reach that scales with the wreck so a bus is caught along its whole length, not just at its
-      // centre, while a car does not flatten its neighbours on the other side of the yard
-      const reach = 2.2 + 0.5 * Math.max(car.hx, car.hz);
-      const d2 = dx * dx + dz * dz;
-      const near = d2 < reach * reach && Math.abs(dy) < 3.2;
-      let add = 0;
-      // 1) the truck's weight ARRIVES: a vertical impulse (landing on the roof) caves the car in far
-      //    faster than shoving it sideways does — this is the big one in Monster Jam
-      if (near) {
-        const dvV = Math.abs(dvy);
-        if (dvV > 1.1) add = Math.min(0.17, dvV * 0.036);
-        // 2) real hit: the wreck got knocked about with the truck right there
-        const dvH = Math.hypot(dvx, dvz);
-        if (dvH > 1.0) add = Math.max(add, Math.min(0.09, dvH * 0.016));
+      // ---- vertex budget pass: every pending wreck gets a slice, biggest first is not needed since
+      //      the share is per wreck ----
+      let pending = 0;
+      for (const car of list) if (car.deformer && car.deformer.pending) pending++;
+      if (pending) {
+        const share = Math.max(1200, Math.floor(FRAME_VERTS / pending));
+        for (const car of list) {
+          const d = car.deformer;
+          if (!d || !d.pending) continue;
+          try {
+            d.step(share);
+            car.deformed = d.damage;
+            if (d.appliedD >= 0) car.topY = d.topAt(d.appliedD);
+          } catch (e) {
+            noteError('deform', e);
+            d.cancelPending();          // stop retrying a wreck whose warp keeps failing
+          }
+        }
       }
-      // 3) the truck is rolling over / pressing on it: crush fast, even at a crawl, so a wreck that
-      //    ends up under the truck never turns into a wall. Under the truck's belly it goes faster.
-      if (near && speedMps > 0.6 && Math.abs(dy) < 2.2) {
-        const under = d2 < reach * reach * 0.36 && truckPos.y > bp.GetY() + car.hy * 0.5;
-        add = Math.max(add, dt * (0.55 + 0.12 * Math.min(speedMps, 8)) * (under ? 1.35 : 1));
-      }
-      if (add <= 0) continue;
-      bi.ActivateBody(car.body.GetID());
-
-      const before = car.crush;
-      car.crush = Math.min(1, car.crush + add);
-      if (Math.floor(car.crush / 0.25) > Math.floor(before / 0.25)) events++;
-      const c = car.crush;
-
-      if (car.deformer) {
-        // progressive crumple: the vertex data follows the damage on the shared vertex budget
-        car.deformer.setDamage(c);
-        // ...and the windows go once the cabin starts to fold
-        if (c >= CRUSH.glassBreak && !car.deformer.glassBroken) shatter(car, vx, vy, vz);
-      } else {
-        // no deformer (unreadable model): the old uniform squash is still better than nothing
-        const inner = car.group.userData.inner as THREE.Group | undefined;
-        const sy = 1 - 0.58 * c;
-        if (inner) inner.scale.set(1 + 0.20 * c, sy, 1 + 0.16 * c);
-        else car.group.scale.set(1 + 0.20 * c, sy, 1 + 0.16 * c);
-      }
-      refreshCollider(car, c);
-    }
-
-    // ---- vertex budget pass: every pending wreck gets a slice, biggest first is not needed since
-    //      the share is per wreck ----
-    let pending = 0;
-    for (const car of list) if (car.deformer && car.deformer.pending) pending++;
-    if (pending) {
-      const share = Math.max(1200, Math.floor(FRAME_VERTS / pending));
-      for (const car of list) {
-        const d = car.deformer;
-        if (!d || !d.pending) continue;
-        d.step(share);
-        car.deformed = d.damage;
-        if (d.appliedD >= 0) car.topY = d.topAt(d.appliedD);
-      }
+    } catch (e) {
+      noteError('update', e);
     }
     return events;
   };
@@ -533,26 +623,45 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
   const setDamage: Cars['setDamage'] = (index, d0) => {
     const car = list[index];
     if (!car) return null;
-    const c = Math.max(0, Math.min(1, d0));
+    const c = Math.max(0, Math.min(1, Number.isFinite(d0) ? d0 : 0));
     car.crush = c;
     // un-flatten on the way back down so a scripted sweep can start from an intact wreck again
     if (c < FLAT_AT) car.flat = false;
-    if (car.deformer) {
-      car.deformer.flush(c);
-      car.deformed = car.deformer.damage;
-      car.topY = car.deformer.topAt(c);
-      if (c >= CRUSH.glassBreak && !car.deformer.glassBroken) {
-        const v = car.body.GetLinearVelocity();
-        shatter(car, v.GetX(), v.GetY(), v.GetZ());
+    try {
+      if (car.deformer) {
+        car.deformer.flush(c);
+        car.deformed = car.deformer.damage;
+        car.topY = car.deformer.topAt(c);
+        if (c >= CRUSH.glassBreak && !car.deformer.glassBroken) {
+          const v = car.body.GetLinearVelocity();
+          shatter(car, v.GetX(), v.GetY(), v.GetZ());
+        }
       }
+      refreshCollider(car, c);
+    } catch (e) {
+      noteError('setDamage ' + index, e);
     }
-    refreshCollider(car, c);
     return statOf(car, index);
   };
 
   const stats: Cars['stats'] = () => list.map((car, i) => statOf(car, i));
 
-  return { list, update, register, setGroundY, setDamage, stats };
+  const audit: Cars['audit'] = () => {
+    let badVerts = 0, badRest = 0, glassFading = 0;
+    for (const car of list) {
+      const d = car.deformer;
+      if (d) { badVerts += d.badVerts; badRest += d.badRest; }
+      if (car.glassT >= 0) glassFading++;
+    }
+    return {
+      updateErrors, firstError,
+      burstsLive: liveBursts(), burstCap: MAX_BURSTS,
+      glassFading, badVerts, badRest,
+      shardPool: shardPoolSize(),
+    };
+  };
+
+  return { list, update, register, setGroundY, setDamage, stats, audit };
 }
 
 // ----------------------------------------------------------- converted cookies pack ----

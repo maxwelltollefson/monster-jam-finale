@@ -13,7 +13,43 @@ export interface TruckSnapshot {
   contact: boolean[];   // FL FR BL BR
   wheelTravelIn: number[];
   grounded: boolean;
+  /** |angular velocity| of the body in rad/s. Optional: absent means "assume still". */
+  angSpeed?: number;
 }
+
+// ------------------------------------------------------- rollover rule ----
+// The real-life rule ends a run the moment a truck lands on its lid. That is far too eager for a
+// game: a 70 deg wheelie (upY = cos 70 = 0.34), a two-wheel save, and a brief roof touch all sit
+// in the old `upY < 0.30` band and ended a run the player was still driving out of. The rule now
+// only fires when the truck is genuinely finished — resting on the roof (past 120 deg) with NO
+// tyre on the ground and no speed, held for ROLLOVER_HOLD — or hung up off its wheels and dead
+// still for HANG_UP_HOLD. Everything short of that is a save, not an ending.
+//
+//   wheelie at 80 deg  -> upY 0.17, rear tyres down         -> never counts
+//   two-wheel save     -> upY 0.17..0.5, 2 tyres down       -> never counts
+//   brief roof touch   -> upY ~ -1 but moving / rocking     -> never counts (speed or wheels)
+//   rested on the lid  -> upY < -0.5, 0 tyres, still 1.4 s  -> run ends: 'resting on its roof'
+//   on its side, dead  -> upY < 0.35, <=1 tyre, still 3 s   -> run ends: 'hung up on its side'
+/** Past this up-vector y the truck is past the point of no return for a wheelie or a save. */
+export const ROLLOVER_UP_Y = -0.5;
+/** Speed (mph) under which a truck on its lid counts as "stopped". */
+export const ROLLOVER_SPEED = 2.5;
+/** Angular speed (rad/s) under which it counts as "not rocking". */
+export const ROLLOVER_SPIN = 0.8;
+/** Seconds it must stay inverted + wheel-less + stopped before the run is called. */
+export const ROLLOVER_HOLD = 1.4;
+/** A truck off its wheels (on its side / leaning) at most this upright is "hung up". */
+export const HANG_UP_UP_Y = 0.35;
+export const HANG_UP_SPEED = 1.0;
+export const HANG_UP_SPIN = 0.6;
+/** Seconds a hung-up truck has to stay dead still before the run is called. */
+export const HANG_UP_HOLD = 3.0;
+/** A rollover scare this long that comes back upright earns a save. */
+const SCARE_MIN = 0.2;
+/** How long the truck has to finish coming back upright for the scare to still count as a save. */
+const SAVE_WINDOW = 1.5;
+/** upY under which the truck counts as "upside down" for `stats.flipTime`. */
+const FLIP_UP_Y = 0.30;
 
 export interface RunStats {
   clockUsed: number;
@@ -45,8 +81,20 @@ export interface Judgement {
 export interface RunResult {
   driver: string;
   reason: EndReason;
+  /** Human-readable why (shown on the scorecard under the driver's name). */
+  detail?: string;
   stats: RunStats;
   judgement: Judgement;
+}
+
+/** The one-line reason shown on the scorecard for a finished run. */
+export function endReasonText(r: RunResult, practice = false): string {
+  if (practice) return 'PRACTICE RUN — no judges, no score';
+  if (r.reason !== 'rollover') return 'TIME UP — 2:00 freestyle complete';
+  const why = r.detail || 'truck on its roof';
+  return r.stats.clockUsed >= QUALIFY_TIME
+    ? `RUN ENDED — ${why} (held ${r.stats.clockUsed.toFixed(0)} s of 2:00)`
+    : `RUN ENDED — ${why}, before the 30-second minimum`;
 }
 
 export interface LeaderEntry {
@@ -197,7 +245,18 @@ export class Game {
     this.stats = freshStats();
     this.countdown = 3.0;
     this.phase = 'countdown';
+    this.resetRollover();
     this.onChange?.();
+  }
+
+  /** Zero the rollover clocks — a new run must never inherit the last one's ending. */
+  private resetRollover() {
+    this.rollover.invertedT = 0;
+    this.rollover.hangT = 0;
+    this.rollover.scareT = 0;
+    this.rollover.recoverT = 0;
+    this.rollover.reason = '';
+    this.rollover.detail = '';
   }
 
   get driverName(): string {
@@ -264,28 +323,73 @@ export class Game {
       if (s.donuts > 0.75) s.varietyMask |= TRICK_DONUT;
     }
 
-    // ---- rollover rule: on the roof / immobile ends the run ----
-    const flipped = snap.upY < 0.30;
-    if (flipped) {
-      this.flipTimer = (this.flipTimer ?? 0) + dt;
-      if (snap.speedMph < 3 && this.flipTimer > 1.1) {
-        this.endRun('rollover');
+    // ---- rollover rule ----
+    // Only a truck that is genuinely finished ends the run: on its lid (upY < -0.5, past 120 deg)
+    // with NO tyre touching and no speed, held for ROLLOVER_HOLD; or hung up off its wheels
+    // (upY < 0.35, at most one tyre down) and dead still for HANG_UP_HOLD. A high wheelie, a
+    // two-wheel save, and a roof touch the driver can rock out of all keep the clock running.
+    const upY = Number.isFinite(snap.upY) ? snap.upY : 1;
+    const speed = Number.isFinite(snap.speedMph) ? Math.abs(snap.speedMph) : 0;
+    const spin = Number.isFinite(snap.angSpeed) ? Math.abs(snap.angSpeed as number) : 0;
+    let wheelsDown = 0;
+    if (snap.contact) for (const c of snap.contact) if (c) wheelsDown++;
+    if (upY < FLIP_UP_Y) s.flipTime += dt;
+
+    // (1) resting on the roof: pointed down, no tyre on anything, stationary, not rocking
+    const onLid = upY < ROLLOVER_UP_Y && wheelsDown === 0 && speed < ROLLOVER_SPEED && spin < ROLLOVER_SPIN;
+    if (onLid) {
+      this.rollover.invertedT += dt;
+      if (this.rollover.invertedT >= ROLLOVER_HOLD) {
+        this.endRun('rollover', 'truck resting on its roof');
         return;
       }
     } else {
-      if (this.flipTimer && this.flipTimer > 0.25 && snap.upY > 0.85) {
+      this.rollover.invertedT = 0;
+    }
+
+    // (2) hung up off its wheels: on its side / leaning on a bank, dead still
+    const hungUp = upY < HANG_UP_UP_Y && wheelsDown <= 1 && speed < HANG_UP_SPEED && spin < HANG_UP_SPIN;
+    if (hungUp) {
+      this.rollover.hangT += dt;
+      if (this.rollover.hangT >= HANG_UP_HOLD) {
+        this.endRun('rollover', 'truck hung up on its side');
+        return;
+      }
+    } else {
+      this.rollover.hangT = 0;
+    }
+
+    // (3) scare credit: it went past the point of no return and came back onto its wheels.
+    // The clock runs while it is past 90 deg (upY < 0.30), HOLDS while it is on the way back
+    // (0.30..0.85 — that is the save in progress) and is only cashed in once it is properly
+    // upright again, so a real two-wheel save is rewarded instead of ending the run. A save that
+    // is not completed inside SAVE_WINDOW is dropped rather than owed forever.
+    if (upY < FLIP_UP_Y) {
+      this.rollover.scareT += dt;
+      this.rollover.recoverT = 0;
+    } else if (upY > 0.85) {
+      if (this.rollover.scareT > SCARE_MIN && this.rollover.recoverT <= SAVE_WINDOW) {
         s.saves++;
         s.varietyMask |= TRICK_SAVE;
       }
-      this.flipTimer = 0;
+      this.rollover.scareT = 0;
+      this.rollover.recoverT = 0;
+    } else {
+      this.rollover.recoverT += dt;
+      if (this.rollover.recoverT > SAVE_WINDOW) this.rollover.scareT = 0;
     }
 
-    if (this.timer <= 0) this.endRun('clock');
+    if (this.timer <= 0) this.endRun('clock', 'time up');
   }
 
   private airLatch = false;
   private prevAirSpeed = 0;
-  private flipTimer = 0;
+  /**
+   * Live rollover bookkeeping — how long the truck has been resting on its lid / hung up, and how
+   * long the current scare has lasted. Read by the HUD banner and the scripted checks
+   * (`__MJ.state().rollover`), written only here.
+   */
+  readonly rollover = { invertedT: 0, hangT: 0, scareT: 0, recoverT: 0, reason: '' as EndReason | '', detail: '' };
 
   /** Called when crushable obstacles get flattened further. */
   noteObstacles(n: number) {
@@ -294,13 +398,16 @@ export class Game {
     this.stats.varietyMask |= TRICK_CRUSH;
   }
 
-  endRun(reason: EndReason) {
+  endRun(reason: EndReason, detail = '') {
     if (this.phase !== 'running') return;
     this.phase = 'ended';
     const judgement = this.practice
       ? { judges: [0, 0, 0], categories: { technical: 0, donut: 0, wow: 0 }, breakdown: [], fan: 0, total: 0, qualified: true }
       : judgeRun(this.driverName, this.stats, this.timer);
-    const result: RunResult = { driver: this.driverName, reason, stats: { ...this.stats }, judgement };
+    if (!detail) detail = reason === 'rollover' ? 'truck resting on its roof' : 'time up';
+    this.rollover.reason = reason;
+    this.rollover.detail = detail;
+    const result: RunResult = { driver: this.driverName, reason, detail, stats: { ...this.stats }, judgement };
     this.lastResult = result;
     if (!this.practice) {
       this.results.push(result);

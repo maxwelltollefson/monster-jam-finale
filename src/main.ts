@@ -8,7 +8,11 @@ import {
   SPAWN_RIDE_DROP,
 } from './truck';
 import { Inputs, DriveInput } from './inputs';
-import { Game, TruckSnapshot } from './game';
+import {
+  Game, TruckSnapshot,
+  ROLLOVER_UP_Y, ROLLOVER_SPEED, ROLLOVER_SPIN, ROLLOVER_HOLD,
+  HANG_UP_UP_Y, HANG_UP_SPEED, HANG_UP_SPIN, HANG_UP_HOLD,
+} from './game';
 import { Ui } from './ui';
 import { audio } from './audio';
 import { Fireworks, Replay } from './fx';
@@ -20,7 +24,9 @@ import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { Dust } from './dust';
 import { QualityManager } from './quality';
 import { PhysicsProbe } from './physicsProbe';
+import { alignDirtMeshToHeightField, createWheelGuard } from './wheelGuard';
 import { LIGHT_RIG, LightRig, applyLightRig } from './lighting';
+import { rolloverAssistStep } from './rolloverAssist';
 
 const FIXED_DT = 1 / 120;
 
@@ -285,7 +291,93 @@ async function main() {
     else renderer.render(scene, camera);
   }
 
+  // ---------- NaN scrub for the post chain ----------
+  // One NaN fragment does not stay one pixel: UnrealBloomPass blurs five mip levels, a NaN texel
+  // is a NaN in every tap of the kernel that touches it, and each of those is the centre of the
+  // next pass's kernel, so one non-finite colour from ANY source (a degenerate normal, a zero
+  // area shard, a 1/0 in a warp, a bad HDR uniform) becomes a NaN composite over the whole screen
+  // and the tone map then writes NaN for the entire frame — the black screen. Measured on this
+  // machine: a single ~7 px quad painted NaN blacks out a 764x429 frame for 40 frames out of 40
+  // (mean luminance 94.7 -> 0.00); the same quad painted red leaves the frame at 94.7.
+  //
+  // The geometric sources are fixed where they live (crushModels.ts repairs non-finite vertices
+  // and publishes only finite normals). This is the guard that makes the PIPELINE immune to the
+  // next one, and it costs nothing: the same passes, a few extra instructions each, no extra
+  // fullscreen draw. Two stages are enough:
+  //   - the bloom high-pass, where the HDR buffer enters the mip chain: scrub there and no NaN can
+  //     ever be blurred, because every later tap is a linear combination of finite numbers;
+  //   - SMAA's blend, the material that writes the canvas: scrub there and the pixels the bad
+  //     geometry actually covered come out black for that frame instead of poisoning the encode.
+  //
+  // NOTE the test has to be `isnan`/`isinf`. The usual comparison trick — `if (!(s >= 0.0))` — is
+  // rewritten by the GPU driver's fast-math (GLSL assumes no NaN), so it compiles, runs, and
+  // catches nothing: measured, the bright pass still held NaN with it in place. `isnan` is GLSL ES
+  // 3.00, which is what three compiles every non-raw ShaderMaterial as (WebGLProgram emits
+  // `#version 300 es`); RawShaderMaterial (three's OutputPass) stays ES 1.00, where isnan does not
+  // exist, so raw materials are skipped rather than broken.
+  const NAN_SCRUB_GLSL = `
+vec3 mjFinite3( vec3 c ) {
+  bool bad = isnan( c.r ) || isnan( c.g ) || isnan( c.b )
+          || isinf( c.r ) || isinf( c.g ) || isinf( c.b );
+  return bad ? vec3( 0.0 ) : c;
+}
+`;
+  /** Rewrite every `gl_FragColor = <expr>;` to pass <expr> through mjFinite3(). */
+  function scrubFrag(src: string): string | null {
+    if (!src || src.indexOf('mjFinite3') >= 0) return null;
+    if (!/gl_FragColor\s*=/.test(src)) return null;
+    const out = src.replace(/gl_FragColor\s*=\s*([^;]+);/g, (_m, expr: string) =>
+      // rgb is scrubbed; alpha stays what the pass wrote (1, or a material opacity)
+      `gl_FragColor = vec4( mjFinite3( (${expr}).rgb ), (${expr}).a );`);
+    // The helper has to land AFTER the fragment float precision: GLSL rejects a float function
+    // defined before it. three prepends its own precision prefix for ShaderMaterial (whose source
+    // has none), while a raw shader declares it in its own source.
+    const prec = /precision\s+(?:high|medium|low)p\s+float\s*;/.exec(out);
+    if (!prec) return NAN_SCRUB_GLSL + out;
+    const at = prec.index + prec[0].length;
+    return out.slice(0, at) + NAN_SCRUB_GLSL + out.slice(at);
+  }
+  /**
+   * Install the scrub. `postNaNGuard` reports whether it reached both the bloom high-pass (the way
+   * into the blur chain) and the pass that writes the canvas: `false` there means three's shader
+   * text was not what this guard expects, so the pipeline lost its safety net — said once, loudly.
+   */
+  let postNaNGuard = false;
+  function installNaNScrub(): boolean {
+    if (!bloomPass || !composer) return false;
+    let patchedBloom = false;
+    let patchedOut = false;
+    const tryPatch = (mat: any): boolean => {
+      if (!mat || typeof mat.fragmentShader !== 'string') return false;
+      if (mat.isRawShaderMaterial) return false;      // GLSL ES 1.00: no isnan, do not touch it
+      const scrubbed = scrubFrag(mat.fragmentShader);
+      if (!scrubbed) return false;
+      mat.fragmentShader = scrubbed;
+      mat.needsUpdate = true;
+      return true;
+    };
+    // the HDR buffer -> bloom mip 0: nothing non-finite can enter the blur chain
+    patchedBloom = tryPatch((bloomPass as any).materialHighPassFilter);
+    // the last pass that writes the canvas (SMAA's blend; a plain forward render needs none)
+    const passes: any[] = (composer as any).passes ?? [];
+    for (let i = passes.length - 1; i >= 0; i--) {
+      const p = passes[i];
+      if (!p) continue;
+      for (const key of ['_materialBlend', 'materialBlend', 'material']) {
+        if (tryPatch(p[key])) patchedOut = true;
+      }
+      if (patchedOut) break;
+    }
+    postNaNGuard = patchedBloom && patchedOut;
+    if (!postNaNGuard) {
+      console.warn(`[post] NaN scrub incomplete (bloom ${patchedBloom}, output ${patchedOut}) — the frame pipeline is unguarded`);
+    }
+    return postNaNGuard;
+  }
+
   const mats: Materials = await loadMaterials(renderer, scene);
+  // arm the post-chain NaN scrub before anything renders with it (it recompiles two materials)
+  installNaNScrub();
   const dust = new Dust(scene, mats.dustSprite);
   dust.setViewport(window.innerHeight, renderer.getPixelRatio());
 
@@ -341,6 +433,15 @@ async function main() {
   // vehicle constraint would answer with a spring kick on the very first step. resetTruck() is
   // the one place that knows the clearance, so the boot placement goes through it too.
   resetTruck();
+  // ---------- wheel guard (src/wheelGuard.ts) ----------
+  // Two things keep the wheels out of the dirt: the drawn dirt mesh is folded on the same
+  // triangles Jolt's height field collides with (it was 90 mm off on the steep cells), and every
+  // frame the rendered truck is lifted clear of the dirt by the worst deficit a tyre or a corner
+  // of the body shell would otherwise hang below it. Rendering only: the physics body, its
+  // velocities and the handling are untouched, and no energy is added. See the header of
+  // wheelGuard.ts for the measurements behind it.
+  alignDirtMeshToHeightField(arena.dirt);
+  const wheelGuard = createWheelGuard(truck, arena.dirt);
   const fireworks = new Fireworks(scene);
   const replay = new Replay(16, 120);
   let prevAirborne = false;
@@ -686,6 +787,9 @@ async function main() {
       contact: tel.contact,
       wheelTravelIn: tel.suspIn,
       grounded: tel.contact.some((c: boolean) => c),
+      // |angular velocity| in rad/s: the rollover rule uses it to tell a dead-rested truck apart
+      // from one that is still rocking / tumbling (a slow tumble is not "finished")
+      angSpeed: Math.hypot(av.GetX(), av.GetY(), av.GetZ()),
     };
   }
 
@@ -751,6 +855,33 @@ async function main() {
     if (!msg) return;
     if (on) { msg.textContent = ROCK_CUE; msg.style.opacity = '1'; }
     else if (msg.textContent === ROCK_CUE) { msg.textContent = ''; msg.style.opacity = '0'; }
+  }
+
+  /**
+   * The rollover grace window, on screen. The run only ends once a truck has been RESTED on its lid
+   * for ROLLOVER_HOLD (or hung up off its wheels for HANG_UP_HOLD); until then the clock is still
+   * the player's, so say so and count down what is left — a wheelie, a two-wheel save or a roof
+   * touch that gets rocked back never shows this for long, and it reads as a warning, not a verdict.
+   */
+  let runBannerText = '';   // last rollover banner text written to #msg
+  function updateRunBanner() {
+    const ro = game.rollover;
+    let text = '';
+    if (game.phase === 'running') {
+      if (ro.invertedT > 0.05) {
+        text = `UPSIDE DOWN — ROCK IT BACK  ${Math.max(0, ROLLOVER_HOLD - ro.invertedT).toFixed(1)}s`;
+      } else if (ro.hangT > 0.05) {
+        text = `ON ITS SIDE — DRIVE OUT  ${Math.max(0, HANG_UP_HOLD - ro.hangT).toFixed(1)}s`;
+      }
+    }
+    if (text === runBannerText) return;
+    const prev = runBannerText;
+    runBannerText = text;
+    if (replay.playing || rockCueOn) return; // the rock cue / replay own #msg
+    const msg = document.getElementById('msg');
+    if (!msg) return;
+    if (text) { msg.textContent = text; msg.style.opacity = '1'; }
+    else if (prev && msg.textContent === prev) { msg.textContent = ''; msg.style.opacity = '0'; }
   }
 
   /** Drop all assist state; called whenever the clock is not running so nothing leaks phases. */
@@ -962,6 +1093,9 @@ async function main() {
       // the assist only reshapes the drive values; inputs stays untouched for HUD and audio
       truck.drive(assistedForward(dt, inp, tel, speedMps), inp.right, inp.brake, inp.handbrake);
       applyAirPitch(dt, inp, tel);
+      // A truck that ends up on its roof rolls off onto one side, chosen by the roll momentum it
+      // arrived with. Nothing is applied while the truck is upright (src/rolloverAssist.ts).
+      rolloverAssistStep(dt, truck, tel, terrainYAt, ctx.Jolt);
     } else {
       resetAssist();
       truck.drive(0, 0, 1, 1); // brakes held while the clock is not running
@@ -1161,6 +1295,14 @@ async function main() {
   }
 
   function updateCamera(dt: number) {
+    // A non-finite truck transform (a physics blow-up, an uncaught NaN upstream) must not reach
+    // the lens: hold the last good pose and let sanitizeCamera()/resetTruck() clean up.
+    if (!finiteVec(truck.root.position) || !finiteQuat(truck.root.quaternion)) {
+      camera.up.set(0, 1, 0);
+      camera.position.copy(camPos);
+      camera.lookAt(camLook);
+      return;
+    }
     if (game.phase === 'menu') {
       // slow beauty orbit behind the event menu
       menuAngle += dt * 0.16;
@@ -1182,7 +1324,8 @@ async function main() {
     tmpF.normalize();
 
     if (camMode === 'onboard') {
-      tmpV.set(0, 1.28, 0.55).applyQuaternion(truck.root.quaternion).add(p);
+      // driver's eye line: inside the cab, above the dash and below the headliner (shell spans y 0.41-1.90)
+      tmpV.set(0, 1.58, 0.50).applyQuaternion(truck.root.quaternion).add(p);
       camera.position.copy(tmpV);
       camera.quaternion.copy(truck.root.quaternion);
       const flip = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
@@ -1225,6 +1368,47 @@ async function main() {
   // ---------- main loop ----------
   let lastNow = performance.now();
   let frameCount = 0;
+  /** Frames whose body threw (the loop keeps running and still paints — see frame()). */
+  let frameErrors = 0;
+  /** Times the camera transform had to be rebuilt because it came out non-finite. */
+  let cameraResets = 0;
+
+  /** True when every component of a vector / quaternion is a real number. */
+  function finiteVec(v: { x: number; y: number; z: number }): boolean {
+    return Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
+  }
+  function finiteQuat(q: { x: number; y: number; z: number; w: number }): boolean {
+    return Number.isFinite(q.x) && Number.isFinite(q.y) && Number.isFinite(q.z) && Number.isFinite(q.w);
+  }
+
+  /**
+   * A non-finite camera is a black screen: one NaN in the view matrix makes every clip-space
+   * position NaN, the rasteriser drops the whole scene and the bloom chain has nothing to read.
+   * Nothing in the camera path is supposed to produce one (a crushed wreck, a NaN body transform
+   * or a zero aspect could), so the last line of defence is to check the finished transform and
+   * rebuild it from the last GOOD chase pose rather than render with it.
+   */
+  function sanitizeCamera(): void {
+    const p = camera.position, q = camera.quaternion;
+    const ok = finiteVec(p) && finiteQuat(q)
+      && Number.isFinite(camera.fov) && camera.fov > 1 && camera.fov < 179
+      && Number.isFinite(camera.aspect) && camera.aspect > 0;
+    if (ok) return;
+    cameraResets++;
+    if (!finiteVec(camPos)) camPos.set(0, CAM_HEIGHT, -CAM_DIST);
+    if (!finiteVec(camLook)) camLook.set(0, CAM_LOOK_Y, 0);
+    camera.up.set(0, 1, 0);
+    camera.position.copy(camPos);
+    camera.lookAt(camLook);
+    if (!finiteQuat(camera.quaternion)) camera.quaternion.identity();
+    if (!Number.isFinite(camFov)) camFov = CAM_FOV_BASE;
+    camera.fov = camFov;
+    camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    camera.updateProjectionMatrix();
+    if (cameraResets <= 3) {
+      console.warn(`[camera] non-finite camera transform (${cameraResets}x) — rebuilt from the last good chase pose`);
+    }
+  }
 
   let replayAngle = 0;
 
@@ -1244,12 +1428,36 @@ async function main() {
     camera.lookAt(fr.x, fr.y + 1.3, fr.z);
     fireworks.update(dt);
     dust.update(dt, camera); // let the roost die off while the replay spins
+    sanitizeCamera();
     render();
     frameCount++;
   }
 
+  /**
+   * One animation frame. The body is allowed to throw without taking the picture with it: the
+   * rAF is re-armed at the TOP (so a throw can never stop the loop), and a throw still paints —
+   * a skipped render leaves the last frame on screen, and on a stalled GPU that reads as the
+   * screen freezing or going black. Anything that breaks is counted (`frameErrors`) and reported
+   * once, so it shows up in the console and in `__MJ.state()` instead of being swallowed.
+   */
   function frame() {
     requestAnimationFrame(frame);
+    try {
+      stepFrame();
+    } catch (e) {
+      frameErrors++;
+      if (frameErrors <= 5) console.error(`[frame] frame body threw (${frameErrors}x) — repainting without the update`, e);
+      try {
+        sanitizeCamera();
+        render();
+        frameCount++;
+      } catch (e2) {
+        if (frameErrors <= 5) console.error('[frame] repaint failed too', e2);
+      }
+    }
+  }
+
+  function stepFrame() {
     const now = performance.now();
     let dt = (now - lastNow) / 1000;
     lastNow = now;
@@ -1311,6 +1519,7 @@ async function main() {
     applyInterpolatedTransform(truck, alpha);
     truck.updateWheels();
     arena.dirt.flush();
+    wheelGuard.update(dt);        // no drawn tyre or shell corner below the dirt (rendering only)
     updateCamera(dt);
     fireworks.update(dt);
     dust.update(dt, camera);
@@ -1325,8 +1534,10 @@ async function main() {
 
     const tel = truck.telemetry();
     updateHud(tel, null);
+    updateRunBanner();
     audio.update(tel.rpm, game.phase === 'running' ? inputs.lastThrottle : 0, tel.speedMph * 0.44704, game.phase === 'running', tel);
 
+    sanitizeCamera();
     render();
     frameCount++;
   }
@@ -1355,6 +1566,12 @@ async function main() {
     /** Re-tune the rig live (probes). Returns the rig that is now applied. */
     setLightRig(patch: Partial<LightRig> = {}): LightRig { return setLightRig(patch); },
     get postEnabled() { return composer !== null; },
+    /** True when the bloom high-pass + OutputPass both carry the NaN scrub. */
+    get postNaNGuard() { return postNaNGuard; },
+    /** Frames whose body threw (the loop repainted instead of dropping to black). */
+    get frameErrors() { return frameErrors; },
+    /** Times the camera transform came out non-finite and had to be rebuilt. */
+    get cameraResets() { return cameraResets; },
     get dustAlive() { return dust.alive; },
     get lastLandImpact() { return lastLandImpact; },
     get rocking() { return assist.rocking; },
@@ -1378,6 +1595,8 @@ async function main() {
     get frameMs() { return frameMsEma; },
     /** Times the under-terrain safety net has fired (must stay 0). */
     get safetySnaps() { return safetySnaps; },
+    /** The wheel guard (src/wheelGuard.ts): its lift and counters, for the headless checks. */
+    wheelGuard,
     state() {
       const t = truck.telemetry();
       const p = truck.root.position;
@@ -1391,6 +1610,8 @@ async function main() {
         timer: game.timer, airTime: game.stats.airTime, bestAir: game.stats.maxAir, camMode,
         fov: camera.fov, dust: dust.alive,
         phase: game.phase, stats: game.stats, lastResult: game.lastResult,
+        rollover: { ...game.rollover },
+        postNaNGuard, frameErrors, cameraResets,
         rocking: assist.rocking, rockLeg: assist.leg, airPitching: assist.airPitching,
         airPitchRate: assist.airPitchRate,
       };
@@ -1400,6 +1621,7 @@ async function main() {
       for (let i = 0; i < n; i++) stepPhysics(FIXED_DT);
       applyInterpolatedTransform(truck, 1);
       truck.updateWheels();
+      wheelGuard.update(FIXED_DT);
       return this.state();
     },
     /** Run N fixed steps with a fixed input, synchronously (headless testing). */
@@ -1414,15 +1636,20 @@ async function main() {
       }
       applyInterpolatedTransform(truck, 1);
       truck.updateWheels();
+      wheelGuard.update(FIXED_DT);
       return this.state();
     },
     reset: resetTruck,
-    /** Teleport the truck to a spot with a heading (degrees, 0 = +Z). */
-    place(x: number, y: number, z: number, yawDeg = 0) {
+    /** Teleport the truck to a spot with a heading (degrees, 0 = +Z) and optional roll / pitch. */
+    place(x: number, y: number, z: number, yawDeg = 0, rollDeg = 0, pitchDeg = 0) {
       const Jolt = ctx.Jolt;
       const bi = ctx.bodyInterface;
       const id = truck.body.GetID();
-      const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (yawDeg * Math.PI) / 180);
+      const d2r = Math.PI / 180;
+      // YXZ: yaw about world up, then roll about the body's Z, then pitch about its X. pitch 180
+      // or roll 180 both lay the truck on its lid, which is what the rollover checks need.
+      const q = new THREE.Quaternion().setFromEuler(
+        new THREE.Euler(pitchDeg * d2r, yawDeg * d2r, rollDeg * d2r, 'YXZ'));
       const jq = new Jolt.Quat(q.x, q.y, q.z, q.w);
       const pos = new Jolt.RVec3(x, y, z);
       if (bi.SetPositionAndRotation) bi.SetPositionAndRotation(id, pos, jq, Jolt.EActivation_Activate);
@@ -1455,7 +1682,16 @@ async function main() {
       }
     },
     nextDriver() { resetTruck(); game.nextDriver(); if (game.phase === 'countdown') game.countdown = 0.02; },
-    endRunNow(reason: 'clock' | 'rollover' = 'clock') { game.endRun(reason); },
+    endRunNow(reason: 'clock' | 'rollover' = 'clock', detail = '') { game.endRun(reason, detail); },
+    /** The live rollover rule: thresholds + where the clocks are (scripted checks read this). */
+    runRule() {
+      return {
+        upY: ROLLOVER_UP_Y, speed: ROLLOVER_SPEED, spin: ROLLOVER_SPIN, hold: ROLLOVER_HOLD,
+        hangUpY: HANG_UP_UP_Y, hangSpeed: HANG_UP_SPEED, hangSpin: HANG_UP_SPIN, hangHold: HANG_UP_HOLD,
+        invertedT: game.rollover.invertedT, hangT: game.rollover.hangT, scareT: game.rollover.scareT,
+        reason: game.rollover.reason, detail: game.rollover.detail, phase: game.phase, timer: game.timer,
+      };
+    },
     startReplay(seconds = 8) { return replay.start(seconds); },
     replay, fireworks,
     keyAction(a: 'steerMode' | 'camera' | 'reset') { inputs['emit'](a); },
