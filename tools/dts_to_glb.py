@@ -56,6 +56,24 @@ MESH_VECTORS = ("verts", "tverts", "tverts2", "colors", "norms", "encodedNorms",
 PRIM_MATERIAL_MASK = 0x0FFFFFFF
 PRIM_FLAG_MASK = 0xF0000000
 
+# --------------------------------------------------------------------------- #
+# UV convention: Torque/BeamNG `tverts` are in DirectX texture space, V = 0 is the TOP of the
+# image.  Blender and glTF put V = 0 at the BOTTOM, and tools/convert_trucks.py writes these
+# UVs straight into a Blender UV loop (the glTF exporter then emits v_gltf = 1 - v_blender),
+# so the decoded V has to be flipped HERE, at the source.
+#
+# Measured, not assumed (see the UV-overlay probe): overlay the UV triangles of the body
+# material on the body's OWN colour atlas (BM_Body_*_b.color.dds - painted panel islands on
+# pure black) and count how much UV-covered texel area lands on paint:
+#     V flipped : 1948 Willys 99.0 %, 1950 Chevy 95.1 %, 1951 Ford .dae control 98.1 %
+#     V verbatim: 1948 Willys 69.3 %, 1950 Chevy 76.7 %
+# Verbatim, every panel samples the atlas upside-down - offset/stretched instead of the
+# island painted for it (roof picks up the flame skirt, the rear quarter picks up the skin's
+# glow blob), which is the "texture scaled wrong" look.  The .dae route does not need this:
+# Blender's Collada importer already yields OpenGL-convention UVs (98.1 % painted, unflipped).
+# --------------------------------------------------------------------------- #
+FLIP_TVERT_V = True
+
 
 # --------------------------------------------------------------------------- #
 # msgpack token stream
@@ -282,6 +300,10 @@ def mesh_geometry(mesh, num_materials):
     pos = verts.f32(3)
     nrm = mesh["norms"].f32(3) if mesh["norms"].count == n else None
     uv = mesh["tverts"].f32(2) if mesh["tverts"].count == n else None
+    if uv is not None and FLIP_TVERT_V:
+        # DirectX texture space -> OpenGL/Blender/glTF convention (see FLIP_TVERT_V above).
+        uv = np.array(uv, dtype=np.float32, copy=True)
+        uv[:, 1] = 1.0 - uv[:, 1]
     idx = mesh["indices"].i32()
     prim = mesh["primitives"].i32()
     if prim.size % 3:
