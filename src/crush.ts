@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { LAYER_MOVING, PhysicsCtx } from './physics';
 import { Materials } from './assets';
+import { CarCrusher, GlassBurst, CRUSH, heightFraction } from './crushModels';
 
 /** A drivable-over wreck model (downloaded car, bus, etc.) normalised to its own bounding box. */
 export interface CarModel {
@@ -20,6 +21,26 @@ export interface CrushCar {
   blob: THREE.Mesh;
   /** Terrain height under the wreck's footprint, refreshed every update (see setGroundY). */
   groundY: number;
+  /** Progressive vertex deformation for this wreck (see crushModels.ts). */
+  deformer: CarCrusher | null;
+  /** Damage currently baked into the vertex data — lags `crush` by a frame or two. */
+  deformed: number;
+  /** Height of the wreck's top above its own footprint at the current damage, metres. */
+  topY: number;
+  /** Collider the wreck started with; the crush shrinks the box down from these. */
+  baseHy: number; baseHx: number; baseHz: number;
+  /** Glass shatter bookkeeping: fade clock (-1 = intact), materials owned by this wreck. */
+  glassT: number;
+  glassMats: THREE.Material[] | null;
+  burst: GlassBurst | null;
+}
+
+/** One row of the perf/height report `Cars.stats()` hands back to the probes. */
+export interface CrushStat {
+  index: number; name: string; crush: number; deformed: number; flat: boolean;
+  height: number; restHeight: number; ratio: number;
+  verts: number; tris: number; glassBroken: boolean;
+  lastMs: number; lastVerts: number; passes: number; hy: number;
 }
 
 export interface Cars {
@@ -39,6 +60,14 @@ export interface Cars {
    * Arena/main passes `(x, z) => arena.dirt.heightAt(x, z)`, which already includes the ruts.
    */
   setGroundY(fn: GroundY | null): void;
+  /**
+   * Drive one wreck to a damage level directly (0..1) and bake the vertex data right now, skipping
+   * the per-frame vertex budget. Used by the scripted crush checks to sample the damage -> height
+   * curve, and handy for level loads.
+   */
+  setDamage(index: number, d: number): CrushStat | null;
+  /** Per-wreck damage / height / cost report (for the probes and the headless checks). */
+  stats(): CrushStat[];
 }
 
 /** World y of the ground under a wreck at (x, z). */
@@ -63,6 +92,15 @@ const CAR_FRICTION = 0.34;      // low: the truck slides along/over the wreck ra
 const CAR_RESTITUTION = 0.02;
 const MASS_LIGHT = 700;         // ~4.5 m sedan
 const MASS_HEAVY = 1400;        // ~10.5 m bus / fire truck
+
+// ---------- progressive crush tuning ----------
+// The wreck's box height follows the roof collapse (crushModels.ts gives the fraction). The
+// underside of the box stays put, so a crushed wreck keeps sitting on the dirt instead of
+// floating or blocking the truck at full height.
+const MIN_COLLIDER_H = 0.10;    // thinnest collider half-height, metres
+const COLLIDER_STEP = 0.03;     // only rebuild the box when its half height moves this much
+const FLAT_AT = 0.55;           // damage at which the wreck becomes its wide, low plate
+const GLASS_FADE = 0.25;        // seconds the window panes take to fade once they let go
 
 /** Mass from the model length: ~700 kg for a car, ~1400 kg for the bus/firetruck. */
 function carMass(len: number): number {
@@ -113,6 +151,14 @@ export async function loadCarModels(urls: string[]): Promise<CarModel[]> {
           if (m) {
             if (m.map) m.map.anisotropy = 4;
             m.side = THREE.DoubleSide;   // FBX exports often rely on two-sided materials
+            // An alpha-MASK material whose base colour alpha arrived as 0 discards every fragment
+            // (three keeps alphaTest and opacity 0 -> diffuseColor.a is 0 everywhere), so the whole
+            // wreck renders as nothing while still casting shadows. taxi.glb ships exactly that:
+            // main_frame/interior2/wheels_and_parts/plate/taxi_sign are MASK with alpha 0.
+            if (m.alphaTest > 0 && m.opacity < 0.02) {
+              m.opacity = 1;
+              console.info('[cars] repaired alpha-mask material', m.name, 'on', url);
+            }
           }
         }
       });
@@ -155,7 +201,7 @@ function proceduralCar(mats: Materials, color: THREE.Color, halfH: number): THRE
 
 function makeCar(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
   x: number, z: number, yaw: number, color: THREE.Color, model?: CarModel, baseY = 0,
-  groundAt: GroundY = () => 0): CrushCar {
+  groundAt: GroundY = () => 0, name = 'wreck'): CrushCar {
   const { Jolt, bodyInterface: bi } = ctx;
 
   const len = model ? model.len : CAR_LEN;
@@ -171,7 +217,7 @@ function makeCar(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
   const cr = safeRadius(CONVEX_RADIUS, hx, hy, hz);
 
   const g = new THREE.Group();
-  // `inner` has its origin at the model's ground plane, so crushing (scale.y) keeps it planted
+  // `inner` has its origin at the model's ground plane, so the crush (vertex data) keeps it planted
   const inner = new THREE.Group();
   if (model) {
     inner.add(model.scene.clone(true));
@@ -179,6 +225,16 @@ function makeCar(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
     const proc = proceduralCar(mats, color, halfH);
     proc.position.y = halfH;
     inner.add(proc);
+  }
+  // Progressive crush: bake the wreck's geometry into `inner`'s frame (y = 0 on the ground plane,
+  // +Z along the length) and remember what it takes to fold it up region by region. Guarded — a
+  // model the deformer cannot read simply keeps the old uniform squash.
+  let deformer: CarCrusher | null = null;
+  try {
+    deformer = new CarCrusher(inner);
+  } catch (e) {
+    console.warn('[cars] crush deformer unavailable for', name, e);
+    deformer = null;
   }
   inner.position.y = -hy;
   g.add(inner);
@@ -218,7 +274,15 @@ function makeCar(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
   blob.renderOrder = 1;
   scene.add(blob);
 
-  return { group: g, body, crush: 0, hx, hy, hz, flat: false, blob, groundY: ground };
+  return {
+    group: g, body, crush: 0, hx, hy, hz, flat: false, blob, groundY: ground,
+    deformer, deformed: 0,
+    topY: deformer ? deformer.H : hgt,
+    baseHy: hy, baseHx: hx, baseHz: hz,
+    glassT: -1, glassMats: deformer && deformer.glassMeshes.length
+      ? deformer.glassMeshes.map((m) => m.material as THREE.Material) : null,
+    burst: null,
+  };
 }
 
 export type CarSpot = [number, number, number, number?, number?]; // x, z, yaw, baseY?, modelIndex?
@@ -260,6 +324,95 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
     }
   };
 
+  // ---------- crush plumbing ----------
+  // Vertex budget shared by every wreck each frame: deformers take turns and resume next frame, so
+  // even a pile-up of 72k-vertex wrecks cannot blow the frame budget. Measured 21-41 ns/vertex on
+  // this scene (18.8k-vertex Cookies wagon = 0.5-0.8 ms for a whole pass), so 9000 vertices keeps
+  // the crush work at ~0.3 ms on any single frame.
+  const FRAME_VERTS = 9000;
+  const MAX_BURSTS = 8;
+  let bursts = 0;
+
+  /**
+   * Rebuild a wreck's box so its HEIGHT follows the roof collapse. The underside stays where it is
+   * (the wreck sags from the top, not from the ground), so a flattened car neither floats over the
+   * dirt nor stands there as a full-height wall the truck has to climb.
+   */
+  const refreshCollider = (car: CrushCar, c: number): void => {
+    const frac = car.deformer ? heightFraction(c) : 1 - 0.58 * c;
+    const nh = Math.max(MIN_COLLIDER_H, car.baseHy * frac);
+    const flatNow = c >= FLAT_AT;
+    const swapFlat = flatNow && !car.flat;
+    if (!swapFlat && Math.abs(nh - car.hy) < COLLIDER_STEP) return;
+    if (flatNow) car.flat = true;
+    const fx = car.baseHx * (flatNow ? 1.12 : 1);
+    const fz = car.baseHz * (flatNow ? 1.06 : 1);
+    const cr = safeRadius(flatNow ? 0.10 : CONVEX_RADIUS, fx, nh, fz);
+    const id = car.body.GetID();
+    const cur = car.body.GetPosition();
+    const bottom = cur.GetY() - car.hy;
+    const shape = new Jolt.BoxShape(new Jolt.Vec3(fx, nh, fz), cr, null);
+    bi.SetShape(id, shape, true, Jolt.EActivation_Activate);
+    bi.SetPosition(id, new Jolt.RVec3(cur.GetX(), bottom + nh, cur.GetZ()), Jolt.EActivation_Activate);
+    car.hx = fx; car.hy = nh; car.hz = fz;
+    const inner = car.group.userData.inner as THREE.Group | undefined;
+    if (inner) inner.position.y = -nh;
+  };
+
+  /**
+   * The glass lets go: fade the panes out and throw a burst of shards out of the greenhouse. Used
+   * whether or not the model shipped a glass material — a wreck with painted-on windows still
+   * sheds glass, it just has no pane to fade.
+   */
+  const shatter = (car: CrushCar, vx: number, vy: number, vz: number): void => {
+    const d = car.deformer;
+    // one shatter per wreck: car.glassT >= 0 means the panes are already letting go, so a second
+    // call during the 0.25 s fade must not orphan the burst that is already in the air
+    if (!d || d.glassBroken || car.glassT >= 0) return;
+    if (!car.glassMats && d.glassMeshes.length) {
+      car.glassMats = d.glassMeshes.map((m) => m.material as THREE.Material);
+    }
+    if (car.glassMats) {
+      for (const m of car.glassMats) {
+        const mm = m as THREE.MeshStandardMaterial;
+        mm.transparent = true;
+        mm.depthWrite = false;
+      }
+      car.glassT = 0;
+      if (!d.glassMeshes.length) car.deformer?.killGlass();
+    } else {
+      d.killGlass();          // no pane to fade: the glass is gone the moment it breaks
+    }
+    if (car.burst) { car.burst.dispose(); car.burst = null; bursts = Math.max(0, bursts - 1); }
+    if (bursts >= MAX_BURSTS) return;
+    // sample points where the glass was, in model space, then push them into the world
+    const H = d.H, W = d.W, L = d.L;
+    const centres = d.glassCentres.length ? d.glassCentres : [new THREE.Vector3(0, 0.78 * H, 0)];
+    const mid = new THREE.Vector3();
+    const origins: THREE.Vector3[] = [];
+    for (const c of centres) {
+      mid.add(c);
+      for (let k = 0; k < 3; k++) {
+        origins.push(new THREE.Vector3(
+          c.x + (Math.random() - 0.5) * 0.45 * W,
+          c.y + (Math.random() - 0.45) * 0.22 * H,
+          c.z + (Math.random() - 0.5) * 0.35 * L,
+        ));
+      }
+    }
+    mid.multiplyScalar(1 / centres.length);
+    const g = car.group;
+    g.updateMatrixWorld(true);
+    for (const p of origins) p.applyMatrix4(g.matrixWorld);
+    mid.applyMatrix4(g.matrixWorld);
+    const mat = (car.glassMats && car.glassMats[0]) || mats.carGlass;
+    const burst = new GlassBurst(mat, origins, mid,
+      new THREE.Vector3(vx * 0.5, vy * 0.4, vz * 0.5), car.groundY + 0.04);
+    scene.add(burst.mesh);
+    car.burst = burst;
+    bursts++;
+  };
+
   const update: Cars['update'] = (dt, truckPos, speedMps) => {
     let events = 0;
     for (let i = 0; i < list.length; i++) {
@@ -275,11 +428,28 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
       car.blob.position.set(bp.GetX(), car.groundY + BLOB_LIFT, bp.GetZ());
       const qy = Math.atan2(2 * (br.GetW() * br.GetY() + br.GetX() * br.GetZ()), 1 - 2 * (br.GetY() * br.GetY() + br.GetX() * br.GetX()));
       car.blob.rotation.y = qy;
+      // the contact patch shrinks a little as the wreck spreads out and flattens
+      const spread = 1 - 0.10 * car.crush;
+      car.blob.scale.set(car.baseHx * 2 * 1.1 * spread, 1, car.baseHz * 2 * 1.08 * spread);
       const v = car.body.GetLinearVelocity();
       const vx = v.GetX(), vy = v.GetY(), vz = v.GetZ();
       const pv = prevVel[i];
-      const dv = Math.hypot(vx - pv.x, vy - pv.y, vz - pv.z);
+      const dvx = vx - pv.x, dvy = vy - pv.y, dvz = vz - pv.z;
+      const dv = Math.hypot(dvx, dvy, dvz);
       pv.x = vx; pv.y = vy; pv.z = vz;
+
+      // ---- glass + shard bursts keep running on a wreck that is already flat ----
+      if (car.burst && !car.burst.update(dt)) {
+        car.burst.dispose();
+        car.burst = null;
+        bursts = Math.max(0, bursts - 1);
+      }
+      if (car.glassT >= 0) {
+        car.glassT += dt;
+        const k = Math.min(1, car.glassT / GLASS_FADE);
+        if (car.glassMats) for (const m of car.glassMats) (m as any).opacity = 1 - k;
+        if (k >= 1) { car.glassT = -1; car.glassMats = null; car.deformer?.killGlass(); }
+      }
 
       if (car.flat) continue;
 
@@ -287,14 +457,23 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
       // reach that scales with the wreck so a bus is caught along its whole length, not just at its
       // centre, while a car does not flatten its neighbours on the other side of the yard
       const reach = 2.2 + 0.5 * Math.max(car.hx, car.hz);
-      const near = (dx * dx + dz * dz) < reach * reach && Math.abs(dy) < 3.2;
+      const d2 = dx * dx + dz * dz;
+      const near = d2 < reach * reach && Math.abs(dy) < 3.2;
       let add = 0;
-      // 1) real hit: the wreck got knocked about with the truck right there
-      if (dv > 1.0 && near) add = Math.min(0.09, dv * 0.016);
-      // 2) the truck is rolling over / pressing on it: flatten fast, even at a crawl, so a wreck
-      //    that ends up under the truck never turns into a wall
+      // 1) the truck's weight ARRIVES: a vertical impulse (landing on the roof) caves the car in far
+      //    faster than shoving it sideways does — this is the big one in Monster Jam
+      if (near) {
+        const dvV = Math.abs(dvy);
+        if (dvV > 1.1) add = Math.min(0.17, dvV * 0.036);
+        // 2) real hit: the wreck got knocked about with the truck right there
+        const dvH = Math.hypot(dvx, dvz);
+        if (dvH > 1.0) add = Math.max(add, Math.min(0.09, dvH * 0.016));
+      }
+      // 3) the truck is rolling over / pressing on it: crush fast, even at a crawl, so a wreck that
+      //    ends up under the truck never turns into a wall. Under the truck's belly it goes faster.
       if (near && speedMps > 0.6 && Math.abs(dy) < 2.2) {
-        add = Math.max(add, dt * (0.55 + 0.12 * Math.min(speedMps, 8)));
+        const under = d2 < reach * reach * 0.36 && truckPos.y > bp.GetY() + car.hy * 0.5;
+        add = Math.max(add, dt * (0.55 + 0.12 * Math.min(speedMps, 8)) * (under ? 1.35 : 1));
       }
       if (add <= 0) continue;
       bi.ActivateBody(car.body.GetID());
@@ -303,30 +482,77 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
       car.crush = Math.min(1, car.crush + add);
       if (Math.floor(car.crush / 0.25) > Math.floor(before / 0.25)) events++;
       const c = car.crush;
-      const inner = car.group.userData.inner as THREE.Group | undefined;
-      const sy = 1 - 0.58 * c;
-      if (inner) inner.scale.set(1 + 0.20 * c, sy, 1 + 0.16 * c);
-      else car.group.scale.set(1 + 0.20 * c, sy, 1 + 0.16 * c);
 
-      if (c >= 0.55 && !car.flat) {
-        car.flat = true;
-        // swap in a thin, low, round-edged plate: from here on the wreck is just a bump to drive over
-        const nh = Math.max(0.10, car.hy * 0.42);
-        const fx = car.hx * 1.12, fz = car.hz * 1.06;
-        const shape = new Jolt.BoxShape(new Jolt.Vec3(fx, nh, fz), safeRadius(0.10, fx, nh, fz), null);
-        bi.SetShape(car.body.GetID(), shape, true, Jolt.EActivation_Activate);
-        const ny = Math.max(0.12, nh * 0.9);
-        const cur = car.body.GetPosition();
-        bi.SetPosition(car.body.GetID(), new Jolt.RVec3(cur.GetX(), ny, cur.GetZ()), Jolt.EActivation_Activate);
-        car.hx = fx; car.hy = nh; car.hz = fz;
-        // the collider centre dropped to `ny`, so re-seat the mesh on the dirt instead of sinking it
-        if (inner) inner.position.y = -nh;
+      if (car.deformer) {
+        // progressive crumple: the vertex data follows the damage on the shared vertex budget
+        car.deformer.setDamage(c);
+        // ...and the windows go once the cabin starts to fold
+        if (c >= CRUSH.glassBreak && !car.deformer.glassBroken) shatter(car, vx, vy, vz);
+      } else {
+        // no deformer (unreadable model): the old uniform squash is still better than nothing
+        const inner = car.group.userData.inner as THREE.Group | undefined;
+        const sy = 1 - 0.58 * c;
+        if (inner) inner.scale.set(1 + 0.20 * c, sy, 1 + 0.16 * c);
+        else car.group.scale.set(1 + 0.20 * c, sy, 1 + 0.16 * c);
+      }
+      refreshCollider(car, c);
+    }
+
+    // ---- vertex budget pass: every pending wreck gets a slice, biggest first is not needed since
+    //      the share is per wreck ----
+    let pending = 0;
+    for (const car of list) if (car.deformer && car.deformer.pending) pending++;
+    if (pending) {
+      const share = Math.max(1200, Math.floor(FRAME_VERTS / pending));
+      for (const car of list) {
+        const d = car.deformer;
+        if (!d || !d.pending) continue;
+        d.step(share);
+        car.deformed = d.damage;
+        if (d.appliedD >= 0) car.topY = d.topAt(d.appliedD);
       }
     }
     return events;
   };
 
-  return { list, update, register, setGroundY };
+  const statOf = (car: CrushCar, index: number): CrushStat => {
+    const d = car.deformer;
+    const rest = d ? d.H : car.baseHy * 2 / COL_HEIGHT_FRAC;
+    const height = d ? d.bboxTopAt(car.deformed) : rest * (1 - 0.58 * car.crush);
+    return {
+      index, name: d ? 'deform' : 'plain',
+      crush: car.crush, deformed: car.deformed, flat: car.flat,
+      height, restHeight: rest, ratio: rest > 0 ? height / rest : 1,
+      verts: d ? d.verts : 0, tris: d ? d.tris : 0,
+      glassBroken: !!(d && d.glassBroken),
+      lastMs: d ? d.lastMs : 0, lastVerts: d ? d.lastVerts : 0, passes: d ? d.passes : 0,
+      hy: car.hy,
+    };
+  };
+
+  const setDamage: Cars['setDamage'] = (index, d0) => {
+    const car = list[index];
+    if (!car) return null;
+    const c = Math.max(0, Math.min(1, d0));
+    car.crush = c;
+    // un-flatten on the way back down so a scripted sweep can start from an intact wreck again
+    if (c < FLAT_AT) car.flat = false;
+    if (car.deformer) {
+      car.deformer.flush(c);
+      car.deformed = car.deformer.damage;
+      car.topY = car.deformer.topAt(c);
+      if (c >= CRUSH.glassBreak && !car.deformer.glassBroken) {
+        const v = car.body.GetLinearVelocity();
+        shatter(car, v.GetX(), v.GetY(), v.GetZ());
+      }
+    }
+    refreshCollider(car, c);
+    return statOf(car, index);
+  };
+
+  const stats: Cars['stats'] = () => list.map((car, i) => statOf(car, i));
+
+  return { list, update, register, setGroundY, setDamage, stats };
 }
 
 // ----------------------------------------------------------- converted cookies pack ----
