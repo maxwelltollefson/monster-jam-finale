@@ -36,6 +36,25 @@
   #drive b { font-size: 22px; }
   .bar { height: 6px; border-radius: 4px; background: rgba(255,255,255,.13); overflow: hidden; margin: 3px 0 5px; }
   .bar > i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg,#39d353,#d7ff3a 65%,#ff3b30); }
+  /* ---------- chassis / suspension telemetry ---------- */
+  #chassis { top: calc(112px + var(--safe-t)); left: calc(14px + var(--safe-l)); min-width: 142px;
+    padding: 7px 10px; font-variant-numeric: tabular-nums; font-size: 10px; line-height: 1.2; }
+  #chassis .chHead { font-size: 9px; letter-spacing: 2px; opacity: .55; text-transform: uppercase; margin-bottom: 4px; }
+  .chRow { display: flex; align-items: center; gap: 5px; margin: 3px 0; }
+  .chRow .chId { width: 16px; font-size: 9px; font-weight: 800; opacity: .8; letter-spacing: .5px; }
+  .chDot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.16); }
+  .chDot.on { background: #39d353; box-shadow: 0 0 7px rgba(57,211,83,.9); }
+  .chBar { flex: 1 1 auto; height: 6px; border-radius: 4px; background: rgba(255,255,255,.13); overflow: hidden; }
+  .chBar > i { display: block; height: 100%; width: 0%; border-radius: 4px; background: #39d353;
+    transition: background .12s linear; }
+  #chassis .chFoot { display: flex; align-items: center; gap: 6px; margin-top: 5px; }
+  #chArt { opacity: .8; white-space: nowrap; }
+  .chFlags { margin-left: auto; display: inline-flex; gap: 4px; }
+  #chStuck, #chBottom { display: none; font-size: 9px; font-weight: 900; letter-spacing: 1px;
+    padding: 1px 5px; border-radius: 4px; white-space: nowrap; }
+  #chStuck.on { display: inline-block; background: #ff3b30; color: #fff; animation: chPulse .6s infinite alternate; }
+  #chBottom.on { display: inline-block; background: #ffd400; color: #14110a; }
+  @keyframes chPulse { from { opacity: 1; } to { opacity: .4; } }
   #title { position: absolute; top: calc(70px + var(--safe-t)); left: calc(14px + var(--safe-l));
     font-size: 11px; letter-spacing: 3px; text-transform: uppercase; opacity: .75; }
   #title b { display: block; font-size: 15px; letter-spacing: .5px; text-transform: none; }
@@ -131,6 +150,17 @@
     <div>RPM <span id="rpm">0</span> · GEAR <span id="gear">1</span></div>
     <div style="opacity:.7">4WS <span id="steerModeTxt">FWD</span> · SUSP <span id="susp">0</span> in</div>
     <div style="opacity:.55">air <span id="airT">0.0</span>s · best <span id="airBest">0.0</span>s</div>
+  </div>
+  <div id="chassis" class="panel">
+    <div class="chHead">Chassis</div>
+    <div class="chRow"><span class="chId">FL</span><span class="chDot" id="chDot0"></span><div class="chBar"><i id="chBar0"></i></div></div>
+    <div class="chRow"><span class="chId">FR</span><span class="chDot" id="chDot1"></span><div class="chBar"><i id="chBar1"></i></div></div>
+    <div class="chRow"><span class="chId">BL</span><span class="chDot" id="chDot2"></span><div class="chBar"><i id="chBar2"></i></div></div>
+    <div class="chRow"><span class="chId">RR</span><span class="chDot" id="chDot3"></span><div class="chBar"><i id="chBar3"></i></div></div>
+    <div class="chFoot">
+      <span id="chArt">art 0.0 in</span>
+      <span class="chFlags"><span id="chStuck">STUCK</span><span id="chBottom">BOTTOM</span></span>
+    </div>
   </div>
   <div id="hint">W/S throttle · A/D steer · R rear-steer · C camera · V replay · Space handbrake</div>
   <div id="msg"></div>

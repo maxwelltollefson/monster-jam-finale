@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { LAYER_MOVING, PhysicsCtx } from './physics';
 import { Materials } from './assets';
+import { tryHeroBody } from './heroModel';
 
 /** Real Son-uva Digger figures (see SPEC): 66x43 tires, 12,000 lb, 4-link, blown methanol big block. */
 export const TRUCK = {
@@ -12,8 +13,15 @@ export const TRUCK = {
   mass: 5443,            // 12,000 lb
   wheelMass: 360,        // 800 lb tire+wheel each
   originHeight: 1.39,    // suspension attach plane above ground at ride height
-  suspMin: 0.30,
-  suspMax: 0.86,         // ~22 in of travel
+  // Long-travel, soft, near-anti-roll-free suspension: the point of a monster truck is that
+  // one wheel can be stuffed up onto a car while the other three stay planted (articulation).
+  suspMin: 0.20,         // 7.9 in — bump stop (was 0.30)
+  suspMax: 1.02,         // 40.2 in — full droop (was 0.86); 0.20..1.02 = 32.3 in of travel, was 22 in
+  suspPreload: 0.05,     // m: the spring is already compressed this much at full droop (was 0.05)
+  suspFrequency: 1.09,   // Hz ride frequency (was 1.32): ~27 kN/m wheel rate, soft enough to soak a car
+  suspDampingRatio: 0.32, // damping ratio (was 0.36): body control without the harsh rock-hard feel
+  antiRollFront: 6200,   // N/m roll-bar stiffness between FL/FR (was 11000) — still allows articulation
+  antiRollRear: 4200,    // N/m roll-bar stiffness between BL/BR (was 8000)
   frontSteer: 0.52,      // rad (~30 deg)
   rearSteer: 0.42,       // rad (~24 deg) when 4WS is engaged
   fMaxTorque: 1650,      // N·m (~1,500 hp at ~6,500 rpm)
@@ -241,7 +249,9 @@ function aim(mesh: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3, baseLen: numb
   _va.subVectors(b, a);
   const len = _va.length();
   mesh.position.copy(a).addScaledVector(_va, 0.5);
-  _vb.copy(_va).normalize();
+  // Coincident points would leave _vb at zero and NaN the quaternion; with 32 in of travel the
+  // spring can get very short, so fall back to "straight up" instead of normalising zero.
+  if (len > 1.0e-6) _vb.copy(_va).multiplyScalar(1 / len); else _vb.copy(UP);
   mesh.quaternion.setFromUnitVectors(UP, _vb);
   mesh.scale.set(1, Math.max(0.05, len) / baseLen, 1);
 }
@@ -286,9 +296,14 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
   }
 
   // ---------- body shell ----------
+  // every body-shell part lives in its own group so a converted body model can replace it
+  const shellGroup = new THREE.Group();
+  shellGroup.name = 'shellGroup';
+  root.add(shellGroup);
+
   const shell = new THREE.Mesh(bodyShellGeometry(O, BW), mats.paint);
   shell.castShadow = true; shell.receiveShadow = true;
-  root.add(shell);
+  shellGroup.add(shell);
 
   // The extrusion puts the painted surface (|x| <= BW/2) 0.06 m outside the authored
   // silhouette and the flat flank panels at |x| = BW/2 + bevelThickness, so everything
@@ -314,7 +329,7 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
     decal.name = sx > 0 ? 'livery-decal-R' : 'livery-decal-L';
     decal.position.set(sx * (SHELL_X + 0.005), decalY - O, decalZ);
     decal.rotation.y = sx * Math.PI / 2;
-    root.add(decal);
+    shellGroup.add(decal);
   }
 
   // ---------- mud decals (mats.mudDecal: alpha-tested splatter, polygon-offset) ----------
@@ -325,7 +340,7 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
     mud.position.set(sx * TRIM_X, 2.06 - O, -0.25);
     mud.rotation.y = sx * Math.PI / 2;
     mud.renderOrder = 2;   // draw after the livery so splatter sits over the paint work
-    root.add(mud);
+    shellGroup.add(mud);
   }
   // tailgate: the rear panel is the wall at |x| <= 0.80, its face runs
   // z = -2.341 + 0.143 * (y - 2.15), so the decal sits just behind the deepest point.
@@ -334,7 +349,7 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
   mudTail.position.set(0, 2.30 - O, -2.370);
   mudTail.rotation.y = Math.PI;   // faces -Z, out the back
   mudTail.renderOrder = 2;
-  root.add(mudTail);
+  shellGroup.add(mudTail);
 
   // ---------- greenhouse: door-window trim, glass, mirrors ----------
   // The cab interior is the tunnel cut through the shell (see bodyShellGeometry): the
@@ -361,7 +376,7 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
     aPost.rotation.x = -0.165;   // leans with the raked front edge of the aperture
     for (const bar of [sill, header, bPost, aPost]) {
       bar.castShadow = true; bar.receiveShadow = true;
-      root.add(bar);
+      shellGroup.add(bar);
     }
   }
 
@@ -387,7 +402,7 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
     windshield.add(bar);
   }
   windshield.traverse((o) => { o.castShadow = true; o.receiveShadow = true; });
-  root.add(windshield);
+  shellGroup.add(windshield);
 
   // rear glass: the tailgate wall runs z = -2.341 + 0.143 * (y - 2.15), same slope as
   // rotation.x = 0.142, so the pane lies flat on it with the frame standing proud.
@@ -411,9 +426,9 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
     rearGlass.add(bar);
   }
   rearGlass.traverse((o) => { o.castShadow = true; o.receiveShadow = true; });
-  root.add(rearGlass);
+  shellGroup.add(rearGlass);
 
-  // door mirrors on the A-pillar, kept inside the 0.92 m collider half-width
+  // door mirrors on the A-pillar: visual only, they stand ~0.09 m proud of the 0.80 m collider
   const mirrorArmGeo = new THREE.BoxGeometry(0.06, 0.028, 0.028);
   const mirrorHeadGeo = new THREE.BoxGeometry(0.045, 0.15, 0.09);
   const mirrorFaceGeo = new THREE.BoxGeometry(0.032, 0.11, 0.012);
@@ -429,7 +444,7 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
     const face = new THREE.Mesh(mirrorFaceGeo, mats.chrome);
     face.name = 'mirror-face';
     face.position.set(sx * (SHELL_X + 0.043), 2.72 - O, 1.048);
-    root.add(arm, head, face);
+    shellGroup.add(arm, head, face);
   }
 
   // ---------- driver + roll cage, seen through the door windows ----------
@@ -448,7 +463,7 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
   seatBack.position.set(0, 2.62 - O, 0.40);
   helmet.castShadow = true; helmet.receiveShadow = true;
   shoulders.castShadow = true; shoulders.receiveShadow = true;
-  root.add(helmet, visor, shoulders, seatBack);
+  shellGroup.add(helmet, visor, shoulders, seatBack);
 
   // roll cage: main hoop behind the seat, A-pillar legs, door bars (low tube segments)
   const cageMain = new THREE.Mesh(tubeCurve([
@@ -458,7 +473,7 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
   ], 0.03, 12), mats.frame);
   cageMain.name = 'cage-main-hoop';
   cageMain.castShadow = true;
-  root.add(cageMain);
+  shellGroup.add(cageMain);
   for (const sx of [1, -1]) {
     const leg = new THREE.Mesh(tubeCurve([
       [sx * 0.46, 2.30 - O, 1.02], [sx * 0.48, 2.60 - O, 0.96], [sx * 0.45, 2.80 - O, 0.88],
@@ -469,7 +484,7 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
     ], 0.028, 8), mats.frame);
     door.name = 'cage-door-bar';
     leg.castShadow = true; door.castShadow = true;
-    root.add(leg, door);
+    shellGroup.add(leg, door);
   }
 
   // grille, headlights (purple LED), bumpers
@@ -477,7 +492,7 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
   // that face rather than buried 50 mm inside it.
   const grille = new THREE.Mesh(new THREE.BoxGeometry(BW * 0.78, 0.30, 0.07), mats.chrome);
   grille.position.set(0, 2.28 - O, 2.365);
-  root.add(grille);
+  shellGroup.add(grille);
   const ledMat = new THREE.MeshStandardMaterial({
     color: 0x1a0a30, emissive: 0x9a55ff, emissiveIntensity: 1.1, roughness: 0.25, metalness: 0.2,
   });
@@ -489,23 +504,23 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
     const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.125, 0.02, 22), ledMat);
     lens.rotation.x = Math.PI / 2;
     lens.position.set(sx, 2.36 - O, 2.412);
-    root.add(housing, lens);
+    shellGroup.add(housing, lens);
   }
   const bumperF = new THREE.Mesh(new THREE.BoxGeometry(BW + 0.1, 0.16, 0.14), mats.chrome);
   bumperF.position.set(0, 2.02 - O, 2.33);
   const bumperR = bumperF.clone();
   bumperR.position.set(0, 1.96 - O, -2.30);
-  root.add(bumperF, bumperR);
+  shellGroup.add(bumperF, bumperR);
   // tail lights + rear plate
   const tailMat = new THREE.MeshStandardMaterial({ color: 0x3a0508, emissive: 0xd41a1a, emissiveIntensity: 1.0, roughness: 0.4 });
   for (const sx of [-0.56, 0.56]) {
     const tail = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.16, 0.05), tailMat);
     tail.position.set(sx, 2.18 - O, -2.36);
-    root.add(tail);
+    shellGroup.add(tail);
   }
   const plate = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.24, 0.03), mats.chrome);
   plate.position.set(0, 1.98 - O, -2.33);
-  root.add(plate);
+  shellGroup.add(plate);
 
   // ---------- hood pins + hinges ----------
   // The hood/top wall runs y ~ 2.62 at z 1.66 and 2.60 at z 2.0, so the pin plates sit
@@ -521,7 +536,7 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
       const plate = new THREE.Mesh(pinPlateGeo, mats.frame);
       plate.name = 'hood-pin-plate';
       plate.position.set(sx, pinY - O - 0.014, pinZ);
-      root.add(pin, plate);
+      shellGroup.add(pin, plate);
     }
   }
   const hingeGeo = new THREE.BoxGeometry(0.14, 0.035, 0.07);
@@ -530,7 +545,7 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
     hinge.name = 'hood-hinge';
     hinge.position.set(sx, 2.670 - O, 1.45);
     hinge.castShadow = true;
-    root.add(hinge);
+    shellGroup.add(hinge);
   }
 
   // ---------- roof clearance-light bar ----------
@@ -543,7 +558,7 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
   lightBar.name = 'light-bar';
   lightBar.position.set(0, 3.155 - O, 1.00);
   lightBar.castShadow = true;
-  root.add(lightBar);
+  shellGroup.add(lightBar);
   const podHousingGeo = new THREE.BoxGeometry(0.155, 0.085, 0.11);
   const podLensGeo = new THREE.BoxGeometry(0.12, 0.05, 0.02);
   for (const px of [-0.42, -0.14, 0.14, 0.42]) {
@@ -554,7 +569,7 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
     const lens = new THREE.Mesh(podLensGeo, amberMat);
     lens.name = 'light-pod-lens';
     lens.position.set(px, 3.1775 - O, 1.083);
-    root.add(pod, lens);
+    shellGroup.add(pod, lens);
   }
 
   // blown methanol big block + bug-catcher scoop through the hood
@@ -573,7 +588,7 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
   const intakeA = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.02, 20), intakeMat);
   intakeA.rotation.x = Math.PI / 2; intakeA.position.set(-0.17, hoodY + 0.70, 1.93);
   const intakeB = intakeA.clone(); intakeB.position.x = 0.17;
-  root.add(blowerCase, blowerLid, scoopBase, scoopMouthA, scoopMouthB, intakeA, intakeB);
+  shellGroup.add(blowerCase, blowerLid, scoopBase, scoopMouthA, scoopMouthB, intakeA, intakeB);
 
   // zoomie headers, 3 per side
   for (const sx of [-1, 1]) {
@@ -584,7 +599,7 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
         [sx * (BW / 2 + 0.20), 2.44 - O, z0 - 0.16], [sx * (BW / 2 + 0.14), 2.72 - O, z0 - 0.26],
       ], 0.052), mats.chrome);
       pipe.castShadow = true;
-      root.add(pipe);
+      shellGroup.add(pipe);
     }
   }
 
@@ -618,8 +633,11 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
     axles.push(axle);
   }
 
-  const springLen = 0.52;
-  const springGeo = makeSpringGeometry(0.085, springLen, 7, 0.017);
+  // Coilover mesh: with 0.20..1.02 m of suspension length the live frame-to-hub span runs
+  // ≈0.57 m (full bump) to ≈1.09 m (full droop), so the mesh is authored 0.80 m long and simply
+  // stretches/squashes in Y. 10 turns keeps the coil pitch the same as the old 7-turn 0.52 m spring.
+  const springLen = 0.80;
+  const springGeo = makeSpringGeometry(0.085, springLen, 10, 0.017);
   const springs: THREE.Mesh[] = [];
   for (let i = 0; i < 4; i++) {
     const s = new THREE.Mesh(springGeo, mats.spring);
@@ -645,9 +663,38 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
   }
 
   // ---------- Jolt vehicle ----------
-  const boxShapeSettings = new Jolt.BoxShapeSettings(new Jolt.Vec3(0.92, 0.68, 2.10), 0.06, null);
-  const comOffset = new Jolt.Vec3(0, 0.02, 0);
-  const offShapeSettings = new Jolt.OffsetCenterOfMassShapeSettings(comOffset, boxShapeSettings);
+  // ANTI-SNAG CHASSIS. A single 0.92 x 0.68 x 2.10 slab centred on the body origin put the
+  // underside 0.71 m off the ground — below the 0.84 m wheel centre — so every car, ramp lip and
+  // berm the tires climbed also hooked the chassis and stopped the truck dead. Three rounded
+  // boxes instead (half width 0.80, half length 1.95 overall, was 0.92 x 2.10):
+  //   belly : the only box that reaches down to body y = -0.39, i.e. 1.00 m above the ground at
+  //           ride height — clear of the wheel centres so the TIRES do the riding over;
+  //   nose  : short bumper box, bottom 1.30 m above ground, ends at z = 1.95 while the front
+  //           tire reaches z = 2.36, so the tire is always the leading edge of the truck;
+  //   tail  : mirror of the nose.
+  // Convex radius 0.12 m (was 0.06) rounds every edge so nothing can catch on a lip.
+  const chassisBoxes = [
+    // [halfX, halfY, halfZ] then [centreX, centreY, centreZ] in body space (origin = susp attach)
+    { h: [0.80, 0.52, 1.30], c: [0, 0.13, 0] },      // belly: y -0.39 .. +0.65 (1.00 .. 2.04 m up)
+    { h: [0.74, 0.30, 0.65], c: [0, 0.21, 1.30] },   // nose:  y -0.09 .. +0.51, z 0.65 .. 1.95
+    { h: [0.74, 0.30, 0.65], c: [0, 0.21, -1.30] },  // tail:  y -0.09 .. +0.51, z -1.95 .. -0.65
+  ];
+  const chassisRadius = 0.12;
+  const compound = new Jolt.StaticCompoundShapeSettings();
+  const noRot = Jolt.Quat.prototype.sIdentity();
+  for (const b of chassisBoxes) {
+    const sub = new Jolt.BoxShapeSettings(
+      new Jolt.Vec3(b.h[0], b.h[1], b.h[2]),
+      chassisRadius,
+      null,
+    );
+    compound.AddShape(new Jolt.Vec3(b.c[0], b.c[1], b.c[2]), noRot, sub, 0);
+  }
+  // COM stays on the frame (offset 0, was +0.02): the mass sits ~1.40 m off the ground, under the
+  // collider volume, so the tall soft body still resists tipping — and body.GetPosition() is then
+  // exactly the body origin the visuals are authored around.
+  const comOffset = new Jolt.Vec3(0, -0.14, 0);   // lower CG: resists roll-over without killing articulation
+  const offShapeSettings = new Jolt.OffsetCenterOfMassShapeSettings(comOffset, compound);
   const shapeResult = offShapeSettings.Create();
   const chassisShape = shapeResult.Get();
 
@@ -685,23 +732,40 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
     w.mMaxSteerAngle = d.steer;
     w.mSuspensionMinLength = TRUCK.suspMin;
     w.mSuspensionMaxLength = TRUCK.suspMax;
-    w.mSuspensionPreloadLength = 0.05;
+    w.mSuspensionPreloadLength = TRUCK.suspPreload;   // 0.05 m: spring still pushing at full droop
     w.mInertia = 0.5 * TRUCK.wheelMass * R * R;
     w.mAngularDamping = 0.15;
     w.mMaxBrakeTorque = 9000;
     w.mMaxHandBrakeTorque = d.z < 0 ? 5000 : 0;
 
+    // Jolt turns frequency/damping into stiffness/damping against the *local* effective mass at
+    // the contact, so the spring rate lands near 27 kN/m rather than the naive mass/4 estimate.
+    // Measured in a headless Jolt probe against this exact build: static sag 0.52 m from full droop
+    // leaves the frame at 1.392 m above the ground (the authored originHeight is 1.39) with the
+    // suspension at 0.553 m — 0.35 m of bump and 0.47 m of droop still in hand. 1.05 Hz was 4 cm
+    // too soggy and let the frame sit at 1.35 m with the belly 0.96 m up. Damping ratio 0.32 keeps
+    // the body from pogo-ing on landing without going stiff.
     const spring = w.mSuspensionSpring;
     spring.mMode = Jolt.ESpringMode_FrequencyAndDamping;
-    spring.mFrequency = 1.32;
-    spring.mDamping = 0.36;
+    spring.mFrequency = TRUCK.suspFrequency;          // 1.09 Hz (was 1.32)
+    spring.mDamping = TRUCK.suspDampingRatio;         // 0.32 (was 0.36)
 
+    // Longitudinal grip (x = slip ratio |ωR - v| / |v|). Peak moved from 9 % slip down to 6 % and
+    // up from 1.20 to 1.45, then held near 1.1 out to 50 % slip and 1.02 beyond it — Jolt clamps
+    // the curve at the last point, and a standing start has slip → ∞, so that last value is what
+    // the truck launches (and restarts on a climb) with. Was 0.84 there: a dead stop on a slope
+    // had almost no grip.
     const lf = w.mLongitudinalFriction;
     lf.Clear();
-    lf.AddPoint(0.0, 1.00); lf.AddPoint(0.09, 1.20); lf.AddPoint(0.35, 1.02); lf.AddPoint(0.90, 0.84);
+    lf.AddPoint(0.00, 1.25); lf.AddPoint(0.06, 1.45); lf.AddPoint(0.15, 1.40);
+    lf.AddPoint(0.50, 1.12); lf.AddPoint(1.20, 1.05);
+    // Lateral grip (x is in DEGREES — WheelWV feeds RadiansToDegrees(lateral slip angle) in). The
+    // old 0.14/0.55/1.20 points were effectively radians, so the tire peaked at 0.14° and sat on a
+    // flat 0.80 everywhere real, i.e. it understeered and then washed out. Peak 1.40 at 5°, still
+    // 1.20 at 15°, 0.95 at 35°.
     const lat = w.mLateralFriction;
     lat.Clear();
-    lat.AddPoint(0.0, 1.02); lat.AddPoint(0.14, 1.18); lat.AddPoint(0.55, 0.96); lat.AddPoint(1.20, 0.80);
+    lat.AddPoint(0.0, 1.05); lat.AddPoint(5.0, 1.26); lat.AddPoint(15.0, 1.12); lat.AddPoint(35.0, 0.92);
 
     vehicle.mWheels.push_back(w);
     wheelSettings.push(w);
@@ -716,46 +780,64 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
   ctrl.mEngine.mAngularDamping = 0.55;
   const tq = ctrl.mEngine.mNormalizedTorque;
   tq.Clear();
-  tq.AddPoint(1200, 0.46); tq.AddPoint(2600, 0.70); tq.AddPoint(4300, 0.90);
-  tq.AddPoint(5600, 1.0); tq.AddPoint(6400, 0.93); tq.AddPoint(7000, 0.72);
+  // Blown big block: it should pull from just off idle instead of needing to be revved. Was
+  // 1200:0.46, 2600:0.70, 4300:0.90, 5600:1.0, 6400:0.93, 7000:0.72 — at a 1200 rpm idle that was
+  // only 760 N·m, so the truck bogged and stalled the moment a climb loaded the tires.
+  // Now 900 rpm already makes 0.55 (≈908 N·m) and 2000 rpm makes 0.82. Redline stays 7000 rpm.
+  tq.AddPoint(900, 0.55); tq.AddPoint(2000, 0.82); tq.AddPoint(4200, 0.95);
+  tq.AddPoint(5600, 1.0); tq.AddPoint(7000, 0.78);
 
   ctrl.mTransmission.mMode = Jolt.ETransmissionMode_Auto;
   ctrl.mTransmission.mGearRatios.clear();
   for (const g of TRUCK.gearRatios) ctrl.mTransmission.mGearRatios.push_back(g);
   ctrl.mTransmission.mReverseGearRatios.clear();
   ctrl.mTransmission.mReverseGearRatios.push_back(TRUCK.reverseRatio);
-  ctrl.mTransmission.mShiftUpRPM = 6650;
-  ctrl.mTransmission.mShiftDownRPM = 3100;
-  ctrl.mTransmission.mSwitchTime = 0.34;
-  ctrl.mTransmission.mClutchReleaseTime = 0.22;
+  // Shift a little earlier (6650 -> 6300) and quicker (0.34 -> 0.26 s) with a firmer clutch
+  // (24 -> 30): less time with zero clutch torque on a climb, so it does not lose the revs and
+  // bog between gears. Gear ratios and diffRatio are untouched, so 7000 rpm in 3rd is still
+  // 7000/18.65 = 375 wheel rpm = 32.9 m/s = 73.7 mph.
+  ctrl.mTransmission.mShiftUpRPM = 6300;
+  ctrl.mTransmission.mShiftDownRPM = 2950;
+  ctrl.mTransmission.mSwitchTime = 0.26;
+  ctrl.mTransmission.mClutchReleaseTime = 0.18;
   ctrl.mTransmission.mSwitchLatency = 0.02;
-  ctrl.mTransmission.mClutchStrength = 24.0;
+  ctrl.mTransmission.mClutchStrength = 30.0;
 
   ctrl.mDifferentials.clear();
   const front = new Jolt.VehicleDifferentialSettings();
   front.mLeftWheel = WHEEL_FL; front.mRightWheel = WHEEL_FR;
   front.mDifferentialRatio = TRUCK.diffRatio;
-  front.mLeftRightSplit = 0.5; front.mLimitedSlipRatio = 1.5; front.mEngineTorqueRatio = 0.5;
+  // Limited slip 1.5 -> 1.3: the diff locks (sends the torque to the wheel that still has grip)
+  // at a smaller left/right speed difference, which is what a lifted wheel needs.
+  front.mLeftRightSplit = 0.5; front.mLimitedSlipRatio = 1.3; front.mEngineTorqueRatio = 0.5;
   ctrl.mDifferentials.push_back(front);
   const rear = new Jolt.VehicleDifferentialSettings();
   rear.mLeftWheel = WHEEL_BL; rear.mRightWheel = WHEEL_BR;
   rear.mDifferentialRatio = TRUCK.diffRatio;
-  rear.mLeftRightSplit = 0.5; rear.mLimitedSlipRatio = 1.5; rear.mEngineTorqueRatio = 0.5;
+  rear.mLeftRightSplit = 0.5; rear.mLimitedSlipRatio = 1.3; rear.mEngineTorqueRatio = 0.5;
   ctrl.mDifferentials.push_back(rear);
-  ctrl.mDifferentialLimitedSlipRatio = 1.6;
+  ctrl.mDifferentialLimitedSlipRatio = 1.4;   // 1.6 -> 1.4: bias torque to the slower axle sooner
 
   vehicle.mController = ctrl;
 
+  // Anti-roll bars: Jolt applies impulse = (left length - right length) * mStiffness * dt, so
+  // mStiffness acts like a spring in N/m between the two sides of an axle. 11000/8000 against a
+  // 43.6 kN/m main spring coupled the left and right wheels so hard that lifting one wheel rolled
+  // the whole truck; 3000/2200 is ≈11 % of the wheel rate, so a corner can climb a car and the
+  // other three stay planted (front bar is stiffer than the rear, as on the real truck).
   vehicle.mAntiRollBars.clear();
   const barF = new Jolt.VehicleAntiRollBar();
-  barF.mLeftWheel = WHEEL_FL; barF.mRightWheel = WHEEL_FR; barF.mStiffness = 11000;
+  barF.mLeftWheel = WHEEL_FL; barF.mRightWheel = WHEEL_FR; barF.mStiffness = TRUCK.antiRollFront;
   const barR = new Jolt.VehicleAntiRollBar();
-  barR.mLeftWheel = WHEEL_BL; barR.mRightWheel = WHEEL_BR; barR.mStiffness = 8000;
+  barR.mLeftWheel = WHEEL_BL; barR.mRightWheel = WHEEL_BR; barR.mStiffness = TRUCK.antiRollRear;
   vehicle.mAntiRollBars.push_back(barF);
   vehicle.mAntiRollBars.push_back(barR);
 
   const constraint = new Jolt.VehicleConstraint(body, vehicle);
-  constraint.SetVehicleCollisionTester(new Jolt.VehicleCollisionTesterCastCylinder(LAYER_MOVING, 0.05));
+  // Second argument is the convex radius as a FRACTION of the tire radius (Jolt default 0.05), not
+  // metres: 0.12 -> a 0.10 m round on the tire's shoulders, so a tread can roll over a ramp lip or
+  // a fender edge instead of butting square against it.
+  constraint.SetVehicleCollisionTester(new Jolt.VehicleCollisionTesterCastCylinder(LAYER_MOVING, 0.12));
   system.AddConstraint(constraint);
   // The JS binding needs the constraint registered as a physics step listener explicitly.
   const stepListener = new Jolt.VehicleConstraintStepListener(constraint);
@@ -860,6 +942,8 @@ export function createTruck(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
     },
   };
 
+  // if a converted body model is installed (./assets/models/hero/body.glb) it replaces the shell
+  void tryHeroBody(root, shellGroup);
   truck.prevPos.copy(root.position);
   truck.setSteerMode('FWD');
   return truck;

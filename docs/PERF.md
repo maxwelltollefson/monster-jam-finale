@@ -1,0 +1,146 @@
+# Performance: what is left to fix (parent-side, in priority order)
+
+`src/quality.ts` already handles the adaptive part at runtime: pixel-ratio cap, dynamic
+resolution, shadow-map size, bloom/SMAA toggles + bloom target scale, `InstancedMesh.count`
+scaling, texture anisotropy cap. This document lists what the adaptive system **cannot**
+reach — the costs baked into the existing files.
+
+Everything below is for the parent to apply. Numbers marked *(measured)* come from a live
+probe of the dev build on `http://localhost:8777` via `window.__MJ`:
+
+| metric | value *(measured)* |
+|---|---|
+| `renderer.info.render.calls` per frame (info.autoReset = false) | **1,118** |
+| triangles per frame, main pass + shadow pass | **2,528,814** (≈1.16 M + ≈1.37 M) |
+| scene meshes / shadow casters | 530 / **387** |
+| distinct materials / shader programs / textures | 87 / 48 / **103** |
+| lights in the scene | **7** (hemisphere, key dir, 4 floods, rim spot) |
+| crowd InstancedMesh | **12,077 instances × 56 tris = 676 k tris** (58 % of the main pass), `frustumCulled = false` |
+| dirt clods InstancedMesh | 420 × 20 tris |
+| key shadow map | 4096², ortho ±34 / ±30, near 1 far 130 |
+| post passes enabled | RenderPass → UnrealBloom(0.26/0.7/0.9) → OutputPass → SMAA |
+| points submitted every frame | **2,800** (dust 1,400 + fireworks 1,400) |
+
+The probe was headless software-GL, so only GPU-independent counts are used — no timings.
+Note: `renderer.info.autoReset` is `true` by default, so the composer's final SMAA quad
+resets the counters and `renderer.info.render.calls` reads `1`; set it to `false` and call
+`renderer.info.reset()` once per frame before `render()` to profile.
+
+---
+
+## P0 — do these first (iPhone heat/frame budget)
+
+1. **Crowd: cull it, then thin it.** `src/arena.ts :: buildStadium()` builds one
+   `InstancedMesh` of ~12 k spectators with `inst.frustumCulled = false` → all 676 k
+   triangles are vertex-processed every frame, including the two thirds of the bowl behind
+   the chase camera. Split it into 4–8 per-quadrant `InstancedMesh`es (same geometry and
+   material, one matrix block each), set `frustumCulled = true` and
+   `geometry.boundingSphere` large enough per quadrant. Then wire it into
+   `QualityManager.crowdInstances` (already supported: 0.6 / 0.35 → 7.2 k / 4.2 k).
+   Also drop the crowd figure geometry from 56 → ~20 tris for the `balanced` preset.
+
+2. **`src/ruts.ts :: flush()` recomputes the whole dirt grid every dirty frame.**
+   `geo.computeVertexNormals()` walks all 151 × 91 = 13,741 vertices (27,000 triangles)
+   and `posAttr.needsUpdate` / `colAttr.needsUpdate` / `normAttr.needsUpdate` re-upload
+   three full buffers (~330 KB) even when one rut moved. Restrict the normal recompute to
+   `[minI-1 … maxI+1] × [minJ-1 … maxJ+1]` and upload with
+   `posAttr.addUpdateRange(offset, count)` + `posAttr.clearUpdateRanges()` (three r159+)
+   per touched row. Cheapest big CPU win in the frame loop.
+
+3. **`src/main.ts :: MAX_STEPS_PER_FRAME = 6` → `3`.** At `FIXED_DT = 1/120` a 60 fps frame
+   needs 2 steps. The cap only triggers after a hitch, and then it runs 6 Jolt steps (each
+   with a raycast-vehicle update) inside the frame that is already late, so the next frame
+   is late too. 3 keeps the sim catch-up without the death spiral.
+
+4. **`src/arena.ts :: createArena()` key light — `key.shadow.mapSize.set(4096, 4096)` →
+   `2048` (desktop) / `1024` (iPhone), and shrink the ortho frustum.** `QualityManager`
+   resizes the map at runtime, but the 4096² depth target (64 MB) is allocated before it
+   gets a chance — pass `preset.shadowMapSize` in at construction instead. The shadow camera
+   at `left/right ±34, top/bottom ±30` covers the whole bowl; nothing that casts a shadow
+   is outside the dirt + apron, so `±32 / ±24` with `far 130 → 96` recovers the texel
+   density you lose going to 2048.
+
+5. **5 × 2k PBR sets ≈ 327 MB of texture memory.** `src/assets.ts :: loadSet()` always
+   fetches `*_diff_2k.jpg` / `*_nor_gl_2k.jpg` / `*_arm_2k.jpg` (15 textures at 2048²,
+   16 MB each + mips). Ship `_1k` variants and pick the suffix from the preset
+   (`?q=`), and on `performance` skip `muddy_tracks` + `rubber_tiles` entirely (they never
+   fill the screen). 1k → ~82 MB. This is the biggest iOS jetsam / boot-time risk, not just
+   a bandwidth one.
+
+6. **`src/main.ts :: new THREE.WebGLRenderer({ antialias: true })` → `antialias: false`.**
+   `EffectComposer` allocates its buffers as `new WebGLRenderTarget(w, h, { type:
+   HalfFloatType })` with **no `samples`**, so on the composer path the scene is never
+   rendered into the multisampled backbuffer — SMAA is the only AA that does anything. MSAA
+   on the default framebuffer costs a 4× multisampled canvas + a resolve per frame for
+   nothing. (If you want to keep AA on the composer-null fallback, create the renderer with
+   `antialias: false` and rely on `renderer.render(scene, camera)` … which then has no AA —
+   an `FXAAPass` in the composer-null path is cheaper than 4× MSAA.)
+
+7. **`src/arena.ts :: createArena()` props — 22 `GLTFLoader.load()` calls, 4 URLs repeated.**
+   `place()` re-loads `prop-barricade/barricade.glb` 9×, `prop-cones/cones.glb` 5×,
+   `old_tyre_1k.gltf` 4×, `concrete_road_barrier_02_1k.gltf` 3× — `THREE.Cache.enabled` is
+   `false` by default, so each call re-parses the GLTF and uploads its own copy of the
+   textures (this is why the probe reports 103 textures; ~60 of them are duplicates). Either
+   set `THREE.Cache.enabled = true` once in `main.ts` (one line) or load each URL once and
+   `clone()` it. 22 parses → 6.
+
+## P1 — clear wins once P0 is in
+
+8. **7 lights × 87 MeshStandard/MeshPhysical materials.** `src/arena.ts :: createArena()`:
+   `new THREE.HemisphereLight(0x2b3b5c, 0x241a12, 0.36)`, the key `DirectionalLight`, four
+   `new THREE.SpotLight(0xffe9c8, 1500, 80, 0.62, 0.75, 1.5)` floods, and the
+   `new THREE.SpotLight(0x9db8ff, 700, 90, 0.7, 0.9, 1.6)` rim. Every extra light is a
+   full BRDF + attenuation block in every lit fragment. Cut the floods from 4 → 2 (opposite
+   corners, `intensity 1500 → 2200` to keep the exposure) or fold them into the hemisphere
+   (`0.36 → 0.45`). Keep the key (it casts the shadow) and the rim (the only cool light).
+
+9. **Bloom runs at full canvas resolution.** `src/main.ts` — `new UnrealBloomPass(new
+   THREE.Vector2(vw, vh), 0.26, 0.7, 0.9)`: `UnrealBloomPass.setSize()` halves internally
+   and then blurs 5 mip pairs, so the source size is the cost. Pass
+   `new THREE.Vector2(vw * 0.5, vh * 0.5)` (or let `preset.bloomScale = 0.5` do it) and
+   lower `strength` 0.26 → 0.18 to compensate for the smaller kernel footprint. 4× less
+   bloom fill.
+
+10. **Fireworks are allocated and drawn from boot.** `src/fx.ts :: Fireworks` allocates
+    5 × 1,400 `Float32Array`s, a `BufferGeometry` and a `Points`, and `main.ts` constructs
+    it at load (`const fireworks = new Fireworks(scene)`) — the probe shows
+    `renderer.info.render.points = 2800` (dust 1,400 + fireworks 1,400) every frame although
+    nothing fires until a run ends. Build the buffers lazily inside `burst()` (`ensure()`),
+    and cap `MAX_P` at 700 on the `balanced` preset.
+
+11. **Dust cap is unreachable.** `src/dust.ts :: MAX_PARTICLES = 1400` and
+    `readonly max: number = MAX_PARTICLES`: the pool is seeded from the constant, so writing
+    `dust.max` (which `QualityManager` does when the field exists) has no effect. Add
+    `setCap(n)` — or make `spawn()` return early when `this.live.length >= this.cap` — with
+    the ladder 1400 / 800 / 400. `QualityManager.applyDust()` calls `setCap(n)` if present,
+    so no further wiring is needed.
+
+12. **HDRI / PMREM on mobile.** `src/assets.ts :: loadMaterials()` awaits
+    `HDRLoader().loadAsync('…stadium_01_1k.hdr')` then `PMREMGenerator.fromEquirectangular`
+    → `scene.environment`, with `scene.environmentIntensity = 0.55` and `envMapIntensity`
+    3.0 on `chrome` and `paint`, 2.4 on `spring`, 2.2 on `glass`, 2.0 on `rim`. The
+    cube-UV IBL lookup is the most expensive branch of `MeshPhysicalMaterial`. On
+    `performance`, skip the HDRI entirely (`scene.environment = null`) and raise the
+    hemisphere to 0.45; on `balanced`, halve those five values (3.0 → 1.5, 2.4 → 1.2,
+    2.2 → 1.1, 2.0 → 1.0). `scene.background` is a canvas texture — keep it, it is cheap.
+
+13. **387 of 530 meshes have `castShadow = true` → ~390 of the 1,118 draw calls and 1.37 M
+    of the 2.53 M triangles are the shadow pass.** Trim the caster list: in
+    `src/truck.ts :: createTruck()`, turn `castShadow` off for the sub-centimetre parts —
+    the four `hood-pin`s, two `hood-hinge`s, four `light-pod` housings, the exhaust pipes
+    and the axle shafts — and merge the static cage/rail/bar meshes per material; in
+    `src/crush.ts :: buildCars()` do the same for the interior meshes of the 12 GLB wrecks.
+    Every caster is drawn twice.
+
+14. **`renderer.shadowMap.autoUpdate = false`** (`src/main.ts` renderer setup) with
+    `renderer.shadowMap.needsUpdate = true` set only when the scene actually moved. In the
+    menu phase the 4096² (or 2048²) map is re-rendered every frame for a completely static
+    scene — flip `autoUpdate` off while `game.phase === 'menu'` and set `needsUpdate = true`
+    when leaving it. Keep `PCFShadowMap`; do not switch to `PCFSoftShadowMap` (more taps).
+
+## P2 — polish
+
+15. **Bowl tessellation.** `src/arena.ts :: BOWL.seg = 112` is used for 26 `ringStrip` +
+    26 `ringRiser` + 8 × 26 aisle strips. Cut to `72` and skip the aisle strips above row
+    14 (those rows are >40 m away and sub-pixel). Also drop `frustumCulled = false` on the
+    clod `InstancedMesh` in `src/ruts.ts` — 420 × 20 tris are always submitted.

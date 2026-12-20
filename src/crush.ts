@@ -27,6 +27,32 @@ export interface Cars {
 
 const CAR_LEN = 4.55, CAR_WID = 1.86, CAR_H = 1.24;
 
+// ---------- crush-car physics tuning ----------
+// The wrecks must be pushable and driveable-over, not walls. A tyre (r ~ 0.84 m) that meets the
+// side of a full-height box with a 0.05 convex radius is stopped dead, because the contact normal
+// is horizontal. So: the collider is a LOW, round-shouldered box covering only the bottom part of
+// the wreck (its top sits below the roof, so the tyre can climb the shoulder), it is light enough
+// for the 5.4 t truck to shove aside, and slippery enough that the tyre slides over it.
+const COL_HEIGHT_FRAC = 0.62;   // collider height = this fraction of the model height
+const COL_HEIGHT_MAX = 0.84;    // ...capped at the tyre radius (TRUCK.wheelRadius) so even a bus
+                                // stays below the axle line and can be climbed, not just bumped into
+const CONVEX_RADIUS = 0.14;     // rounded edges -> the tyre rolls up the side instead of biting in
+const CAR_FRICTION = 0.34;      // low: the truck slides along/over the wreck rather than gripping
+const CAR_RESTITUTION = 0.02;
+const MASS_LIGHT = 700;         // ~4.5 m sedan
+const MASS_HEAVY = 1400;        // ~10.5 m bus / fire truck
+
+/** Mass from the model length: ~700 kg for a car, ~1400 kg for the bus/firetruck. */
+function carMass(len: number): number {
+  const t = Math.max(0, Math.min(1, (len - 4.5) / 6));
+  return MASS_LIGHT + (MASS_HEAVY - MASS_LIGHT) * t;
+}
+
+/** Convex radius Jolt accepts for these half extents (it must stay well below every half extent). */
+function safeRadius(r: number, hx: number, hy: number, hz: number): number {
+  return Math.max(0.01, Math.min(r, 0.45 * Math.min(hx, hy, hz)));
+}
+
 /** Load car GLBs and normalise them: length along +Z, wheels on y = 0, origin on the footprint centre. */
 export async function loadCarModels(urls: string[]): Promise<CarModel[]> {
   const loader = new GLTFLoader();
@@ -114,6 +140,13 @@ function makeCar(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
   const hgt = model ? model.hgt : CAR_H;
   const halfH = hgt / 2;
 
+  // Collider dimensions: a low, round-shouldered box. The body origin is the collider centre, `hy`
+  // above the dirt; `inner` is offset by -hy so the mesh keeps its wheels on the ground even though
+  // the box only covers the bottom part of the wreck.
+  const hx = wid / 2, hz = len / 2;
+  const hy = Math.min(hgt * COL_HEIGHT_FRAC, COL_HEIGHT_MAX) / 2;
+  const cr = safeRadius(CONVEX_RADIUS, hx, hy, hz);
+
   const g = new THREE.Group();
   // `inner` has its origin at the model's ground plane, so crushing (scale.y) keeps it planted
   const inner = new THREE.Group();
@@ -124,25 +157,26 @@ function makeCar(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
     proc.position.y = halfH;
     inner.add(proc);
   }
-  inner.position.y = -halfH;
+  inner.position.y = -hy;
   g.add(inner);
   g.userData.inner = inner;
 
   const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
-  g.position.set(x, halfH + baseY, z);
+  g.position.set(x, hy + baseY, z);
   g.quaternion.copy(q);
   scene.add(g);
 
-  const hx = wid / 2, hy = halfH, hz = len / 2;
-  const shape = new Jolt.BoxShape(new Jolt.Vec3(hx, hy, hz), 0.05, null);
+  const shape = new Jolt.BoxShape(new Jolt.Vec3(hx, hy, hz), cr, null);
   const bcs = new Jolt.BodyCreationSettings(
-    shape, new Jolt.RVec3(x, halfH + baseY, z), new Jolt.Quat(q.x, q.y, q.z, q.w),
+    shape, new Jolt.RVec3(x, hy + baseY, z), new Jolt.Quat(q.x, q.y, q.z, q.w),
     Jolt.EMotionType_Dynamic, LAYER_MOVING,
   );
   bcs.mOverrideMassProperties = Jolt.EOverrideMassProperties_CalculateInertia;
-  bcs.mMassPropertiesOverride.mMass = 900 + 260 * (len / 4.5); // heavier for buses
-  bcs.mFriction = 0.5;
-  bcs.mRestitution = 0.05;
+  bcs.mMassPropertiesOverride.mMass = carMass(len);
+  bcs.mFriction = CAR_FRICTION;
+  bcs.mRestitution = CAR_RESTITUTION;
+  bcs.mLinearDamping = 0.05;
+  bcs.mAngularDamping = 0.15;
   const body = bi.CreateBody(bcs);
   bi.AddBody(body.GetID(), Jolt.EActivation_Activate);
 
@@ -194,11 +228,20 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
       if (car.flat) continue;
 
       const dx = bp.GetX() - truckPos.x, dz = bp.GetZ() - truckPos.z, dy = bp.GetY() - truckPos.y;
-      const near = Math.abs(dx) < 4.5 && Math.abs(dz) < 4.5 && Math.abs(dy) < 3.0;
+      // reach that scales with the wreck so a bus is caught along its whole length, not just at its
+      // centre, while a car does not flatten its neighbours on the other side of the yard
+      const reach = 2.2 + 0.5 * Math.max(car.hx, car.hz);
+      const near = (dx * dx + dz * dz) < reach * reach && Math.abs(dy) < 3.2;
       let add = 0;
-      if (dv > 1.2 && near) add = Math.min(0.06, dv * 0.012);
-      if (near && speedMps > 1.0 && Math.abs(dy) < 1.6) add = Math.max(add, dt * 0.25);
+      // 1) real hit: the wreck got knocked about with the truck right there
+      if (dv > 1.0 && near) add = Math.min(0.09, dv * 0.016);
+      // 2) the truck is rolling over / pressing on it: flatten fast, even at a crawl, so a wreck
+      //    that ends up under the truck never turns into a wall
+      if (near && speedMps > 0.6 && Math.abs(dy) < 2.2) {
+        add = Math.max(add, dt * (0.55 + 0.12 * Math.min(speedMps, 8)));
+      }
       if (add <= 0) continue;
+      bi.ActivateBody(car.body.GetID());
 
       const before = car.crush;
       car.crush = Math.min(1, car.crush + add);
@@ -211,11 +254,17 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
 
       if (c >= 0.55 && !car.flat) {
         car.flat = true;
-        const nh = car.hy * 0.42;
-        const shape = new Jolt.BoxShape(new Jolt.Vec3(car.hx * 1.12, nh, car.hz * 1.06), 0.04, null);
+        // swap in a thin, low, round-edged plate: from here on the wreck is just a bump to drive over
+        const nh = Math.max(0.10, car.hy * 0.42);
+        const fx = car.hx * 1.12, fz = car.hz * 1.06;
+        const shape = new Jolt.BoxShape(new Jolt.Vec3(fx, nh, fz), safeRadius(0.10, fx, nh, fz), null);
         bi.SetShape(car.body.GetID(), shape, true, Jolt.EActivation_Activate);
+        const ny = Math.max(0.12, nh * 0.9);
         const cur = car.body.GetPosition();
-        bi.SetPosition(car.body.GetID(), new Jolt.RVec3(cur.GetX(), Math.max(0.12, nh * 0.9), cur.GetZ()), Jolt.EActivation_Activate);
+        bi.SetPosition(car.body.GetID(), new Jolt.RVec3(cur.GetX(), ny, cur.GetZ()), Jolt.EActivation_Activate);
+        car.hx = fx; car.hy = nh; car.hz = fz;
+        // the collider centre dropped to `ny`, so re-seat the mesh on the dirt instead of sinking it
+        if (inner) inner.position.y = -nh;
       }
     }
     return events;

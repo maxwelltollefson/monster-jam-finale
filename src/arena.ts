@@ -29,6 +29,18 @@ function staticBox(ctx: PhysicsCtx, cx: number, cy: number, cz: number, hx: numb
 
 // ------------------------------------------------------------------ terrain ----
 
+// Ramp profile shaping. The wedge used to be pow(sin(t*pi/2), 1.35) * pow(cos(u*pi/2), 0.55).
+// The 0.55 side exponent is what stopped the truck: its flank slope reaches ~89 deg at the
+// rim, and the convex hull (built from the sampled grid nodes) could only close onto the
+// ground through a 67-69 deg skirt along both long sides - a wall. Both exponents are now
+// 1.0: one concave arc whose flanks reach the floor at a finite slope (42 deg worst case on
+// the launch ramp, 31-36 deg on the others) with the rim within 2-4 cm of the floor, so the
+// hull closes on a 42-46 deg skirt instead of a wall. Raise WEDGE_SIDE_POW to 1.2-1.3 if the
+// flanks still feel steep: that rounds the rim to ~0 deg and drops the skirt to ~30 deg.
+const WEDGE_ALONG_POW = 1.0;   // rise: sin(t*pi/2)   -> uniform climb, slope 0 at the lip
+const WEDGE_SIDE_POW = 1.0;    // flanks: cos(u*pi/2) -> slope to the ground, no cliff
+const MOUND_POW = 1.6;         // domes are 360-degree climbable already (max ~35 deg)
+
 /** Smooth dirt ramp: subdivided grid with a rounded profile, blended into the floor at its edges. */
 function dirtRamp(scene: THREE.Scene, ctx: PhysicsCtx, mat: THREE.Material,
   cx: number, cz: number, len: number, wid: number, height: number, yaw = 0, type: 'wedge' | 'mound' = 'wedge') {
@@ -46,12 +58,12 @@ function dirtRamp(scene: THREE.Scene, ctx: PhysicsCtx, mat: THREE.Material,
     let h: number;
     if (type === 'wedge') {
       const t = THREE.MathUtils.clamp((lz + len / 2) / len, 0, 1);   // 0 at the foot, 1 at the lip
-      const prof = Math.pow(Math.sin((t * Math.PI) / 2), 1.35);
+      const prof = Math.pow(Math.sin((t * Math.PI) / 2), WEDGE_ALONG_POW);
       const cross = Math.cos(THREE.MathUtils.clamp(u, -1, 1) * Math.PI / 2);
-      h = height * prof * Math.pow(Math.max(0, cross), 0.55);
+      h = height * prof * Math.pow(Math.max(0, cross), WEDGE_SIDE_POW);
     } else {
       const r = Math.hypot(lx / (wid / 2), lz / (len / 2));
-      const prof = Math.pow(Math.cos(THREE.MathUtils.clamp(r, 0, 1) * Math.PI / 2), 1.6);
+      const prof = Math.pow(Math.cos(THREE.MathUtils.clamp(r, 0, 1) * Math.PI / 2), MOUND_POW);
       h = height * prof;
     }
     // lumpy dirt noise so it does not read as a plastic wedge
@@ -262,7 +274,7 @@ function buildCrowd(scene: THREE.Scene, mats: Materials, density: number) {
   inst.castShadow = false;
   inst.receiveShadow = false;
   scene.add(inst);
-  return count;
+  return { count, inst };
 }
 
 function buildStadium(scene: THREE.Scene, mats: Materials) {
@@ -320,7 +332,7 @@ function buildStadium(scene: THREE.Scene, mats: Materials) {
   scene.add(new THREE.Mesh(mergeGeometries(aisleGeos, false)!, mats.aisleMat));
 
   // ---- 3D crowd ----
-  const crowdCount = buildCrowd(scene, mats, 1.15);
+  const { count: crowdCount, inst: crowdInst } = buildCrowd(scene, mats, 1.15);
 
   // ---- upper deck (textured ring) + suite band ----
   const sTop = BOWL.rows * BOWL.run;
@@ -404,7 +416,7 @@ function buildStadium(scene: THREE.Scene, mats: Materials) {
 
   }
 
-  return crowdCount;
+  return { count: crowdCount, inst: crowdInst };
 }
 
 // ------------------------------------------------------------------ props ----
@@ -414,6 +426,7 @@ export interface Arena {
   dirt: Dirt;
   cars: Cars;
   crowdCount: number;
+  crowdInstances: THREE.InstancedMesh[];
 }
 
 export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials, carModels: CarModel[] = []): Arena {
@@ -428,7 +441,7 @@ export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
   staticBox(ctx, 0, 4, bz + 0.6, bx + 1, 5, 0.6);
   staticBox(ctx, 0, 4, -(bz + 0.6), bx + 1, 5, 0.6);
 
-  const crowdCount = buildStadium(scene, mats);
+  const crowd = buildStadium(scene, mats);
 
   // ---------- lights ----------
   const key = new THREE.DirectionalLight(0xfff1dc, 2.7);
@@ -458,22 +471,46 @@ export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
   scene.add(rim, rim.target);
 
   // ---------- dirt features ----------
+  // Double-jump line (runs along +X): launch x -24..-14 -> landing x -9.75..-1.25 ->
+  // transition x 9..15 -> the school bus. Footprints: launch/landing z -4.1..4.1,
+  // transition z -5.7..-1.3. The transition sits at z -3.5 rather than z -2 because the
+  // tabletop rim at (9.5, 2.5) reaches z -0.7 and the rollers line is at z -9: z -3.5 is
+  // the only band with clearance to both (0.6 m each way, 1.75 m to the bus).
   const rampMat = mats.rampDirt;
-  dirtRamp(scene, ctx, rampMat, -19, 0, 10, 8.2, 2.35, Math.PI / 2, 'wedge');
-  dirtRamp(scene, ctx, rampMat, -5.5, 0, 8.5, 8.2, 1.55, -Math.PI / 2, 'wedge');
+  dirtRamp(scene, ctx, rampMat, -19, 0, 10, 8.2, 2.35, Math.PI / 2, 'wedge');       // launch, rises toward +X
+  dirtRamp(scene, ctx, rampMat, -5.5, 0, 8.5, 8.2, 1.55, -Math.PI / 2, 'wedge');    // landing, falls away toward +X
+  dirtRamp(scene, ctx, rampMat, 12, -3.5, 6.0, 4.4, 1.0, Math.PI / 2, 'wedge');     // transition for the second jump
   for (let i = 0; i < 3; i++) dirtRamp(scene, ctx, rampMat, 8 + i * 6.5, -9, 5.4, 5.4, 1.05, 0, 'mound');
   dirtRamp(scene, ctx, rampMat, 16, 7.5, 8.6, 8.6, 1.85, 0, 'mound');
-  dirtRamp(scene, ctx, rampMat, -22, -11.5, 8, 6.6, 1.25, 0.4, 'wedge');
+  // the corner kickers are domes, not wedges: a wedge's lip is a 1.15-1.25 m vertical face
+  // facing the approach, which is exactly what stopped the truck dead. A dome is climbable
+  // from every direction (~29 deg max slope) and still throws the truck off its crest.
+  dirtRamp(scene, ctx, rampMat, -22, -11.5, 8, 6.6, 1.25, 0.4, 'mound');
   dirtRamp(scene, ctx, rampMat, 9.5, 2.5, 6.4, 6.4, 1.35, 0, 'mound');      // tabletop between the rollers
-  dirtRamp(scene, ctx, rampMat, -8.0, -10.5, 7.5, 6.0, 1.15, 1.15, 'wedge'); // angled kicker off the south lane
+  dirtRamp(scene, ctx, rampMat, -8.0, -10.5, 7.5, 6.0, 1.15, 1.15, 'mound'); // angled kicker off the south lane
 
   // ---------- crush cars ----------
   // models: 0 taxi, 1 police, 2 bus, 3 fire truck
+  // Footprints as normalised by loadCarModels: taxi 5.2x2.1, police 5.15x1.9,
+  // bus 10.5x3.1, firetruck 8.5x2.8. Lanes that must stay drivable: the double-jump
+  // line (z -6..+1, x -24..30), the roller line (z -12..-6, rollers at x 8/14.5/21),
+  // the north crush row (z 7) and the south corridor (z -18..-12).
   const carLayout: CarSpot[] = [
-    [-9.0, 6.5, 0, 0, 0], [-6.4, 6.5, 0, 0, 1], [-1.2, 6.5, 0, 0, 0], [1.6, 6.5, 0, 0, 1],
-    [2.6, 10.8, 0.05, 0, 0], [2.9, 10.4, 0.35, 0, 1], [5.6, 10.9, -0.1, 0, 1], [5.2, 10.3, -0.45, 0, 0],
-    [19.5, -2.2, Math.PI / 2, 0, 2], [-16.5, 10.4, Math.PI / 2, 0, 3],
-    [-13, -7.5, 0.6, 0, 0], [21.0, -8.0, -0.7, 0, 1],
+    // north row: was z 6.5, where the car tails poked 0.2 m into the landing ramp
+    // footprint (z -4.1..4.1). z 7.0 leaves 0.3 m of clear dirt in front of the skirt.
+    [-9.0, 7.0, 0, 0, 0], [-6.4, 7.0, 0, 0, 1], [-1.2, 7.0, 0, 0, 0], [1.6, 7.0, 0, 0, 1],
+    // wreck pile: shifted +2 m east so the row's last car (police at x 1.6) is no longer
+    // buried 0.9-1.2 m inside it. The members' overlap with each other is deliberate.
+    [4.6, 10.8, 0.05, 0, 0], [4.9, 10.4, 0.35, 0, 1], [7.6, 10.9, -0.1, 0, 1], [7.2, 10.3, -0.45, 0, 0],
+    // school bus: was x 19.5, spanning x 14.25..24.75 across z -3.74..-0.66 - it sat right
+    // in the double-jump lane and swallowed the transition ramp's mouth. At x 22 it is
+    // 1.75 m clear of the lip and becomes the second jump's target instead.
+    [22.0, -2.2, Math.PI / 2, 0, 2], [-16.5, 10.4, Math.PI / 2, 0, 3],
+    // loose wrecks: the one at (21, -8) was in the roller line and clipped the roller at
+    // (21, -9) by 0.3 m, so it moved to the empty north-east pocket (2.25 m off the centre
+    // mound, 2.1 m off the searchlight prop). The south-west wreck is 1.5 m clear of the
+    // south kicker where it already stands.
+    [-13, -7.5, 0.6, 0, 0], [22.0, 12.0, -0.7, 0, 1],
   ];
   const cars = buildCars(scene, ctx, mats, carLayout, carModels);
 
@@ -525,5 +562,5 @@ export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
     ]);
   })();
 
-  return { ready, dirt, cars, crowdCount };
+  return { ready, dirt, cars, crowdCount: crowd.count, crowdInstances: [crowd.inst] };
 }

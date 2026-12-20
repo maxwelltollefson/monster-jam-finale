@@ -9,14 +9,52 @@ import * as THREE from 'three';
  *   aSize    : particle diameter in metres (converted to pixels in the vertex shader)
  *   aAlpha   : 0..1 life fade
  * Billing is CPU-side and sparse: only live slots are integrated, and the GPU buffers
- * are re-uploaded only on frames where something actually moved.
+ * are re-uploaded only on frames where something actually moved. Nothing here allocates
+ * once the constructor has run.
+ *
+ * Tuning intent: the suspension now works through a lot of travel, so dust has to sell
+ * it. Plumes are bigger and live ~1.8x longer, and damping is split into a weak linear
+ * term (dust keeps drifting) plus a speed-dependent term (only the fast initial jet is
+ * killed). That leaves the cloud hanging over the arena instead of vanishing.
  */
 
-const MAX_PARTICLES = 900;
+/** Pool capacity. 1400 slots is ~120 KB of typed arrays — cheap, and big landings stop clipping. */
+const MAX_PARTICLES = 1400;
 /** Parked particles are shoved far below the arena so they clip instead of drawing. */
 const PARK_Y = -9999;
 /** Reference height used until setViewport() tells us the real one. */
 const DEFAULT_HEIGHT = 1080;
+
+// ------------------------------- tuning -------------------------------
+
+/** Multiplies the `life` argument handed to emit(). */
+const LIFE_SCALE = 1.75;
+/** Absolute ceiling for one particle's life, seconds. */
+const MAX_LIFE = 5;
+/** Multiplies the `size` argument handed to emit(). */
+const SIZE_SCALE = 1.28;
+/** Hard bounds on a particle's birth diameter, metres. */
+const MIN_SIZE = 0.12;
+const MAX_SIZE = 6.5;
+/** Constant velocity damping, s^-1. Deliberately low so old dust keeps drifting. */
+const DRAG_LIN = 0.85;
+/**
+ * Speed-dependent damping, 1/m. Bites on a fast jet and barely touches slow dust, so a
+ * roost decelerates hard then hangs. Swept against the old exp(-1.7dt) behaviour: 0.9
+ * cost 40% of the plume height, 0.3 keeps the reach and still brakes the jet.
+ */
+const DRAG_QUAD = 0.3;
+/** Downward pull on a fresh particle, m/s^2 (a per-particle multiplier varies it). */
+const GRAVITY = 0.8;
+/** Extra horizontal damping once a particle is lying on the floor, s^-1. */
+const GROUND_DRAG = 3.4;
+/** Dust stops falling here: a hair above the arena floor. */
+const GROUND_Y = 0.04;
+/** Slice of a particle's life spent fading in. */
+const FADE_IN = 0.08;
+/** Diameter multiplier at birth, and how much it grows across the particle's life. */
+const SIZE_BIRTH = 0.5;
+const SIZE_GROW = 1.45;
 
 const VERT = /* glsl */ `
   attribute float aSize;
@@ -28,9 +66,10 @@ const VERT = /* glsl */ `
     vAlpha = aAlpha;
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * mv;
-    // world-space diameter -> screen pixels at this depth
+    // world-space diameter -> screen pixels at this depth (big puffs near the camera
+    // need more than the old 512 px ceiling)
     float dist = max(0.25, -mv.z);
-    gl_PointSize = clamp(aSize * uPixelsPerMeter / dist, 1.0, 512.0);
+    gl_PointSize = clamp(aSize * uPixelsPerMeter / dist, 1.0, 640.0);
   }
 `;
 
@@ -68,6 +107,8 @@ export class Dust {
   private readonly life0: Float32Array;
   private readonly size0: Float32Array;
   private readonly alpha0: Float32Array;
+  /** Per-particle gravity multiplier, so some puffs hang while others settle. */
+  private readonly gravMul: Float32Array;
 
   /** Slot indices of live particles, and the stack of reusable slots. */
   private readonly live: number[] = [];
@@ -87,6 +128,7 @@ export class Dust {
     this.life0 = new Float32Array(MAX_PARTICLES);
     this.size0 = new Float32Array(MAX_PARTICLES);
     this.alpha0 = new Float32Array(MAX_PARTICLES);
+    this.gravMul = new Float32Array(MAX_PARTICLES);
 
     for (let i = 0; i < MAX_PARTICLES; i++) {
       this.pos[i * 3 + 1] = PARK_Y;
@@ -146,7 +188,11 @@ export class Dust {
     return this.live.length;
   }
 
-  /** Spawn one particle. Silently dropped when the pool is full. */
+  /**
+   * Spawn one particle. Silently dropped when the pool is full.
+   * `size` is a diameter in metres and `life` is in seconds; both are multiplied by the
+   * module tuning constants before they take effect.
+   */
   emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, life: number): void {
     const i = this.free.pop();
     if (i === undefined) return;
@@ -157,16 +203,73 @@ export class Dust {
     this.vel[p3] = vx;
     this.vel[p3 + 1] = vy;
     this.vel[p3 + 2] = vz;
-    const s = Math.max(0.05, size);
+
+    const s = Math.min(MAX_SIZE, Math.max(MIN_SIZE, size * SIZE_SCALE));
     this.size0[i] = s;
-    this.siz[i] = s * 0.55; // starts tight, blooms outward
-    const l = Math.max(0.05, life);
+    this.siz[i] = s * SIZE_BIRTH; // starts tight, blooms outward
+
+    const l = Math.min(MAX_LIFE, Math.max(0.05, life * LIFE_SCALE));
     this.life0[i] = l;
     this.life[i] = l;
-    this.alpha0[i] = 0.6 + Math.random() * 0.4;
+
+    // a wide puff is more air than dirt: dim it a little so a big plume reads as haze
+    // instead of one opaque wall
+    const dim = 1 / (1 + 0.16 * Math.max(0, s - 0.9));
+    this.alpha0[i] = dim * (0.58 + Math.random() * 0.42);
     this.alp[i] = 0;
+    this.gravMul[i] = 0.55 + Math.random() * 0.7;
     this.live.push(i);
     this.dirty = true;
+  }
+
+  /**
+   * Fire a fan-shaped burst of dust from (x, y, z) heading along the horizontal direction
+   * (dirX, dirZ). `strength` is a 0..2 multiplier: ~0.4 a light scoot, 1 a hard roost,
+   * 1.6 a bottom-out or a heavy landing.
+   * Returns how many particles the pool accepted (0 when every slot is busy).
+   */
+  emitPlume(x: number, y: number, z: number, dirX: number, dirZ: number, strength = 1): number {
+    const s = Math.max(0, Math.min(2, strength));
+
+    let dx = dirX;
+    let dz = dirZ;
+    const len = Math.sqrt(dx * dx + dz * dz);
+    if (len < 1e-4) {
+      // degenerate heading: throw the plume somewhere rather than nowhere
+      const a = Math.random() * Math.PI * 2;
+      dx = Math.cos(a);
+      dz = Math.sin(a);
+    } else {
+      dx /= len;
+      dz /= len;
+    }
+
+    const before = this.live.length;
+    const heading = Math.atan2(dz, dx);
+    const count = Math.round(5 + 9 * s);
+    const spread = 0.5 + 0.45 * s; // half-angle of the fan, radians
+    const jet = 1.1 + 3.4 * s; // sideways punch
+    const lift = 0.8 + 1.7 * s; // how high the plume climbs
+    const jitter = 0.35 + 0.3 * s; // spawn radius around the given point
+
+    for (let n = 0; n < count; n++) {
+      const a = heading + (Math.random() * 2 - 1) * spread;
+      const out = jet * (0.45 + Math.random() * 0.8);
+      const r = Math.random() * jitter;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      this.emit(
+        x + ca * r,
+        y + Math.random() * 0.22,
+        z + sa * r,
+        ca * out,
+        lift * (0.5 + Math.random() * 0.85),
+        sa * out,
+        (0.7 + 0.55 * s) * (0.8 + Math.random() * 0.65),
+        (0.95 + 0.85 * s) * (0.8 + Math.random() * 0.5),
+      );
+    }
+    return this.live.length - before;
   }
 
   /** Integrate every live particle and upload the changed buffers. */
@@ -174,7 +277,9 @@ export class Dust {
     this.syncPointScale(camera);
     const d = Math.min(Math.max(dt, 0), 0.1);
     if (d > 0 && this.live.length > 0) {
-      const drag = Math.exp(-d * 1.7);
+      const linDrag = Math.exp(-d * DRAG_LIN);
+      const groundDrag = Math.exp(-d * GROUND_DRAG);
+      const gravStep = GRAVITY * d;
       let k = 0;
       while (k < this.live.length) {
         const i = this.live[k];
@@ -188,29 +293,41 @@ export class Dust {
         }
         this.life[i] = l;
         const p3 = i * 3;
-        const vx = this.vel[p3] * drag;
-        const vy = this.vel[p3 + 1] * drag - 0.85 * d;
-        const vz = this.vel[p3 + 2] * drag;
+        let vx = this.vel[p3];
+        let vy = this.vel[p3 + 1];
+        let vz = this.vel[p3 + 2];
+
+        // Weak linear damping keeps the cloud drifting; the quadratic term only bites on
+        // the fast initial jet, so a roost decelerates hard and then hangs in the air.
+        const speed = Math.sqrt(vx * vx + vy * vy + vz * vz);
+        const damp = linDrag / (1 + DRAG_QUAD * speed * d);
+        vx *= damp;
+        vy = vy * damp - gravStep * this.gravMul[i];
+        vz *= damp;
+
+        const px = this.pos[p3] + vx * d;
+        let py = this.pos[p3 + 1] + vy * d;
+        const pz = this.pos[p3 + 2] + vz * d;
+        if (py < GROUND_Y) { // settle on the arena floor instead of sinking through it
+          py = GROUND_Y;
+          if (vy < 0) vy = 0;
+          // landed dust spreads and dies down rather than sliding off forever
+          vx *= groundDrag;
+          vz *= groundDrag;
+        }
         this.vel[p3] = vx;
         this.vel[p3 + 1] = vy;
         this.vel[p3 + 2] = vz;
-
-        let px = this.pos[p3] + vx * d;
-        let py = this.pos[p3 + 1] + vy * d;
-        let pz = this.pos[p3 + 2] + vz * d;
-        if (py < 0.04) { // settle on the arena floor instead of sinking through it
-          py = 0.04;
-          this.vel[p3 + 1] = 0;
-        }
         this.pos[p3] = px;
         this.pos[p3 + 1] = py;
         this.pos[p3 + 2] = pz;
 
         const t = 1 - l / this.life0[i]; // 0 -> 1 over the particle's life
-        const fadeIn = t < 0.1 ? t / 0.1 : 1;
+        const fadeIn = t < FADE_IN ? t / FADE_IN : 1;
         const fadeOut = 1 - t;
-        this.alp[i] = this.alpha0[i] * fadeIn * fadeOut * fadeOut;
-        this.siz[i] = this.size0[i] * (0.55 + 1.05 * t); // expands as it thins
+        // opacity holds up early then tails off gently, so long-lived dust stays readable
+        this.alp[i] = this.alpha0[i] * fadeIn * fadeOut * (0.35 + 0.65 * fadeOut);
+        this.siz[i] = this.size0[i] * (SIZE_BIRTH + SIZE_GROW * t); // expands as it thins
         k++;
       }
       this.dirty = true;
@@ -250,6 +367,7 @@ export class Dust {
     this.alp[i] = 0;
     this.life[i] = 0;
     this.life0[i] = 0;
+    this.gravMul[i] = 1;
   }
 
   private flush(): void {

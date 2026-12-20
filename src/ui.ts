@@ -8,9 +8,45 @@ export interface UiHooks {
   onMenu: () => void;
 }
 
+/** Per-frame chassis/suspension telemetry fed to the HUD by main.ts. */
+export interface ChassisReadout {
+  /** Suspension travel per wheel in inches, order FL, FR, BL, RR. */
+  travelIn: number[];
+  /** Wheel-on-ground flags, same order as travelIn. */
+  contacts: boolean[];
+  /** Chassis articulation (twist between axles) in inches. */
+  articulationIn: number;
+  /** True when the truck is beached / high-centred and not making progress. */
+  stuck: boolean;
+  /** Non-zero (or a count) while a shock is bottomed out this frame. */
+  bottomOut: number;
+}
+
+/** Full suspension travel the bars map to: 0 in = empty, 34 in = fully stuffed. */
+export const CHASSIS_TRAVEL_MAX_IN = 34;
+/** How long the BOTTOM flash lingers after the last bottom-out report (ms). */
+const CHASSIS_BOTTOM_HOLD_MS = 420;
+
+const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+/** Green at 0 in → amber mid → red near full compression. */
+function travelColor(frac: number): string {
+  const hue = 132 * (1 - clamp01(frac));
+  return `hsl(${hue.toFixed(0)}, 92%, 48%)`;
+}
+
 export class Ui {
   private practice = false;
   private names: string[] = ['', '', '', ''];
+
+  // chassis panel element cache (filled on first setChassis call)
+  private chCached = false;
+  private chBars: (HTMLElement | null)[] = [null, null, null, null];
+  private chDots: (HTMLElement | null)[] = [null, null, null, null];
+  private chArt: HTMLElement | null = null;
+  private chStuck: HTMLElement | null = null;
+  private chBottom: HTMLElement | null = null;
+  private chBottomUntil = 0;
 
   constructor(private hooks: UiHooks) {
     $('modeEvent')?.addEventListener('click', () => this.setMode(false));
@@ -123,6 +159,49 @@ export class Ui {
     const n = Math.ceil(v);
     el.textContent = n > 0 ? String(n) : 'GO';
     el.classList.add('show');
+  }
+
+  /**
+   * Update the CHASSIS panel: four suspension-travel bars (0..34 in, green → red),
+   * a contact dot per wheel, the articulation readout, and the STUCK / BOTTOM flags.
+   * Safe to call every frame; callers may pass partial/garbage arrays.
+   */
+  setChassis(r: ChassisReadout) {
+    if (!this.chCached) {
+      for (let i = 0; i < 4; i++) {
+        this.chBars[i] = $('chBar' + i);
+        this.chDots[i] = $('chDot' + i);
+      }
+      this.chArt = $('chArt');
+      this.chStuck = $('chStuck');
+      this.chBottom = $('chBottom');
+      this.chCached = true;
+    }
+
+    for (let i = 0; i < 4; i++) {
+      const raw = Number(r && r.travelIn ? r.travelIn[i] : 0);
+      const frac = clamp01(Number.isFinite(raw) ? raw / CHASSIS_TRAVEL_MAX_IN : 0);
+      const bar = this.chBars[i];
+      if (bar) {
+        bar.style.width = (frac * 100).toFixed(1) + '%';
+        bar.style.background = travelColor(frac);
+        bar.style.boxShadow = frac > 0.92 ? '0 0 8px rgba(255,59,48,.85)' : '';
+      }
+      const dot = this.chDots[i];
+      if (dot) dot.classList.toggle('on', !!(r && r.contacts && r.contacts[i]));
+    }
+
+    if (this.chArt) {
+      const a = Number(r ? r.articulationIn : 0);
+      this.chArt.textContent = `art ${(Number.isFinite(a) ? a : 0).toFixed(1)} in`;
+    }
+
+    if (this.chStuck) this.chStuck.classList.toggle('on', !!(r && r.stuck));
+
+    const now = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+    const bo = Number(r ? r.bottomOut : 0);
+    if (Number.isFinite(bo) && bo > 0) this.chBottomUntil = now + CHASSIS_BOTTOM_HOLD_MS;
+    if (this.chBottom) this.chBottom.classList.toggle('on', now < this.chBottomUntil);
   }
 
   renderLeaderboard() {

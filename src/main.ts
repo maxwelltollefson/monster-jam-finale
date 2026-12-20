@@ -4,9 +4,9 @@ import { loadMaterials, Materials } from './assets';
 import { createArena } from './arena';
 import { loadCarModels } from './crush';
 import {
-  createTruck, TRUCK, Truck, SteerMode, readBodyTransform, applyInterpolatedTransform, latchPrevTransform,
+  createTruck, TRUCK, Truck, TruckTelemetry, SteerMode, readBodyTransform, applyInterpolatedTransform, latchPrevTransform,
 } from './truck';
-import { Inputs } from './inputs';
+import { Inputs, DriveInput } from './inputs';
 import { Game, TruckSnapshot } from './game';
 import { Ui } from './ui';
 import { audio } from './audio';
@@ -17,9 +17,11 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { Dust } from './dust';
+import { QualityManager } from './quality';
+import { PhysicsProbe } from './physicsProbe';
 
 const FIXED_DT = 1 / 120;
-const MAX_STEPS_PER_FRAME = 6;
+const MAX_STEPS_PER_FRAME = 3;
 
 /** Chase-camera tuning. */
 const CAM_DIST = 12.4;
@@ -35,6 +37,39 @@ const CAM_SHAKE_DECAY = 7;
 
 /** Knock-up dust budget: hot loops at 120 Hz must not flood the particle pool. */
 const MAX_PUFFS_PER_STEP = 2;
+
+// ---------------------------------------------------------------------------
+// Driver assist. This is driver behaviour, not a cheat: nothing here adds grip,
+// power or traction. It only reshapes the value handed to truck.drive() and, in
+// the air, adds a body torque. The raw Inputs state is never touched.
+// ---------------------------------------------------------------------------
+
+/** Rocking maneuver: throttle pulses that rock the truck off whatever it is hung up on. */
+const ROCK_STUCK_SPEED = 1.5;        // m/s — below this the truck is going nowhere
+const ROCK_THROTTLE_MIN = 0.5;       // |forward| that counts as the driver asking to move
+const ROCK_SLIP_MIN = 0.35;          // wheelSlip above which a grounded tire is spinning, not gripping
+const ROCK_CREEP_SPEED = 0.8;        // m/s — throttle held this slow for ROCK_CREEP_TIME also means stuck
+const ROCK_CREEP_TIME = 1.2;         // s of held throttle at creep speed before the rock starts
+const ROCK_PROBE_TIME = 0.6;         // s between progress checks
+const ROCK_PROBE_MIN_DIST = 0.6;     // m the truck must cover in that window to count as moving
+const ROCK_PROBE_GRACE = 1.2;        // s of held throttle before the progress check may call it stuck
+const ROCK_GROUND_GRACE = 0.3;       // s since the last wheel contact: no rocking in mid-air
+const ROCK_HALF_CYCLE = 0.95;        // s per leg (one forward, then one reverse)
+const ROCK_AMPLITUDE = 0.85;         // drive magnitude passed to truck.drive() on each leg
+const ROCK_FREE_SPEED = 2.5;         // m/s — the truck is free again, stop rocking
+const ROCK_FREE_TIME = 0.2;          // s of *sustained* speed above that before the rock lets go
+const ROCK_FREE_DIST = 1.5;          // m of ground covered since the rock started also means free
+const ROCK_HOLDOFF = 0.4;            // s of quiet after a successful escape
+const ROCK_CUE = 'ROCKING';          // banner text (shares #msg with the replay banner)
+
+/** Air pitch control: the wheels' torque reaction that a raycast vehicle never sees. */
+const AIR_PITCH_TORQUE = 11500;      // N·m at full driver input (body inertia about X is ~8.8k kg·m²)
+const AIR_PITCH_RATE_CAP = 1.2;      // rad/s — the assist will not push the pitch rate past this
+const AIR_PITCH_DEADZONE = 0.05;     // input below this does nothing
+
+/** Standing-start throttle ramp so the tires hook up instead of instantly spinning. */
+const LAUNCH_RAMP_TIME = 0.25;       // s from zero to full throttle
+const LAUNCH_STANDSTILL_SPEED = 0.6; // m/s — above this the truck is already rolling
 
 /** Strength (0..1) of the most recent landing, consumed by the camera shake. */
 let lastLandImpact = 0;
@@ -53,7 +88,8 @@ async function main() {
   const ctx: PhysicsCtx = await initPhysics();
 
   progress(24, 'loading textures…');
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  THREE.Cache.enabled = true;
+  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -81,7 +117,7 @@ async function main() {
     const vw = window.innerWidth, vh = window.innerHeight;
     const c = new EffectComposer(renderer);
     c.addPass(new RenderPass(scene, camera));
-    bloomPass = new UnrealBloomPass(new THREE.Vector2(vw, vh), 0.26, 0.7, 0.9);
+    bloomPass = new UnrealBloomPass(new THREE.Vector2(vw, vh), 0.17, 0.62, 0.93);
     c.addPass(bloomPass);
     c.addPass(new OutputPass());
     smaaPass = new SMAAPass();
@@ -116,6 +152,13 @@ async function main() {
 
   progress(56, 'building the stadium…');
   const arena = createArena(scene, ctx, mats, carModels);
+
+  const probe = new PhysicsProbe({ history: 120 });
+  const quality = new QualityManager({
+    renderer, composer, bloomPass, smaaPass,
+    crowdInstances: arena.crowdInstances ?? [],
+    scene,
+  });
 
   progress(72, 'rolling out Son-uva Digger…');
   const truck = createTruck(scene, ctx, mats);
@@ -220,13 +263,279 @@ async function main() {
     };
   }
 
+  // ---------- driver assist: rocking, launch ramp, air pitch ----------
+  /**
+   * Assist state, carried between physics steps. Never written back into Inputs — only the
+   * values handed to truck.drive() and the body torque change, so a human driver stays in
+   * charge of steering, braking and the handbrake.
+   */
+  const assist = {
+    /** True while the automatic forward/reverse rock is running. */
+    rocking: false,
+    /** Which leg of the rock we are on: +1 drives the way the driver asked, -1 backs up. */
+    leg: 1 as number,
+    /** Direction the driver asked for when the rock started (+1 forward, -1 reverse). */
+    dir: 1 as number,
+    /** Seconds spent in the current leg. */
+    legT: 0,
+    /** Seconds the driver has held throttle while the truck crawls along. */
+    creepT: 0,
+    /** Seconds the driver has held throttle at all (gates the progress check). */
+    askingT: 0,
+    /** Seconds since the last displacement check. */
+    probeT: 0,
+    /** Where the truck was at the last displacement check. */
+    probeX: 0,
+    probeZ: 0,
+    /** True when the last displacement check found no real progress. */
+    noProgress: false,
+    /** Seconds since a wheel last touched anything (keeps the rock out of mid-air). */
+    groundT: 0,
+    /** Seconds the truck has been rolling above ROCK_FREE_SPEED during the current rock. */
+    freeT: 0,
+    /** Where the truck was when the current rock started. */
+    rockX: 0,
+    rockZ: 0,
+    /** Horizontal direction the driver wanted when the rock started (unit, already signed). */
+    heading: new THREE.Vector3(0, 0, 1),
+    /** Seconds of quiet left after a successful escape (stops the rock re-firing at once). */
+    holdoff: 0,
+    /** Seconds into the current standing start. */
+    launchT: 0,
+    /** True once this throttle press has already had its standing-start ramp. */
+    launchDone: false,
+    /** Body +X in world space: the axis the air-pitch torque acts about. */
+    torqueAxis: new THREE.Vector3(1, 0, 0),
+    /** Pitch rate about the body's X axis at the last air-control step (rad/s). */
+    airPitchRate: 0,
+    /** True while the air-pitch torque is being applied. */
+    airPitching: false,
+  };
+  /** Reused Jolt Vec3 for the air-pitch torque (WASM objects are far too costly per step). */
+  let airTorqueVec: any = null;
+  let rockCueOn = false;
+
+  /** Show or hide the 'ROCKING' banner without stomping on the replay banner. */
+  function setRockCue(on: boolean) {
+    if (on === rockCueOn) return; // DOM is only touched on a state change
+    rockCueOn = on;
+    if (replay.playing) return; // the replay owns #msg while it plays
+    const msg = document.getElementById('msg');
+    if (!msg) return;
+    if (on) { msg.textContent = ROCK_CUE; msg.style.opacity = '1'; }
+    else if (msg.textContent === ROCK_CUE) { msg.textContent = ''; msg.style.opacity = '0'; }
+  }
+
+  /** Drop all assist state; called whenever the clock is not running so nothing leaks phases. */
+  function resetAssist() {
+    assist.rocking = false;
+    assist.leg = 1;
+    assist.dir = 1;
+    assist.legT = 0;
+    assist.creepT = 0;
+    assist.askingT = 0;
+    assist.probeT = 0;
+    assist.noProgress = false;
+    assist.groundT = 0;
+    assist.freeT = 0;
+    assist.holdoff = 0;
+    assist.launchT = 0;
+    assist.launchDone = false;
+    assist.airPitching = false;
+    assist.airPitchRate = 0;
+    setRockCue(false);
+  }
+
+  /**
+   * The forward value handed to truck.drive(), after real-driver corrections:
+   *  - standing start: throttle eases in over LAUNCH_RAMP_TIME so the tires hook up;
+   *  - blocked: the truck rocks, alternating forward and reverse legs every
+   *    ROCK_HALF_CYCLE seconds, until the driver lifts off or the truck rolls free.
+   * Reverse and brake are passed through untouched.
+   */
+  function assistedForward(dt: number, inp: DriveInput, tel: TruckTelemetry, speedMps: number): number {
+    const throttle = inp.forward;
+    const throttleMag = Math.abs(throttle);
+    const dir = throttle < 0 ? -1 : 1;
+    const grounded = tel.contact.some((c) => c);
+    let slipMax = 0;
+    for (let i = 0; i < tel.wheelSlip.length; i++) {
+      const s = tel.wheelSlip[i] ?? 0;
+      if (s > slipMax) slipMax = s;
+    }
+
+    assist.holdoff = Math.max(0, assist.holdoff - dt);
+
+    // ---- stuck detection ----
+    // (a) throttle held, truck crawling, tires spinning: nosed into a car or digging a rut
+    // (b) throttle held at walking pace for a while without wheelspin: hung up on the belly
+    // (c) no ground covered: a truck bouncing on its springs against a car still reports a
+    //     metre per second or two, so judge progress by displacement instead of speed
+    const slipping = grounded && slipMax > ROCK_SLIP_MIN;
+    const stalled = throttleMag > ROCK_THROTTLE_MIN && speedMps < ROCK_STUCK_SPEED && slipping;
+    const crawling = throttleMag > ROCK_THROTTLE_MIN && speedMps < ROCK_CREEP_SPEED;
+    assist.creepT = crawling ? assist.creepT + dt : 0;
+
+    const bp = truck.body.GetPosition();
+    if (throttleMag > ROCK_THROTTLE_MIN) {
+      assist.askingT += dt;
+      assist.probeT += dt;
+      if (assist.probeT >= ROCK_PROBE_TIME) {
+        const moved = Math.hypot(bp.GetX() - assist.probeX, bp.GetZ() - assist.probeZ);
+        assist.noProgress = moved < ROCK_PROBE_MIN_DIST;
+        assist.probeX = bp.GetX();
+        assist.probeZ = bp.GetZ();
+        assist.probeT = 0;
+      }
+    } else {
+      assist.askingT = 0;
+      assist.probeT = 0;
+      assist.noProgress = false;
+      assist.probeX = bp.GetX();
+      assist.probeZ = bp.GetZ();
+    }
+    if (grounded) assist.groundT = 0; else assist.groundT += dt;
+    const noProgress = assist.noProgress
+      && assist.askingT > ROCK_PROBE_GRACE
+      && assist.groundT < ROCK_GROUND_GRACE;
+    const stuck = stalled || assist.creepT > ROCK_CREEP_TIME || noProgress;
+
+    // ---- rocking maneuver ----
+    if (assist.rocking) {
+      // the truck is free once it has rolled away in the direction the driver asked for: a
+      // momentary speed spike, or sliding sideways along the obstacle, is not freedom
+      assist.freeT = speedMps > ROCK_FREE_SPEED ? assist.freeT + dt : 0;
+      const progress = (bp.GetX() - assist.rockX) * assist.heading.x
+        + (bp.GetZ() - assist.rockZ) * assist.heading.z;
+      const freed = assist.freeT > ROCK_FREE_TIME || progress > ROCK_FREE_DIST;
+      // the sampled throttle trails the pedal by the input smoothing, so treat "lifted" and
+      // "now asking for the other direction" as the driver taking over again
+      const released = throttleMag <= ROCK_THROTTLE_MIN || throttle * assist.dir < 0;
+      if (freed || released) {
+        // done: the truck is rolling again, or the driver took the throttle back
+        assist.rocking = false;
+        assist.leg = 1;
+        assist.legT = 0;
+        assist.creepT = 0;
+        assist.askingT = 0;
+        assist.freeT = 0;
+        assist.holdoff = freed ? ROCK_HOLDOFF : 0;
+        setRockCue(false);
+      } else {
+        assist.legT += dt;
+        if (assist.legT >= ROCK_HALF_CYCLE) {
+          assist.legT -= ROCK_HALF_CYCLE;
+          assist.leg = -assist.leg; // forward leg <-> reverse leg
+        }
+        return assist.dir * assist.leg * ROCK_AMPLITUDE;
+      }
+    } else if (stuck && assist.holdoff <= 0) {
+      assist.rocking = true;
+      assist.dir = dir; // always start by driving the way the driver asked
+      assist.leg = 1;
+      assist.legT = 0;
+      assist.creepT = 0;
+      assist.askingT = 0;
+      assist.freeT = 0;
+      assist.rockX = bp.GetX();
+      assist.rockZ = bp.GetZ();
+      // remember which way the driver wanted to go, so progress can be measured along it
+      const bq = truck.body.GetRotation();
+      _q.set(bq.GetX(), bq.GetY(), bq.GetZ(), bq.GetW());
+      assist.heading.set(0, 0, 1).applyQuaternion(_q);
+      assist.heading.y = 0;
+      if (assist.heading.lengthSq() < 1e-6) assist.heading.set(0, 0, 1);
+      assist.heading.normalize().multiplyScalar(assist.dir);
+      setRockCue(true);
+      return assist.dir * ROCK_AMPLITUDE;
+    }
+
+    // ---- standing-start ramp (forward only: reverse and brake stay untouched) ----
+    let fwd = throttle;
+    if (throttle > 0.02) {
+      if (!assist.launchDone) {
+        if (speedMps < LAUNCH_STANDSTILL_SPEED) {
+          assist.launchT += dt;
+          const k = Math.min(1, assist.launchT / LAUNCH_RAMP_TIME);
+          fwd *= k;
+          if (k >= 1) assist.launchDone = true; // ramp finished for this press
+        } else {
+          assist.launchDone = true; // already rolling, nothing to smooth
+        }
+      }
+    } else {
+      assist.launchDone = false; // pedal released: the next press gets a fresh ramp
+      assist.launchT = 0;
+    }
+    return fwd;
+  }
+
+  /**
+   * Air pitch control. A raycast vehicle never sees the torque reaction of the spinning
+   * wheels against the chassis, so a monster-truck driver's throttle/brake air control is
+   * added as a body torque about the truck's own X axis: throttle lifts the nose, brake or
+   * reverse drops it. The torque fades out as the pitch rate approaches AIR_PITCH_RATE_CAP,
+   * so the assist can never tumble the truck on its own.
+   */
+  function applyAirPitch(dt: number, inp: DriveInput, tel: TruckTelemetry) {
+    assist.airPitching = false;
+    assist.airPitchRate = 0;
+    // any wheel on the ground hands pitch control back to the tires
+    if (tel.contact.some((c) => c)) return;
+
+    const cmd = Math.max(-1, Math.min(1, inp.forward))
+      - Math.max(0, Math.min(1, Math.max(inp.brake, inp.handbrake)));
+    const mag = Math.abs(cmd);
+    if (mag < AIR_PITCH_DEADZONE) return;
+
+    const body = truck.body;
+    const Jolt = ctx.Jolt;
+    if (!body || !Jolt) return;
+    const hasTorque = typeof body.AddTorque === 'function';
+    const hasImpulse = typeof body.AddAngularImpulse === 'function';
+    if (!hasTorque && !hasImpulse) return; // build without it: skip silently
+
+    // body +X in world space (local +Z is the nose, +Y up); nose-up is a negative spin
+    // about that axis, so a positive command (throttle) wants want = -1.
+    const ax = assist.torqueAxis.set(1, 0, 0).applyQuaternion(truck.root.quaternion);
+    if (ax.lengthSq() < 1e-6) return;
+    ax.normalize();
+
+    const want = -Math.sign(cmd);
+    const av = body.GetAngularVelocity();
+    const spinX = av.GetX() * ax.x + av.GetY() * ax.y + av.GetZ() * ax.z;
+    assist.airPitchRate = spinX;
+    const along = spinX * want; // > 0 while already pitching the way the driver asked
+    if (along >= AIR_PITCH_RATE_CAP) return; // capped: the assist adds nothing more
+
+    // fade to zero at the cap so the rate can never run away
+    const headroom = 1 - along / AIR_PITCH_RATE_CAP;
+    const tau = want * AIR_PITCH_TORQUE * mag * headroom;
+
+    if (!airTorqueVec) airTorqueVec = new Jolt.Vec3(0, 0, 0);
+    if (hasTorque) {
+      airTorqueVec.Set(ax.x * tau, ax.y * tau, ax.z * tau);
+      body.AddTorque(airTorqueVec);
+    } else {
+      // impulse form: an impulse of torque * dt is the same thing once per step
+      airTorqueVec.Set(ax.x * tau * dt, ax.y * tau * dt, ax.z * tau * dt);
+      body.AddAngularImpulse(airTorqueVec);
+    }
+    assist.airPitching = true;
+  }
+
   function stepPhysics(dt: number) {
     latchPrevTransform(truck);
     const inp = inputs.sample(dt);
-    inputs.lastSpeed = truck.telemetry().speedMph * 0.44704;
+    const tel = truck.telemetry();
+    const speedMps = tel.speedMph * 0.44704;
+    inputs.lastSpeed = speedMps;
     if (game.phase === 'running') {
-      truck.drive(inp.forward, inp.right, inp.brake, inp.handbrake);
+      // the assist only reshapes the drive values; inputs stays untouched for HUD and audio
+      truck.drive(assistedForward(dt, inp, tel, speedMps), inp.right, inp.brake, inp.handbrake);
+      applyAirPitch(dt, inp, tel);
     } else {
+      resetAssist();
       truck.drive(0, 0, 1, 1); // brakes held while the clock is not running
     }
     ctx.jolt.Step(dt, 1);
@@ -307,6 +616,7 @@ async function main() {
     prevYVel = snap.yVel;
 
     replay.push(_bp.x, _bp.y, _bp.z, _q.x, _q.y, _q.z, _q.w);
+    const ps = probe.sample(dt, snap, tel);
     game.update(dt, snap, resetTruck);
   }
 
@@ -447,6 +757,14 @@ async function main() {
     updateCamera(dt);
     fireworks.update(dt);
     dust.update(dt, camera);
+    quality.update(dt);
+    ui.setChassis({
+      travelIn: probe.latest.wheels.map((w) => w.compressionIn),
+      contacts: probe.latest.wheels.map((w) => w.contact),
+      articulationIn: probe.latest.articulationIn,
+      stuck: probe.latest.stuck,
+      bottomOut: probe.latest.bottomOut,
+    });
 
     const tel = truck.telemetry();
     updateHud(tel, null);
@@ -471,11 +789,15 @@ async function main() {
 
   // ---------- debug / verification handle ----------
   (window as any).__MJ = {
-    THREE, scene, camera, renderer, ctx, truck, inputs, game, ui, arena, dust,
+    THREE, scene, camera, renderer, ctx, truck, inputs, game, ui, arena, quality, probe, dust,
     composer, bloomPass, smaaPass,
+    /** Live driver-assist state (rocking / launch ramp / air pitch). */
+    assist,
     get postEnabled() { return composer !== null; },
     get dustAlive() { return dust.alive; },
     get lastLandImpact() { return lastLandImpact; },
+    get rocking() { return assist.rocking; },
+    get airPitching() { return assist.airPitching; },
     render,
     get frame() { return frameCount; },
     state() {
@@ -491,7 +813,16 @@ async function main() {
         timer: game.timer, airTime: game.stats.airTime, bestAir: game.stats.maxAir, camMode,
         fov: camera.fov, dust: dust.alive,
         phase: game.phase, stats: game.stats, lastResult: game.lastResult,
+        rocking: assist.rocking, rockLeg: assist.leg, airPitching: assist.airPitching,
+        airPitchRate: assist.airPitchRate,
       };
+    },
+    /** Run N real physics steps (input sampling + driver assist) and return the state. */
+    stepAssisted(n: number) {
+      for (let i = 0; i < n; i++) stepPhysics(FIXED_DT);
+      applyInterpolatedTransform(truck, 1);
+      truck.updateWheels();
+      return this.state();
     },
     /** Run N fixed steps with a fixed input, synchronously (headless testing). */
     stepSim(n: number, input: { forward?: number; right?: number; brake?: number; handbrake?: number } = {}) {
