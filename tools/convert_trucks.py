@@ -33,6 +33,7 @@ Catalog assembly (plain python, no Blender needed):
   python tools/convert_trucks.py --catalog
 """
 import glob
+import hashlib
 import json
 import os
 import re
@@ -81,9 +82,9 @@ JPEG_QUALITY = 88
 #   2008CustomZombie    ->  Zombie
 #   2017CustomShark     ->  Megalodon
 #   2018CustomDragon    ->  Dragon / Dragon Ice
-#   2008FordF150        ->  no livery at all in the pack (Blue Thunder's real body
-#                            style is the 2008/2010 Ford F-150, but no Blue Thunder
-#                            skin ships here, so none is invented for it)
+#   2013CustomScooby    ->  Scooby-Doo! (two skins: body + tail)
+#   2008FordF150        ->  no livery at all in the pack, so it is NOT in the game any
+#                            more: a bare shell in the garage read as a broken truck
 #
 # Every truck is exported on its OWN body: Son-uva Digger on the 1948 Willys shape and
 # Grave Digger on the 1950 Chevy shape, decoded from the compiled .dts, so the livery
@@ -163,16 +164,23 @@ TRUCKS = [
         "note": "Pack skin 'Zombie' (2008CustomZombie/skin.materials.json).",
     },
     {
-        "id": "fordf150",
-        "name": "Ford F-150",
-        "driver": "",
-        "dir": "2008FordF150",
-        "dae": "BM_Body_2008FordF150.dae",
-        "mainMat": "BM_Body_2008FordF150",
-        "skin": None,                       # no liveries shipped with this body
-        "note": ("Bare 2008 Ford F-150 shell - the Blue Thunder body style (FELD, 2001-2011 and "
-                 "2013-2023). The pack ships no Blue Thunder livery or driver for it, so this is "
-                 "the untextured shell only; no driver is claimed."),
+        "id": "scoobydoo",
+        "name": "Scooby-Doo!",
+        "driver": "Multiple drivers",
+        "dir": "2013CustomScooby",
+        "dae": "2013CustomScooby.dae",
+        "mainMat": "BM_Body_2013CustomScooby",
+        # This body paints TWO atlases: the dog body and its tail are separate materials with
+        # their own skin (2013CustomScooby/skin.materials.json, entry ScoobyDoo).
+        "skins": {
+            "BM_Body_2013CustomScooby": "2013CustomScooby/BM_Skin_ScoobyDoo_b.color.dds",
+            "BM_Body_2013CustomScooby_Tail": "2013CustomScooby/BM_Skin_ScoobyDoo_Tail_b.color.dds",
+        },
+        "note": ("FELD's custom Scooby-Doo! body (pack: 2013CustomScooby, skin 'ScoobyDoo' - "
+                 "2013CustomScooby/skin.materials.json). Scooby-Doo! is a multi-driver truck: "
+                 "Nicole Johnson debuted it in 2013, Bailey Shea drove it 2015-2017 and the pack "
+                 "ships 2013/2019/2022/2025 presets, none of which name a driver, so no single "
+                 "driver is claimed here."),
     },
 ]
 
@@ -308,6 +316,14 @@ def glb_report(path):
 # ---------------------------------------------------------------------------
 def rebuild_materials(truck, bodydir, skin_path, report):
     table, factors = material_tables(bodydir)
+    # material name -> absolute path of the livery atlas painted onto it.  Most trucks ship one
+    # skin for the main body material; a custom body can ship several (Scooby-Doo! paints the
+    # dog body and its tail from two atlases).
+    skins = {}
+    for mat, rel in (truck.get("skins") or {}).items():
+        skins[mat] = os.path.join(BODIES, rel)
+    if skin_path:
+        skins.setdefault(truck["mainMat"], skin_path)
     files = {f.lower(): f for f in os.listdir(bodydir)}
     colour_files = [f for f in os.listdir(bodydir)
                     if f.lower().endswith(".color.dds") or re.search(r"_b\.color\.dds$", f, re.I)]
@@ -348,8 +364,8 @@ def rebuild_materials(truck, bodydir, skin_path, report):
 
         entry = table.get(base, {})
         colour = None
-        if skin_path and base == truck["mainMat"]:
-            colour = skin_path                       # livery overrides the body colour map
+        if base in skins:
+            colour = skins[base]                        # livery overrides the body colour map
             slot["mode"] = "skin"
         else:
             cand = entry.get("base")
@@ -646,6 +662,11 @@ def build_dts_meshes(truck, report):
     are the shape's own (Torque Z-up, metres) - identical to what the .dae route imports, so
     the normalisation below and the exporter's Y-up conversion put the body in the same
     orientation as every other truck.
+
+    The decoded UVs are already in Blender/OpenGL convention: dts_to_glb.py flips the shape's
+    DirectX V (V = 0 at the top of the image) with FLIP_TVERT_V, because this function writes
+    them straight into a Blender UV loop with no further transform.  Do NOT flip again here -
+    an un-flipped V puts every panel on the wrong atlas island (see dts_to_glb.FLIP_TVERT_V).
     """
     import numpy as np
     npz = os.path.join(DTS_CACHE, truck["id"] + ".npz")
@@ -744,6 +765,14 @@ def convert(truck_id):
         skin_path = os.path.join(BODIES, truck["skin"])
         if not os.path.isfile(skin_path):
             raise SystemExit("missing skin " + skin_path)
+    skin_paths = []
+    for mat, rel in (truck.get("skins") or {}).items():
+        p = os.path.join(BODIES, rel)
+        if not os.path.isfile(p):
+            raise SystemExit("missing skin for %s: %s" % (mat, p))
+        skin_paths.append(p)
+    if skin_path:
+        skin_paths.append(skin_path)
 
     report = {"id": truck["id"], "materials": [], "notes": []}
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -862,19 +891,29 @@ def convert(truck_id):
         "driver": truck["driver"],
         "body": "assets/models/trucks/%s/body.glb" % truck["id"],
         # the livery actually painted into the GLB (None when the pack ships none for this body)
-        "skin": os.path.basename(skin_path) if skin_path else None,
+        "skin": os.path.basename(skin_path) if skin_path else
+                ([os.path.basename(p) for p in skin_paths] or None),
         # provenance, straight from the source tree: which mesh and which livery folder
         "bodySource": "%s/%s" % (truck["dir"], truck.get("dts") or truck.get("dae")),
-        "skinSource": truck["skin"],
+        "skinSource": truck.get("skin") if truck.get("skin") else
+                      ({m: r for m, r in (truck.get("skins") or {}).items()} or None),
+        "skins": truck.get("skins") or None,
         "lengthM": round(max(glb["bbox"]["max"][0] - glb["bbox"]["min"][0],
                              glb["bbox"]["max"][2] - glb["bbox"]["min"][2]), 3),
         "tris": glb["tris"],
         "bytes": glb["bytes"],
     }
+    if meta["skins"] is None:
+        del meta["skins"]
     if truck.get("note"):
         meta["note"] = truck["note"]
     with open(os.path.join(OUT_ROOT, truck["id"], "meta.json"), "w", encoding="utf-8") as fh:
         json.dump({"catalog": meta, "report": report}, fh, indent=2)
+    # Re-stamp the catalog in the same breath as the export: the catalog carries the content
+    # hash of every body.glb (`body.glb?v=<sha1>`), which is what makes a re-exported body a
+    # brand-new URL instead of a stale cache hit. Exporting without this step would leave the
+    # old stamp pointing at new bytes, so it is not left to the caller to remember.
+    build_catalog()
     print("MJTRUCK " + json.dumps({"catalog": meta, "tris": glb["tris"],
                                    "bytes": glb["bytes"], "bblend": report["blend"],
                                    "bbox": glb["bbox"], "images": glb["images"],
@@ -884,6 +923,20 @@ def convert(truck_id):
     return meta
 
 
+def body_rev(path, n=10):
+    """Short content hash of an exported body.glb — the cache-bust stamp in its URL.
+
+    The GLBs live at a fixed path, so an installed PWA that cached `body.glb` from an older
+    build would keep drawing the old truck: re-exporting changes the bytes but not the URL.
+    Every catalog row therefore carries `body?v=<hash>` so a changed asset is a NEW URL.
+    """
+    h = hashlib.sha1()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()[:n]
+
+
 def build_catalog():
     entries = []
     for truck in TRUCKS:
@@ -891,7 +944,15 @@ def build_catalog():
         if not os.path.isfile(mp):
             print("MISSING %s (no meta.json)" % truck["id"])
             continue
-        entries.append(json.load(open(mp, encoding="utf-8"))["catalog"])
+        cat = json.load(open(mp, encoding="utf-8"))["catalog"]
+        glb = os.path.join(OUT_ROOT, truck["id"], "body.glb")
+        if os.path.isfile(glb):
+            rev = body_rev(glb)
+            cat["bodyPath"] = cat["body"]
+            cat["hash"] = rev
+            cat["body"] = "%s?v=%s" % (cat["body"], rev)
+            cat["bytes"] = os.path.getsize(glb)
+        entries.append(cat)
     path = os.path.join(OUT_ROOT, "trucks.json")
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(entries, fh, indent=2)

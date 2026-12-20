@@ -1,0 +1,193 @@
+{
+  "catalog": {
+    "id": "scoobydoo",
+    "name": "Scooby-Doo!",
+    "driver": "Multiple drivers",
+    "body": "assets/models/trucks/scoobydoo/body.glb",
+    "skin": [
+      "BM_Skin_ScoobyDoo_b.color.dds",
+      "BM_Skin_ScoobyDoo_Tail_b.color.dds"
+    ],
+    "bodySource": "2013CustomScooby/2013CustomScooby.dae",
+    "skinSource": {
+      "BM_Body_2013CustomScooby": "2013CustomScooby/BM_Skin_ScoobyDoo_b.color.dds",
+      "BM_Body_2013CustomScooby_Tail": "2013CustomScooby/BM_Skin_ScoobyDoo_Tail_b.color.dds"
+    },
+    "skins": {
+      "BM_Body_2013CustomScooby": "2013CustomScooby/BM_Skin_ScoobyDoo_b.color.dds",
+      "BM_Body_2013CustomScooby_Tail": "2013CustomScooby/BM_Skin_ScoobyDoo_Tail_b.color.dds"
+    },
+    "lengthM": 5.18,
+    "tris": 43012,
+    "bytes": 1620708,
+    "note": "FELD's custom Scooby-Doo! body (pack: 2013CustomScooby, skin 'ScoobyDoo' - 2013CustomScooby/skin.materials.json). Scooby-Doo! is a multi-driver truck: Nicole Johnson debuted it in 2013, Bailey Shea drove it 2015-2017 and the pack ships 2013/2019/2022/2025 presets, none of which name a driver, so no single driver is claimed here."
+  },
+  "report": {
+    "id": "scoobydoo",
+    "materials": [
+      {
+        "mat": "BM_Body_2013CustomScooby",
+        "mode": "skin",
+        "normal_mode": "name",
+        "base": "BM_Skin_ScoobyDoo_b.color.dds",
+        "normal": "BM_Body_2013CustomScooby_n.normal.dds"
+      },
+      {
+        "mat": "BM_Body_2013CustomScooby_Tail",
+        "mode": "skin",
+        "base": "BM_Skin_ScoobyDoo_Tail_b.color.dds",
+        "normal": "BM_Body_2013CustomScooby_n.normal.dds"
+      },
+      {
+        "mat": "BM_Fiberglass",
+        "base": null
+      },
+      {
+        "mat": "BM_Lexan",
+        "mode": "glass"
+      }
+    ],
+    "notes": [],
+    "meshes": 3,
+    "tris_raw": 43012,
+    "size_raw": [
+      1.9112,
+      5.4771,
+      2.0453
+    ],
+    "size_scaled": [
+      1.8076,
+      5.18,
+      1.9344
+    ],
+    "scale": 0.945758,
+    "tris": 43012,
+    "shell_pairs": [
+      {
+        "mesh": "BM_Body_2013CustomScooby",
+        "outer": "BM_Body_2013CustomScooby",
+        "inner": "BM_Fiberglass",
+        "area_m2": 13.701,
+        "covered": 1.0,
+        "normal_dot": -0.997,
+        "outward": [
+          0.931,
+          0.069
+        ]
+      }
+    ],
+    "shell_setback": [
+      "BM_Body_2013CustomScooby/BM_Fiberglass"
+    ],
+    "shell_culled": [
+      "BM_Body_2013CustomScooby",
+      "BM_Fiberglass"
+    ],
+    "images": [
+      {
+        "name": "BM_Body_2013CustomScooby_n.normal.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "BM_Skin_ScoobyDoo_b.color.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "BM_Skin_ScoobyDoo_Tail_b.color.dds",
+        "src": [
+          2048,
+          2048
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      }
+    ],
+    "glb": {
+      "tris": 43012,
+      "verts": 28091,
+      "materials": [
+        {
+          "name": "BM_Lexan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2013CustomScooby_Tail",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Body_2013CustomScooby",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Fiberglass",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        }
+      ],
+      "images": [
+        {
+          "name": "BM_Body_2013CustomScooby_n.normal",
+          "mime": "image/jpeg",
+          "bytes": 17490
+        },
+        {
+          "name": "BM_Skin_ScoobyDoo_Tail_b.color",
+          "mime": "image/jpeg",
+          "bytes": 86978
+        },
+        {
+          "name": "BM_Skin_ScoobyDoo_b.color",
+          "mime": "image/jpeg",
+          "bytes": 139860
+        }
+      ],
+      "bbox": {
+        "min": [
+          -0.9038,
+          -0.0,
+          -2.59
+        ],
+        "max": [
+          0.9038,
+          1.9344,
+          2.59
+        ]
+      },
+      "bytes": 1620708,
+      "binBytes": 1615204
+    },
+    "bytes": 1620708,
+    "blend": [],
+    "over_budget": {
+      "bytes": false,
+      "tris": false
+    }
+  }
+}

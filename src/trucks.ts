@@ -8,6 +8,15 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
  *   public/assets/models/trucks/<id>/body.glb
  *   public/assets/models/trucks/trucks.json   (catalog: [{ id, name, driver, body, skin, lengthM, tris, bytes }])
  *
+ * CACHE BUSTING.  A body lives at a fixed path, so re-exporting it changes the bytes but not the
+ * URL — and the service worker happily served the copy an installed PWA had cached on its first
+ * visit (correct livery, wrong body, for ever).  `python tools/convert_trucks.py --catalog`
+ * therefore writes every catalog `body` as `.../body.glb?v=<sha1 of the file>`, and public/sw.js
+ * only serves a URL cache-first when it carries that `v=` stamp; anything else is network-first
+ * with a cache fallback.  FALLBACK_TRUCKS below deliberately carries NO stamp: it is the path
+ * used when the catalog itself could not be fetched, so its URLs must stay network-first rather
+ * than risk pinning a stale hash.
+ *
  * Everything in here degrades to a no-op when those files are absent: the catalog falls back to
  * FALLBACK_TRUCKS and loadTruckBody() returns null, so the procedural shell stays on the truck.
  */
@@ -22,9 +31,13 @@ export interface TruckDef {
   id: string;
   name: string;
   driver: string;
-  /** Path relative to the site root, e.g. `assets/models/trucks/sonuvadigger/body.glb`. */
+  /** Path relative to the site root, e.g. `assets/models/trucks/sonuvadigger/body.glb?v=1b39c9fac6`. */
   body: string;
   skin?: string;
+  /** Every livery atlas baked into the GLB (custom bodies paint more than one). */
+  skins?: string[];
+  /** Content hash of body.glb, written by tools/convert_trucks.py --catalog. */
+  hash?: string;
   lengthM?: number;
   tris?: number;
   bytes?: number;
@@ -83,10 +96,13 @@ export const FALLBACK_TRUCKS: TruckDef[] = [
     lengthM: 5.18,
   },
   {
-    id: 'fordf150',
-    name: 'Ford F-150',
-    driver: '',
-    body: 'assets/models/trucks/fordf150/body.glb',
+    // FELD's custom dog body: the livery paints two atlases, the body and its tail.
+    id: 'scoobydoo',
+    name: 'Scooby-Doo!',
+    driver: 'Multiple drivers',
+    body: 'assets/models/trucks/scoobydoo/body.glb',
+    skin: 'BM_Skin_ScoobyDoo_b.color.dds',
+    skins: ['BM_Skin_ScoobyDoo_b.color.dds', 'BM_Skin_ScoobyDoo_Tail_b.color.dds'],
     lengthM: 5.18,
   },
 ];
@@ -101,6 +117,25 @@ function assetUrl(p: string): string {
     return s;
   }
   return './' + s;
+}
+
+/**
+ * URL of the truck's body GLB, stamped with a content hash whenever one is known.
+ *
+ * A stamped URL is immutable — the service worker answers it from the cache without asking, so a
+ * truck loads instantly on the second visit and a re-exported body (new hash, new URL) can never
+ * be confused with the cached one.  The catalog already stamps its own rows; a def that arrived
+ * without a stamp (the built-in fallback list, or a hand-written catalog row) gets the hash from
+ * `def.hash`, or failing that nothing at all — an unstamped URL is network-first in the worker,
+ * which is slower but never stale.
+ */
+function bodyUrl(def: TruckDef): string {
+  const url = assetUrl(def?.body ?? '');
+  if (!url) return '';
+  if (/[?&]v=/.test(url)) return url;
+  const v = String(def.hash ?? '').trim();
+  if (!v) return url;
+  return url + (url.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(v);
 }
 
 /** Ids are compared slug-style: lowercase, no whitespace or punctuation. */
@@ -126,6 +161,16 @@ function toDef(raw: any): TruckDef | null {
     body,
   };
   if (typeof raw.skin === 'string' && raw.skin.trim()) def.skin = raw.skin.trim();
+  else if (Array.isArray(raw.skin)) {
+    const list = raw.skin.map((s: unknown) => String(s ?? '').trim()).filter(Boolean);
+    if (list.length) { def.skin = list[0]; def.skins = list; }
+  }
+  if (Array.isArray(raw.skins)) {
+    const list = raw.skins.map((s: unknown) => String(s ?? '').trim()).filter(Boolean);
+    if (list.length) { def.skins = list; if (!def.skin) def.skin = list[0]; }
+  }
+  const hash = raw.hash ?? raw.v ?? raw.rev;
+  if (typeof hash === 'string' && hash.trim()) def.hash = hash.trim();
   const len = Number(raw.lengthM ?? raw.length);
   if (Number.isFinite(len) && len > 0) def.lengthM = len;
   const tris = Number(raw.tris);
@@ -338,7 +383,7 @@ function normaliseBody(model: THREE.Object3D, def: TruckDef, opts: TruckBodyOpts
  * Returns null on any failure (missing file, bad GLB, empty scene) so callers keep the procedural shell.
  */
 export async function loadTruckBody(def: TruckDef, opts: TruckBodyOpts = {}): Promise<THREE.Object3D | null> {
-  const url = assetUrl(def?.body ?? '');
+  const url = bodyUrl(def);
   if (!url) return null;
 
   let model: THREE.Object3D | null = null;

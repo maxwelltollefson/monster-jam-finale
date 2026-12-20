@@ -3,91 +3,115 @@
     "id": "sonuvadigger",
     "name": "Son-uva Digger",
     "driver": "Ryan Anderson",
-    "body": "assets/models/trucks/sonuvadigger/body.glb",
+    "body": "assets/models/trucks/sonuvadigger/body.glb?v=1b39c9fac6",
     "skin": "BM_Skin_SonUvaDigger2024_b.color.dds",
     "bodySource": "1948WillysPanelVan/BM_Body_1948WillysPanelVan.cached.dts",
     "skinSource": "1948WillysPanelVan/BM_Skin_SonUvaDigger2024_b.color.dds",
     "lengthM": 5.18,
     "tris": 59991,
     "bytes": 3214500,
-    "note": "Son-uva Digger on its real body: the 1948 Willys Panel Van. The pack ships that body only as a compiled Torque shape (BM_Body_1948WillysPanelVan.cached.dts), decoded to a mesh by tools/dts_to_glb.py. Pack default skin = SonUvaDigger2024 (1948WillysPanelVan/main.materials.json)."
+    "note": "Son-uva Digger on its real body: the 1948 Willys Panel Van. The pack ships that body only as a compiled Torque shape (BM_Body_1948WillysPanelVan.cached.dts), decoded to a mesh by tools/dts_to_glb.py. Pack default skin = SonUvaDigger2024 (1948WillysPanelVan/main.materials.json).",
+    "bodyPath": "assets/models/trucks/sonuvadigger/body.glb",
+    "hash": "1b39c9fac6"
   },
   {
     "id": "gravedigger",
     "name": "Grave Digger",
     "driver": "Dennis Anderson",
-    "body": "assets/models/trucks/gravedigger/body.glb",
+    "body": "assets/models/trucks/gravedigger/body.glb?v=49f9edc7f7",
     "skin": "BM_Skin_GraveDigger36_DAnderson2021_b.color.dds",
     "bodySource": "1950ChevyPanelVan/BM_Body_1950ChevyPanelVan.cached.dts",
     "skinSource": "1950ChevyPanelVan/BM_Skin_GraveDigger36_DAnderson2021_b.color.dds",
     "lengthM": 5.18,
     "tris": 59985,
     "bytes": 2195340,
-    "note": "The modern Grave Digger fleet body: the 1950 Chevy Panel Van, which the pack ships only as a compiled Torque shape (BM_Body_1950ChevyPanelVan.cached.dts), decoded by tools/dts_to_glb.py. Livery = Grave Digger #36, Dennis Anderson, 2021 - the newest Dennis Anderson Grave Digger livery in the pack (skins GraveDigger18..45 all ship for this body)."
+    "note": "The modern Grave Digger fleet body: the 1950 Chevy Panel Van, which the pack ships only as a compiled Torque shape (BM_Body_1950ChevyPanelVan.cached.dts), decoded by tools/dts_to_glb.py. Livery = Grave Digger #36, Dennis Anderson, 2021 - the newest Dennis Anderson Grave Digger livery in the pack (skins GraveDigger18..45 all ship for this body).",
+    "bodyPath": "assets/models/trucks/gravedigger/body.glb",
+    "hash": "49f9edc7f7"
   },
   {
     "id": "gravediggerlegend",
     "name": "Grave Digger the Legend",
     "driver": "Adam Anderson",
-    "body": "assets/models/trucks/gravediggerlegend/body.glb",
+    "body": "assets/models/trucks/gravediggerlegend/body.glb?v=7b5ca69c86",
     "skin": "BM_skin_GraveDiggerTheLegend2011_b.color.dds",
     "bodySource": "1951FordPanelVan/BM_Body_1951FordPanelVan.dae",
     "skinSource": "1951FordPanelVan/BM_skin_GraveDiggerTheLegend2011_b.color.dds",
     "lengthM": 5.18,
     "tris": 59978,
     "bytes": 2412676,
-    "note": "Grave Digger the Legend (FELD, 2011-2015, driven by Adam Anderson) - a 1951 Ford Panel Van, so this mesh IS the truck's real body."
+    "note": "Grave Digger the Legend (FELD, 2011-2015, driven by Adam Anderson) - a 1951 Ford Panel Van, so this mesh IS the truck's real body.",
+    "bodyPath": "assets/models/trucks/gravediggerlegend/body.glb",
+    "hash": "7b5ca69c86"
   },
   {
     "id": "megalodon",
     "name": "Megalodon",
     "driver": "Multiple drivers",
-    "body": "assets/models/trucks/megalodon/body.glb",
+    "body": "assets/models/trucks/megalodon/body.glb?v=95e61c90e6",
     "skin": "BM_Skin_2017CustomShark_Megalodon.color.dds",
     "bodySource": "2017CustomShark/BM_Body_2017CustomShark.dae",
     "skinSource": "2017CustomShark/BM_Skin_2017CustomShark_Megalodon.color.dds",
     "lengthM": 5.18,
     "tris": 59986,
     "bytes": 2274048,
-    "note": "FELD-owned custom shark body (pack: 2017CustomShark). Megalodon is a multi-driver truck - the pack ships 16 driver-named Megalodon skins (Sanford, Tulachka, Crocker, Zimmer, Nock, Blackwell, ...), so no single driver is claimed here."
+    "note": "FELD-owned custom shark body (pack: 2017CustomShark). Megalodon is a multi-driver truck - the pack ships 16 driver-named Megalodon skins (Sanford, Tulachka, Crocker, Zimmer, Nock, Blackwell, ...), so no single driver is claimed here.",
+    "bodyPath": "assets/models/trucks/megalodon/body.glb",
+    "hash": "95e61c90e6"
   },
   {
     "id": "dragon",
     "name": "Dragon",
     "driver": "Coty Saucier",
-    "body": "assets/models/trucks/dragon/body.glb",
+    "body": "assets/models/trucks/dragon/body.glb?v=68e632904b",
     "skin": "BM_Skin_Dragon.color.dds",
     "bodySource": "2018CustomDragon/BM_Body_2018CustomDragon.dae",
     "skinSource": "2018CustomDragon/BM_Skin_Dragon.color.dds",
     "lengthM": 5.18,
     "tris": 38906,
     "bytes": 1572092,
-    "note": "Pack skin 'Dragon' (2018CustomDragon/skin.materials.json). Dragon Ice and DragonFire liveries ship in the same folder."
+    "note": "Pack skin 'Dragon' (2018CustomDragon/skin.materials.json). Dragon Ice and DragonFire liveries ship in the same folder.",
+    "bodyPath": "assets/models/trucks/dragon/body.glb",
+    "hash": "68e632904b"
   },
   {
     "id": "zombie",
     "name": "Zombie",
     "driver": "Bari Musawwir",
-    "body": "assets/models/trucks/zombie/body.glb",
+    "body": "assets/models/trucks/zombie/body.glb?v=c62dee2f6e",
     "skin": "BM_Skin_Zombie_b.color.dds",
     "bodySource": "2008CustomZombie/2008CustomZombie.dae",
     "skinSource": "2008CustomZombie/BM_Skin_Zombie_b.color.dds",
     "lengthM": 5.18,
     "tris": 59993,
     "bytes": 2203396,
-    "note": "Pack skin 'Zombie' (2008CustomZombie/skin.materials.json)."
+    "note": "Pack skin 'Zombie' (2008CustomZombie/skin.materials.json).",
+    "bodyPath": "assets/models/trucks/zombie/body.glb",
+    "hash": "c62dee2f6e"
   },
   {
-    "id": "fordf150",
-    "name": "Ford F-150",
-    "driver": "",
-    "body": "assets/models/trucks/fordf150/body.glb",
-    "skin": null,
-    "bodySource": "2008FordF150/BM_Body_2008FordF150.dae",
-    "skinSource": null,
+    "id": "scoobydoo",
+    "name": "Scooby-Doo!",
+    "driver": "Multiple drivers",
+    "body": "assets/models/trucks/scoobydoo/body.glb?v=b32290e6ec",
+    "skin": [
+      "BM_Skin_ScoobyDoo_b.color.dds",
+      "BM_Skin_ScoobyDoo_Tail_b.color.dds"
+    ],
+    "bodySource": "2013CustomScooby/2013CustomScooby.dae",
+    "skinSource": {
+      "BM_Body_2013CustomScooby": "2013CustomScooby/BM_Skin_ScoobyDoo_b.color.dds",
+      "BM_Body_2013CustomScooby_Tail": "2013CustomScooby/BM_Skin_ScoobyDoo_Tail_b.color.dds"
+    },
+    "skins": {
+      "BM_Body_2013CustomScooby": "2013CustomScooby/BM_Skin_ScoobyDoo_b.color.dds",
+      "BM_Body_2013CustomScooby_Tail": "2013CustomScooby/BM_Skin_ScoobyDoo_Tail_b.color.dds"
+    },
     "lengthM": 5.18,
-    "tris": 59987,
-    "bytes": 3022436,
-    "note": "Bare 2008 Ford F-150 shell - the Blue Thunder body style (FELD, 2001-2011 and 2013-2023). The pack ships no Blue Thunder livery or driver for it, so this is the untextured shell only; no driver is claimed."
+    "tris": 43012,
+    "bytes": 1620708,
+    "note": "FELD's custom Scooby-Doo! body (pack: 2013CustomScooby, skin 'ScoobyDoo' - 2013CustomScooby/skin.materials.json). Scooby-Doo! is a multi-driver truck: Nicole Johnson debuted it in 2013, Bailey Shea drove it 2015-2017 and the pack ships 2013/2019/2022/2025 presets, none of which name a driver, so no single driver is claimed here.",
+    "bodyPath": "assets/models/trucks/scoobydoo/body.glb",
+    "hash": "b32290e6ec"
   }
 ]

@@ -27,7 +27,10 @@ export interface GarageTruckDef {
   name: string;
   driver: string;
   body: string;
+  /** May already carry the catalog's `?v=<hash>` cache-bust stamp. */
   skin?: string;
+  /** Content hash of body.glb (catalog `hash`), used to stamp a URL the catalog left bare. */
+  hash?: string;
   lengthM?: number;
 }
 
@@ -87,6 +90,9 @@ const PREVIEW_WHEEL_URLS = [
   './assets/models/tires/hub.glb',
 ];
 
+// Mirrors public/assets/models/trucks/trucks.json (tools/convert_trucks.py), used only when
+// src/trucks.ts and the catalog are both unavailable. The F-150 that used to sit here had no
+// livery in the pack and read as a bare shell, so Scooby-Doo! took its slot.
 const FALLBACK_TRUCKS: GarageTruckDef[] = [
   {
     id: 'sonuvadigger', name: 'Son-uva Digger', driver: 'Ryan Anderson',
@@ -97,8 +103,12 @@ const FALLBACK_TRUCKS: GarageTruckDef[] = [
     body: 'assets/models/trucks/gravedigger/body.glb', skin: 'gravedigger', lengthM: 5.18,
   },
   {
-    id: 'megalodon', name: 'Megalodon', driver: 'Todd LeDuc',
+    id: 'megalodon', name: 'Megalodon', driver: 'Multiple drivers',
     body: 'assets/models/trucks/megalodon/body.glb', skin: 'megalodon', lengthM: 5.18,
+  },
+  {
+    id: 'scoobydoo', name: 'Scooby-Doo!', driver: 'Multiple drivers',
+    body: 'assets/models/trucks/scoobydoo/body.glb', skin: 'scoobydoo', lengthM: 5.18,
   },
 ];
 
@@ -185,6 +195,7 @@ function sanitizeDef(raw: any): GarageTruckDef | null {
     driver,
     body,
     skin: raw.skin != null ? String(raw.skin) : undefined,
+    hash: raw.hash != null ? String(raw.hash) : undefined,
     lengthM: Number.isFinite(lenRaw) && lenRaw > 0 ? lenRaw : DEFAULT_LENGTH_M,
   };
 }
@@ -657,11 +668,13 @@ async function acquireModel(def: GarageTruckDef): Promise<{ instance: ModelInsta
 /** Candidate body URLs: `def.body` when it is a model path, else `assets/models/trucks/<id>/body.glb`. */
 function bodyUrls(def: GarageTruckDef): string[] {
   const urls: string[] = [];
+  const stamp = (u: string): string =>
+    /[?&]v=/.test(u) || !def.hash ? u : u + (u.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(def.hash);
   const raw = String(def.body ?? '').trim();
-  if (raw && /\.(glb|gltf)(\?|#|$)/i.test(raw)) urls.push(asUrl(raw));
+  if (raw && /\.(glb|gltf)(\?|#|$)/i.test(raw)) urls.push(stamp(asUrl(raw)));
   const id = String(def.id ?? '').trim();
   if (id) {
-    const guess = `./assets/models/trucks/${id}/body.glb`;
+    const guess = stamp(`./assets/models/trucks/${id}/body.glb`);
     if (!urls.includes(guess)) urls.push(guess);
   }
   return urls;
