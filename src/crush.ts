@@ -1,6 +1,15 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { LAYER_MOVING, PhysicsCtx } from './physics';
 import { Materials } from './assets';
+
+/** A drivable-over wreck model (downloaded car, bus, etc.) normalised to its own bounding box. */
+export interface CarModel {
+  scene: THREE.Object3D;
+  len: number;   // along +Z after normalisation
+  wid: number;   // along X
+  hgt: number;   // along Y
+}
 
 export interface CrushCar {
   group: THREE.Group;
@@ -12,22 +21,66 @@ export interface CrushCar {
 
 export interface Cars {
   list: CrushCar[];
-  /** Feed the truck each fixed step; returns how many crush events fired this tick. */
   update(dt: number, truckPos: THREE.Vector3, speedMps: number): number;
 }
 
 const CAR_LEN = 4.55, CAR_WID = 1.86, CAR_H = 1.24;
 
-/** One junk sedan, built as a dynamic Jolt body with a crushable body shell. */
-function makeCar(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
-  x: number, z: number, yaw: number, color: THREE.Color): CrushCar {
-  const { Jolt, bodyInterface: bi } = ctx;
+/** Load car GLBs and normalise them: length along +Z, wheels on y = 0, origin on the footprint centre. */
+export async function loadCarModels(urls: string[]): Promise<CarModel[]> {
+  const loader = new GLTFLoader();
+  const out: CarModel[] = [];
+  for (const url of urls) {
+    try {
+      const gltf = await loader.loadAsync(url);
+      const root = gltf.scene;
+      root.updateMatrixWorld(true);
+      let box = new THREE.Box3().setFromObject(root);
+      let size = box.getSize(new THREE.Vector3());
+
+      // some FBX exports arrive standing on their nose (length along +Y): lay them down first
+      if (size.y > size.x * 1.35 && size.y > size.z * 1.35 && size.y > 2.5) {
+        root.rotation.x -= Math.PI / 2;
+        root.updateMatrixWorld(true);
+        box = new THREE.Box3().setFromObject(root);
+        size = box.getSize(new THREE.Vector3());
+      }
+
+      // make the longest horizontal axis the length (+Z)
+      if (size.x > size.z) {
+        root.rotation.y += Math.PI / 2;
+        root.updateMatrixWorld(true);
+        box = new THREE.Box3().setFromObject(root);
+        size = box.getSize(new THREE.Vector3());
+      }
+      const center = box.getCenter(new THREE.Vector3());
+      const holder = new THREE.Group();
+      root.position.sub(new THREE.Vector3(center.x, box.min.y, center.z));
+      holder.add(root);
+      root.traverse((o: any) => {
+        if (o.isMesh) {
+          o.castShadow = true; o.receiveShadow = true;
+          const m = o.material as THREE.MeshStandardMaterial;
+          if (m) {
+            if (m.map) m.map.anisotropy = 4;
+            m.side = THREE.DoubleSide;   // FBX exports often rely on two-sided materials
+          }
+        }
+      });
+      out.push({ scene: holder, len: size.z, wid: size.x, hgt: size.y });
+      console.log('[cars] loaded', url, size.x.toFixed(2), size.y.toFixed(2), size.z.toFixed(2));
+    } catch (e) {
+      console.warn('[cars] failed', url, e);
+    }
+  }
+  return out;
+}
+
+/** Procedural fallback sedan (used when no GLB models were supplied). */
+function proceduralCar(mats: Materials, color: THREE.Color, halfH: number): THREE.Object3D {
   const g = new THREE.Group();
   const bodyMat = mats.carBody.clone();
   bodyMat.color = color;
-
-  // meshes are authored around the body centre (y = 0 at half the car's height)
-  const halfH = CAR_H / 2;
   const lower = new THREE.Mesh(new THREE.BoxGeometry(CAR_LEN, 0.70, CAR_WID), bodyMat);
   lower.position.y = -halfH + 0.35;
   lower.castShadow = true; lower.receiveShadow = true;
@@ -40,11 +93,7 @@ function makeCar(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
   cabin.castShadow = true;
   const glass = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.46, 1.68), mats.carGlass);
   glass.position.set(-0.16, -halfH + 1.06, 0);
-  const wind = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.60, 1.62), mats.carGlass);
-  wind.position.set(0.95, -halfH + 0.97, 0);
-  wind.rotation.z = 0.62;
-  g.add(lower, hood, boot, cabin, glass, wind);
-
+  g.add(lower, hood, boot, cabin, glass);
   const wg = new THREE.CylinderGeometry(0.33, 0.33, 0.24, 14);
   wg.rotateX(Math.PI / 2);
   for (const [wx, wz] of [[1.45, 0.88], [1.45, -0.88], [-1.45, 0.88], [-1.45, -0.88]]) {
@@ -52,21 +101,45 @@ function makeCar(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
     w.position.set(wx, -halfH + 0.33, wz);
     g.add(w);
   }
+  return g;
+}
+
+function makeCar(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
+  x: number, z: number, yaw: number, color: THREE.Color, model?: CarModel, baseY = 0): CrushCar {
+  const { Jolt, bodyInterface: bi } = ctx;
+
+  const len = model ? model.len : CAR_LEN;
+  const wid = model ? model.wid : CAR_WID;
+  const hgt = model ? model.hgt : CAR_H;
+  const halfH = hgt / 2;
+
+  const g = new THREE.Group();
+  // `inner` has its origin at the model's ground plane, so crushing (scale.y) keeps it planted
+  const inner = new THREE.Group();
+  if (model) {
+    inner.add(model.scene.clone(true));
+  } else {
+    const proc = proceduralCar(mats, color, halfH);
+    proc.position.y = halfH;
+    inner.add(proc);
+  }
+  inner.position.y = -halfH;
+  g.add(inner);
+  g.userData.inner = inner;
 
   const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
-  g.position.set(x, halfH, z);
+  g.position.set(x, halfH + baseY, z);
   g.quaternion.copy(q);
   scene.add(g);
 
-  // physics body: one box for the shell that shrinks as it gets flattened
-  const hx = CAR_LEN / 2, hy = halfH, hz = CAR_WID / 2;
+  const hx = wid / 2, hy = halfH, hz = len / 2;
   const shape = new Jolt.BoxShape(new Jolt.Vec3(hx, hy, hz), 0.05, null);
   const bcs = new Jolt.BodyCreationSettings(
-    shape, new Jolt.RVec3(x, halfH, z), new Jolt.Quat(q.x, q.y, q.z, q.w),
+    shape, new Jolt.RVec3(x, halfH + baseY, z), new Jolt.Quat(q.x, q.y, q.z, q.w),
     Jolt.EMotionType_Dynamic, LAYER_MOVING,
   );
   bcs.mOverrideMassProperties = Jolt.EOverrideMassProperties_CalculateInertia;
-  bcs.mMassPropertiesOverride.mMass = 900;
+  bcs.mMassPropertiesOverride.mMass = 900 + 260 * (len / 4.5); // heavier for buses
   bcs.mFriction = 0.5;
   bcs.mRestitution = 0.05;
   const body = bi.CreateBody(bcs);
@@ -76,14 +149,16 @@ function makeCar(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
   return { group: g, body, crush: 0, hx, hy, hz, flat: false };
 }
 
+export type CarSpot = [number, number, number, number?, number?]; // x, z, yaw, baseY?, modelIndex?
+
 export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
-  layout: [number, number, number][]): Cars {
+  layout: CarSpot[], models: CarModel[] = []): Cars {
   const { Jolt, bodyInterface: bi } = ctx;
   const colors = [0x8a1c1c, 0x1c3f8a, 0x2b2b2e, 0x7a7a80, 0x1f5a2a, 0x9a8f2a, 0x8a5a1c];
-  const list: CrushCar[] = layout.map(([x, z, yaw], i) =>
-    makeCar(scene, ctx, mats, x, z, yaw, new THREE.Color(colors[i % colors.length])));
+  const list: CrushCar[] = layout.map(([x, z, yaw, baseY = 0, mi], i) =>
+    makeCar(scene, ctx, mats, x, z, yaw, new THREE.Color(colors[i % colors.length]),
+      models.length ? models[mi !== undefined ? mi % models.length : i % models.length] : undefined, baseY));
 
-  // remember each car's velocity so a sudden change = an impact = crush
   const prevVel = list.map(() => ({ x: 0, y: 0, z: 0 }));
 
   const update: Cars['update'] = (dt, truckPos, speedMps) => {
@@ -91,6 +166,9 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
     for (let i = 0; i < list.length; i++) {
       const car = list[i];
       const bp = car.body.GetPosition();
+      const br = car.body.GetRotation();
+      car.group.position.set(bp.GetX(), bp.GetY(), bp.GetZ());
+      car.group.quaternion.set(br.GetX(), br.GetY(), br.GetZ(), br.GetW());
       const v = car.body.GetLinearVelocity();
       const vx = v.GetX(), vy = v.GetY(), vz = v.GetZ();
       const pv = prevVel[i];
@@ -99,12 +177,10 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
 
       if (car.flat) continue;
 
-      // crush is driven by how hard the car gets hit, not by proximity
       const dx = bp.GetX() - truckPos.x, dz = bp.GetZ() - truckPos.z, dy = bp.GetY() - truckPos.y;
       const near = Math.abs(dx) < 4.5 && Math.abs(dz) < 4.5 && Math.abs(dy) < 3.0;
       let add = 0;
       if (dv > 1.2 && near) add = Math.min(0.06, dv * 0.012);
-      // grinding under a slow truck still flattens it
       if (near && speedMps > 1.0 && Math.abs(dy) < 1.6) add = Math.max(add, dt * 0.25);
       if (add <= 0) continue;
 
@@ -112,11 +188,13 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
       car.crush = Math.min(1, car.crush + add);
       if (Math.floor(car.crush / 0.25) > Math.floor(before / 0.25)) events++;
       const c = car.crush;
-      car.group.scale.set(1 + 0.20 * c, 1 - 0.58 * c, 1 + 0.16 * c);
+      const inner = car.group.userData.inner as THREE.Group | undefined;
+      const sy = 1 - 0.58 * c;
+      if (inner) inner.scale.set(1 + 0.20 * c, sy, 1 + 0.16 * c);
+      else car.group.scale.set(1 + 0.20 * c, sy, 1 + 0.16 * c);
 
       if (c >= 0.55 && !car.flat) {
         car.flat = true;
-        // collapse the collider so the truck rides over the flattened wreck
         const nh = car.hy * 0.42;
         const shape = new Jolt.BoxShape(new Jolt.Vec3(car.hx * 1.12, nh, car.hz * 1.06), 0.04, null);
         bi.SetShape(car.body.GetID(), shape, true, Jolt.EActivation_Activate);

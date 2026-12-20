@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { LAYER_NON_MOVING, PhysicsCtx } from './physics';
 import { Materials } from './assets';
 import { buildDirt, Dirt } from './ruts';
-import { buildCars, Cars } from './crush';
+import { buildCars, Cars, CarModel, CarSpot } from './crush';
 
 export const FIELD = { x: 30, z: 18 }; // half extents of the dirt floor (60 x 36 m)
 const APRON = 7;                        // concrete surround width
@@ -248,7 +248,7 @@ export interface Arena {
   cars: Cars;
 }
 
-export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials): Arena {
+export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials, carModels: CarModel[] = []): Arena {
   // ---------- dirt floor + apron ground collider ----------
   staticBox(ctx, 0, -0.5, 0, FIELD.x + APRON, 0.5, FIELD.z + APRON);
   const dirt = buildDirt(scene, mats, FIELD.x, FIELD.z);
@@ -293,13 +293,17 @@ export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
   dirtRamp(scene, ctx, rampMat, -22, -11, 8, 6.5, 1.35, 0.4, 'wedge');        // side kicker
 
   // ---------- crush cars (dynamic, crushable) ----------
-  const carLayout: [number, number, number][] = [
-    [-9.0, 6.5, 0], [-6.4, 6.5, 0], [-3.8, 6.5, 0], [-1.2, 6.5, 0],
-    [2.5, 10.5, 0.1], [5.2, 10.6, -0.08],
-    [-13, -7.5, 0.6], [12, 2.0, -0.4], [14.6, 2.6, -0.3],
-    [-17, 9.0, 0.2], [19, -3.5, -0.6], [21.5, -4.0, -0.7],
+  // models: 0 taxi, 1 police, 2 bus, 3 fire truck
+  const carLayout: CarSpot[] = [
+    [-9.0, 6.5, 0, 0, 0], [-6.4, 6.5, 0, 0, 1], [-1.2, 6.5, 0, 0, 0], [1.6, 6.5, 0, 0, 1],
+    // tight cluster of wrecks (physics stacks them when the truck hits them)
+    [2.6, 10.8, 0.05, 0, 0], [2.9, 10.4, 0.35, 0, 1], [5.6, 10.9, -0.1, 0, 1], [5.2, 10.3, -0.45, 0, 0],
+    // school bus across the east end, fire truck across the west
+    [19.5, -2.2, Math.PI / 2, 0, 2], [-16.5, 10.4, Math.PI / 2, 0, 3],
+    // loose wrecks
+    [-13, -7.5, 0.6, 0, 0], [21.0, -8.0, -0.7, 0, 1],
   ];
-  const cars = buildCars(scene, ctx, mats, carLayout);
+  const cars = buildCars(scene, ctx, mats, carLayout, carModels);
 
   // ---------- photoreal props (Poly Haven CC0 scans) ----------
   const gltf = new GLTFLoader();
@@ -335,6 +339,14 @@ export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
       place('./assets/models/portable_searchlight/portable_searchlight_1k.gltf', 26.0, 0, 13.5, 1.1, -0.6),
       place('./assets/models/flood_lights/flood_lights_1k.gltf', -33.5, 0.6, 20.5, 1.6, 0.9),
       place('./assets/models/flood_lights/flood_lights_1k.gltf', 33.5, 0.6, 20.5, 1.6, -0.9),
+      // downloaded track dressing (CC0 pack)
+      place('./assets/models/prop-barricade/barricade.glb', -8.0, 0, 17.4, 1, 0),
+      place('./assets/models/prop-barricade/barricade.glb', -4.4, 0, 17.4, 1, 0),
+      place('./assets/models/prop-barricade/barricade.glb', 4.4, 0, 17.4, 1, 0),
+      place('./assets/models/prop-barricade/barricade.glb', 8.0, 0, 17.4, 1, 0),
+      place('./assets/models/prop-cones/cones.glb', -16, 0, 15.5, 1.2, 0.4),
+      place('./assets/models/prop-cones/cones.glb', 16, 0, 15.0, 1.2, -0.5),
+      place('./assets/models/prop-cones/cones.glb', 24, 0, -10.0, 1.2, 1.2),
     ]);
   })();
 

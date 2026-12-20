@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { initPhysics, PhysicsCtx } from './physics';
 import { loadMaterials, Materials } from './assets';
 import { createArena } from './arena';
+import { loadCarModels } from './crush';
 import {
   createTruck, TRUCK, Truck, SteerMode, readBodyTransform, applyInterpolatedTransform, latchPrevTransform,
 } from './truck';
@@ -47,8 +48,16 @@ async function main() {
 
   const mats: Materials = await loadMaterials(renderer, scene);
 
-  progress(52, 'building the stadium…');
-  const arena = createArena(scene, ctx, mats);
+  progress(46, 'loading wreck models…');
+  const carModels = await loadCarModels([
+    './assets/models/crush-taxi/taxi.glb',
+    './assets/models/crush-police/police.glb',
+    './assets/models/crush-bus/bus.glb',
+    './assets/models/crush-firetruck/firetruck.glb',
+  ]);
+
+  progress(56, 'building the stadium…');
+  const arena = createArena(scene, ctx, mats, carModels);
 
   progress(72, 'rolling out Son-uva Digger…');
   const truck = createTruck(scene, ctx, mats);
@@ -375,9 +384,17 @@ async function main() {
     press(key: string, down = true) { if (down) inputs.keys.add(key); else inputs.keys.delete(key); },
     /** Start an event programmatically (headless tests). */
     startEvent(names: string[], practice = false) {
+      ui.showMenu(false);
       resetTruck();
       game.beginEvent(names, practice);
       if (game.phase === 'countdown') game.countdown = 0.02;
+    },
+    /** Hide/show the HUD + overlays for clean renders. */
+    setUiVisible(v: boolean) {
+      for (const id of ['hud', 'menu', 'scorecard', 'countdown', 'touch', 'hint']) {
+        const el = document.getElementById(id);
+        if (el) el.style.display = v ? '' : 'none';
+      }
     },
     nextDriver() { resetTruck(); game.nextDriver(); if (game.phase === 'countdown') game.countdown = 0.02; },
     endRunNow(reason: 'clock' | 'rollover' = 'clock') { game.endRun(reason); },
