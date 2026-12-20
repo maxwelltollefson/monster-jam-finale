@@ -1,0 +1,608 @@
+#!/usr/bin/env python3
+"""convert_decals.py - Allegiant 2026 decal paint: level textures + DecalRoad splines -> public/assets.
+
+Two outputs:
+
+  public/assets/tex/decals/atlas_*.png   RGBA decal atlases (albedo x baseColorFactor, with the
+                                         material's opacity map in the alpha channel - the mask IS
+                                         the shape of the paint), each tile downscaled to 512 px
+                                         and packed into 2048 x 1024 POT sheets so the whole track's
+                                         paint is 2 draw calls.
+  public/assets/tex/decals/tiles/*.png   the same 15 tiles as individual files with readable names
+                                         (chalk_real, paint_side2, dirt_splatterb, mttreads, ...).
+                                         Nothing loads these - they exist so the art can be
+                                         inspected / diffed without opening an atlas.
+  public/assets/track/decals.json        every DecalRoad of the Freestyle + Dirt + Chalk/Paint/
+                                         Decals groups, normalised for src/trackDecals.ts: nodes,
+                                         per-node widths, textureLength, start/end fade, draw
+                                         priority, and which atlas tile + tint each material uses.
+
+Why an atlas + a tint: the level uses 29 decal material names but only 15 distinct
+(baseColorMap, opacityMap) pairs - the only thing separating BM_Paint_Side2 from
+BM_Paint_Side2_ColorA is `baseColorFactor`. So one tile per pair is baked as
+`base * factor_of_the_most_used_variant`, and every variant is applied at runtime as a vertex
+colour = the linear-light ratio of the two target colours. That is exactly what BeamNG does per
+material, for 2 draw calls instead of 29.
+
+Source art lives in `levels/Allegiant2026Racing/art/decals/` - the Freestyle level shares the
+Racing decal tree and its own `art/decals/` only holds the main.materials.json that binds
+material names to maps. Notes on what is actually in the archive (measured, not assumed):
+
+  * The colour maps ship as BC3/DXT5 DDS behind a DX10 header (dxgi 78) and the opacity maps as
+    BC3 too (dxgi 98/99); Pillow cannot read those, so a small vectorised BC1/BC2/BC3 decoder is
+    included here. Source sizes are 1024-4096, everything is downscaled.
+  * Several materials point at `.data.png` opacity maps that the archive only ships as
+    `.data.dds`; Level.resolve() retries the other extensions and reports the substitution.
+  * `BaseDirt_MonsterJam_B_ColorB/C.jpg` (the base colour of BM_Dirt_ColorB / BM_Dirt_ColorC)
+    is NOT in the archive at all - those two reuse the ColorA tile with a factor-ratio tint.
+  * BeamNG maps a DecalRoad as U across the road width (0..1) and V along the road, tiling once
+    per `textureLength` metres. Verified from the masks: every opacity map fades to ~0 at its
+    left/right edges (mean 0.09 vs 0.55 in the middle) and is flat top-to-bottom
+    (0.507 / 0.492 / 0.484), i.e. it is a soft *band* that runs along the road.
+
+Usage:
+  python tools/convert_decals.py                 # write atlases + decals.json
+  python tools/convert_decals.py --json          # machine-readable report on stdout
+  MJ_ZIP=<path> python tools/convert_decals.py   # override the source archive
+"""
+import argparse
+import io
+import json
+import os
+import struct
+import zipfile
+
+import numpy as np
+from PIL import Image
+
+Image.MAX_IMAGE_PIXELS = None
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+OUT_TEX = os.path.join(REPO, "public", "assets", "tex", "decals")
+OUT_JSON = os.path.join(REPO, "public", "assets", "track", "decals.json")
+PROPS_JSON = os.path.join(REPO, "public", "assets", "track", "props.json")
+ZIP_PATH = os.environ.get("MJ_ZIP", "C:/Users/Leon/Downloads/Allegiant2026Fall.zip")
+
+MATERIALS_JSON = "levels/Allegiant2026Freestyle/art/decals/main.materials.json"
+
+ATLAS = {"tile": 512, "cols": 4, "rows": 2, "pad": 4}   # 4 x 2 tiles of 512 -> 2048 x 1024 sheet
+TILE_CONTENT = ATLAS["tile"] - 2 * ATLAS["pad"]          # 504 px of art + a 4 px clamped gutter
+
+# Base maps the level references but the archive does not ship -> stand-in.
+MISSING_BASE_SUBSTITUTE = {
+    "BaseDirt_MonsterJam_B_ColorB.jpg": "BaseDirt_MonsterJam_B_ColorA.jpg",
+    "BaseDirt_MonsterJam_B_ColorC.jpg": "BaseDirt_MonsterJam_B_ColorA.jpg",
+}
+
+# Paint / chalk / branding / water are the "paint" family: they must read on top of the dirt
+# marks, so they land in atlas 0 and carry the higher render priorities.
+PAINT_MATS = ("BM_Paint_", "BM_Chalk_", "BM_MonsterJamLogo", "BM_Water_")
+
+# Where a map's basename may live. The material json paths are authoritative; this is only the
+# fallback search for when the referenced file is missing and its sibling is shipped elsewhere.
+MAP_SEARCH_DIRS = (
+    "levels/Allegiant2026Racing/art/decals/BM_Paint_Side/",
+    "levels/Allegiant2026Racing/art/decals/BM_Paint_Base/",
+    "levels/Allegiant2026Racing/art/decals/BM_Dirt_Smooth/",
+    "levels/Allegiant2026Racing/art/decals/BM_Dirt_Track/",
+    "levels/Allegiant2026Racing/art/decals/BM_Dirt_MT_Treads/",
+    "levels/Allegiant2026Racing/art/decals/BM_Dirt_Opacity/",
+    "levels/Allegiant2026Racing/art/decals/BM_Chalk_Real/",
+    "levels/Allegiant2026Racing/art/decals/BM_Paint_Decals/",
+    "levels/Allegiant2026Racing/art/decals/BM_Water/",
+    "levels/Allegiant2026Racing/art/terrains/Dirt/",
+    "levels/Allegiant2026Racing/art/terrains/DirtColors/",
+    "levels/Allegiant2026Freestyle/art/terrains/DirtColors/",
+    "levels/Allegiant2026Freestyle/art/terrains/Dirt/",
+)
+
+# --------------------------------------------------------------------------- DDS ----
+
+_DXGI_RGBA = {28, 29}            # R8G8B8A8_UNORM / _SRGB
+_DXGI_BGRA = {87, 88, 90, 91}    # B8G8R8A8 variants
+_DXGI_BC1 = {70, 71, 72}
+_DXGI_BC2 = {73, 74, 75}
+_DXGI_BC3 = {76, 77, 78}
+
+
+def _rgb565(v):
+    r = ((v >> 11) & 0x1F).astype(np.float32)
+    g = ((v >> 5) & 0x3F).astype(np.float32)
+    b = (v & 0x1F).astype(np.float32)
+    out = np.empty(v.shape + (3,), np.float32)
+    out[..., 0] = r * (255.0 / 31.0)
+    out[..., 1] = g * (255.0 / 63.0)
+    out[..., 2] = b * (255.0 / 31.0)
+    return out
+
+
+def _decode_bc_color(blocks):
+    """blocks: (n, 16) uint8 -> (n, 4, 4, 4) float32 RGBA (colour part; alpha 255)."""
+    n = blocks.shape[0]
+    c0v = blocks[:, 8].astype(np.uint16) | (blocks[:, 9].astype(np.uint16) << 8)
+    c1v = blocks[:, 10].astype(np.uint16) | (blocks[:, 11].astype(np.uint16) << 8)
+    e0 = _rgb565(c0v)
+    e1 = _rgb565(c1v)
+    four = (c0v > c1v)[:, None].astype(np.float32)
+    e2 = four * ((2.0 * e0 + e1) / 3.0) + (1.0 - four) * ((e0 + e1) / 2.0)
+    e3 = four * ((e0 + 2.0 * e1) / 3.0)
+    pal = np.stack([e0, e1, e2, e3], axis=1)            # (n,4,3)
+
+    idx_bits = (blocks[:, 12].astype(np.uint32)
+                | (blocks[:, 13].astype(np.uint32) << 8)
+                | (blocks[:, 14].astype(np.uint32) << 16)
+                | (blocks[:, 15].astype(np.uint32) << 24))
+    out = np.empty((n, 16, 4), np.float32)
+    ar = np.arange(n)
+    for k in range(16):
+        sel = ((idx_bits >> (2 * k)) & 3).astype(np.int64)
+        out[:, k, :3] = pal[ar, sel]
+    out[..., 3] = 255.0
+    return out.reshape(n, 4, 4, 4)
+
+
+def _decode_bc3_alpha(blocks):
+    """BC3/DXT5 alpha: 8-bit block selectors, 16 x 3-bit indices -> (n,16) float32."""
+    n = blocks.shape[0]
+    a0 = blocks[:, 0].astype(np.float32)
+    a1 = blocks[:, 1].astype(np.float32)
+    six = a0 > a1                                   # 8-value ramp vs 6-value + 0/255 ramp
+    pal = np.zeros((n, 8), np.float32)
+    pal[:, 0] = a0
+    pal[:, 1] = a1
+    for i in range(1, 7):
+        t = i / 7.0
+        pal[:, 1 + i] = np.where(six, a0 * (1 - t) + a1 * t, 0.0)
+    for i in range(1, 5):
+        t = i / 5.0
+        pal[:, 1 + i] = np.where(six, pal[:, 1 + i], a0 * (1 - t) + a1 * t)
+    pal[:, 7] = np.where(six, pal[:, 7], 255.0)
+
+    bits = (blocks[:, 2].astype(np.uint64)
+            | (blocks[:, 3].astype(np.uint64) << 8)
+            | (blocks[:, 4].astype(np.uint64) << 16)
+            | (blocks[:, 5].astype(np.uint64) << 24)
+            | (blocks[:, 6].astype(np.uint64) << 32)
+            | (blocks[:, 7].astype(np.uint64) << 40))
+    out = np.empty((n, 16), np.float32)
+    ar = np.arange(n)
+    for k in range(16):
+        sel = ((bits >> np.uint64(3 * k)) & np.uint64(7)).astype(np.int64)
+        out[:, k] = pal[ar, sel]
+    return out
+
+
+def _decode_bc2_alpha(blocks):
+    """BC2/DXT3 alpha: 4-bit explicit alpha, 16 x 4-bit -> (n,16)."""
+    vals = blocks[:, :8].reshape(-1, 8)
+    out = np.empty((blocks.shape[0], 16), np.float32)
+    for k in range(16):
+        nib = (vals[:, k // 2] >> (4 * (k % 2))) & 0x0F
+        out[:, k] = nib.astype(np.float32) * (255.0 / 15.0)
+    return out
+
+
+def _blocks_to_image(px, w, h):
+    """(nb, 4, 4, C) block grid -> (h, w, C)."""
+    nby, nbx = h // 4, w // 4
+    img = px.reshape(nby, nbx, 4, 4, px.shape[-1]).transpose(0, 2, 1, 3, 4)
+    return img.reshape(h, w, px.shape[-1])
+
+
+def decode_dds(data):
+    """Decode a DDS blob (raw RGBA or BC1/BC2/BC3, DX10 header or legacy fourcc) -> PIL RGBA.
+
+    The level's decal maps ship as DX10 BC3 (texconv writes dxgi 78 for the colour maps and
+    98/99 for the data maps; all three are exactly 1 byte/pixel BC3 blocks, which the payload
+    size confirms) and Pillow cannot read those, hence the block decoder above.
+    """
+    if data[:4] != b"DDS ":
+        raise ValueError("not a DDS")
+    height, width = struct.unpack("<II", data[12:20])
+    pfflags = struct.unpack("<I", data[80:84])[0]
+    fourcc = data[84:88]
+    off = 128
+    dxgi = None
+    if fourcc == b"DX10":
+        dxgi = struct.unpack("<I", data[128:132])[0]
+        off = 148
+    payload = data[off:]
+
+    if dxgi is None and not (pfflags & 0x4):
+        arr = np.frombuffer(payload[:width * height * 4], np.uint8).reshape(height, width, 4)
+        return Image.fromarray(arr[..., [2, 1, 0, 3]].copy(), "RGBA")
+    if dxgi in _DXGI_RGBA:
+        arr = np.frombuffer(payload[:width * height * 4], np.uint8).reshape(height, width, 4)
+        return Image.fromarray(arr.copy(), "RGBA")
+    if dxgi in _DXGI_BGRA:
+        arr = np.frombuffer(payload[:width * height * 4], np.uint8).reshape(height, width, 4)
+        return Image.fromarray(arr[..., [2, 1, 0, 3]].copy(), "RGBA")
+
+    if fourcc == b"DXT1" or dxgi in _DXGI_BC1:
+        kind = "bc1"
+    elif fourcc == b"DXT3" or dxgi in _DXGI_BC2:
+        kind = "bc2"
+    elif fourcc == b"DXT5" or dxgi in _DXGI_BC3:
+        kind = "bc3"
+    else:
+        px = width * height                        # BC3 = 1 B/px, BC1 = 0.5 B/px
+        if len(payload) >= px:
+            kind = "bc3"
+        elif len(payload) >= px // 2:
+            kind = "bc1"
+        else:
+            raise NotImplementedError(f"unsupported DDS (fourcc={fourcc!r} dxgi={dxgi})")
+
+    nb = (width // 4) * (height // 4)
+    blk = np.frombuffer(payload[:nb * 16], np.uint8).reshape(nb, 16)
+    rgba = _decode_bc_color(blk)
+    if kind == "bc2":
+        rgba[..., 3] = _decode_bc2_alpha(blk).reshape(nb, 4, 4)
+    elif kind == "bc3":
+        rgba[..., 3] = _decode_bc3_alpha(blk).reshape(nb, 4, 4)
+    img = _blocks_to_image(rgba, width, height)
+    return Image.fromarray(np.clip(img + 0.5, 0, 255).astype(np.uint8), "RGBA")
+
+
+# ------------------------------------------------------------------ image helpers ----
+
+def srgb_to_lin(c):
+    c = np.asarray(c, np.float32)
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def lin_to_srgb(c):
+    c = np.clip(np.asarray(c, np.float32), 0.0, 1.0)
+    return np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055)
+
+
+class Level:
+    """Lazy, cached reader for the level zip (nothing is extracted to disk)."""
+
+    def __init__(self, z, mats):
+        self.z = z
+        self.names = {n.lower(): n for n in z.namelist()}
+        self.cache = {}
+        self.notes = []
+        self.mats = mats
+
+    def resolve(self, path):
+        """Level asset path -> zip entry name, retrying the extensions the archive really uses."""
+        p = path.lstrip("/")
+        stem, ext = os.path.splitext(p)
+        tries = [p]
+        for e in (".dds", ".png", ".jpg", ".jpeg", ".data.png", ".color.png"):
+            if e != ext.lower():
+                tries.append(stem + e)
+        for t in tries:
+            hit = self.names.get(t.lower())
+            if hit:
+                if t != p:
+                    self.notes.append(f"{os.path.basename(p)} -> {os.path.basename(hit)} (extension retry)")
+                return hit
+        return None
+
+    def find(self, basename):
+        """Locate a map by basename anywhere in the decal / dirt art tree."""
+        for d in MAP_SEARCH_DIRS:
+            hit = self.resolve(d + basename)
+            if hit:
+                return "/" + hit
+        return None
+
+    def load(self, path):
+        """HxWx4 float32 0..1 array, straight from the archive."""
+        key = path.lower()
+        if key in self.cache:
+            return self.cache[key]
+        zname = self.resolve(path)
+        if zname is None:
+            raise KeyError(path)
+        raw = self.z.read(zname)
+        if zname.lower().endswith(".dds"):
+            im = decode_dds(raw)
+        else:
+            im = Image.open(io.BytesIO(raw))
+            im.load()
+        arr = np.asarray(im.convert("RGBA"), np.uint8).astype(np.float32) / 255.0
+        self.cache[key] = arr
+        return arr
+
+    def load_by_name(self, basename):
+        path = self.find(basename)
+        if path is None:
+            raise KeyError(basename)
+        return self.load(path)
+
+
+def alpha_of(arr):
+    """Opacity map value: the alpha channel when it carries data, else luminance."""
+    if arr.shape[2] == 4 and float(arr[..., 3].std()) > 0.01:
+        return arr[..., 3]
+    return np.clip(0.299 * arr[..., 0] + 0.587 * arr[..., 1] + 0.114 * arr[..., 2], 0.0, 1.0)
+
+
+def resize(arr, size):
+    """Lanczos resize of a float 0..1 HxWxC array to (size, size)."""
+    if arr.shape[0] == size and arr.shape[1] == size:
+        return arr
+    chans = []
+    for c in range(arr.shape[2]):
+        im = Image.fromarray(np.clip(arr[..., c] * 255.0 + 0.5, 0, 255).astype(np.uint8), "L")
+        chans.append(np.asarray(im.resize((size, size), Image.LANCZOS), np.float32) / 255.0)
+    return np.stack(chans, axis=-1)
+
+
+# ------------------------------------------------------------------- materials ----
+
+def read_materials(z):
+    doc = json.loads(z.read(MATERIALS_JSON).decode("utf-8", "replace"))
+    out = {}
+    for name, m in doc.items():
+        st = (m.get("Stages") or [{}])[0]
+        factor = st.get("baseColorFactor") or st.get("diffuseColor") or [1, 1, 1, 1]
+        out[name] = {
+            "base": st.get("baseColorMap") or st.get("colorMap") or None,
+            "opacity": st.get("opacityMap") or None,
+            "factor": [float(x) for x in factor[:3]],
+            "opacityFactor": float(st.get("opacityFactor") or 1.0),
+            "alphaRef": m.get("alphaRef"),
+        }
+    return out
+
+
+def family_of(name):
+    return "paint" if name.startswith(PAINT_MATS) else "dirt"
+
+
+def read_roads(props):
+    """Both DecalRoad lists, reduced to what the ribbon builder needs (three-space, Y-up)."""
+    roads = []
+    for key in ("decals", "decalsOther"):
+        for e in props[key]:
+            nodes = e["nodes"]
+            n = len(nodes)
+            widths = e.get("widths")
+            if not widths or len(widths) != n:       # props.json stores them only when they vary
+                widths = [e["scale"]] * n
+            fade = e.get("startEndFade") or [0.0, 0.0]
+            roads.append({
+                "m": e["decal"],
+                "p": 50 if e.get("renderPriority") is None else e["renderPriority"],
+                "t": e.get("textureLength"),
+                "f": [round(float(fade[0]), 3), round(float(fade[1]), 3)],
+                "w": [round(float(x), 3) for x in widths],
+                "n": [round(float(v), 3) for pt in nodes for v in pt[:3]],
+                "g": e["group"],
+            })
+    return roads
+
+
+# ---------------------------------------------------------------------- atlases ----
+
+def build_groups(roads, mats, lv):
+    """Bucket the materials used by the roads into (base map, opacity map) groups."""
+    counts = {}
+    for r in roads:
+        counts[r["m"]] = counts.get(r["m"], 0) + 1
+
+    groups = {}
+    for name, cnt in counts.items():
+        m = mats.get(name)
+        if m is None:
+            g = groups.setdefault(("?", "?", family_of(name)), {"mats": {}, "note": "no material definition"})
+            g["mats"][name] = cnt
+            continue
+        base, note = None, None
+        if m["base"]:
+            bname = os.path.basename(m["base"])
+            hit = lv.resolve(m["base"])
+            if hit is None:
+                sub = MISSING_BASE_SUBSTITUTE.get(bname)
+                if sub is None:
+                    raise KeyError(f"missing base map for {name}: {bname}")
+                note = f"{bname} is not in the archive -> {sub}"
+                hit = lv.find(sub)
+                if hit is None:
+                    raise KeyError(f"missing substitute base map: {sub}")
+            base = hit.lstrip("/")
+        opac = None
+        if m["opacity"]:
+            opac = lv.find(os.path.basename(m["opacity"]))
+            if opac is None:
+                raise KeyError(f"missing opacity map for {name}: {m['opacity']}")
+            opac = opac.lstrip("/")
+        key = (base, opac, family_of(name))
+        g = groups.setdefault(key, {"mats": {}, "note": None})
+        if g["note"] is None:
+            g["note"] = note
+        g["mats"][name] = cnt
+
+    def order(item):
+        (_base, _opac, fam), g = item
+        default = max(g["mats"].items(), key=lambda kv: (kv[1], kv[0]))[0]
+        return (0 if fam == "paint" else 1, default)
+
+    return sorted(groups.items(), key=order)
+
+
+def compose_tile(lv, key, default_mat, factor):
+    """One 512 px RGBA tile: base * baseColorFactor (multiplied in gamma/sRGB space, see below)
+    with the opacity mask as alpha. Returns (tile, mean_base_rgb)."""
+    base_path, opac_path, _fam = key
+    m = lv.mats[default_mat]
+
+    base = None
+    if base_path:
+        base = lv.load(base_path)
+        rgb = resize(base, TILE_CONTENT)[..., :3]
+    else:
+        rgb = np.ones((TILE_CONTENT, TILE_CONTENT, 3), np.float32)
+
+    if opac_path:
+        mask = resize(np.dstack([alpha_of(lv.load(opac_path))] * 3), TILE_CONTENT)[..., 0]
+        alpha = np.clip(mask, 0.0, 1.0) * m["opacityFactor"]
+    elif base is not None and float(base[..., 3].std()) > 0.01:
+        # no opacityMap: the colour map's own alpha channel is the shape (BM_MonsterJamLogo)
+        alpha = resize(np.dstack([base[..., 3]] * 3), TILE_CONTENT)[..., 0]
+    else:
+        alpha = np.ones((TILE_CONTENT, TILE_CONTENT), np.float32)
+
+    # The factor is applied to the texture's stored (sRGB) values, not in linear light. That is
+    # what the level's numbers only make sense under: BM_Dirt_Track (base 0.683) * 0.51 lands
+    # within 0.01 of the shipped dirt albedo (0.364/0.314/0.248) and BM_Chalk_Real (0.845) *
+    # 0.85 comes out at 0.72 = chalk white, while BM_Paint_Side (0.83) * 0.175 comes out dark.
+    # Multiplying in linear light instead left every dirt/paint decal 3x brighter than the dirt
+    # and bleached the whole arena white (measured: ground pixel 0.45 -> 0.78 sRGB).
+    out_rgb = np.clip(rgb * np.array(factor, np.float32), 0.0, 1.0)
+    tile = np.dstack([out_rgb, np.clip(alpha, 0.0, 1.0)]).astype(np.float32)
+    p = ATLAS["pad"]           # clamped gutter: keeps mip levels from bleeding the next tile in
+    return np.pad(tile, ((p, p), (p, p), (0, 0)), mode="edge"), rgb.reshape(-1, 3).mean(axis=0)
+
+
+# ------------------------------------------------------------------------ main ----
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--json", action="store_true", help="machine-readable report on stdout")
+    args = ap.parse_args()
+
+    z = zipfile.ZipFile(ZIP_PATH)
+    props = json.load(open(PROPS_JSON, "r", encoding="utf-8"))
+    mats = read_materials(z)
+    lv = Level(z, mats)
+
+    roads = read_roads(props)
+    roads.sort(key=lambda r: (r["p"], r["m"]))         # draw order: dirt first, paint/chalk last
+    groups = build_groups(roads, mats, lv)
+
+    slots = ATLAS["cols"] * ATLAS["rows"]
+    t = ATLAS["tile"]
+
+    # one atlas per material family, so a family's tiles never share a sheet with the other one
+    placements, a, slot, cur_fam = [], 0, 0, None
+    for key, _g in groups:
+        fam = key[2]
+        if cur_fam is not None and (fam != cur_fam or slot >= slots):
+            a, slot = a + 1, 0
+        cur_fam = fam
+        placements.append((a, slot % ATLAS["cols"], slot // ATLAS["cols"]))
+        slot += 1
+    atlas_count = max(1, max(p[0] for p in placements) + 1)
+    sheets = [np.zeros((t * ATLAS["rows"], t * ATLAS["cols"], 4), np.float32) for _ in range(atlas_count)]
+
+    tiles, mat_table, report_tiles = [], {}, []
+    for i, (key, g) in enumerate(groups):
+        default = max(g["mats"].items(), key=lambda kv: (kv[1], kv[0]))[0]
+        factor = mats[default]["factor"]
+        tile, base_mean = compose_tile(lv, key, default, factor)
+
+        a, col, row = placements[i]
+        sheets[a][row * t:(row + 1) * t, col * t:(col + 1) * t] = tile
+
+        base_b = os.path.basename(key[0]) if key[0] else None
+        mask_b = os.path.basename(key[1]) if key[1] else None
+        name = default.replace("BM_", "").lower()
+        tiles.append({"name": name, "atlas": a, "col": col, "row": row,
+                      "base": base_b, "mask": mask_b, "default": default, "note": g.get("note")})
+        report_tiles.append({
+            "tile": name, "atlas": a, "col": col, "row": row, "default": default,
+            "base": base_b, "mask": mask_b,
+            "meanAlpha": round(float(tile[..., 3].mean()), 4),
+            "meanRgb": [round(float(tile[..., c].mean()), 4) for c in range(3)],
+            "note": g.get("note"), "materials": g["mats"],
+        })
+
+        for mname in g["mats"]:
+            f = mats[mname]["factor"]
+            # the tile stores srgb(base * factor_default); the variant has to end up at
+            # srgb(base * factor_var) after the vertex colour is applied in LINEAR light, so the
+            # tint is the linear-light ratio of the two target colours (mean-matched on the base)
+            tint = []
+            for c in range(3):
+                want = float(srgb_to_lin(np.clip(base_mean[c] * f[c], 0.0, 1.0)))
+                have = float(srgb_to_lin(np.clip(base_mean[c] * factor[c], 0.0, 1.0)))
+                tint.append(min(64.0, want / have) if have > 1e-5 else 1.0)
+            mat_table[mname] = {"tile": i, "tint": [round(x, 4) for x in tint]}
+
+    os.makedirs(OUT_TEX, exist_ok=True)
+    tile_dir = os.path.join(OUT_TEX, "tiles")
+    os.makedirs(tile_dir, exist_ok=True)
+    images = []
+    for a, sheet in enumerate(sheets):
+        fn = f"atlas_{'paint' if a == 0 else 'dirt'}.png"
+        arr = np.clip(sheet * 255.0 + 0.5, 0, 255).astype(np.uint8)
+        Image.fromarray(arr, "RGBA").save(os.path.join(OUT_TEX, fn), optimize=True)
+        images.append({"url": f"./assets/tex/decals/{fn}",
+                       "w": int(sheet.shape[1]), "h": int(sheet.shape[0])})
+
+    # the same tiles again, one file per material group, for eyeballing / diffing the art.
+    # Half size on purpose: these are reference copies nothing loads, so they stay small.
+    p = ATLAS["pad"]
+    tile_files = []
+    for i, (key, g) in enumerate(groups):
+        a, col, row = placements[i]
+        tname = tiles[i]["name"]
+        sub = sheets[a][row * t:(row + 1) * t, col * t:(col + 1) * t].copy()
+        sub = np.clip(sub[p:-p, p:-p], 0.0, 1.0)
+        half = resize(sub, (sub.shape[0]) // 2)
+        Image.fromarray(np.clip(half * 255.0 + 0.5, 0, 255).astype(np.uint8), "RGBA").save(
+            os.path.join(tile_dir, f"{tname}.png"), optimize=True)
+        tile_files.append(f"tiles/{tname}.png")
+
+    doc = {
+        "source": "Allegiant2026Fall.zip levels/Allegiant2026Freestyle/main/MissionGroup/*/items.level.json (DecalRoad)",
+        "generatedBy": "tools/convert_decals.py",
+        "atlas": {"tile": t, "cols": ATLAS["cols"], "rows": ATLAS["rows"],
+                  "pad": ATLAS["pad"], "images": images},
+        "tileFiles": tile_files,
+        "tiles": tiles,
+        "materials": mat_table,
+        "roadCount": len(roads),
+        "roads": roads,
+    }
+    os.makedirs(os.path.dirname(OUT_JSON), exist_ok=True)
+    with open(OUT_JSON, "w", encoding="utf-8") as fh:
+        json.dump(doc, fh, separators=(",", ":"))
+
+    used_mats = {}
+    for r in roads:
+        used_mats[r["m"]] = used_mats.get(r["m"], 0) + 1
+    report = {
+        "roads": len(roads),
+        "atlases": images,
+        "tileFiles": tile_files,
+        "tiles": report_tiles,
+        "materialRoadCounts": used_mats,
+        "notes": sorted(set(lv.notes)),
+        "jsonBytes": os.path.getsize(OUT_JSON),
+    }
+    if args.json:
+        print(json.dumps(report, indent=1))
+        return
+
+    print(f"decals.json: {len(roads)} DecalRoad splines, {len(tiles)} tiles in {len(images)} atlases "
+          f"({report['jsonBytes'] / 1024:.0f} KB)")
+    for im in images:
+        print(f"  {im['url']}  {im['w']}x{im['h']}")
+    print("\ntiles (mean alpha ~0 would mean a blank decal):")
+    for rt in report_tiles:
+        print(f"  [{rt['atlas']}:{rt['col']},{rt['row']}] {rt['tile']:<22s} mean_alpha={rt['meanAlpha']:<7} "
+              f"rgb={rt['meanRgb']}  {sum(rt['materials'].values()):>3} roads  {rt['base'] or '-'} + {rt['mask'] or '-'}")
+        if rt["note"]:
+            print(f"       note: {rt['note']}")
+    print(f"\n{len(tile_files)} individual tiles written to public/assets/tex/decals/tiles/ "
+          f"(reference copies; the renderer only loads the atlases)")
+    print("\nmaterials -> tile / tint:")
+    for name in sorted(mat_table):
+        m = mat_table[name]
+        print(f"  {name:<26s} tile {m['tile']:>2}  tint={m['tint']}  x{used_mats[name]}")
+    if report["notes"]:
+        print("\nsubstitutions:")
+        for n in report["notes"]:
+            print("  " + n)
+
+
+if __name__ == "__main__":
+    main()
