@@ -1,5 +1,11 @@
 /**
- * Engine synthesis: firing-order driven, no sample files.
+ * Engine synthesis: firing-order driven, synthesised at runtime.
+ *
+ * The synth described here is the PITCH REFERENCE and always runs. It is layered with a bank of
+ * real CC0 big-block / monster-truck recordings mapped across the rpm range
+ * (`src/audioSamples.ts`, `public/audio/samples/`) which carries the exhaust body/texture; the
+ * worklet's `bodyGain` param trims this synth's body while that bank is live. See
+ * `public/audio/CREDITS.md` for the recordings' provenance and licences.
  *
  * Two backends behind one interface, both driven by the same engine spec:
  *

@@ -69,12 +69,14 @@ export interface SampleBankDebug {
 }
 
 /**
- * The live bank: one looping AudioBufferSourceNode + one GainNode per band, into a single bus
- * gain. 2 nodes per band + 1 bus = 11 nodes for five bands, no allocation after construction.
+ * The live bank: one looping AudioBufferSourceNode + one GainNode per band, straight into the
+ * destination the caller gave us (the engine mix). 2 nodes per band = 10 nodes for five bands,
+ * no allocation after construction. There is deliberately no extra bus gain: the layer's overall
+ * level is folded into the per-band crossfade gains, so the bank costs exactly one node per
+ * automation handle it needs and nothing more.
  */
 export class SampleBank {
   readonly kind = 'samples' as const;
-  readonly bus: GainNode;
   readonly nodes: AudioNode[] = [];
   readonly bands: SampleBandSpec[];
 
@@ -82,7 +84,8 @@ export class SampleBank {
   private gains: GainNode[] = [];
   private weight: number[];
   private rate: number[];
-  private level = BANK_LEVEL;
+  /** Overall trim, 0..1 (1 = the tuned BANK_LEVEL). */
+  private trim = 1;
   private muted = false;
   private disposed = false;
   /** Log of each band's refRpm, for the crossfade. */
@@ -90,11 +93,6 @@ export class SampleBank {
 
   constructor(ctx: AudioContext, dest: AudioNode, bands: SampleBandSpec[], buffers: AudioBuffer[]) {
     this.bands = bands;
-    this.bus = ctx.createGain();
-    this.bus.gain.value = 0;
-    this.bus.connect(dest);
-    this.nodes.push(this.bus);
-
     this.weight = bands.map(() => 0);
     this.rate = bands.map(() => 1);
     this.logRef = bands.map((b) => Math.log(Math.max(1, b.refRpm)));
@@ -108,7 +106,7 @@ export class SampleBank {
       const g = ctx.createGain();
       g.gain.value = 0;
       src.connect(g);
-      g.connect(this.bus);
+      g.connect(dest);
       try { src.start(t, 0); } catch { /* a context that is not running yet starts later */ }
       this.srcs.push(src);
       this.gains.push(g);
@@ -122,7 +120,7 @@ export class SampleBank {
    */
   update(rpm: number, throttle: number, load: number): void {
     if (this.disposed) return;
-    const ctx = this.bus.context as AudioContext;
+    const ctx = this.srcs[0].context as AudioContext;
     const t = ctx.currentTime;
     const r = rpm > 1 ? rpm : 1;
     const thr = throttle < 0 ? 0 : throttle > 1 ? 1 : throttle;
@@ -161,18 +159,19 @@ export class SampleBank {
     // firing-line dominance). It opens up with revs and load, where the recording is what makes
     // the note sound like a real engine instead of a synth.
     const rn = Math.min(1, r / 7000);
-    const want = this.muted ? 0 : this.level * (0.16 + 0.44 * ld + 0.36 * rn);
-    this.bus.gain.setTargetAtTime(want, t, TC);
+    const want = this.muted ? 0 : this.trim * BANK_LEVEL * (0.16 + 0.44 * ld + 0.36 * rn);
 
     for (let i = 0; i < n; i++) {
-      this.gains[i].gain.setTargetAtTime(this.weight[i], t, TC);
+      // the layer's overall level is folded into the crossfade gain, so a band at weight 1 is
+      // exactly `want` and the two bracketing bands sum to `want` in power (cos^2 + sin^2 = 1)
+      this.gains[i].gain.setTargetAtTime(this.weight[i] * want, t, TC);
       this.srcs[i].playbackRate.setTargetAtTime(this.rate[i], t, TC);
     }
   }
 
   /** Trim the whole layer (0..1 of full). */
   setLevel(v: number): void {
-    this.level = v < 0 ? 0 : v > 1 ? 1 : v * BANK_LEVEL;
+    this.trim = v < 0 ? 0 : v > 1 ? 1 : v;
   }
 
   /** Silence / restore without disconnecting, so the graph stays intact. */
@@ -186,7 +185,7 @@ export class SampleBank {
       bands: this.bands.length,
       weight: this.weight.slice(),
       rate: this.rate.slice(),
-      level: this.level,
+      level: this.trim * BANK_LEVEL,
     };
   }
 

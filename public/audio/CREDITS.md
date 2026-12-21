@@ -5,10 +5,14 @@
 | file | what | licence |
 |---|---|---|
 | `engine-worklet.js` | AudioWorklet firing-order combustion-pulse engine — blown, cammed big-block: race-cam idle chop + misfires, event-driven exhaust pops/crackle, rpm-tracking header formants, soft bouncing fuel-cut rev limiter (mono, mixed by the page) | MIT (this project) |
+| `samples/band-*.wav` | five looping rpm-band cuts of **real** big-block / monster-truck / supercharged V8 exhaust, 1.5–1.7 s each, mono 16-bit 44.1 kHz, 708 KB total | **CC0 1.0** (source recordings, see the table below) |
+| `samples/bank.json` | the bank manifest: per-band `refRpm` (the rpm that band plays at playbackRate 1.0) + the measured loop/spectral stats the bake produced | MIT (this project) |
 | `CREDITS.md` | this file | — |
 
-**No audio sample files are shipped.** Every sound in the game is synthesised at runtime, so
-there is no attribution requirement and no payload to download.
+The engine note is a **hybrid**: the synth above is the pitch reference, and the five band WAVs
+are the body/texture layer. Everything else in the game is synthesised at runtime. The bank is
+CC0, so it carries **no attribution obligation** — the credits below are given because the
+sources deserve them, not because the licence demands them.
 
 ## Engine-audio options evaluated (deep dive)
 
@@ -23,9 +27,152 @@ there is no attribution requirement and no payload to download.
 | 7 | [OpenGameArt "racing car engine sound loops"](https://opengameart.org/content/racing-car-engine-sound-loops) | **CC0** | 6 WAV loops, 55–76 KB each, directly downloadable | low — cut from one 4-cylinder start-up clip, "pitch adjusted", a different pitch per file | rejected on quality: no big-block character, no rpm continuity |
 | 8 | [OpenGameArt "Generic V8 Engine Sound"](https://opengameart.org/content/generic-v8-engine-sound) | **CC-BY-SA 4.0** | 300 KB zip, accel + decel WAVs | medium | **rejected on licence** — share-alike propagates to anything mixed with it; one-shot accel/decel clips can't hold a steady rpm |
 
-**Decision: keep the procedural firing-order synth, ship no samples.** It is the only option that
-follows rpm *continuously* (idle 1200 → redline 7000, 6:1), needs no download, carries no
-attribution obligation, and costs 19 KB.
+**Decision: hybrid — keep the procedural firing-order synth as the note, add CC0 real recordings
+as a texture layer.** The synth is the only thing that follows rpm *continuously* (idle 1200 →
+redline 7000, 6:1) and it stays the pitch reference; the recordings are what synthesis cannot
+invent (real exhaust texture, real cam-chop irregularity, real recorded airflow). Cost: 5 WAVs,
+708 KB, 10 audio nodes, zero attribution obligation.
+
+## The band bank — real recordings, CC0
+
+Every band in `samples/` is a **cut of a real recording**, not a rendered or synthesised file.
+All four source recordings are **CC0 1.0 Universal (public domain dedication)** on Freesound;
+the CC0 deed was read off each sound's own page when it was downloaded.
+
+| band | refRpm | cut from | author | licence | source |
+|---|---|---|---|---|---|
+| `band-idle.wav` | 1200 | *Big Block V8 Rev.mp3* — Ford 460 big-block V8, steady idle | Henaway | CC0 1.0 | <https://freesound.org/people/Henaway/sounds/127980/> |
+| `band-low.wav` | 1800 | *Open header V8 cars idling and revving* — big-cam V8 on open headers, held rev | holderall | CC0 1.0 | <https://freesound.org/people/holderall/sounds/432508/> |
+| `band-mid.wav` | 3030 | *240622_02 Monster Truck* — real monster truck, ~3030 rpm | phonoflora | CC0 1.0 | <https://freesound.org/people/phonoflora/sounds/742781/> |
+| `band-high.wav` | 3465 | *240622_02 Monster Truck* — same truck, ~3465 rpm (later window) | phonoflora | CC0 1.0 | <https://freesound.org/people/phonoflora/sounds/742781/> |
+| `band-redline.wav` | 5200 | *V-8_HotRod_BurnoutRun_113_2015.wav* — supercharged V8 hot-rod, full load | Ears68 | CC0 1.0 | <https://freesound.org/people/Ears68/sounds/260445/> |
+
+CC0 1.0 Universal: <https://creativecommons.org/publicdomain/zero/1.0/> — no attribution
+required, no share-alike, commercial use permitted. Nothing else in the repo is under a
+copyleft audio licence (the GPL-3.0 and CC-BY-SA options in the table above were rejected for
+exactly that reason).
+
+### How each band was baked
+
+1. Decode the source, take a 1.5–1.7 s window at the timestamp recorded in `bank.json` (`at`).
+2. **High-pass at 200 Hz** (2nd-order Butterworth). Below the firing line these are far-field
+   handheld captures: what lives there is 8–24 Hz of ground rumble and inharmonic partials that
+   are *not* harmonics of the firing line (measured: the 460 idle has a 151 Hz partial that is
+   not a harmonic of its 80 Hz line; the burnout's strongest partial is 127 Hz of track rumble).
+   It would fight the synth's fundamental, so it goes.
+3. **Trim the loop length to a whole number of periods** of the strongest partial in 230–900 Hz,
+   so the pulse train wraps in phase.
+4. **55 ms equal-power wrap crossfade** (cosine/sine) across the loop point.
+5. **RMS-normalise** every band to 0.16 (−15.9 dBFS), with a peak ceiling of 0.89.
+6. Write mono 16-bit 44.1 kHz.
+
+`refRpm` is the rpm the recording was actually running at, measured — so a band at playbackRate
+1.0 **is** a real V8 at that rpm. The chain of `refRpm`s is 1200 / 1800 / 3030 / 3465 / 5200, and
+the worst playbackRate any band is asked for across 1200–7000 rpm is √(next/this) ≤ 1.30 — the
+formants never slide far enough to hear a pitch-shifted recording.
+
+### Why the recordings are the BODY and not the note
+
+These are far-field captures (a handheld recorder 10–300 m from the truck). Measured with a
+whitened harmonic comb and with YIN, each gives **one** dominant partial and almost no harmonic
+comb — there is no note to pitch-track, and stretching one partial across 6:1 rpm is exactly the
+"chipmunk" smear that makes sample-based engine audio sound worse than synthesis. So:
+
+- **the worklet synth is the pitch reference** — the firing line sits at exactly `rpm/60*4` Hz
+  and tracks rpm continuously; it owns the blower whine, the exhaust pops and the rev limiter;
+- **the bank is the body** — five bands mapped across the rpm range, equal-power crossfaded
+  between neighbours (`cos²+sin²=1`, so the level does not dip ~3 dB in the middle of a fade —
+  that dip is the "banding" you hear in a linear crossfade), `playbackRate = rpm / refRpm`
+  clamped to 0.72–1.46, and the whole layer driven by load and rpm:
+
+      layerGain = 0.62 * (0.16 + 0.44 * load + 0.36 * min(1, rpm/7000))
+
+  Quiet at idle on purpose (the synth's race-cam chop is the idle note; a loud recording down
+  there just muddies the 80 Hz firing line), opening up with revs and load.
+- While the bank is live the synth's exhaust **body** is trimmed to 0.70 (`bodyGain` param of the
+  worklet, or the two noise stems on the native path) so the two do not simply add into mush.
+  The blower whine, the pops and the limiter bounce are *not* behind that trim.
+
+### Fallback — the game never loses its engine note
+
+`src/audioSamples.ts` `loadSampleBank()` never throws and never rejects: no network, a 404, a
+host that does not serve `public/`, a decode error, a context that refuses a buffer — every one
+of them resolves to `{ bank: null, reason }`. The caller then keeps the pure synthesiser and
+leaves `bodyTrim` at 1. `bank.json` is optional (the band list is baked into the source as
+`DEFAULT_BANDS`), a band that fails to decode is simply skipped (`partial: 4/5` still runs), and
+only a bank with zero decoded bands disables the layer entirely.
+
+### Measured: what the hybrid does to the numbers
+
+48 kHz offline render in Chromium against the shipped `engine-worklet.js` + `audioSamples.ts`
+(`bodyGain` 1.0 / no bank = **before**; `bodyGain` 0.70 + bank = **after**), 3 s windows, pops
+measured by rendering the pop layer alone (`popGain=1` minus `popGain=0`) and counting bursts.
+
+| state | rms before→after | crest before→after | centroid before→after | firing-line dominance before→after | pops/s (unchanged) |
+|---|---|---|---|---|---|
+| idle 1200 rpm | 0.0510 → 0.0440 | 5.22 → 5.89 | 158 → 275 Hz | 9.7 → 4.6 | 1.82 |
+| mid 4000 rpm | 0.1334 → 0.1162 | 3.26 → 3.79 | 322 → 389 Hz | 29 → 79 | 0.45 |
+| high 5500 rpm | 0.2278 → 0.1855 | 3.73 → 4.69 | 487 → 582 Hz | 262 → 53 | 0.91 |
+| redline 7000 rpm | 0.2222 → 0.1866 | 3.85 → 4.90 | 600 → 744 Hz | 328 → 111 | 5.45 |
+| overrun (lift from 5500) | 0.0779 → 0.0788 | 5.95 → 5.28 | 381 → 489 Hz | 0.7 → 1.5 | 2.69 |
+| throttle stab from idle | 0.0959 → 0.0979 | 4.91 → 4.47 | 289 → 523 Hz | 1.8 → 5.0 | 1.29 |
+
+Firing-line dominance is the spectral peak in ±3 bins of `rpm/60*4` Hz over the median of the
+spectrum between f/2 and 2f (f/12 notch around the line excluded).
+
+Two things to read out of that table:
+
+- **The pop layer is untouched by the bank** — every pops/s figure is identical before and after,
+  because the pops are generated inside the worklet and the bank never enters the pop path.
+- **The firing line is still dominant but less lonely** (idle 9.7→4.6, high 262→53). That is the
+  expected and accepted cost of the recordings: they put real broadband exhaust energy in the
+  octave around the line, which raises the median the ratio is taken against. The line itself is
+  unchanged (the synth owns it, at the same frequency and level) — the spectrum around it is
+  simply no longer empty, which is what a real engine sounds like. At 4000 rpm dominance actually
+  *improves* (29→79) because the `mid` band's recorded firing line lands on the synth's.
+
+rpm sweep, 900 → 7000 → 900 rpm over 12 s (the banding / click test):
+
+| | before (synth only) | after (hybrid) |
+|---|---|---|
+| worst level notch vs its own 0.6 s average | **−19.95 dB** | **−5.34 dB** |
+| worst level bump | +4.23 dB | +2.40 dB |
+| largest sample-to-sample step | 0.1832 | 0.1839 |
+| largest step relative to local 5 ms peak | 0.399 | **0.295** |
+| NaN / clipped samples | 0 / 0 | 0 / 0 |
+
+The hybrid is *smoother* than the synth alone on the metric that matters: the −19.95 dB notch
+happens in the rev-limiter fuel-cut gaps at the top of the sweep, and the recordings filling
+those gaps is precisely the point of the layer. The worst relative step goes **down** (0.399 →
+0.295), i.e. no click is introduced at a band boundary — the fade is 40 ms and the two bands are
+never summed to more than constant power.
+
+Isolating the bank by subtracting two renders of the *same* synth (bodyGain 0.70, with and
+without the bank) shows how much of the mix the recordings are actually carrying:
+
+| state | bank layer rms | bank centroid | bank share of mix rms |
+|---|---|---|---|
+| idle 1200 | 0.0199 | 498 Hz | 45 % |
+| mid 4000 | 0.0672 | 507 Hz | 58 % |
+| high 5500 | 0.0896 | 852 Hz | 48 % |
+| redline 7000 | 0.0948 | 1089 Hz | 51 % |
+
+### Node budget
+
+The bank costs **10 nodes** (5 `AudioBufferSourceNode`s + 5 `GainNode`s — the layer's overall
+level is folded into the crossfade gains, so there is no bus node). Measured in the live page
+(`window.__AUDIO__.debug()`):
+
+| | nodes created | live in the graph |
+|---|---|---|
+| desktop / worklet path, no bank | 44 | 33 |
+| desktop / worklet path + bank | 54 | **43** |
+| iPhone / native path + bank | 52 | **46** |
+
+"Created" counts every node the page has ever made; "live" subtracts the ones retired — the
+11-node native engine the worklet replaces, and on the native path the 6-node intake/rasp noise
+stems the recordings replace (they are disconnected, not merely muted). Both paths stay under 50
+live nodes.
 
 ## `engine-worklet.js` — firing-order combustion-pulse engine
 

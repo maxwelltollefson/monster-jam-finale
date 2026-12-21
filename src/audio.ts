@@ -1,8 +1,10 @@
 /**
  * Procedural game audio: blown big-block V8, blower whine, transmission, tyre/dirt rumble,
- * overrun crackle, air-time wind, crowd, landing/crush impacts, chassis clank, stadium reverb. No
- * sample files (the engine wavetables are synthesised at unlock; the reverb impulse is generated
- * in code).
+ * overrun crackle, air-time wind, crowd, landing/crush impacts, chassis clank, stadium reverb.
+ * Everything is synthesised at runtime (the engine wavetables are built at unlock; the reverb
+ * impulse is generated in code) EXCEPT the engine texture layer: the five CC0 band WAVs in
+ * `public/audio/samples/` (see `audioSamples.ts` and `public/audio/CREDITS.md`) are crossfaded
+ * under the synth by rpm, as body/texture. The synth stays the pitch reference.
  *
  * iOS: the AudioContext is NOT created here — `audioIOS.ts` creates it lazily inside the first
  * real gesture (touchend/click), plays a buffer of silence to open the hardware path and
@@ -63,6 +65,9 @@ export interface AudioDebug extends UnlockDebug {
   sampleBands: number;
   /** Nodes the bank added to the persistent graph. */
   sampleNodes: number;
+  /** Nodes created since boot, and the ones still live in the graph (creations minus the
+   *  retired native engine that the worklet replaces). */
+  liveNodes: number;
   /** Per-band crossfade weight at the last update (constant power, sums to 1). */
   sampleWeight: number[];
   /** Per-band playbackRate at the last update. */
@@ -179,6 +184,9 @@ export class EngineAudio {
   private sampleNodes = 0;
   /** Synthesised-exhaust trim while the recording bank is carrying the body. */
   private bodyTrim = 1;
+  /** Nodes created and then freed again (the retired native engine). Subtracted from the
+   *  cumulative creation count so `liveNodes` is what the graph is actually running. */
+  private retiredNodes = 0;
   /** Native path only: the bank replaces the intake/rasp noise stems, so their gain is pinned. */
   private raspSuppressed = false;
 
@@ -275,10 +283,14 @@ export class EngineAudio {
    */
   private trySamples(): void {
     const ctx = this.unlock.ctx;
-    if (!ctx || !this.engBus) return;
+    if (!ctx || !this.engMix) return;
     this.sampleReason = 'loading';
-    const before = this.counter.nodes;
-    void loadSampleBank(ctx, this.engBus).then((res) => {
+    // Into the engine MIX, not the bus: on the native path (iPhone over plain http) the rev
+    // limiter is a fuel-cut bounce on `engMix.gain`, and a recording that sat on the bus would
+    // keep burning through the cut and dilute the bounce. Through the mix, the whole engine
+    // shuts off for the cut — synth and textures together — exactly as the worklet's own
+    // internal fuel cut does on the desktop path.
+    void loadSampleBank(ctx, this.engMix).then((res) => {
       this.sampleReason = res.reason;
       if (!res.bank) { this.publishDebug(); return; }
       this.sampleBank = res.bank;
@@ -288,19 +300,23 @@ export class EngineAudio {
       if (this.voice && this.voice.kind === 'worklet') {
         (this.voice as WorkletEngine).setBodyGain(SAMPLE_BODY_TRIM);
       } else {
-        // native path: there is no bodyGain param, so trim the two noise stems the bank
-        // replaces and let the recording carry them
+        // Native path (iPhone over plain http): there is no bodyGain param, so the two noise
+        // stems the bank replaces are retired outright — disconnected, not merely muted. On
+        // that path the bank's 10 nodes are paid for by freeing these 6 (2 noise sources,
+        // 2 bandpasses, 2 gains), so the mobile graph grows by 4 nodes, not 10.
         const t = ctx.currentTime;
         this.intakeGain.gain.setTargetAtTime(0, t, 0.05);
         this.raspGain.gain.setTargetAtTime(0, t, 0.05);
         this.raspSuppressed = true;
+        try { this.intakeGain.disconnect(); } catch { /* ignore */ }
+        try { this.raspGain.disconnect(); } catch { /* ignore */ }
+        this.retiredNodes += 6;
       }
       this.publishDebug();
     }).catch((e) => {
       this.sampleReason = 'failed: ' + ((e as any)?.message || e);
       this.publishDebug();
     });
-    void before;
   }
 
   /** Load the combustion-pulse worklet; keep the native engine if anything goes wrong. */
@@ -314,8 +330,12 @@ export class EngineAudio {
       try {
         this.counter.nodes++;
         const wl = new WorkletEngine(ctx, this.engMix, res.node);
-        // The native engine is retired so the two never double-voice.
-        if (this.voice) this.voice.dispose();
+        // The native engine is retired so the two never double-voice. Its nodes are freed, so
+        // they stop counting against the live-node budget (they still count as creations).
+        if (this.voice) {
+          if (this.voice.kind === 'native') this.retiredNodes += (this.voice as NativeEngine).nodes.length;
+          this.voice.dispose();
+        }
         this.voice = wl;
         this.workletActive = true;
         // The worklet renders its own intake / exhaust rasp / blower stems.
@@ -866,6 +886,7 @@ export class EngineAudio {
     return {
       ...this.unlock.debug(),
       nodes: this.counter.nodes,
+      liveNodes: this.counter.nodes - this.retiredNodes,
       graphNodes: this.graphNodes,
       engine: this.voice ? this.voice.kind : 'none',
       worklet: this.workletReason,
