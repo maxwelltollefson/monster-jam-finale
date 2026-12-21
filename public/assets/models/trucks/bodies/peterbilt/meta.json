@@ -1,0 +1,374 @@
+{
+  "body": {
+    "family": "peterbilt",
+    "label": "Lucas Oil Stabilizer",
+    "body": "assets/models/trucks/bodies/peterbilt/body.glb",
+    "baseSkin": "BM_Skin_LucasStabilizer2026_b.color.dds",
+    "skinMats": [
+      "BM_Body_2022CustomPeterbilt"
+    ],
+    "bodySource": "2022CustomPeterbilt/BM_Body_2022CustomPeterbilt.cached.dts",
+    "lengthM": 5.18,
+    "tris": 59989,
+    "bytes": 2366252,
+    "note": "The 2022 Custom Peterbilt - a long-nose semi tractor with sleeper, twin stacks, air cleaners and a 5th wheel. Compiled Torque shape. Baked base livery = Lucas Oil Stabilizer 2026; the pack ships one more paint (2022 Debut)."
+  },
+  "report": {
+    "family": "peterbilt",
+    "materials": [
+      {
+        "mat": "BM_Body_2022CustomPeterbilt",
+        "mode": "skin",
+        "normal_mode": "name",
+        "base": "BM_Skin_LucasStabilizer2026_b.color.dds",
+        "normal": "BM_Body_2022CustomPeterbilt_n.normal.dds"
+      },
+      {
+        "mat": "BM_Body_2022CustomPeterbilt_Lights",
+        "mode": "json",
+        "base": "BM_Body_2022CustomPeterbilt_b.color.dds",
+        "normal": "BM_Body_2022CustomPeterbilt_n.normal.dds"
+      },
+      {
+        "mat": "BM_Bolts",
+        "base": null
+      },
+      {
+        "mat": "BM_Chassis_CRD3",
+        "base": null
+      },
+      {
+        "mat": "BM_Chassis_CRD3_Alt",
+        "base": null
+      },
+      {
+        "mat": "BM_Fiberglass",
+        "base": null
+      },
+      {
+        "mat": "BM_Lexan",
+        "mode": "glass"
+      },
+      {
+        "mat": "BM_LexanBlack",
+        "mode": "glass"
+      }
+    ],
+    "notes": [],
+    "dts": {
+      "file": "BM_Body_2022CustomPeterbilt.cached.dts",
+      "objects": 66,
+      "tris": 291896,
+      "materials": [
+        "BM_Body_2022CustomPeterbilt",
+        "BM_Bolts",
+        "BM_Lexan",
+        "BM_LexanBlack",
+        "BM_Fiberglass",
+        "BM_Chassis_CRD3_Alt",
+        "BM_Body_2022CustomPeterbilt_Lights",
+        "BM_Chassis_CRD3"
+      ],
+      "decoder": "tools/dts_to_glb.py"
+    },
+    "meshes": 66,
+    "tris_raw": 291896,
+    "size_raw": [
+      1.8661,
+      4.789,
+      2.3283
+    ],
+    "size_scaled": [
+      2.0184,
+      5.18,
+      2.5184
+    ],
+    "scale": 1.081636,
+    "tris": 59989,
+    "shell_pairs": [
+      {
+        "mesh": "BM_Body_2022CustomPeterbilt_Visor",
+        "outer": "BM_Body_2022CustomPeterbilt",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.196,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          1.0,
+          0.0
+        ]
+      },
+      {
+        "mesh": "BM_Body_2022CustomPeterbilt_Sleeper_R",
+        "outer": "BM_Body_2022CustomPeterbilt",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.64,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          1.0,
+          0.0
+        ]
+      },
+      {
+        "mesh": "BM_Body_2022CustomPeterbilt_Sleeper_L",
+        "outer": "BM_Body_2022CustomPeterbilt",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.64,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          1.0,
+          0.0
+        ]
+      },
+      {
+        "mesh": "BM_Body_2022CustomPeterbilt_SleeperRoof",
+        "outer": "BM_Body_2022CustomPeterbilt",
+        "inner": "BM_Fiberglass",
+        "area_m2": 2.058,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          1.0,
+          0.0
+        ]
+      },
+      {
+        "mesh": "BM_Body_2022CustomPeterbilt_Roof",
+        "outer": "BM_Body_2022CustomPeterbilt",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.283,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.998,
+          0.002
+        ]
+      },
+      {
+        "mesh": "BM_Body_2022CustomPeterbilt_Hood",
+        "outer": "BM_Body_2022CustomPeterbilt",
+        "inner": "BM_Fiberglass",
+        "area_m2": 2.975,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.865,
+          0.135
+        ]
+      },
+      {
+        "mesh": "BM_Body_2022CustomPeterbilt_Grill",
+        "outer": "BM_Body_2022CustomPeterbilt",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.478,
+        "covered": 1.0,
+        "normal_dot": -0.999,
+        "outward": [
+          0.955,
+          0.045
+        ]
+      },
+      {
+        "mesh": "BM_Body_2022CustomPeterbilt_FuelTank_R",
+        "outer": "BM_Body_2022CustomPeterbilt",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.16,
+        "covered": 1.0,
+        "normal_dot": -0.99,
+        "outward": [
+          0.903,
+          0.097
+        ]
+      },
+      {
+        "mesh": "BM_Body_2022CustomPeterbilt_FuelTank_L",
+        "outer": "BM_Body_2022CustomPeterbilt",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.078,
+        "covered": 1.0,
+        "normal_dot": -0.995,
+        "outward": [
+          0.898,
+          0.102
+        ]
+      },
+      {
+        "mesh": "BM_Body_2022CustomPeterbilt_Cabside_R",
+        "outer": "BM_Body_2022CustomPeterbilt",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.954,
+        "covered": 1.0,
+        "normal_dot": -0.998,
+        "outward": [
+          0.876,
+          0.124
+        ]
+      },
+      {
+        "mesh": "BM_Body_2022CustomPeterbilt_Cabside_L",
+        "outer": "BM_Body_2022CustomPeterbilt",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.954,
+        "covered": 1.0,
+        "normal_dot": -0.999,
+        "outward": [
+          0.876,
+          0.124
+        ]
+      }
+    ],
+    "shell_setback": [
+      "BM_Body_2022CustomPeterbilt_Visor/BM_Fiberglass",
+      "BM_Body_2022CustomPeterbilt_Sleeper_R/BM_Fiberglass",
+      "BM_Body_2022CustomPeterbilt_Sleeper_L/BM_Fiberglass",
+      "BM_Body_2022CustomPeterbilt_SleeperRoof/BM_Fiberglass",
+      "BM_Body_2022CustomPeterbilt_Roof/BM_Fiberglass",
+      "BM_Body_2022CustomPeterbilt_Hood/BM_Fiberglass",
+      "BM_Body_2022CustomPeterbilt_Grill/BM_Fiberglass",
+      "BM_Body_2022CustomPeterbilt_FuelTank_R/BM_Fiberglass",
+      "BM_Body_2022CustomPeterbilt_FuelTank_L/BM_Fiberglass",
+      "BM_Body_2022CustomPeterbilt_Cabside_R/BM_Fiberglass",
+      "BM_Body_2022CustomPeterbilt_Cabside_L/BM_Fiberglass"
+    ],
+    "shell_culled": [
+      "BM_Body_2022CustomPeterbilt",
+      "BM_Fiberglass"
+    ],
+    "images": [
+      {
+        "name": "BM_Body_2022CustomPeterbilt_b.color.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "BM_Body_2022CustomPeterbilt_n.normal.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "BM_Skin_LucasStabilizer2026_b.color.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      }
+    ],
+    "glb": {
+      "tris": 59989,
+      "verts": 49011,
+      "materials": [
+        {
+          "name": "BM_Body_2022CustomPeterbilt",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Bolts",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Lexan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_LexanBlack",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Fiberglass",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Chassis_CRD3_Alt",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2022CustomPeterbilt_Lights",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Chassis_CRD3",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        }
+      ],
+      "images": [
+        {
+          "name": "BM_Body_2022CustomPeterbilt_n.normal",
+          "mime": "image/jpeg",
+          "bytes": 18767
+        },
+        {
+          "name": "BM_Skin_LucasStabilizer2026_b.color",
+          "mime": "image/jpeg",
+          "bytes": 226291
+        },
+        {
+          "name": "BM_Body_2022CustomPeterbilt_b.color",
+          "mime": "image/jpeg",
+          "bytes": 112389
+        }
+      ],
+      "bbox": {
+        "min": [
+          -1.0092,
+          0.0,
+          -2.5901
+        ],
+        "max": [
+          1.0092,
+          2.5188,
+          2.59
+        ]
+      },
+      "bytes": 2366252,
+      "binBytes": 2285844
+    },
+    "bytes": 2366252,
+    "blend": [],
+    "over_budget": {
+      "bytes": false,
+      "tris": false
+    }
+  }
+}

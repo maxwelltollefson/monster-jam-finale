@@ -1,0 +1,295 @@
+{
+  "body": {
+    "family": "schoolbus",
+    "label": "Classroom Crusher",
+    "body": "assets/models/trucks/bodies/schoolbus/body.glb",
+    "baseSkin": "BM_Body_2025CustomSchoolBus_b.color.dds",
+    "skinMats": [
+      "BM_Body_2025CustomSchoolBus"
+    ],
+    "bodySource": "2025CustomSchoolBus/BM_2025CustomSchoolBus.cached.dts",
+    "lengthM": 5.18,
+    "tris": 59991,
+    "bytes": 2305744,
+    "note": "The 2025 Custom School Bus body - a full school-bus shell with window frames, a stop-sign mount and roof wing, nothing like a pickup. Ships only as a compiled Torque shape, decoded by tools/dts_to_glb.py. The pack registers one livery for it (Classroom Crusher), whose atlas is the body's own colour map."
+  },
+  "report": {
+    "family": "schoolbus",
+    "materials": [
+      {
+        "mat": "BM_Body_2025CustomSchoolBus",
+        "mode": "skin",
+        "base": "BM_Body_2025CustomSchoolBus_b.color.dds",
+        "normal": "BM_Body_2025CustomSchoolBus_n.normal.dds"
+      },
+      {
+        "mat": "BM_Body_2025CustomSchoolBus_LightsA",
+        "mode": "json",
+        "base": "BM_Body_2025CustomSchoolBus_b.color.dds",
+        "normal": "BM_Body_2025CustomSchoolBus_n.normal.dds"
+      },
+      {
+        "mat": "BM_Body_2025CustomSchoolBus_LightsB",
+        "mode": "json",
+        "base": "BM_Body_2025CustomSchoolBus_b.color.dds",
+        "normal": "BM_Body_2025CustomSchoolBus_n.normal.dds"
+      },
+      {
+        "mat": "BM_Bolts",
+        "base": null
+      },
+      {
+        "mat": "BM_Fiberglass",
+        "base": null
+      },
+      {
+        "mat": "BM_Lexan",
+        "mode": "glass"
+      },
+      {
+        "mat": "BM_SupportBar_2025CustomSchoolBus",
+        "base": null
+      }
+    ],
+    "notes": [],
+    "dts": {
+      "file": "BM_2025CustomSchoolBus.cached.dts",
+      "objects": 25,
+      "tris": 92250,
+      "materials": [
+        "BM_SupportBar_2025CustomSchoolBus",
+        "BM_Bolts",
+        "BM_Body_2025CustomSchoolBus",
+        "BM_Fiberglass",
+        "BM_Lexan",
+        "BM_Body_2025CustomSchoolBus_LightsA",
+        "BM_Body_2025CustomSchoolBus_LightsB"
+      ],
+      "decoder": "tools/dts_to_glb.py"
+    },
+    "meshes": 25,
+    "tris_raw": 92250,
+    "size_raw": [
+      1.8865,
+      5.0037,
+      1.5891
+    ],
+    "size_scaled": [
+      1.9529,
+      5.18,
+      1.6451
+    ],
+    "scale": 1.035226,
+    "tris": 59991,
+    "shell_pairs": [
+      {
+        "mesh": "BM_Body_2025CustomSchoolBus_WindowFrame",
+        "outer": "BM_Fiberglass",
+        "inner": "BM_Body_2025CustomSchoolBus",
+        "area_m2": 0.165,
+        "covered": 1.0,
+        "normal_dot": -0.961,
+        "outward": [
+          0.561,
+          0.439
+        ]
+      },
+      {
+        "mesh": "BM_Body_2025CustomSchoolBus_ValencePanel",
+        "outer": "BM_Body_2025CustomSchoolBus",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.084,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.993,
+          0.007
+        ]
+      },
+      {
+        "mesh": "BM_Body_2025CustomSchoolBus_RoofPanel",
+        "outer": "BM_Body_2025CustomSchoolBus",
+        "inner": "BM_Fiberglass",
+        "area_m2": 8.403,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.994,
+          0.006
+        ]
+      },
+      {
+        "mesh": "BM_Body_2025CustomSchoolBus_RearPanel",
+        "outer": "BM_Body_2025CustomSchoolBus",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.63,
+        "covered": 1.0,
+        "normal_dot": -0.998,
+        "outward": [
+          0.511,
+          0.489
+        ]
+      },
+      {
+        "mesh": "BM_Body_2025CustomSchoolBus_HoodPanel",
+        "outer": "BM_Body_2025CustomSchoolBus",
+        "inner": "BM_Fiberglass",
+        "area_m2": 3.029,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.937,
+          0.063
+        ]
+      },
+      {
+        "mesh": "BM_Body_2025CustomSchoolBus_BodysidePanel_R",
+        "outer": "BM_Body_2025CustomSchoolBus",
+        "inner": "BM_Fiberglass",
+        "area_m2": 3.914,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.952,
+          0.048
+        ]
+      },
+      {
+        "mesh": "BM_Body_2025CustomSchoolBus_BodysidePanel_L",
+        "outer": "BM_Body_2025CustomSchoolBus",
+        "inner": "BM_Fiberglass",
+        "area_m2": 3.91,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.966,
+          0.034
+        ]
+      }
+    ],
+    "shell_setback": [
+      "BM_Body_2025CustomSchoolBus_WindowFrame/BM_Body_2025CustomSchoolBus",
+      "BM_Body_2025CustomSchoolBus_ValencePanel/BM_Fiberglass",
+      "BM_Body_2025CustomSchoolBus_RoofPanel/BM_Fiberglass",
+      "BM_Body_2025CustomSchoolBus_RearPanel/BM_Fiberglass",
+      "BM_Body_2025CustomSchoolBus_HoodPanel/BM_Fiberglass",
+      "BM_Body_2025CustomSchoolBus_BodysidePanel_R/BM_Fiberglass",
+      "BM_Body_2025CustomSchoolBus_BodysidePanel_L/BM_Fiberglass"
+    ],
+    "shell_culled": [
+      "BM_Body_2025CustomSchoolBus",
+      "BM_Fiberglass"
+    ],
+    "images": [
+      {
+        "name": "BM_Body_2025CustomSchoolBus_b.color.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "BM_Body_2025CustomSchoolBus_n.normal.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      }
+    ],
+    "glb": {
+      "tris": 59991,
+      "verts": 52045,
+      "materials": [
+        {
+          "name": "BM_SupportBar_2025CustomSchoolBus",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Bolts",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2025CustomSchoolBus",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Fiberglass",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Lexan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2025CustomSchoolBus_LightsA",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Body_2025CustomSchoolBus_LightsB",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        }
+      ],
+      "images": [
+        {
+          "name": "BM_Body_2025CustomSchoolBus_n.normal",
+          "mime": "image/jpeg",
+          "bytes": 18093
+        },
+        {
+          "name": "BM_Body_2025CustomSchoolBus_b.color",
+          "mime": "image/jpeg",
+          "bytes": 226460
+        }
+      ],
+      "bbox": {
+        "min": [
+          -0.9765,
+          -0.0,
+          -2.5903
+        ],
+        "max": [
+          0.9765,
+          1.6451,
+          2.59
+        ]
+      },
+      "bytes": 2305744,
+      "binBytes": 2268804
+    },
+    "bytes": 2305744,
+    "blend": [],
+    "over_budget": {
+      "bytes": false,
+      "tris": false
+    }
+  }
+}

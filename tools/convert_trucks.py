@@ -2,15 +2,16 @@
 
 Two assets out of one source tree
 ---------------------------------
-The pack paints ~150 liveries onto just SEVEN body meshes, so baking a livery into a body
-GLB means shipping the same 2 MB mesh 150 times.  The pipeline splits them instead:
+The pack paints ~210 liveries onto a few dozen body meshes (41 models ship; the roster uses 12),
+so baking a livery into a body GLB means shipping the same 2 MB mesh 150 times.  The pipeline
+splits them instead:
 
   public/assets/models/trucks/bodies/<family>/body.glb   one shared mesh per body family
                                                          (5.18 m, bottom y = 0, opaque,
                                                          <= 60 k tris, <= ~3 MB, two-sided
                                                          shell backface-culled)
   public/assets/tex/skins/<truck id>.jpg                 1024 px JPEG livery per truck
-  public/assets/models/trucks/trucks.json                the catalog: N trucks over 7 bodies
+  public/assets/models/trucks/trucks.json                the catalog: N trucks over 12 bodies
 
 At runtime src/trucks.ts mounts the shared body and swaps the livery onto the family's skin
 material slots (`BM_Body_*`); bolts, lexan, fibreglass and the lens/lights keep the maps
@@ -193,6 +194,73 @@ FAMILIES = [
                  "atlases - the dog body and its tail - so the catalog row carries a "
                  "skinsByMaterial pair. Baked base livery = ScoobyDoo."),
     },
+
+    # ---- the rest of the pack's body models: one truck each, added because the SHAPE is new --
+    # The pack ships 41 body models in Main/Common/Bodies; the seven above are the ones the
+    # original roster used.  These five are the remaining bodies whose silhouette is a different
+    # KIND of vehicle (a school bus, a semi tractor, a backhoe, a longhorn bull, a flying
+    # saucer) rather than another repaint of a van - see the body inventory in the roster notes.
+    {
+        "id": "schoolbus",
+        "dir": "2025CustomSchoolBus",
+        "dts": "BM_2025CustomSchoolBus.cached.dts",
+        "mainMat": "BM_Body_2025CustomSchoolBus",
+        "skinMats": ["BM_Body_2025CustomSchoolBus"],
+        "label": "Classroom Crusher",
+        "skin": "2025CustomSchoolBus/BM_Body_2025CustomSchoolBus_b.color.dds",
+        "note": ("The 2025 Custom School Bus body - a full school-bus shell with window frames, "
+                 "a stop-sign mount and roof wing, nothing like a pickup. Ships only as a "
+                 "compiled Torque shape, decoded by tools/dts_to_glb.py. The pack registers one "
+                 "livery for it (Classroom Crusher), whose atlas is the body's own colour map."),
+    },
+    {
+        "id": "peterbilt",
+        "dir": "2022CustomPeterbilt",
+        "dts": "BM_Body_2022CustomPeterbilt.cached.dts",
+        "mainMat": "BM_Body_2022CustomPeterbilt",
+        "skinMats": ["BM_Body_2022CustomPeterbilt"],
+        "label": "Lucas Oil Stabilizer",
+        "skin": "2022CustomPeterbilt/BM_Skin_LucasStabilizer2026_b.color.dds",
+        "note": ("The 2022 Custom Peterbilt - a long-nose semi tractor with sleeper, twin stacks, "
+                 "air cleaners and a 5th wheel. Compiled Torque shape. Baked base livery = "
+                 "Lucas Oil Stabilizer 2026; the pack ships one more paint (2022 Debut)."),
+    },
+    {
+        "id": "backhoe",
+        "dir": "2024CustomBackhoe",
+        "dae": "2024CustomBackhoe.dae",
+        "mainMat": "BM_Body_2024CustomBackhoe",
+        "skinMats": ["BM_Body_2024CustomBackhoe"],
+        "label": "JCB Digatron",
+        "skin": "2024CustomBackhoe/BM_Skin_JCBDigatron_2025_b.color.dds",
+        "note": ("The 2024 Custom Backhoe - JCB Digatron's construction-machine body (loader "
+                 "arms and bucket over a cab). Ships as a .dae. The livery also paints a second "
+                 "slot (BM_Body_2024CustomBackhoe_Glass) which is not swapped at runtime, so the "
+                 "glass keeps the JCBDigatron_Glass_2024 map baked into the GLB."),
+    },
+    {
+        "id": "bull",
+        "dir": "2008CustomBull",
+        "dts": "BM_Body_2008CustomBull.cached.dts",
+        "mainMat": "BM_Body_2008CustomBull",
+        "skinMats": ["BM_Body_2008CustomBull"],
+        "label": "El Toro Loco",
+        "skin": "2008CustomBull/BM_Skin_2008CustomBull_ElToroLoco2023.color.dds",
+        "note": ("The 2008 Custom Bull - El Toro Loco's longhorn body: a bull's head and horns "
+                 "stand in for the hood and roof. Compiled Torque shape, 49 liveries in the pack "
+                 "(plus the Bulldozer paints). Baked base livery = El Toro Loco 2023."),
+    },
+    {
+        "id": "ufo",
+        "dir": "2016CustomUFO",
+        "dts": "BM_Body_2016CustomUFO.cached.dts",
+        "mainMat": "BM_Body_2016CustomUFO",
+        "skinMats": ["BM_Body_2016CustomUFO"],
+        "label": "Alien Invasion",
+        "skin": "2016CustomUFO/BM_Skin_2016CustomUFO_AlienInvasion.color.dds",
+        "note": ("The 2016 Custom UFO - Alien Invasion's flying-saucer body (glass dome over a "
+                 "disc, LED strips around the rim). Compiled Torque shape, one livery atlas."),
+    },
 ]
 FAMILY_BY_ID = {f["id"]: f for f in FAMILIES}
 
@@ -208,7 +276,7 @@ FAMILY_BY_ID = {f["id"]: f for f in FAMILIES}
 # existing save keeps loading the same truck.
 # ---------------------------------------------------------------------------
 ROSTER = [
-    # The pack paints ~150 liveries onto SEVEN body meshes; this roster is curated for LOOKS, not
+    # The pack paints ~210 liveries onto 41 body models; this roster is curated for LOOKS, not
     # for catalogue size: one truck per distinct body, plus the liveries that are clearly a
     # different paint job (year spans, colour editions, driver-era repaints).  Near-duplicate
     # year swaps are skipped - publish_skins() drops them by pixel fingerprint anyway.
@@ -284,6 +352,32 @@ ROSTER = [
      "name": "Zombie", "driver": "Bari Musawwir",
      "note": "Zombie: the livery paints two atlases (the body and its extras), so the "
              "catalog row carries a skinsByMaterial pair."},
+
+    # ------------------------------- the pack's other body models (one truck per distinct shape)
+    # Each of these is a body model the first roster never used, so it is a new SILHOUETTE rather
+    # than another paint job on a van.  One truck each: the roster is capped (~25) and a second
+    # year swap of a shape the garage already shows would be padding.
+    {"id": "schoolbus", "key": "ClassroomCrusher", "year": 2025,
+     "name": "Classroom Crusher", "driver": "",
+     "note": ("Classroom Crusher on the 2025 Custom School Bus body - the pack's only school bus, "
+              "and its only livery. Baked into the shared schoolbus body.")},
+    {"id": "peterbilt", "key": "LucasOilStabilizer2026", "year": 2026,
+     "name": "Lucas Oil Stabilizer", "driver": "",
+     "note": ("Lucas Oil Stabilizer on the 2022 Custom Peterbilt semi-tractor body. The pack's "
+              "own label gives the year but names no driver, so none is claimed.")},
+    {"id": "digatron", "key": "Digatron", "year": 2025,
+     "name": "JCB Digatron", "driver": "",
+     "note": ("JCB Digatron on the 2024 Custom Backhoe body - the construction machine, not a "
+              "pickup. Baked into the shared backhoe body.")},
+    {"id": "eltoroloco", "key": "ElToroLoco2023", "year": 2023,
+     "name": "El Toro Loco", "driver": "",
+     "note": ("El Toro Loco on the 2008 Custom Bull body: the bull's head and horns are the "
+              "hood and roof. Multi-driver truck and the pack's own label names no driver for "
+              "the 2023 paint, so none is claimed.")},
+    {"id": "alieninvasion", "key": "AlienInvasion2016", "year": 2016,
+     "name": "Alien Invasion", "driver": "",
+     "note": ("Alien Invasion on the 2016 Custom UFO body - a flying saucer with a glass dome. "
+              "Baked into the shared ufo body.")},
 
     # --------------------------------------------------------------------- Scooby-Doo!
     {"id": "scoobydoo", "key": "ScoobyDoo", "year": 0,

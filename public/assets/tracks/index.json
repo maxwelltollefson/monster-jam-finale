@@ -13,8 +13,9 @@
   "level": "Allegiant2026Racing",
   "racing": true,
   "racingLanes": 2,
-  "lapLength": 173.55,
-  "laps": 1
+  "lapLength": 204.49,
+  "laps": 1,
+  "method": "authored"
  },
  {
   "id": "allegiant2026",
@@ -69,7 +70,8 @@
   "level": "WorldFinals25Racing",
   "racing": true,
   "racingLanes": 2,
-  "lapLength": 154.37,
-  "laps": 1
+  "lapLength": 257.74,
+  "laps": 1,
+  "method": "authored"
  }
 ]

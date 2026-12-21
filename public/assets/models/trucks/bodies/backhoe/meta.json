@@ -1,0 +1,135 @@
+{
+  "body": {
+    "family": "backhoe",
+    "label": "JCB Digatron",
+    "body": "assets/models/trucks/bodies/backhoe/body.glb",
+    "baseSkin": "BM_Skin_JCBDigatron_2025_b.color.dds",
+    "skinMats": [
+      "BM_Body_2024CustomBackhoe"
+    ],
+    "bodySource": "2024CustomBackhoe/2024CustomBackhoe.dae",
+    "lengthM": 5.18,
+    "tris": 29576,
+    "bytes": 1714792,
+    "note": "The 2024 Custom Backhoe - JCB Digatron's construction-machine body (loader arms and bucket over a cab). Ships as a .dae. The livery also paints a second slot (BM_Body_2024CustomBackhoe_Glass) which is not swapped at runtime, so the glass keeps the JCBDigatron_Glass_2024 map baked into the GLB."
+  },
+  "report": {
+    "family": "backhoe",
+    "materials": [
+      {
+        "mat": "BM_Body_2024CustomBackhoe",
+        "mode": "skin",
+        "normal_mode": "name",
+        "base": "BM_Skin_JCBDigatron_2025_b.color.dds",
+        "normal": "BM_Body_2024CustomBackhoe_n.normal.dds"
+      },
+      {
+        "mat": "BM_Body_2024CustomBackhoe_Glass",
+        "mode": "glass"
+      },
+      {
+        "mat": "BM_Lexan",
+        "mode": "glass"
+      }
+    ],
+    "notes": [],
+    "meshes": 11,
+    "tris_raw": 29576,
+    "size_raw": [
+      2.5237,
+      5.1101,
+      2.1889
+    ],
+    "size_scaled": [
+      2.5582,
+      5.18,
+      2.2188
+    ],
+    "scale": 1.013669,
+    "tris": 29576,
+    "shell_culled": [],
+    "images": [
+      {
+        "name": "BM_Body_2024CustomBackhoe_n.normal.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "BM_Skin_JCBDigatron_2025_b.color.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      }
+    ],
+    "glb": {
+      "tris": 29576,
+      "verts": 40361,
+      "materials": [
+        {
+          "name": "BM_Body_2024CustomBackhoe",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Body_2024CustomBackhoe_Glass",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Lexan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        }
+      ],
+      "images": [
+        {
+          "name": "BM_Body_2024CustomBackhoe_n.normal",
+          "mime": "image/jpeg",
+          "bytes": 18047
+        },
+        {
+          "name": "BM_Skin_JCBDigatron_2025_b.color",
+          "mime": "image/jpeg",
+          "bytes": 216858
+        }
+      ],
+      "bbox": {
+        "min": [
+          -1.2791,
+          0,
+          -2.59
+        ],
+        "max": [
+          1.2791,
+          2.2188,
+          2.59
+        ]
+      },
+      "bytes": 1714792,
+      "binBytes": 1703916
+    },
+    "bytes": 1714792,
+    "blend": [],
+    "over_budget": {
+      "bytes": false,
+      "tris": false
+    }
+  }
+}

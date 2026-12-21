@@ -130,7 +130,7 @@ const PREVIEW_WHEEL_URLS = [
 
 // Mirrors public/assets/models/trucks/trucks.json (tools/convert_trucks.py), used only when
 // src/trucks.ts and the catalog are both unavailable.  One row per body family (the shipped
-// catalog has 60 trucks over these same 7 shared bodies), so the garage still opens with the
+// catalog has 25 trucks over 12 shared bodies), so the garage still opens with the
 // right shapes if the catalog fetch fails.
 const FALLBACK_TRUCKS: GarageTruckDef[] = [
   {
@@ -176,6 +176,38 @@ const FALLBACK_TRUCKS: GarageTruckDef[] = [
       BM_Body_2008CustomZombie_Extras: 'assets/tex/skins/zombie.extras.jpg',
     },
     lengthM: 5.18,
+  },
+  {
+    // The five bodies the roster did not ship before: school bus, semi tractor, backhoe,
+    // longhorn bull, flying saucer.  One row each - a new silhouette, not a new paint job.
+    id: 'schoolbus', name: 'Classroom Crusher', driver: '', year: 2025,
+    family: 'schoolbus', familyName: 'Classroom Crusher',
+    body: 'assets/models/trucks/bodies/schoolbus/body.glb',
+    skinMapUrl: 'assets/tex/skins/schoolbus.jpg', lengthM: 5.18,
+  },
+  {
+    id: 'peterbilt', name: 'Lucas Oil Stabilizer', driver: '', year: 2026,
+    family: 'peterbilt', familyName: 'Lucas Oil Stabilizer',
+    body: 'assets/models/trucks/bodies/peterbilt/body.glb',
+    skinMapUrl: 'assets/tex/skins/peterbilt.jpg', lengthM: 5.18,
+  },
+  {
+    id: 'digatron', name: 'JCB Digatron', driver: '', year: 2025,
+    family: 'backhoe', familyName: 'JCB Digatron',
+    body: 'assets/models/trucks/bodies/backhoe/body.glb',
+    skinMapUrl: 'assets/tex/skins/digatron.jpg', lengthM: 5.18,
+  },
+  {
+    id: 'eltoroloco', name: 'El Toro Loco', driver: '', year: 2023,
+    family: 'bull', familyName: 'El Toro Loco',
+    body: 'assets/models/trucks/bodies/bull/body.glb',
+    skinMapUrl: 'assets/tex/skins/eltoroloco.jpg', lengthM: 5.18,
+  },
+  {
+    id: 'alieninvasion', name: 'Alien Invasion', driver: '', year: 2016,
+    family: 'ufo', familyName: 'Alien Invasion',
+    body: 'assets/models/trucks/bodies/ufo/body.glb',
+    skinMapUrl: 'assets/tex/skins/alieninvasion.jpg', lengthM: 5.18,
   },
   {
     id: 'scoobydoo', name: 'Scooby-Doo!', driver: '', family: 'scooby', familyName: 'Scooby-Doo!',

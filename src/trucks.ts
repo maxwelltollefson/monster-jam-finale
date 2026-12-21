@@ -5,8 +5,9 @@ import { mergeStaticByMaterial, mergeSummary } from './truckMerge';
 /**
  * Truck catalog + hero-body loading.
  *
- * BODIES AND LIVERIES ARE SEPARATE ASSETS.  The Beam-Monsters pack paints ~150 liveries onto
- * seven body meshes, so `tools/convert_trucks.py` ships one shared GLB per body family
+ * BODIES AND LIVERIES ARE SEPARATE ASSETS.  The Beam-Monsters pack paints ~210 liveries onto a
+ * handful of body meshes (41 models ship, the roster uses 12 of them), so
+ * `tools/convert_trucks.py` ships one shared GLB per body family
  * (`assets/models/trucks/bodies/<family>/body.glb`, carrying only the family's default paint)
  * plus a 1024 px JPEG per livery (`assets/tex/skins/<truck id>.jpg`).  A catalog row is
  * { bodyUrl, skinMapUrl, skinsByMaterial }; at runtime this module mounts the shared body and
@@ -132,6 +133,44 @@ export const FALLBACK_TRUCKS: TruckDef[] = [
       BM_Body_2008CustomZombie: 'assets/tex/skins/zombie.jpg',
       BM_Body_2008CustomZombie_Extras: 'assets/tex/skins/zombie.extras.jpg',
     },
+    lengthM: 5.18,
+  },
+  {
+    // The pack ships 41 body models; these five are bodies whose SHAPE the roster did not have
+    // (a school bus, a semi tractor, a backhoe, a longhorn bull, a flying saucer) - one truck
+    // each, so the garage gains a silhouette rather than another paint job.
+    id: 'schoolbus', name: 'Classroom Crusher', driver: '', year: 2025,
+    family: 'schoolbus', familyName: 'Classroom Crusher',
+    body: 'assets/models/trucks/bodies/schoolbus/body.glb',
+    skinMapUrl: 'assets/tex/skins/schoolbus.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'peterbilt', name: 'Lucas Oil Stabilizer', driver: '', year: 2026,
+    family: 'peterbilt', familyName: 'Lucas Oil Stabilizer',
+    body: 'assets/models/trucks/bodies/peterbilt/body.glb',
+    skinMapUrl: 'assets/tex/skins/peterbilt.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'digatron', name: 'JCB Digatron', driver: '', year: 2025,
+    family: 'backhoe', familyName: 'JCB Digatron',
+    body: 'assets/models/trucks/bodies/backhoe/body.glb',
+    skinMapUrl: 'assets/tex/skins/digatron.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'eltoroloco', name: 'El Toro Loco', driver: '', year: 2023,
+    family: 'bull', familyName: 'El Toro Loco',
+    body: 'assets/models/trucks/bodies/bull/body.glb',
+    skinMapUrl: 'assets/tex/skins/eltoroloco.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'alieninvasion', name: 'Alien Invasion', driver: '', year: 2016,
+    family: 'ufo', familyName: 'Alien Invasion',
+    body: 'assets/models/trucks/bodies/ufo/body.glb',
+    skinMapUrl: 'assets/tex/skins/alieninvasion.jpg',
     lengthM: 5.18,
   },
   {

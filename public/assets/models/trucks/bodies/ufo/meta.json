@@ -1,0 +1,116 @@
+{
+  "body": {
+    "family": "ufo",
+    "label": "Alien Invasion",
+    "body": "assets/models/trucks/bodies/ufo/body.glb",
+    "baseSkin": "BM_Skin_2016CustomUFO_AlienInvasion.color.dds",
+    "skinMats": [
+      "BM_Body_2016CustomUFO"
+    ],
+    "bodySource": "2016CustomUFO/BM_Body_2016CustomUFO.cached.dts",
+    "lengthM": 5.18,
+    "tris": 22816,
+    "bytes": 1135348,
+    "note": "The 2016 Custom UFO - Alien Invasion's flying-saucer body (glass dome over a disc, LED strips around the rim). Compiled Torque shape, one livery atlas."
+  },
+  "report": {
+    "family": "ufo",
+    "materials": [
+      {
+        "mat": "BM_Body_2016CustomUFO",
+        "mode": "skin",
+        "base": "BM_Skin_2016CustomUFO_AlienInvasion.color.dds"
+      },
+      {
+        "mat": "BM_Lexan",
+        "mode": "glass"
+      }
+    ],
+    "notes": [],
+    "dts": {
+      "file": "BM_Body_2016CustomUFO.cached.dts",
+      "objects": 13,
+      "tris": 22816,
+      "materials": [
+        "BM_Lexan",
+        "BM_Body_2016CustomUFO"
+      ],
+      "decoder": "tools/dts_to_glb.py"
+    },
+    "meshes": 13,
+    "tris_raw": 22816,
+    "size_raw": [
+      2.0723,
+      5.1495,
+      1.3841
+    ],
+    "size_scaled": [
+      2.0846,
+      5.18,
+      1.3923
+    ],
+    "scale": 1.005924,
+    "tris": 22816,
+    "shell_culled": [],
+    "images": [
+      {
+        "name": "BM_Skin_2016CustomUFO_AlienInvasion.color.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      }
+    ],
+    "glb": {
+      "tris": 22816,
+      "verts": 25803,
+      "materials": [
+        {
+          "name": "BM_Lexan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2016CustomUFO",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": false
+        }
+      ],
+      "images": [
+        {
+          "name": "BM_Skin_2016CustomUFO_AlienInvasion.color",
+          "mime": "image/jpeg",
+          "bytes": 159944
+        }
+      ],
+      "bbox": {
+        "min": [
+          -1.0423,
+          0.0,
+          -2.59
+        ],
+        "max": [
+          1.0423,
+          1.3923,
+          2.59
+        ]
+      },
+      "bytes": 1135348,
+      "binBytes": 1122544
+    },
+    "bytes": 1135348,
+    "blend": [],
+    "over_budget": {
+      "bytes": false,
+      "tris": false
+    }
+  }
+}

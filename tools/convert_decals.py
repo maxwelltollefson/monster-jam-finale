@@ -40,8 +40,23 @@ material names to maps. Notes on what is actually in the archive (measured, not 
     left/right edges (mean 0.09 vs 0.55 in the middle) and is flat top-to-bottom
     (0.507 / 0.492 / 0.484), i.e. it is a soft *band* that runs along the road.
 
+SINGLE-TRACK MODE (what `import_track.py --auto` calls, and what to re-run by hand):
+
+  python tools/convert_decals.py --track world-finals-25-racing
+  python tools/convert_decals.py --track world-finals-25-racing --zip C:/x/WorldFinals25.zip \\
+                                 --level WorldFinals25Racing
+  python tools/convert_decals.py --all-tracks       # every imported track
+
+  convert_track() re-reads the track's own props.json (its DecalRoad splines) and its own
+  levels/<Level>/art/decals/main.materials.json out of the source archive named in
+  props.json["source"]["zip"], and writes public/assets/tracks/<id>/decals.json + tex/. That is
+  the ONLY supported way to regenerate a track's paint: the atlas, the tile table and the road
+  list must all come from the same level, and `source` records which one that was (an earlier
+  build wrote a hard-coded Allegiant string into every track, which made the World Finals 25
+  tracks look like copies of the Allegiant paint in `git diff` / a grep).
+
 Usage:
-  python tools/convert_decals.py                 # write atlases + decals.json
+  python tools/convert_decals.py                 # write atlases + decals.json (legacy Allegiant)
   python tools/convert_decals.py --json          # machine-readable report on stdout
   MJ_ZIP=<path> python tools/convert_decals.py   # override the source archive
 """
@@ -50,6 +65,7 @@ import io
 import json
 import os
 import struct
+import sys
 import zipfile
 
 import numpy as np
@@ -65,6 +81,16 @@ PROPS_JSON = os.path.join(REPO, "public", "assets", "track", "props.json")
 ZIP_PATH = os.environ.get("MJ_ZIP", "C:/Users/Leon/Downloads/Allegiant2026Fall.zip")
 
 MATERIALS_JSON = "levels/Allegiant2026Freestyle/art/decals/main.materials.json"
+
+# Provenance. `source` in decals.json is DERIVED from these (never a literal), so a track's file
+# can never claim another level's art. convert_track() fills both per track; the legacy
+# single-level path leaves them None and level_of() reads the level out of MATERIALS_JSON.
+SOURCE_ZIP = None
+SOURCE_LEVEL = None
+
+TRACKS_DIR = os.path.join(REPO, "public", "assets", "tracks")
+CACHE_DIR = os.path.join(HERE, ".cache", "tracks")
+DOWNLOADS = "C:/Users/Leon/Downloads"
 
 ATLAS = {"tile": 512, "cols": 4, "rows": 2, "pad": 4}   # 4 x 2 tiles of 512 -> 2048 x 1024 sheet
 TILE_CONTENT = ATLAS["tile"] - 2 * ATLAS["pad"]          # 504 px of art + a 4 px clamped gutter
@@ -463,10 +489,52 @@ def compose_tile(lv, key, default_mat, factor):
 
 # ------------------------------------------------------------------------ main ----
 
+def level_of(member):
+    """levels/<Level>/art/... -> <Level>."""
+    parts = (member or "").split("/")
+    if len(parts) > 2 and parts[0].lower() == "levels":
+        return parts[1]
+    return "?"
+
+
+def source_desc(zip_path=None, level=None):
+    """The `source` string written into decals.json, derived from what was actually read."""
+    zb = os.path.basename(zip_path or ZIP_PATH)
+    lvl = level or SOURCE_LEVEL or level_of(MATERIALS_JSON)
+    return "%s levels/%s/main/MissionGroup/*/items.level.json (DecalRoad)" % (zb, lvl)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--json", action="store_true", help="machine-readable report on stdout")
+    ap.add_argument("--track", metavar="ID",
+                    help="regenerate one track: public/assets/tracks/<ID>/{decals.json,tex/}")
+    ap.add_argument("--all-tracks", action="store_true",
+                    help="regenerate every track under public/assets/tracks/")
+    ap.add_argument("--zip", help="source archive (default: the one props.json names)")
+    ap.add_argument("--level", help="BeamNG level inside the archive (default: props.json's)")
     args = ap.parse_args()
+
+    if args.track or args.all_tracks:
+        ids = [args.track] if args.track else sorted(
+            d for d in os.listdir(TRACKS_DIR)
+            if os.path.isfile(os.path.join(TRACKS_DIR, d, "props.json"))
+            and os.path.isfile(os.path.join(TRACKS_DIR, d, "decals.json")))
+        reports = []
+        for tid in ids:
+            rep = convert_track(tid, zip_path=args.zip, level=args.level,
+                                quiet=args.json)
+            reports.append(rep)
+            if not args.json:
+                if rep.get("ok"):
+                    print("%-30s %4d splines, %2d tiles, %d atlases  <- %s"
+                          % (tid, rep["roads"], rep["tiles"], len(rep["images"]),
+                             rep["source"]))
+                else:
+                    print("%-30s FAILED: %s" % (tid, rep.get("error")))
+        if args.json:
+            print(json.dumps(reports, indent=1))
+        return
 
     z = zipfile.ZipFile(ZIP_PATH)
     props = json.load(open(PROPS_JSON, "r", encoding="utf-8"))
@@ -552,7 +620,7 @@ def main():
         tile_files.append(f"tiles/{tname}.png")
 
     doc = {
-        "source": "Allegiant2026Fall.zip levels/Allegiant2026Freestyle/main/MissionGroup/*/items.level.json (DecalRoad)",
+        "source": source_desc(),
         "generatedBy": "tools/convert_decals.py",
         "atlas": {"tile": t, "cols": ATLAS["cols"], "rows": ATLAS["rows"],
                   "pad": ATLAS["pad"], "images": images},
@@ -602,6 +670,217 @@ def main():
         print("\nsubstitutions:")
         for n in report["notes"]:
             print("  " + n)
+
+
+# ------------------------------------------------------------------ one track ----
+# The per-track path. Everything below used to live in import_track.convert_decals_for; it moved
+# here so that "regenerate a track's paint" is ONE function that the importer calls and a human
+# can re-run, and so the `source` string is always derived from the level that was really read.
+
+def _find_zip(zip_name):
+    """The archive props.json names, in Downloads or beside the repo."""
+    if os.path.isabs(zip_name) and os.path.isfile(zip_name):
+        return zip_name
+    for d in (DOWNLOADS, REPO, HERE):
+        p = os.path.join(d, zip_name)
+        if os.path.isfile(p):
+            return p
+    raise FileNotFoundError("source archive not found: %s" % zip_name)
+
+
+def convert_track(track_id, out_dir=None, zip_path=None, level=None, props_json=None,
+                  quiet=False):
+    """Regenerate public/assets/tracks/<track_id>/{decals.json,tex/} from its OWN source level.
+
+    Reads the track's props.json (its DecalRoad splines, already normalised by the importer), the
+    level's levels/<Level>/art/decals/main.materials.json out of the source archive, and every
+    map those materials name (searching all levels in the archive, because a level may keep its
+    art in a sibling level's tree). Writes decals.json with exactly the schema the renderer
+    expects plus the atlas PNGs and the individual reference tiles.
+
+    The spline list is filtered to materials the level actually defines - BeamNG ships a few
+    (EdgeBlend_*) in the base game, so those roads cannot be decoded and are dropped and
+    reported rather than failing the run.
+
+    Returns { ok, roads, tiles, images, droppedMaterials, source, notes, error? }.
+    """
+    out_dir = out_dir or os.path.join(TRACKS_DIR, track_id)
+    props_json = props_json or os.path.join(out_dir, "props.json")
+    decals_json = os.path.join(out_dir, "decals.json")
+    tex_dir = os.path.join(out_dir, "tex")
+
+    if not os.path.isfile(props_json):
+        return {"ok": False, "error": "no props.json in %s" % out_dir}
+    props_doc = json.load(open(props_json, "r", encoding="utf-8"))
+    src = props_doc.get("source") or {}
+    if not zip_path:
+        if not src.get("zip"):
+            return {"ok": False, "error": "props.json names no source zip"}
+        zip_path = _find_zip(src["zip"])
+    level = level or src.get("level")
+    if not level:
+        return {"ok": False, "error": "props.json names no source level"}
+
+    zf = zipfile.ZipFile(zip_path)
+    names = zf.namelist()
+    mats_member = "levels/%s/art/decals/main.materials.json" % level
+    if mats_member not in names:
+        cands = [n for n in names
+                 if n.lower().startswith("levels/%s/art/decals/" % level.lower())
+                 and n.lower().endswith("main.materials.json")]
+        if not cands:
+            return {"ok": False, "error": "no decal materials json in the level"}
+        mats_member = cands[0]
+    idx = {n.lower(): n for n in names}
+    mats_def = json.loads(zf.read(mats_member).decode("utf-8", "replace"))
+
+    # splines whose material the level does not define cannot be decoded -> dropped, counted
+    dropped_mats, dropped_roads, kept_roads = set(), 0, 0
+    for key in ("decals", "decalsOther"):
+        kept = []
+        for e in props_doc.get(key, []):
+            if e.get("decal") in mats_def:
+                kept.append(e)
+                kept_roads += 1
+            else:
+                dropped_mats.add(str(e.get("decal")))
+                dropped_roads += 1
+        props_doc[key] = kept
+    decal_props = props_json
+    if dropped_mats:
+        staged = os.path.join(CACHE_DIR, os.path.basename(out_dir))
+        os.makedirs(staged, exist_ok=True)
+        decal_props = os.path.join(staged, "props_for_decals.json")
+        with open(decal_props, "w", encoding="utf-8") as fh:
+            json.dump(props_doc, fh)
+        if not quiet:
+            print("  decals: %d splines use materials this level does not define (%s) - skipped"
+                  % (dropped_roads, ", ".join(sorted(dropped_mats))))
+
+    old = {k: globals()[k] for k in
+           ("ZIP_PATH", "PROPS_JSON", "OUT_TEX", "OUT_JSON", "MATERIALS_JSON",
+            "MAP_SEARCH_DIRS", "MISSING_BASE_SUBSTITUTE", "ATLAS",
+            "SOURCE_ZIP", "SOURCE_LEVEL")}
+
+    # rows per sheet from the level's own material table (one sheet per family, never two
+    # families on one sheet), keeping both dims powers of two
+    fam_tiles = {}
+    for name, mat in mats_def.items():
+        st = (mat.get("Stages") or [{}])[0]
+        key = (os.path.basename(str(st.get("baseColorMap") or st.get("colorMap") or "")),
+               os.path.basename(str(st.get("opacityMap") or "")),
+               "paint" if name.startswith(PAINT_MATS) else "dirt")
+        fam_tiles.setdefault(key[2], set()).add(key)
+    need = max([len(v) for v in fam_tiles.values()] or [1])
+    rows = 2 if need <= 8 else (4 if need <= 16 else 8)
+    if need <= 8 * 4:
+        ATLAS_new = dict(old["ATLAS"], rows=rows)
+    else:
+        ATLAS_new = old["ATLAS"]
+    old_find, old_resolve = Level.find, Level.resolve
+
+    def resolve(self, path):
+        p = path.lstrip("/")
+        stem, ext = os.path.splitext(p)
+        tries = [p]
+        for e in (".dds", ".png", ".jpg", ".jpeg", ".data.png", ".color.png", ".data.dds",
+                  ".color.jpg", ".normal.png", ".normal.dds"):
+            if e != ext.lower():
+                tries.append(stem + e)
+        for t in tries:
+            hit = idx.get(t.lower())
+            if hit:
+                if t != p:
+                    self.notes.append("%s -> %s (extension retry)"
+                                      % (os.path.basename(p), os.path.basename(hit)))
+                return hit
+        return None
+
+    def find(self, basename):
+        """Locate a map by basename anywhere under levels/, retrying the extension.
+
+        The material jsons name the map the level *wants* (Dirt_Blend_O.data.png); the archive
+        ships some of them as `.data.dds` and some in a sibling level's art tree (World Finals 25
+        keeps the Freestyle level's decal art in WorldFinals25Racing/), so the match is on the
+        basename stem, preferring this level's own tree."""
+        b = basename.lower()
+        stem = os.path.splitext(b)[0]
+        exact = [n for k, n in idx.items() if k.endswith("/" + b) and k.startswith("levels/")]
+        if exact:
+            exact.sort(key=lambda n: (level.lower() not in n.lower(), len(n)))
+            return "/" + exact[0]
+        loose = [n for k, n in idx.items()
+                 if k.startswith("levels/") and k.endswith("/" + stem + os.path.splitext(k)[1])]
+        if loose:
+            loose.sort(key=lambda n: (level.lower() not in n.lower(),
+                                      "decal" not in n.lower(), len(n)))
+            self.notes.append("%s -> %s (extension retry)" % (os.path.basename(basename),
+                                                             os.path.basename(loose[0])))
+            return "/" + loose[0]
+        for d in MAP_SEARCH_DIRS:
+            hit = self.resolve(d + basename)
+            if hit:
+                return "/" + hit
+        return None
+
+    notes = []
+    try:
+        globals().__setitem__("ZIP_PATH", zip_path)
+        globals().__setitem__("PROPS_JSON", decal_props)
+        globals().__setitem__("OUT_TEX", tex_dir)
+        globals().__setitem__("OUT_JSON", decals_json)
+        globals().__setitem__("MATERIALS_JSON", mats_member)
+        globals().__setitem__("SOURCE_ZIP", zip_path)
+        globals().__setitem__("SOURCE_LEVEL", level)
+        globals().__setitem__("ATLAS", ATLAS_new)
+        # every level in the archive can hold the art: World Finals 25 keeps the Freestyle
+        # level's decal maps under WorldFinals25Racing/, so the search spans them all
+        globals().__setitem__("MAP_SEARCH_DIRS", tuple(
+            "levels/%s/%s" % (lv, d)
+            for lv in sorted({n.split("/")[1] for n in names
+                              if n.startswith("levels/") and n.count("/") >= 2},
+                             key=lambda lv_: (lv_ != level, lv_))
+            for d in ("art/decals/", "art/decals/BM_Paint_Side/", "art/decals/BM_Paint_Base/",
+                      "art/decals/BM_Dirt_Smooth/", "art/decals/BM_Dirt_Track/",
+                      "art/decals/BM_Dirt_MT_Treads/", "art/decals/BM_Dirt_Opacity/",
+                      "art/decals/BM_Chalk_Real/", "art/decals/BM_Paint_Decals/",
+                      "art/decals/BM_Water/", "art/terrains/Dirt/", "art/terrains/DirtColors/",
+                      "art/terrains/")
+        ) + old["MAP_SEARCH_DIRS"])
+        # a base map the archive does not ship falls back to the monster-jam colour A tile
+        subs = dict(old["MISSING_BASE_SUBSTITUTE"])
+        subs.setdefault("BaseDirt_MonsterJam_B_ColorB.jpg", "BaseDirt_MonsterJam_B_ColorA.jpg")
+        globals().__setitem__("MISSING_BASE_SUBSTITUTE", subs)
+        Level.find, Level.resolve = find, resolve
+        argv, sys.argv = sys.argv, ["convert_decals.py"]
+        try:
+            main()
+        finally:
+            sys.argv = argv
+    except SystemExit as exc:
+        return {"ok": False, "error": "convert_decals exited: %s" % exc}
+    except Exception as exc:                                        # noqa: BLE001
+        return {"ok": False, "error": "%s: %s" % (type(exc).__name__, exc)}
+    finally:
+        Level.find, Level.resolve = old_find, old_resolve
+        for k, v in old.items():
+            globals().__setitem__(k, v)
+
+    # the atlas urls are written for the shared tex dir; repoint them at this track's folder
+    doc = json.load(open(decals_json, "r", encoding="utf-8"))
+    for im in doc.get("atlas", {}).get("images", []):
+        im["url"] = "./assets/tracks/%s/tex/%s" % (os.path.basename(out_dir),
+                                                   os.path.basename(im["url"]))
+    os.makedirs(os.path.dirname(decals_json), exist_ok=True)
+    with open(decals_json, "w", encoding="utf-8") as fh:
+        json.dump(doc, fh, separators=(",", ":"))
+    with open(os.path.join(tex_dir, "README.txt"), "w", encoding="utf-8") as fh:
+        fh.write("decal atlases for this track, written by tools/import_track.py\n"
+                 "(tools/convert_decals.py does the DDS decode + packing)\n")
+    return {"ok": True, "roads": doc.get("roadCount"), "tiles": len(doc.get("tiles", [])),
+            "droppedMaterials": sorted(dropped_mats), "droppedRoads": dropped_roads,
+            "keptRoads": kept_roads, "source": doc.get("source"),
+            "images": [im["url"] for im in doc.get("atlas", {}).get("images", [])]}
 
 
 if __name__ == "__main__":
