@@ -62,30 +62,67 @@
   #chStuck.on { display: inline-block; background: #ff3b30; color: #fff; animation: chPulse .6s infinite alternate; }
   #chBottom.on { display: inline-block; background: #ffd400; color: #14110a; }
   @keyframes chPulse { from { opacity: 1; } to { opacity: .4; } }
-  /* ---------- mechanical damage indicator (src/damage.ts) ----------
-     Ten 5x11 pips in a small panel. It is display:none until something is worn, so a healthy
-     truck shows nothing at all (no cost, no clutter). Portrait: bottom-left above the steering
-     pad, clear of the clock/score badge/TRACKS pill at the top, the chassis panel, the pedals and
-     the race HUD strip. Short landscape (<=560 px tall, where the pad owns the bottom-left): the
-     bottom-centre gap between the pad and the pedals. */
-  #dmg { position: absolute; left: calc(14px + var(--safe-l)); bottom: calc(292px + var(--safe-b));
-    display: none; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 9px;
-    background: rgba(8,10,14,.62); border: 1px solid rgba(255,255,255,.12);
-    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
-    font-size: 9px; letter-spacing: 1.6px; font-variant-numeric: tabular-nums; }
-  #dmg.on { display: flex; }
-  #dmg .dLbl { opacity: .55; font-weight: 800; letter-spacing: 2px; }
-  #dmgPips { display: flex; gap: 3px; }
-  #dmgPips i { display: block; width: 5px; height: 11px; border-radius: 2px;
-    background: rgba(255,255,255,.16); }
-  #dmgPips i.worn { background: #ffd400; }
-  #dmgPips i.critical { background: #ff8a00; }
-  #dmgPips i.failed { background: #ff3b30; animation: dmgPulse .5s infinite alternate; }
-  @keyframes dmgPulse { from { opacity: 1; } to { opacity: .32; } }
+  /* ---------- damage schematic (src/damage.ts) ----------
+     ONE small top-down truck schematic; every part is coloured by its own state —
+     green = healthy, yellow = worn, amber = critical, red = failed — and a short
+     "what did I break" legend appears beside it as soon as anything is worn.
+     Placement (measured with elementFromPoint at 390x844, 844x390 and 667x375): the right edge
+     just under the TRACKS pill in portrait, and the free top-left band between the CAM button and
+     the clock in short landscape (where the portrait right edge is the pedals). It is COLLAPSED
+     and dim while the truck is healthy. DOM/SVG only — zero draw calls.
+     It sits outside #hud (z 22, above the touch layer) so a tap on a part still reaches it. */
+  #dmg { position: fixed; z-index: 22; pointer-events: none;
+    right: calc(8px + var(--safe-r)); top: calc(176px + var(--safe-t));
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    padding: 4px 5px; border-radius: 10px;
+    opacity: .30; transition: opacity .22s linear;
+    background: rgba(8,10,14,.42); border: 1px solid rgba(255,255,255,.10);
+    -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); }
+  #dmg.hot { opacity: 1; background: rgba(8,10,14,.66); border-color: rgba(255,255,255,.18); }
+  #dmg.tip { opacity: 1; }
+  #dmgMap { display: block; width: 40px; height: 56px; flex: 0 0 auto; }
+  #dmgMap .dmgBody { fill: rgba(255,255,255,.05); stroke: rgba(255,255,255,.34); stroke-width: 1.1; }
+  #dmgMap .pt { fill: #39d353; pointer-events: auto; transition: fill .16s linear; }
+  #dmgMap .pts { fill: none; stroke: #39d353; stroke-width: 2; stroke-linecap: round;
+    pointer-events: auto; transition: stroke .16s linear; }
+  #dmgMap .pt.worn { fill: #ffd400; }
+  #dmgMap .pts.worn { stroke: #ffd400; }
+  #dmgMap .pt.crit { fill: #ff8a00; }
+  #dmgMap .pts.crit { stroke: #ff8a00; }
+  #dmgMap .pt.fail { fill: #ff3b30; }
+  #dmgMap .pts.fail { stroke: #ff3b30; }
+  #dmgMap .pt.fail, #dmgMap .pts.fail { animation: dmgPulse .55s infinite alternate; }
+  @keyframes dmgPulse { from { opacity: 1; } to { opacity: .34; } }
+  /* the 4-link pull arrow: only shown once the link is bent, red, pointing the way it pulls */
+  #dmgMap .arrow { fill: #ff3b30; opacity: 0; transition: opacity .2s linear; }
+  #dmg.bent-l #dmArrowL { opacity: .95; }
+  #dmg.bent-r #dmArrowR { opacity: .95; }
+  #dmgSide { display: none; flex-direction: column; gap: 1px; padding: 1px 0 0;
+    font-size: 9px; font-weight: 800; letter-spacing: .5px; line-height: 1.18;
+    font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #dmg.info #dmgSide { display: flex; }
+  #dmgList { display: flex; flex-direction: column; gap: 1px; }
+  #dmgList .s1 { color: #ffd400; }
+  #dmgList .s2 { color: #ff8a00; }
+  #dmgList .s3 { color: #ff3b30; }
+  #dmgTip { color: #fff; opacity: .85; font-weight: 700; }
+  /* RACE in portrait: the race HUD strip owns y 92..192 across the full width, so the schematic
+     drops below it (it still clears the TRACKS pill, which moves to the top-right while racing). */
+  body.mj-racing #dmg { top: calc(202px + var(--safe-t)); }
+  /* short landscape (<=560 px tall, where the right edge is the pedals and the bottom-left the
+     steering pad): the band between the CAM button (ends x 78) and the clock (starts x 276-365). */
   @media (orientation: landscape) and (max-height: 560px) {
-    #dmg { bottom: calc(120px + var(--safe-b)); left: 50%; transform: translateX(-50%); }
+    /* side by side again (the band is wide but only ~60 px tall), and smaller */
+    #dmg { right: auto; left: calc(86px + var(--safe-l)); top: calc(4px + var(--safe-t));
+      flex-direction: row; align-items: flex-start; gap: 5px; padding: 2px 4px; }
+    #dmgMap { width: 32px; height: 40px; }
+    #dmgSide { font-size: 8.5px; padding-top: 0; }
+    /* the race strip starts at x 214 there, so the top band is still clear */
+    body.mj-racing #dmg { top: calc(4px + var(--safe-t)); }
   }
-  @media (prefers-reduced-motion: reduce) { #dmgPips i.failed { animation: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    #dmgMap .pt.fail, #dmgMap .pts.fail { animation: none; }
+  }
   #title { position: absolute; top: calc(70px + var(--safe-t)); left: calc(14px + var(--safe-l));
     font-size: 11px; letter-spacing: 3px; text-transform: uppercase; opacity: .75; }
   #title b { display: block; font-size: 15px; letter-spacing: .5px; text-transform: none; }
@@ -758,13 +795,36 @@
     </div>
   </div>
   <div id="hint">W/S throttle · ←/→ steer · A/D hold = 4WS quick turn · R steer mode · C camera · V replay · Space handbrake</div>
-  <!-- mechanical damage (src/damage.ts): 10 tiny pips — engine, trans, ring+pinion, rear axle,
-       FL, FR, BL, BR, tie rod L, tie rod R. Hidden entirely while the truck is healthy. -->
-  <div id="dmg" aria-label="Truck damage">
-    <span class="dLbl">DMG</span>
-    <span id="dmgPips"><i title="engine"></i><i title="transmission"></i><i title="ring &amp; pinion"></i><i title="rear axle"></i><i title="wheel FL"></i><i title="wheel FR"></i><i title="wheel BL"></i><i title="wheel BR"></i><i title="tie rod L"></i><i title="tie rod R"></i></span>
-  </div>
   <div id="msg"></div>
+</div>
+
+<!-- damage schematic (src/damage.ts): ONE small top-down truck, every part coloured by its own
+     state — green healthy, yellow worn, amber critical, red failed — plus a 4-link bar at the rear
+     axle whose arrow shows which way a bent link pulls. Outside #hud (z 22) so a tap on a part
+     reaches it through the touch layer; the legend beside it lists what is actually broken. -->
+<div id="dmg" aria-label="Truck damage">
+  <svg id="dmgMap" viewBox="0 0 40 56" aria-hidden="true">
+    <rect class="dmgBody" x="11" y="5.5" width="18" height="47" rx="4"/>
+    <rect id="dmRing" class="pt" x="18.9" y="26.2" width="2.2" height="11.8" rx="1"><title>ring &amp; pinion</title></rect>
+    <g id="dmLink" class="pt"><title>4-link</title>
+      <rect x="13" y="29.4" width="1.9" height="6.4" rx=".6"/>
+      <rect x="16.1" y="29.4" width="1.9" height="6.4" rx=".6"/>
+      <rect x="22" y="29.4" width="1.9" height="6.4" rx=".6"/>
+      <rect x="25.1" y="29.4" width="1.9" height="6.4" rx=".6"/>
+    </g>
+    <rect id="dmRear" class="pt" x="12.4" y="38.2" width="15.2" height="3.4" rx="1.4"><title>rear axle</title></rect>
+    <rect id="dmTrans" class="pt" x="16.2" y="19.4" width="7.6" height="6.4" rx="1.6"><title>transmission</title></rect>
+    <circle id="dmEng" class="pt" cx="20" cy="13.5" r="3.6"><title>engine</title></circle>
+    <line id="dmTieL" class="pts" x1="8" y1="18.4" x2="20" y2="18.4"><title>tie rod L</title></line>
+    <line id="dmTieR" class="pts" x1="20" y1="18.4" x2="32" y2="18.4"><title>tie rod R</title></line>
+    <rect id="dmW0" class="pt" x="1.5" y="11" width="9" height="14" rx="2.2"><title>wheel FL</title></rect>
+    <rect id="dmW1" class="pt" x="29.5" y="11" width="9" height="14" rx="2.2"><title>wheel FR</title></rect>
+    <rect id="dmW2" class="pt" x="1.5" y="33" width="9" height="14" rx="2.2"><title>wheel BL</title></rect>
+    <rect id="dmW3" class="pt" x="29.5" y="33" width="9" height="14" rx="2.2"><title>wheel BR</title></rect>
+    <path id="dmArrowL" class="arrow" d="M27.6 44.4V47.6H21L17.4 46 21 44.4Z"/>
+    <path id="dmArrowR" class="arrow" d="M12.4 44.4V47.6H19L22.6 46 19 44.4Z"/>
+  </svg>
+  <div id="dmgSide"><div id="dmgList"></div><div id="dmgTip"></div></div>
 </div>
 
 <div id="menu" class="overlay">

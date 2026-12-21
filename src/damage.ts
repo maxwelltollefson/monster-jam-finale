@@ -1,7 +1,7 @@
 /**
  * damage.ts — mechanical wear and failure model.
  *
- * Six subsystems, each carrying a wear value 0..1 (0 = fresh, 1 = failed). Wear is NEVER random:
+ * SEVEN subsystems, each carrying a wear value 0..1 (0 = fresh, 1 = failed). Wear is NEVER random:
  * it is counted from physical events the truck actually did (a reverse slam, a limiter hit, a
  * corner stuffed into a ramp, a nose-down landing), each event adding a fixed, deterministic
  * amount scaled by the measured magnitude of that event. The same input sequence always produces
@@ -11,8 +11,11 @@
  *   trans   transmission + clutch                    clutch-slipping launches, 1st-gear shock
  *   engine  engine                                   limiter hits, sustained over-rev / heat
  *   wheel   wheel / hub / unit bearing (per wheel)   stuffing one corner, landing hard on it
- *   tie     tie rod (front, per side)                 nose-down landings, obstacle hits at lock
+ *   tie     tie rod (front, per side)                 near-PERPENDICULAR nose-first slams, hits
+ *                                                    at lock (retuned: ordinary landings = 0 wear)
  *   rear    rear axle (housing / bearings)            tail-down landings, reversing into things
+ *   link    4-link (locates the rear axle)            NOSE-FIRST landings on ONE front corner
+ *                                                    with the body rolled / sliding sideways
  *
  * WHAT A FAILURE DOES (all of it through the physics levers src/truck.ts already has, so the
  * headless `__MJ.stepSim` path feels exactly like live play):
@@ -34,6 +37,10 @@
  *           35 %. The truck darts left and right with the wheels.
  *   rear    the rear axle hops: the rear diff's left/right torque split oscillates (3.5 Hz) and the
  *           rear tyres lose 35 % of their grip, so the truck wobbles and steps out.
+ *   link    the 4-link is bent: the rear axle is skewed (dog-track / crab look) and the truck takes
+ *           on a PERMANENT pull to the side the link bent towards — it will not drive straight any
+ *           more for the rest of the run. Bending it is not repairable mid-run (only `reset()`,
+ *           i.e. run start, clears it).
  *
  * Cost: one `step()` per fixed physics step, O(1), no allocation (all state is fixed fields, the
  * snapshot is a reused struct owned by the caller).
@@ -158,25 +165,76 @@ export const DAMAGE = {
   },
 
   // ---------------------------------------------------------------- tie rod ----
-  // Nose-down landings: a front corner bottoming while the body is pitched nose-down.
-  // Obstacle hits at lock: a sudden lateral acceleration while the wheel is at full lock.
-  // 4WS slams: a steer-mode change or a bang-bang steering reversal at speed.
+  // RETUNED (player: "way too easy to break your tie rod — the damage should only occur if I really
+  // hit it hard and land almost perpendicular to the ground"). A tie rod now bends ONLY on a
+  // near-perpendicular, nose-first slam of ONE front corner, or a genuinely violent obstacle hit
+  // with the wheel at lock. Two independent gates, both smoothstepped, so ordinary nose-down
+  // landings and moderate jumps add EXACTLY nothing:
+  //     steep  = smoothstep(-sin(pitch), noseDrop 0.72 (46 deg) -> noseDropRef 0.95 (72 deg))
+  //     hard   = smoothstep(hit magnitude, noseMagFloor 0.55 -> noseMagRef 1.20)
+  //     wear  += noseWear * steep * hard
+  // Measured: 12 ordinary nose-down landings (pitch -10..-30 deg, 1-2 m drops) -> 0.000 wear; a
+  // deliberately perpendicular hard slam (60-80 deg nose-down, 3-5 m drop) -> 0.11-0.22 each, so
+  // 6-9 of the worst kind fail it. The 4WS mode-swap and bang-bang reversal rows also only count
+  // REAL steer-mode changes (not the A/D hold-to-engage quick turn) and need more road speed.
   tie: {
-    noseDrop: 0.06,       // -sin(pitch) that counts as nose-down (3.4 deg)
-    noseWear: 0.17,       // per nose-down front hit at full magnitude  => ~8 landings
+    noseDrop: 0.72,       // -sin(pitch) where wear STARTS (46 deg nose-down = near perpendicular)
+    noseDropRef: 0.95,    // 72 deg nose-down = a "full" perpendicular hit (the gate's far end)
+    noseMagFloor: 0.55,   // hit magnitude below which a slam never touches the rod (drop ~6.1 m/s)
+    noseMagRef: 1.20,     // ...and the magnitude that counts as full (drop speed ~10.3 m/s)
+    noseWear: 0.22,       // per perpendicular slam at full magnitude/steepness
     lockAngle: 0.30,      // rad of steer angle that counts as "at lock"
-    latAccel: 9.0,        // m/s² lateral acceleration step that counts as an obstacle hit
-    latAccelRef: 18.0,    // the value that counts as a full hit
-    lockWear: 0.085,      // per obstacle hit at lock
-    modeSwapSpeed: 5.0,   // m/s at which a steer-mode change is a slam
-    modeSwapWear: 0.055,  // per mode change at speed
-    throwSpeed: 7.0,      // m/s at which a bang-bang steering reversal is a slam
-    throwWear: 0.035,     // per reversal at speed
+    latAccel: 12.0,       // m/s² lateral acceleration step that counts as a real obstacle hit
+    latAccelRef: 26.0,    // the value that counts as a full hit
+    lockWear: 0.075,      // per obstacle hit at lock
+    modeSwapSpeed: 7.0,   // m/s at which a REAL steer-mode change is a slam
+    modeSwapWear: 0.045,  // per mode change at speed
+    throwSpeed: 9.0,      // m/s at which a bang-bang steering reversal is a slam
+    throwWear: 0.030,     // per reversal at speed
     fxLo: 0.34,
     authorityMin: 0.35,   // steering authority left at failure
     wanderMax: 0.25,      // rad of wander amplitude at failure (±14 deg)
     wanderRate: 1.9,      // rad/s the slow random walk can move a wheel
     flopEvery: 0.55,      // s between the chance of a flop (a fast swing to the other side)
+  },
+
+  // ---------------------------------------------------------------- 4-link (rear) ----
+  // The four link bars locate the rear axle. They take the twist when the truck comes down
+  // NOSE-FIRST on ONE front corner while it is rolled and/or sliding sideways: the front corner
+  // eats the vertical hit, the rear axle has to fight the twist through the links. A flat
+  // four-wheel landing, a two-wheel landing, a tail-down landing and any clean jump add nothing.
+  //     nose  = smoothstep(-sin(pitch), noseDrop 0.06 -> noseDropRef 0.30)      (coming down nose-first)
+  //     side  = max(smoothstep(|sin roll|, rollMin -> rollRef), smoothstep(|latMps|, latMin -> latRef))
+  //     hard  = smoothstep(hit magnitude, magFloor -> magRef)
+  //     asym  = 1.0 when ONE corner carries the truck, 0.5 when two do (maxLoaded 2)
+  //     wear += link.wear * nose * side * hard * asym
+  // Measured: a 3 m drop onto one front corner, rolled 20 deg and sliding 3 m/s -> 0.14-0.19, so
+  // 6-7 of those bend the link; 40 flat/four-wheel jumps and a normal lap -> 0.000.
+  // FAILED = the truck pulls to the side the link bent towards, for the rest of the run:
+  //   linkSide +1 = pulls LEFT (a LEFT front corner landing), -1 = pulls RIGHT.
+  // Two levers, both applied every step by src/truck.ts:
+  //   linkSteer  the rear axle is skewed (both rear wheels steered): the dog-track / crab look.
+  //              A rear-only steer of +a yaws the truck RIGHT (r = -a*v/L), so a LEFT pull writes
+  //              a NEGATIVE rear steer — the axle visibly toed the other way while the truck
+  //              turns into the bend.
+  //   linkYaw    a constant yaw torque about the body's up axis, scaled by forward speed in
+  //              truck.ts, so the pull is speed-independent-ish and never spins it on the spot.
+  //              +Y torque yaws RIGHT (nose toward +X), so a LEFT pull writes a NEGATIVE torque.
+  link: {
+    noseDrop: 0.06,       // -sin(pitch): must be coming down nose-first
+    noseDropRef: 0.30,    // ...this steep counts as a full nose-first landing
+    rollMin: 0.085,       // |sin(roll)| where the landing counts as rolled (~5 deg)
+    rollRef: 0.30,        // ...this much roll counts as full (~17 deg)
+    latMin: 1.2,          // m/s of body lateral speed that counts as sideways
+    latRef: 4.0,          // ...this much counts as full
+    maxLoaded: 2,         // corners carrying the truck: 1 = alone (full), 2 = shared, 3-4 = nothing
+    magFloor: 0.30,       // hit magnitude where wear starts (drop speed ~4.5 m/s, 0.9 m)
+    magRef: 0.90,         // ...and the magnitude that counts as full (drop speed ~8.4 m/s, 3.6 m)
+    wear: 0.28,           // per bad landing at full magnitude => 5-6 bend the link (measured 6)
+    fxLo: 0.34,           // wear where the truck starts to pull
+    pullSteer: 0.055,     // rad the rear axle is skewed at failure (crab / dog-track look, 3.2 deg)
+    pullYaw: 3200,        // N·m of constant yaw torque at failure (see truck.ts: speed-scaled)
+    yawRefSpeed: 9.0,     // m/s of forward speed at which that torque is fully applied
   },
 
   // ---------------------------------------------------------------- rear axle ----
@@ -194,7 +252,7 @@ export const DAMAGE = {
   },
 
   /** Bit per subsystem in `failed()`. */
-  bits: { ring: 1, trans: 2, engine: 4, rear: 8, tieFL: 16, tieFR: 32, wheel: [64, 128, 256, 512] },
+  bits: { ring: 1, trans: 2, engine: 4, rear: 8, tieFL: 16, tieFR: 32, wheel: [64, 128, 256, 512], link: 1024 },
 } as const;
 
 // --------------------------------------------------------------------------- types ----
@@ -234,6 +292,10 @@ export interface TruckDamageHooks {
   drag: number[];
   /** True once a wheel's visual must be thrown outboard and stopped spinning. */
   wheelLost: boolean[];
+  /** rad added to BOTH rear wheels' steer angle: a bent 4-link's axle skew (0 = stock). */
+  linkSteer: number;
+  /** N·m of constant yaw torque about the body's up axis: the pull a bent 4-link leaves (0 = none). */
+  linkYaw: number;
   // ---- audio / HUD only (never read by the physics) ----
   /** 0..1 gear whine / grind level (ring & pinion, transmission). */
   grind: number;
@@ -258,6 +320,12 @@ export interface DamageInput {
   fwdY: number;
   /** up-axis y: 1 upright, -1 on the roof. */
   upY: number;
+  /** sin(roll): the body's right axis y (+ = the right side is high, i.e. rolled to the left). */
+  rollSin: number;
+  /** rad/s of yaw about the body's up axis (+ = the nose swinging right). */
+  yawRate: number;
+  /** True while the A/D hold-to-engage quick turn owns the steer mode (not a player mode change). */
+  quickTurn: boolean;
   limiterCut: boolean;
   /** 0 = FWD, 1 = 4WS, 2 = CRAB. */
   steerMode: number;
@@ -278,7 +346,7 @@ export interface DamageInput {
 export function newDamageInput(): DamageInput {
   return {
     dt: 1 / 120, throttle: 0, right: 0, rpm: 0, gear: 1,
-    fwdMps: 0, latMps: 0, speedMps: 0, vy: 0, fwdY: 0, upY: 1,
+    fwdMps: 0, latMps: 0, speedMps: 0, vy: 0, fwdY: 0, upY: 1, rollSin: 0, yawRate: 0, quickTurn: false,
     limiterCut: false, steerMode: 0,
     suspLen: [0, 0, 0, 0], shaftVel: [0, 0, 0, 0], loaded: [0, 0, 0, 0],
     slip: [0, 0, 0, 0], steer: [0, 0, 0, 0], clutch: 1,
@@ -289,14 +357,17 @@ export interface DamageState {
   enabled: boolean;
   /** 1 = failed (see DAMAGE.bits). */
   failed: number;
-  wear: { ring: number; trans: number; engine: number; rear: number; wheel: number[]; tie: number[] };
-  stage: { ring: string; trans: string; engine: string; rear: string; wheel: string[]; tie: string[] };
+  wear: { ring: number; trans: number; engine: number; rear: number; wheel: number[]; tie: number[]; link: number };
+  stage: { ring: string; trans: string; engine: string; rear: string; wheel: string[]; tie: string[]; link: string };
+  /** 4-link bend direction: +1 = pulls LEFT, -1 = pulls RIGHT, 0 = not bent yet. */
+  linkSide: number;
   worst: number;
   events: Record<string, number>;
   effects: {
     power: number; steerAuthority: number; clutchScale: number; shiftScale: number;
     rearTorqueRatio: number; rearSplit: number; radiusScale: number[]; gripScale: number[];
-    travelScale: number[]; drag: number[]; grind: number; sputter: number;
+    travelScale: number[]; drag: number[]; linkSteer: number; linkYaw: number;
+    grind: number; sputter: number;
   };
 }
 
@@ -332,6 +403,7 @@ export class DamageModel {
     radiusScale: [1, 1, 1, 1], gripScale: [1, 1, 1, 1],
     travelScale: [1, 1, 1, 1], drag: [0, 0, 0, 0],
     wheelLost: [false, false, false, false],
+    linkSteer: 0, linkYaw: 0,
     grind: 0, sputter: 0, backfire: 0,
   };
 
@@ -342,6 +414,10 @@ export class DamageModel {
   private wRear = 0;
   private readonly wWheel = [0, 0, 0, 0];
   private readonly wTie = [0, 0];
+  /** 4-link wear, and the side it bent towards (+1 = pulls LEFT, -1 = pulls RIGHT, latched). */
+  private wLink = 0;
+  private linkSide = 0;
+  private linkLatched = false;
 
   /** Event counters (deterministic; what the HUD and the probes read). */
   readonly events = {
@@ -351,6 +427,7 @@ export class DamageModel {
     cornerHits: 0, stuffs: 0, landings: 0,
     noseDowns: 0, tieLockHits: 0, modeSwaps: 0, steerThrows: 0,
     tailDowns: 0, reverseShocks: 0,
+    linkHits: 0, linkBent: 0,
   };
 
   // ---- per-step memory (all fixed, no allocations) ----
@@ -358,6 +435,7 @@ export class DamageModel {
   /** Sign of the last gear the box was actually IN (it passes through neutral on a reverse throw). */
   private gearDir = 0;
   private prevMode = 0;
+  private prevQuick = false;
   private prevRight = 0;
   private prevLat = 0;
   private prevFwd = 0;
@@ -394,16 +472,24 @@ export class DamageModel {
     this.reset();
   }
 
-  /** Zero every wear value, counter and transient. Call on run start / `__MJ.reset()`. */
-  reset(): void {
+  /**
+   * Zero every wear value, counter and transient. Call on run start / `__MJ.reset()`.
+   * `keepLink` leaves the 4-link alone: a BENT 4-link is not repairable during a run (the R-key
+   * respawn re-uses this path, and straightening the link there would undo the permanent pull),
+   * so only a fresh run clears it. `__MJ.damage.reset()` and `Game.onRunStart` pass nothing.
+   */
+  reset(keepLink = false): void {
     this.wRing = 0; this.wTrans = 0; this.wEngine = 0; this.wRear = 0;
     for (let i = 0; i < 4; i++) { this.wWheel[i] = 0; this.wander[i] = 0; this.wanderTarget[i] = 0; this.gap[i] = 0; }
     this.wTie[0] = 0; this.wTie[1] = 0;
+    // a bent 4-link is only straightened between runs — this is the ONLY place it clears
+    if (!keepLink) { this.wLink = 0; this.linkSide = 0; this.linkLatched = false; }
     const e = this.events;
     e.slams = 0; e.spinShocks = 0; e.launches = 0; e.limiterHits = 0; e.overrevS = 0; e.stalls = 0;
     e.bangs = 0; e.cornerHits = 0; e.stuffs = 0; e.landings = 0; e.noseDowns = 0; e.tieLockHits = 0;
     e.modeSwaps = 0; e.steerThrows = 0; e.tailDowns = 0; e.reverseShocks = 0;
-    this.prevGear = 0; this.gearDir = 0; this.prevMode = 0; this.prevRight = 0; this.prevLat = 0;
+    e.linkHits = 0; if (!keepLink) e.linkBent = 0;
+    this.prevGear = 0; this.gearDir = 0; this.prevMode = 0; this.prevQuick = false; this.prevRight = 0; this.prevLat = 0;
     this.prevFwd = 0; this.prevThr = 0; this.prevLimiter = false; this.prevStalled = false;
     this.launching = false; this.spinPeak = 0; this.spinT = 0;
     this.vyMin = 0; this.vyT = 0;
@@ -424,6 +510,7 @@ export class DamageModel {
       x.radiusScale[i] = 1; x.gripScale[i] = 1; x.travelScale[i] = 1; x.drag[i] = 0;
       x.wheelLost[i] = false;
     }
+    x.linkSteer = 0; x.linkYaw = 0;
     x.grind = 0; x.sputter = 0; x.backfire = 0;
   }
 
@@ -448,6 +535,7 @@ export class DamageModel {
     if (this.wRear >= F) m |= B.rear;
     if (this.wTie[0] >= F) m |= B.tieFL;
     if (this.wTie[1] >= F) m |= B.tieFR;
+    if (this.wLink >= F) m |= B.link;
     for (let i = 0; i < 4; i++) if (this.wWheel[i] >= F) m |= B.wheel[i];
     return m;
   }
@@ -625,10 +713,42 @@ export class DamageModel {
 
         const front = i < 2;
         const side = i % 2;                     // 0 = left (FL/BL), 1 = right (FR/BR)
-        if (front && -s.fwdY >= T.tie.noseDrop) {
-          // ---- tie rod: nose-down landing on that front corner ----
-          this.wTie[side] = Math.min(1.2, this.wTie[side] + T.tie.noseWear * mag);
-          this.events.noseDowns++;
+        const noseDown = -s.fwdY;               // + = coming down nose-first
+        if (front && noseDown >= T.tie.noseDrop) {
+          // ---- tie rod: a near-PERPENDICULAR nose-first slam on that front corner ----
+          // Two independent smoothstepped gates (see DAMAGE.tie): the truck has to be coming down
+          // almost vertically (>= 46 deg nose-down) AND the hit has to be hard (a ~2 m+ drop onto
+          // that corner). An ordinary nose-down landing, a moderate jump or a flat drop sits below
+          // one or both gates and adds EXACTLY nothing.
+          const steep = ramp(noseDown, T.tie.noseDrop, T.tie.noseDropRef);
+          const hard = ramp(mag, T.tie.noseMagFloor, T.tie.noseMagRef);
+          const tieAdd = T.tie.noseWear * steep * hard;
+          if (tieAdd > 1e-4) {
+            this.wTie[side] = Math.min(1.2, this.wTie[side] + tieAdd);
+            this.events.noseDowns++;
+          }
+        }
+        if (front && loadedCount <= T.link.maxLoaded) {
+          // ---- 4-link: nose-first landing on ONE front corner with the body rolled / sideways ----
+          // The front corner eats the vertical hit and the rear axle has to fight the twist through
+          // the links. All three terms are smoothstepped, so a flat or two-wheel landing is 0.
+          const sideTerm = Math.max(
+            ramp(Math.abs(s.rollSin), T.link.rollMin, T.link.rollRef),
+            ramp(latAbs, T.link.latMin, T.link.latRef));
+          const hardL = ramp(mag, T.link.magFloor, T.link.magRef);
+          const noseL = ramp(noseDown, T.link.noseDrop, T.link.noseDropRef);
+          const asym = loadedCount <= 1 ? 1 : 0.5;
+          const linkAdd = T.link.wear * noseL * sideTerm * hardL * asym;
+          if (linkAdd > 1e-4) {
+            this.wLink = Math.min(1.2, this.wLink + linkAdd);
+            this.events.linkHits++;
+            // the side latches on the FIRST bad landing: whatever bent it, it stays bent that way
+            if (!this.linkLatched) {
+              this.linkLatched = true;
+              this.linkSide = side === 0 ? 1 : -1;      // LEFT front corner -> pulls LEFT
+            }
+            if (this.wLink >= T.failed) this.events.linkBent = 1;
+          }
         }
         if (!front && s.fwdY >= T.rear.tailUp) {
           // ---- rear axle: tail-down landing ----
@@ -654,8 +774,12 @@ export class DamageModel {
           this.events.tieLockHits++;
         }
       }
-      // ---- tie rod: 4WS slam (a steer-mode change at speed) ----
-      if (s.steerMode !== this.prevMode && spd > T.tie.modeSwapSpeed) {
+      // ---- tie rod: 4WS slam (a REAL steer-mode change at speed) ----
+      // The A/D hold-to-engage quick turn swaps the physics steer mode in and out every time the
+      // player holds it, so it is excluded (main.ts marks it `quickTurn`): only the player's own
+      // R / touch-button mode change counts, and it now needs real road speed.
+      if (s.steerMode !== this.prevMode && !s.quickTurn && !this.prevQuick
+        && spd > T.tie.modeSwapSpeed) {
         this.wTie[0] = Math.min(1.2, this.wTie[0] + T.tie.modeSwapWear);
         this.wTie[1] = Math.min(1.2, this.wTie[1] + T.tie.modeSwapWear);
         this.events.modeSwaps++;
@@ -685,6 +809,7 @@ export class DamageModel {
     // ---- remember this step ----
     this.prevGear = gear;
     this.prevMode = s.steerMode;
+    this.prevQuick = s.quickTurn;
     this.prevRight = s.right;
     this.prevLat = s.latMps;
     this.prevFwd = fwd;
@@ -843,6 +968,20 @@ export class DamageModel {
       for (let i = 2; i < 4; i++) e.gripScale[i] *= g;
     }
 
+    // ---- 4-link: the rear axle is skewed and the truck PULLS to the side it bent towards ----
+    // Two levers, and they act in opposite directions: a rear-only steer of +a yaws the truck the
+    // OTHER way (r = -a*v/L), so the axle visibly toes away from the bend while the truck turns
+    // into it — that is the dog-track look of a bent 4-link. `linkSide` +1 = pulls LEFT, and in
+    // this frame a positive steer angle and a positive torque about the up axis both yaw LEFT.
+    const linkR = ramp(this.wLink, T.link.fxLo, T.failed);
+    if (linkR > 0.001 && this.linkSide !== 0) {
+      e.linkYaw = T.link.pullYaw * this.linkSide * linkR;
+      e.linkSteer = -T.link.pullSteer * this.linkSide * linkR;
+    } else {
+      e.linkYaw = 0;
+      e.linkSteer = 0;
+    }
+
     // ---- audio: gear whine / grind from both gear-mesh failures ----
     e.grind = clamp01(Math.max(ringR * 0.9, transR * 0.75));
   }
@@ -856,8 +995,9 @@ export class DamageModel {
       ring: this.wRing, trans: this.wTrans, engine: this.wEngine, rear: this.wRear,
       wheel: [this.wWheel[0], this.wWheel[1], this.wWheel[2], this.wWheel[3]],
       tie: [this.wTie[0], this.wTie[1]],
+      link: this.wLink,
     };
-    const worst = Math.max(w.ring, w.trans, w.engine, w.rear, w.wheel[0], w.wheel[1], w.wheel[2], w.wheel[3], w.tie[0], w.tie[1]);
+    const worst = Math.max(w.ring, w.trans, w.engine, w.rear, w.wheel[0], w.wheel[1], w.wheel[2], w.wheel[3], w.tie[0], w.tie[1], w.link);
     const e = this.effects;
     return {
       enabled: this.enabled,
@@ -867,7 +1007,9 @@ export class DamageModel {
         ring: stageOf(w.ring), trans: stageOf(w.trans), engine: stageOf(w.engine), rear: stageOf(w.rear),
         wheel: [stageOf(w.wheel[0]), stageOf(w.wheel[1]), stageOf(w.wheel[2]), stageOf(w.wheel[3])],
         tie: [stageOf(w.tie[0]), stageOf(w.tie[1])],
+        link: stageOf(w.link),
       },
+      linkSide: this.linkSide,
       worst,
       events: { ...this.events },
       effects: {
@@ -877,13 +1019,17 @@ export class DamageModel {
         gripScale: [e.gripScale[0], e.gripScale[1], e.gripScale[2], e.gripScale[3]],
         travelScale: [e.travelScale[0], e.travelScale[1], e.travelScale[2], e.travelScale[3]],
         drag: [e.drag[0], e.drag[1], e.drag[2], e.drag[3]],
+        linkSteer: e.linkSteer, linkYaw: e.linkYaw,
         grind: e.grind, sputter: e.sputter,
       },
     };
   }
 
-  /** Compact HUD summary: 10 pips (ring, trans, engine, rear, 4 wheels, 2 tie rods). */
-  hud(): { enabled: boolean; worst: number; pips: number[]; failed: number; stages: number[] } {
+  /** Compact HUD summary: 10 pips (ring, trans, engine, rear, 4 wheels, 2 tie rods) + the 4-link. */
+  hud(): {
+    enabled: boolean; worst: number; pips: number[]; failed: number; stages: number[];
+    link: number; linkStage: number; linkSide: number;
+  } {
     // pip order: engine, trans, ring, rear, FL, FR, BL, BR, tieL, tieR
     const pips = [this.wEngine, this.wTrans, this.wRing, this.wRear,
       this.wWheel[0], this.wWheel[1], this.wWheel[2], this.wWheel[3], this.wTie[0], this.wTie[1]];
@@ -895,12 +1041,22 @@ export class DamageModel {
       if (v > worst) worst = v;
       stages.push(v >= DAMAGE.failed ? 3 : v >= DAMAGE.critical ? 2 : v >= DAMAGE.worn ? 1 : 0);
     }
+    if (this.wLink > worst) worst = this.wLink;
     if (this.enabled) failed = this.failed();
-    return { enabled: this.enabled, worst, pips, failed, stages };
+    return {
+      enabled: this.enabled, worst, pips, failed, stages,
+      link: this.wLink,
+      linkStage: this.wLink >= DAMAGE.failed ? 3 : this.wLink >= DAMAGE.critical ? 2 : this.wLink >= DAMAGE.worn ? 1 : 0,
+      linkSide: this.linkSide,
+    };
   }
 
-  /** Direct wear write (probe / test helper: stage a subsystem without staging its events). */
-  forceWear(which: 'ring' | 'trans' | 'engine' | 'rear' | 'wheel' | 'tie', value: number, index = 0): void {
+  /**
+   * Direct wear write (probe / test helper: stage a subsystem without staging its events).
+   * `index` selects the wheel for 'wheel', and the bend side for 'link' (0 = pulls LEFT,
+   * 1 = pulls RIGHT — the side of the front corner that landed).
+   */
+  forceWear(which: 'ring' | 'trans' | 'engine' | 'rear' | 'wheel' | 'tie' | 'link', value: number, index = 0): void {
     const v = Math.max(0, Math.min(1.2, Number.isFinite(value) ? value : 0));
     if (which === 'ring') this.wRing = v;
     else if (which === 'trans') this.wTrans = v;
@@ -908,6 +1064,16 @@ export class DamageModel {
     else if (which === 'rear') this.wRear = v;
     else if (which === 'wheel') this.wWheel[Math.max(0, Math.min(3, index | 0))] = v;
     else if (which === 'tie') { this.wTie[0] = v; this.wTie[1] = v; }
+    else if (which === 'link') {
+      this.wLink = v;
+      if (v > 0) {
+        this.linkSide = (index | 0) === 1 ? -1 : 1;
+        this.linkLatched = true;
+      } else {
+        this.linkSide = 0;
+        this.linkLatched = false;
+      }
+    }
   }
 }
 

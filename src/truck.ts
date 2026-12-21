@@ -2064,6 +2064,7 @@ export function createTruck(
     radiusScale: [1, 1, 1, 1], gripScale: [1, 1, 1, 1],
     travelScale: [1, 1, 1, 1], drag: [0, 0, 0, 0],
     wheelLost: [false, false, false, false],
+    linkSteer: 0, linkYaw: 0,
     grind: 0, sputter: 0, backfire: 0,
   };
   /** The tyre radius the tuning asks for, per wheel — damage scales this, never the reverse. */
@@ -2181,6 +2182,13 @@ export function createTruck(
   const damperForceVec = new Jolt.Vec3(0, 0, 0);
   /** Scratch vector for the roll damper's torque (see ROLL_DAMPING). */
   const rollTorqueVec = new Jolt.Vec3(0, 0, 0);
+  /** Scratch vector for the bent 4-link's yaw pull (src/damage.ts `linkYaw`). */
+  const linkYawVec = new Jolt.Vec3(0, 0, 0);
+  /** m/s of forward speed at which the 4-link's pull torque is fully applied. Mirrors
+   *  `DAMAGE.link.yawRefSpeed` (src/damage.ts) — kept local so truck.ts never imports the model. */
+  const LINK_PULL_REF_SPEED = 9.0;
+  /** Cap on that speed term, so a flat-out run cannot get a runaway pull. */
+  const LINK_PULL_MAX_GAIN = 1.35;
   /** Scratch vector + point for a fallen wheel's drag in the dirt (see the wheel-damage block). */
   const dragVec = new Jolt.Vec3(0, 0, 0);
   const dragPointJ = new Jolt.RVec3(0, 0, 0);
@@ -2362,6 +2370,31 @@ export function createTruck(
       }
     }
 
+    // ---- a bent 4-link PULLS (src/damage.ts `linkYaw`) ----
+    // The constant yaw torque a bent link leaves, about the body's own up axis. It is scaled by
+    // the SIGNED forward speed (so a parked truck is not spun on the spot, the pull grows with
+    // speed and reverses when the truck reverses — exactly what the skewed rear axle does), and
+    // capped so a flat-out run cannot run away. One compare per step when the link is straight.
+    const linkYaw = damage.linkYaw;
+    if (linkYaw !== 0 && Number.isFinite(linkYaw) && typeof body.AddTorque === 'function') {
+      const ux = 2 * (qx * qy - qw * qz);
+      const uy = 1 - 2 * (qx * qx + qz * qz);
+      const uz = 2 * (qy * qz + qw * qx);
+      const bv = body.GetLinearVelocity();
+      const fwdAxisX = 2 * (qx * qz + qw * qy);
+      const fwdAxisY = 2 * (qy * qz - qw * qx);
+      const fwdAxisZ = 1 - 2 * (qx * qx + qy * qy);
+      const fwdSpeed = bv.GetX() * fwdAxisX + bv.GetY() * fwdAxisY + bv.GetZ() * fwdAxisZ;
+      let gain = fwdSpeed / LINK_PULL_REF_SPEED;
+      if (gain > LINK_PULL_MAX_GAIN) gain = LINK_PULL_MAX_GAIN;
+      else if (gain < -LINK_PULL_MAX_GAIN) gain = -LINK_PULL_MAX_GAIN;
+      const pull = linkYaw * gain;
+      if (pull !== 0) {
+        linkYawVec.Set(ux * pull, uy * pull, uz * pull);
+        body.AddTorque(linkYawVec);
+      }
+    }
+
     // ---- speed-sensitive steering (see STEER_* above) lives in updateSteering(), called from
     // drive(): Jolt takes ONE steer input for four wheels, so the per-wheel angles (and the
     // tie-rod wander a failed tie rod adds) are written per wheel there.
@@ -2382,8 +2415,13 @@ export function createTruck(
     const lv = body.GetLinearVelocity();
     const speedMps = Math.hypot(lv.GetX(), lv.GetY(), lv.GetZ());
     const scale = steerSpeedScale(speedMps) * damage.steerAuthority;
+    // A bent 4-link has skewed the rear axle: both rear wheels carry that toe, which is the
+    // dog-track / crab look AND (because a rear-only steer turns the truck the other way) part of
+    // the permanent pull src/damage.ts's `linkSteer` asks for. Zero when the link is straight.
+    const rearSkew = damage.linkSteer;
     for (let i = 0; i < 4; i++) {
-      const angle = -right * steerBase[i] * scale + damage.steerOffset[i];
+      const skew = i >= WHEEL_BL ? rearSkew : 0;
+      const angle = -right * steerBase[i] * scale + damage.steerOffset[i] + skew;
       wheelSettings[i].mMaxSteerAngle = -angle;
     }
   }
@@ -2444,6 +2482,17 @@ export function createTruck(
       s.vy = vy;
       s.fwdY = fy;                                   // sin(pitch): + = nose up
       s.upY = 1 - 2 * (qx * qx + qz * qz);           // body up-axis y
+      // roll: the body's right axis y (+ = the right side is high = rolled to the left). The
+      // 4-link reads this with the pitch to tell a rolled nose-first landing from a flat one.
+      s.rollSin = ry;
+      // yaw rate about the body's own up axis (the body's up axis in world = matrix column 2)
+      {
+        const ux = 2 * (qx * qy - qw * qz);
+        const uy = 1 - 2 * (qx * qx + qz * qz);
+        const uz = 2 * (qy * qz + qw * qx);
+        const av = body.GetAngularVelocity();
+        s.yawRate = av.GetX() * ux + av.GetY() * uy + av.GetZ() * uz;
+      }
       s.rpm = engine.GetCurrentRPM();
       s.gear = transmission.GetCurrentGear();
       s.throttle = truck.lastInput.forward;

@@ -146,13 +146,25 @@ export class Ui {
   private chBottom: HTMLElement | null = null;
   private chBottomUntil = 0;
 
-  // mechanical-damage indicator cache (filled on first setDamage call)
+  // mechanical-damage schematic cache (filled on first setDamage call)
   private dmgCached = false;
   private dmgEl: HTMLElement | null = null;
-  private dmgPips: (HTMLElement | null)[] = [];
-  /** Last stage class written per pip, so a HUD tick that changed nothing writes nothing. */
-  private dmgLastStage: number[] = [-1, -1, -1, -1, -1, -1, -1, -1, -1, -1];
-  private dmgOn = false;
+  private dmgListEl: HTMLElement | null = null;
+  private dmgTipEl: HTMLElement | null = null;
+  /** The coloured parts, in the model's pip order + the 4-link last. */
+  private dmgParts: HTMLElement[] = [];
+  /** Names for the legend, same order as `dmgParts`. */
+  private dmgNames: string[] = [];
+  /** Last stage written per part (index 0..3, -1 = unknown yet), so a tick that changed nothing
+   *  writes nothing at all. */
+  private dmgLastStage: number[] = [];
+  /** Last wear (0..1) per part, for the hover / tap label. */
+  private dmgWear: number[] = [];
+  private dmgHot = false;
+  private dmgInfo = false;
+  private dmgListHtml = '';
+  private dmgBent = '';
+  private dmgTipTimer = 0;
 
   // scorecard element cache
   private scCached = false;
@@ -467,44 +479,131 @@ export class Ui {
   }
 
   /**
-   * Mechanical-damage indicator (src/damage.ts): ten tiny pips — engine, transmission, ring &
-   * pinion, rear axle, the four wheels, the two tie rods. The panel is hidden while every
-   * subsystem is healthy, so a clean truck shows nothing at all. Stage → colour: worn amber,
-   * critical orange, failed red (pulsing). Safe to call every HUD tick with a partial object.
+   * Mechanical-damage schematic (src/damage.ts): ONE small top-down truck whose parts are coloured
+   * by their own state — green healthy, yellow worn, amber critical, red failed — plus a legend of
+   * what is actually broken and, once the 4-link is bent, an arrow showing which way it pulls.
+   * Collapsed and dim while every subsystem is healthy (class `.hot` off); prominent the moment
+   * something is worn. Safe to call every HUD tick with a partial object: it writes only what
+   * changed, and nothing at all while nothing has changed.
    */
-  setDamage(d: { enabled?: boolean; worst?: number; stages?: number[] }) {
+  setDamage(d: {
+    enabled?: boolean; worst?: number; stages?: number[];
+    link?: number; linkStage?: number; linkSide?: number;
+  }) {
     if (!this.dmgCached) {
       this.dmgEl = $('dmg');
-      const wrap = $('dmgPips');
-      this.dmgPips = [];
-      if (wrap) {
-        const kids = wrap.children;
-        for (let i = 0; i < kids.length; i++) this.dmgPips.push(kids[i] as HTMLElement);
+      this.dmgListEl = $('dmgList');
+      this.dmgTipEl = $('dmgTip');
+      // order = the model's pip order (engine, trans, ring, rear, FL, FR, BL, BR, tie L, tie R) + link
+      const ids = ['dmEng', 'dmTrans', 'dmRing', 'dmRear', 'dmW0', 'dmW1', 'dmW2', 'dmW3', 'dmTieL', 'dmTieR', 'dmLink'];
+      this.dmgNames = ['ENGINE', 'TRANS', 'RING', 'REAR', 'WHEEL FL', 'WHEEL FR', 'WHEEL BL', 'WHEEL BR', 'TIE L', 'TIE R', '4-LINK'];
+      this.dmgParts = [];
+      for (const id of ids) {
+        const el = $(id);
+        this.dmgParts.push(el as HTMLElement);
+        if (el) {
+          const nm = this.dmgNames[this.dmgParts.length - 1];
+          const idx = this.dmgParts.length - 1;
+          // hover (desktop) shows the label; a tap (touch) shows it for a moment and clears it
+          el.addEventListener('pointerover', () => this.dmgTip(nm, idx));
+          el.addEventListener('pointerout', () => this.dmgTip('', -1));
+          el.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            this.dmgTip(nm, idx);
+            if (this.dmgTipTimer) clearTimeout(this.dmgTipTimer);
+            this.dmgTipTimer = window.setTimeout(() => this.dmgTip('', -1), 1800);
+          });
+        }
       }
+      this.dmgLastStage = new Array(this.dmgParts.length).fill(-1);
+      this.dmgWear = new Array(this.dmgParts.length).fill(0);
       this.dmgCached = true;
     }
+
     const stages = (d && d.stages) || [];
+    const pips = (d as { pips?: number[] } | undefined)?.pips || [];
     const worst = Number(d && d.worst) || 0;
-    const show = !!(d && d.enabled) && worst >= 0.30;
-    if (this.dmgEl && show !== this.dmgOn) {
-      this.dmgOn = show;
-      this.dmgEl.classList.toggle('on', show);
-    }
-    if (!show) {
-      // reset the cache so the next appearance repaints every pip
-      for (let i = 0; i < this.dmgLastStage.length; i++) this.dmgLastStage[i] = -1;
-      return;
-    }
-    for (let i = 0; i < this.dmgPips.length && i < 10; i++) {
-      const st = stages[i] | 0;
-      if (st === this.dmgLastStage[i]) continue;
-      this.dmgLastStage[i] = st;
-      const el = this.dmgPips[i];
+    const enabled = !!(d && d.enabled);
+    const n = this.dmgParts.length;
+
+    // ---- per-part colour classes (worn / crit / fail) ----
+    for (let i = 0; i < n; i++) {
+      const isLink = i === n - 1;
+      const st = isLink ? (d && d.linkStage) | 0 : (stages[i] | 0);
+      const v = enabled ? st : 0;
+      // exact wear, kept for the hover / tap label
+      this.dmgWear[i] = enabled ? (isLink ? (Number(d && d.link) || 0) : (Number(pips[i]) || 0)) : 0;
+      if (v === this.dmgLastStage[i]) continue;
+      this.dmgLastStage[i] = v;
+      const el = this.dmgParts[i];
       if (!el) continue;
-      el.classList.toggle('worn', st === 1);
-      el.classList.toggle('critical', st === 2);
-      el.classList.toggle('failed', st === 3);
+      el.classList.toggle('worn', v === 1);
+      el.classList.toggle('crit', v === 2);
+      el.classList.toggle('fail', v === 3);
     }
+
+    // ---- collapsed while healthy, prominent once anything is worn ----
+    const hot = enabled && worst >= 0.30;
+    if (hot !== this.dmgHot && this.dmgEl) {
+      this.dmgHot = hot;
+      this.dmgEl.classList.toggle('hot', hot);
+    }
+
+    // ---- the 4-link pull arrow: shown once the link is BENT, pointing the way it pulls ----
+    const bent = !enabled || (Number(d && d.link) || 0) < 1
+      ? ''
+      : ((Number(d && d.linkSide) || 0) > 0 ? 'l' : 'r');
+    if (bent !== this.dmgBent && this.dmgEl) {
+      this.dmgBent = bent;
+      this.dmgEl.classList.toggle('bent-l', bent === 'l');
+      this.dmgEl.classList.toggle('bent-r', bent === 'r');
+    }
+
+    // ---- legend: only the parts that are actually hurt, worst first ----
+    let html = '';
+    if (hot) {
+      const rows: Array<{ i: number; w: number; s: number }> = [];
+      for (let i = 0; i < n; i++) {
+        const w = this.dmgWear[i] || 0;
+        const s = i === n - 1 ? ((d && d.linkStage) as number) | 0 : (stages[i] | 0);
+        if (w >= 0.30) rows.push({ i, w, s });
+      }
+      rows.sort((a, b) => b.w - a.w);
+      const show = rows.slice(0, 4);
+      html = show.map((r) => {
+        let nm = this.dmgNames[r.i];
+        // once the 4-link is BENT its row also says which way it pulls (the arrow in the
+        // schematic points the same way): ← = left, → = right
+        if (r.i === n - 1 && r.s >= 3) nm += bent === 'l' ? ' \u2190' : bent === 'r' ? ' \u2192' : '';
+        return `<div class="s${r.s}">${nm} ${Math.round(Math.min(1, r.w) * 100)}%</div>`;
+      }).join('');
+      if (rows.length > show.length) html += `<div class="s${rows[show.length].s}">+${rows.length - show.length} MORE</div>`;
+    }
+    if (html !== this.dmgListHtml && this.dmgListEl) {
+      this.dmgListHtml = html;
+      this.dmgListEl.innerHTML = html;
+    }
+
+    const info = html !== '' || !!this.dmgTipEl?.textContent;
+    if (info !== this.dmgInfo && this.dmgEl) {
+      this.dmgInfo = info;
+      this.dmgEl.classList.toggle('info', info);
+    }
+  }
+
+  /** The little hover / tap label: part name + its wear, in `#dmgTip`. */
+  private dmgTip(name: string, idx: number) {
+    if (this.dmgTipTimer) { clearTimeout(this.dmgTipTimer); this.dmgTipTimer = 0; }
+    const tip = this.dmgTipEl;
+    if (!tip) return;
+    const text = idx >= 0 && name ? `${name} ${Math.round(Math.min(1, this.dmgWear[idx] || 0) * 100)}%` : '';
+    if (tip.textContent !== text) tip.textContent = text;
+    const on = text !== '' || this.dmgListHtml !== '';
+    if (on !== this.dmgInfo && this.dmgEl) {
+      this.dmgInfo = on;
+      this.dmgEl.classList.toggle('info', on);
+    }
+    this.dmgEl?.classList.toggle('tip', text !== '');
   }
 
   renderLeaderboard() {

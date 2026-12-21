@@ -129,6 +129,25 @@ const CAM_LOOK_Y = 1.9;
 const CAM_FOV_BASE = 58;
 const CAM_FOV_SPEED_GAIN = 0.22;
 const CAM_FOV_SPEED_CAP = 40; // mph
+/**
+ * Vertical FOV the lens eases to when the chase camera is NOT driving it (menu orbit, onboard).
+ * The chase cam is 58 -> ~67 with speed (above); onboard and the menu rest at 62.
+ */
+const CAM_FOV_REST = 62;
+/**
+ * ONBOARD (in-car) lens — the player asked to see more around them from the driver's seat, so the
+ * in-car view eases to a much wider lens than the chase rest: 62 -> 80 deg vertical (at 16:9 that
+ * is ~112 deg horizontal, and in phone portrait ~50 deg instead of ~31). The chase camera is
+ * untouched: it still runs CAM_FOV_BASE .. +speed.
+ *
+ * A wider lens alone was NOT enough: the old eye (local 0, 1.58, 0.50) sat in the middle of the
+ * cab, so the roof/pillars/shell filled 60-70 % of the frame at 62 AND at 82 (measured from
+ * screenshots — the truck clipped the lens at every FOV). The eye is now at the windscreen
+ * (0, 1.66, 0.95: 8 cm up, 45 cm forward, still under the 1.90 roof line): at 80 deg the truck's
+ * own structure covers 0 % of the sky/horizon and only the hood across the bottom ~20-30 % of the
+ * frame, which reads as a normal wide cockpit/hood view.
+ */
+const CAM_FOV_ONBOARD = 80;
 /** Landing shake: peak metres of jitter for a full-strength impact. */
 const CAM_SHAKE_MAX = 0.16;
 const CAM_SHAKE_DECAY = 7;
@@ -1069,7 +1088,9 @@ vec3 mjFinite3( vec3 c ) {
       const tel = document.getElementById('steerMode');
       if (tel) tel.textContent = `4WS: ${steerModes[steerModeIdx]}`;
     }
-    if (a === 'reset') resetTruck();
+    // R (mid-run respawn): the body/wear resets but a BENT 4-link stays bent for the rest of the
+    // run — `keepLink` is the one thing that survives a respawn (only a new run straightens it).
+    if (a === 'reset') resetTruck(true);
   });
 
   /**
@@ -1088,11 +1109,13 @@ vec3 mjFinite3( vec3 c ) {
     return TRUCK.suspMin + Math.max(0, travel) + radius + 0.03;
   }
 
-  function resetTruck() {
+  function resetTruck(keepLink = false) {
     // The event's start line: the track's spawn pad (arena.spawn.x/z, ground height arena.spawn.y).
     resetTruckTo(arena.spawn.x, arena.spawn.z, 0, arena.spawn.y);
-    // every reset is a fresh truck: zero the mechanical wear (src/damage.ts)
-    damageModel.reset();
+    // Every reset is a fresh truck: zero the mechanical wear (src/damage.ts) — EXCEPT the R-key
+    // respawn inside a run, which passes keepLink: a bent 4-link is a permanent pull for the rest
+    // of the run and only the countdown (Game.onRunStart) straightens it again.
+    damageModel.reset(keepLink === true);
   }
 
   /**
@@ -1977,6 +2000,9 @@ vec3 mjFinite3( vec3 c ) {
     // Everything it writes lands on `truck.damage` (the levers) for the next step's drive().
     damageSnap.dt = dt;
     truck.damageSnapshot(damageSnap);
+    // The A/D hold-to-engage quick turn owns the physics steer mode while it is held; the model
+    // must not read that as the player slamming the 4WS button (it used to wear the tie rods).
+    damageSnap.quickTurn = rearSteerQuick;
     damageModel.step(damageSnap);
     {
       const dmg = damageModel.effects;
@@ -2042,8 +2068,8 @@ vec3 mjFinite3( vec3 c ) {
   let menuAngle = 0;
 
   /** Ease the lens home when the chase cam is not driving it. */
-  function relaxFov(dt: number) {
-    camFov += (62 - camFov) * (1 - Math.exp(-dt * 4));
+  function relaxFov(dt: number, target = CAM_FOV_REST) {
+    camFov += (target - camFov) * (1 - Math.exp(-dt * 4));
     if (Math.abs(camera.fov - camFov) > 0.01) { camera.fov = camFov; camera.updateProjectionMatrix(); }
   }
 
@@ -2077,14 +2103,19 @@ vec3 mjFinite3( vec3 c ) {
     tmpF.normalize();
 
     if (camMode === 'onboard') {
-      // driver's eye line: inside the cab, above the dash and below the headliner (shell spans y 0.41-1.90)
-      tmpV.set(0, 1.58, 0.50).applyQuaternion(truck.root.quaternion).add(p);
+      // Driver's eye line: AT THE WINDSCREEN, above the dash and below the headliner (the shell
+      // spans local y 0.41-1.90). The old eye (0, 1.58, 0.50) sat mid-cab, so the truck's own
+      // roof/pillars/shell covered 60-70 % of the picture whatever the FOV — the lens looked
+      // embedded in the body. 8 cm higher and 45 cm forward clears all of it: only the hood
+      // shows along the bottom of the frame.
+      tmpV.set(0, 1.66, 0.95).applyQuaternion(truck.root.quaternion).add(p);
       camera.position.copy(tmpV);
       camera.quaternion.copy(truck.root.quaternion);
       const flip = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
       camera.quaternion.multiply(flip);
       camera.rotation.x -= 0.06;
-      relaxFov(dt);
+      // a WIDER lens from the driver's seat (the player asked to see more around them)
+      relaxFov(dt, CAM_FOV_ONBOARD);
       return;
     }
     const dist = CAM_DIST, height = CAM_HEIGHT;
@@ -2637,23 +2668,27 @@ vec3 mjFinite3( vec3 c ) {
         airPitchRate: assist.airPitchRate,
       };
     },
-    /** The truck's mechanical wear & failure model (src/damage.ts): the six subsystems. */
+    /** The truck's mechanical wear & failure model (src/damage.ts): the seven subsystems. */
     damage: {
       /** Full snapshot: wear per subsystem, stages, counters, lever positions, failed bitmask. */
       state() { return damageModel.state(); },
-      /** Zero every wear value and counter (a fresh truck). */
+      /** Zero every wear value and counter (a fresh truck — also straightens a bent 4-link). */
       reset() { damageModel.reset(); return damageModel.state(); },
       /** The SETTINGS switch: persists to localStorage `mj-damage-v1`; OFF = a new truck always. */
       setEnabled(on: boolean) { return setDamageEnabled(on); },
       get enabled() { return damageModel.enabled; },
       /** The one config object (thresholds, wear per event, effect ranges). */
       DAMAGE,
-      /** Stage a subsystem's wear directly (probe helper: skip the events, test the effects). */
-      forceWear(which: 'ring' | 'trans' | 'engine' | 'rear' | 'wheel' | 'tie', value: number, index = 0) {
+      /**
+       * Stage a subsystem's wear directly (probe helper: skip the events, test the effects).
+       * `index` picks the wheel for 'wheel' and the bend side for 'link' (0 = pulls LEFT,
+       * 1 = pulls RIGHT).
+       */
+      forceWear(which: 'ring' | 'trans' | 'engine' | 'rear' | 'wheel' | 'tie' | 'link', value: number, index = 0) {
         damageModel.forceWear(which, value, index);
         return damageModel.state();
       },
-      /** Compact HUD summary (10 pips + stages). */
+      /** Compact HUD summary (10 pips + stages + the 4-link and which way it pulls). */
       hud() { return damageModel.hud(); },
       /** The numbers the last counted corner hit used (tuning probes only). */
       probe() { return { ...damageModel.probe }; },
@@ -2742,7 +2777,7 @@ vec3 mjFinite3( vec3 c ) {
     syncViewport() { requestViewportSync('probe'); return { w: vpW, h: vpH, src: vpSrc }; },
     /** Hide/show the HUD + overlays for clean renders. */
     setUiVisible(v: boolean) {
-      for (const id of ['hud', 'menu', 'scorecard', 'countdown', 'touch', 'hint']) {
+      for (const id of ['hud', 'menu', 'scorecard', 'countdown', 'touch', 'hint', 'dmg']) {
         const el = document.getElementById(id);
         if (el) el.style.display = v ? '' : 'none';
       }
