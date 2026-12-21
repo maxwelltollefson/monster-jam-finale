@@ -73,5 +73,57 @@
   "lapLength": 257.74,
   "laps": 1,
   "method": "authored"
+ },
+ {
+  "id": "atlanta-2009-freestyle",
+  "name": "Atlanta 2009 Freestyle",
+  "date": "2026-12-21",
+  "bounds": {
+   "minX": -57.0,
+   "maxX": 82.0,
+   "minZ": -47.5,
+   "maxZ": 44.0
+  },
+  "source": "Atlanta2009.zip",
+  "level": "Atlanta2009freestyle"
+ },
+ {
+  "id": "atlanta-2009-racing",
+  "name": "Atlanta 2009 Racing",
+  "date": "2026-12-21",
+  "bounds": {
+   "minX": -57.0,
+   "maxX": 82.0,
+   "minZ": -47.5,
+   "maxZ": 44.0
+  },
+  "source": "Atlanta2009.zip",
+  "level": "Atlanta2009racing"
+ },
+ {
+  "id": "atlanta-25-freestyle",
+  "name": "Atlanta 2025 Freestyle",
+  "date": "2026-12-21",
+  "bounds": {
+   "minX": -241.182,
+   "maxX": 224.478,
+   "minZ": -156.06,
+   "maxZ": -101.46
+  },
+  "source": "ATL25FS.zip",
+  "level": "ATL25FS"
+ },
+ {
+  "id": "las-vegas-fs-mania",
+  "name": "Las Vegas Freestyle Mania",
+  "date": "2026-12-21",
+  "bounds": {
+   "minX": -114.75,
+   "maxX": 148.5,
+   "minZ": -186.0,
+   "maxZ": -83.25
+  },
+  "source": "LasVegasFSMania.zip",
+  "level": "VegasFSMania"
  }
 ]

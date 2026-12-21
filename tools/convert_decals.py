@@ -82,6 +82,12 @@ ZIP_PATH = os.environ.get("MJ_ZIP", "C:/Users/Leon/Downloads/Allegiant2026Fall.z
 
 MATERIALS_JSON = "levels/Allegiant2026Freestyle/art/decals/main.materials.json"
 
+# The decal material table actually used. None = read MATERIALS_JSON out of the archive. A level
+# may split its table across files (Atlanta 2009 keeps the dirt marks in art/decals/main.materials.json
+# and its paint in art/decals/TrackPaint/main.materials.json), so convert_track() hands main() a
+# merged dict here instead of a second code path.
+MATERIALS_TABLE = None
+
 # Provenance. `source` in decals.json is DERIVED from these (never a literal), so a track's file
 # can never claim another level's art. convert_track() fills both per track; the legacy
 # single-level path leaves them None and level_of() reads the level out of MATERIALS_JSON.
@@ -130,6 +136,17 @@ _DXGI_BGRA = {87, 88, 90, 91}    # B8G8R8A8 variants
 _DXGI_BC1 = {70, 71, 72}
 _DXGI_BC2 = {73, 74, 75}
 _DXGI_BC3 = {76, 77, 78}
+_DXGI_BC4 = {79, 80, 81}                      # BC4_TYPELESS / _UNORM / _SNORM (1 channel)
+
+
+def _bc1_as_bc3(blocks):
+    """BC1/DXT1 blocks (8 bytes: c0, c1, 32-bit indices) -> the 16-byte BC3 colour layout
+    `_decode_bc_color` reads (colour at 8..11, indices at 12..15). BC1's 2-bit palette is the
+    same table, so the colour half of a BC3 block is all a DXT1 texture carries."""
+    out = np.zeros((blocks.shape[0], 16), np.uint8)
+    out[:, 8:12] = blocks[:, 0:4]
+    out[:, 12:16] = blocks[:, 4:8]
+    return out
 
 
 def _rgb565(v):
@@ -246,28 +263,44 @@ def decode_dds(data):
         return Image.fromarray(arr[..., [2, 1, 0, 3]].copy(), "RGBA")
 
     if fourcc == b"DXT1" or dxgi in _DXGI_BC1:
-        kind = "bc1"
+        kind, bsz = "bc1", 8
     elif fourcc == b"DXT3" or dxgi in _DXGI_BC2:
-        kind = "bc2"
+        kind, bsz = "bc2", 16
     elif fourcc == b"DXT5" or dxgi in _DXGI_BC3:
-        kind = "bc3"
+        kind, bsz = "bc3", 16
+    elif fourcc in (b"BC4U", b"BC4S", b"ATI1") or dxgi in _DXGI_BC4:
+        kind, bsz = "bc4", 8
     else:
         px = width * height                        # BC3 = 1 B/px, BC1 = 0.5 B/px
         if len(payload) >= px:
-            kind = "bc3"
+            kind, bsz = "bc3", 16
         elif len(payload) >= px // 2:
-            kind = "bc1"
+            kind, bsz = "bc1", 8
         else:
             raise NotImplementedError(f"unsupported DDS (fourcc={fourcc!r} dxgi={dxgi})")
 
     nb = (width // 4) * (height // 4)
-    blk = np.frombuffer(payload[:nb * 16], np.uint8).reshape(nb, 16)
-    rgba = _decode_bc_color(blk)
-    if kind == "bc2":
-        rgba[..., 3] = _decode_bc2_alpha(blk).reshape(nb, 4, 4)
-    elif kind == "bc3":
-        rgba[..., 3] = _decode_bc3_alpha(blk).reshape(nb, 4, 4)
-    img = _blocks_to_image(rgba, width, height)
+    need = nb * bsz
+    if len(payload) < need:
+        # a truncated payload is not a decodable texture - say so instead of raising a reshape
+        # error from inside numpy (the caller then degrades that one tile)
+        raise ValueError("DDS %dx%d %s needs %d payload bytes, has %d"
+                         % (width, height, kind, need, len(payload)))
+    # A file may carry a full mip chain (BC4 4096x4096 is 8.4 MB + mips = 11.2 MB); the atlas only
+    # ever wants the top level, which is the first nb blocks.
+    blk = np.frombuffer(payload[:need], np.uint8).reshape(nb, bsz)
+    if kind == "bc4":
+        # one channel, same 8-byte ramp layout as BC3's alpha half: use it as grey + alpha so
+        # alpha_of() (which prefers the alpha channel when it varies) reads the mask
+        a = _decode_bc3_alpha(blk).reshape(nb, 4, 4)
+        img = _blocks_to_image(np.stack([a, a, a, a], axis=-1), width, height)
+    else:
+        rgba = _decode_bc_color(_bc1_as_bc3(blk) if kind == "bc1" else blk)
+        if kind == "bc2":
+            rgba[..., 3] = _decode_bc2_alpha(blk).reshape(nb, 4, 4)
+        elif kind == "bc3":
+            rgba[..., 3] = _decode_bc3_alpha(blk).reshape(nb, 4, 4)
+        img = _blocks_to_image(rgba, width, height)
     return Image.fromarray(np.clip(img + 0.5, 0, 255).astype(np.uint8), "RGBA")
 
 
@@ -363,7 +396,8 @@ def resize(arr, size):
 # ------------------------------------------------------------------- materials ----
 
 def read_materials(z):
-    doc = json.loads(z.read(MATERIALS_JSON).decode("utf-8", "replace"))
+    doc = MATERIALS_TABLE if MATERIALS_TABLE is not None else json.loads(
+        z.read(MATERIALS_JSON).decode("utf-8", "replace"))
     out = {}
     for name, m in doc.items():
         st = (m.get("Stages") or [{}])[0]
@@ -426,19 +460,28 @@ def build_groups(roads, mats, lv):
             hit = lv.resolve(m["base"])
             if hit is None:
                 sub = MISSING_BASE_SUBSTITUTE.get(bname)
-                if sub is None:
-                    raise KeyError(f"missing base map for {name}: {bname}")
-                note = f"{bname} is not in the archive -> {sub}"
-                hit = lv.find(sub)
+                if sub is not None:
+                    note = f"{bname} is not in the archive -> {sub}"
+                    hit = lv.find(sub)
                 if hit is None:
-                    raise KeyError(f"missing substitute base map: {sub}")
-            base = hit.lstrip("/")
+                    loose = lv.find(bname)          # the same map shipped elsewhere in the archive
+                    if loose is not None:
+                        note = f"{bname} -> {os.path.basename(loose)} (found elsewhere in the archive)"
+                        hit = loose
+                if hit is None:
+                    # A map the archive does not ship at all. Degrade THIS one tile to its flat
+                    # baseColorFactor instead of failing the whole paint layer: Atlanta 2009 and
+                    # Atlanta 25 both reference decal art that only exists in the base game, and
+                    # one absent map used to abort all 410 / 641 splines of the level.
+                    note = f"{bname} is not in the archive -> flat baseColorFactor"
+            base = hit.lstrip("/") if hit else None
         opac = None
         if m["opacity"]:
             opac = lv.find(os.path.basename(m["opacity"]))
             if opac is None:
-                raise KeyError(f"missing opacity map for {name}: {m['opacity']}")
-            opac = opac.lstrip("/")
+                note = note or f"{os.path.basename(m['opacity'])} is not in the archive -> opaque"
+            else:
+                opac = opac.lstrip("/")
         key = (base, opac, family_of(name))
         g = groups.setdefault(key, {"mats": {}, "note": None})
         if g["note"] is None:
@@ -734,6 +777,33 @@ def convert_track(track_id, out_dir=None, zip_path=None, level=None, props_json=
     idx = {n.lower(): n for n in names}
     mats_def = json.loads(zf.read(mats_member).decode("utf-8", "replace"))
 
+    # A level can split its decal material table over several files: Atlanta 2009 keeps the dirt
+    # marks in art/decals/main.materials.json and the painted surfaces in
+    # art/decals/TrackPaint/main.materials.json, so reading only the first one drops every
+    # BM_TrackPaint_* spline as "material the level does not define". Fill the table in from the
+    # level's other decal tables for the materials the splines actually use (and only those, so a
+    # track whose primary table is complete - Allegiant, World Finals 25 - converts unchanged).
+    extra_tables = [n for n in names
+                    if n.lower().startswith("levels/%s/art/decals/" % level.lower())
+                    and n.lower().endswith("main.materials.json") and n != mats_member]
+    used_mats = {e.get("decal") for key in ("decals", "decalsOther")
+                 for e in props_doc.get(key, [])}
+    lacking = sorted(m for m in used_mats if m and m not in mats_def)
+    if lacking and extra_tables:
+        for mem in sorted(extra_tables, key=len):
+            try:
+                tbl = json.loads(zf.read(mem).decode("utf-8", "replace"))
+            except Exception:                                       # noqa: BLE001
+                continue
+            if not isinstance(tbl, dict):
+                continue
+            for m in list(lacking):
+                if m in tbl:
+                    mats_def[m] = tbl[m]
+                    lacking.remove(m)
+            if not lacking:
+                break
+
     # splines whose material the level does not define cannot be decoded -> dropped, counted
     dropped_mats, dropped_roads, kept_roads = set(), 0, 0
     for key in ("decals", "decalsOther"):
@@ -760,7 +830,7 @@ def convert_track(track_id, out_dir=None, zip_path=None, level=None, props_json=
     old = {k: globals()[k] for k in
            ("ZIP_PATH", "PROPS_JSON", "OUT_TEX", "OUT_JSON", "MATERIALS_JSON",
             "MAP_SEARCH_DIRS", "MISSING_BASE_SUBSTITUTE", "ATLAS",
-            "SOURCE_ZIP", "SOURCE_LEVEL")}
+            "SOURCE_ZIP", "SOURCE_LEVEL", "MATERIALS_TABLE")}
 
     # rows per sheet from the level's own material table (one sheet per family, never two
     # families on one sheet), keeping both dims powers of two
@@ -830,6 +900,7 @@ def convert_track(track_id, out_dir=None, zip_path=None, level=None, props_json=
         globals().__setitem__("OUT_TEX", tex_dir)
         globals().__setitem__("OUT_JSON", decals_json)
         globals().__setitem__("MATERIALS_JSON", mats_member)
+        globals().__setitem__("MATERIALS_TABLE", mats_def)
         globals().__setitem__("SOURCE_ZIP", zip_path)
         globals().__setitem__("SOURCE_LEVEL", level)
         globals().__setitem__("ATLAS", ATLAS_new)

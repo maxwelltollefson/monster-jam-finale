@@ -1,0 +1,1301 @@
+{
+ "frame": "beamng_xyz_zup -> three_xyz_yup: (x, z, -y)",
+ "floorElevation": 40.0,
+ "floorSource": "cli --floor",
+ "yawConvention": "Torque rotationMatrix is row-major; row0 = world image of local +X (the long axis of the MJTrackPropPack meshes). yawDeg = degrees(atan2(row0.y, row0.x)) in BeamNG XY, which equals three.js rotation.y under the (x, z, -y) mapping (positive yaw turns +X toward BeamNG +Y = three -Z). Missing/identity matrix -> 0.",
+ "source": {
+  "zip": "Atlanta2009.zip",
+  "level": "Atlanta2009freestyle",
+  "groupPrefix": "levels/Atlanta2009freestyle/main/MissionGroup/"
+ },
+ "count": 28,
+ "byModel": {
+  "fpscrushpack": 6,
+  "simple_traffic": 21,
+  "citybus": 1
+ },
+ "heroCount": 7,
+ "vehicles": [
+  {
+   "pos": [
+    25.318,
+    0.1511,
+    -11.3804
+   ],
+   "yawDeg": 175.0,
+   "model": "fpscrushpack",
+   "color": [
+    0.446,
+    0.685,
+    0.39
+   ],
+   "idx": 0,
+   "name": "clone",
+   "hero": true,
+   "variant": "",
+   "palette": [],
+   "colorSrgb": [
+    0.6986,
+    0.8461,
+    0.6576
+   ],
+   "colorRaw": [
+    0.446,
+    0.685,
+    0.39,
+    2.0
+   ],
+   "forward": [
+    -0.9962,
+    0.0872,
+    0.0
+   ],
+   "heroReason": "jBeam 'fpscrushpack' is not a known wreck model (simple_traffic) -> assuming a hero/driveable truck"
+  },
+  {
+   "pos": [
+    26.2982,
+    1.0813,
+    -11.2565
+   ],
+   "yawDeg": 175.0,
+   "model": "fpscrushpack",
+   "color": [
+    0.45,
+    0.69,
+    0.39
+   ],
+   "idx": 1,
+   "name": "clone1",
+   "hero": true,
+   "variant": "",
+   "palette": [],
+   "colorSrgb": [
+    0.7014,
+    0.8489,
+    0.6576
+   ],
+   "colorRaw": [
+    0.45,
+    0.69,
+    0.39,
+    2.0
+   ],
+   "forward": [
+    -0.9962,
+    0.0872,
+    0.0
+   ],
+   "heroReason": "jBeam 'fpscrushpack' is not a known wreck model (simple_traffic) -> assuming a hero/driveable truck"
+  },
+  {
+   "pos": [
+    27.0831,
+    2.0614,
+    -11.0664
+   ],
+   "yawDeg": 175.0,
+   "model": "fpscrushpack",
+   "color": [
+    0.45,
+    0.69,
+    0.39
+   ],
+   "idx": 2,
+   "name": "clone11",
+   "hero": true,
+   "variant": "",
+   "palette": [],
+   "colorSrgb": [
+    0.7014,
+    0.8489,
+    0.6576
+   ],
+   "colorRaw": [
+    0.45,
+    0.69,
+    0.39,
+    2.0
+   ],
+   "forward": [
+    -0.9962,
+    0.0872,
+    0.0
+   ],
+   "heroReason": "jBeam 'fpscrushpack' is not a known wreck model (simple_traffic) -> assuming a hero/driveable truck"
+  },
+  {
+   "pos": [
+    -5.646,
+    1.0661,
+    5.3859
+   ],
+   "yawDeg": -90.0,
+   "model": "fpscrushpack",
+   "color": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "idx": 3,
+   "name": "clone2",
+   "hero": true,
+   "variant": "",
+   "palette": [],
+   "colorSrgb": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "colorRaw": [
+    0.0,
+    0.0,
+    0.0,
+    2.0
+   ],
+   "forward": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "heroReason": "jBeam 'fpscrushpack' is not a known wreck model (simple_traffic) -> assuming a hero/driveable truck"
+  },
+  {
+   "pos": [
+    -5.646,
+    1.0661,
+    7.3743
+   ],
+   "yawDeg": -90.0,
+   "model": "fpscrushpack",
+   "color": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "idx": 4,
+   "name": "clone21",
+   "hero": true,
+   "variant": "",
+   "palette": [],
+   "colorSrgb": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "colorRaw": [
+    0.0,
+    0.0,
+    0.0,
+    2.0
+   ],
+   "forward": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "heroReason": "jBeam 'fpscrushpack' is not a known wreck model (simple_traffic) -> assuming a hero/driveable truck"
+  },
+  {
+   "pos": [
+    -5.646,
+    1.0661,
+    9.395
+   ],
+   "yawDeg": -90.0,
+   "model": "fpscrushpack",
+   "color": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "idx": 5,
+   "name": "clone211",
+   "hero": true,
+   "variant": "",
+   "palette": [],
+   "colorSrgb": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "colorRaw": [
+    0.0,
+    0.0,
+    0.0,
+    2.0
+   ],
+   "forward": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "heroReason": "jBeam 'fpscrushpack' is not a known wreck model (simple_traffic) -> assuming a hero/driveable truck"
+  },
+  {
+   "pos": [
+    -7.8897,
+    1.6231,
+    -8.5917
+   ],
+   "yawDeg": 180.0,
+   "model": "simple_traffic",
+   "color": [
+    0.446,
+    0.685,
+    0.39
+   ],
+   "idx": 6,
+   "name": "clone0",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.88,
+     0.88,
+     0.88
+    ],
+    [
+     0.88,
+     0.88,
+     0.88
+    ]
+   ],
+   "colorSrgb": [
+    0.6986,
+    0.8461,
+    0.6576
+   ],
+   "colorRaw": [
+    0.446,
+    0.685,
+    0.39,
+    2.0
+   ],
+   "forward": [
+    -1.0,
+    0.0,
+    -0.0013
+   ]
+  },
+  {
+   "pos": [
+    -6.0619,
+    1.6119,
+    -9.2937
+   ],
+   "yawDeg": 180.0,
+   "model": "simple_traffic",
+   "color": [
+    0.446,
+    0.685,
+    0.39
+   ],
+   "idx": 7,
+   "name": "clone3",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.83,
+     0.83,
+     0.83
+    ],
+    [
+     0.83,
+     0.83,
+     0.83
+    ]
+   ],
+   "colorSrgb": [
+    0.6986,
+    0.8461,
+    0.6576
+   ],
+   "colorRaw": [
+    0.446,
+    0.685,
+    0.39,
+    2.0
+   ],
+   "forward": [
+    -1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    -4.2256,
+    1.6026,
+    -8.5663
+   ],
+   "yawDeg": 180.0,
+   "model": "simple_traffic",
+   "color": [
+    0.446,
+    0.685,
+    0.39
+   ],
+   "idx": 8,
+   "name": "clone4",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.3,
+     0.3,
+     0.3
+    ],
+    [
+     0.3,
+     0.3,
+     0.3
+    ]
+   ],
+   "colorSrgb": [
+    0.6986,
+    0.8461,
+    0.6576
+   ],
+   "colorRaw": [
+    0.446,
+    0.685,
+    0.39,
+    2.0
+   ],
+   "forward": [
+    -1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    33.9638,
+    1.6237,
+    5.8527
+   ],
+   "yawDeg": 0.0,
+   "model": "simple_traffic",
+   "color": [
+    0.895,
+    0.828,
+    0.264
+   ],
+   "idx": 9,
+   "name": "clone31",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.83,
+     0.83,
+     0.83
+    ],
+    [
+     0.83,
+     0.83,
+     0.83
+    ]
+   ],
+   "colorSrgb": [
+    0.9523,
+    0.9202,
+    0.5507
+   ],
+   "colorRaw": [
+    0.895,
+    0.828,
+    0.264,
+    2.0
+   ],
+   "forward": [
+    1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    32.125,
+    1.6267,
+    5.1548
+   ],
+   "yawDeg": 0.0,
+   "model": "simple_traffic",
+   "color": [
+    0.895,
+    0.828,
+    0.264
+   ],
+   "idx": 10,
+   "name": "clone41",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.3,
+     0.3,
+     0.3
+    ],
+    [
+     0.3,
+     0.3,
+     0.3
+    ]
+   ],
+   "colorSrgb": [
+    0.9523,
+    0.9202,
+    0.5507
+   ],
+   "colorRaw": [
+    0.895,
+    0.828,
+    0.264,
+    2.0
+   ],
+   "forward": [
+    1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    35.7948,
+    1.6265,
+    5.1867
+   ],
+   "yawDeg": 0.0,
+   "model": "simple_traffic",
+   "color": [
+    0.895,
+    0.828,
+    0.264
+   ],
+   "idx": 11,
+   "name": "clone01",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.88,
+     0.88,
+     0.88
+    ],
+    [
+     0.88,
+     0.88,
+     0.88
+    ]
+   ],
+   "colorSrgb": [
+    0.9523,
+    0.9202,
+    0.5507
+   ],
+   "colorRaw": [
+    0.895,
+    0.828,
+    0.264,
+    2.0
+   ],
+   "forward": [
+    1.0,
+    0.0,
+    -0.0013
+   ]
+  },
+  {
+   "pos": [
+    2.2873,
+    1.3491,
+    7.9386
+   ],
+   "yawDeg": 0.0,
+   "model": "simple_traffic",
+   "color": [
+    0.0,
+    0.352,
+    0.72
+   ],
+   "idx": 12,
+   "name": "clone011",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.88,
+     0.88,
+     0.88
+    ],
+    [
+     0.88,
+     0.88,
+     0.88
+    ]
+   ],
+   "colorSrgb": [
+    0.0,
+    0.6278,
+    0.865
+   ],
+   "colorRaw": [
+    0.0,
+    0.352,
+    0.72,
+    2.0
+   ],
+   "forward": [
+    1.0,
+    0.0,
+    -0.0013
+   ]
+  },
+  {
+   "pos": [
+    0.4625,
+    1.409,
+    8.5327
+   ],
+   "yawDeg": 0.0,
+   "model": "simple_traffic",
+   "color": [
+    0.0,
+    0.35,
+    0.72
+   ],
+   "idx": 13,
+   "name": "clone311",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.83,
+     0.83,
+     0.83
+    ],
+    [
+     0.83,
+     0.83,
+     0.83
+    ]
+   ],
+   "colorSrgb": [
+    0.0,
+    0.6262,
+    0.865
+   ],
+   "colorRaw": [
+    0.0,
+    0.35,
+    0.72,
+    2.0
+   ],
+   "forward": [
+    1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    -1.2223,
+    0.3541,
+    15.2316
+   ],
+   "yawDeg": -90.0,
+   "model": "simple_traffic",
+   "color": [
+    0.0,
+    0.352,
+    0.72
+   ],
+   "idx": 14,
+   "name": "clone5",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.83,
+     0.83,
+     0.83
+    ],
+    [
+     0.83,
+     0.83,
+     0.83
+    ]
+   ],
+   "colorSrgb": [
+    0.0,
+    0.6278,
+    0.865
+   ],
+   "colorRaw": [
+    0.0,
+    0.352,
+    0.72,
+    2.0
+   ],
+   "forward": [
+    0.0,
+    -1.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    -1.1518,
+    0.382,
+    18.5756
+   ],
+   "yawDeg": 0.0,
+   "model": "simple_traffic",
+   "color": [
+    0.0,
+    0.352,
+    0.72
+   ],
+   "idx": 15,
+   "name": "clone7",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.65,
+     0.65,
+     0.65
+    ],
+    [
+     0.65,
+     0.65,
+     0.65
+    ]
+   ],
+   "colorSrgb": [
+    0.0,
+    0.6278,
+    0.865
+   ],
+   "colorRaw": [
+    0.0,
+    0.352,
+    0.72,
+    2.0
+   ],
+   "forward": [
+    1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    -3.0202,
+    0.3872,
+    18.7852
+   ],
+   "yawDeg": 0.0,
+   "model": "simple_traffic",
+   "color": [
+    0.0,
+    0.352,
+    0.72
+   ],
+   "idx": 16,
+   "name": "clone8",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.3,
+     0.0,
+     0.0
+    ],
+    [
+     0.3,
+     0.0,
+     0.0
+    ]
+   ],
+   "colorSrgb": [
+    0.0,
+    0.6278,
+    0.865
+   ],
+   "colorRaw": [
+    0.0,
+    0.352,
+    0.72,
+    2.0
+   ],
+   "forward": [
+    1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    0.5322,
+    0.4295,
+    18.4738
+   ],
+   "yawDeg": 0.0,
+   "model": "simple_traffic",
+   "color": [
+    0.0,
+    0.352,
+    0.72
+   ],
+   "idx": 17,
+   "name": "clone6",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.3,
+     0.3,
+     0.3
+    ],
+    [
+     0.3,
+     0.3,
+     0.3
+    ]
+   ],
+   "colorSrgb": [
+    0.0,
+    0.6278,
+    0.865
+   ],
+   "colorRaw": [
+    0.0,
+    0.352,
+    0.72,
+    2.0
+   ],
+   "forward": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "yawNote": "no rotationMatrix -> identity"
+  },
+  {
+   "pos": [
+    28.5016,
+    0.364,
+    -22.7254
+   ],
+   "yawDeg": 180.0,
+   "model": "simple_traffic",
+   "color": [
+    0.472,
+    0.113,
+    0.091
+   ],
+   "idx": 18,
+   "name": "clone81",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.3,
+     0.0,
+     0.0
+    ],
+    [
+     0.3,
+     0.0,
+     0.0
+    ]
+   ],
+   "colorSrgb": [
+    0.7166,
+    0.3703,
+    0.3336
+   ],
+   "colorRaw": [
+    0.472,
+    0.113,
+    0.091,
+    2.0
+   ],
+   "forward": [
+    -1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    32.0203,
+    0.3028,
+    -22.4829
+   ],
+   "yawDeg": 180.0,
+   "model": "simple_traffic",
+   "color": [
+    0.47,
+    0.11,
+    0.09
+   ],
+   "idx": 19,
+   "name": "clone71",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.65,
+     0.65,
+     0.65
+    ],
+    [
+     0.65,
+     0.65,
+     0.65
+    ]
+   ],
+   "colorSrgb": [
+    0.7152,
+    0.3656,
+    0.3318
+   ],
+   "colorRaw": [
+    0.47,
+    0.11,
+    0.09,
+    2.0
+   ],
+   "forward": [
+    -1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    30.3138,
+    0.3765,
+    -22.4309
+   ],
+   "yawDeg": 180.0,
+   "model": "simple_traffic",
+   "color": [
+    0.47,
+    0.11,
+    0.09
+   ],
+   "idx": 20,
+   "name": "clone61",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.3,
+     0.3,
+     0.3
+    ],
+    [
+     0.3,
+     0.3,
+     0.3
+    ]
+   ],
+   "colorSrgb": [
+    0.7152,
+    0.3656,
+    0.3318
+   ],
+   "colorRaw": [
+    0.47,
+    0.11,
+    0.09,
+    2.0
+   ],
+   "forward": [
+    -1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    30.2044,
+    0.3566,
+    -19.1914
+   ],
+   "yawDeg": 90.0,
+   "model": "simple_traffic",
+   "color": [
+    0.472,
+    0.113,
+    0.091
+   ],
+   "idx": 21,
+   "name": "clone51",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.83,
+     0.83,
+     0.83
+    ],
+    [
+     0.83,
+     0.83,
+     0.83
+    ]
+   ],
+   "colorSrgb": [
+    0.7166,
+    0.3703,
+    0.3336
+   ],
+   "colorRaw": [
+    0.472,
+    0.113,
+    0.091,
+    2.0
+   ],
+   "forward": [
+    0.0,
+    1.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    30.3712,
+    0.3716,
+    -17.1417
+   ],
+   "yawDeg": 90.0,
+   "model": "simple_traffic",
+   "color": [
+    0.472,
+    0.113,
+    0.091
+   ],
+   "idx": 22,
+   "name": "clone511",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.83,
+     0.83,
+     0.83
+    ],
+    [
+     0.83,
+     0.83,
+     0.83
+    ]
+   ],
+   "colorSrgb": [
+    0.7166,
+    0.3703,
+    0.3336
+   ],
+   "colorRaw": [
+    0.472,
+    0.113,
+    0.091,
+    2.0
+   ],
+   "forward": [
+    0.0,
+    1.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    -2.2799,
+    1.1758,
+    12.533
+   ],
+   "yawDeg": 0.0,
+   "model": "citybus",
+   "color": [
+    0.0,
+    0.352,
+    0.72
+   ],
+   "idx": 23,
+   "name": "clone9",
+   "hero": true,
+   "variant": "",
+   "palette": [
+    [
+     0.83,
+     0.83,
+     0.83
+    ],
+    [
+     0.83,
+     0.83,
+     0.83
+    ]
+   ],
+   "colorSrgb": [
+    0.0,
+    0.6278,
+    0.865
+   ],
+   "colorRaw": [
+    0.0,
+    0.352,
+    0.72,
+    2.0
+   ],
+   "forward": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "heroReason": "jBeam 'citybus' is not a known wreck model (simple_traffic) -> assuming a hero/driveable truck"
+  },
+  {
+   "pos": [
+    -9.4666,
+    0.3253,
+    -27.7782
+   ],
+   "yawDeg": 0.0,
+   "model": "simple_traffic",
+   "color": [
+    0.446,
+    0.685,
+    0.39
+   ],
+   "idx": 24,
+   "name": "clone611",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.3,
+     0.3,
+     0.3
+    ],
+    [
+     0.3,
+     0.3,
+     0.3
+    ]
+   ],
+   "colorSrgb": [
+    0.6986,
+    0.8461,
+    0.6576
+   ],
+   "colorRaw": [
+    0.446,
+    0.685,
+    0.39,
+    2.0
+   ],
+   "forward": [
+    1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    34.6045,
+    0.3374,
+    21.7363
+   ],
+   "yawDeg": 180.0,
+   "model": "simple_traffic",
+   "color": [
+    0.446,
+    0.685,
+    0.39
+   ],
+   "idx": 25,
+   "name": "clone012",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.88,
+     0.88,
+     0.88
+    ],
+    [
+     0.88,
+     0.88,
+     0.88
+    ]
+   ],
+   "colorSrgb": [
+    0.6986,
+    0.8461,
+    0.6576
+   ],
+   "colorRaw": [
+    0.446,
+    0.685,
+    0.39,
+    2.0
+   ],
+   "forward": [
+    -1.0,
+    0.0,
+    -0.0013
+   ]
+  },
+  {
+   "pos": [
+    32.8203,
+    0.356,
+    21.7348
+   ],
+   "yawDeg": 180.0,
+   "model": "simple_traffic",
+   "color": [
+    0.446,
+    0.685,
+    0.39
+   ],
+   "idx": 26,
+   "name": "clone411",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.3,
+     0.3,
+     0.3
+    ],
+    [
+     0.3,
+     0.3,
+     0.3
+    ]
+   ],
+   "colorSrgb": [
+    0.6986,
+    0.8461,
+    0.6576
+   ],
+   "colorRaw": [
+    0.446,
+    0.685,
+    0.39,
+    2.0
+   ],
+   "forward": [
+    -1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    -11.3779,
+    0.3319,
+    -27.5259
+   ],
+   "yawDeg": 0.0,
+   "model": "simple_traffic",
+   "color": [
+    0.446,
+    0.685,
+    0.39
+   ],
+   "idx": 27,
+   "name": "clone811",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.3,
+     0.0,
+     0.0
+    ],
+    [
+     0.3,
+     0.0,
+     0.0
+    ]
+   ],
+   "colorSrgb": [
+    0.6986,
+    0.8461,
+    0.6576
+   ],
+   "colorRaw": [
+    0.446,
+    0.685,
+    0.39,
+    2.0
+   ],
+   "forward": [
+    1.0,
+    0.0,
+    0.0
+   ]
+  }
+ ],
+ "bbox": {
+  "min": [
+   -11.3779,
+   0.1511,
+   -27.7782
+  ],
+  "max": [
+   35.7948,
+   2.0614,
+   21.7363
+  ],
+  "size": [
+   47.1727,
+   1.9103,
+   49.5145
+  ],
+  "center": [
+   12.2084,
+   1.1063,
+   -3.021
+  ]
+ },
+ "bboxPropsAndVehicles": {
+  "min": [
+   -11.3779,
+   0.1511,
+   -27.7782
+  ],
+  "max": [
+   35.7948,
+   2.0614,
+   21.7363
+  ],
+  "size": [
+   47.1727,
+   1.9103,
+   49.5145
+  ],
+  "center": [
+   12.2084,
+   1.1063,
+   -3.021
+  ]
+ },
+ "bboxProps": null,
+ "notes": [
+  "'pos' is the authored BeamNG origin with the 40.0000 m floor elevation subtracted, so y is height above the dirt plane and NOT necessarily 0 (cars sit up to ~1.1 m above it on the banks). The converted crush-car GLBs have their base at y = 0, so use y = 0 (or sample the terrain) if the base is already at ground level.",
+  "'color' is the authored BeamNG paint (linear RGB, 0..1 clamped); 'colorSrgb' is the sRGB-encoded equivalent for direct use as a three.js material color.",
+  "'hero' marks non-wreck vehicles; skip those when instancing crush cars. Nothing in this level is tagged hero (all 4 are simple_traffic, MonsterTruckAssets is empty).",
+  "'idx' is the 0-based order in SpawnedVehicles/items.level.json."
+ ]
+}

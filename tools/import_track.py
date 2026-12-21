@@ -114,7 +114,10 @@ def kebab(name: str) -> str:
 
 
 def pretty(name: str) -> str:
-    return " ".join(TOKEN_RE.findall(name)) or name
+    # every token keeps its own casing except the first letter, so an all-lowercase level name
+    # ('Atlanta2009freestyle') reads as a title ('Atlanta 2009 Freestyle') while 'Glendale WF
+    # Custom Skills' keeps its 'WF' - the player reads this name in the picker and the HUD
+    return " ".join(t[:1].upper() + t[1:] for t in TOKEN_RE.findall(name)) or name
 
 
 def r(v, n=4):
@@ -303,7 +306,9 @@ def crop_terrain(terrain: dict, bounds: tuple, cell: float) -> dict:
     pos, scale = terrain["pos"], terrain["scale"]
     floor_u16 = terrain["floor_u16"]
     factor = cell / square
-    if abs(factor - round(factor)) > 1e-9:
+    # relative tolerance: a cell is built as k * squareSize, so the division can be one ULP off
+    # k (squareSize 0.129999995 in Atlanta 25 gives 4.000000000000001)
+    if abs(factor - round(factor)) > 1e-6 * max(1.0, abs(factor)):
         raise RuntimeError("cell %g is not an integer multiple of squareSize %g" % (cell, square))
     factor = int(round(factor))
     pad = factor // 2
@@ -352,19 +357,37 @@ def crop_terrain(terrain: dict, bounds: tuple, cell: float) -> dict:
     }
 
 
+def cell_ladder(square: float) -> tuple:
+    """The cell rungs this level can actually use: CELL_LADDER snapped to whole heightmap samples.
+
+    Every cell has to be an integer multiple of the level's own squareSize or parse_ter's
+    box-mean downsample cannot be exact. For the shipped 0.125 m levels this is CELL_LADDER
+    unchanged (0.5 .. 2.0 m = 4 .. 16 samples). Atlanta 25 is squareSize 0.129999995, where no
+    rung of the 0.125 m ladder is a whole number of samples (0.5 / 0.13 = 3.85), so each rung is
+    rounded UP to the next sample count (4 -> 0.52 m) instead of the level failing to import."""
+    out = []
+    for target in CELL_LADDER:
+        k = max(1, int(math.ceil(target / square - 1e-9)))
+        cell = k * square
+        if not any(abs(cell - c) < 1e-9 for c in out):
+            out.append(cell)
+    return tuple(sorted(out))
+
+
 def choose_cell(bounds: tuple, square: float, budget: int = VERT_BUDGET):
     """Smallest cell from the ladder whose grid stays inside the vertex budget."""
     x0, x1, y0, y1 = bounds
     w, d = (x1 - x0) + 2 * MARGIN, (y1 - y0) + 2 * MARGIN
-    for cell in CELL_LADDER:
+    ladder = cell_ladder(square)
+    for cell in ladder:
         f = cell / square
-        if abs(f - round(f)) > 1e-9:
+        if abs(f - round(f)) > 1e-6 * max(1.0, abs(f)):
             continue
         cols = int(math.ceil(w / cell)) + 2
         rows = int(math.ceil(d / cell)) + 2
         if cols * rows <= budget:
             return cell
-    return CELL_LADDER[-1]
+    return ladder[-1]
 
 
 # --------------------------------------------------------------------------- stadium fit
@@ -1715,7 +1738,8 @@ def merge_index(entry: dict) -> list:
 # --------------------------------------------------------------------------- one level
 
 def import_level(zip_path: str, level: str, ter_name: str, track_id: str | None,
-                 do_props: bool = True, do_decals: bool = True, force: bool = False) -> dict:
+                 do_props: bool = True, do_decals: bool = True, force: bool = False,
+                 name: str | None = None) -> dict:
     t0 = time.time()
     out_id = track_id or kebab(level)
     out_dir = os.path.join(TRACKS_DIR, out_id)
@@ -2024,7 +2048,7 @@ def import_level(zip_path: str, level: str, ter_name: str, track_id: str | None,
         art.append({"shape": "*", "status": "props skipped: --no-props"})
     meta = {
         "id": out_id,
-        "name": pretty(level),
+        "name": name or pretty(level),
         "sourceZip": os.path.basename(zip_path),
         "sourceLevel": level,
         "importedAt": time.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -2197,7 +2221,8 @@ def zip_is_level(zf: zipfile.ZipFile) -> bool:
 
 
 def import_zip(zip_path: str, levels: list | None = None, track_id: str | None = None,
-               do_props: bool = True, do_decals: bool = True, force: bool = False) -> list:
+               do_props: bool = True, do_decals: bool = True, force: bool = False,
+               name: str | None = None) -> list:
     out = []
     with zipfile.ZipFile(zip_path) as zf:
         found = find_levels(zf)
@@ -2205,6 +2230,11 @@ def import_zip(zip_path: str, levels: list | None = None, track_id: str | None =
         log("  %s: no BeamNG level (levels/<Level>/<Level>.ter + main/MissionGroup)" % zip_path)
         return out
     multi = len(found) > 1
+    picking = [l for l, _ in found if not levels or l in levels]
+    if name and len(picking) != 1:
+        raise SystemExit("--name names ONE track, but this import covers %d levels (%s) - the "
+                         "display name of each comes from its level name"
+                         % (len(picking), ", ".join(picking) or "none"))
     for lvl, ter in found:
         if levels and lvl not in levels:
             continue
@@ -2214,7 +2244,7 @@ def import_zip(zip_path: str, levels: list | None = None, track_id: str | None =
         # a single-level zip named after the level drops the trailing event word -> shorter id
         if not tid:
             tid = kebab(lvl)
-        out.append(import_level(zip_path, lvl, ter, tid, do_props, do_decals, force))
+        out.append(import_level(zip_path, lvl, ter, tid, do_props, do_decals, force, name))
     return out
 
 
@@ -2306,6 +2336,9 @@ def main(argv=None) -> int:
                          "(terrain + the level's DragTriggers only; --force rebuilds existing)")
     ap.add_argument("--levels", default=None, help="comma separated level names to import")
     ap.add_argument("--track-id", default=None, help="override the generated track id")
+    ap.add_argument("--name", default=None,
+                    help="display name for a single-track import (default: the level name as "
+                         "written, e.g. ATL25FS -> 'ATL 25')")
     ap.add_argument("--no-props", action="store_true", help="skip prop .dae -> .glb conversion")
     ap.add_argument("--no-decals", action="store_true", help="skip the decal atlas")
     ap.add_argument("--force", action="store_true", help="re-import even if already in the index")
@@ -2349,7 +2382,7 @@ def main(argv=None) -> int:
     if not os.path.exists(a.zip):
         raise SystemExit("zip not found: %s" % a.zip)
     levels = [s.strip() for s in a.levels.split(",")] if a.levels else None
-    res = import_zip(a.zip, levels, a.track_id, not a.no_props, not a.no_decals, a.force)
+    res = import_zip(a.zip, levels, a.track_id, not a.no_props, not a.no_decals, a.force, a.name)
     print_index()
     return 1 if any(not r_.get("ok") for r_ in res) else 0
 

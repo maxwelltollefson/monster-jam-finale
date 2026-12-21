@@ -1,0 +1,449 @@
+{
+ "id": "atlanta-2009-racing",
+ "name": "Atlanta 2009 Racing",
+ "sourceZip": "Atlanta2009.zip",
+ "sourceLevel": "Atlanta2009racing",
+ "importedAt": "2026-12-21T18:42:40",
+ "floorElevation": 40.0,
+ "cell": 0.5,
+ "cols": 279,
+ "rows": 184,
+ "bounds": {
+  "minX": -57.0,
+  "maxX": 82.0,
+  "minZ": -47.5,
+  "maxZ": 44.0
+ },
+ "spawn": {
+  "x": 12.5,
+  "y": 0.152,
+  "z": -2.0
+ },
+ "relief": {
+  "min": 0.0,
+  "max": 3.848
+ },
+ "terrainBlock": "levels/Atlanta2009racing/main/MissionGroup/BaseAssets/items.level.json",
+ "squareSize": 0.125,
+ "maxHeight": 255.0,
+ "stadium": {
+  "cx": 12.5,
+  "cz": -1.75,
+  "a": 72.0,
+  "b": 48.25,
+  "n": 16,
+  "margin": 2.5,
+  "kind": "superellipse",
+  "generatedBy": "tools/import_track.py",
+  "note": "the arena builds this track's stadium from this block (src/stadium.ts): a superellipse that encloses the dirt footprint, with `margin` metres of apron between the dirt edge and the inner barrier."
+ },
+ "grid": {
+  "cell": 0.5,
+  "vertexBudget": 60000,
+  "cropSamples": [
+   1584,
+   2699,
+   1688,
+   2423
+  ],
+  "clamped": false
+ },
+ "counts": {
+  "props": 32,
+  "propModels": 14,
+  "vehicles": 28,
+  "decals": 183,
+  "decalTiles": 16
+ },
+ "report": {
+  "footprint": "1125 of 1143 ground-evidence points (decal nodes + vehicles + props on the floor), densest 8 m cluster",
+  "propsConverted": [
+   {
+    "model": "aap",
+    "tris": 48,
+    "sizeM": [
+     5.363,
+     2.239,
+     2.186
+    ],
+    "bytes": 5704
+   },
+   {
+    "model": "atlanta09track",
+    "tris": 18304,
+    "sizeM": [
+     54.935,
+     3.699,
+     46.502
+    ],
+    "bytes": 359072
+   },
+   {
+    "model": "banner1",
+    "tris": 12,
+    "sizeM": [
+     2.0,
+     2.0,
+     2.0
+    ],
+    "bytes": 1980
+   },
+   {
+    "model": "banner3",
+    "tris": 12,
+    "sizeM": [
+     2.0,
+     2.0,
+     2.0
+    ],
+    "bytes": 1980
+   },
+   {
+    "model": "birthdaycake",
+    "tris": 13364,
+    "sizeM": [
+     5.153,
+     3.356,
+     5.153
+    ],
+    "bytes": 884372
+   },
+   {
+    "model": "bktbanner",
+    "tris": 4,
+    "sizeM": [
+     0.01,
+     1.73,
+     5.317
+    ],
+    "bytes": 2204
+   },
+   {
+    "model": "blankmap_backdrop",
+    "tris": 14100,
+    "sizeM": [
+     4776.013,
+     71.155,
+     4776.012
+    ],
+    "bytes": 402052
+   },
+   {
+    "model": "carstopper",
+    "tris": 652,
+    "sizeM": [
+     1.139,
+     1.754,
+     4.24
+    ],
+    "bytes": 38332
+   },
+   {
+    "model": "finishpole",
+    "tris": 124,
+    "sizeM": [
+     0.582,
+     3.006,
+     0.538
+    ],
+    "bytes": 6416
+   },
+   {
+    "model": "georgiadome2009col",
+    "tris": 972,
+    "sizeM": [
+     180.847,
+     8.097,
+     131.338
+    ],
+    "bytes": 46984
+   },
+   {
+    "model": "morganmorganbanner",
+    "tris": 4,
+    "sizeM": [
+     0.01,
+     1.73,
+     5.317
+    ],
+    "bytes": 2212
+   },
+   {
+    "model": "startpole",
+    "tris": 124,
+    "sizeM": [
+     0.582,
+     2.803,
+     0.538
+    ],
+    "bytes": 6284
+   },
+   {
+    "model": "supergluebanner",
+    "tris": 4,
+    "sizeM": [
+     0.01,
+     1.73,
+     5.317
+    ],
+    "bytes": 2208
+   },
+   {
+    "model": "tarpeddumpster",
+    "tris": 600,
+    "sizeM": [
+     3.511,
+     2.358,
+     7.372
+    ],
+    "bytes": 24904
+   },
+   {
+    "model": "unohbanner",
+    "tris": 4,
+    "sizeM": [
+     0.01,
+     1.73,
+     5.317
+    ],
+    "bytes": 2204
+   },
+   {
+    "model": "wf",
+    "tris": 48,
+    "sizeM": [
+     6.004,
+     2.239,
+     2.186
+    ],
+    "bytes": 5704
+   }
+  ],
+  "propsFailed": [
+   {
+    "model": "georgiadome2009lights",
+    "error": "RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
+   },
+   {
+    "model": "hotseat",
+    "error": "RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
+   },
+   {
+    "model": "mjstage",
+    "error": "RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
+   },
+   {
+    "model": "trophy",
+    "error": "RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
+   }
+  ],
+  "art": [
+   {
+    "shape": "/levels/atlanta2009racing/art/assets/GeorgiaDome/GeorgiaDome2009.dae",
+    "status": "skipped: too large to convert",
+    "bytes": 179550998
+   },
+   {
+    "shape": "/levels/atlanta2009racing/art/assets/LoaderPuller/LoaderPuller.dae",
+    "status": "skipped: too large to convert",
+    "bytes": 22247481
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/misc props/mjstage/mjstage.dae",
+    "status": "parked 2.6 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/ScaleTruck/ScaleTruck.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/RampPack/ramp3.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/RampPack/ramp3.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/RampPack/ramp3.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/RampPack/ramp3.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/RampPack/ramp3.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/RampPack/ramp3.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Atlanta2009racing/art/assets/boxes/Tarp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "blankmap_backdrop",
+    "status": "level art (14100 tris, [4776.013, 71.155, 4776.012] m) - converted, not placed"
+   },
+   {
+    "shape": "georgiadome2009col",
+    "status": "level art (972 tris, [180.847, 8.097, 131.338] m) - converted, not placed"
+   },
+   {
+    "shape": "georgiadome2009lights",
+    "status": "conversion failed: RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
+   },
+   {
+    "shape": "hotseat",
+    "status": "conversion failed: RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
+   },
+   {
+    "shape": "mjstage",
+    "status": "conversion failed: RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
+   },
+   {
+    "shape": "trophy",
+    "status": "conversion failed: RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
+   }
+  ],
+  "decals": {
+   "ok": true,
+   "error": null
+  }
+ }
+}

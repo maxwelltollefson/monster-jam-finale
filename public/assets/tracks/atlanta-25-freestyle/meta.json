@@ -1,0 +1,372 @@
+{
+ "id": "atlanta-25-freestyle",
+ "name": "Atlanta 2025 Freestyle",
+ "sourceZip": "ATL25FS.zip",
+ "sourceLevel": "ATL25FS",
+ "importedAt": "2026-12-21T18:39:58",
+ "floorElevation": 40.0,
+ "cell": 0.77999997,
+ "cols": 598,
+ "rows": 71,
+ "bounds": {
+  "minX": -241.182,
+  "maxX": 224.478,
+  "minZ": -156.06,
+  "maxZ": -101.46
+ },
+ "spawn": {
+  "x": -10.302,
+  "y": 0.615,
+  "z": -126.42
+ },
+ "relief": {
+  "min": 0.0,
+  "max": 2.699
+ },
+ "terrainBlock": "levels/ATL25FS/main/MissionGroup/BaseAssets/items.level.json",
+ "squareSize": 0.129999995,
+ "maxHeight": 255.0,
+ "stadium": {
+  "cx": -8.352,
+  "cz": -128.76,
+  "a": 235.33,
+  "b": 29.8,
+  "n": 20,
+  "margin": 2.5,
+  "kind": "superellipse",
+  "generatedBy": "tools/import_track.py",
+  "note": "the arena builds this track's stadium from this block (src/stadium.ts): a superellipse that encloses the dirt footprint, with `margin` metres of apron between the dirt edge and the inner barrier."
+ },
+ "grid": {
+  "cell": 0.77999997,
+  "vertexBudget": 60000,
+  "cropSamples": [
+   180,
+   3767,
+   2742,
+   3167
+  ],
+  "clamped": false
+ },
+ "counts": {
+  "props": 4,
+  "propModels": 4,
+  "vehicles": 8,
+  "decals": 641,
+  "decalTiles": 17
+ },
+ "report": {
+  "footprint": "2531 of 2746 ground-evidence points (decal nodes + vehicles + props on the floor), densest 8 m cluster",
+  "propsConverted": [
+   {
+    "model": "8packnew",
+    "tris": 24800,
+    "sizeM": [
+     3.76,
+     1.653,
+     2.156
+    ],
+    "bytes": 773632
+   },
+   {
+    "model": "atltrenchboxcolora",
+    "tris": 4548,
+    "sizeM": [
+     7.15,
+     3.484,
+     4.271
+    ],
+    "bytes": 246928
+   },
+   {
+    "model": "atltrenchboxcolorb",
+    "tris": 4548,
+    "sizeM": [
+     7.15,
+     3.484,
+     4.271
+    ],
+    "bytes": 246928
+   },
+   {
+    "model": "mjpipe",
+    "tris": 256,
+    "sizeM": [
+     4.589,
+     0.342,
+     0.339
+    ],
+    "bytes": 14828
+   }
+  ],
+  "propsFailed": [],
+  "art": [
+   {
+    "shape": "/levels/ATL25FS/art/assets/EchoParkSpeedway/EchoParkSpeedway.dae",
+    "status": "skipped: too large to convert",
+    "bytes": 146554016
+   },
+   {
+    "shape": "/levels/ATL25FS/art/assets/ATLCrushedBus/ATLBus.dae",
+    "status": "skipped: too large to convert",
+    "bytes": 20568192
+   },
+   {
+    "shape": "/levels/ATL25FS/art/assets/RampPack/RampBases/Shallow_Ramp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/assets/RampPack/RampBases/Shallow_Ramp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025.dae",
+    "status": "5 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025.dae",
+    "status": "8 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/assets/CWK_RampPack/RampBases/Steep_Ramp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/assets/CWK_RampPack/RampBases/Steep_Ramp.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/background/BlankMap_Backdrop.dae",
+    "status": "parked 3.0 m under the floor (not placed)"
+   },
+   {
+    "shape": "/art/shapes/quarter_mile_display/display_period.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_8.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_8.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_1.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/art/shapes/quarter_mile_display/display_period.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_0.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_3.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_4.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_7.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_2.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_1.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_0.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+    "status": "5 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+    "status": "5 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+    "status": "5 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+    "status": "27 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+    "status": "5 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+    "status": "27 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+    "status": "5 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+    "status": "5 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+    "status": "5 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+    "status": "5 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+    "status": "8 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+    "status": "8 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+    "status": "8 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+    "status": "8 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+    "status": "8 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+    "status": "8 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+    "status": "8 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+    "status": "8 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+    "status": "8 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+    "status": "8 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+    "status": "8 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+    "status": "8 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+    "status": "8 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+    "status": "8 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+    "status": "8 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+    "status": "8 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+    "status": "68 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+    "status": "5 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+    "status": "68 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+    "status": "5 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+    "status": "68 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/ATL25FS/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+    "status": "68 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_3.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_3.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_5.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_1.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_4.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_6.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_0.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_3.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/art/shapes/quarter_mile_display/display_period.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/art/shapes/quarter_mile_display/display_period.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_8.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_0.dae",
+    "status": "missing from the archive"
+   }
+  ],
+  "decals": {
+   "ok": true,
+   "error": null
+  }
+ }
+}

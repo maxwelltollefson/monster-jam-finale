@@ -1,0 +1,317 @@
+{
+ "id": "las-vegas-fs-mania",
+ "name": "Las Vegas Freestyle Mania",
+ "sourceZip": "LasVegasFSMania.zip",
+ "sourceLevel": "VegasFSMania",
+ "importedAt": "2026-12-21T18:39:45",
+ "floorElevation": 40.0,
+ "cell": 0.75,
+ "cols": 352,
+ "rows": 138,
+ "bounds": {
+  "minX": -114.75,
+  "maxX": 148.5,
+  "minZ": -186.0,
+  "maxZ": -83.25
+ },
+ "spawn": {
+  "x": 16.5,
+  "y": 1.167,
+  "z": -135.0
+ },
+ "relief": {
+  "min": 0.0,
+  "max": 9.525
+ },
+ "terrainBlock": "levels/VegasFSMania/main/MissionGroup/BaseAssets/items.level.json",
+ "squareSize": 0.125,
+ "maxHeight": 255.0,
+ "stadium": {
+  "cx": 16.875,
+  "cz": -134.625,
+  "a": 134.125,
+  "b": 53.875,
+  "n": 24,
+  "margin": 2.5,
+  "kind": "superellipse",
+  "generatedBy": "tools/import_track.py",
+  "note": "the arena builds this track's stadium from this block (src/stadium.ts): a superellipse that encloses the dirt footprint, with `margin` metres of apron between the dirt edge and the inner barrier."
+ },
+ "grid": {
+  "cell": 0.75,
+  "vertexBudget": 60000,
+  "cropSamples": [
+   1122,
+   3233,
+   2706,
+   3533
+  ],
+  "clamped": false
+ },
+ "counts": {
+  "props": 444,
+  "propModels": 17,
+  "vehicles": 0,
+  "decals": 880,
+  "decalTiles": 8
+ },
+ "report": {
+  "footprint": "2159 of 2214 ground-evidence points (decal nodes + vehicles + props on the floor), densest 8 m cluster",
+  "propsConverted": [
+   {
+    "model": "8pack_blue",
+    "tris": 24800,
+    "sizeM": [
+     3.92,
+     1.453,
+     2.044
+    ],
+    "bytes": 793856
+   },
+   {
+    "model": "backflipdirt",
+    "tris": 384,
+    "sizeM": [
+     2.0,
+     0.278,
+     5.24
+    ],
+    "bytes": 10728
+   },
+   {
+    "model": "bktbanner",
+    "tris": 4,
+    "sizeM": [
+     0.01,
+     1.73,
+     5.317
+    ],
+    "bytes": 2204
+   },
+   {
+    "model": "bktinflatable",
+    "tris": 1662,
+    "sizeM": [
+     5.037,
+     6.483,
+     11.839
+    ],
+    "bytes": 90844
+   },
+   {
+    "model": "concreteblocka",
+    "tris": 12,
+    "sizeM": [
+     0.61,
+     0.61,
+     1.829
+    ],
+    "bytes": 2148
+   },
+   {
+    "model": "jcbbanner",
+    "tris": 4,
+    "sizeM": [
+     0.01,
+     1.73,
+     5.317
+    ],
+    "bytes": 2204
+   },
+   {
+    "model": "losibanner",
+    "tris": 4,
+    "sizeM": [
+     0.01,
+     1.73,
+     5.317
+    ],
+    "bytes": 2204
+   },
+   {
+    "model": "lucasoilbanner",
+    "tris": 4,
+    "sizeM": [
+     0.01,
+     1.73,
+     5.317
+    ],
+    "bytes": 2208
+   },
+   {
+    "model": "mjlogoblackbanner",
+    "tris": 4,
+    "sizeM": [
+     0.01,
+     1.73,
+     5.317
+    ],
+    "bytes": 2212
+   },
+   {
+    "model": "monsterjamabanner",
+    "tris": 4,
+    "sizeM": [
+     0.01,
+     1.73,
+     5.317
+    ],
+    "bytes": 2212
+   },
+   {
+    "model": "morganmorganbanner",
+    "tris": 4,
+    "sizeM": [
+     0.01,
+     1.73,
+     5.317
+    ],
+    "bytes": 2212
+   },
+   {
+    "model": "spinmasterabanner",
+    "tris": 4,
+    "sizeM": [
+     0.01,
+     1.73,
+     5.317
+    ],
+    "bytes": 2212
+   },
+   {
+    "model": "spinmasterbbanner",
+    "tris": 4,
+    "sizeM": [
+     0.01,
+     1.73,
+     5.317
+    ],
+    "bytes": 2212
+   },
+   {
+    "model": "stjudebanner",
+    "tris": 4,
+    "sizeM": [
+     0.01,
+     1.73,
+     5.317
+    ],
+    "bytes": 2208
+   },
+   {
+    "model": "supergluebanner",
+    "tris": 4,
+    "sizeM": [
+     0.01,
+     1.73,
+     5.317
+    ],
+    "bytes": 2208
+   },
+   {
+    "model": "trenchboxnew_blue",
+    "tris": 2116,
+    "sizeM": [
+     2.238,
+     3.048,
+     5.997
+    ],
+    "bytes": 116380
+   },
+   {
+    "model": "unohbanner",
+    "tris": 4,
+    "sizeM": [
+     0.01,
+     1.73,
+     5.317
+    ],
+    "bytes": 2204
+   }
+  ],
+  "propsFailed": [],
+  "art": [
+   {
+    "shape": "/levels/vegasfsmania/art/assets/RunDownSamBoyd/stadium.dae",
+    "status": "skipped: too large to convert",
+    "bytes": 293322892
+   },
+   {
+    "shape": "/levels/vegasfsmania/art/assets/Bleacherss/PODBleachers.dae",
+    "status": "3 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/vegasfsmania/art/assets/Bleacherss/PODBleachers.dae",
+    "status": "3 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/vegasfsmania/art/assets/DumpsterBanners/MonsterJamABanner.dae",
+    "status": "12 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/vegasfsmania/art/assets/DumpsterBanners/MonsterJamABanner.dae",
+    "status": "6 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/vegasfsmania/art/assets/DumpsterBanners/MonsterJamABanner.dae",
+    "status": "6 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/vegasfsmania/art/assets/DumpsterBanners/MonsterJamABanner.dae",
+    "status": "12 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/vegasfsmania/art/assets/DumpsterBanners/JCBBanner.dae",
+    "status": "9 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/vegasfsmania/art/assets/DumpsterBanners/JCBBanner.dae",
+    "status": "9 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/vegasfsmania/art/assets/DumpsterBanners/BKTBanner.dae",
+    "status": "2 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/vegasfsmania/art/assets/DumpsterBanners/BKTBanner.dae",
+    "status": "2 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/VegasFSMania/art/background/BlankMap_Backdrop.dae",
+    "status": "83 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/vegasfsmania/art/assets/BackFlipDirt/BackFlipDirt.dae",
+    "status": "44 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/vegasfsmania/art/assets/BackFlipDirt/BackFlipDirt.dae",
+    "status": "10 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/vegasfsmania/art/assets/BackFlipDirt/BackFlipDirt.dae",
+    "status": "22 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/vegasfsmania/art/assets/BackFlipDirt/BackFlipDirt.dae",
+    "status": "16 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/vegasfsmania/art/assets/BackFlipDirt/BackFlipDirt.dae",
+    "status": "44 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/vegasfsmania/art/assets/BackFlipDirt/BackFlipDirt.dae",
+    "status": "4 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/vegasfsmania/art/assets/BackFlipDirt/BackFlipDirt.dae",
+    "status": "24 m outside the footprint (level art, not placed)"
+   }
+  ],
+  "decals": {
+   "ok": true,
+   "error": null
+  }
+ }
+}

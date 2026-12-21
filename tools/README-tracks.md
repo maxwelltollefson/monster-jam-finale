@@ -26,11 +26,16 @@ Other forms:
 python tools/import_track.py <zip>                    # import all levels in one zip
 python tools/import_track.py <zip> --levels Foo       # just one level of it
 python tools/import_track.py <zip> --track-id my-id   # choose the folder/id yourself
+python tools/import_track.py <zip> --name "My Track"  # display name for a single-track import
 python tools/import_track.py <zip> --force            # re-import + re-convert props
 python tools/import_track.py --no-props               # skip the .dae -> .glb conversion
 python tools/import_track.py --list                   # what is imported
 python tools/import_track.py --adopt-legacy           # copy the baked Allegiant track (once)
 ```
+
+`--name` is only for a zip that yields ONE track (ATL25FS's level name is `ATL25FS`, which the
+kebab/pretty rules turn into "ATL 25"); a two-level zip takes its names from the level names, e.g.
+`Atlanta2009freestyle`/`Atlanta2009racing` -> "Atlanta 2009 Freestyle" / "Atlanta 2009 Racing".
 
 ## Picking a track
 
@@ -150,11 +155,42 @@ zip is 500-800 MB. What a track brings is its dirt, its paint, its ramps, its pr
 | `world-finals-25-racing` | World Finals 25 Racing | 318 × 155 @ 0.5 m | 10.2 m | 4 | 11 | 339 |
 | `glendale-wf-custom-skills` | Glendale WF Custom Skills | 356 × 147 @ 0.625 m | 12.9 m | 159 | 0 | 470 |
 | `allegiant-2026-racing` | Allegiant 2026 Racing | 180 × 280 @ 0.5 m | 3.4 m | 3 | 4 | 336 |
+| `atlanta-2009-freestyle` | Atlanta 2009 Freestyle | 279 × 184 @ 0.5 m | 3.8 m | 39 | 28 | 288 |
+| `atlanta-2009-racing` | Atlanta 2009 Racing | 279 × 184 @ 0.5 m | 3.8 m | 32 | 28 | 183 |
+| `atlanta-25-freestyle` | Atlanta 2025 Freestyle | 598 × 71 @ 0.78 m | 2.7 m | 4 | 8 | 641 |
+| `las-vegas-fs-mania` | Las Vegas Freestyle Mania | 352 × 138 @ 0.75 m | 9.5 m | 444 | 0 | 880 |
 
-`allegiant2026` is the baked track the game shipped with (`--adopt-legacy`); the other four were
-imported from the zips in Downloads. `WorldFinals25.zip` and `Allegiant2026Fall.zip` each hold two
-levels, so each gives two tracks — the Racing layouts are two-lane courses built from the same
-stadium.
+`allegiant2026` is the baked track the game shipped with (`--adopt-legacy`); the other eight were
+imported from the zips in Downloads. `WorldFinals25.zip`, `Allegiant2026Fall.zip` and
+`Atlanta2009.zip` each hold two levels, so each gives two tracks — the Racing layouts are two-lane
+courses built from the same stadium.
+
+### Levels that trip the importer (all fixed generically, re-run `--auto` to reproduce)
+
+- **squareSize other than 0.125 m.** Atlanta 25's TerrainBlock says `squareSize 0.129999995`, where
+  no rung of the 0.125 m cell ladder is a whole number of heightmap samples (0.5 / 0.13 = 3.85).
+  `cell_ladder(square)` now snaps each rung up to the next sample count (4 × 0.13 = 0.52 m) and
+  `crop_terrain` compares the sample factor with a relative tolerance. 0.125 m levels are unchanged.
+- **A decal material table split over several files.** Atlanta 2009 keeps the dirt marks in
+  `art/decals/main.materials.json` and its paint in `art/decals/TrackPaint/main.materials.json`;
+  reading only the first one dropped all 122 `BM_TrackPaint_*` splines as "not defined by the
+  level". `convert_decals.convert_track()` now fills its table in from the level's other decal
+  tables for the materials the splines actually use — and only those, so a level whose primary
+  table is complete converts byte-identically.
+- **A decal map the archive does not ship.** Both 2009-era and 2025-era levels reference decal art
+  that only exists in the base game (`BM_TireTreads_a.color.dds`, `BM_DirtTop_b.color.dds`,
+  the `ChaulkLine`/`trackasset*`/`DirtRoad_variation_*` families). One absent map used to raise and
+  abort the whole paint layer; now that one tile degrades to its flat `baseColorFactor` (with a
+  `note` in decals.json naming the missing file) and the rest of the level still paints. Splines
+  whose *material* the level never defines are still dropped and counted, as before.
+- **BC1 and BC4 DDS.** `decode_dds` only handled 16-byte blocks: a `DXT1` map or a `BC4U`/dxgi-80
+  single-channel mask (Atlanta 2009's `t_dirt_road_flows_o.data.DDS`) crashed on the reshape. Both
+  now decode with their 8-byte block layout, and a mip-chain payload is sliced to its top level.
+- **A level that groups its leftovers in a SimGroup named `hidden`.** Vegas FS Mania sets no
+  `hidden: true` on any TSStatic, yet its 361 concrete blocks sit correctly ON the sculpted dirt
+  (measured: block bottom vs terrain under it, median −0.13 m) — so the group name is only
+  organisation, not visibility, and the blocks are placed like any other prop. Honour the flag,
+  never the folder name.
 
 ## Tooling it reuses
 
