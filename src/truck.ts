@@ -1605,7 +1605,56 @@ export function createTruck(
     { h: [0.790, 0.375, 0.170], c: [0, 0.820, 2.420], r: 0.04 },   // nose tip   y 0.445..1.195, z  2.250..2.590
     { h: [0.925, 0.505, 0.145], c: [0, 1.100, -2.445], r: 0.04 },  // tail       y 0.595..1.605, z -2.590..-2.300
   ];
-  const chassisBoxesFull = [...chassisBoxes, ...shellBoxes];
+  // FLANK SKIDS: what a truck lying on its side actually rests on is its TYRES, not its paint.
+  //
+  // Measured on the flank (8 s hold, no input, page loop frozen): the collider used to come to
+  // rest on the 0.967 m shell hull, which put the body origin 1.00 m above the dirt while the
+  // tyre envelope reaches 1.905 m — the tires were buried ~0.9 m, the wheel-ray mounts sat inside
+  // the terrain, and the contact that touched first was the shell's flank corner. The reaction
+  // from that corner is what rolled the truck straight back onto its wheels: 92 deg -> upright in
+  // 0.50 s at 4.38 rad/s with a 0.46 m hop, 105 deg 4.69 rad/s, 120 deg 4.03 rad/s, and it is
+  // NOT the suspension (springs to zero reproduces it).
+  //
+  // So the flank gets its own colliders, on the TYRE ENVELOPE. Track 2.7178 m + wheel width
+  // 1.0922 m puts the outer sidewall at 1.3589 + 0.5461 = 1.9050 m; the skids reach 1.8600 m —
+  // 45 mm inside the tyre so the truck's driving width never grows past its own tires, and the
+  // tyre art sinks at most 45 mm into the dirt when it rests on its side.
+  //
+  // Two elements per side, both spanning x 1.60..1.86, convex radius 0.04 like the shell hull:
+  //   rail : y 0.35..1.25, z -0.80..0.80 — beside the body between the axles, 1.74 m above ground
+  //          at ride height, i.e. it cannot touch flat dirt, a rut, a car or a ramp lip;
+  //   pads : y -0.39..0.35, z +-0.90..2.30 — inside each wheel well. The underside of the pads is
+  //          the belly plane (y -0.39 = 1.00 m above ground at ride), so the lowest point of the
+  //          whole collider is unchanged and the way the truck rides over cars and berms is
+  //          untouched; laterally they sit inside the tyre envelope, where the tyre is anyway.
+  //
+  // THE Y SPAN IS THE WHOLE POINT — it has to hold the CENTRE OF MASS, not the paint. Measured
+  // live (`body.GetShape().GetCenterOfMass()`): the COM is at body (0, -0.1222, 0). A rail placed
+  // up the body side (y 0.35..0.95, as first sketched) leaves the COM 0.47 m OUTSIDE the support
+  // polygon, so the truck still rolls back onto its wheels — the flop just happens slower. With
+  // the support spanning y -0.39..1.25 the flat 90 deg rest is stable, and the two edge-pivot
+  // tipping angles are atan((com.y - -0.39)/1.86) = 8.2 deg toward the wheels (81.8 deg, so a
+  // 92 deg placement settles back to 90 instead of falling over onto its wheels) and
+  // atan((1.25 - com.y)/1.86) = 36.4 deg toward the roof (126.4 deg, so a 120 deg placement rolls
+  // back to 90 instead of rolling over onto its lid).
+  //
+  // Nothing about mass, COM or inertia moves: the skids are collision geometry only. The COM is
+  // the RIDE-box COM + cgOffset (the OffsetCenterOfMassShape subtracts whatever FULL_COM is now),
+  // the mass is overridden, and the inertia is pinned to `referenceInverseInertia`.
+  const SKID_X = 1.86;        // outer face, 45 mm inside the 1.9050 m tyre envelope
+  const SKID_T = 0.26;        // thickness
+  const skidBoxes = [
+    // [halfX, halfY, halfZ] then [centreX, centreY, centreZ]
+    // flank rail, both sides: y 0.35..1.25, z -0.80..0.80
+    { h: [SKID_T / 2, 0.45, 0.80], c: [+(SKID_X - SKID_T / 2), 0.80, 0], r: 0.04 },
+    { h: [SKID_T / 2, 0.45, 0.80], c: [-(SKID_X - SKID_T / 2), 0.80, 0], r: 0.04 },
+    // tyre-envelope pads in each wheel well: y -0.39..0.35, z 0.90..2.30 and -2.30..-0.90
+    { h: [SKID_T / 2, 0.37, 0.70], c: [+(SKID_X - SKID_T / 2), -0.02, 1.60], r: 0.04 },
+    { h: [SKID_T / 2, 0.37, 0.70], c: [-(SKID_X - SKID_T / 2), -0.02, 1.60], r: 0.04 },
+    { h: [SKID_T / 2, 0.37, 0.70], c: [+(SKID_X - SKID_T / 2), -0.02, -1.60], r: 0.04 },
+    { h: [SKID_T / 2, 0.37, 0.70], c: [-(SKID_X - SKID_T / 2), -0.02, -1.60], r: 0.04 },
+  ];
+  const chassisBoxesFull = [...chassisBoxes, ...shellBoxes, ...skidBoxes];
   const noRot = Jolt.Quat.prototype.sIdentity();
 
   const compoundOf = (boxes: { h: number[]; c: number[]; r: number }[]): any => {
