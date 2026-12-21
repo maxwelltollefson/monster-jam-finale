@@ -50,6 +50,8 @@ export interface PerfSnapshot {
   calls: PerfSeries;
   tris: PerfSeries;
   points: PerfSeries;
+  /** Fixed 1/120 s physics steps per frame. */
+  steps: PerfSeries;
   /** Last frame's raw counters. */
   last: {
     frameMs: number;
@@ -68,8 +70,12 @@ export interface PerfSnapshot {
   };
   /** Renderer memory / program state (not per frame). */
   mem: { geometries: number; textures: number; programs: number };
-  /** Boot / stall visibility: frames over LONG_FRAME_MS and the worst one. */
-  stalls: { longFrames: number; worstMs: number; firstFrameMs: number };
+  /** Boot / stall visibility: frames over LONG_FRAME_MS, the worst one, and what the hitch
+   *  frames were doing (steps, calls, physics/render split, preset). */
+  stalls: {
+    longFrames: number; worstMs: number; firstFrameMs: number;
+    hitches: Array<Record<string, any>>;
+  };
   /** How the GPU time is being sampled. */
   gpuProbe: boolean;
   gpuEvery: number;
@@ -79,6 +85,10 @@ export interface PerfSnapshot {
 
 /** Frames above this are a stall (shader compile, texture upload, GC, a preset change). */
 const LONG_FRAME_MS = 50;
+/** Frames above this get a context record (2 vsyncs at 60 Hz = a dropped frame). */
+const HITCH_MS = 33;
+/** How many hitch records to keep. */
+const HITCH_RING = 12;
 /** Ring size: 300 frames = 5 s at 60 fps, 14 s at 21 fps. */
 const RING = 300;
 
@@ -150,6 +160,8 @@ export class PerfMonitor {
   private callsS = new Series(RING);
   private trisS = new Series(RING);
   private pointsS = new Series(RING);
+  /** Fixed physics steps the frame body ran (the catch-up loop): the sim-rate's other half. */
+  private stepsS = new Series(RING);
 
   private _frames = 0;
   private _spanS = 0;
@@ -172,6 +184,15 @@ export class PerfMonitor {
   private tBody = 0;
   private tPhysics = 0;
   private tHud = 0;
+
+  /**
+   * Context for the worst frames: a hitch is only actionable if you know what the frame was
+   * doing. Every frame over `HITCH_MS` pushes one small record (a handful of numbers) into a
+   * ring, so `__PERF.snapshot().stalls.worst` answers "was it a physics burst, a shader compile,
+   * a shadow re-render or the renderer?" for the last 12 hitches. Nothing is allocated on a
+   * normal frame.
+   */
+  private hitchRing: Array<Record<string, any>> = [];
 
   constructor(opts: PerfMonitorOptions) {
     this.renderer = opts.renderer;
@@ -224,6 +245,7 @@ export class PerfMonitor {
     this.physicsS.push(this.tPhysics);
     this.renderS.push(renderMs);
     this.hudS.push(this.tHud);
+    this.stepsS.push(steps);
 
     const info: any = this.renderer.info || {};
     const r = info.render || {};
@@ -233,6 +255,25 @@ export class PerfMonitor {
     this.callsS.push(calls);
     this.trisS.push(tris);
     this.pointsS.push(points);
+
+    if (frameMs > HITCH_MS) {
+      const e: any = {
+        at: Math.round(now() / 10) / 100,
+        frameMs: round2(frameMs),
+        bodyMs: round2(Math.max(0, bodyMs)),
+        physicsMs: round2(this.tPhysics),
+        renderMs: round2(renderMs),
+        hudMs: round2(this.tHud),
+        steps,
+        calls,
+        tris,
+        programs: this.renderer.info && this.renderer.info.programs ? this.renderer.info.programs.length : 0,
+      };
+      const extra = this.extra ? safeExtra(this.extra) : null;
+      if (extra) { e.preset = extra.preset; e.scale = extra.scale; e.dpr = extra.pixelRatio; }
+      this.hitchRing.push(e);
+      if (this.hitchRing.length > HITCH_RING) this.hitchRing.shift();
+    }
 
     const lr = this.lastRaw;
     lr.frameMs = round2(frameMs);
@@ -263,6 +304,8 @@ export class PerfMonitor {
     this.frameS.clear(); this.bodyS.clear(); this.physicsS.clear(); this.renderS.clear();
     this.hudS.clear(); this.gpuS.clear();
     this.callsS.clear(); this.trisS.clear(); this.pointsS.clear();
+    this.stepsS.clear();
+    this.hitchRing.length = 0;
   }
 
   // ------------------------------------------------------------------ readout
@@ -285,6 +328,7 @@ export class PerfMonitor {
       calls: this.callsS.stats(),
       tris: this.trisS.stats(),
       points: this.pointsS.stats(),
+      steps: this.stepsS.stats(),
       last: {
         ...this.lastRaw,
         programs,
@@ -300,6 +344,7 @@ export class PerfMonitor {
         longFrames: this.longFrames,
         worstMs: round2(this.worstMs),
         firstFrameMs: round2(this.firstFrameMs),
+        hitches: this.hitchRing.slice(),
       },
       gpuProbe: this._gpuEvery > 0,
       gpuEvery: this._gpuEvery,

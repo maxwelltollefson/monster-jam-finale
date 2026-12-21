@@ -76,6 +76,34 @@ export interface QualityPreset {
   shadowFar: number;
   shadowFollow: boolean;
   shadowEvery: number;
+  /**
+   * Wall-clock ceiling (ms) on the physics catch-up inside ONE frame. The step loop already
+   * stops when the accumulator is empty; this is what keeps a late frame from spending its
+   * whole remaining budget on catch-up steps and pushing the NEXT frame late too.
+   *
+   * `high` keeps the authored 120 ms (a 60 fps desktop takes its 2 steps in 0.3 ms and never
+   * sees the cap). The phone presets take 6-8 ms: measured at 4x CPU throttle one 1/120 s step
+   * costs ~1.0-2.5 ms inside a real frame, so 12 ms pays for the 2-3 steps a normal frame owes
+   * AND a 5-step (42 ms) hitch frame — it only binds on frames that are already more than two
+   * vsyncs late, which is where the old uncapped share (50 % of the frame, up to 120 ms) spent
+   * 17-30 ms on catch-up and turned one hitch into a train of them. Measured: a 6 ms cap pushed
+   * the sim rate to 0.90-0.95 on the 4x-throttled proxies (a step costs 2.5 ms in a heavy
+   * frame, so the cap bound on ordinary frames); 12 ms holds sim 0.997-1.000.
+   */
+  physicsBudgetMs: number;
+  /**
+   * Terrain MESH level of detail (index stride: 1 = every vertex, 2 = every other row/col).
+   * The collider is Jolt's height field built from the same heights and is NEVER touched by
+   * this — only how many triangles the drawn dirt surface is made of. 2 = a quarter of the
+   * triangles, on the weak-phone preset only.
+   */
+  terrainLod: number;
+  /**
+   * Distance (m) beyond which static props and crush wrecks are not drawn at all. 0 = never
+   * cull (the desktop look: the whole field is always drawn). On a phone a wreck 70 m away is
+   * a couple of pixels behind the fence, while being 8 draw calls.
+   */
+  propCull: number;
 }
 
 export interface QualityTargets {
@@ -137,6 +165,9 @@ const HIGH: QualityPreset = {
   shadowFar: 1,
   shadowFollow: false,
   shadowEvery: 1,
+  physicsBudgetMs: 120,
+  terrainLod: 1,
+  propCull: 0,
 };
 
 /**
@@ -189,7 +220,10 @@ const BALANCED: QualityPreset = {
   shadowFrustum: 0.5,
   shadowFar: 0.85,
   shadowFollow: true,
-  shadowEvery: 2,
+  shadowEvery: 3,
+  physicsBudgetMs: 12,
+  terrainLod: 1,
+  propCull: 85,
 };
 
 /** Weak Android / ?q=performance: no post at all, 1x pixels, a quarter of the crowd, 512 shadows. */
@@ -210,7 +244,10 @@ const PERFORMANCE: QualityPreset = {
   shadowFrustum: 0.45,
   shadowFar: 0.8,
   shadowFollow: true,
-  shadowEvery: 3,
+  shadowEvery: 4,
+  physicsBudgetMs: 10,
+  terrainLod: 2,
+  propCull: 70,
 };
 
 /** Exported read-only table; pickPreset() returns copies so callers cannot mutate it. */
@@ -260,6 +297,23 @@ const CAPPED_TOL = 1.03;   // "within 3% of the display cadence" = locked, no dr
 
 /** Presets in ascending cost order. */
 const LADDER: QualityName[] = ['performance', 'balanced', 'high'];
+
+/**
+ * The most expensive preset the fps ladder may EVER pick for a device.
+ *
+ * The ladder used to walk the whole array on every device, so an iPhone that had been stepped
+ * down to `balanced` and then measured < 20 ms for 5 s promoted itself to `high` — the DESKTOP
+ * preset (dpr 2, bloom + SMAA on, full-field shadows). Measured on the iPhone proxy at 4x CPU
+ * throttle: the run went from 78 draw calls / 480 k triangles to 208 / 1.2 M, frame p50 21.3 ms,
+ * and then the ladder dropped it again 10 s later — a self-inflicted hitch every dwell window.
+ * A device is only ever allowed to ladder UP TO its own default preset; above that is the
+ * player's explicit choice (`?q=`, the URL param).
+ */
+const LADDER_CEILING: Record<DeviceClass, QualityName> = {
+  desktop: 'high',
+  iphone: 'balanced',
+  mobile: 'balanced',       // weak Android starts on `performance` and may recover to `balanced`
+};
 const LADDER_DROP_MS = 33;       // running-average frame time above this = missing 30 fps
 const LADDER_DROP_HOLD = 1;      // s it must stay there before we step the preset down
 const LADDER_UP_MS = 20;         // measured frame time below this = 50 fps or better
@@ -988,6 +1042,8 @@ export class QualityManager {
     if (this.frames < 30) return false;                 // no verdict from the first frames
     const i = LADDER.indexOf(this.preset.name as QualityName);
     if (i < 0) return false;                            // a custom preset: hands off
+    // never promote a device past its own default preset (see LADDER_CEILING)
+    const ceiling = LADDER.indexOf(LADDER_CEILING[this.device] ?? 'high');
     const ms = this.emaMs;
 
     // Dwell: a preset change reallocates shadow maps and render targets, so it costs a
@@ -1036,7 +1092,7 @@ export class QualityManager {
 
     if (this.ladderFast >= this.ladderUpHold) {
       this.ladderFast = 0;
-      if (i < LADDER.length - 1) {
+      if (i < LADDER.length - 1 && i < ceiling) {
         // and the mirror: a step-up this soon after a step-down will not be believed either
         if (this.clock - this.ladderDownClock < LADDER_FLAP_WINDOW) {
           this.ladderDropHold = Math.min(LADDER_DROP_HOLD_MAX, this.ladderDropHold * 2);
@@ -1121,6 +1177,23 @@ export class QualityManager {
     this.updateShadowCamera();
   }
 
+  /** Physics catch-up ceiling for this preset (ms per frame). */
+  get physicsBudgetMs(): number {
+    const v = num(this.preset.physicsBudgetMs, 120);
+    return Math.max(1, Math.min(500, v));
+  }
+
+  /** Terrain mesh index stride for this preset (1 = full, 2 = half resolution mesh). */
+  get terrainLod(): number {
+    const v = Math.floor(num(this.preset.terrainLod, 1));
+    return v >= 2 ? 2 : 1;
+  }
+
+  /** Distance (m) beyond which static props / wrecks are not drawn; 0 = never cull. */
+  get propCull(): number {
+    return Math.max(0, num(this.preset.propCull, 0));
+  }
+
   /** Effective key-light shadow map edge in px (0 = shadows off / none owned). */
   shadowSize(): number {
     if (this.preset.shadowsEnabled === false) return 0;
@@ -1145,6 +1218,9 @@ export class QualityManager {
       crowdFraction: p.crowdFraction,
       dustFraction: p.dustFraction,
       anisotropy: p.anisotropy,
+      physicsBudgetMs: p.physicsBudgetMs,
+      terrainLod: p.terrainLod,
+      propCull: p.propCull,
     };
   }
 
@@ -1175,7 +1251,8 @@ export class QualityManager {
       upHoldS: this.ladderUpHold,
       dropHoldS: this.ladderDropHold,
       canStepDown: !this.userForced && i > 0,
-      canStepUp: !this.userForced && i >= 0 && i < LADDER.length - 1,
+      canStepUp: !this.userForced && i >= 0 && i < LADDER.length - 1
+        && i < LADDER.indexOf(LADDER_CEILING[this.device] ?? 'high'),
       dpr: Math.round(this.pixelRatio * 1000) / 1000,
       dwellLeftS: Math.max(0, Math.round((LADDER_MIN_DWELL - (this.clock - this.ladderChangedAt)) * 10) / 10),
       changes: this.ladderChanges,

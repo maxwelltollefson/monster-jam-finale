@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { LAYER_NON_MOVING, PhysicsCtx } from './physics';
+import { mergeStaticByMaterial, mergeSummary, MergeStats } from './truckMerge';
 import { Materials } from './assets';
 import { buildDirt, Dirt } from './ruts';
 import { buildCars, Cars, CarModel, CarSpot, CrushCar, addCookieCars } from './crush';
@@ -707,6 +708,11 @@ function makeModelStore(scene: THREE.Scene): ModelStore {
         o.position.set(x, y, z);
         o.rotation.y = yaw;
         o.scale.setScalar(scale);
+        // every prop placed through the store is a STATIC set piece: tag it so the draw-call
+        // pass (mergeStaticProps, below) can batch it with the others by material. The clones
+        // share their material objects with the cached prototype, which is what makes a
+        // 24-barricade field one draw call.
+        o.userData = { ...(o.userData || {}), mjStaticProp: true };
         scene.add(o);
         return o;
       } catch (err) {
@@ -717,6 +723,59 @@ function makeModelStore(scene: THREE.Scene): ModelStore {
   const place: PlaceFn = (url, x, y, z, scale, yaw = 0) =>
     placeObject(url, x, y, z, scale, yaw).then((o) => o !== null);
   return { place, placeObject };
+}
+
+/**
+ * Draw-call pass for the static set dressing: every prop placed through the store (the track's
+ * authored props, Allegiant's dressing and the dirt clumps) is merged PER MATERIAL into a
+ * handful of big buffers.
+ *
+ * Measured on the iPhone proxy at the menu camera: 88 static objects = 79 of the main pass's
+ * draw calls, and 18 calls even in the driving view (24 barricades alone are 24 draws for one
+ * 11 k-triangle mesh that never moves). Merging preserves every triangle's world transform, material and
+ * castShadow/receiveShadow flag, so the picture is identical — only how it is submitted
+ * changes. Colliders are built BEFORE this runs (propColliders reads the mesh), and nothing
+ * here has a Jolt body of its own.
+ */
+function mergeStaticProps(scene: THREE.Scene): { roots: number; groups: number; saved: number } | null {
+  const roots = scene.children.filter((c: any) => c && c.userData && c.userData.mjStaticProp === true);
+  if (roots.length < 2) return null;
+  // ONLY merge material groups that actually repeat: a merged mesh gets one bounding sphere
+  // around the whole field, so it can never be frustum-culled again, and merging two or three
+  // one-off props trades 2 draw calls for always drawing all their triangles (measured: an
+  // unconditional merge took the driving view from 750 k to 861 k triangles for 2 calls). Four
+  // or more copies — the 24 barricades, the clump and gravel scatters — is where it pays.
+  const MIN_GROUP = 4;
+  const perMat = new Map<any, number>();
+  for (const r of roots) {
+    r.traverse((o: any) => {
+      if (!o.isMesh || o.isInstancedMesh) return;
+      const m: any = Array.isArray(o.material) ? null : o.material;
+      if (m) perMat.set(m, (perMat.get(m) || 0) + 1);
+    });
+  }
+  const batch = new THREE.Group();
+  batch.name = 'props#batch';
+  scene.add(batch);
+  for (const r of roots) batch.add(r);       // both parents are at the origin: transforms hold
+  let stats: MergeStats | null = null;
+  try {
+    stats = mergeStaticByMaterial(batch, {
+      disposeSources: true,
+      skip: (mesh: any) => (perMat.get(mesh.material) || 0) < MIN_GROUP,
+    });
+  } catch (e) {
+    console.warn('[merge] static props left as they were', e);
+    return null;
+  }
+  if (!stats.groups) {
+    // nothing merged: put the props back where they were so the scene graph is untouched
+    for (const r of roots) { scene.add(r); }
+    batch.removeFromParent();
+    return null;
+  }
+  console.info(mergeSummary('static props', stats));
+  return { roots: roots.length, groups: stats.groups, saved: stats.saved };
 }
 
 // ---- the authored Allegiant track furniture ------------------------------------------
@@ -1195,6 +1254,20 @@ export function createArena(
   // ---------- props ----------
   const store = makeModelStore(scene);
   const ready = (async () => {
+    // 0) BOOT: the prop list and its GLB downloads are the biggest thing this track loads
+    // (~23 MB of models on Allegiant, and the same on the imported levels). Nothing before step
+    // 3 needs them, so the fetch chain starts HERE, in parallel with terrain.json, the spawn
+    // search and the wreck layout — the download is what used to sit on the critical path.
+    // Placement, the polish pass and the collider build all still happen in step 3, in the same
+    // authored order, so the result is identical; only the wait overlaps.
+    const propsListP = readAuthoredProps(propsUrl(trackId), isAllegiant);
+    const placedPropsP = propsListP.then((list) => Promise.all(list.map((p) =>
+      store.placeObject(
+        p.url ?? `${TRACK_BASE}${p.model}.glb`,
+        p.pos[0], p.pos[1], p.pos[2], p.scale, (p.yawDeg * Math.PI) / 180,
+      ).then((object) => ({ p, object })))));
+    placedPropsP.catch(() => undefined);
+
     // 1) the track's terrain.json -> shared grid -> re-seat the ruts -> Jolt height field
     const loaded = (await loadTrackTerrain(grid, trackId)).ok;
     if (loaded) {
@@ -1300,12 +1373,8 @@ export function createArena(
     // A prop's own `url` points at its track's converted GLB; `rot3` carries the level's full
     // rotation (a pitched ramp is not a yaw) and `scaleVec` its non-uniform scale.
     const jobs: Promise<unknown>[] = [];
-    const authored = await readAuthoredProps(propsUrl(trackId), isAllegiant);
-    const placedProps = await Promise.all(authored.map((p) =>
-      store.placeObject(
-        p.url ?? `${TRACK_BASE}${p.model}.glb`,
-        p.pos[0], p.pos[1], p.pos[2], p.scale, (p.yawDeg * Math.PI) / 180,
-      ).then((object) => ({ p, object }))));
+    // (the list + the GLB downloads were started at the top of ready() — see step 0)
+    const placedProps = await placedPropsP;
     props.bodiesBefore = bodyCount(ctx);
     const placement: { model: string; action: string; dropped: number; float: number; proud: number }[] = [];
     for (const { p, object } of placedProps) {
@@ -1377,6 +1446,15 @@ export function createArena(
     }
 
     await Promise.all(jobs);
+
+    // 7) draw-call pass: the static set dressing, merged per material (see mergeStaticProps).
+    // Runs after the colliders are built (they read the placed meshes) and after every prop,
+    // dressing piece and clump has arrived.
+    try {
+      mergeStaticProps(scene);
+    } catch (e) {
+      console.warn('[merge] static props left as they were', e);
+    }
 
     // 6) the optional Cookies wrecks were already requested in 2b and registered into the same
     //    `cars` set, so arena.cars.update() drives them; with `deferWrecks` they land whenever

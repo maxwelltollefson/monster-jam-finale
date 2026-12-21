@@ -9,6 +9,14 @@ export interface Dirt {
   stamp(x: number, z: number, amount: number, radius: number): void;
   /** Upload pending vertex changes to the GPU. */
   flush(): void;
+  /**
+   * Terrain MESH level of detail: index stride 1 = every vertex (the authored mesh), 2 = every
+   * other row/col (a quarter of the triangles). Only the index buffer changes — the vertex
+   * buffer, the heights, the rut deltas and above all Jolt's height-field collider are
+   * untouched, so physics is bit-identical. `force` re-captures the current index as the full
+   * one (needed after alignment code has rewritten it).
+   */
+  setLod(stride: number, force?: boolean): number;
   /** Deformed ground height at world (x,z): base terrain plus whatever the tires did to it. */
   heightAt(x: number, z: number): number;
   /**
@@ -350,6 +358,52 @@ export function buildDirt(
     minI = NX; maxI = 0; minJ = NZ; maxJ = 0;
   };
 
+  /** Full-resolution index as authored (or as the alignment pass left it). */
+  let fullIndex: THREE.BufferAttribute | null = null;
+  let lodStride = 1;
+  const setLod: Dirt['setLod'] = (stride, force = false) => {
+    const s = stride >= 2 ? Math.floor(stride) : 1;
+    const geo = mesh.geometry;
+    if (force || fullIndex === null || (s < 2 && lodStride < 2)) {
+      // Capture the geometry's current index as the full-resolution reference — but ONLY when
+      // it really is the full one: going 2 -> 1 must restore the stored full index, never
+      // capture the coarse buffer it is about to replace (that pinned the LOD on forever).
+      const idx = geo.index as THREE.BufferAttribute | null;
+      if (idx && (force || s < 2)) fullIndex = idx;
+    }
+    if (s === lodStride && !force) return geo.index ? (geo.index as any).count : 0;
+    lodStride = s;
+    if (s < 2) {
+      if (fullIndex) geo.setIndex(fullIndex);
+      return geo.index ? (geo.index as any).count : 0;
+    }
+    // coarse column/row positions: every s-th vertex, always ending on the last one so the
+    // drawn surface still covers the whole grid to its edge
+    const cs: number[] = [];
+    for (let i = 0; i <= NX; i += s) cs.push(i);
+    if (cs[cs.length - 1] !== NX) cs.push(NX);
+    const rs: number[] = [];
+    for (let j = 0; j <= NZ; j += s) rs.push(j);
+    if (rs[rs.length - 1] !== NZ) rs.push(NZ);
+    const n = (cs.length - 1) * (rs.length - 1);
+    const out = new (count > 65535 ? Uint32Array : Uint16Array)(n * 6);
+    let t = 0;
+    for (let r = 0; r < rs.length - 1; r++) {
+      const j0 = rs[r], j1 = rs[r + 1];
+      for (let c = 0; c < cs.length - 1; c++) {
+        const i0 = cs[c], i1 = cs[c + 1];
+        const a = j0 * cols + i0, b = j0 * cols + i1, cc = j1 * cols + i0, e = j1 * cols + i1;
+        // the same winding + diagonal as the full mesh (Jolt's height field diagonal)
+        out[t++] = a; out[t++] = cc; out[t++] = b;
+        out[t++] = b; out[t++] = cc; out[t++] = e;
+      }
+    }
+    const attr = new THREE.BufferAttribute(out, 1);
+    attr.setUsage(THREE.StaticDrawUsage);
+    geo.setIndex(attr);
+    return attr.count;
+  };
+
   const heightAt: Dirt['heightAt'] = (x, z) => {
     const i = Math.round((x - ox) / cellX), j = Math.round((z - oz) / cellZ);
     if (i < 0 || j < 0 || i > NX || j > NZ) return 0;
@@ -374,5 +428,5 @@ export function buildDirt(
     seatClods();
   };
 
-  return { mesh, stamp, flush, heightAt, rebase, spawnAt };
+  return { mesh, stamp, flush, heightAt, rebase, spawnAt, setLod };
 }
