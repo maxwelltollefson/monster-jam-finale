@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { mergeStaticByMaterial, mergeSummary } from './truckMerge';
+import { mergeStaticByMaterial, mergeSummary, weldMirrorMaterials } from './truckMerge';
 
 /**
  * Truck catalog + hero-body loading.
@@ -741,6 +741,13 @@ async function loadBodyProto(url: string): Promise<BodyProto | null> {
     model.traverse((o: any) => { if (o.isMesh && o.geometry) preMerge.add(o.geometry); });
     let mergeStats = { meshesIn: 0, meshesOut: 0, groups: 0, saved: 0, skipped: 0 };
     try {
+      // Mirror pairs (BM_Body_*_Lens_L / _Lens_R, BM_Body_*_Lights_L / _Lights_R) are identical
+      // materials with two uuids: weld them so the merge below folds each pair into ONE draw.
+      const weld = weldMirrorMaterials(model);
+      if (weld.groups) {
+        console.info(`[trucks] body mirror materials: ${weld.groups} pair(s) welded, ` +
+          `${weld.merged} meshes re-pointed, ${weld.kept} left alone`);
+      }
       mergeStats = mergeStaticByMaterial(model);
     } catch (e) {
       console.warn(`[trucks] body merge skipped for ${url}`, e);

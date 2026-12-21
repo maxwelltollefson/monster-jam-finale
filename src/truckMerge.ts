@@ -49,6 +49,127 @@ export interface MergeStats {
   skipped: number;
 }
 
+// ------------------------------------------------------- mirrored material welding ----
+
+/**
+ * Every material property that decides what the GPU is asked to draw, as one string.
+ *
+ * Two materials that produce the same signature are indistinguishable to the renderer, so the
+ * second one is a second DRAW CALL for nothing. Textures are compared by object identity
+ * (uuid), which is the conservative test: two separate `Texture` objects holding the same image
+ * are NOT welded, so this can never merge something that only looks similar.
+ */
+function materialSignature(m: any): string {
+  if (!m) return 'null';
+  const parts: string[] = [String(m.type)];
+  for (const k of Object.keys(m).sort()) {
+    if (k === 'uuid' || k === 'name' || k === 'version' || k === 'id' || k === 'userData'
+      || k === 'source' || k === 'program' || k === 'type') continue;
+    const v = m[k];
+    if (v === null || v === undefined) { parts.push(`${k}=null`); continue; }
+    const t = typeof v;
+    if (t === 'function') continue;
+    if (t === 'number' || t === 'boolean' || t === 'string') { parts.push(`${k}=${v}`); continue; }
+    if (v.isTexture === true) { parts.push(`${k}=tex:${v.uuid}`); continue; }
+    if (v.isColor === true) { parts.push(`${k}=col:${v.getHexString()}`); continue; }
+    if (v.isVector2 === true || v.isVector3 === true || v.isVector4 === true) {
+      parts.push(`${k}=vec:${(v.toArray ? v.toArray() : []).join(',')}`); continue;
+    }
+    if (v.isMatrix3 === true || v.isMatrix4 === true) {
+      parts.push(`${k}=mat:${(v.elements ? Array.from(v.elements) : []).join(',')}`); continue;
+    }
+    if (Array.isArray(v)) { parts.push(`${k}=arr:${v.length}`); continue; }
+    parts.push(`${k}=obj`);
+  }
+  return parts.join('|');
+}
+
+/** `BM_Body_1948WillysPanelVan_Lens_L` -> `{ base: 'BM_Body_1948WillysPanelVan_Lens', side: 'L' }`. */
+function mirrorName(name: string): { base: string; side: string } | null {
+  const m = /^(.+?)[._-]?(left|right|l|r)$/i.exec(name || '');
+  if (!m) return null;
+  const side = m[2].toUpperCase();
+  const base = m[1].replace(/[._-]$/, '');
+  return base ? { base, side } : null;
+}
+
+export interface WeldStats {
+  /** Materials welded away. */
+  merged: number;
+  /** Draw calls this hands to mergeStaticByMaterial (it still has to merge the meshes). */
+  groups: number;
+  /** Mesh/mesh pairs that could not be welded (different signatures). */
+  kept: number;
+}
+
+/**
+ * Weld MIRRORED material pairs — the left and right headlight lenses, the left and right bulb
+ * sets — into one shared material so `mergeStaticByMaterial` can merge their meshes too.
+ *
+ * Measured on the hero body (Beam-Monsters `BM_Body_1948WillysPanelVan`): `..._Lens_L` and
+ * `..._Lens_R` are identical in every field except their uuid — same base colour, same normal
+ * map, same map, same side, same envMapIntensity (2 168 triangles each, two draw calls) and
+ * `..._Lights_L` / `..._Lights_R` likewise (192 triangles each). Two draws for a mirrored
+ * pair is pure waste: the renderer sees the same program, the same uniforms and two meshes.
+ *
+ * Deliberately narrow so it can never touch a livery slot:
+ *  - only names that END in an L/R suffix and share the same base name are considered, so a
+ *    `BM_Body_*` painted panel (which is one material, not a mirrored pair) is never a candidate;
+ *  - the two materials must have IDENTICAL signatures — same texture objects, same numbers.
+ *    A pair that differs in anything is left exactly as it was.
+ *  - only the material POINTER on the mesh is changed; geometry, transforms and castShadow are
+ *    untouched, so the picture is bit-identical.
+ */
+export function weldMirrorMaterials(root: THREE.Object3D, opts: MergeOpts = {}): WeldStats {
+  const stats: WeldStats = { merged: 0, groups: 0, kept: 0 };
+  if (!root) return stats;
+  root.updateMatrixWorld(true);
+
+  // base name -> side -> material[]
+  const byBase = new Map<string, Map<string, any[]>>();
+  root.traverse((o: any) => {
+    if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh) return;
+    if (o.children && o.children.length) return;
+    if (!visibleInTree(o, root)) return;
+    if (Array.isArray(o.material) || !o.material) return;
+    if (opts.skip && opts.skip(o)) return;
+    const m: any = o.material;
+    const parsed = mirrorName(String(m.name || ''));
+    if (!parsed) return;
+    let bySide = byBase.get(parsed.base);
+    if (!bySide) { bySide = new Map(); byBase.set(parsed.base, bySide); }
+    const list = bySide.get(parsed.side);
+    if (list) list.push(m); else bySide.set(parsed.side, [m]);
+  });
+
+  const replacement = new Map<any, any>();
+  for (const [, bySide] of byBase) {
+    const sides = [...bySide.entries()];
+    if (sides.length < 2) continue;                       // an L with no R: nothing to weld
+    // every distinct material object of this base name, with its signature
+    const uniq: any[] = [];
+    for (const [, list] of sides) for (const m of list) if (!uniq.includes(m)) uniq.push(m);
+    if (uniq.length < 2) continue;                        // already one shared material
+    const sig = materialSignature(uniq[0]);
+    let same = true;
+    for (let i = 1; i < uniq.length; i++) {
+      if (materialSignature(uniq[i]) !== sig) { same = false; break; }
+    }
+    if (!same) { stats.kept++; continue; }
+    const canonical = uniq[0];
+    for (let i = 1; i < uniq.length; i++) replacement.set(uniq[i], canonical);
+    stats.groups++;
+  }
+
+  if (replacement.size === 0) return stats;
+  root.traverse((o: any) => {
+    if (!o.isMesh || !o.material || Array.isArray(o.material)) return;
+    const canon = replacement.get(o.material);
+    if (canon) { o.material = canon; stats.merged++; }
+  });
+  return stats;
+}
+
 export interface MergeOpts {
   /** Return true to leave this mesh (and its subtree) exactly as it is. */
   skip?: (mesh: THREE.Mesh) => boolean;

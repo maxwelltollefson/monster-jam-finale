@@ -179,48 +179,56 @@ const HIGH: QualityPreset = {
  * shadow pass was 241 calls / 694 k triangles and the truck alone 175 calls. So the numbers
  * below cut draw calls and triangles first:
  *
- *  - pixelRatioCap 1.0 (was 1.25): 0.33 Mpx instead of 0.51 Mpx of fragment work (-35 %).
- *    A 1:1 CSS-pixel render is still sharp on a 460 ppi panel; below that the dynamic scaler
- *    (minScale 0.5) takes over when the frame time still will not come down.
+ *  - pixelRatioCap 2.0 (was 1.0): the phone panel is a dpr-3 460 ppi screen, so a 1.0 cap
+ *    rendered 390x844 backing pixels and let the compositor upscale them 3x — the "blocky PS2"
+ *    look. 2.0 is 780x1688 (4x the pixels, 2/3 of native) and is what the dynamic scaler holds;
+ *    minScale 0.5 still bottoms out at 1.0, i.e. the old resolution, so the ladder can never
+ *    land anywhere worse than what shipped. Fill rate is not what costs the frame: measured on
+ *    the proxy, dpr 1.0 -> 2.0 moves frame p50 by 0.0 ms and render() by -0.3 ms (the frame is
+ *    draw-call submission bound, not fragment bound) — see docs/PERF-pass4.md.
  *  - bloom OFF: UnrealBloom is 5 fullscreen passes (downsample chain, upsample chain, composite)
  *    on top of the render, for a look the phone screen barely shows.
  *  - SMAA OFF: 3 more fullscreen passes. `render()` skips the whole composer when bloom and SMAA
- *    are both off, so the phone pays zero post copies.
- *  - shadowFollow + shadowFrustum 0.5 + shadowFar 0.85: the key light's authored ortho box
+ *    are both off, so the phone pays zero post copies. (The phone gets MSAA from the context
+ *    instead — see the `antialias` decision in main.ts — which is resolved in tile memory on
+ *    iOS and costs no fullscreen pass at all.)
+ *  - shadowFollow + shadowFrustum 0.35 + shadowFar 0.85: the key light's authored ortho box
  *    covers the whole 80 x 130 m field, so EVERY caster was inside it and the depth pass
- *    redrew the whole arena every frame. A box that follows the truck at half the extents
- *    (23 x 36 m) culls the far wrecks and props out of the depth pass and puts the same 1024 px
- *    map at 2x the texel density where the camera actually looks. The light DIRECTION is
+ *    redrew the whole arena every frame. A box that follows the truck at 0.35 of the extents
+ *    (16 x 25 m) culls the far wrecks and props out of the depth pass and puts the same 1024 px
+ *    map at 3x the texel density where the camera actually looks. The light DIRECTION is
  *    untouched (light + target translate together), so the shading is identical.
- *  - shadowEvery 2: the depth pass is redrawn every other frame (a 1-frame-lagged shadow is
- *    invisible), and not at all while nothing that casts has moved (see shadowFrame()).
+ *  - shadowEvery 4: the depth pass is redrawn every fourth frame (a 3-frame-lagged shadow is
+ *    invisible at 60 fps), and not at all while nothing that casts has moved (see shadowFrame()).
  *  - shadowMapSize 1024: 4x cheaper to render into and sample than the desktop 2048.
  *  - crowdFraction 0.22 (was 0.35): the crowd is 56-triangle instanced spectators, ~236 k
  *    triangles at 0.35. main.ts also splits the InstancedMesh into 8 angular buckets with real
  *    bounding spheres so the frustum can drop the two thirds of the bowl behind the camera.
  *  - dustFraction 0.5: half the dust pool (the CSS/dust cap needs `setCap` in dust.ts, see the
  *    PATCHES note in docs/PERF.md — until then main.ts just updates the pool at half rate).
- *  - anisotropy 4: on a 1x cap the extra mip taps buy nothing visible.
+ *  - anisotropy 8: the dirt and apron maps are authored at 8 (trackTerrain.ts loadTrackMap) and
+ *    a 4 cap was throwing that away — at a dpr-2 render the ground is the largest textured
+ *    surface in frame and grazing-angle mip blur was a visible part of the softness.
  */
 const BALANCED: QualityPreset = {
   name: 'balanced',
-  pixelRatioCap: 1,
+  pixelRatioCap: 2,
   shadowMapSize: 1024,
   shadowsEnabled: true,
   bloom: false,
   bloomScale: 0.5,
   smaa: false,
   crowdFraction: 0.22,
-  anisotropy: 4,
+  anisotropy: 8,
   dynamicResolution: true,
   minScale: 0.5,
   maxScale: 1,
   // ---- shadow-pass levers: see the block comment above for the measurements ----
   dustFraction: 0.5,
-  shadowFrustum: 0.5,
+  shadowFrustum: 0.35,
   shadowFar: 0.85,
   shadowFollow: true,
-  shadowEvery: 3,
+  shadowEvery: 4,
   physicsBudgetMs: 12,
   terrainLod: 1,
   propCull: 85,
@@ -272,13 +280,16 @@ const RAISE_MS = 14;       // smoothed frame time below this = clear headroom
 const DROP_HOLD = 0.35;    // s of sustained slowness before dropping
 const RAISE_HOLD = 1.5;    // s of sustained headroom before raising
 const PROBE_HOLD = 4.0;    // s pinned to the display cadence before probing upward
-const MAX_PROBE_HOLD = 30; // s — backoff ceiling after a failed probe
+const MAX_PROBE_HOLD = 60; // s — backoff ceiling after a failed probe (was 30: bounded to one
+                           // resolution step per minute even in the worst case, so the probe that
+                           // climbs back never turns into a visible periodic re-size)
 const DROP_STEP = 0.1;
 const DROP_STEP_BAD = 0.15; // per-step drop while the average is under 30 fps
+const DROP_STEP_MAX = 0.3;  // ceiling on the proportional drop (a 2.0 -> 1.0 fall in ~4 steps)
 const DROP_BAD_MS = 33;
 const RAISE_STEP = 0.1;
 const SCALE_GRID = 0.05;
-const DROP_COOLDOWN = 0.5;
+const DROP_COOLDOWN = 0.35;
 const RAISE_COOLDOWN = 0.8;
 const EMA_ALPHA = 0.12;        // ~8-frame running average (was 0.08 = ~12)
 const WARMUP = 1.2;        // s skipped after a preset change (shader/texture hitches)
@@ -1010,13 +1021,28 @@ export class QualityManager {
       this.slowTime = Math.max(0, this.slowTime - dt * 0.5);
       this.fastTime = Math.max(0, this.fastTime - dt * 0.5);
     } else {
+      // The dead band between "on the display cadence" and "missing frames". A 60 Hz phone spends
+      // most of its life here: emaMs 17.2-22 ms, where `emaMs < RAISE_MS` (14 ms) can never be
+      // true (the vsync floor IS ~16.7 ms) and `locked` is a hair's breadth away. The old code
+      // zeroed pinnedTime here, so ONE burst of hitch frames that dropped the scale could never be
+      // recovered from — the probe path was unreachable for the rest of the session and a phone
+      // that had been knocked to 1.8x stayed at 1.8x. Count the band as half-rate quiet time: the
+      // probe comes back 8 s after the last rough patch, and a probe that is wrong doubles the
+      // wait (MAX_PROBE_HOLD), so the scaler settles instead of flapping.
+      this.pinnedTime += dt * 0.5;
       this.slowTime = Math.max(0, this.slowTime - dt * 0.5);
       this.fastTime = Math.max(0, this.fastTime - dt * 0.5);
-      this.pinnedTime = 0;
     }
 
     if (this.slowTime >= DROP_HOLD) {
-      const step = this.emaMs > DROP_BAD_MS ? DROP_STEP_BAD : DROP_STEP;
+      // Proportional drop: the further past the line, the bigger the step. The phone preset now
+      // ships a 2.0 pixel-ratio cap (4x the pixels), so a device that cannot hold it has to be
+      // able to come back down in about a second rather than stepping 0.1 at a time for five
+      // while the player watches the stutter. 22 ms -> 0.11, 30 ms -> 0.28, 33 ms+ -> 0.30.
+      const over = this.emaMs / DROP_MS;                 // 1.0 = exactly on the line
+      let step = DROP_STEP * (1 + (over - 1) * 5);
+      if (this.emaMs > DROP_BAD_MS) step = Math.max(step, DROP_STEP_BAD);
+      step = clamp(step, DROP_STEP, DROP_STEP_MAX);
       this.setScale(this.targetScale - step, DROP_COOLDOWN, false);
       return;
     }
@@ -1025,7 +1051,11 @@ export class QualityManager {
       return;
     }
     if (locked && this.pinnedTime >= this.probeHold) {
-      this.setScale(this.targetScale + RAISE_STEP, RAISE_COOLDOWN, true);
+      // Probe upward only if there is somewhere to go: at maxScale the call would be a no-op and
+      // pinnedTime would never re-arm (see setScale), so re-arm it here instead.
+      const hi = Math.max(num(p.minScale, 0.5), num(p.maxScale, 1));
+      if (this.targetScale < hi) this.setScale(this.targetScale + RAISE_STEP, RAISE_COOLDOWN, true);
+      else this.pinnedTime = 0;
     }
   }
 
@@ -1125,12 +1155,16 @@ export class QualityManager {
     let s = Math.round(clamp(next, lo, hi) / SCALE_GRID) * SCALE_GRID;
     s = clamp(s, lo, hi);
 
+    // Nothing to do (already on the grid point, or clamped at the floor/ceiling): return BEFORE
+    // touching the timers. The old order reset `cooldown`/`slowTime`/`pinnedTime` on a no-op, so
+    // a phone that sat at the floor with a late frame re-armed the cooldown every frame and could
+    // never reach the raise path again — one transient dip cost it the resolution for good.
+    if (Math.abs(s - this.targetScale) < 1e-4) return;
+
     this.slowTime = 0;
     this.fastTime = 0;
     this.pinnedTime = 0;
     this.cooldown = Math.max(this.cooldown, cooldown);
-
-    if (Math.abs(s - this.targetScale) < 1e-4) return;
 
     if (raise) {
       this.lastRaiseClock = this.clock;
@@ -1206,6 +1240,9 @@ export class QualityManager {
     return {
       preset: p.name,
       pixelRatioCap: p.pixelRatioCap,
+      /** The ratio the renderer is actually drawing at, and the dynamic scale on top of it. */
+      pixelRatio: Math.round(this.pixelRatio * 1000) / 1000,
+      scale: Math.round(this.scale * 1000) / 1000,
       shadows: p.shadowsEnabled !== false,
       shadowMapSize: this.shadowSize(),
       shadowFrustum: p.shadowFrustum,

@@ -579,10 +579,21 @@ function buildAllegiantStadium(scene: THREE.Scene, mats: Materials) {
   scene.add(new THREE.Mesh(ringRiser(sTop + 0.1, yTop - 2.0, yTop - 0.5, 0.1), mats.suiteGlow));
 
   // ---- roof ring + trusses ----
+  // Everything concentric with the bowl or hung at the field centre is merged per material
+  // before it reaches the scene: roofMat (deck + soffit), trussMat (the truss ring, the
+  // videoboard frame, the hanger) and canopyLed (the two fascia strips) were six separate draw
+  // calls, and their bounding spheres are concentric — they are either all in the frustum or all
+  // out of it, so merging cannot lose a cull. Measured: the Allegiant bowl was 13 of the phone
+  // preset's 53 colour-pass draw calls, 3 of them these.
+  const roofGroup = new THREE.Group();
+  roofGroup.name = 'bowl#roof';
+  roofGroup.matrixAutoUpdate = false;
   const roofDeck = new THREE.Mesh(mergeGeometries([ringStrip(sTop + 0.2, sTop + 27, yTop + 11)], false)!, mats.roofMat);
-  scene.add(roofDeck);
+  roofDeck.name = 'bowl-roofdeck';
+  roofGroup.add(roofDeck);
   const soffit = new THREE.Mesh(mergeGeometries([ringStrip(sTop + 0.2, sTop + 27, yTop + 9.6)], false)!, mats.roofMat);
-  scene.add(soffit);
+  soffit.name = 'bowl-soffit';
+  roofGroup.add(soffit);
 
   const trussGeos: THREE.BufferGeometry[] = [];
   for (let i = 0; i < 16; i++) {
@@ -613,12 +624,15 @@ function buildAllegiantStadium(scene: THREE.Scene, mats: Materials) {
     g.computeVertexNormals();
     trussGeos.push(g);
   }
-  scene.add(new THREE.Mesh(mergeGeometries(trussGeos, false)!, mats.trussMat));
+  const trussMesh = new THREE.Mesh(mergeGeometries(trussGeos, false)!, mats.trussMat);
+  trussMesh.name = 'bowl-truss';
+  roofGroup.add(trussMesh);
 
   // ---- canopy lighting: warm LED strips around the roof fascia and soffit ring ----
   for (const [sOff, yOff, thick] of [[sTop + 0.4, yTop + 9.4, 0.55], [sTop + 8, yTop + 9.45, 0.4]] as [number, number, number][]) {
     const strip = new THREE.Mesh(ringRiser(sOff, yTop + yOff, yTop + yOff + thick, 0.02), mats.canopyLed);
-    scene.add(strip);
+    strip.name = 'bowl-canopyled';
+    roofGroup.add(strip);
   }
   // soft downlight panel ring under the canopy edge so the roof is never a black void
   const soffitGlow = new THREE.Mesh(ringStrip(sTop + 2, sTop + 9, yTop + 9.5, 0.02), mats.canopyGlow);
@@ -630,10 +644,18 @@ function buildAllegiantStadium(scene: THREE.Scene, mats: Materials) {
   scene.add(board);
   const boardFrame = new THREE.Mesh(new THREE.BoxGeometry(20.4, 9.8, 20.4), mats.trussMat);
   boardFrame.position.y = yTop + 6.2;
-  scene.add(boardFrame);
+  roofGroup.add(boardFrame);
   const hanger = new THREE.Mesh(new THREE.BoxGeometry(1.2, 6.5, 1.2), mats.trussMat);
   hanger.position.y = yTop + 10.6;
-  scene.add(hanger);
+  roofGroup.add(hanger);
+  // fold the six roof/truss/LED meshes into one draw per material (roofMat, trussMat, canopyLed)
+  try {
+    const roofStats = mergeStaticByMaterial(roofGroup);
+    if (roofStats.groups) console.info(mergeSummary('bowl roof', roofStats));
+  } catch (e) {
+    console.warn('[merge] bowl roof left as it was', e);
+  }
+  scene.add(roofGroup);
 
   // ---- floodlight rigs + haze ----
   const banks: [number, number][] = [[-24, -15], [24, -15], [-24, 15], [24, 15], [0, -19], [0, 19]];

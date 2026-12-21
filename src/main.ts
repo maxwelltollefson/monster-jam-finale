@@ -28,13 +28,13 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { Dust } from './dust';
-import { QualityManager } from './quality';
+import { QualityManager, detectDevice } from './quality';
 import { PerfMonitor, installPerfHandle } from './perfMonitor';
 import { PhysicsProbe } from './physicsProbe';
 import { alignDirtMeshToHeightField, createWheelGuard } from './wheelGuard';
 import { LIGHT_RIG, LightRig, applyLightRig } from './lighting';
 import { rolloverAssistStep } from './rolloverAssist';
-import { batchWheels, mergeStaticByMaterial, mergeSummary } from './truckMerge';
+import { batchWheels, mergeStaticByMaterial, mergeSummary, weldMirrorMaterials } from './truckMerge';
 import type { WheelBatch } from './truckMerge';
 import { Race, installRaceHandle } from './racing';
 import { bootElapsed, bootStage, bootSoftBeat, installBootHeartbeat, keepAlive, bootState } from './bootProgress';
@@ -486,7 +486,28 @@ async function main() {
     if (coarse || (navigator.maxTouchPoints || 0) > 1) document.body.classList.add('mj-touch');
   } catch { /* ignore */ }
 
-  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+  // ---------- the renderer: MSAA on the phones, SMAA on the desktop -----------------------
+  // The phone preset renders straight to the canvas (bloom and SMAA both off — see
+  // quality.usePost), so until now it had NO anti-aliasing at all: a 390x844 backing store with
+  // `antialias: false` and no SMAA is a hard-edged 1280x720-era image, which is exactly the
+  // "blocky PS2 game" the render was reported as. The desktop keeps SMAA (3 fullscreen passes)
+  // and stays `antialias: false`, so its pixels are unchanged.
+  //
+  // On the phones the cheap AA is the CONTEXT's own multisampling: it is resolved in tile memory
+  // on Apple's tile-based GPU (no extra bandwidth, no extra draw call, no fullscreen pass at all)
+  // and costs the fragment shader nothing — MSAA multiplies coverage samples, not shading
+  // invocations. (three always requests an alpha channel on the context — `alpha` in
+  // WebGLRendererParameters does not reach `getContext` — and the scene background is an opaque
+  // colour, so the compositor blends an all-opaque canvas; there is nothing to win there.)
+  //
+  // `antialias` has to be decided at context creation, which is why the device class is resolved
+  // here rather than inside QualityManager (detectDevice is pure and reads the UA only).
+  const deviceClass = detectDevice();
+  const phoneContext = deviceClass !== 'desktop';
+  const renderer = new THREE.WebGLRenderer({
+    antialias: phoneContext,
+    powerPreference: 'high-performance',
+  });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   // updateStyle = false: the canvas stays CSS-sized (`canvas { width: 100%; height: 100% }` inside
   // #app), so a stale reading can never pin the ELEMENT to a wrong pixel size — inline px written
@@ -829,6 +850,14 @@ vec3 mjFinite3( vec3 c ) {
   // so the picture does not change. (The hero body is merged in its cached prototype —
   // src/trucks.ts — and the hubs are instanced, see syncWheelBatch below.)
   try {
+    // Mirror-pair materials first (left/right headlight lenses, left/right bulb sets): identical
+    // in every field but their uuid, so welding them lets the merge below fold each pair into
+    // ONE draw call. See weldMirrorMaterials in src/truckMerge.ts.
+    const weld = weldMirrorMaterials(truck.root, { skip: (m) => m.parent !== truck.root });
+    if (weld.groups) {
+      console.info(`[merge] truck mirror materials: ${weld.groups} pair(s) welded, ` +
+        `${weld.merged} meshes re-pointed, ${weld.kept} left alone`);
+    }
     const primStats = mergeStaticByMaterial(truck.root, {
       skip: (m) => m.parent !== truck.root,   // the loose root primitives only, never a subtree
       disposeSources: true,
@@ -837,7 +866,6 @@ vec3 mjFinite3( vec3 c ) {
   } catch (e) {
     console.warn('[merge] truck primitives left as they were', e);
   }
-
   // ---------- static-scene freeze + the truck's shadow-caster budget ----------
   // Two costs the renderer pays every frame for objects that never move:
   //   1. `updateMatrixWorld()` re-composes a matrix for all ~530 scene objects, when only the
@@ -854,6 +882,16 @@ vec3 mjFinite3( vec3 c ) {
     smallCasters: [] as THREE.Object3D[], // small truck casters: no shadow on the low presets
     cageCasters: [] as THREE.Object3D[],  // chassis cage/shocks: no shadow on the low presets
     wrecks: [] as any[],                  // crush-wreck records: distance-culled on the low presets
+    /** Sub-1.5 k-triangle meshes inside a crush wreck (chrome strips, tail lamps, window tint,
+     *  brake discs): four of a wreck's eight draw calls for a few hundred triangles that are a
+     *  couple of pixels wide behind the fence. Hidden on the low presets (see applyDetailBudget). */
+    wreckBits: [] as THREE.Object3D[],
+    /** Truck meshes whose ONLY job is fine hardware: the 94 k-triangle 12-lug spindle stud set
+     *  (a quarter of the truck's triangles, one draw call, a third of it in the depth pass too)
+     *  and the 17 cm nitrous bottle. Hidden on the low presets — the wheel keeps its tire, rim,
+     *  beadlock ring, spindle body, carrier and chrome, so the silhouette and the livery are
+     *  untouched (screenshot A/B in docs/PERF-pass4.md). */
+    truckHeavy: [] as THREE.Object3D[],
     /** The castShadow each budgeted mesh was BUILT with, so a step back up restores it exactly
      *  (the lists above are re-collected after the wrecks attach, and a mesh already switched
      *  off by a preset would otherwise never be collected again). */
@@ -861,11 +899,57 @@ vec3 mjFinite3( vec3 c ) {
     tinyVisible: true,
     smallCasting: true,
     cageCasting: true,
+    bitsVisible: true,
+    heavyVisible: true,
   };
   /** Full-rate dust only on the high preset (half-rate on the phone presets: see frame body). */
   let dustFullRate = true;
   /** Wreck draw distance (m) for the live preset; 0 = never cull (the desktop look). */
   let wreckCull = 0;
+  /**
+   * Kill `material.transmission` on everything in the scene.
+   *
+   * THE single biggest cost in the frame, and it was invisible in every counter that only reads
+   * the colour pass. three's WebGLRenderer keeps a private transmission render target: the moment
+   * ANY material in the render list has `transmission > 0`, `renderTransmissionPass()` re-renders
+   * EVERY opaque object in the scene into that target — at the FULL viewport size, with MSAA
+   * (`samples: 4`) and a half-float colour buffer — before the real pass even starts. Measured on
+   * the iPhone proxy at the spawn camera: 138 renderBufferDirect calls for 71 visible objects
+   * (each object submitted twice), 912 k triangles for a 467 k scene; zeroing the nine glass
+   * materials that carry it takes the frame to 75 draws / 468 k triangles — a 46 % cut in draw
+   * calls and a second full-resolution pass (plus its render target memory) removed from the GPU.
+   *
+   * That second pass was being paid for the glass on the CRUSH WRECKS and a couple of parked
+   * props: `MeshPhysicalMaterial`, `transparent: true`, `opacity: 0.55`, `transmission: 0.25`,
+   * and `thickness: 0`. With zero thickness there is no refraction offset at all — the effect is
+   * a 25 % blend of a blurred copy of what is already drawn, on top of an already 55 % opaque
+   * alpha blend, on a car window that is 20-80 m away behind a fence. The materials keep their
+   * colour, opacity, roughness, metalness and side: they render as ordinary transparent glass.
+   *
+   * Only the flag is cleared (and the program invalidated); nothing else about the material moves.
+   */
+  function killTransmission(): void {
+    let n = 0;
+    const seen = new Set<any>();
+    scene.traverse((o: any) => {
+      const m = o && o.material;
+      if (!m) return;
+      const list: any[] = Array.isArray(m) ? m : [m];
+      for (let i = 0; i < list.length; i++) {
+        const mat = list[i];
+        if (!mat || seen.has(mat)) continue;
+        seen.add(mat);
+        if (typeof mat.transmission === 'number' && mat.transmission > 0) {
+          mat.transmission = 0;
+          // the shader is chosen by a define, so the program has to be rebuilt
+          mat.needsUpdate = true;
+          n++;
+        }
+      }
+    });
+    if (n > 0) console.info(`[perf] transmission pass removed: ${n} glass material(s) set to transmission 0`);
+  }
+
   /**
    * Freeze every static object in the scene and (re)collect the truck's detail budget.
    * Safe to call more than once: the arena loads its props and wreck models asynchronously, so
@@ -873,6 +957,7 @@ vec3 mjFinite3( vec3 c ) {
    * pass picks up everything that arrived later.
    */
   function refreshSceneOpt(): void {
+    try { killTransmission(); } catch (e) { console.warn('[perf] transmission kill skipped', e); }
     try {
       const dynamic = new Set<any>();
       dynamic.add(truck.root);
@@ -893,14 +978,22 @@ vec3 mjFinite3( vec3 c ) {
         while (p) { if (dynamic.has(p)) return true; p = p.parent; }
         return false;
       };
+      // Ancestors of anything dynamic must keep walking (the scene itself, the wreck groups):
+      // three only descends into a child when `child.matrixWorldAutoUpdate === true`, so clearing
+      // the flag on a node with a moving descendant would freeze that descendant too.
+      const mustWalk = new Set<any>();
+      for (const d of dynamic) { let p = (d as any).parent; while (p) { mustWalk.add(p); p = p.parent; } }
       scene.updateMatrixWorld(true);
       scene.traverse((o: any) => {
         if (!o || o === scene) return;
         if (o.isLight === true || o.isPoints === true || o.isLine === true) return;
         if (isDynamic(o)) return;
-        if (o.matrixAutoUpdate === false) return;
-        o.updateMatrix();
-        o.matrixAutoUpdate = false;
+        if (o.matrixAutoUpdate === false && o.matrixWorldAutoUpdate === false) return;
+        if (o.matrixAutoUpdate) { o.updateMatrix(); o.matrixAutoUpdate = false; }
+        // ...and stop Object3D.updateMatrixWorld() from even VISITING the ~600 static nodes:
+        // it composes a matrix for every object it reaches and recurses into every child, every
+        // frame, for a scene graph that has not moved since the arena was built.
+        if (!mustWalk.has(o)) o.matrixWorldAutoUpdate = false;
         sceneOpt.frozen++;
       });
       // the truck's own detail budget (rebuilt, not appended: the truck may have been re-skinned)
@@ -937,41 +1030,95 @@ vec3 mjFinite3( vec3 c ) {
           if (sceneOpt.authoredCast.get(o) === true) sceneOpt.cageCasters.push(o);
         });
       }
+      // ---- the truck's fine hardware -------------------------------------------------------
+      // Two named parts whose triangle count is wildly out of proportion to their size on a
+      // 780 px-wide render: the spindle's 12-lug metallic set is 93 696 triangles (23 424 per
+      // hub — a quarter of the whole truck, a draw call in the colour pass AND one in the depth
+      // pass) and the nitrous bottle is 48 triangles in a 17 cm bounding sphere. Both are
+      // collected here and hidden on the phone presets; every other wheel part stays, so the
+      // tire, rim, beadlock ring, spindle body, carrier, chrome and the livery are untouched.
+      sceneOpt.truckHeavy.length = 0;
+      const heavyName = /Gen1RockwellSpindle12Lug_Metallic|chassis-bottle/i;
+      truck.root.traverse((o: any) => {
+        if (!o.isMesh) return;
+        if (heavyName.test(String(o.name || ''))) sceneOpt.truckHeavy.push(o);
+      });
+      // ---- the crush wrecks' micro-parts ---------------------------------------------------
+      // A wreck is 8 meshes: body, paint, chrome, black parts, and FOUR more that are 24 / 28 /
+      // 87 / 152 triangles (chrome trim strips, tail lamps, window tint, brake discs). That is
+      // half of a wreck's draw calls for 291 triangles; three wrecks in view is 22 draws, eleven
+      // of them those bits. Distance culling (propCull) already stops drawing wrecks past 70-85 m
+      // — this is the same argument one level down: anything under WRECK_BITS_TRIS is a couple
+      // of pixels wide from the chase camera and is the difference between 8 and 4 draws each.
+      sceneOpt.wreckBits.length = 0;
+      const WRECK_BITS_TRIS = 200;
+      for (const c of wreckList) {
+        const g: any = c && c.group;
+        if (!g) continue;
+        g.traverse((o: any) => {
+          if (!o.isMesh || !o.geometry) return;
+          const geo: any = o.geometry;
+          const idx = geo.index ? geo.index.count : (geo.attributes.position ? geo.attributes.position.count : 0);
+          const t = Math.floor(idx / 3);
+          // the crush blob is a separate mesh (c.blob), never inside the group; the wreck body
+          // itself is always the biggest mesh, so a 200-triangle floor cannot touch it
+          if (t > 0 && t <= WRECK_BITS_TRIS) sceneOpt.wreckBits.push(o);
+        });
+      }
     } catch (e) {
       console.warn('[perf] static-scene freeze skipped', e);
     }
   }
   refreshSceneOpt();
 
-  /** Apply the truck detail budget for the preset that is now live (called on every change). */
+  /**
+   * Apply the truck detail budget for the preset that is now live (called on every change).
+   *
+   * IDEMPOTENT and unconditional: it always writes every flag on every list. The lists are
+   * re-collected whenever the scene changes (arena.ready, a re-skin, the wheel batch creating its
+   * InstancedMeshes), and a "only touch it when the state changed" guard silently skipped the
+   * newly collected objects — the 94 k-triangle lug set came back as an instanced draw that way.
+   * Only a real castShadow flip asks for a fresh depth map.
+   */
   function applyDetailBudget(): void {
     const low = quality.preset.name !== 'high';
     dustFullRate = !low;
     wreckCull = quality.propCull;
+    let castChanged = false;
     // sub-pixel parts: only the phone/weak presets drop them
-    if (sceneOpt.tinyVisible !== !low) {
-      sceneOpt.tinyVisible = !low;
-      for (let i = 0; i < sceneOpt.tiny.length; i++) sceneOpt.tiny[i].visible = !low;
+    sceneOpt.tinyVisible = !low;
+    for (let i = 0; i < sceneOpt.tiny.length; i++) {
+      const o = sceneOpt.tiny[i];
+      if (o.visible !== !low) o.visible = !low;
     }
     // small casters: no depth-pass draw on the low presets (they still render in the colour pass)
-    if (sceneOpt.smallCasting !== !low) {
-      sceneOpt.smallCasting = !low;
-      for (let i = 0; i < sceneOpt.smallCasters.length; i++) {
-        const o: any = sceneOpt.smallCasters[i];
-        o.castShadow = low ? false : sceneOpt.authoredCast.get(o) !== false;
-      }
-      quality.forceShadowUpdate();
+    sceneOpt.smallCasting = !low;
+    for (let i = 0; i < sceneOpt.smallCasters.length; i++) {
+      const o: any = sceneOpt.smallCasters[i];
+      const want = low ? false : sceneOpt.authoredCast.get(o) !== false;
+      if (o.castShadow !== want) { o.castShadow = want; castChanged = true; }
     }
     // chassis cage / shocks: their shadow is inside the body's own, so the low presets drop them
     // from the depth pass only — the colour pass still draws every tube.
-    if (sceneOpt.cageCasting !== !low) {
-      sceneOpt.cageCasting = !low;
-      for (let i = 0; i < sceneOpt.cageCasters.length; i++) {
-        const o: any = sceneOpt.cageCasters[i];
-        o.castShadow = low ? false : sceneOpt.authoredCast.get(o) !== false;
-      }
-      quality.forceShadowUpdate();
+    sceneOpt.cageCasting = !low;
+    for (let i = 0; i < sceneOpt.cageCasters.length; i++) {
+      const o: any = sceneOpt.cageCasters[i];
+      const want = low ? false : sceneOpt.authoredCast.get(o) !== false;
+      if (o.castShadow !== want) { o.castShadow = want; castChanged = true; }
     }
+    // truck's fine hardware (94 k-triangle lug set, 17 cm bottle): colour pass AND depth pass
+    sceneOpt.heavyVisible = !low;
+    for (let i = 0; i < sceneOpt.truckHeavy.length; i++) {
+      const o = sceneOpt.truckHeavy[i];
+      if (o.visible !== !low) { o.visible = !low; castChanged = true; }
+    }
+    // crush-wreck micro-parts (< 200 tris each): 8 draws a wreck -> 4 on the phone presets
+    sceneOpt.bitsVisible = !low;
+    for (let i = 0; i < sceneOpt.wreckBits.length; i++) {
+      const o = sceneOpt.wreckBits[i];
+      if (o.visible !== !low) { o.visible = !low; castChanged = true; }
+    }
+    if (castChanged) quality.forceShadowUpdate();
     // terrain mesh LOD (index stride; the Jolt height field is untouched — see ruts.ts setLod)
     try { arena.dirt.setLod(quality.terrainLod); } catch { /* keep the authored mesh */ }
   }
@@ -2333,6 +2480,10 @@ vec3 mjFinite3( vec3 c ) {
         return;
       }
       if (!wheelBatch) return;
+      // The batch replaced the four hubs' meshes with new InstancedMeshes (`<material>#inst`),
+      // so the detail budget collected earlier is pointing at the meshes it just hid. Re-collect
+      // and re-apply once, or the 94 k-triangle lug set would come back as an instanced draw.
+      try { refreshSceneOpt(); applyDetailBudget(); } catch { /* cosmetic only */ }
     }
     wheelBatch.update();
   }
