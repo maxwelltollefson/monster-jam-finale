@@ -417,17 +417,51 @@
    Before this, ANY of those left the boot splash (a near-black full-screen panel) on screen for
    ever: the user's "the tracks button just opens a blank page".
 
+   It is a HEARTBEAT watchdog, not a stopwatch. It used to be one fixed 15 s timer started at page
+   parse ("window.__MJ never appeared in 15 s -> RETRY banner"), which is a race against the
+   network, not a health check: a cold iPhone has ~100 MB of GLBs, 2k textures and the Jolt wasm
+   to fetch and decode, and when that took 16 s the player was told "the game did not start (last
+   step: loading wreck models…)" while the boot was still working — RETRY then worked, because by
+   then the HTTP cache held everything. The rules now:
+
+     - every boot stage and every finished asset resets the stall clock (src/bootProgress.ts ->
+       progress(name)); a SOFT beat (progress(name, true)) only says "a request is in flight";
+     - the banner fires only when nothing has reported real progress for STALL_MS (15 s) AND even
+       the soft beats have been silent for SOFT_CAP_MS (45 s): a hung fetch still surfaces, a slow
+       phone does not;
+     - a late watchdog tick (the main thread blocked for more than BUSY_GAP_MS) is credited as
+       work being done — an 11 s GLB decode on a throttled CPU is not a hang;
+     - before the first heartbeat the window is PREBOOT_MS (30 s): that is the bundle + wasm still
+       arriving, the one phase the game cannot heartbeat from;
+     - the WALL CAP (60 s touch/narrow, 30 s desktop) shows a "still loading" notice that lets the
+       boot keep running and clears itself when the game comes up. Only a real stall is fatal.
+
    Contract with src/main.ts (window.__MJBOOT):
-     done()            first frame is up — dismiss the splash, clear the banner, stop the clock;
-     fail(reason, msg) the boot threw — same dismissal, banner carries the reason;
-     banner(show, t, m, why)  used for the "track X failed, driving the default instead" notice.
-   The 15 s timeout below fires when window.__MJ never appeared at all. There is no path left that
-   leaves a dark splash on screen with nothing to tap. */
+     done()                   first frame is up — dismiss the splash, clear the banner, stop the clock;
+     fail(reason, msg)        the boot threw — same dismissal, banner carries the reason;
+     progress(name, soft)     heartbeat from the boot (see src/bootProgress.ts);
+     banner(show, t, m, why)  the "track X failed, driving the default instead" notice.
+   There is no path left that leaves a dark splash on screen with nothing to tap. */
 (function () {
-  var TIMEOUT_MS = 15000;
+  var STALL_MS = 15000;              // no progress + idle main thread this long -> a real hang
+  var SOFT_CAP_MS = 45000;           // ...but a request that keeps saying "in flight" buys this
+  var SOFT_FRESH_MS = 8000;          // a soft beat older than this is not "in flight" any more
+  var PREBOOT_MS = 30000;            // before the first heartbeat: bundle + wasm still arriving
+  var WALL_CAP_DESKTOP_MS = 30000;   // "still loading" notice: desktop
+  var WALL_CAP_TOUCH_MS = 60000;     // ...and touch / narrow (phones are slower and on worse pipes)
+  var TICK_MS = 500;
+  var BUSY_GAP_MS = 4000;            // a tick this late = the main thread was busy working
   var DEFAULT_ID = 'allegiant2026';
   var TRACK_KEY = 'mj-track-id';
-  var boot = { done: false, failed: false, why: '', timer: 0 };
+  var startedAt = Date.now();
+  var boot = {
+    done: false, failed: false, why: '', timer: 0, warned: false, ticks: 0,
+    hardAt: startedAt,     // last real progress (stage label or finished asset)
+    softAt: startedAt,     // last "a request is in flight" beat
+    busyAt: startedAt,     // last time the main thread was seen busy
+    tickAt: startedAt,
+    stage: 'starting', received: 0, stages: [],
+  };
 
   function $(id) { return document.getElementById(id); }
   function withBody(fn) {
@@ -437,6 +471,23 @@
   function setText(id, text) { var el = $(id); if (el) el.textContent = text; }
   function storedTrack() {
     try { return localStorage.getItem(TRACK_KEY) || DEFAULT_ID; } catch (e) { return DEFAULT_ID; }
+  }
+  function secs(ms) { return Math.round(Math.max(0, ms) / 1000); }
+  /** Touch or narrow screen: the generous wall cap applies (phones boot far slower than laptops). */
+  function wallCap() {
+    try {
+      var coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+      var touch = coarse || (navigator.maxTouchPoints || 0) > 1 ||
+        ('ontouchstart' in window) || (window.innerWidth || 9999) <= 820;
+      return touch ? WALL_CAP_TOUCH_MS : WALL_CAP_DESKTOP_MS;
+    } catch (e) { return WALL_CAP_TOUCH_MS; }
+  }
+  function stageTail() {
+    var out = [];
+    for (var i = Math.max(0, boot.stages.length - 5); i < boot.stages.length; i++) {
+      out.push(boot.stages[i][1] + ' @' + boot.stages[i][0] + ' ms');
+    }
+    return out.join(' -> ');
   }
 
   /** Take the splash down for good: the CSS class first, then display:none once the fade is over,
@@ -467,9 +518,10 @@
   }
 
   function fail(reason, msg) {
-    if (boot.done) return;
+    if (boot.done || boot.failed) return;
     if (!boot.why) boot.why = String(reason == null ? '' : reason).slice(0, 800);
     boot.failed = true;
+    if (boot.timer) { clearTimeout(boot.timer); boot.timer = 0; }
     dismissSplash();
     banner(true, 'the game did not start',
       msg || ('Loading ' + storedTrack() + ' did not finish. Tap RETRY to try again, or switch to Allegiant 2026 Freestyle.'),
@@ -483,6 +535,21 @@
     banner(false);
   }
 
+  /** Heartbeat from the boot (src/bootProgress.ts). `soft` = a request is in flight, nothing has
+   *  actually finished: it keeps a slow-but-working download alive without hiding a hang. */
+  function progress(name, soft) {
+    if (boot.done || boot.failed) return;
+    var now = Date.now();
+    if (soft === true) { boot.softAt = now; return; }
+    boot.hardAt = now;
+    boot.received += 1;
+    if (name) {
+      boot.stage = String(name).slice(0, 90);
+      boot.stages.push([now - startedAt, boot.stage]);
+      if (boot.stages.length > 30) boot.stages.shift();
+    }
+  }
+
   function reasonOf(e) {
     if (!e) return '';
     if (e.error && (e.error.stack || e.error.message)) return e.error.stack || e.error.message;
@@ -490,10 +557,80 @@
     return e.message || String(e);
   }
 
+  function stallFail(now, quiet, quietAll, preboot) {
+    var head = preboot
+      ? 'boot never started: the game bundle did not report in for ' + secs(now - startedAt) +
+        ' s (no module ever ran — the script was blocked, failed to load, or the browser stalled it)'
+      : 'boot stalled: no progress for ' + secs(quiet) + ' s while at "' + boot.stage + '"' +
+        ' (' + secs(now - startedAt) + ' s since the page started, ' + boot.received +
+        ' progress report(s)' + (quietAll < quiet ? ', a request was still in flight' : '') + ')';
+    var why = head + (boot.stages.length ? ' — last steps: ' + stageTail() : '');
+    fail(why, preboot
+      ? 'The game failed to load. Tap RETRY to try again, or switch to Allegiant 2026 Freestyle.'
+      : 'Loading ' + storedTrack() + ' stopped making progress at "' + boot.stage +
+        '". Tap RETRY to try again, or switch to Allegiant 2026 Freestyle.');
+  }
+
+  function tick() {
+    boot.timer = 0;
+    if (boot.done || boot.failed) return;
+    // The watchdog must never die: an exception in here would leave the splash on screen with
+    // nothing to tap, which is the failure this whole file exists to prevent. Whatever it was is
+    // kept in `state.lastError` and the poll is re-armed regardless.
+    try {
+      watch();
+    } catch (e) {
+      boot.lastError = String((e && (e.stack || e.message)) || e).slice(0, 300);
+    }
+    if (!boot.done && !boot.failed) boot.timer = setTimeout(tick, TICK_MS);
+  }
+
+  /** One poll: has anything reported progress, and has the boot run past its wall cap? */
+  function watch() {
+    boot.ticks += 1;
+    var now = Date.now();
+    var gap = now - boot.tickAt;
+    boot.tickAt = now;
+    // A watchdog tick that arrives late means the main thread was blocked: the boot is working
+    // (a GLB decode, a height-field build), not hanging. Credit it as progress.
+    if (gap > BUSY_GAP_MS) boot.busyAt = now;
+    var work = Math.max(boot.hardAt, boot.busyAt);
+    var quiet = now - work;                              // no real progress at all
+    var preboot = boot.received === 0;
+    // A soft beat ("a request is in flight") buys time, but only while it is still being sent:
+    // with nothing in flight the stall window is STALL_MS, with a live request it is SOFT_CAP_MS.
+    var softLive = (now - boot.softAt) <= SOFT_FRESH_MS;
+    var limit = preboot ? PREBOOT_MS : (softLive ? SOFT_CAP_MS : STALL_MS);
+    if (quiet >= limit) {
+      stallFail(now, quiet, now - Math.max(work, boot.softAt), preboot);
+      return;
+    }
+    var elapsed = now - startedAt;
+    if (!boot.warned && elapsed >= wallCap()) {
+      boot.warned = true;
+      // Still moving, just slow — so this is said IN THE SPLASH, not with the red "game did not
+      // start" banner: a slow cold phone is not a failure, and that banner is exactly what made
+      // this player retry a boot that was working. The hard stall check above stays armed for a
+      // boot that really stops, and the splash (note included) is dismissed by done().
+      setText('bootErr', 'still loading — ' + secs(elapsed) + ' s so far (slower than usual, but still working: ' +
+        boot.stage + ')');
+    }
+  }
+
   window.__MJBOOT = {
-    done: done, fail: fail, dismissSplash: dismissSplash, banner: banner,
-    get state() { return { done: boot.done, failed: boot.failed, why: boot.why }; },
-    timeoutMs: TIMEOUT_MS,
+    done: done, fail: fail, dismissSplash: dismissSplash, banner: banner, progress: progress,
+    get state() {
+      var now = Date.now();
+      var work = Math.max(boot.hardAt, boot.busyAt);
+      return {
+        done: boot.done, failed: boot.failed, why: boot.why, stage: boot.stage,
+        elapsedMs: now - startedAt, sinceProgressMs: now - work, received: boot.received,
+        warned: boot.warned, ticks: boot.ticks, wallCapMs: wallCap(),
+        lastError: boot.lastError || '', stages: boot.stages.slice(),
+      };
+    },
+    timeoutMs: STALL_MS, stallMs: STALL_MS, softCapMs: SOFT_CAP_MS, prebootMs: PREBOOT_MS,
+    wallCapMs: wallCap(),
   };
 
   window.addEventListener('error', function (e) {
@@ -506,6 +643,21 @@
       fail(reasonOf(e), 'The game hit an error while starting. Tap RETRY, or switch to Allegiant 2026 Freestyle.');
     }
   });
+  // A script or link that fails to LOAD does not raise an ErrorEvent on window (only a capturing
+  // one on the element), so without this the player waited out the 30 s pre-boot window for a
+  // message the browser already knew at 200 ms. Wrapped in try/catch: older engines differ.
+  window.addEventListener('error', function (e) {
+    try {
+      var t = e && e.target;
+      if (!t || t === window || !t.tagName) return;
+      var tag = String(t.tagName).toUpperCase();
+      if (tag !== 'SCRIPT' && tag !== 'LINK') return;
+      if (boot.done || boot.failed) return;
+      var src = t.src || t.href || '(unknown)';
+      fail('boot resource failed to load: ' + tag + ' ' + src,
+        'The game could not load its code (' + src + '). Tap RETRY, or switch to Allegiant 2026 Freestyle.');
+    } catch (err) { /* never let the reporter break the page */ }
+  }, true);
 
   withBody(function () {
     var r = $('bootFailRetry'), d = $('bootFailDefault');
@@ -516,12 +668,9 @@
     });
   });
 
-  boot.timer = setTimeout(function () {
-    if (boot.done || window.__MJ) return;
-    var step = ($('bootTxt') && $('bootTxt').textContent) || 'unknown';
-    fail('boot timeout after ' + Math.round(TIMEOUT_MS / 1000) + ' s: window.__MJ never appeared (last step: ' + step + ')',
-      'Loading ' + storedTrack() + ' is taking too long. Tap RETRY to try again, or switch to Allegiant 2026 Freestyle.');
-  }, TIMEOUT_MS);
+  // The heartbeat poll. Nothing is judged for the first PREBOOT_MS (the bundle is still arriving),
+  // and from then on it is progress - not wall-clock time - that keeps the boot alive.
+  boot.timer = setTimeout(tick, TICK_MS);
 })();
 </script>
 </head>

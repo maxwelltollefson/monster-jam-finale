@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { LAYER_NON_MOVING, PhysicsCtx } from './physics';
 import { Materials } from './assets';
 import { buildDirt, Dirt } from './ruts';
-import { buildCars, Cars, CarModel, CarSpot, addCookieCars } from './crush';
+import { buildCars, Cars, CarModel, CarSpot, CrushCar, addCookieCars } from './crush';
 import { addPropColliders, describePropColliders, PropColliderInfo, PROP_FRICTION } from './propColliders';
 import {
   TerrainGrid, TerrainBounds, makeTerrainGrid, terrainHeightAt, terrainSlopeAt,
@@ -897,6 +897,26 @@ export interface Arena {
   ready: Promise<void>;
   dirt: Dirt;
   cars: Cars;
+  /**
+   * The crush wrecks, which are NOT part of `ready` when the boot passes `deferWrecks` (main.ts
+   * does, so the menu is up while ~30 MB of GLBs decode): `register(models)` adds the layout that
+   * came from the track's vehicles.json with the models now in hand, and `cookies` is the optional
+   * Cookies pack, already downloading. Both resolve to what they added, so the caller can refresh
+   * the scene pass and report it. Without `deferWrecks` the same work happens inside `ready` and
+   * `register` is a no-op returning [].
+   */
+  wrecks: {
+    register(models: CarModel[]): CrushCar[];
+    cookies: Promise<CrushCar[]>;
+    /** True while the wrecks still have to be registered by the caller (see deferWrecks). */
+    deferred: boolean;
+  };
+  /**
+   * The track's paint layer (DecalRoad splines draped on the terrain + its atlas textures).
+   * With `deferDecals` the boot does not wait for it: the promise settles whenever the decals
+   * land, and the caller refreshes the scene pass (see main.ts `attachDeferred`).
+   */
+  decals: Promise<unknown>;
   crowdCount: number;
   crowdInstances: THREE.InstancedMesh[];
   /** What the ground actually is, for the headless checks (__MJ.arena.terrain). */
@@ -984,7 +1004,18 @@ export interface Arena {
 export function createArena(
   scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials, carModels: CarModel[] = [],
   track: TrackDef | null = null,
+  /**
+   * `deferWrecks` / `deferDecals`: keep the crush wrecks (and the Cookies pack) and the paint
+   * layer OUT of `ready`. The boot passes both so the first frame, the splash dismissal and the
+   * menu never wait on the wreck GLBs (~6 MB) or the decal atlases (~8 MB of PNG): a wreck is a
+   * static prop until the truck hits it and the paint is 2 draw calls on the dirt. main.ts
+   * registers the wrecks through `arena.wrecks.register(models)` and awaits `arena.decals` once
+   * the first frame is up, then refreshes the scene pass.
+   */
+  opts: { deferWrecks?: boolean; deferDecals?: boolean } = {},
 ): Arena {
+  const deferWrecks = opts.deferWrecks === true;
+  const deferDecals = opts.deferDecals === true;
   // ---------- the selected track ----------
   // Every asset the arena used to hard-code under ./assets/track/ now lives per track in
   // ./assets/tracks/<id>/ (tools/import_track.py writes it, src/tracks.ts resolves it). The id is
@@ -1148,6 +1179,19 @@ export function createArena(
   // exist: at z 7 half of its wrecks stood inside the 2.7 m high north ramp.)
   const cars = buildCars(scene, ctx, mats, [], carModels);
 
+  /**
+   * The crush-wreck hook (see `deferWrecks`). `ready` fills it in once the layout is known. When
+   * the wrecks are deferred, main.ts registers them itself once the GLBs are in and awaits
+   * `cookies`; `register` is a no-op returning [] when they were already built inside `ready`.
+   */
+  const wrecksHook: Arena['wrecks'] = {
+    register: () => [],
+    cookies: Promise.resolve([]),
+    deferred: deferWrecks,
+  };
+  /** The paint-layer promise (see `deferDecals`); `ready` starts it, the caller may await it. */
+  const decalsHook: { promise: Promise<unknown> } = { promise: Promise.resolve(null) };
+
   // ---------- props ----------
   const store = makeModelStore(scene);
   const ready = (async () => {
@@ -1191,8 +1235,9 @@ export function createArena(
       console.warn('[terrain] terrain.json did not load — the arena keeps the flat dirt floor');
     }
     // 1b) the track's paint: DecalRoad splines draped on the terrain, 2 draw calls (trackDecals.ts)
-    await buildTrackDecals(scene, { grid, url: decalsUrl(trackId) })
-      .catch((e) => console.warn('[decals] paint layer skipped', e));
+    decalsHook.promise = buildTrackDecals(scene, { grid, url: decalsUrl(trackId) })
+      .catch((e) => { console.warn('[decals] paint layer skipped', e); return null; });
+    if (!deferDecals) await decalsHook.promise;
     const gy = (x: number, z: number): number => terrainHeightAt(grid, x, z) - 0.01;
 
     // 1c) the spawn pad: keep the authored point when the whole 3.2 m footprint is flat under it,
@@ -1229,7 +1274,25 @@ export function createArena(
         layout.push([x, z, yaw, terrainHeightAt(grid, x, z), mi]);
       }
     }
-    cars.register(layout, carModels, 0);
+    // The models are loaded by main.ts (`loadCarModels`). With `deferWrecks` the wrecks are
+    // registered by the caller once those GLBs are in: nothing in the boot waits for them, they
+    // are static props until the truck hits them, so the menu is up while they decode.
+    wrecksHook.register = (models: CarModel[]) => (deferWrecks ? cars.register(layout, models, 0) : []);
+    if (!deferWrecks) cars.register(layout, carModels, 0);
+
+    // 2b) the optional Cookies pack: its GLBs (up to 6 files, ~6 MB) are requested HERE, alongside
+    //     the props below, instead of being serialised behind them. With `deferWrecks` nothing
+    //     waits on it — main.ts awaits `arena.wrecks.cookies` for the scene-pass refresh once the
+    //     first frame is up.
+    wrecksHook.cookies = isAllegiant
+      ? addCookieCars(cars, COOKIE_SPOTS.map(([x, z, yaw]) =>
+          [x, z, yaw, terrainHeightAt(grid, x, z), 0] as CarSpot))
+          .catch((e) => {
+            console.warn('[cars] cookies pack skipped', e);
+            return [] as CrushCar[];
+          })
+      : Promise.resolve([] as CrushCar[]);
+    if (!deferWrecks) await wrecksHook.cookies;
 
     // 3) the authored props at their authored position / rotation / scale
     // Every one of them is loaded first, then (in one synchronous block, so Jolt's body count
@@ -1315,19 +1378,15 @@ export function createArena(
 
     await Promise.all(jobs);
 
-    // 6) optional Cookies wrecks, registered into the same set so arena.cars.update() drives them
-    if (isAllegiant) {
-      const cookieLayout: CarSpot[] = COOKIE_SPOTS.map(([x, z, yaw]) =>
-        [x, z, yaw, terrainHeightAt(grid, x, z), 0] as CarSpot);
-      await addCookieCars(cars, cookieLayout).catch((e) => {
-        console.warn('[cars] cookies pack skipped', e);
-        return [];
-      });
-    }
+    // 6) the optional Cookies wrecks were already requested in 2b and registered into the same
+    //    `cars` set, so arena.cars.update() drives them; with `deferWrecks` they land whenever
+    //    their GLBs do (main.ts awaits `arena.wrecks.cookies` for the scene-pass refresh).
   })();
 
   return {
-    ready, dirt, cars, crowdCount: crowd.count,
+    ready, dirt, cars, wrecks: wrecksHook,
+    get decals() { return decalsHook.promise; },
+    crowdCount: crowd.count,
     crowdInstances: crowd.inst, terrain, spawn, spawnPad, props, boundary, stadium: stadiumInfo,
   };
 }

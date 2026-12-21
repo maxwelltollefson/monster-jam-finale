@@ -1,0 +1,146 @@
+import * as THREE from 'three';
+
+/**
+ * Boot progress heartbeat — the contract between the boot in src/main.ts and the pre-module
+ * watchdog inline in index.html.
+ *
+ * Why this file exists: the watchdog used to be a FIXED 15 s wall clock ("window.__MJ never
+ * appeared in 15 s -> show the RETRY banner"). That is a race against the network and the
+ * device, not a health check: a cold iPhone had to fetch and decode ~100 MB of GLBs, 2k
+ * textures and the Jolt wasm, and when that took 16 s the player was told "the game did not
+ * start (last step: loading wreck models…)" while the boot was in fact still working — and
+ * pressing RETRY worked, because by then everything was in the HTTP cache.
+ *
+ * The watchdog is now a HEARTBEAT: it only fires when nothing has reported progress for
+ * STALL_MS *and* the main thread was idle for that time (a blocked main thread is work being
+ * done, not a hang — see the `busy` credit in index.html). Every boot stage calls bootStage(),
+ * and so does every asset that finishes loading (installBootHeartbeat wraps three's
+ * DefaultLoadingManager, which every GLTFLoader / TextureLoader in the game reports to), so a
+ * slow boot keeps the watchdog fed while a dead one (a fetch that never settles, a wasm that
+ * never instantiates) still raises the banner with the stage it died in.
+ */
+
+/** [ms since this module was evaluated, stage label] */
+export type BootStageEntry = [number, string];
+
+const startedAt = (typeof performance !== 'undefined' ? performance.now() : 0);
+const stages: BootStageEntry[] = [];
+const MAX_STAGES = 400;   // the whole boot timeline survives for __MJ.boot() / the checks
+/** Assets handed to the loading manager and not back yet (see installBootHeartbeat). */
+const pending = new Set<string>();
+let lastStageAt = 0;
+let lastStageName = '';
+
+/** ms since the boot module started (the watchdog's clock starts earlier, at page parse). */
+export function bootElapsed(): number {
+  return Math.round((typeof performance !== 'undefined' ? performance.now() : 0) - startedAt);
+}
+
+/** The inline watchdog from index.html (null on a stale cached page without it). */
+function guard(): { progress?: (name: string) => void } | null {
+  if (typeof window === 'undefined') return null;
+  const g = (window as any).__MJBOOT;
+  return g && typeof g === 'object' ? g : null;
+}
+
+/**
+ * Report that the boot reached (or is working on) `name`. Two effects, both important:
+ *   - the watchdog resets its stall clock (this is the fix for the false "boot too long");
+ *   - the stage list is kept for the failure text and for the probes (`__MJ.bootStages()`),
+ *     so a REAL failure names the stage it died in and how long nothing moved.
+ * Cheap enough to call per asset: it only pushes a pair and calls one function.
+ */
+export function bootStage(name: string): void {
+  const now = typeof performance !== 'undefined' ? performance.now() : 0;
+  const at = Math.round(now - startedAt);
+  const label = String(name == null ? '' : name).slice(0, 90);
+  if (label) {
+    stages.push([at, label]);
+    if (stages.length > MAX_STAGES) stages.shift();
+    lastStageName = label;
+  }
+  lastStageAt = Math.round(now);
+  const g = guard();
+  if (g && typeof g.progress === 'function') {
+    try { g.progress(label || 'working'); } catch { /* the watchdog is not the game */ }
+  }
+}
+
+/** Last reported stage, its age and the whole list — read by the probes. */
+export function bootState(): {
+  elapsedMs: number; sinceStageMs: number; stage: string; pending: number; stages: BootStageEntry[];
+} {
+  const now = typeof performance !== 'undefined' ? performance.now() : 0;
+  return {
+    elapsedMs: Math.round(now - startedAt),
+    sinceStageMs: lastStageAt ? Math.round(now - lastStageAt) : -1,
+    stage: lastStageName,
+    pending: pending.size,
+    stages: stages.slice(),
+  };
+}
+
+/** base name of a url, short enough for a stage label. */
+function shortName(url: string): string {
+  const s = String(url || '');
+  const cut = s.indexOf('?');
+  const clean = cut >= 0 ? s.slice(0, cut) : s;
+  const parts = clean.split('/');
+  const last = parts[parts.length - 1] || clean;
+  const parent = parts.length > 1 ? parts[parts.length - 2] : '';
+  // assets are grouped by folder (`crush-taxi/taxi.glb`), so keep the folder for context
+  return (parent && /^[a-z0-9_.-]+$/i.test(parent) && parent !== 'assets' ? `${parent}/${last}` : last).slice(0, 60);
+}
+
+/**
+ * Feed the watchdog from three's DefaultLoadingManager: every texture, GLB and buffer the game
+ * loads through GLTFLoader / TextureLoader / FileLoader reports itemEnd() here, so the stall
+ * clock resets once per finished asset — without touching a single loader call site. The
+ * pending set is the honest "something is still in flight" signal for the probes.
+ */
+export function installBootHeartbeat(): void {
+  try {
+    const mgr: any = THREE.DefaultLoadingManager as any;
+    if (!mgr || mgr.__mjBootHooked === true) return;
+    mgr.__mjBootHooked = true;
+    const prevStart = typeof mgr.itemStart === 'function' ? mgr.itemStart.bind(mgr) : null;
+    const prevEnd = typeof mgr.itemEnd === 'function' ? mgr.itemEnd.bind(mgr) : null;
+    const prevError = typeof mgr.itemError === 'function' ? mgr.itemError.bind(mgr) : null;
+    mgr.itemStart = (url: string) => {
+      pending.add(String(url));
+      return prevStart ? prevStart(url) : undefined;
+    };
+    mgr.itemEnd = (url: string) => {
+      pending.delete(String(url));
+      bootStage(`loaded ${shortName(url)}`);
+      return prevEnd ? prevEnd(url) : undefined;
+    };
+    mgr.itemError = (url: string) => {
+      pending.delete(String(url));
+      bootStage(`failed ${shortName(url)}`);
+      return prevError ? prevError(url) : undefined;
+    };
+  } catch (e) {
+    // never let instrumentation break the boot
+    console.warn('[boot] loading-manager heartbeat unavailable', e);
+  }
+}
+
+/**
+ * A SOFT beat: "a request is in flight, nothing has finished yet". The watchdog lets a soft beat
+ * hold the stall clock off for SOFT_CAP_MS (45 s) and no longer — a boot that is only sending
+ * keep-alives with nothing arriving still fails, a 3 MB GLB that takes 20 s on a cold phone does
+ * not. Use it around any single awaited download, never as a blanket ticker for the whole boot.
+ */
+export function bootSoftBeat(): void {
+  const g = guard() as { progress?: (name: string, soft?: boolean) => void } | null;
+  if (g && typeof g.progress === 'function') {
+    try { g.progress('', true); } catch { /* the watchdog is not the game */ }
+  }
+}
+
+/** Send a soft beat every `everyMs` until stop() — wraps one long awaited download. */
+export function keepAlive(everyMs = 3000): { stop(): void } {
+  const timer = (typeof setInterval === 'function' ? setInterval(bootSoftBeat, everyMs) : 0) as unknown as number;
+  return { stop() { if (timer) clearInterval(timer); } };
+}

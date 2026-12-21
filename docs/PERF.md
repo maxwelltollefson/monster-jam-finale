@@ -144,3 +144,58 @@ resets the counters and `renderer.info.render.calls` reads `1`; set it to `false
     26 `ringRiser` + 8 × 26 aisle strips. Cut to `72` and skip the aisle strips above row
     14 (those rows are >40 m away and sub-pixel). Also drop `frustumCulled = false` on the
     clod `InstancedMesh` in `src/ruts.ts` — 420 × 20 tris are always submitted.
+
+## Boot: the watchdog is a heartbeat, not a stopwatch
+
+The inline watchdog in `index.html` used to be one fixed 15 s timer from page parse ("if
+`window.__MJ` has not appeared in 15 s, show the red 'the game did not start' banner with RETRY").
+That is a race against the network, not a health check: a cold iPhone has ~105 MB of GLBs, 2k
+textures, the Jolt wasm and its shader compiles to get through, and when that took 16 s the player
+was told the game had not started — with "(last step: loading wreck models…)" — while the boot was
+in fact still working. RETRY then worked, because by then the HTTP cache held everything.
+
+What it does now (`index.html` watchdog + `src/bootProgress.ts`):
+
+| rule | value | what it means |
+|---|---|---|
+| `STALL_MS` | 15 s | nothing has reported progress AND the main thread was idle → a real hang |
+| `SOFT_CAP_MS` | 45 s | a soft beat ("a request is in flight") buys up to this much silence |
+| `SOFT_FRESH_MS` | 8 s | a soft beat older than this is not "in flight" any more |
+| `PREBOOT_MS` | 30 s | before the first heartbeat: the bundle + wasm are still arriving |
+| `WALL_CAP` | 60 s touch/narrow, 30 s desktop | writes a "still loading — N s" note INTO the splash |
+| `BUSY_GAP_MS` | 4 s | a watchdog tick that arrives this late means the main thread was busy: credited as work |
+
+* Every `progress(pct, label)` in `main.ts` is a beat, and so is every finished asset:
+  `installBootHeartbeat()` wraps three's `DefaultLoadingManager`, which every GLTFLoader /
+  TextureLoader in the game reports to, so the clock resets once per finished texture or GLB
+  without a single loader call site changed.
+* `keepAlive(ms)` / `bootSoftBeat()` are the honest "one big request is in flight" beats (Jolt's
+  wasm, the wreck GLBs). They cannot hide a hang: the 45 s ceiling still applies.
+* The wall cap does **not** fail the boot — the splash keeps loading and just says how long it has
+  been. Only a stall (or a thrown error, or a script that failed to load) shows the RETRY banner.
+* A `fail()` now names the stage and how long it was quiet:
+  `boot stalled: no progress for 15 s while at "settling the dirt…" (20 s since the page started,
+  84 progress report(s)) — last steps: …`.
+
+### Off the critical path
+
+The crush wrecks, the Cookies pack and the track's paint layer are no longer awaited before the
+first frame (`main.ts` → `attachDeferred()`, via `createArena(..., { deferWrecks, deferDecals })`):
+the wreck GLBs start downloading at the top of `main()` so they overlap the whole boot, the arena
+registers them through `arena.wrecks.register(models)` once the first frame is up, and the Cookies
+pack + decals settle whenever their files do. `loadCarModels()` fetches its four GLBs in parallel
+(it used to await them one after another) and `THREE.Cache.enabled` is set before any loader runs,
+so nothing is fetched twice (measured: 134 resource entries, 0 duplicated urls).
+
+Measured on the dev server, 390x844 dpr2 iPhone UA, cache disabled, 6x CPU throttle (cold):
+
+| | before | after |
+|---|---|---|
+| menu up (`__MJBOOT.done`) | 27.0 s (and the 15 s watchdog banner had already fired at 15.7 s) | 20.9 s |
+| banner | RED, "the game did not start (last step: rolling out Son-uva Digger…)" | none |
+| longest inter-progress gap during the boot | n/a (fixed 15 s timer) | 1.4 s |
+| crush wrecks on the field | before the menu (blocking) | 2.8 s after the menu |
+| first frame (shader compile, after `done`) | — | +10.9 s main-thread block, credited as work |
+
+Read the timeline from a live page: `__MJ.boot()` → `{ elapsedMs, stage, sinceStageMs, pending,
+stages: [[ms, name], …], watchdog: { done, failed, stage, ticks, warned, lastError, … } }`.

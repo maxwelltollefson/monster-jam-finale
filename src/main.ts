@@ -36,6 +36,7 @@ import { rolloverAssistStep } from './rolloverAssist';
 import { batchWheels, mergeStaticByMaterial, mergeSummary } from './truckMerge';
 import type { WheelBatch } from './truckMerge';
 import { Race, installRaceHandle } from './racing';
+import { bootElapsed, bootStage, installBootHeartbeat, keepAlive, bootState } from './bootProgress';
 
 const FIXED_DT = 1 / 120;
 
@@ -167,6 +168,12 @@ const bootErr = document.getElementById('bootErr') as HTMLElement;
 function progress(pct: number, label: string) {
   if (bootBar) bootBar.style.width = `${pct}%`;
   if (bootTxt) bootTxt.textContent = label;
+  // Heartbeat: this is what the inline watchdog in index.html listens to. It used to be a fixed
+  // 15 s wall clock, so a cold iPhone that was still downloading was told "the game did not start
+  // (last step: loading wreck models…)" while it was in fact still working. The watchdog now only
+  // fires when nothing has reported progress for 15 s AND the main thread was idle (see
+  // src/bootProgress.ts).
+  bootStage(label);
 }
 
 // ---------------------------------------------------------------------------
@@ -188,6 +195,14 @@ interface BootGuard {
   done(): void;
   fail(reason: string, msg?: string): void;
   banner(show: boolean, title?: string, msg?: string, why?: string): void;
+  /** Heartbeat (index.html): `soft` = a request is in flight, nothing has finished yet. */
+  progress?(name: string, soft?: boolean): void;
+  /** The watchdog's live state (stall clock, stage, elapsed) for the boot checks. */
+  readonly state?: {
+    done: boolean; failed: boolean; why: string; stage: string;
+    elapsedMs: number; sinceProgressMs: number; received: number; warned: boolean;
+    stages: [number, string][];
+  };
 }
 /** The inline watchdog from index.html (null on a stale cached page without it). */
 function bootGuard(): BootGuard | null {
@@ -307,6 +322,25 @@ async function main() {
   var assistReady = false;
 
   progress(8, 'starting engine…');
+  // Every finished texture / GLB resets the watchdog's stall clock from here on: three's
+  // DefaultLoadingManager is what every loader in the game reports to (src/bootProgress.ts).
+  installBootHeartbeat();
+  // Cache BEFORE any loader runs: this is what keeps the boot from fetching the same url twice
+  // (the hero truck body, the wreck GLBs and the track atlas are each asked for by more than one
+  // system — with the cache on, the second ask is a hit).
+  THREE.Cache.enabled = true;
+  // THE CRUSH-WRECK GLBS ARE NOT ON THE CRITICAL PATH. Their downloads (taxi 2.7 MB, bus 1.3 MB,
+  // police 1.2 MB, fire truck 0.1 MB) start here so they overlap the entire boot, and the wrecks
+  // are attached to the arena AFTER the first frame (`attachDeferred`, at the bottom of main()):
+  // a wreck is a static prop until the truck hits it, so the splash, the menu and the first
+  // seconds of driving do not have to wait for them. This is the stage the old watchdog used to
+  // expire in ("last step: loading wreck models…").
+  const carModelsPromise = loadCarModels([
+    './assets/models/crush-taxi/taxi.glb',
+    './assets/models/crush-police/police.glb',
+    './assets/models/crush-bus/bus.glb',
+    './assets/models/crush-firetruck/firetruck.glb',
+  ]);
   // The track is resolved first so its name is on screen for the whole boot (splash subtitle,
   // menu subtitle, HUD title): its meta.json is ~1 kB and the arena needs the same object below.
   const trackId = selectedTrackId();
@@ -314,10 +348,17 @@ async function main() {
   void trackPromise
     .then((def) => applyTrackText(trackDisplayName(def, trackId)))
     .catch(() => applyTrackText(trackDisplayName(null, trackId)));
-  const ctx: PhysicsCtx = await initPhysics();
+  // Jolt's wasm is the one big single file nothing else can report on: soft beats keep the
+  // watchdog from calling a slow cold download a hang (45 s ceiling, see index.html).
+  const beatPhysics = keepAlive(3000);
+  let ctx: PhysicsCtx;
+  try {
+    ctx = await initPhysics();
+  } finally {
+    beatPhysics.stop();
+  }
 
   progress(24, 'loading textures…');
-  THREE.Cache.enabled = true;
   /**
    * The one place a viewport size is read from. On iOS Safari the JS geometry getters
    * (`window.innerWidth/innerHeight`) can still report the PREVIOUS orientation for hundreds of
@@ -498,14 +539,6 @@ vec3 mjFinite3( vec3 c ) {
   const dust = new Dust(scene, mats.dustSprite);
   dust.setViewport(measureViewport().h, renderer.getPixelRatio());
 
-  progress(46, 'loading wreck models…');
-  const carModels = await loadCarModels([
-    './assets/models/crush-taxi/taxi.glb',
-    './assets/models/crush-police/police.glb',
-    './assets/models/crush-bus/bus.glb',
-    './assets/models/crush-firetruck/firetruck.glb',
-  ]);
-
   progress(56, 'building the stadium…');
   // The selected track (localStorage `mj-track-id`, set by the picker in src/trackPicker.ts;
   // 'allegiant2026' is the default and what the game shipped). Its meta.json decides how big the
@@ -513,7 +546,11 @@ vec3 mjFinite3( vec3 c ) {
   // at the top of the boot for the on-screen name; awaiting the same promise costs nothing.
   const track = await trackPromise;
   applyTrackText(trackDisplayName(track, trackId));
-  const arena = createArena(scene, ctx, mats, carModels, track);
+  // `deferWrecks` + `deferDecals`: the crush wrecks (their layout came from the track's
+  // vehicles.json, their models are downloading since the top of main()) and the track's paint
+  // layer (its atlas PNGs) are attached by `attachDeferred` below, after the first frame — the
+  // arena build, the truck, the first frame and the menu never wait on them.
+  const arena = createArena(scene, ctx, mats, [], track, { deferWrecks: true, deferDecals: true });
   /** Where the arena starts the truck as it is built (the truck is spawned on this below). */
   const bootSpawn = { x: arena.spawn.x, z: arena.spawn.z };
   // Contact-shadow blobs follow the real terrain: the dirt grid knows the height at any (x, z),
@@ -1154,9 +1191,11 @@ vec3 mjFinite3( vec3 c ) {
     }
   }
 
+  progress(80, 'settling the dirt…');
   await arena.ready.catch(() => undefined);
-  // The props and wreck models arrive asynchronously (they are GLB fetches), so the static-scene
-  // freeze and the truck detail budget are refreshed once they are in the scene.
+  // The props arrive asynchronously (they are GLB fetches), so the static-scene freeze and the
+  // truck detail budget are refreshed once they are in the scene. The crush wrecks are NOT in
+  // here any more — `attachDeferred` below adds them after the first frame.
   refreshSceneOpt();
   applyDetailBudget();
   // The truck was built before the track's terrain.json arrived (truck.ts wants a ground height at
@@ -2233,6 +2272,11 @@ vec3 mjFinite3( vec3 c ) {
   (window as any).__MJ = {
     THREE, scene, camera, renderer, ctx, truck, inputs, game, ui, arena, quality, probe, dust,
     composer, bloomPass, smaaPass,
+    /**
+     * The boot timeline (ms from module start, one entry per stage/asset) and the watchdog's own
+     * state — what the boot-time checks read to prove no stage ever went quiet for too long.
+     */
+    boot() { return { ...bootState(), watchdog: bootGuard()?.state ?? null }; },
     /** RACE mode (src/racing.ts): the live race, its HUD (src/raceHud.ts) and the bracket. */
     race,
     /** Wheel guard factory for the AI truck (src/racing.ts asks for one when it builds it). */
@@ -2469,7 +2513,42 @@ vec3 mjFinite3( vec3 c ) {
   const hint = document.getElementById('hint');
   setTimeout(() => { if (hint) hint.style.opacity = '0.25'; }, 9000);
 
+  /**
+   * Attach everything the boot deliberately did NOT wait for, after the first frame. The wreck
+   * GLBs have been downloading since the top of main() (they overlap the whole boot) and the
+   * arena already holds the layout from the track's vehicles.json; `arena.wrecks.register` builds
+   * the wrecks with the models in hand (the same call the arena used to make inside `ready`), the
+   * optional Cookies pack registers itself as its GLBs land, and the track's paint layer settles
+   * whenever its atlas textures do. A wreck or a decal that cannot be built is a console warning
+   * and a field without it, never a failed boot.
+   */
+  async function attachDeferred(): Promise<void> {
+    try {
+      const models = await carModelsPromise;
+      bootStage(`attaching ${models.length} wreck model(s)`);
+      const wrecks = arena.wrecks.register(models);
+      const cookies = await arena.wrecks.cookies;
+      await arena.decals;
+      // the static-scene freeze and the truck detail budget saw a scene without any of this
+      if (wrecks.length || cookies.length) {
+        refreshSceneOpt();
+        applyDetailBudget();
+        console.info('[boot] wrecks attached', {
+          wrecks: wrecks.length, cookies: cookies.length, models: models.length, atMs: bootElapsed(),
+        });
+      }
+      bootStage('background scene ready');
+    } catch (e) {
+      console.warn('[boot] deferred scene attach incomplete — the field plays without it', e);
+    }
+  }
+
   frame();
+  // The splash is down and the menu is live: from here on nothing is on the critical path, so the
+  // wrecks and the paint layer settle on the next idle slot (the page can be driven meanwhile).
+  const idle = (window as any).requestIdleCallback;
+  if (typeof idle === 'function') idle(() => void attachDeferred(), { timeout: 1500 });
+  else setTimeout(() => void attachDeferred(), 60);
 }
 
 main().catch((e) => {

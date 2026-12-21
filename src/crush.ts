@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { LAYER_MOVING, PhysicsCtx } from './physics';
 import { Materials } from './assets';
 import { CarCrusher, GlassBurst, CRUSH, heightFraction, shardPoolSize } from './crushModels';
+import { bootStage, keepAlive } from './bootProgress';
 
 /** A drivable-over wreck model (downloaded car, bus, etc.) normalised to its own bounding box. */
 export interface CarModel {
@@ -270,14 +271,34 @@ function safeRadius(r: number, hx: number, hy: number, hz: number): number {
   return Math.max(0.01, Math.min(r, 0.45 * Math.min(hx, hy, hz)));
 }
 
-/** Load car GLBs and normalise them: length along +Z, wheels on y = 0, origin on the footprint centre. */
+/**
+ * Load car GLBs and normalise them: length along +Z, wheels on y = 0, origin on the footprint centre.
+ *
+ * PARALLEL: these are independent 1-3 MB downloads and they used to be fetched one after the
+ * other (`for (url) await`), which put the whole set on the critical path — this is the stage the
+ * boot watchdog used to expire in ("loading wreck models…"). They now all go out at once, and
+ * each model that lands reports a stage to the boot heartbeat (src/bootProgress.ts) so a slow
+ * cold download keeps the watchdog fed instead of tripping it. The result is still in URL order
+ * and still skips whatever fails (see the per-url catch below).
+ */
 export async function loadCarModels(urls: string[]): Promise<CarModel[]> {
   const loader = new GLTFLoader();
+  const beat = keepAlive(3000);   // soft "still downloading" beat, capped by the watchdog
+  let loaded: ({ url: string; gltf: any } | null)[];
+  try {
+    loaded = await Promise.all(urls.map((url) => loader.loadAsync(url).then(
+      (gltf: any) => ({ url, gltf }),
+      (e: unknown) => { console.warn('[cars] failed', url, e); return null; },
+    )));
+  } finally {
+    beat.stop();
+  }
   const out: CarModel[] = [];
-  for (const url of urls) {
+  for (const item of loaded) {
+    if (!item) continue;
     try {
-      const gltf = await loader.loadAsync(url);
-      const root = gltf.scene;
+      const url = item.url;
+      const root = item.gltf.scene;
       root.updateMatrixWorld(true);
       let box = new THREE.Box3().setFromObject(root);
       let size = box.getSize(new THREE.Vector3());
@@ -328,8 +349,9 @@ export async function loadCarModels(urls: string[]): Promise<CarModel[]> {
       });
       out.push({ scene: holder, len: size.z, wid: size.x, hgt: size.y });
       console.log('[cars] loaded', url, size.x.toFixed(2), size.y.toFixed(2), size.z.toFixed(2));
+      bootStage(`wreck model ${url.split('/').slice(-1)[0]}`);
     } catch (e) {
-      console.warn('[cars] failed', url, e);
+      console.warn('[cars] normalise failed', item.url, e);
     }
   }
   return out;
