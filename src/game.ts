@@ -236,7 +236,8 @@ export class Game {
     // ---- the physics-driven run recorder: moves, rotations, coverage, saves, the finish ----
     this.tracker.step(dt, snap as unknown as JudgeSnapshot);
     const s = this.stats;
-    this.timer = Math.max(0, EVENT_TIME - s.clockUsed);
+    // Practice is untimed: no countdown, no time-up end (user: "practice mode unlimited time").
+    this.timer = this.practice ? Number.POSITIVE_INFINITY : Math.max(0, EVENT_TIME - s.clockUsed);
 
     // ---- rollover rule ----
     // Only a truck that is genuinely finished ends the run, and there are two ways to be finished:
@@ -300,7 +301,7 @@ export class Game {
       if (this.rollover.recoverT > 1.5) this.rollover.scareT = 0;
     }
 
-    if (this.timer <= 0) this.endRun('clock', 'time up');
+    if (!this.practice && this.timer <= 0) this.endRun('clock', 'time up');
   }
 
   /**

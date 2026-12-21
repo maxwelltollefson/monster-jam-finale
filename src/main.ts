@@ -1591,7 +1591,7 @@ vec3 mjFinite3( vec3 c ) {
     v = game.stats.maxAir.toFixed(1);
     if (hudLast.airBest !== v && (el = hudEl('airBest'))) { hudLast.airBest = v; el.textContent = v; }
     const t = Math.max(0, game.timer);
-    v = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+    v = !Number.isFinite(t) ? '∞' : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
     if (hudLast.clockT !== v && (el = hudEl('clockT'))) { hudLast.clockT = v; el.textContent = v; }
   }
 
