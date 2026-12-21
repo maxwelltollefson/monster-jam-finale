@@ -214,6 +214,13 @@ export class Inputs {
       this.reverseLockWall = 0;
     }
 
+    // The touch BRAKE button is also the reverse button, and it sets handbrake = 1. That is right
+    // during the lock window (brake + handbrake = the 20 kN·m lock brake in truck.ts), but if it
+    // stays on while reversing the brakes stay locked and reverse becomes a crawl — which is
+    // exactly what happened on iPhone ("reverse is a crawl on iPhone, fine on desktop": the
+    // keyboard S key never sets the handbrake). Release it the moment we are no longer locking.
+    if (fwdTarget < 0 && !lockNow) hb = 0;
+
     // ---- smoothing ----
     const rate = Math.abs(steerTarget) > Math.abs(this.steer) ? STEER_RATE : STEER_RETURN;
     this.steer += (steerTarget - this.steer) * Math.min(1, dt * rate);
