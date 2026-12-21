@@ -5,6 +5,7 @@ import { LAYER_MOVING, PhysicsCtx } from './physics';
 import { Materials } from './assets';
 import { tryHeroBody } from './heroModel';
 import { buildChassisDetail } from './chassisDetail';
+import type { TruckDamageHooks, DamageInput } from './damage';
 
 /** Real Son-uva Digger figures (see SPEC): 66x43 tires, 12,000 lb, 4-link, blown methanol big block. */
 export const TRUCK = {
@@ -964,6 +965,22 @@ export interface Truck {
   applyTuning(tuning: TruckTuning): void;
   /** The tuning the truck is running right now — a copy, so mutating it changes nothing. */
   getTuning(): TruckTuning;
+  /**
+   * The mechanical-damage levers (src/damage.ts). The model owns these numbers; drive() applies
+   * them to the live Jolt vehicle every step (torque, clutch, diff splits, per-wheel radius and
+   * grip) and updateWheels() lays a fallen wheel out. Reused object — never re-created, so the
+   * model costs one struct read per step.
+   */
+  damage: TruckDamageHooks;
+  /** Point the truck at the damage model's lever struct (src/damage.ts owns one per truck). */
+  attachDamage(hooks: TruckDamageHooks): void;
+  /** True while the rev limiter's fuel cut is active this step (the damage model counts hits). */
+  limiterCut: boolean;
+  /**
+   * Fill the damage model's per-step snapshot from the live vehicle (post-step read). Writes
+   * into the caller's struct: no allocation, one pass over the four wheels.
+   */
+  damageSnapshot(s: DamageInput): void;
 }
 
 // ---------------------------------------------------------------- geometry ----
@@ -1199,6 +1216,16 @@ function flankDecalGeometry(
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
+/**
+ * A wheel that has come off (src/damage.ts): the Jolt WheelWV cannot be removed, so the physics
+ * side collapses it (radius 0.13 m, no grip, no drive, its travel pulled in) and the DRAWING is
+ * thrown outboard and laid over — see updateWheels(). The drop is measured from the collapsed
+ * hub's own height: any lower and the drawn tyre goes under the dirt, which makes the wheel guard
+ * lift the whole truck (measured 0.44 m of float at -0.35 local).
+ */
+const WHEEL_LOST_OUT = 0.56;
+const lostV = new THREE.Vector3();
+const WHEEL_LOST_Q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.16, 0.62, 0.72, 'YXZ'));
 const _va = new THREE.Vector3();
 const _vb = new THREE.Vector3();
 
@@ -2024,6 +2051,105 @@ export function createTruck(
   /** Whether the wheel brake torque is currently at the lock-up value (see BRAKE_TORQUE_*). */
   let brakesLocked = false;
 
+  // ---------- mechanical damage: the levers (src/damage.ts) ----------
+  // The damage model owns a wear value per subsystem and turns it into the numbers below. Every
+  // one of them is a lever this file already had — nothing about the vehicle is rebuilt, and the
+  // headless `__MJ.stepSim` path goes through exactly the same drive()/updateWheels() code.
+  // `attachDamage()` lets the caller (main.ts) hand over the model's own struct, so the two are
+  // the same object and there is no per-step copy.
+  let damage: TruckDamageHooks = {
+    power: 1, misfireGate: 1, rpmDip: 0, stalled: false,
+    steerOffset: [0, 0, 0, 0], steerAuthority: 1,
+    clutchScale: 1, shiftScale: 1, rearTorqueRatio: 0.5, rearSplit: 0.5,
+    radiusScale: [1, 1, 1, 1], gripScale: [1, 1, 1, 1],
+    travelScale: [1, 1, 1, 1], drag: [0, 0, 0, 0],
+    wheelLost: [false, false, false, false],
+    grind: 0, sputter: 0, backfire: 0,
+  };
+  /** The tyre radius the tuning asks for, per wheel — damage scales this, never the reverse. */
+  const baseRadius = [0, 0, 0, 0];
+  for (let i = 0; i < 4; i++) baseRadius[i] = wheelSettings[i].mRadius;
+  /** Last values pushed into Jolt, so a healthy truck writes nothing at all. */
+  const dl = {
+    power: -1, clutch: -1, shift: -1, rearRatio: -1, split: -1,
+    radius: [-1, -1, -1, -1], grip: [-1, -1, -1, -1], travel: [-1, -1, -1, -1],
+  };
+  /** Set by drive(): true while the limiter's fuel cut is active (the damage model counts hits). */
+  let limiterCutActive = false;
+  /** Last idle floor pushed into Jolt (see the mMinRPM lever in drive()). */
+  let minRpmSet = TRUCK.idleRPM;
+  /** 1/s: how fast a stalled crank spins down (multiplicative, see drive()). */
+  const STALL_SPINDOWN = 8;
+  /** A fallen wheel's drag in the dirt: N per m/s of corner slip, and the cap on that force. */
+  const DRAG_FORCE_K = 800;
+  const DRAG_FORCE_CAP = 4000;
+
+  /**
+   * Push the damage levers onto the live vehicle. Writes only what changed, so a healthy truck
+   * costs a handful of comparisons per step and the model is free when the player turns damage off.
+   */
+  function applyDamageLevers(): void {
+    const d = damage;
+    // ---- engine power (torque) ----
+    const powerTarget = TRUCK.fMaxTorque * tuning.engineTorqueScale * Math.max(0, Math.min(1, d.power));
+    if (Math.abs(powerTarget - dl.power) > 1e-3) {
+      engine.mMaxTorque = powerTarget;
+      dl.power = powerTarget;
+    }
+    // ---- clutch: a slipping clutch is a weaker mClutchStrength, and every shift takes longer ----
+    const clutch = CLUTCH_STRENGTH * Math.max(0.02, Math.min(1, d.clutchScale));
+    if (Math.abs(clutch - dl.clutch) > 1e-3) {
+      transmission.mClutchStrength = clutch;
+      dl.clutch = clutch;
+    }
+    const sw = GEAR_SWITCH_TIME * Math.max(1, d.shiftScale);
+    if (Math.abs(sw - dl.shift) > 1e-4) {
+      transmission.mSwitchTime = sw;
+      transmission.mClutchReleaseTime = CLUTCH_RELEASE_TIME * Math.max(1, d.shiftScale);
+      dl.shift = sw;
+    }
+    // ---- driveline: how much torque reaches the rear diff, and its left/right split ----
+    const diffs = controller.GetDifferentials();
+    if (diffs && diffs.size() >= 2) {
+      const rearRatio = Math.max(0, Math.min(1, d.rearTorqueRatio));
+      if (Math.abs(rearRatio - dl.rearRatio) > 1e-4) {
+        diffs.at(0).mEngineTorqueRatio = 1 - rearRatio;   // front takes the rest (0.5/0.5 stock)
+        diffs.at(1).mEngineTorqueRatio = rearRatio;
+        dl.rearRatio = rearRatio;
+      }
+      const split = Math.max(0.05, Math.min(0.95, d.rearSplit));
+      if (Math.abs(split - dl.split) > 1e-4) {
+        diffs.at(1).mLeftRightSplit = split;
+        dl.split = split;
+      }
+    }
+    // ---- wheels: a collapsed hub is a tiny radius (the corner drops onto the dirt) and no grip ----
+    for (let i = 0; i < 4; i++) {
+      const rs = Math.max(0.05, Math.min(1, d.radiusScale[i]));
+      if (Math.abs(rs - dl.radius[i]) > 1e-3) {
+        const radius = baseRadius[i] * rs;
+        wheelSettings[i].mRadius = radius;
+        wheelSettings[i].mInertia = 0.5 * TRUCK.wheelMass * radius * radius;
+        dl.radius[i] = rs;
+      }
+      // a collapsed corner cannot reach the ground: its travel shrinks with the hub
+      const ts = Math.max(0.05, Math.min(1, d.travelScale[i]));
+      if (Math.abs(ts - dl.travel[i]) > 1e-3) {
+        wheelSettings[i].mSuspensionMaxLength = TRUCK.suspMin + tuning.travel * ts;
+        dl.travel[i] = ts;
+      }
+      const gs = Math.max(0.02, Math.min(1, d.gripScale[i]));
+      if (Math.abs(gs - dl.grip[i]) > 1e-3) {
+        const front = i === WHEEL_FL || i === WHEEL_FR;
+        const psi = front ? tuning.tirePressureFront : tuning.tirePressureRear;
+        const grip = gripScale(psi) * gs;
+        writeFrictionCurve(wheelSettings[i].mLongitudinalFriction, FRICTION_LONGITUDINAL_ORIGINAL, grip * GRIP_SCALE);
+        writeFrictionCurve(wheelSettings[i].mLateralFriction, FRICTION_LATERAL_ORIGINAL, grip * GRIP_SCALE * GRIP_LAT_SCALE);
+        dl.grip[i] = gs;
+      }
+    }
+  }
+
   // ---------- gas shocks: the per-step spring + damper fit ----------
   // Jolt's wheel spring is linear and its damping is one constant, so the nitrogen shock's real
   // character is written onto those two numbers every physics step (see the gas-shock and
@@ -2055,17 +2181,28 @@ export function createTruck(
   const damperForceVec = new Jolt.Vec3(0, 0, 0);
   /** Scratch vector for the roll damper's torque (see ROLL_DAMPING). */
   const rollTorqueVec = new Jolt.Vec3(0, 0, 0);
+  /** Scratch vector + point for a fallen wheel's drag in the dirt (see the wheel-damage block). */
+  const dragVec = new Jolt.Vec3(0, 0, 0);
+  const dragPointJ = new Jolt.RVec3(0, 0, 0);
+  const dragP = new THREE.Vector3();
   /** Filter coefficients (constant: one fixed step). */
   const ALPHA_LEN = 1 - Math.exp(-SUSP_STEP_DT / SUSP_LEN_TAU);
   const ALPHA_VEL = 1 - Math.exp(-SUSP_STEP_DT / SUSP_VEL_TAU);
   const ALPHA_C_IN = 1 - Math.exp(-SUSP_STEP_DT / CONTACT_TAU_IN);
   const ALPHA_C_OUT = 1 - Math.exp(-SUSP_STEP_DT / CONTACT_TAU_OUT);
 
+  /** Reused body frame for the fallen-wheel drag (no per-step allocation). */
+  const bodyPos = new THREE.Vector3();
+  const bodyQuat = new THREE.Quaternion();
+
   /** Centre of the gas trick: secant stiffness + digressive, side-specific damping. */
   function updateSuspension(): void {
     const load = SUSP_STATIC_CORNER_LOAD * tuning.massScale;
     const bq = body.GetRotation();
     const qx = bq.GetX(), qy = bq.GetY(), qz = bq.GetZ(), qw = bq.GetW();
+    bodyQuat.set(qx, qy, qz, qw);
+    const bpos = body.GetPosition();
+    bodyPos.set(bpos.GetX(), bpos.GetY(), bpos.GetZ());
     const upY = 1 - 2 * (qx * qx + qz * qz);
     // ---- ON ITS SIDE / ON ITS ROOF: the chassis rests on its shell, not on its shocks ----
     // A monster truck lying on its flank rests on the shell collider. Jolt's wheel rays are cast
@@ -2169,6 +2306,27 @@ export function createTruck(
         damperForceVec.Set(n.GetX() * mag * s, n.GetY() * mag * s, n.GetZ() * mag * s);
         body.AddForce(damperForceVec, wheel.GetContactPosition());
       }
+      // ---- a wheel that has come off drags in the dirt (src/damage.ts) ----
+      // A collapsed corner has NO tyre in contact (measured: 3 contacts), so the drag cannot ride
+      // the tyre contact — it is the bare hub and brake drum ploughing through the dirt beside the
+      // truck. A viscous force at that corner's own world position, opposing the truck's horizontal
+      // velocity, capped: it is what makes a three-wheeled truck slow down, pull hard to that side
+      // and refuse to steer straight. Costs one compare per healthy wheel.
+      const drag = damage.drag[i];
+      if (drag > 0.01) {
+        const bp = body.GetPosition();
+        dragP.set(wheelSettings[i].mPosition.GetX(), -Lraw, wheelSettings[i].mPosition.GetZ());
+        dragP.applyQuaternion(bodyQuat).add(bodyPos);
+        const bv = body.GetLinearVelocity();
+        const dx = bv.GetX(), dz = bv.GetZ();
+        const sp2 = Math.hypot(dx, dz);
+        if (sp2 > 0.12) {
+          const dmag = Math.min(DRAG_FORCE_CAP, DRAG_FORCE_K * drag * sp2);
+          dragVec.Set((-dx / sp2) * dmag, 0, (-dz / sp2) * dmag);
+          dragPointJ.Set(dragP.x, dragP.y, dragP.z);
+          body.AddForce(dragVec, dragPointJ);
+        }
+      }
       suspDiag.len[i] = Lraw;
       suspDiag.filtLen[i] = filtLen[i];
       suspDiag.shaftVel[i] = shaftVel[i];
@@ -2204,13 +2362,30 @@ export function createTruck(
       }
     }
 
-    // ---- speed-sensitive steering (see STEER_* above): the lock the driver is allowed at this
-    // road speed, written to every wheel from the base angle setSteerMode() owns. Written here so
-    // it stays live through applyTuning and a steer-mode change without any rebuild.
+    // ---- speed-sensitive steering (see STEER_* above) lives in updateSteering(), called from
+    // drive(): Jolt takes ONE steer input for four wheels, so the per-wheel angles (and the
+    // tie-rod wander a failed tie rod adds) are written per wheel there.
+  }
+
+  /**
+   * Per-wheel steering: the driver's command, speed-trimmed (STEER_* above), plus the tie-rod
+   * wander a damaged tie rod adds (src/damage.ts).
+   *
+   * Jolt's WheeledVehicleController applies `steerAngle = -inRight * WheelSettingsWV.mMaxSteerAngle`
+   * to every wheel — measured on this build: inRight 1 with mMaxSteerAngle 0.52 gives FL/FR -0.52,
+   * and 4WS's -0.42 rear pair gives +0.42 — so ONE inRight can only scale all four together. To
+   * command four different angles (which is exactly what flopping front wheels need) drive
+   * inRight = 1 and write the negated angle into each wheel's mMaxSteerAngle. A healthy truck gets
+   * the identical angles it always got: -right * steerBase * steerSpeedScale.
+   */
+  function updateSteering(right: number): void {
     const lv = body.GetLinearVelocity();
     const speedMps = Math.hypot(lv.GetX(), lv.GetY(), lv.GetZ());
-    const steerScale = steerSpeedScale(speedMps);
-    for (let i = 0; i < 4; i++) wheelSettings[i].mMaxSteerAngle = steerBase[i] * steerScale;
+    const scale = steerSpeedScale(speedMps) * damage.steerAuthority;
+    for (let i = 0; i < 4; i++) {
+      const angle = -right * steerBase[i] * scale + damage.steerOffset[i];
+      wheelSettings[i].mMaxSteerAngle = -angle;
+    }
   }
   const wheelWorlds = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   const pAxleF = new THREE.Vector3();
@@ -2231,6 +2406,64 @@ export function createTruck(
     wheelWorlds,
     lastInput: { forward: 0, right: 0, brake: 0, handbrake: 0 },
     suspDiag,
+    get damage() { return damage; },
+    /** True while the rev limiter's fuel cut is active this step (src/damage.ts counts the hits). */
+    get limiterCut(): boolean { return limiterCutActive; },
+
+    /**
+     * Hand the truck the damage model's own lever struct (src/damage.ts). The model writes it,
+     * drive()/updateWheels() read it, so there is no per-step copy between the two.
+     */
+    attachDamage(hooks: TruckDamageHooks): void {
+      if (!hooks) return;
+      damage = hooks;
+      // everything cached as "already written" is now unknown: re-push the whole lever set
+      dl.power = -1; dl.clutch = -1; dl.shift = -1; dl.rearRatio = -1; dl.split = -1;
+      for (let i = 0; i < 4; i++) { dl.radius[i] = -1; dl.grip[i] = -1; dl.travel[i] = -1; }
+    },
+
+    /**
+     * Fill the damage model's per-step snapshot from the live vehicle (post-step read).
+     * Writes into the caller's struct: no allocation, one pass over the four wheels.
+     */
+    damageSnapshot(s: DamageInput): void {
+      const v = body.GetLinearVelocity();
+      const q = body.GetRotation();
+      const qx = q.GetX(), qy = q.GetY(), qz = q.GetZ(), qw = q.GetW();
+      // body axes: forward (+Z) and right (+X) in world space
+      const fx = 2 * (qx * qz + qw * qy);
+      const fy = 2 * (qy * qz - qw * qx);
+      const fz = 1 - 2 * (qx * qx + qy * qy);
+      const rx = 1 - 2 * (qy * qy + qz * qz);
+      const ry = 2 * (qx * qy + qw * qz);
+      const rz = 2 * (qx * qz - qw * qy);
+      const vx = v.GetX(), vy = v.GetY(), vz = v.GetZ();
+      s.fwdMps = vx * fx + vy * fy + vz * fz;
+      s.latMps = vx * rx + vy * ry + vz * rz;
+      s.speedMps = Math.hypot(vx, vy, vz);
+      s.vy = vy;
+      s.fwdY = fy;                                   // sin(pitch): + = nose up
+      s.upY = 1 - 2 * (qx * qx + qz * qz);           // body up-axis y
+      s.rpm = engine.GetCurrentRPM();
+      s.gear = transmission.GetCurrentGear();
+      s.throttle = truck.lastInput.forward;
+      s.right = truck.lastInput.right;
+      s.limiterCut = limiterCutActive;
+      s.steerMode = truck.steerMode === '4WS' ? 1 : truck.steerMode === 'CRAB' ? 2 : 0;
+      s.clutch = transmission ? transmission.GetClutchFriction() : 1;
+      for (let i = 0; i < 4; i++) {
+        const w = constraint.GetWheel(i);
+        s.suspLen[i] = suspDiag.len[i];
+        s.shaftVel[i] = suspDiag.shaftVel[i];
+        s.loaded[i] = suspDiag.contact[i];
+        s.steer[i] = w.GetSteerAngle();
+        // this binding has no mLongitudinalSlip getter (measured: always 0), so the slip ratio is
+        // computed here from the wheel's own angular velocity: tyre surface speed against road speed
+        const surf = w.GetAngularVelocity() * wheelSettings[i].mRadius;
+        const denom = Math.max(3, Math.abs(s.fwdMps));
+        s.slip[i] = (surf - s.fwdMps) / denom;
+      }
+    },
 
     setSteerMode(m: SteerMode) {
       truck.steerMode = m;
@@ -2288,12 +2521,16 @@ export function createTruck(
         spring.mDamping = 0;                                 // damper is the per-step force (updateSuspension)
         w.mSuspensionPreloadLength = TRUCK.suspPreload;      // rideHeight is a charge offset, not a length
         w.mSuspensionMaxLength = TRUCK.suspMin + t.travel;
+        dl.travel[i] = -1;                                    // damage scales this (applyDamageLevers)
         const radius = tireRadius(psi);
         w.mRadius = radius;
         w.mInertia = 0.5 * TRUCK.wheelMass * radius * radius;
+        baseRadius[i] = radius;                              // damage scales this (see applyDamageLevers)
         const grip = gripScale(psi);
         writeFrictionCurve(w.mLongitudinalFriction, FRICTION_LONGITUDINAL_ORIGINAL, grip * GRIP_SCALE);
         writeFrictionCurve(w.mLateralFriction, FRICTION_LATERAL_ORIGINAL, grip * GRIP_SCALE * GRIP_LAT_SCALE);
+        dl.radius[i] = -1;                                    // force the damage lever to re-apply
+        dl.grip[i] = -1;
       }
       applyWheelVisualScale();   // converted tyres grow/shrink with the radius Jolt rolls on
 
@@ -2307,6 +2544,7 @@ export function createTruck(
       // --- engine + final drive (the live objects, not the settings they were built from) ----
       const engine = controller.GetEngine();
       if (engine) engine.mMaxTorque = TRUCK.fMaxTorque * t.engineTorqueScale;
+      dl.power = -1;                                  // the damage lever re-applies on top of the tune
       const diffs = controller.GetDifferentials();
       if (diffs) {
         for (let i = 0; i < diffs.size(); i++) diffs.at(i).mDifferentialRatio = t.finalDrive;
@@ -2388,22 +2626,62 @@ export function createTruck(
         limiterCut = LIMITER_CUT_TIME;
         cmd = 0;
       }
+      limiterCutActive = limiterCut > 0;
 
-      // ---- engine overrun (spin-down with the driveline open) ----
-      // Jolt's only closed-throttle rpm decay is mAngularDamping (0.35/s here = a 5 s coast from the
-      // limiter to idle, the "takes a long time to come down" report). A real crank also has to
-      // pump air and drag its rings: ENGINE_OVERRUN is that, 1.25/s, and it is applied only while
-      // the wheels are NOT tied to the engine (ratio 0 = neutral, or the clutch is released for a
-      // shift) — with the clutch in, the driveline owns the rpm and this would fight it.
-      // `cmd` (not `pedal`) so a rev-limiter fuel cut gets the same spin-down: that is what makes
-      // the limiter bounce (measured 7000 -> 6150 -> 7000 at ~5 Hz in neutral) instead of parking
-      // the rpm on the clamp.
-      if (cmd < IDLE_BRAKE_PEDAL && rpm > TRUCK.idleRPM) {
-        const open = !transmission || transmission.GetCurrentRatio() === 0 || transmission.GetClutchFriction() < 0.05;
-        if (open) {
-          const next = Math.max(TRUCK.idleRPM, rpm - ENGINE_OVERRUN * rpm * SUSP_STEP_DT);
-          if (Number.isFinite(next)) engine.SetCurrentRPM(next);
+      // ---- machine damage (src/damage.ts): a stalled engine and its misfires ----
+      // A STALLED engine gets no fuel and the crank is held down (a stalled engine turns over on
+      // the starter; src/damage.ts cranks it back after `stallMin`). A MISFIRE skips this firing
+      // event: `misfireGate` 0 zeroes the fuel for one step, which is what makes the revs — and
+      // the idle — sputter instead of cutting cleanly, and `rpmDip` takes a bite off the crank so
+      // the idle lurches. Both are per-step numbers from the same deterministic LCG in the model.
+      if (damage.stalled) {
+        // A stalled crank: multiplicative spin-down, because Jolt's own idle control pulls ~17 rpm
+        // per step back to the idle floor and a linear 25 rpm/step decay never got below 1200
+        // (measured: stalls counted, rpm never moved). 8/s beats it: 1200 -> 0 in ~0.45 s.
+        cmd = 0;
+        const down = Math.max(0, rpm - Math.max(60, rpm * STALL_SPINDOWN) * SUSP_STEP_DT);
+        if (Number.isFinite(down)) engine.SetCurrentRPM(down);
+      } else {
+        if (damage.misfireGate < 1) cmd *= damage.misfireGate;
+        // ---- engine overrun (spin-down with the driveline open) ----
+        // Jolt's only closed-throttle rpm decay is mAngularDamping (0.35/s here = a 5 s coast from the
+        // limiter to idle, the "takes a long time to come down" report). A real crank also has to
+        // pump air and drag its rings: ENGINE_OVERRUN is that, 1.25/s, and it is applied only while
+        // the wheels are NOT tied to the engine (ratio 0 = neutral, or the clutch is released for a
+        // shift) — with the clutch in, the driveline owns the rpm and this would fight it.
+        // `cmd` (not `pedal`) so a rev-limiter fuel cut gets the same spin-down: that is what makes
+        // the limiter bounce (measured 7000 -> 6150 -> 7000 at ~5 Hz in neutral) instead of parking
+        // the rpm on the clamp.
+        if (cmd < IDLE_BRAKE_PEDAL && rpm > TRUCK.idleRPM) {
+          const open = !transmission || transmission.GetCurrentRatio() === 0 || transmission.GetClutchFriction() < 0.05;
+          if (open) {
+            const next = Math.max(TRUCK.idleRPM, rpm - ENGINE_OVERRUN * rpm * SUSP_STEP_DT);
+            if (Number.isFinite(next)) engine.SetCurrentRPM(next);
+          }
         }
+        // the misfire's bite off the crank: Jolt holds the idle, so this dips and recovers. Only
+        // near idle — above it the driveline owns the rpm, and the weak firing event above is the
+        // misfire (dip it under load and the truck simply cannot pull away: measured 6 mph).
+        if (damage.rpmDip > 0 && rpm > TRUCK.idleRPM * 0.45 && rpm < TRUCK.idleRPM + 500) {
+          const dipped = rpm - damage.rpmDip;
+          if (Number.isFinite(dipped)) engine.SetCurrentRPM(Math.max(TRUCK.idleRPM * 0.45, dipped));
+        }
+      }
+
+      // ---- the idle FLOOR is the real lever for a sagging / stalled engine ----
+      // Jolt clamps the rpm to [mMinRPM, mMaxRPM] every step (VehicleEngine::ClampRPM), so the
+      // SetCurrentRPM() dips above were a no-op below 1200 (measured: rpm pinned at exactly 1200
+      // with a 320 rpm dip commanded, and a stall that counted but never dropped the revs). Lower
+      // the floor instead: a misfire sags the idle hold, and a stall drops it to zero and the crank
+      // winds down to nothing until the starter brings the floor back.
+      let minRpmTarget = TRUCK.idleRPM;
+      if (damage.stalled) minRpmTarget = 0;
+      else if (damage.rpmDip > 0 && rpm > TRUCK.idleRPM * 0.45 && rpm < TRUCK.idleRPM + 500) {
+        minRpmTarget = Math.max(300, TRUCK.idleRPM - damage.rpmDip);
+      }
+      if (minRpmTarget !== minRpmSet) {
+        engine.mMinRPM = minRpmTarget;
+        minRpmSet = minRpmTarget;
       }
 
       // ---- lock-up (see BRAKE_TORQUE_* above) ----
@@ -2416,7 +2694,13 @@ export function createTruck(
         for (let i = 0; i < 4; i++) wheelSettings[i].mMaxBrakeTorque = brakeTorque;
       }
 
-      controller.SetDriverInput(cmd, right, brake, handbrake);
+      // ---- damage levers + per-wheel steering, then the one driver-input call ----
+      // The steer input handed to Jolt is a constant 1: the real per-wheel angles are in each
+      // wheel's mMaxSteerAngle (see updateSteering), which is the only way to steer four wheels
+      // by different amounts. `right` itself is consumed by updateSteering().
+      applyDamageLevers();
+      updateSteering(right);
+      controller.SetDriverInput(cmd, 1, brake, handbrake);
     },
 
     updateWheels() {
@@ -2426,6 +2710,38 @@ export function createTruck(
         const q = t.GetRotation().GetQuaternion();
         wheelGroups[i].position.set(tr.GetX(), tr.GetY(), tr.GetZ());
         wheelGroups[i].quaternion.set(q.GetX(), q.GetY(), q.GetZ(), q.GetW());
+      }
+
+      // ---- a wheel that has come off (src/damage.ts) ----
+      // Jolt's wheel cannot be deleted out of the vehicle, so the hub is collapsed in the physics
+      // (radius 0.13 m, no grip, no drive, its travel pulled in — the corner of the truck drops
+      // onto the dirt) and the DRAWING is thrown outboard and laid over: the truck visibly runs on
+      // three wheels, and the wheel no longer spins because its transform is written here, not
+      // read from the hub.
+      let lostTargetY = 0;
+      let lostN = 0;
+      for (let i = 0; i < 4; i++) {
+        if (damage.wheelLost[i]) continue;
+        lostTargetY += wheelWorlds[i].y;
+        lostN++;
+      }
+      lostTargetY = lostN > 0 ? lostTargetY / lostN : root.position.y;
+      for (let i = 0; i < 4; i++) {
+        if (!damage.wheelLost[i]) continue;
+        const side = i % 2 === 0 ? 1 : -1;
+        const g = wheelGroups[i];
+        // Thrown outboard and laid over, ON the ground the truck is standing on. Its height is
+        // solved from the wheels that are still on the truck (a tyre radius above the surface, so
+        // it works at any track height): the wheel guard measures a full tyre radius below each
+        // hub and lifts the WHOLE truck if a drawn tyre is under the dirt — measured 0.75 m of
+        // float when the fallen wheel was drawn at its collapsed hub's own height.
+        g.position.x += side * WHEEL_LOST_OUT;
+        g.quaternion.copy(WHEEL_LOST_Q);
+        // world y of the hub = root.y + (quat * local).y. With local.y = 0 the x/z offsets alone
+        // contribute `off.y`; the local y contributes the body up-axis (upY). Solve for local y.
+        lostV.set(g.position.x, 0, g.position.z).applyQuaternion(root.quaternion);
+        const upY = Math.max(0.3, 1 - 2 * (root.quaternion.x * root.quaternion.x + root.quaternion.z * root.quaternion.z));
+        g.position.y = (lostTargetY - root.position.y - lostV.y) / upY;
       }
 
       for (let i = 0; i < 4; i++) {

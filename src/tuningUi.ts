@@ -25,6 +25,7 @@ import {
   findPreset,
 } from './tuning';
 import type { TruckTuning, TuningKey, TuningStore } from './tuning';
+import { loadDamageEnabled, setDamageEnabledPersisted } from './damage';
 
 declare global {
   interface Window {
@@ -32,6 +33,10 @@ declare global {
       open: () => void;
       close: () => void;
       store: TuningStore;
+      /** The SETTINGS DAMAGE switch (localStorage `mj-damage-v1`, default ON). */
+      damageOn: () => boolean;
+      setDamage: (on: boolean) => boolean;
+      refreshDamage: () => boolean;
     };
   }
 }
@@ -79,6 +84,18 @@ let tabWanted = true;
 
 const rows: Record<string, RowRefs> = {};
 const pills: Record<string, HTMLElement> = {};
+
+/** The SETTINGS DAMAGE switch (not tuning — its own localStorage key, see src/damage.ts). */
+let damageBtn: HTMLButtonElement | null = null;
+
+/** Repaint the DAMAGE switch from the value actually in effect. */
+function refreshDamageSwitch(): void {
+  if (!damageBtn) return;
+  const on = loadDamageEnabled();
+  damageBtn.classList.toggle('on', on);
+  damageBtn.setAttribute('aria-checked', on ? 'true' : 'false');
+  damageBtn.textContent = on ? 'ON' : 'OFF';
+}
 
 // ---------------------------------------------------------------------------
 // Stylesheet
@@ -148,6 +165,23 @@ const CSS = `
 }
 #mj-tune-body::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.30); background-clip:padding-box;}
 #mj-tune-presets{display:flex; flex-wrap:wrap; gap:8px; margin:0 0 8px;}
+/* SETTINGS (not tuning): the mechanical-damage switch. Same panel, own block above the presets. */
+#mj-tune-settings{display:flex; flex-direction:column; gap:6px; margin:0 0 10px;
+  padding:9px 10px; border-radius:12px; background:rgba(255,255,255,.045);
+  border:1px solid rgba(255,255,255,.09);}
+.mj-set-row{display:flex; align-items:center; gap:10px; min-width:0;}
+.mj-set-txt{flex:1 1 auto; min-width:0;}
+.mj-set-label{display:block; font:800 11px/1.2 inherit; letter-spacing:1.6px; color:#e6ecf7;
+  text-transform:uppercase;}
+.mj-set-hint{display:block; margin-top:3px; font-size:9.5px; line-height:1.35; color:#8b95a7;
+  letter-spacing:.2px;}
+.mj-switch{flex:0 0 auto; min-width:74px; min-height:40px; padding:0 12px; border-radius:10px;
+  border:1px solid rgba(255,255,255,.16); background:rgba(255,255,255,.06); color:#9aa5b6;
+  font:900 12px/1 inherit; letter-spacing:2px; cursor:pointer;
+  -webkit-tap-highlight-color:transparent; transition:background .15s, border-color .15s, color .15s;}
+.mj-switch.on{background:#ffd23f; border-color:#ffd23f; color:#14161e;}
+.mj-switch:active{transform:translateY(1px);}
+@media (max-width:520px){ .mj-switch{min-width:84px; min-height:44px;} }
 .mj-tune-pill{
   flex:0 0 auto; min-height:38px; padding:0 14px; border-radius:999px;
   border:1px solid rgba(255,255,255,.14); background:rgba(255,255,255,.05);
@@ -389,6 +423,15 @@ function buildPanel(): void {
     + '  <button id="mj-tune-close" type="button" aria-label="Close tuning">✕</button>'
     + '</div>'
     + '<div id="mj-tune-body">'
+    + '  <div id="mj-tune-settings">'
+    + '    <div class="mj-set-row" id="mj-set-damage-row">'
+    + '      <div class="mj-set-txt">'
+    + '        <span class="mj-set-label">Mechanical damage</span>'
+    + '        <span class="mj-set-hint">Wear and real failures: ring &amp; pinion, transmission, engine over-rev, wheel hubs, tie rods, rear axle.</span>'
+    + '      </div>'
+    + '      <button type="button" id="mj-set-damage" class="mj-switch" role="switch" aria-checked="true">ON</button>'
+    + '    </div>'
+    + '  </div>'
     + '  <div id="mj-tune-presets"></div>'
     + '  <div id="mj-tune-blurb"></div>'
     + '  <div id="mj-tune-groups"></div>'
@@ -397,6 +440,17 @@ function buildPanel(): void {
     + '  <button id="mj-tune-done" type="button">Done</button>'
     + '  <button id="mj-tune-resetall" type="button">Reset all</button>'
     + '</div>';
+
+  // SETTINGS: the mechanical-damage switch (persists to localStorage `mj-damage-v1`)
+  damageBtn = panelEl.querySelector('#mj-set-damage') as HTMLButtonElement | null;
+  if (damageBtn) {
+    damageBtn.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      setDamageEnabledPersisted(!loadDamageEnabled());
+      refreshDamageSwitch();
+    });
+    refreshDamageSwitch();
+  }
 
   // preset pills
   const presetWrap = panelEl.querySelector('#mj-tune-presets') as HTMLElement | null;
@@ -479,6 +533,7 @@ function buildPanel(): void {
 
 function refresh(): void {
   if (!panelEl) return;
+  refreshDamageSwitch();
   const t = tuningStore.get();
   const dirty = tuningStore.dirtyKeys(t);
 
@@ -642,7 +697,13 @@ function boot(): void {
 
 if (typeof window !== 'undefined') {
   try {
-    window.__TUNING_UI = { open: openTuningPanel, close: closeTuningPanel, store: tuningStore };
+    window.__TUNING_UI = {
+      open: openTuningPanel, close: closeTuningPanel, store: tuningStore,
+      /** The SETTINGS DAMAGE switch: read it, or flip it the way the panel's button does. */
+      damageOn: () => loadDamageEnabled(),
+      setDamage: (on: boolean) => { const v = setDamageEnabledPersisted(on); refreshDamageSwitch(); return v; },
+      refreshDamage: () => { refreshDamageSwitch(); return loadDamageEnabled(); },
+    };
   } catch { /* ignore */ }
 }
 

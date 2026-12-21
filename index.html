@@ -62,6 +62,30 @@
   #chStuck.on { display: inline-block; background: #ff3b30; color: #fff; animation: chPulse .6s infinite alternate; }
   #chBottom.on { display: inline-block; background: #ffd400; color: #14110a; }
   @keyframes chPulse { from { opacity: 1; } to { opacity: .4; } }
+  /* ---------- mechanical damage indicator (src/damage.ts) ----------
+     Ten 5x11 pips in a small panel. It is display:none until something is worn, so a healthy
+     truck shows nothing at all (no cost, no clutter). Portrait: bottom-left above the steering
+     pad, clear of the clock/score badge/TRACKS pill at the top, the chassis panel, the pedals and
+     the race HUD strip. Short landscape (<=560 px tall, where the pad owns the bottom-left): the
+     bottom-centre gap between the pad and the pedals. */
+  #dmg { position: absolute; left: calc(14px + var(--safe-l)); bottom: calc(292px + var(--safe-b));
+    display: none; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 9px;
+    background: rgba(8,10,14,.62); border: 1px solid rgba(255,255,255,.12);
+    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+    font-size: 9px; letter-spacing: 1.6px; font-variant-numeric: tabular-nums; }
+  #dmg.on { display: flex; }
+  #dmg .dLbl { opacity: .55; font-weight: 800; letter-spacing: 2px; }
+  #dmgPips { display: flex; gap: 3px; }
+  #dmgPips i { display: block; width: 5px; height: 11px; border-radius: 2px;
+    background: rgba(255,255,255,.16); }
+  #dmgPips i.worn { background: #ffd400; }
+  #dmgPips i.critical { background: #ff8a00; }
+  #dmgPips i.failed { background: #ff3b30; animation: dmgPulse .5s infinite alternate; }
+  @keyframes dmgPulse { from { opacity: 1; } to { opacity: .32; } }
+  @media (orientation: landscape) and (max-height: 560px) {
+    #dmg { bottom: calc(120px + var(--safe-b)); left: 50%; transform: translateX(-50%); }
+  }
+  @media (prefers-reduced-motion: reduce) { #dmgPips i.failed { animation: none; } }
   #title { position: absolute; top: calc(70px + var(--safe-t)); left: calc(14px + var(--safe-l));
     font-size: 11px; letter-spacing: 3px; text-transform: uppercase; opacity: .75; }
   #title b { display: block; font-size: 15px; letter-spacing: .5px; text-transform: none; }
@@ -734,6 +758,12 @@
     </div>
   </div>
   <div id="hint">W/S throttle · ←/→ steer · A/D hold = 4WS quick turn · R steer mode · C camera · V replay · Space handbrake</div>
+  <!-- mechanical damage (src/damage.ts): 10 tiny pips — engine, trans, ring+pinion, rear axle,
+       FL, FR, BL, BR, tie rod L, tie rod R. Hidden entirely while the truck is healthy. -->
+  <div id="dmg" aria-label="Truck damage">
+    <span class="dLbl">DMG</span>
+    <span id="dmgPips"><i title="engine"></i><i title="transmission"></i><i title="ring &amp; pinion"></i><i title="rear axle"></i><i title="wheel FL"></i><i title="wheel FR"></i><i title="wheel BL"></i><i title="wheel BR"></i><i title="tie rod L"></i><i title="tie rod R"></i></span>
+  </div>
   <div id="msg"></div>
 </div>
 

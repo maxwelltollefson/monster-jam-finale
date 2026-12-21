@@ -146,6 +146,14 @@ export class Ui {
   private chBottom: HTMLElement | null = null;
   private chBottomUntil = 0;
 
+  // mechanical-damage indicator cache (filled on first setDamage call)
+  private dmgCached = false;
+  private dmgEl: HTMLElement | null = null;
+  private dmgPips: (HTMLElement | null)[] = [];
+  /** Last stage class written per pip, so a HUD tick that changed nothing writes nothing. */
+  private dmgLastStage: number[] = [-1, -1, -1, -1, -1, -1, -1, -1, -1, -1];
+  private dmgOn = false;
+
   // scorecard element cache
   private scCached = false;
   private scSplit: HTMLElement | null = null;
@@ -456,6 +464,47 @@ export class Ui {
     const bo = Number(r ? r.bottomOut : 0);
     if (Number.isFinite(bo) && bo > 0) this.chBottomUntil = now + CHASSIS_BOTTOM_HOLD_MS;
     if (this.chBottom) this.chBottom.classList.toggle('on', now < this.chBottomUntil);
+  }
+
+  /**
+   * Mechanical-damage indicator (src/damage.ts): ten tiny pips — engine, transmission, ring &
+   * pinion, rear axle, the four wheels, the two tie rods. The panel is hidden while every
+   * subsystem is healthy, so a clean truck shows nothing at all. Stage → colour: worn amber,
+   * critical orange, failed red (pulsing). Safe to call every HUD tick with a partial object.
+   */
+  setDamage(d: { enabled?: boolean; worst?: number; stages?: number[] }) {
+    if (!this.dmgCached) {
+      this.dmgEl = $('dmg');
+      const wrap = $('dmgPips');
+      this.dmgPips = [];
+      if (wrap) {
+        const kids = wrap.children;
+        for (let i = 0; i < kids.length; i++) this.dmgPips.push(kids[i] as HTMLElement);
+      }
+      this.dmgCached = true;
+    }
+    const stages = (d && d.stages) || [];
+    const worst = Number(d && d.worst) || 0;
+    const show = !!(d && d.enabled) && worst >= 0.30;
+    if (this.dmgEl && show !== this.dmgOn) {
+      this.dmgOn = show;
+      this.dmgEl.classList.toggle('on', show);
+    }
+    if (!show) {
+      // reset the cache so the next appearance repaints every pip
+      for (let i = 0; i < this.dmgLastStage.length; i++) this.dmgLastStage[i] = -1;
+      return;
+    }
+    for (let i = 0; i < this.dmgPips.length && i < 10; i++) {
+      const st = stages[i] | 0;
+      if (st === this.dmgLastStage[i]) continue;
+      this.dmgLastStage[i] = st;
+      const el = this.dmgPips[i];
+      if (!el) continue;
+      el.classList.toggle('worn', st === 1);
+      el.classList.toggle('critical', st === 2);
+      el.classList.toggle('failed', st === 3);
+    }
   }
 
   renderLeaderboard() {

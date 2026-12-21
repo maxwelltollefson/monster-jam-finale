@@ -161,6 +161,11 @@ export class Game {
   results: RunResult[] = [];
   lastResult: RunResult | null = null;
   onChange: (() => void) | null = null;
+  /**
+   * Fired when a run starts (the countdown begins: `beginEvent`, `nextDriver`, a race heat). One
+   * hook, used by main.ts to reset the mechanical-damage model — a fresh truck every run.
+   */
+  onRunStart: (() => void) | null = null;
 
   /**
    * The move recogniser (src/judging.ts). Owns every detailed accumulator: named moves, rotation
@@ -204,6 +209,8 @@ export class Game {
     this.phase = 'countdown';
     this.resetRollover();
     this.lastUpY = 1;
+    // A new run starts on a fresh truck: the mechanical-damage model (src/damage.ts) resets here.
+    if (this.onRunStart) { try { this.onRunStart(); } catch { /* never break the run flow */ } }
     this.onChange?.();
   }
 

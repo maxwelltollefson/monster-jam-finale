@@ -93,6 +93,12 @@ export interface AudioDebug extends UnlockDebug {
   cameraMode: string;
   /** Interior mechanical-layer bus gain at the last update (0 = exterior, nothing audible). */
   mechGain: number;
+  /** Backfire pops fired by the mechanical-damage model (src/damage.ts). */
+  backfires: number;
+  /** Gear whine / grind level the damage model last asked for (0..1). */
+  grind: number;
+  /** Misfire level the damage model last asked for (0..1). */
+  sputter: number;
   built: boolean;
 }
 
@@ -382,6 +388,11 @@ export class EngineAudio {
   private overrunUntil = 0;
   /** ctx.currentTime of the next allowed throttle-stab bark (native path). */
   private stabNextAt = 0;
+  /** Mechanical damage (src/damage.ts): gear whine / grind and misfire levels, 0..1. */
+  private dmgGrind = 0;
+  private dmgSputter = 0;
+  /** Backfire pops fired since boot (the damage model's bangs). */
+  private backfireCount = 0;
 
   constructor(spec: EngineSpec = V8_CROSS) {
     this.engineSpec = spec;
@@ -997,9 +1008,23 @@ export class EngineAudio {
     // ---- transmission whine: gear-mesh tone, drops a step on every upshift ----
     const gear = extra?.gear ?? 1;
     const ratio = gear === 2 ? 1.46 : gear === 3 ? 1.0 : 2.46;
-    const meshHz = clamp((r / ratio) / 60 * 34, 90, 3200);
+    // mechanical damage (src/damage.ts): a worn ring & pinion or a slipping transmission is a
+    // loud mesh whine with a growl under it — raise the mesh tone and drop its pitch. Both
+    // audio backends run this node, so the grind is audible with or without the worklet.
+    const grind = clamp01(this.dmgGrind);
+    const meshHz = clamp(((r / ratio) / 60 * 34) * (1 - 0.32 * grind), 90, 3200);
     this.transOsc.frequency.setTargetAtTime(meshHz, t, 0.05);
-    this.transGain.gain.setTargetAtTime(clamp01(0.004 + 0.022 * rn + sp * 0.0006), t, 0.1);
+    this.transGain.gain.setTargetAtTime(clamp01(0.004 + 0.022 * rn + sp * 0.0006 + 0.075 * grind), t, 0.1);
+
+    // ---- misfire: a damaged engine's note lurches (the physics already sputters the rpm; this
+    // is the level dip that goes with it). On the native path it rides the same engine-mix gain
+    // the limiter bounce uses; with the worklet live, nothing else writes engMix.gain. ----
+    const sputter = clamp01(this.dmgSputter);
+    if (sputter > 0.02) {
+      const base = ENGINE_MIX_BASE;
+      const limiting = r > REDLINE_RPM * 0.965;
+      this.engMix.gain.setTargetAtTime((limiting ? base * 0.82 : base) * (1 - 0.22 * sputter), t, 0.02);
+    }
 
     // ---- tyres on dirt: contact + speed, grittier with slip ----
     const contact = extra?.contact;
@@ -1147,6 +1172,51 @@ export class EngineAudio {
     stamps.push(now);
     this.oneShotCount++;
     return true;
+  }
+
+  /**
+   * Mechanical damage (src/damage.ts): the levels the engine-audio graph should carry. Stored
+   * here and applied in update() — one call per physics step, no nodes created.
+   * @param grind 0..1 gear whine / grind (ring & pinion, transmission)
+   * @param sputter 0..1 misfire roughness (engine)
+   */
+  setDamage(grind: number, sputter: number): void {
+    this.dmgGrind = clamp01(grind || 0);
+    this.dmgSputter = clamp01(sputter || 0);
+  }
+
+  /**
+   * A backfire (src/damage.ts): unburnt charge lighting off in a hot exhaust. Loud, sharp and
+   * unmistakably a BANG rather than the overrun crackle — 1-4 pops spaced 20-65 ms, with a short
+   * low thump under them for the body of the note. Allocates two nodes per pop and only when the
+   * damage model actually fired one, so a healthy truck pays nothing.
+   * @param count pops to fire (clamped to 1..4)
+   * @param rpm engine rpm at the bang (scales the crack's brightness)
+   */
+  backfire(count = 2, rpm = 0): void {
+    const ctx = this.graphCtx ?? this.unlock.ctx;
+    if (!this.built || !ctx) return;
+    const t = ctx.currentTime;
+    const n = Math.max(1, Math.min(4, Math.round(count) || 1));
+    const r = rpm > 600 ? rpm : 2400;
+    let at = t + 0.004;
+    for (let i = 0; i < n; i++) {
+      this.cracklePop(at, r, 2.4 + Math.random() * 0.7, 0.85);
+      at += 0.020 + Math.random() * 0.045;
+    }
+    // the low end of a real backfire: a 78 -> 46 Hz thump under the crack
+    const thump = ctx.createOscillator();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(78, t);
+    thump.frequency.exponentialRampToValueAtTime(46, t + 0.10);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.17, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+    thump.connect(g); g.connect(this.engBus);
+    thump.start(t); thump.stop(t + 0.17);
+    this.dispose(thump, g);
+    this.backfireCount += n;
   }
 
   /**
@@ -1390,6 +1460,9 @@ export class EngineAudio {
       cameraMix: this.camKind,
       cameraMode: this.camModeSeen,
       mechGain: this.camMech ? this.camMech.gain.value : 0,
+      backfires: this.backfireCount,
+      grind: this.dmgGrind,
+      sputter: this.dmgSputter,
       built: this.built,
     };
   }

@@ -38,6 +38,7 @@ import { batchWheels, mergeStaticByMaterial, mergeSummary } from './truckMerge';
 import type { WheelBatch } from './truckMerge';
 import { Race, installRaceHandle } from './racing';
 import { bootElapsed, bootStage, bootSoftBeat, installBootHeartbeat, keepAlive, bootState } from './bootProgress';
+import { DamageModel, newDamageInput, loadDamageEnabled, saveDamageEnabled, DAMAGE, onDamageEnabledChange } from './damage';
 
 const FIXED_DT = 1 / 120;
 
@@ -778,6 +779,25 @@ vec3 mjFinite3( vec3 c ) {
   // resetTruck() returns it to; the hard-coded (0, -14) fallback in truck.ts sat on the south
   // approach slope, where the rear axle hangs down the grade and the truck rolls away on its own.
   const truck = createTruck(scene, ctx, mats, undefined, { spawn: arena.spawn });
+
+  // ---------- mechanical wear & failure (src/damage.ts) ----------
+  // One model, one reused snapshot struct, stepped once per fixed physics step from afterStep()
+  // (post-step data: the shock speeds, the wheel contacts, the rpm the step just produced). Its
+  // levers go straight onto `truck.damage`, which drive()/updateWheels() read — so live play and
+  // the headless `__MJ.stepSim` path are the same code. The switch is a SETTING (localStorage
+  // `mj-damage-v1`, default ON) and is exposed in the tuning panel and on `__MJ.damage`.
+  const damageModel = new DamageModel(loadDamageEnabled());
+  const damageSnap = newDamageInput();
+  truck.attachDamage(damageModel.effects);
+  /** Flip the damage switch (SETTINGS): persists and zeroes the model when turned off. */
+  function setDamageEnabled(on: boolean): boolean {
+    damageModel.setEnabled(!!on);
+    saveDamageEnabled(damageModel.enabled);
+    return damageModel.enabled;
+  }
+  // the tuning panel's DAMAGE switch (src/tuningUi.ts) reaches the model through this listener
+  onDamageEnabledChange((on) => { damageModel.setEnabled(on); });
+  // (the model's reset is wired to Game below — `game` is declared further down this function)
   // the phone presets park the key light's shadow box on the truck (setFollowTarget is a no-op
   // on presets with shadowFollow off, i.e. the desktop look is untouched)
   quality.setFollowTarget(truck.root);
@@ -972,6 +992,8 @@ vec3 mjFinite3( vec3 c ) {
     }
   });
   const game = new Game();
+  // a new run starts with a fresh truck: the damage model resets on every countdown
+  game.onRunStart = () => { damageModel.reset(); };
   const ui = new Ui({
     // Start goes through the garage so the player can pick a truck; without the garage
     // module this is the old start-immediately path, unchanged.
@@ -1069,6 +1091,8 @@ vec3 mjFinite3( vec3 c ) {
   function resetTruck() {
     // The event's start line: the track's spawn pad (arena.spawn.x/z, ground height arena.spawn.y).
     resetTruckTo(arena.spawn.x, arena.spawn.z, 0, arena.spawn.y);
+    // every reset is a fresh truck: zero the mechanical wear (src/damage.ts)
+    damageModel.reset();
   }
 
   /**
@@ -1947,6 +1971,20 @@ vec3 mjFinite3( vec3 c ) {
 
     replay.push(_bp.x, _bp.y, _bp.z, _q.x, _q.y, _q.z, _q.w);
     const ps = probe.sample(dt, snap, tel);
+    // ---- mechanical wear & failure (src/damage.ts) ----
+    // One call per fixed step, from the POST-step state: the shock speeds and the wheel contacts
+    // the step just produced, the rpm it ended on, and the throttle/steer the driver asked for.
+    // Everything it writes lands on `truck.damage` (the levers) for the next step's drive().
+    damageSnap.dt = dt;
+    truck.damageSnapshot(damageSnap);
+    damageModel.step(damageSnap);
+    {
+      const dmg = damageModel.effects;
+      // backfires are one-shots on the audio clock (the model re-decides every step)
+      if (dmg.backfire > 0) audio.backfire(dmg.backfire, damageSnap.rpm);
+      // the gear whine / misfire mix follows the wear, not the other way round
+      audio.setDamage(dmg.grind, dmg.sputter);
+    }
     game.update(dt, snap, resetTruck);
     // RACE: the heat clock, lane progress, finish plane and the racing HUD. Runs for every fixed
     // step in both the live loop and `__MJ.stepSim`, and does nothing when no race is on.
@@ -2390,6 +2428,7 @@ vec3 mjFinite3( vec3 c ) {
       // CSS transform so no layout is invalidated.
       const tHud0 = performance.now();
       ui.setChassis(chassisReadout());
+      ui.setDamage(damageModel.hud());
       updateHud(tel, null);
       updateRunBanner();
       perf.markHud(performance.now() - tHud0);
@@ -2597,6 +2636,29 @@ vec3 mjFinite3( vec3 c ) {
         rocking: assist.rocking, rockLeg: assist.leg, airPitching: assist.airPitching,
         airPitchRate: assist.airPitchRate,
       };
+    },
+    /** The truck's mechanical wear & failure model (src/damage.ts): the six subsystems. */
+    damage: {
+      /** Full snapshot: wear per subsystem, stages, counters, lever positions, failed bitmask. */
+      state() { return damageModel.state(); },
+      /** Zero every wear value and counter (a fresh truck). */
+      reset() { damageModel.reset(); return damageModel.state(); },
+      /** The SETTINGS switch: persists to localStorage `mj-damage-v1`; OFF = a new truck always. */
+      setEnabled(on: boolean) { return setDamageEnabled(on); },
+      get enabled() { return damageModel.enabled; },
+      /** The one config object (thresholds, wear per event, effect ranges). */
+      DAMAGE,
+      /** Stage a subsystem's wear directly (probe helper: skip the events, test the effects). */
+      forceWear(which: 'ring' | 'trans' | 'engine' | 'rear' | 'wheel' | 'tie', value: number, index = 0) {
+        damageModel.forceWear(which, value, index);
+        return damageModel.state();
+      },
+      /** Compact HUD summary (10 pips + stages). */
+      hud() { return damageModel.hud(); },
+      /** The numbers the last counted corner hit used (tuning probes only). */
+      probe() { return { ...damageModel.probe }; },
+      /** The live lever struct the truck reads (read-only by convention). */
+      effects: damageModel.effects,
     },
     /** Run N real physics steps (input sampling + driver assist) and return the state. */
     stepAssisted(n: number) {
