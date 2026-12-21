@@ -14,9 +14,16 @@
   :root { --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
           --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px); }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden;
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden; overscroll-behavior: none;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    color: #fff; -webkit-user-select: none; user-select: none; touch-action: none; }
+    color: #fff; -webkit-user-select: none; user-select: none;
+    -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
+    /* touch-action is intersected down the ancestor chain on iOS: `none` on the root made every
+       overlay unscrollable by finger (the garage truck list stayed stuck on the first trucks).
+       The root allows manipulation (pan + tap, no double-tap zoom); the surfaces that must never
+       pan — the 3D view, the HUD and the driving pads — opt out individually. */
+    touch-action: manipulation; }
+  #app, #hud, #touch, #countdown, #boot { touch-action: none; }
   #app { position: fixed; inset: 0; }
   canvas { display: block; width: 100%; height: 100%; }
 
@@ -85,7 +92,7 @@
     border: 2px solid rgba(255,255,255,.28); font-size: 12px; font-weight: 700; letter-spacing: 1px; }
 
   /* ---------- loading ---------- */
-  #boot { position: fixed; inset: 0; z-index: 50; background: #05060a; display: flex; flex-direction: column;
+  #boot { position: fixed; inset: 0; z-index: 70; background: #05060a; display: flex; flex-direction: column;
     align-items: center; justify-content: center; gap: 16px; transition: opacity .5s; }
   #boot .brand { font-size: 13px; letter-spacing: 6px; text-transform: uppercase; opacity: .55; }
   #boot .name { font-size: 30px; font-weight: 900; letter-spacing: 1px; text-align: center; line-height: 1.1; }
@@ -112,9 +119,11 @@
   .pill.on { background: linear-gradient(90deg,#7b2cff,#2a6bff); border-color: transparent; }
   .cta { margin-top: 12px; width: 100%; padding: 14px; border-radius: 12px; border: none; cursor: pointer;
     background: linear-gradient(90deg,#ffd400,#ff8a00); color: #14110a; font-weight: 900; font-size: 16px; letter-spacing: 1px; }
-  #names { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
-  .name { padding: 11px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.2);
-    background: rgba(255,255,255,.06); color: #fff; font-size: 14px; }
+  #names { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin: 10px 0; }
+  /* an <input> has a ~20-character min-content width, so the 2-column grid refused to shrink and
+     the fields ran to 443 px on a 390 px phone: min-width 0 + width 100% lets the columns fit */
+  .name { min-width: 0; width: 100%; padding: 11px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.2);
+    background: rgba(255,255,255,.06); color: #fff; font-size: 14px; font-family: inherit; }
   .lb { margin-top: 12px; text-align: left; max-height: 132px; overflow: auto; scrollbar-width: none; }
   .lbTitle { font-size: 10px; letter-spacing: 3px; opacity: .55; margin-bottom: 6px; }
   #lbList { list-style: none; margin: 0; padding: 0; font-size: 13px; }
@@ -145,8 +154,20 @@
     border-color: rgba(255,212,0,.72); }
   #garageBtn:active { transform: translateY(1px); }
 
+  /* phone: every menu control gets a 44 px hit area, and the name fields go to 16 px so iOS
+     does not zoom the page when one is focused.  #mj-track-btn is the track picker's own floating
+     button (src/trackPicker.ts): it sets no min-height, so this is the one property this sheet can
+     contribute without fighting its stylesheet. */
+  @media (max-width: 860px) {
+    .pill, .cta, #garageBtn, .name, #mj-track-btn { min-height: 44px; }
+    .name { font-size: 16px; }
+  }
+
   /* ---------- garage: truck selection ---------- */
-  #garage { z-index: 45; display: grid; align-items: stretch; justify-content: stretch;
+  /* Layering: HUD 10 < touch 20 < countdown 30 < menu/scorecard 40 < garage 60 < boot 70.
+     The garage sits ABOVE the track picker's injected #mj-track-btn (46) and #mj-track-overlay
+     (48) so BACK / TUNE / LOCK IN can never be covered by it. */
+  #garage { z-index: 60; display: grid; align-items: stretch; justify-content: stretch;
     padding: calc(12px + var(--safe-t)) calc(14px + var(--safe-r)) calc(12px + var(--safe-b)) calc(14px + var(--safe-l));
     background:
       radial-gradient(1100px 620px at 76% 12%, rgba(255,150,40,.10), transparent 62%),
@@ -172,8 +193,11 @@
     grid-template-areas: "list stage"; gap: 12px; min-height: 0; }
 
   /* truck cards */
+  /* the list column is its own scroll container: min-height 0 so the grid row can shrink below
+     the content, momentum scrolling, and no scroll chaining to the page behind it */
   .gList { grid-area: list; display: grid; grid-auto-rows: min-content; align-content: start; gap: 9px;
     overflow-y: auto; overflow-x: hidden; padding: 2px 5px 2px 2px; min-height: 0;
+    -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
     scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.18) transparent; }
   .gList::-webkit-scrollbar { width: 6px; }
   .gList::-webkit-scrollbar-thumb { background: rgba(255,255,255,.16); border-radius: 3px; }
@@ -236,13 +260,28 @@
     transition: opacity .25s, transform .25s; }
   .gToast.on { opacity: 1; transform: translate(-50%, 0); }
 
-  /* action bar */
-  .gActions { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+  /* the two overlays never stack: src/trackPicker.ts injects #mj-track-btn (fixed, z 46,
+     bottom-right) and #mj-track-overlay (fixed inset 0, z 48) into <body> with its own sheet that
+     lands after this one, so the garage marks <body> with .mj-garage-open (src/garage.ts) and
+     hides both outright.  The audio unlock hint (src/audioIOS.ts, z 9999, pointer-events none)
+     is hidden too — it parked on top of the footer buttons. */
+  body.mj-garage-open #mj-track-btn,
+  body.mj-garage-open #mj-track-overlay,
+  body.mj-garage-open #audioTapHint { display: none !important; }
+  /* the same audio hint (bottom-centre, z 9999) also straddled the track picker's card: hide it
+     while the picker is up as well.  :has() ships from iOS 15.4 / Chrome 105 and does nothing
+     where it is not supported. */
+  body:has(#mj-track-overlay:not(.mj-tr-hidden)) #audioTapHint { display: none !important; }
+
+  /* action bar — the pinned footer row (last row of .gShell, above #garage's safe-area padding) */
+  .gActions { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0;
+    padding-bottom: 0; }
   .gPick { display: grid; gap: 2px; min-width: 0; }
   #garagePickName { font-size: 12px; font-weight: 800; letter-spacing: .4px; max-width: 40vw;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .gBtnRow { display: flex; gap: 9px; justify-content: flex-end; flex: 1 1 auto; min-width: 0; }
-  .gBtn { padding: 12px 18px; border-radius: 12px; cursor: pointer; font: inherit; font-size: 12px;
+  .gBtn { display: inline-flex; align-items: center; justify-content: center;
+    min-height: 44px; padding: 12px 18px; border-radius: 12px; cursor: pointer; font: inherit; font-size: 12px;
     font-weight: 800; letter-spacing: 2px; text-transform: uppercase; color: #fff;
     border: 1px solid rgba(255,255,255,.22); background: rgba(255,255,255,.07);
     transition: background .16s, border-color .16s, transform .14s;
@@ -257,27 +296,31 @@
   /* responsive: tablet / phone (down to 390 px) */
   @media (max-width: 860px) {
     .gBody { grid-template-columns: minmax(0, 1fr); grid-template-areas: "stage" "list";
-      grid-template-rows: minmax(170px, 1fr) auto; gap: 10px; }
-    .gList { max-height: 31vh; }
+      /* stage keeps a bounded slice of the height; the list gets everything else and scrolls */
+      grid-template-rows: minmax(120px, 28vh) minmax(0, 1fr); gap: 10px; }
+    .gList { max-height: none; }
     .gPick { display: none; }
     .gBtnRow { justify-content: stretch; }
-    .gBtn { flex: 1 1 0; padding: 12px 8px; font-size: 11px; letter-spacing: 1.5px; }
+    .gBtn { flex: 1 1 0; padding: 12px 8px; font-size: 11px; letter-spacing: 1.5px; min-height: 46px; }
     .gBtn.gPrimary { flex: 1.5 1 0; }
   }
   @media (max-width: 430px) {
     .gTitle { letter-spacing: 5px; font-size: 24px; }
     #garageLockedName { max-width: 40vw; font-size: 12px; }
+    .gBody { grid-template-rows: minmax(110px, 26vh) minmax(0, 1fr); }
     .gCard { padding: 9px 11px 9px 14px; gap: 6px; }
     .gCard .gName { font-size: 14px; }
     .gStats { gap: 3px; }
-    .gList { max-height: 27vh; gap: 7px; }
+    .gList { gap: 7px; }
     .gMeta { left: 12px; bottom: 11px; }
-    .gBtn { letter-spacing: 1.1px; font-size: 10.5px; padding: 11px 6px; }
+    .gBtn { letter-spacing: 1.1px; font-size: 11px; padding: 11px 6px; min-height: 46px; }
     .gBtnRow { gap: 7px; }
   }
+  /* short screens (landscape phones): the stage gives up its height before the list does */
   @media (max-height: 520px) {
-    .gList { max-height: 34vh; }
+    .gBody { grid-template-rows: minmax(84px, 32vh) minmax(0, 1fr); }
     .gShell { gap: 8px; }
+    .gBtn { min-height: 40px; }
   }
 </style>
 </head>

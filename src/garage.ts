@@ -392,9 +392,11 @@ function compositeThumb(buf: Uint8Array, w: number, h: number): string | null {
  * the classes it shares with them — the garage owns its own look without editing index.html.
  */
 const GARAGE_CSS = `
-#garage .gSearchRow { position: sticky; top: 0; z-index: 4; display: grid; align-items: center;
+#garage .gSearchRow { position: sticky; top: -2px; z-index: 4; display: grid; align-items: center;
   grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 2px 0 8px;
   background: linear-gradient(180deg, rgba(7,9,13,.99) 58%, rgba(7,9,13,0)); }
+/* top: -2px because .gList carries 2 px of top padding: the row has to stick flush to the
+   scrollport edge or the scrolled card underneath peeks out above it */
 #garage .gSearch { width: 100%; margin: 0; padding: 9px 12px; border-radius: 10px; font: inherit;
   font-size: 12px; letter-spacing: .3px; color: #fff; background: rgba(255,255,255,.06);
   border: 1px solid rgba(255,255,255,.14); outline: none;
@@ -424,11 +426,20 @@ const GARAGE_CSS = `
 /* the name now has a picture beside it, so it gets the full card width: the LOCKED IN badge
    rides on the thumbnail instead of eating 60 px of the title */
 #garage .gCard .gName { padding-right: 4px; }
-#garage .gCard .gTag { left: 5px; right: auto; top: 5px; padding: 1px 5px; font-size: 7px;
-  letter-spacing: 1px; }
+/* z-index so the badge paints ABOVE .gThumb (the thumb is position:relative and comes later in
+   the DOM, so without it the thumbnail covered the badge and only "LO…" showed) */
+#garage .gCard .gTag { left: 5px; right: auto; top: 5px; padding: 1px 5px; font-size: 8px;
+  letter-spacing: .5px; z-index: 2; max-width: calc(100% - 8px); overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; }
 #garage .gCard .gYear { display: inline-block; margin-left: 6px; padding: 1px 5px;
   border-radius: 5px; font-size: 8.5px; font-weight: 800; letter-spacing: 1.2px;
   background: rgba(255,255,255,.10); color: rgba(255,255,255,.72); }
+@media (max-width: 860px) {
+  /* iOS zooms the whole page into an input below 16 px — keep the search field at 16 px on
+     phones so focusing it cannot push the garage off-screen */
+  #garage .gSearch { font-size: 16px; padding: 10px 12px; }
+  #garage .gSearchRow { padding: 4px 0 8px; }
+}
 @media (max-width: 430px) {
   #garage .gCard { grid-template-columns: 68px minmax(0, 1fr); column-gap: 9px; }
   #garage .gThumb { width: 68px; height: 46px; }
@@ -999,6 +1010,8 @@ class Garage {
   private loadToken = 0;
   private subscribed = false;
   private toastTimer = 0;
+  /** Watches the track picker overlay so the two overlays can never be open at once. */
+  private trackObserver: MutationObserver | null = null;
 
   // search + grouping (60 trucks is a list you filter, not one you scroll blind)
   private searchRow: HTMLElement | null = null;
@@ -1146,7 +1159,7 @@ class Garage {
     input.type = 'search';
     input.id = 'garageSearch';
     input.className = 'gSearch';
-    input.placeholder = 'Search trucks — name, driver, year';
+    input.placeholder = 'Search trucks — name, year';
     input.autocomplete = 'off';
     input.spellcheck = false;
     input.setAttribute('aria-label', 'Search trucks');
@@ -1381,6 +1394,37 @@ class Garage {
 
   // ---------------------------------------------------------------- open / close
 
+  /**
+   * The garage and the track picker (`src/trackPicker.ts`) are sibling full-screen overlays.
+   * While the garage is open, `<body>` carries `.mj-garage-open`, which index.html uses to hide
+   * the picker's floating button (#mj-track-btn, fixed bottom-right) and its overlay
+   * (#mj-track-overlay) outright — otherwise the button sat right on top of TUNE / LOCK IN and
+   * its overlay (z 48) covered the whole garage (z 45). The garage's own z-index is now higher
+   * as well, and if the picker is opened while the garage is up (console, hotkey, a future
+   * menu entry) the garage closes itself, so the two can never stack.
+   */
+  private setOverlayOpen(open: boolean): void {
+    if (typeof document === 'undefined') return;
+    document.body.classList.toggle('mj-garage-open', open);
+    if (!open) return;
+    const tracks = (window as any).__TRACKS;
+    try {
+      if (tracks && typeof tracks.close === 'function') tracks.close();
+    } catch { /* the picker is optional */ }
+    this.watchTrackPicker();
+  }
+
+  /** Close the garage the moment the track picker's overlay becomes visible. */
+  private watchTrackPicker(): void {
+    if (this.trackObserver || typeof MutationObserver === 'undefined') return;
+    const ov = document.getElementById('mj-track-overlay');
+    if (!ov) return;                     // not built yet — the CSS class still hides its button
+    this.trackObserver = new MutationObserver(() => {
+      if (this.isOpen && !ov.classList.contains('mj-tr-hidden')) this.close();
+    });
+    this.trackObserver.observe(ov, { attributes: true, attributeFilter: ['class'] });
+  }
+
   async open(opts: OpenGarageOpts = {}): Promise<void> {
     this.mount();
     this.onCloseCb = typeof opts.onClose === 'function' ? opts.onClose : null;
@@ -1390,6 +1434,7 @@ class Garage {
 
     this.isOpen = true;
     overlay.classList.remove('hidden');
+    this.setOverlayOpen(true);
 
     await this.ensureCatalog();
 
@@ -1417,6 +1462,7 @@ class Garage {
     this.toastEl?.classList.remove('on');
     this.spinEl?.classList.remove('on');
     this.overlay?.classList.add('hidden');
+    this.setOverlayOpen(false);
     if (!this.isOpen) return;
     this.isOpen = false;
     const cb = this.onCloseCb;
