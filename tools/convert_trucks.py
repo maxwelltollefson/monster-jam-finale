@@ -139,7 +139,7 @@ FAMILIES = [
         "dae": "BM_Body_1951FordPanelVan.dae",
         "mainMat": "BM_Body_1951FordPanelVan",
         "skinMats": ["BM_Body_1951FordPanelVan"],
-        "label": "Grave Digger \u2014 The Legend & Grandma",
+        "label": "Grave Digger the Legend",
         "skin": "1951FordPanelVan/BM_skin_GraveDiggerTheLegend2011_b.color.dds",
         "note": ("The 1951 Ford Panel Van (the only panel van the pack ships as a .dae): "
                  "Grave Digger the Legend 2011-2017 and the Grave Digger Grandma trucks. "
@@ -261,6 +261,196 @@ FAMILIES = [
         "note": ("The 2016 Custom UFO - Alien Invasion's flying-saucer body (glass dome over a "
                  "disc, LED strips around the rim). Compiled Torque shape, one livery atlas."),
     },
+
+    # ---- popularity pass: the famous trucks the roster had never shipped ------------------
+    # One truck per body model, chosen for FAME (not for catalogue size): the roster is capped
+    # at 25 DISTINCT trucks and every entry below is a truck a Monster Jam fan names without
+    # prompting.  These replaced the year/colour variants the roster used to carry (Grave
+    # Digger 20/29/36/41/42, Son-uva Digger 2020WR/2024/2026, Megalodon Fire/Neon/Sanford,
+    # Dragon Fire/Ice, the Legend 2017, Grandma) - one entry per truck, one body each.
+    {
+        "id": "mutt",
+        "dir": "2016CustomMutt",
+        "dts": "BM_Body_2016CustomMutt.cached.dts",
+        "mainMat": "BM_Body_2016CustomMutt",
+        "skinMats": ["BM_Body_2016CustomMutt"],
+        "label": "Monster Mutt",
+        "skin": "2016CustomMutt/BM_skin_MonsterMutt2016_b.color.dds",
+        "note": ("The 2016 Custom Mutt - Monster Mutt's dog body: snout, ears, tongue and tail are "
+                 "the body itself. Compiled Torque shape; the pack ships the 2016 and 2025 "
+                 "paints, both naming no driver (Monster Mutt is a multi-driver truck)."),
+    },
+    {
+        "id": "jurassic",
+        "dir": "2021CustomTriceratops",
+        "dae": "BM_Body_2021CustomTriceratops.dae",
+        "mainMat": "BM_Body_2021CustomTriceratops",
+        "skinMats": ["BM_Body_2021CustomTriceratops"],
+        "label": "Jurassic Attack",
+        "skin": "2021CustomTriceratops/BM_skin_JurassicAttack2025DWidner_b.color.dds",
+        "note": ("The 2021 Custom Triceratops - Jurassic Attack's dinosaur body (horns, frill and "
+                 "beak stand in for the hood and grille). Ships as a .dae; the pack carries 13 "
+                 "driver paints for it."),
+    },
+    {
+        "id": "kraken",
+        "dir": "2019CustomKraken",
+        "dts": "2019CustomKraken.cached.dts",
+        # The kraken IS the truck: an octopus body wrapped over an Escalade shell.  The livery
+        # paints BOTH atlases (the creature and the Escalade underneath), so the catalog row
+        # carries a skinsByMaterial pair - same arrangement as Zombie and Scooby-Doo.
+        "mainMat": "BM_body_2019CustomKraken",
+        "skinMats": ["BM_body_2019CustomKraken", "BM_Body_2008CadillacEscalade"],
+        # baked into the GLB under the .dts's own spelling (the compiled shape calls the two
+        # slots BM_Body_2019CustomKraken and BM_body_2008CadillacEscalade - the pack's skin
+        # table spells both the other way round; the runtime match is case-insensitive)
+        "skins": {
+            "BM_Body_2019CustomKraken": "2019CustomKraken/BM_skin_Kraken2019_b.color.dds",
+            "BM_body_2008CadillacEscalade": "2019CustomKraken/BM_skin_EscaladeKraken2019_b.color.dds",
+        },
+        "label": "Kraken",
+        "skin": "2019CustomKraken/BM_skin_Kraken2019_b.color.dds",
+        "note": ("The 2019 Custom Kraken - tentacles, mantle and eyes over a Cadillac Escalade "
+                 "shell. Compiled Torque shape, 7 paints in the pack (green, blue, purple, wood "
+                 "grain, World Finals editions); baked base livery = Kraken 2019."),
+    },
+    {
+        "id": "robotdino",
+        "dir": "2023CustomRobotDinosaur",
+        "dts": "BM_Body_2023CustomRobotDinosaur.cached.dts",
+        "mainMat": "BM_Body_2023CustomRobotDinosaur",
+        "skinMats": ["BM_Body_2023CustomRobotDinosaur"],
+        "label": "ThunderROARus",
+        "skin": "2023CustomRobotDinosaur/BM_Skin_2023CustomRobotDinosaur_ThunderROARus_B.color.dds",
+        "note": ("The 2023 Custom Robot Dinosaur - ThunderROARus: a mechanical T-rex with LED eyes "
+                 "and a hinged jaw. Compiled Torque shape. Its skin.materials.json presets point "
+                 "BM_Body_* at the shared BM_Body_Base map, so the livery is discovered from the "
+                 "art (BM_Skin_2023CustomRobotDinosaur_ThunderROARus_B) against the jbeam "
+                 "globalSkin name."),
+    },
+    {
+        "id": "dragonoid",
+        "dir": "2019CustomDragonoid",
+        "dts": "BM_Body_2019CustomDragonoid.cached.dts",
+        "mainMat": "BM_Body_2019CustomDragonoid",
+        "skinMats": ["BM_Body_2019CustomDragonoid"],
+        "label": "Bakugan Dragonoid",
+        "skin": "2019CustomDragonoid/BM_Skin_BakuganDragonoid2019_b.color.dds",
+        "note": ("The 2019 Custom Dragonoid - Bakugan Dragonoid's armoured robot-dragon body. "
+                 "Compiled Torque shape; the pack ships the 2019 and the 2023 Neon paints."),
+    },
+    {
+        "id": "mohawk",
+        "dir": "2008CadillacEscalade",
+        "dts": "BM_Body_2008CadillacEscalade.cached.dts",
+        # mainMat is the name the pack's SKIN TABLE addresses (so the catalog's livery keys and
+        # the art-pass discovery line up); the compiled shape spells the same two slots
+        # "BM_body_..." and gets its maps from `skins` below.  The runtime material match is
+        # case-insensitive, so the livery still lands on the real slot.
+        "mainMat": "BM_Body_2008CadillacEscalade",
+        "skinMats": ["BM_Body_2008CadillacEscalade"],
+        # The hair (and the scalp it grows out of) are separate materials with no map of their
+        # own in the pack's material table: without these they bake flat grey.
+        "skins": {
+            "BM_body_2008CadillacEscalade": "2008CadillacEscalade/BM_skin_GreatClipsMohawkWarrior2016.color.dds",
+            "BM_body_2008CadillacEscalade_MohawkBase": "2008CadillacEscalade/BM_skin_MohawkBase.color.dds",
+            "BM_body_2008CadillacEscalade_MohawkHair_Original":
+                "2008CadillacEscalade/BM_skin_MohawkHair_Original.color.dds",
+        },
+        "label": "Mohawk Warrior",
+        "skin": "2008CadillacEscalade/BM_skin_GreatClipsMohawkWarrior2016.color.dds",
+        "note": ("The 2008 Cadillac Escalade - Mohawk Warrior's body (the Escalade shell with the "
+                 "mohawk hair fitting). Compiled Torque shape. Every preset in the pack points "
+                 "BM_Body_* at the shared BM_Body_Base map, so its liveries come off the art "
+                 "against the jbeam globalSkin names."),
+    },
+    {
+        "id": "soldier",
+        "dir": "2015CustomMilitaryTruck",
+        "dts": "2015CustomMilitaryTruck.cached.dts",
+        "mainMat": "BM_Body_2015CustomMilitaryTruck",
+        "skinMats": ["BM_Body_2015CustomMilitaryTruck"],
+        "label": "Soldier Fortune",
+        "skin": "2015CustomMilitaryTruck/BM_Skin_SoldierFortune2015_b.color.dds",
+        "note": ("The 2015 Custom Military Truck - Soldier Fortune's armoured truck body (grille "
+                 "guard, turret and LED bar). Compiled Torque shape; the pack ships the 2015 "
+                 "paint and the 2016 Black Ops edition."),
+    },
+    {
+        "id": "earthshaker",
+        "dir": "2017CustomDumpTruck",
+        "dts": "2017CustomDumpTruck.cached.dts",
+        "mainMat": "BM_Body_2017CustomDumpTruck",
+        "skinMats": ["BM_Body_2017CustomDumpTruck"],
+        "label": "EarthShaker",
+        "skin": "2017CustomDumpTruck/BM_Skin_EarthShaker2017_b.color.dds",
+        "note": ("The 2017 Custom Dump Truck - EarthShaker's dump body (tipping bed over a pickup "
+                 "cab). Compiled Torque shape; the pack ships the 2017 paint and the 2023 Neon."),
+    },
+    {
+        "id": "knucklehead",
+        "dir": "2015CustomSkull",
+        "dts": "BM_Body_2015CustomSkull.cached.dts",
+        "mainMat": "BM_Body_2015CustomSkull",
+        "skinMats": ["BM_Body_2015CustomSkull"],
+        "label": "KnuckleHead",
+        "skin": "2015CustomSkull/BM_Skin_2015CustomSkull_Knucklehead2015_B.color.dds",
+        "note": ("The 2015 Custom Skull - KnuckleHead: a giant skull with chrome teeth. Compiled "
+                 "Torque shape, 642 k tris in the pack, decimated to the 60 k budget. One paint."),
+    },
+    {
+        "id": "pirate",
+        "dir": "2016CustomPirate",
+        "dts": "BM_Body_2016CustomPirate.cached.dts",
+        "mainMat": "BM_Body_2016CustomPirate",
+        "skinMats": ["BM_Body_2016CustomPirate"],
+        "label": "Pirate's Curse",
+        "skin": "2016CustomPirate/BM_Skin_PiratesCurse_b.color.dds",
+        "note": ("The 2016 Custom Pirate - Pirate's Curse: a skull-and-cutlass pirate ship body. "
+                 "Compiled Torque shape, one paint."),
+    },
+    {
+        "id": "taz",
+        "dir": "2005CustomTaz",
+        "dts": "BM_Body_2005CustomTaz.cached.dts",
+        "mainMat": "BM_Body_2005CustomTaz",
+        "skinMats": ["BM_Body_2005CustomTaz"],
+        "label": "Tasmanian Devil",
+        "skin": "2005CustomTaz/skin_TasmanianDevil_b.color.dds",
+        "note": ("The 2005 Custom TAZ - Tasmanian Devil: the Looney Tunes character as a body "
+                 "(the pack also carries the newer TAZ paint). Compiled Torque shape."),
+    },
+    {
+        "id": "velociraptor",
+        "dir": "2022CustomVelociraptor",
+        "dae": "BM_Body_2022CustomVelociraptor.dae",
+        "mainMat": "BM_Body_2022CustomVelociraptor",
+        "skinMats": ["BM_Body_2022CustomVelociraptor"],
+        "label": "Velociraptor",
+        "skin": "2022CustomVelociraptor/BM_Skin_2022CustomVelociraptor_Velociraptor2023DOlfert.color.dds",
+        "note": ("The 2022 Custom Velociraptor - the raptor body (snout, claws and tail over the "
+                 "chassis). Ships as a .dae; three driver paints in the pack."),
+    },
+    {
+        "id": "spider",
+        "dir": "2023CustomSpider",
+        "dts": "BM_body_2023CustomSpider.cached.dts",
+        "mainMat": "BM_body_2023CustomSpider",
+        "skinMats": ["BM_body_2023CustomSpider"],
+        "label": "Spider-Man",
+        "skin": "2023CustomSpider/BM_Skin_SpiderMan2023.dds",
+        # The pack's SpiderMan2023 preset points BM_Body_2023CustomSpider at the body's OWN BASE
+        # MAP (BM_body_2023CustomSpider_b.color.dds - a flat light-grey sheet with no paint on
+        # it), so discovering this truck through the preset shipped an unpainted white shell.
+        # The real livery art in the same folder is BM_Skin_SpiderMan2023.dds (no ".color" in
+        # the name, so the art pass never saw it), hence the explicit `livery` override.
+        # (paths in `livery` are relative to the family's own body dir, like the presets)
+        "livery": {"key": "SpiderMan2023",
+                   "materials": {"BM_body_2023CustomSpider": "BM_Skin_SpiderMan2023.dds"}},
+        "note": ("The 2023 Custom Spider - Spider-Man's webbed body. Compiled Torque shape, one "
+                 "paint: BM_Skin_SpiderMan2023.dds (the pack's own preset maps the slot to its "
+                 "blank base map instead, so the livery is pinned in FAMILIES)."),
+    },
 ]
 FAMILY_BY_ID = {f["id"]: f for f in FAMILIES}
 
@@ -276,117 +466,175 @@ FAMILY_BY_ID = {f["id"]: f for f in FAMILIES}
 # existing save keeps loading the same truck.
 # ---------------------------------------------------------------------------
 ROSTER = [
-    # The pack paints ~210 liveries onto 41 body models; this roster is curated for LOOKS, not
-    # for catalogue size: one truck per distinct body, plus the liveries that are clearly a
-    # different paint job (year spans, colour editions, driver-era repaints).  Near-duplicate
-    # year swaps are skipped - publish_skins() drops them by pixel fingerprint anyway.
-    # (2008FordF150 ships a .dae with no livery at all in the pack, so it stays out: a bare
-    # shell in the garage reads as a broken truck.)
+    # ONE ENTRY PER TRUCK, ORDERED BY POPULARITY (`rank` 1 = the truck a Monster Jam fan names
+    # first).  The roster is capped at 25 DISTINCT trucks over 25 body families, so no
+    # silhouette can appear twice: the year / colour / driver variants the previous roster
+    # carried - Grave Digger 20 (2012 green), 29 (chrome), 41 (pink), 42 (2026), Son-uva Digger
+    # 2020 World Record and 2024, Megalodon Sanford / Neon / Fire, Dragon Fire / Ice, Grave
+    # Digger the Legend 2017 and Grandma - were dropped ("I just want one of each truck") and
+    # their slots went to famous trucks the pack ships bodies for and the game had never built
+    # (Monster Mutt, Jurassic Attack, Kraken, ThunderROARus, Bakugan Dragonoid, ...).
+    #
+    # The order of this list IS the shipped order: build_catalog() writes trucks.json rows in
+    # it, src/trucks.ts FALLBACK_TRUCKS mirrors it, and the garage renders the catalog in
+    # order - so the garage list reads as this ranking.
+    #
+    # `key` is the pack's own globalSkin id (the key discover_liveries() produces); the
+    # name/driver/year come off the pack's jbeam skin label, which the pack writes as
+    # "<Truck> (<year> <initial>.<Surname>)".  `id` is the catalog id (also the skin JPEG's
+    # filename) and is what localStorage stores.
 
-    # ---------------------------------------------------------------- Son-uva Digger
-    {"id": "sonuvadigger", "key": "SonUvaDigger2024", "year": 2024,
+    # ---------------------------------------------------------- 1. Grave Digger (chevy)
+    {"id": "gravedigger", "key": "GraveDigger36_DAnderson2021", "year": 2021, "rank": 1,
+     "name": "Grave Digger", "driver": "Dennis Anderson",
+     "note": "The most famous monster truck there is, on its real body: the 1950 Chevy Panel Van. "
+             "The pack's own Grave Digger paint (36, Dennis Anderson 2021) - black and green with "
+             "the flame-and-chrome scheme, and the livery baked into the shared Chevy body."},
+
+    # ------------------------------------------------------- 2. Son-uva Digger (willys)
+    {"id": "sonuvadigger", "key": "SonUvaDigger2024", "year": 2024, "rank": 2,
      "name": "Son-uva Digger", "driver": "Ryan Anderson",
-     "note": "The pack's current Son-uva Digger livery (2024) on the 1948 Willys Panel Van - "
-             "the game's default truck, and the livery baked into the shared Willys body."},
-    {"id": "sud-2026", "key": "SonUvaDigger2026", "year": 2026,
-     "name": "Son-uva Digger (2026)", "driver": "Ryan Anderson"},
-    {"id": "sud-2020-wr", "key": "SonUvaDigger2020WR", "year": 2020,
-     "name": "Son-uva Digger (2020 World Record)", "driver": "Ryan Anderson"},
+     "note": "Ryan Anderson's truck on its real body, the 1948 Willys Panel Van. The pack's 2024 "
+             "Son-uva Digger paint - the livery it also bakes into the shared Willys body, and "
+             "the game's default truck."},
 
-    # ------------------------------------------------------------------- Grave Digger
-    {"id": "gravedigger", "key": "GraveDigger36_DAnderson2021", "year": 2021,
-     "name": "Grave Digger 36", "driver": "Dennis Anderson",
-     "note": "Grave Digger 36, Dennis Anderson 2021 - the pack's base Grave Digger livery, "
-             "and the livery baked into the shared Chevy body."},
-    {"id": "gd42-aanderson-2026", "key": "GraveDigger42_AAnderson2026", "year": 2026,
-     "name": "Grave Digger 42 (2026)", "driver": "Adam Anderson",
-     "note": "The newest Grave Digger paint in the pack (2026, Adam Anderson) - a full repaint "
-             "of the modern scheme, not a year swap of the base livery."},
-    {"id": "gd29-chrome-2016", "key": "GraveDigger29_2016", "year": 2016,
-     "name": "Grave Digger 29 (SEMA Chrome 2016)", "driver": "",
-     "note": "The one-off SEMA Chrome paint job: bare metal instead of green."},
-    {"id": "gd20-2012-green", "key": "GraveDigger20_2012Green", "year": 2012,
-     "name": "Grave Digger 20 (2012 Green)", "driver": "",
-     "note": "The 2012 green-era scheme, before the modern Grave Digger paint."},
-    {"id": "gd41-kanderson-pink", "key": "GraveDigger41_KAndersonPink", "year": 2022,
-     "name": "Grave Digger 41 (Pink)", "driver": "K. Anderson",
-     "note": "The pink breast-cancer-awareness paint from Krysten Anderson's Grave Digger."},
-
-    # ------------------------------------------------- Grave Digger Legend and Grandma
-    {"id": "gravediggerlegend", "key": "GraveDiggerTheLegend2011", "year": 2011,
-     "name": "Grave Digger the Legend", "driver": "Adam Anderson",
-     "note": "Grave Digger the Legend (FELD, 2011-2015) on the 1951 Ford Panel Van - this "
-             "mesh IS the truck's real body. 2011 livery, baked into the shared Ford body."},
-    {"id": "legend-2017", "key": "GraveDiggerTheLegend2017", "year": 2017,
-     "name": "Grave Digger the Legend (2017)", "driver": "Adam Anderson"},
-    {"id": "gd-grandma-2025", "key": "GraveDiggerGrandma2025", "year": 2025,
-     "name": "Grave Digger Grandma (2025)", "driver": "K. Anderson",
-     "note": "The Grandma paint scheme - a Grave Digger classic, on the Ford body."},
-
-    # ---------------------------------------------------------------------- Megalodon
-    {"id": "megalodon", "key": "Megalodon", "year": 0,
+    # ------------------------------------------------------------- 3. Megalodon (shark)
+    {"id": "megalodon", "key": "Megalodon", "year": 0, "rank": 3,
      "name": "Megalodon", "driver": "",
-     "note": "FELD's custom shark body. Megalodon is a multi-driver truck, so the base "
-             "livery claims no driver. Baked into the shared shark body."},
-    {"id": "megalodon-sanford-2022", "key": "MegalodonSanford", "year": 2022,
-     "name": "Megalodon (2022)", "driver": "A. Sanford"},
-    {"id": "megalodon-neon-2023", "key": "MegalodonNeon", "year": 2023,
-     "name": "Megalodon (2023 Neon)", "driver": "",
-     "note": "The neon edition of the shark paint."},
-    {"id": "megalodon-fire", "key": "MegalodonFire", "year": 0,
-     "name": "Megalodon (Fire)", "driver": "",
-     "note": "The fire edition of the shark paint."},
+     "note": "FELD's custom shark body - the truck that made the shark silhouette a Monster Jam "
+             "staple. Multi-driver truck, so the base livery claims no driver."},
 
-    # ------------------------------------------------------------------------- Dragon
-    {"id": "dragon", "key": "Dragon", "year": 0,
-     "name": "Dragon", "driver": "",
-     "note": "The pack's Dragon livery (2018CustomDragon), baked into the shared dragon "
-             "body."},
-    {"id": "dragon-fire", "key": "DragonFire", "year": 0,
-     "name": "Dragon Fire", "driver": ""},
-    {"id": "dragon-ice", "key": "DragonIce", "year": 0,
-     "name": "Dragon Ice", "driver": ""},
-
-    # ------------------------------------------------------------------------- Zombie
-    {"id": "zombie", "key": "Zombie", "year": 0,
-     "name": "Zombie", "driver": "Bari Musawwir",
-     "note": "Zombie: the livery paints two atlases (the body and its extras), so the "
-             "catalog row carries a skinsByMaterial pair."},
-
-    # ------------------------------- the pack's other body models (one truck per distinct shape)
-    # Each of these is a body model the first roster never used, so it is a new SILHOUETTE rather
-    # than another paint job on a van.  One truck each: the roster is capped (~25) and a second
-    # year swap of a shape the garage already shows would be padding.
-    {"id": "schoolbus", "key": "ClassroomCrusher", "year": 2025,
-     "name": "Classroom Crusher", "driver": "",
-     "note": ("Classroom Crusher on the 2025 Custom School Bus body - the pack's only school bus, "
-              "and its only livery. Baked into the shared schoolbus body.")},
-    {"id": "peterbilt", "key": "LucasOilStabilizer2026", "year": 2026,
-     "name": "Lucas Oil Stabilizer", "driver": "",
-     "note": ("Lucas Oil Stabilizer on the 2022 Custom Peterbilt semi-tractor body. The pack's "
-              "own label gives the year but names no driver, so none is claimed.")},
-    {"id": "digatron", "key": "Digatron", "year": 2025,
-     "name": "JCB Digatron", "driver": "",
-     "note": ("JCB Digatron on the 2024 Custom Backhoe body - the construction machine, not a "
-              "pickup. Baked into the shared backhoe body.")},
-    {"id": "eltoroloco", "key": "ElToroLoco2023", "year": 2023,
+    # ---------------------------------------------------------- 4. El Toro Loco (bull)
+    {"id": "eltoroloco", "key": "ElToroLoco2023", "year": 2023, "rank": 4,
      "name": "El Toro Loco", "driver": "",
-     "note": ("El Toro Loco on the 2008 Custom Bull body: the bull's head and horns are the "
-              "hood and roof. Multi-driver truck and the pack's own label names no driver for "
-              "the 2023 paint, so none is claimed.")},
-    {"id": "alieninvasion", "key": "AlienInvasion2016", "year": 2016,
-     "name": "Alien Invasion", "driver": "",
-     "note": ("Alien Invasion on the 2016 Custom UFO body - a flying saucer with a glass dome. "
-              "Baked into the shared ufo body.")},
+     "note": "The 2008 Custom Bull body: the bull's head and horns are the hood and roof. "
+             "Multi-driver truck and the pack's own label names no driver for the 2023 paint."},
 
-    # --------------------------------------------------------------------- Scooby-Doo!
-    {"id": "scoobydoo", "key": "ScoobyDoo", "year": 0,
+    # ------------------------------------------------------------- 5. Zombie (zombie)
+    {"id": "zombie", "key": "Zombie", "year": 0, "rank": 5,
+     "name": "Zombie", "driver": "Bari Musawwir",
+     "note": "Zombie (2008CustomZombie): the livery paints two atlases - the body and its extras - "
+             "so the catalog row carries a skinsByMaterial pair."},
+
+    # --------------------------------------------------------- 6. Scooby-Doo! (scooby)
+    {"id": "scoobydoo", "key": "ScoobyDoo", "year": 0, "rank": 6,
      "name": "Scooby-Doo!", "driver": "",
-     "note": "FELD's custom Scooby-Doo! body. Multi-driver truck (Nicole Johnson debuted it "
-             "in 2013, Bailey Shea drove 2015-2017) and the pack's skin names no driver, so "
-             "none is claimed. The livery paints the dog body and its tail - two atlases, "
-             "two JPEGs, one skinsByMaterial pair."},
+     "note": "FELD's custom Scooby-Doo! dog body. Multi-driver truck and the pack's skin names no "
+             "driver. The livery paints the dog body and its tail - two atlases, two JPEGs, one "
+             "skinsByMaterial pair."},
+
+    # -------------------------------------------------------- 7. Monster Mutt (mutt)
+    {"id": "monstermutt", "key": "MonsterMutt2016", "year": 2016, "rank": 7,
+     "name": "Monster Mutt", "driver": "",
+     "note": "The 2016 Custom Mutt - Monster Mutt's dog body (snout, ears, tongue, tail). "
+             "Multi-driver truck; the pack's own label names no driver."},
+
+    # ---------------------------------------- 8. Grave Digger the Legend (ford)
+    {"id": "gravediggerlegend", "key": "GraveDiggerTheLegend2011", "year": 2011, "rank": 8,
+     "name": "Grave Digger the Legend", "driver": "Adam Anderson",
+     "note": "Grave Digger the Legend (FELD, 2011-2015) on the 1951 Ford Panel Van - this mesh IS "
+             "the truck's real body, and the 2011 livery is baked into the shared Ford body."},
+
+    # --------------------------------------------------- 9. Jurassic Attack (jurassic)
+    {"id": "jurassicattack", "key": "JurassicAttack2025DWidner", "year": 2025, "rank": 9,
+     "name": "Jurassic Attack", "driver": "D. Widner",
+     "note": "The 2021 Custom Triceratops - Jurassic Attack's dinosaur body. The pack ships 13 "
+             "driver paints for it; this is the 2025 D. Widner one."},
+
+    # ------------------------------------------------------------- 10. Kraken (kraken)
+    {"id": "kraken", "key": "Kraken2019", "year": 2019, "rank": 10,
+     "name": "Kraken", "driver": "",
+     "note": "The 2019 Custom Kraken - an octopus wrapped over a Cadillac Escalade shell. The "
+             "livery paints both atlases (the creature and the Escalade under it), so the row "
+             "carries a skinsByMaterial pair."},
+
+    # ------------------------------------------------------ 11. ThunderROARus (robotdino)
+    {"id": "thunderoarus", "key": "ThunderROARus", "year": 2023, "rank": 11,
+     "name": "ThunderROARus", "driver": "",
+     "note": "The 2023 Custom Robot Dinosaur - the mechanical T-rex. The pack ships three paints "
+             "(ThunderROARus, T. Ochs 2023, World Finals 23); this is the plain one."},
+
+    # ------------------------------------------------------------- 12. Dragon (dragon)
+    {"id": "dragon", "key": "Dragon", "year": 0, "rank": 12,
+     "name": "Dragon", "driver": "",
+     "note": "FELD's custom dragon body (2018CustomDragon)."},
+
+    # ---------------------------------------------------- 13. Soldier Fortune (soldier)
+    {"id": "soldierfortune", "key": "SoldierFortune2015", "year": 2015, "rank": 13,
+     "name": "Soldier Fortune", "driver": "",
+     "note": "The 2015 Custom Military Truck - Soldier Fortune's armoured truck body (grille guard, "
+             "turret, LED bar). The pack ships the 2015 paint and the 2016 Black Ops edition."},
+
+    # ------------------------------------------------- 14. Bakugan Dragonoid (dragonoid)
+    {"id": "bakugandragonoid", "key": "BakuganDragonoid2019", "year": 2019, "rank": 14,
+     "name": "Bakugan Dragonoid", "driver": "",
+     "note": "The 2019 Custom Dragonoid - the armoured robot-dragon body. The pack also carries "
+             "the 2023 Neon paint; this is the 2019 original."},
+
+    # ---------------------------------------------------- 15. Mohawk Warrior (mohawk)
+    {"id": "mohawkwarrior", "key": "GreatClipsMohawkWarrior2016", "year": 2016, "rank": 15,
+     "name": "Mohawk Warrior", "driver": "",
+     "note": "Mohawk Warrior on the 2008 Cadillac Escalade body (the Escalade shell with the "
+             "mohawk hair fitting). The pack's own label carries the sponsor, Great Clips."},
+
+    # ------------------------------------------------------- 16. EarthShaker (earthshaker)
+    {"id": "earthshaker", "key": "EarthShaker2017", "year": 2017, "rank": 16,
+     "name": "EarthShaker", "driver": "",
+     "note": "The 2017 Custom Dump Truck - EarthShaker's tipping dump body. The pack ships the "
+             "2017 paint and the 2023 Neon; this is the 2017 original."},
+
+    # -------------------------------------------------------- 17. KnuckleHead (knucklehead)
+    {"id": "knucklehead", "key": "Knucklehead2015", "year": 2015, "rank": 17,
+     "name": "KnuckleHead", "driver": "",
+     "note": "The 2015 Custom Skull - a giant skull with chrome teeth. The pack's single paint."},
+
+    # ----------------------------------------------------- 18. Pirate's Curse (pirate)
+    {"id": "piratescurse", "key": "PiratesCurse", "year": 0, "rank": 18,
+     "name": "Pirate's Curse", "driver": "",
+     "note": "The 2016 Custom Pirate - the pirate-ship skull body. The pack's label gives no year "
+             "or driver for it, so neither is claimed."},
+
+    # -------------------------------------------------- 19. Tasmanian Devil (taz)
+    {"id": "tasmaniandevil", "key": "TasmanianDevil", "year": 0, "rank": 19,
+     "name": "Tasmanian Devil", "driver": "",
+     "note": "The 2005 Custom TAZ - the Looney Tunes character as a body. The pack ships the "
+             "Tasmanian Devil and the newer TAZ paint."},
+
+    # ------------------------------------------------------ 20. Velociraptor (velociraptor)
+    {"id": "velociraptor", "key": "Velociraptor2023DOlfert", "year": 2023, "rank": 20,
+     "name": "Velociraptor", "driver": "D. Olfert",
+     "note": "The 2022 Custom Velociraptor. Three driver paints ship in the pack; this is the "
+             "2023 D. Olfert one."},
+
+    # --------------------------------------------------- 21. Alien Invasion (ufo)
+    {"id": "alieninvasion", "key": "AlienInvasion2016", "year": 2016, "rank": 21,
+     "name": "Alien Invasion", "driver": "",
+     "note": "The 2016 Custom UFO - a flying saucer with a glass dome and LED strips around the "
+             "rim. The pack's single livery atlas."},
+
+    # -------------------------------------------------------- 22. Spider-Man (spider)
+    {"id": "spiderman", "key": "SpiderMan2023", "year": 2023, "rank": 22,
+     "name": "Spider-Man", "driver": "",
+     "note": "The 2023 Custom Spider - Spider-Man's webbed body. The pack's single paint."},
+
+    # ----------------------------------------------- 23. Lucas Oil Stabilizer (peterbilt)
+    {"id": "peterbilt", "key": "LucasOilStabilizer2026", "year": 2026, "rank": 23,
+     "name": "Lucas Oil Stabilizer", "driver": "",
+     "note": "The 2022 Custom Peterbilt - a long-nose semi tractor with sleeper and twin stacks. "
+             "The pack's own label gives the year but names no driver, so none is claimed."},
+
+    # ---------------------------------------------------- 24. JCB Digatron (backhoe)
+    {"id": "digatron", "key": "Digatron", "year": 2025, "rank": 24,
+     "name": "JCB Digatron", "driver": "",
+     "note": "The 2024 Custom Backhoe - the construction machine, not a pickup. Baked into the "
+             "shared backhoe body."},
+
+    # -------------------------------------------- 25. Classroom Crusher (schoolbus)
+    {"id": "schoolbus", "key": "ClassroomCrusher", "year": 2025, "rank": 25,
+     "name": "Classroom Crusher", "driver": "",
+     "note": "The 2025 Custom School Bus - the pack's only school bus and its only livery."},
 ]
+
 
 # Near-duplicate detection.  Liveries are compared on a 256x256 RGB box-average (4 px blocks of
 # the 1024 px sheet we ship), so "identical" means identical as rendered.  A 256 grid is the
@@ -625,6 +873,11 @@ def discover_liveries():
                 continue            # the body's own base / lens / lights colour maps
             stem = re.sub(r"\.color\.dds$", "", f, flags=re.I)
             stem = re.sub(r"^bm_skin_", "", stem, flags=re.I)
+            # The pack names its base maps both "..._b.color.dds" and "..._B.color.dds" (the
+            # 2023 Custom Robot Dinosaur's ThunderROARus art is the capital-B kind), and the
+            # trailing _b is a base-map marker, not part of the livery's name: without this the
+            # stem ends "_B" and no globalSkin matches it ("ThunderROARus" was undiscoverable).
+            stem = re.sub(r"_[bB]$", "", stem)
             cand = None
             for g in names:
                 if stem == g or stem.endswith("_" + g) or stem.endswith(g):
@@ -636,6 +889,19 @@ def discover_liveries():
                 "key": cand, "family": fam["id"], "dir": fam["dir"],
                 "name": names[cand]["name"], "presets": [], "origin": "art",
                 "materials": {fam["mainMat"]: "%s/%s" % (fam["dir"], f)},
+            }
+
+        # A family can PIN its livery outright (fam["livery"]) when neither route above finds the
+        # right art: Spider-Man's preset points at the body's blank base map and its real
+        # BM_Skin_SpiderMan2023.dds carries no ".color" suffix for the art pass.
+        ov = fam.get("livery")
+        if ov:
+            key = ov["key"]
+            out[key] = {
+                "key": key, "family": fam["id"], "dir": fam["dir"],
+                "name": names.get(key, {}).get("name", derive_name(key)),
+                "presets": [], "origin": "override",
+                "materials": {m: "%s/%s" % (fam["dir"], f) for m, f in ov["materials"].items()},
             }
     return out
 
@@ -1133,6 +1399,78 @@ def tri_count(meshes):
     return sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in meshes)
 
 
+def decimate_to_budget(meshes, report, passes=3):
+    """Collapse-decimate every part over 400 tris until the body fits MAX_TRIS."""
+    for _pass in range(passes):
+        cur = tri_count(meshes)
+        if cur <= MAX_TRIS:
+            break
+        r = MAX_TRIS / float(cur)
+        for o in meshes:
+            n = sum(len(p.vertices) - 2 for p in o.data.polygons)
+            if n < 400:                       # leave tiny parts alone
+                continue
+            bpy.context.view_layer.objects.active = o
+            o.select_set(True)
+            md = o.modifiers.new(name="dec", type="DECIMATE")
+            md.ratio = max(0.02, r)
+            try:
+                bpy.ops.object.modifier_apply(modifier=md.name)
+            except Exception as exc:
+                report["notes"].append("decimate failed on %s: %s" % (o.name, exc))
+                o.modifiers.remove(md)
+            o.select_set(False)
+    report["tris"] = tri_count(meshes)
+    return report["tris"]
+
+
+WELD_DIST = 1e-5              # metres: exact duplicates only (0.01 mm)
+UNWELDED_MIN_TRIS = 20000     # a part this big with >0.8 verts per tri has no shared edges
+UNWELDED_VERT_RATIO = 0.8
+
+
+def unwelded_panels(meshes):
+    """Parts with one vertex per triangle corner, which no collapse can simplify.
+
+    Measured in the pack's compiled shapes: the 2015 Custom Skull's hood is 214 320 triangles on
+    193 903 vertices and its hair 163 664 on 311 489, the Escalade's mohawk hair 92 800 on
+    271 000.  Every other body model in the pack shares its vertices (~0.5-0.8 verts per tri).
+    """
+    out = []
+    for o in meshes:
+        n = sum(len(p.vertices) - 2 for p in o.data.polygons)
+        v = len(o.data.vertices)
+        if n >= UNWELDED_MIN_TRIS and v > UNWELDED_VERT_RATIO * n:
+            out.append({"part": o.name, "tris": n, "verts": v})
+    return out
+
+
+def weld_exact_duplicates(meshes, report):
+    """Merge coincident vertices so the collapse decimator has edges to collapse.
+
+    A body can ship a panel with one vertex per triangle corner (the 2015 Custom Skull's hood is
+    214 320 triangles on 193 903 vertices, its hair 163 664 on 311 489).  Collapse decimation
+    needs shared edges, so those panels came out of a 0.093 ratio pass at 0.53 / 0.22 and the
+    body landed at 154 k tris and 14.6 MB instead of the 60 k / 6 MB budget.  The weld distance
+    is 0.01 mm, fifty times smaller than the ~0.2 mm gap between the outer skin and its inner
+    liner, so the two-shell structure the culling relies on stays two shells.
+    """
+    import bmesh
+    merged = 0
+    for o in meshes:
+        before = len(o.data.vertices)
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=WELD_DIST)
+        bm.to_mesh(o.data)
+        bm.free()
+        o.data.update()
+        merged += before - len(o.data.vertices)
+    report["notes"].append("welded %d coincident vertices (%.2f mm) so decimation could run"
+                           % (merged, WELD_DIST * 1000.0))
+    return merged
+
+
 def convert(family_id):
     """Export one shared body GLB: public/assets/models/trucks/bodies/<family>/body.glb."""
     fam = FAMILY_BY_ID.get(family_id)
@@ -1201,25 +1539,16 @@ def convert(family_id):
 
     # ---- decimate to budget -------------------------------------------------
     if report["tris"] > MAX_TRIS:
-        for _pass in range(3):
-            cur = tri_count(meshes)
-            if cur <= MAX_TRIS:
-                break
-            r = MAX_TRIS / float(cur)
-            for o in meshes:
-                n = sum(len(p.vertices) - 2 for p in o.data.polygons)
-                if n < 400:                       # leave tiny parts alone
-                    continue
-                bpy.context.view_layer.objects.active = o
-                o.select_set(True)
-                md = o.modifiers.new(name="dec", type="DECIMATE")
-                md.ratio = max(0.02, r)
-                try:
-                    bpy.ops.object.modifier_apply(modifier=md.name)
-                except Exception as exc:
-                    report["notes"].append("decimate failed on %s: %s" % (o.name, exc))
-                    o.modifiers.remove(md)
-                o.select_set(False)
+        # Weld BEFORE decimating when a panel is unwelded - collapse decimation needs shared
+        # edges, and decimating first only mangles the mesh (the skull's 642 k tris came out at
+        # 154 k tris / 14.6 MB that way, and at 59 994 once welded first).
+        unwelded = unwelded_panels(meshes)
+        if unwelded:
+            report["unweldedPanels"] = unwelded
+            weld_exact_duplicates(meshes, report)
+        decimate_to_budget(meshes, report)
+        if report["tris"] > MAX_TRIS and weld_exact_duplicates(meshes, report):
+            decimate_to_budget(meshes, report)         # still over: weld and retry
         report["tris"] = tri_count(meshes)
 
     if not dts_source:
@@ -1337,7 +1666,14 @@ def export_liveries():
                                            "mainMat": fam["mainMat"],
                                            "skinMats": fam["skinMats"]}
     done = 0
+    decode_all = bool(os.environ.get("MJ_SKINS_ALL"))
     for key in sorted(livers):
+        # Only a roster livery can ship, so only a roster livery is worth a 4096 px DDS decode:
+        # the pack paints ~300 liveries onto the families in FAMILIES and the catalog pass reads
+        # nothing but the roster's.  MJ_SKINS_ALL=1 decodes the lot (for a look at what else the
+        # pack has); the roster is then picked from STAGE as before.
+        if key not in roster_keys and not decode_all:
+            continue
         rec = livers[key]
         fam = FAMILY_BY_ID[rec["family"]]
         entry = {"key": key, "family": rec["family"], "name": rec["name"],
@@ -1420,6 +1756,14 @@ def skin_mat_suffix(fam_id, mat):
     if mat == main:
         return None
     tail = mat[len(main):].lstrip("_") if mat.startswith(main) else mat
+    if not mat.startswith(main):
+        # Not a suffix of the main slot: a SECOND ATLAS named after an unrelated material.
+        # Kraken is the case - the octopus and the Escalade shell it sits on are two body
+        # materials with two atlases - so name its JPEG after the other body, minus the
+        # engine prefix and the model year ("kraken.cadillac-escalade.jpg").
+        tail = re.sub(r"(?i)^bm_body_?", "", tail)
+        tail = re.sub(r"^\d{4}", "", tail)
+        tail = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "-", tail)     # CadillacEscalade -> Cadillac-Escalade
     return re.sub(r"[^a-z0-9]+", "-", tail.lower()).strip("-") or "extra"
 
 
@@ -1520,6 +1864,10 @@ def build_catalog(soft=False):
             "id": spec["id"],
             "name": spec["name"],
             "driver": spec.get("driver", ""),
+            # 1 = the most famous truck.  The rows are written in ROSTER order, which is this
+            # ranking, and the garage renders the catalog in order - the field makes that order
+            # explicit and lets a reader (or a probe) sort on it.
+            "rank": int(spec.get("rank") or (len(entries) + 1)),
             "family": fam["id"],
             "familyName": fam["label"],
             "body": body_url,

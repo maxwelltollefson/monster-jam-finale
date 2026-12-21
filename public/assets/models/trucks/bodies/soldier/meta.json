@@ -1,0 +1,294 @@
+{
+  "body": {
+    "family": "soldier",
+    "label": "Soldier Fortune",
+    "body": "assets/models/trucks/bodies/soldier/body.glb",
+    "baseSkin": "BM_Skin_SoldierFortune2015_b.color.dds",
+    "skinMats": [
+      "BM_Body_2015CustomMilitaryTruck"
+    ],
+    "bodySource": "2015CustomMilitaryTruck/2015CustomMilitaryTruck.cached.dts",
+    "lengthM": 5.18,
+    "tris": 59996,
+    "bytes": 1877836,
+    "note": "The 2015 Custom Military Truck - Soldier Fortune's armoured truck body (grille guard, turret and LED bar). Compiled Torque shape; the pack ships the 2015 paint and the 2016 Black Ops edition."
+  },
+  "report": {
+    "family": "soldier",
+    "materials": [
+      {
+        "mat": "BM_Body_2015CustomMilitaryTruck",
+        "mode": "skin",
+        "normal_mode": "name",
+        "base": "BM_Skin_SoldierFortune2015_b.color.dds",
+        "normal": "BM_Body_2015CustomMilitaryTruck_n.normal.dds"
+      },
+      {
+        "mat": "BM_Body_2015CustomMilitaryTruck_LED",
+        "mode": "json",
+        "base": "BM_Skin_SoldierFortune2015_b.color.dds"
+      },
+      {
+        "mat": "BM_Body_2015CustomMilitaryTruck_Taillight",
+        "mode": "json",
+        "base": "BM_Skin_SoldierFortune2015_b.color.dds"
+      },
+      {
+        "mat": "BM_Chassis_CRD3_Alt",
+        "base": null
+      },
+      {
+        "mat": "BM_Fiberglass",
+        "base": null
+      },
+      {
+        "mat": "BM_Lexan",
+        "mode": "glass"
+      },
+      {
+        "mat": "BM_LexanBlack",
+        "mode": "glass"
+      }
+    ],
+    "notes": [],
+    "dts": {
+      "file": "2015CustomMilitaryTruck.cached.dts",
+      "objects": 13,
+      "tris": 84984,
+      "materials": [
+        "BM_Lexan",
+        "BM_LexanBlack",
+        "BM_Body_2015CustomMilitaryTruck",
+        "BM_Fiberglass",
+        "BM_Body_2015CustomMilitaryTruck_Taillight",
+        "BM_Chassis_CRD3_Alt",
+        "BM_Body_2015CustomMilitaryTruck_LED"
+      ],
+      "decoder": "tools/dts_to_glb.py"
+    },
+    "meshes": 13,
+    "tris_raw": 84984,
+    "size_raw": [
+      1.9925,
+      5.2664,
+      1.4182
+    ],
+    "size_scaled": [
+      1.9598,
+      5.18,
+      1.3949
+    ],
+    "scale": 0.98359,
+    "tris": 59996,
+    "shell_pairs": [
+      {
+        "mesh": "BM_Body_2015CustomMilitaryTruck_WindowSupport",
+        "outer": "BM_Body_2015CustomMilitaryTruck",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.661,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.672,
+          0.328
+        ]
+      },
+      {
+        "mesh": "BM_Body_2015CustomMilitaryTruck_Tailgate",
+        "outer": "BM_Body_2015CustomMilitaryTruck",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.664,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.981,
+          0.019
+        ]
+      },
+      {
+        "mesh": "BM_Body_2015CustomMilitaryTruck_Hood",
+        "outer": "BM_Body_2015CustomMilitaryTruck",
+        "inner": "BM_Fiberglass",
+        "area_m2": 2.941,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.918,
+          0.082
+        ]
+      },
+      {
+        "mesh": "BM_Body_2015CustomMilitaryTruck_Cabside_R",
+        "outer": "BM_Body_2015CustomMilitaryTruck",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.901,
+        "covered": 1.0,
+        "normal_dot": -0.999,
+        "outward": [
+          0.645,
+          0.355
+        ]
+      },
+      {
+        "mesh": "BM_Body_2015CustomMilitaryTruck_Cabside_L",
+        "outer": "BM_Body_2015CustomMilitaryTruck",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.901,
+        "covered": 1.0,
+        "normal_dot": -0.999,
+        "outward": [
+          0.645,
+          0.355
+        ]
+      },
+      {
+        "mesh": "BM_Body_2015CustomMilitaryTruck_Bedside_R",
+        "outer": "BM_Body_2015CustomMilitaryTruck",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.801,
+        "covered": 1.0,
+        "normal_dot": -0.999,
+        "outward": [
+          0.825,
+          0.175
+        ]
+      },
+      {
+        "mesh": "BM_Body_2015CustomMilitaryTruck_Bedside_L",
+        "outer": "BM_Body_2015CustomMilitaryTruck",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.801,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.823,
+          0.177
+        ]
+      }
+    ],
+    "shell_setback": [
+      "BM_Body_2015CustomMilitaryTruck_WindowSupport/BM_Fiberglass",
+      "BM_Body_2015CustomMilitaryTruck_Tailgate/BM_Fiberglass",
+      "BM_Body_2015CustomMilitaryTruck_Hood/BM_Fiberglass",
+      "BM_Body_2015CustomMilitaryTruck_Cabside_R/BM_Fiberglass",
+      "BM_Body_2015CustomMilitaryTruck_Cabside_L/BM_Fiberglass",
+      "BM_Body_2015CustomMilitaryTruck_Bedside_R/BM_Fiberglass",
+      "BM_Body_2015CustomMilitaryTruck_Bedside_L/BM_Fiberglass"
+    ],
+    "shell_culled": [
+      "BM_Body_2015CustomMilitaryTruck",
+      "BM_Fiberglass"
+    ],
+    "images": [
+      {
+        "name": "BM_Body_2015CustomMilitaryTruck_n.normal.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "BM_Skin_SoldierFortune2015_b.color.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      }
+    ],
+    "glb": {
+      "tris": 59996,
+      "verts": 41067,
+      "materials": [
+        {
+          "name": "BM_Lexan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_LexanBlack",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2015CustomMilitaryTruck",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Fiberglass",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2015CustomMilitaryTruck_Taillight",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Chassis_CRD3_Alt",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2015CustomMilitaryTruck_LED",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": false
+        }
+      ],
+      "images": [
+        {
+          "name": "BM_Body_2015CustomMilitaryTruck_n.normal",
+          "mime": "image/jpeg",
+          "bytes": 17564
+        },
+        {
+          "name": "BM_Skin_SoldierFortune2015_b.color",
+          "mime": "image/jpeg",
+          "bytes": 166477
+        }
+      ],
+      "bbox": {
+        "min": [
+          -0.9799,
+          -0.0,
+          -2.59
+        ],
+        "max": [
+          0.9799,
+          1.3948,
+          2.59
+        ]
+      },
+      "bytes": 1877836,
+      "binBytes": 1858176
+    },
+    "bytes": 1877836,
+    "blend": [],
+    "over_budget": {
+      "bytes": false,
+      "tris": false
+    }
+  }
+}

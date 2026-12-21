@@ -50,6 +50,9 @@ export interface GarageTruckDef {
   familyName?: string;
   /** Model year the livery depicts, when the pack's label gives one. */
   year?: number;
+  /** Popularity rank from the catalog (1 = the most famous truck).  The catalog is written in
+   *  rank order, so this only labels what the list order already says. */
+  rank?: number;
   /** Source livery id / .dds, provenance only. */
   skinId?: string;
   /** May already carry the catalog's `?v=<hash>` cache-bust stamp. */
@@ -129,46 +132,43 @@ const PREVIEW_WHEEL_URLS = [
 ];
 
 // Mirrors public/assets/models/trucks/trucks.json (tools/convert_trucks.py), used only when
-// src/trucks.ts and the catalog are both unavailable.  One row per body family (the shipped
-// catalog has 25 trucks over 12 shared bodies), so the garage still opens with the
-// right shapes if the catalog fetch fails.
+// src/trucks.ts and the catalog are both unavailable.  One row per truck, one truck per body
+// family: the shipped catalog is 25 DISTINCT trucks (no year/colour variants), in popularity
+// order, so the garage still opens with the right shapes in the right order if the catalog
+// fetch fails.
 const FALLBACK_TRUCKS: GarageTruckDef[] = [
+  // 1 Grave Digger ... 25 Classroom Crusher: the same ranking trucks.json carries in `rank`.
+  {
+    id: 'gravedigger', name: 'Grave Digger', driver: 'Dennis Anderson', year: 2021,
+    family: 'chevy', familyName: 'Grave Digger',
+    body: 'assets/models/trucks/bodies/chevy/body.glb',
+    skinMapUrl: 'assets/tex/skins/gravedigger.jpg',
+    lengthM: 5.18,
+  },
   {
     id: 'sonuvadigger', name: 'Son-uva Digger', driver: 'Ryan Anderson', year: 2024,
     family: 'willys', familyName: 'Son-uva Digger',
     body: 'assets/models/trucks/bodies/willys/body.glb',
-    skinMapUrl: 'assets/tex/skins/sonuvadigger.jpg', lengthM: 5.18,
+    skinMapUrl: 'assets/tex/skins/sonuvadigger.jpg',
+    lengthM: 5.18,
   },
   {
-    id: 'gravedigger', name: 'Grave Digger 36', driver: 'Dennis Anderson', year: 2021,
-    family: 'chevy', familyName: 'Grave Digger',
-    body: 'assets/models/trucks/bodies/chevy/body.glb',
-    skinMapUrl: 'assets/tex/skins/gravedigger.jpg', lengthM: 5.18,
-  },
-  {
-    id: 'gd42-aanderson-2026', name: 'Grave Digger 42 (2026)', driver: 'Adam Anderson', year: 2026,
-    family: 'chevy', familyName: 'Grave Digger',
-    body: 'assets/models/trucks/bodies/chevy/body.glb',
-    skinMapUrl: 'assets/tex/skins/gd42-aanderson-2026.jpg', lengthM: 5.18,
-  },
-  {
-    id: 'gravediggerlegend', name: 'Grave Digger the Legend', driver: 'Adam Anderson', year: 2011,
-    family: 'ford', familyName: 'Grave Digger — The Legend & Grandma',
-    body: 'assets/models/trucks/bodies/ford/body.glb',
-    skinMapUrl: 'assets/tex/skins/gravediggerlegend.jpg', lengthM: 5.18,
-  },
-  {
-    id: 'megalodon', name: 'Megalodon', driver: '', family: 'shark', familyName: 'Megalodon',
+    id: 'megalodon', name: 'Megalodon', driver: '',
+    family: 'shark', familyName: 'Megalodon',
     body: 'assets/models/trucks/bodies/shark/body.glb',
-    skinMapUrl: 'assets/tex/skins/megalodon.jpg', lengthM: 5.18,
+    skinMapUrl: 'assets/tex/skins/megalodon.jpg',
+    lengthM: 5.18,
   },
   {
-    id: 'dragon', name: 'Dragon', driver: '', family: 'dragon', familyName: 'Dragon',
-    body: 'assets/models/trucks/bodies/dragon/body.glb',
-    skinMapUrl: 'assets/tex/skins/dragon.jpg', lengthM: 5.18,
+    id: 'eltoroloco', name: 'El Toro Loco', driver: '', year: 2023,
+    family: 'bull', familyName: 'El Toro Loco',
+    body: 'assets/models/trucks/bodies/bull/body.glb',
+    skinMapUrl: 'assets/tex/skins/eltoroloco.jpg',
+    lengthM: 5.18,
   },
   {
-    id: 'zombie', name: 'Zombie', driver: 'Bari Musawwir', family: 'zombie', familyName: 'Zombie',
+    id: 'zombie', name: 'Zombie', driver: 'Bari Musawwir',
+    family: 'zombie', familyName: 'Zombie',
     body: 'assets/models/trucks/bodies/zombie/body.glb',
     skinMapUrl: 'assets/tex/skins/zombie.jpg',
     skinsByMaterial: {
@@ -178,45 +178,151 @@ const FALLBACK_TRUCKS: GarageTruckDef[] = [
     lengthM: 5.18,
   },
   {
-    // The five bodies the roster did not ship before: school bus, semi tractor, backhoe,
-    // longhorn bull, flying saucer.  One row each - a new silhouette, not a new paint job.
-    id: 'schoolbus', name: 'Classroom Crusher', driver: '', year: 2025,
-    family: 'schoolbus', familyName: 'Classroom Crusher',
-    body: 'assets/models/trucks/bodies/schoolbus/body.glb',
-    skinMapUrl: 'assets/tex/skins/schoolbus.jpg', lengthM: 5.18,
-  },
-  {
-    id: 'peterbilt', name: 'Lucas Oil Stabilizer', driver: '', year: 2026,
-    family: 'peterbilt', familyName: 'Lucas Oil Stabilizer',
-    body: 'assets/models/trucks/bodies/peterbilt/body.glb',
-    skinMapUrl: 'assets/tex/skins/peterbilt.jpg', lengthM: 5.18,
-  },
-  {
-    id: 'digatron', name: 'JCB Digatron', driver: '', year: 2025,
-    family: 'backhoe', familyName: 'JCB Digatron',
-    body: 'assets/models/trucks/bodies/backhoe/body.glb',
-    skinMapUrl: 'assets/tex/skins/digatron.jpg', lengthM: 5.18,
-  },
-  {
-    id: 'eltoroloco', name: 'El Toro Loco', driver: '', year: 2023,
-    family: 'bull', familyName: 'El Toro Loco',
-    body: 'assets/models/trucks/bodies/bull/body.glb',
-    skinMapUrl: 'assets/tex/skins/eltoroloco.jpg', lengthM: 5.18,
-  },
-  {
-    id: 'alieninvasion', name: 'Alien Invasion', driver: '', year: 2016,
-    family: 'ufo', familyName: 'Alien Invasion',
-    body: 'assets/models/trucks/bodies/ufo/body.glb',
-    skinMapUrl: 'assets/tex/skins/alieninvasion.jpg', lengthM: 5.18,
-  },
-  {
-    id: 'scoobydoo', name: 'Scooby-Doo!', driver: '', family: 'scooby', familyName: 'Scooby-Doo!',
+    id: 'scoobydoo', name: 'Scooby-Doo!', driver: '',
+    family: 'scooby', familyName: 'Scooby-Doo!',
     body: 'assets/models/trucks/bodies/scooby/body.glb',
     skinMapUrl: 'assets/tex/skins/scoobydoo.jpg',
     skinsByMaterial: {
       BM_Body_2013CustomScooby: 'assets/tex/skins/scoobydoo.jpg',
       BM_Body_2013CustomScooby_Tail: 'assets/tex/skins/scoobydoo.tail.jpg',
     },
+    lengthM: 5.18,
+  },
+  {
+    id: 'monstermutt', name: 'Monster Mutt', driver: '', year: 2016,
+    family: 'mutt', familyName: 'Monster Mutt',
+    body: 'assets/models/trucks/bodies/mutt/body.glb',
+    skinMapUrl: 'assets/tex/skins/monstermutt.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'gravediggerlegend', name: 'Grave Digger the Legend', driver: 'Adam Anderson', year: 2011,
+    family: 'ford', familyName: 'Grave Digger the Legend',
+    body: 'assets/models/trucks/bodies/ford/body.glb',
+    skinMapUrl: 'assets/tex/skins/gravediggerlegend.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'jurassicattack', name: 'Jurassic Attack', driver: 'D. Widner', year: 2025,
+    family: 'jurassic', familyName: 'Jurassic Attack',
+    body: 'assets/models/trucks/bodies/jurassic/body.glb',
+    skinMapUrl: 'assets/tex/skins/jurassicattack.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'kraken', name: 'Kraken', driver: '', year: 2019,
+    family: 'kraken', familyName: 'Kraken',
+    body: 'assets/models/trucks/bodies/kraken/body.glb',
+    skinMapUrl: 'assets/tex/skins/kraken.jpg',
+    skinsByMaterial: {
+      BM_body_2019CustomKraken: 'assets/tex/skins/kraken.jpg',
+      BM_Body_2008CadillacEscalade: 'assets/tex/skins/kraken.cadillac-escalade.jpg',
+    },
+    lengthM: 5.18,
+  },
+  {
+    id: 'thunderoarus', name: 'ThunderROARus', driver: '', year: 2023,
+    family: 'robotdino', familyName: 'ThunderROARus',
+    body: 'assets/models/trucks/bodies/robotdino/body.glb',
+    skinMapUrl: 'assets/tex/skins/thunderoarus.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'dragon', name: 'Dragon', driver: '',
+    family: 'dragon', familyName: 'Dragon',
+    body: 'assets/models/trucks/bodies/dragon/body.glb',
+    skinMapUrl: 'assets/tex/skins/dragon.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'soldierfortune', name: 'Soldier Fortune', driver: '', year: 2015,
+    family: 'soldier', familyName: 'Soldier Fortune',
+    body: 'assets/models/trucks/bodies/soldier/body.glb',
+    skinMapUrl: 'assets/tex/skins/soldierfortune.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'bakugandragonoid', name: 'Bakugan Dragonoid', driver: '', year: 2019,
+    family: 'dragonoid', familyName: 'Bakugan Dragonoid',
+    body: 'assets/models/trucks/bodies/dragonoid/body.glb',
+    skinMapUrl: 'assets/tex/skins/bakugandragonoid.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'mohawkwarrior', name: 'Mohawk Warrior', driver: '', year: 2016,
+    family: 'mohawk', familyName: 'Mohawk Warrior',
+    body: 'assets/models/trucks/bodies/mohawk/body.glb',
+    skinMapUrl: 'assets/tex/skins/mohawkwarrior.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'earthshaker', name: 'EarthShaker', driver: '', year: 2017,
+    family: 'earthshaker', familyName: 'EarthShaker',
+    body: 'assets/models/trucks/bodies/earthshaker/body.glb',
+    skinMapUrl: 'assets/tex/skins/earthshaker.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'knucklehead', name: 'KnuckleHead', driver: '', year: 2015,
+    family: 'knucklehead', familyName: 'KnuckleHead',
+    body: 'assets/models/trucks/bodies/knucklehead/body.glb',
+    skinMapUrl: 'assets/tex/skins/knucklehead.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'piratescurse', name: 'Pirate\'s Curse', driver: '',
+    family: 'pirate', familyName: 'Pirate\'s Curse',
+    body: 'assets/models/trucks/bodies/pirate/body.glb',
+    skinMapUrl: 'assets/tex/skins/piratescurse.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'tasmaniandevil', name: 'Tasmanian Devil', driver: '',
+    family: 'taz', familyName: 'Tasmanian Devil',
+    body: 'assets/models/trucks/bodies/taz/body.glb',
+    skinMapUrl: 'assets/tex/skins/tasmaniandevil.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'velociraptor', name: 'Velociraptor', driver: 'D. Olfert', year: 2023,
+    family: 'velociraptor', familyName: 'Velociraptor',
+    body: 'assets/models/trucks/bodies/velociraptor/body.glb',
+    skinMapUrl: 'assets/tex/skins/velociraptor.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'alieninvasion', name: 'Alien Invasion', driver: '', year: 2016,
+    family: 'ufo', familyName: 'Alien Invasion',
+    body: 'assets/models/trucks/bodies/ufo/body.glb',
+    skinMapUrl: 'assets/tex/skins/alieninvasion.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'spiderman', name: 'Spider-Man', driver: '', year: 2023,
+    family: 'spider', familyName: 'Spider-Man',
+    body: 'assets/models/trucks/bodies/spider/body.glb',
+    skinMapUrl: 'assets/tex/skins/spiderman.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'peterbilt', name: 'Lucas Oil Stabilizer', driver: '', year: 2026,
+    family: 'peterbilt', familyName: 'Lucas Oil Stabilizer',
+    body: 'assets/models/trucks/bodies/peterbilt/body.glb',
+    skinMapUrl: 'assets/tex/skins/peterbilt.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'digatron', name: 'JCB Digatron', driver: '', year: 2025,
+    family: 'backhoe', familyName: 'JCB Digatron',
+    body: 'assets/models/trucks/bodies/backhoe/body.glb',
+    skinMapUrl: 'assets/tex/skins/digatron.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'schoolbus', name: 'Classroom Crusher', driver: '', year: 2025,
+    family: 'schoolbus', familyName: 'Classroom Crusher',
+    body: 'assets/models/trucks/bodies/schoolbus/body.glb',
+    skinMapUrl: 'assets/tex/skins/schoolbus.jpg',
     lengthM: 5.18,
   },
 ];
@@ -355,6 +461,8 @@ function finishDef(raw: any, id: string, name: string, driver: string, body: str
   }
   if (raw.familyName != null) def.familyName = String(raw.familyName).trim();
   if (raw.skinId != null) def.skinId = String(raw.skinId).trim();
+  const rank = Number(raw.rank);
+  if (Number.isFinite(rank) && rank > 0) def.rank = Math.round(rank);
   if (raw.note != null) def.note = String(raw.note).trim();
   const year = Number(raw.year);
   if (Number.isFinite(year) && year > 0) def.year = year;
@@ -466,6 +574,11 @@ const GARAGE_CSS = `
 #garage .gCard .gYear { display: inline-block; margin-left: 6px; padding: 1px 5px;
   border-radius: 5px; font-size: 8.5px; font-weight: 800; letter-spacing: 1.2px;
   background: rgba(255,255,255,.10); color: rgba(255,255,255,.72); }
+/* popularity rank chip: the catalog is ordered 1..25 by fame, one truck per body family, so the
+   chip is the only thing on the card that says "this is the order" */
+#garage .gCard .gRank { display: inline-block; margin-right: 6px; padding: 1px 5px;
+  border-radius: 5px; font-size: 8.5px; font-weight: 900; letter-spacing: .8px;
+  background: rgba(255,212,0,.16); color: #ffd400; vertical-align: 1px; }
 @media (max-width: 860px) {
   /* iOS zooms the whole page into an input below 16 px — keep the search field at 16 px on
      phones so focusing it cannot push the garage off-screen */
@@ -1283,6 +1396,9 @@ class Garage {
       `<span class="gTag">LOCKED IN</span>` +
       `<span class="gThumb"><img alt="" decoding="async"></span>` +
       `<span class="gCardTop">` +
+        // "#N" = the truck's popularity rank. One truck per body family now, so the list order
+        // IS the ranking; the chip labels it (and a probe can read it off the DOM).
+        (t.rank ? `<span class="gRank">#${t.rank}</span>` : '') +
         `<span class="gName">${esc(t.name)}</span>` +
         `<span class="gDriver">${esc(t.driver || '—')}${t.year ? `<span class="gYear">${t.year}</span>` : ''}</span>` +
       `</span>` +
@@ -1318,7 +1434,10 @@ class Garage {
       return;
     }
 
-    // one section per body family, in catalog order (the catalog is sorted by family)
+    // Section per body family, in catalog order.  The catalog is now one truck per family (no
+    // year/colour variants: 25 distinct trucks = 25 families), so a header would only repeat the
+    // card's own name over a single card - it is dropped for that case and the list reads as a
+    // straight ranking.  A family that ever carries more than one truck still gets its header.
     const groups: Array<{ key: string; label: string; rows: GarageTruckDef[] }> = [];
     const at = new Map<string, number>();
     for (const t of shown) {
@@ -1334,12 +1453,15 @@ class Garage {
 
     const frag = document.createDocumentFragment();
     for (const g of groups) {
-      const head = document.createElement('div');
-      head.className = 'gGroup';
-      head.dataset.family = g.key;
-      head.innerHTML = `<span class="gGroupName">${esc(g.label)}</span>` +
-        `<span class="gGroupCount">${g.rows.length}</span>`;
-      frag.appendChild(head);
+      const solo = g.rows.length === 1 && g.rows[0].name === g.label;
+      if (!solo) {
+        const head = document.createElement('div');
+        head.className = 'gGroup';
+        head.dataset.family = g.key;
+        head.innerHTML = `<span class="gGroupName">${esc(g.label)}</span>` +
+          `<span class="gGroupCount">${g.rows.length}</span>`;
+        frag.appendChild(head);
+      }
       for (const t of g.rows) {
         const card = this.buildCard(t);
         frag.appendChild(card);

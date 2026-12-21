@@ -1,0 +1,352 @@
+{
+  "body": {
+    "family": "robotdino",
+    "label": "ThunderROARus",
+    "body": "assets/models/trucks/bodies/robotdino/body.glb",
+    "baseSkin": "BM_Skin_2023CustomRobotDinosaur_ThunderROARus_B.color.dds",
+    "skinMats": [
+      "BM_Body_2023CustomRobotDinosaur"
+    ],
+    "bodySource": "2023CustomRobotDinosaur/BM_Body_2023CustomRobotDinosaur.cached.dts",
+    "lengthM": 5.18,
+    "tris": 60000,
+    "bytes": 3641960,
+    "note": "The 2023 Custom Robot Dinosaur - ThunderROARus: a mechanical T-rex with LED eyes and a hinged jaw. Compiled Torque shape. Its skin.materials.json presets point BM_Body_* at the shared BM_Body_Base map, so the livery is discovered from the art (BM_Skin_2023CustomRobotDinosaur_ThunderROARus_B) against the jbeam globalSkin name."
+  },
+  "report": {
+    "family": "robotdino",
+    "materials": [
+      {
+        "mat": "BM_Body_2023CustomRobotDinosaur",
+        "mode": "skin",
+        "base": "BM_Skin_2023CustomRobotDinosaur_ThunderROARus_B.color.dds"
+      },
+      {
+        "mat": "BM_Body_2023CustomRobotDinosaur_LEDEyes",
+        "base": null
+      },
+      {
+        "mat": "BM_Bolts",
+        "base": null
+      },
+      {
+        "mat": "BM_Chassis_CRD3",
+        "base": null
+      },
+      {
+        "mat": "BM_Fiberglass",
+        "base": null
+      },
+      {
+        "mat": "BM_Lexan",
+        "mode": "glass"
+      },
+      {
+        "mat": "BM_LexanBlack",
+        "mode": "glass"
+      }
+    ],
+    "notes": [],
+    "dts": {
+      "file": "BM_Body_2023CustomRobotDinosaur.cached.dts",
+      "objects": 39,
+      "tris": 405684,
+      "materials": [
+        "BM_Lexan",
+        "BM_LexanBlack",
+        "BM_Bolts",
+        "BM_Chassis_CRD3",
+        "BM_Body_2023CustomRobotDinosaur",
+        "BM_Fiberglass",
+        "BM_Body_2023CustomRobotDinosaur_LEDEyes"
+      ],
+      "decoder": "tools/dts_to_glb.py"
+    },
+    "meshes": 39,
+    "tris_raw": 405684,
+    "size_raw": [
+      2.1106,
+      5.0095,
+      1.8654
+    ],
+    "size_scaled": [
+      2.1824,
+      5.18,
+      1.9289
+    ],
+    "scale": 1.034031,
+    "tris": 60000,
+    "shell_pairs": [
+      {
+        "mesh": "BM_Body_2023CustomRobotDinosaur_UpperJawPanel",
+        "outer": "BM_Body_2023CustomRobotDinosaur",
+        "inner": "BM_Fiberglass",
+        "area_m2": 2.893,
+        "covered": 1.0,
+        "normal_dot": -0.999,
+        "outward": [
+          0.876,
+          0.124
+        ]
+      },
+      {
+        "mesh": "BM_Body_2023CustomRobotDinosaur_RoofPanel",
+        "outer": "BM_Body_2023CustomRobotDinosaur",
+        "inner": "BM_Fiberglass",
+        "area_m2": 2.292,
+        "covered": 1.0,
+        "normal_dot": -0.996,
+        "outward": [
+          0.742,
+          0.258
+        ]
+      },
+      {
+        "mesh": "BM_Body_2023CustomRobotDinosaur_RearBedPanel",
+        "outer": "BM_Body_2023CustomRobotDinosaur",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.641,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          1.0,
+          0.0
+        ]
+      },
+      {
+        "mesh": "BM_Body_2023CustomRobotDinosaur_LowerjawPanel",
+        "outer": "BM_Body_2023CustomRobotDinosaur",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.165,
+        "covered": 1.0,
+        "normal_dot": -0.996,
+        "outward": [
+          0.968,
+          0.032
+        ]
+      },
+      {
+        "mesh": "BM_Body_2023CustomRobotDinosaur_HeadPanel_R",
+        "outer": "BM_Body_2023CustomRobotDinosaur",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.846,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.811,
+          0.189
+        ]
+      },
+      {
+        "mesh": "BM_Body_2023CustomRobotDinosaur_HeadPanel_L",
+        "outer": "BM_Body_2023CustomRobotDinosaur",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.846,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.811,
+          0.189
+        ]
+      },
+      {
+        "mesh": "BM_Body_2023CustomRobotDinosaur_BrowPanel_R",
+        "outer": "BM_Body_2023CustomRobotDinosaur",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.424,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.784,
+          0.216
+        ]
+      },
+      {
+        "mesh": "BM_Body_2023CustomRobotDinosaur_BrowPanel_M",
+        "outer": "BM_Body_2023CustomRobotDinosaur",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.165,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.861,
+          0.139
+        ]
+      },
+      {
+        "mesh": "BM_Body_2023CustomRobotDinosaur_BrowPanel_L",
+        "outer": "BM_Body_2023CustomRobotDinosaur",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.424,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.784,
+          0.216
+        ]
+      },
+      {
+        "mesh": "BM_Body_2023CustomRobotDinosaur_BodysidePanel_R",
+        "outer": "BM_Body_2023CustomRobotDinosaur",
+        "inner": "BM_Fiberglass",
+        "area_m2": 3.141,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.826,
+          0.174
+        ]
+      },
+      {
+        "mesh": "BM_Body_2023CustomRobotDinosaur_BodysidePanel_L",
+        "outer": "BM_Body_2023CustomRobotDinosaur",
+        "inner": "BM_Fiberglass",
+        "area_m2": 3.141,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.819,
+          0.181
+        ]
+      },
+      {
+        "mesh": "BM_Body_2023CustomRobotDinosaur_ArmPanel_R",
+        "outer": "BM_Body_2023CustomRobotDinosaur",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.792,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.609,
+          0.391
+        ]
+      },
+      {
+        "mesh": "BM_Body_2023CustomRobotDinosaur_ArmPanel_L",
+        "outer": "BM_Body_2023CustomRobotDinosaur",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.792,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.61,
+          0.39
+        ]
+      }
+    ],
+    "shell_setback": [
+      "BM_Body_2023CustomRobotDinosaur_UpperJawPanel/BM_Fiberglass",
+      "BM_Body_2023CustomRobotDinosaur_RoofPanel/BM_Fiberglass",
+      "BM_Body_2023CustomRobotDinosaur_RearBedPanel/BM_Fiberglass",
+      "BM_Body_2023CustomRobotDinosaur_LowerjawPanel/BM_Fiberglass",
+      "BM_Body_2023CustomRobotDinosaur_HeadPanel_R/BM_Fiberglass",
+      "BM_Body_2023CustomRobotDinosaur_HeadPanel_L/BM_Fiberglass",
+      "BM_Body_2023CustomRobotDinosaur_BrowPanel_R/BM_Fiberglass",
+      "BM_Body_2023CustomRobotDinosaur_BrowPanel_M/BM_Fiberglass",
+      "BM_Body_2023CustomRobotDinosaur_BrowPanel_L/BM_Fiberglass",
+      "BM_Body_2023CustomRobotDinosaur_BodysidePanel_R/BM_Fiberglass",
+      "BM_Body_2023CustomRobotDinosaur_BodysidePanel_L/BM_Fiberglass",
+      "BM_Body_2023CustomRobotDinosaur_ArmPanel_R/BM_Fiberglass",
+      "BM_Body_2023CustomRobotDinosaur_ArmPanel_L/BM_Fiberglass"
+    ],
+    "shell_culled": [
+      "BM_Body_2023CustomRobotDinosaur",
+      "BM_Fiberglass"
+    ],
+    "images": [
+      {
+        "name": "BM_Skin_2023CustomRobotDinosaur_ThunderROARus_B.color.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      }
+    ],
+    "glb": {
+      "tris": 60000,
+      "verts": 94720,
+      "materials": [
+        {
+          "name": "BM_Lexan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_LexanBlack",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Bolts",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Chassis_CRD3",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2023CustomRobotDinosaur",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": true,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Fiberglass",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2023CustomRobotDinosaur_LEDEyes",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        }
+      ],
+      "images": [
+        {
+          "name": "BM_Skin_2023CustomRobotDinosaur_ThunderROARus_B.color",
+          "mime": "image/jpeg",
+          "bytes": 201870
+        }
+      ],
+      "bbox": {
+        "min": [
+          -1.0911,
+          -0.0004,
+          -2.5894
+        ],
+        "max": [
+          1.0911,
+          1.9314,
+          2.5906
+        ]
+      },
+      "bytes": 3641960,
+      "binBytes": 3592976
+    },
+    "bytes": 3641960,
+    "blend": [],
+    "over_budget": {
+      "bytes": false,
+      "tris": false
+    }
+  }
+}

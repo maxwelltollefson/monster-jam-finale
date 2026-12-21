@@ -1,0 +1,398 @@
+{
+  "body": {
+    "family": "mohawk",
+    "label": "Mohawk Warrior",
+    "body": "assets/models/trucks/bodies/mohawk/body.glb",
+    "baseSkin": "BM_skin_GreatClipsMohawkWarrior2016.color.dds",
+    "skinMats": [
+      "BM_body_2008CadillacEscalade"
+    ],
+    "bodySource": "2008CadillacEscalade/BM_Body_2008CadillacEscalade.cached.dts",
+    "lengthM": 5.18,
+    "tris": 59980,
+    "bytes": 2615076,
+    "note": "The 2008 Cadillac Escalade - Mohawk Warrior's body (the Escalade shell with the mohawk hair fitting). Compiled Torque shape. Every preset in the pack points BM_Body_* at the shared BM_Body_Base map, so its liveries come off the art against the jbeam globalSkin names."
+  },
+  "report": {
+    "family": "mohawk",
+    "materials": [
+      {
+        "mat": "BM_body_2008CadillacEscalade",
+        "mode": "skin",
+        "base": "BM_skin_GreatClipsMohawkWarrior2016.color.dds"
+      },
+      {
+        "mat": "BM_body_2008CadillacEscalade_MohawkBase",
+        "mode": "skin",
+        "base": "BM_skin_MohawkBase.color.dds"
+      },
+      {
+        "mat": "BM_body_2008CadillacEscalade_MohawkHair",
+        "base": null
+      },
+      {
+        "mat": "BM_body_2008CadillacEscalade_MohawkHair_Fire",
+        "mode": "json",
+        "base": "BM_skin_MohawkHair_Fire.color.dds"
+      },
+      {
+        "mat": "BM_body_2008CadillacEscalade_MohawkHair_Original",
+        "mode": "skin",
+        "base": "BM_skin_MohawkHair_Original.color.dds"
+      },
+      {
+        "mat": "BM_BodyMountBolt",
+        "base": null
+      },
+      {
+        "mat": "BM_Bolts",
+        "base": null
+      },
+      {
+        "mat": "BM_Chassis_CRD3",
+        "mode": "name",
+        "base": "BM_Chassis_CRD3_Silver_b.color.dds"
+      },
+      {
+        "mat": "BM_fiberglass",
+        "base": null
+      },
+      {
+        "mat": "BM_Lexan",
+        "mode": "glass"
+      },
+      {
+        "mat": "BM_LexanBlack",
+        "mode": "glass"
+      },
+      {
+        "mat": "CRD_batmohawk",
+        "base": null
+      }
+    ],
+    "notes": [
+      "welded 338264 coincident vertices (0.01 mm) so decimation could run"
+    ],
+    "dts": {
+      "file": "BM_Body_2008CadillacEscalade.cached.dts",
+      "objects": 24,
+      "tris": 246020,
+      "materials": [
+        "CRD_batmohawk.001",
+        "BM_body_2008CadillacEscalade_MohawkHair_Original",
+        "BM_body_2008CadillacEscalade_MohawkHair_Fire",
+        "BM_body_2008CadillacEscalade_MohawkHair",
+        "BM_BodyMountBolt",
+        "BM_body_2008CadillacEscalade_MohawkBase",
+        "BM_Chassis_CRD3",
+        "BM_Bolts",
+        "BM_Lexan",
+        "BM_LexanBlack",
+        "BM_body_2008CadillacEscalade",
+        "BM_fiberglass"
+      ],
+      "decoder": "tools/dts_to_glb.py"
+    },
+    "meshes": 24,
+    "tris_raw": 246020,
+    "size_raw": [
+      1.958,
+      5.4073,
+      2.3689
+    ],
+    "size_scaled": [
+      1.8757,
+      5.18,
+      2.2693
+    ],
+    "scale": 0.957962,
+    "tris": 59980,
+    "shell_pairs": [
+      {
+        "mesh": "BM_Body_2008CadillacEscalade_TailgatePanel",
+        "outer": "BM_body_2008CadillacEscalade",
+        "inner": "BM_fiberglass",
+        "area_m2": 0.688,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.955,
+          0.045
+        ]
+      },
+      {
+        "mesh": "BM_Body_2008CadillacEscalade_RoofPanel_Hatch",
+        "outer": "BM_body_2008CadillacEscalade",
+        "inner": "BM_fiberglass",
+        "area_m2": 0.242,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          1.0,
+          0.0
+        ]
+      },
+      {
+        "mesh": "BM_Body_2008CadillacEscalade_RoofPanel",
+        "outer": "BM_body_2008CadillacEscalade",
+        "inner": "BM_fiberglass",
+        "area_m2": 3.457,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.997,
+          0.003
+        ]
+      },
+      {
+        "mesh": "BM_Body_2008CadillacEscalade_HoodPanel",
+        "outer": "BM_body_2008CadillacEscalade",
+        "inner": "BM_fiberglass",
+        "area_m2": 3.687,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.938,
+          0.062
+        ]
+      },
+      {
+        "mesh": "BM_Body_2008CadillacEscalade_BodysidePanel_R",
+        "outer": "BM_body_2008CadillacEscalade",
+        "inner": "BM_fiberglass",
+        "area_m2": 4.632,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.902,
+          0.098
+        ]
+      },
+      {
+        "mesh": "BM_Body_2008CadillacEscalade_BodysidePanel_L",
+        "outer": "BM_body_2008CadillacEscalade",
+        "inner": "BM_fiberglass",
+        "area_m2": 4.632,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.903,
+          0.097
+        ]
+      }
+    ],
+    "shell_setback": [
+      "BM_Body_2008CadillacEscalade_TailgatePanel/BM_fiberglass",
+      "BM_Body_2008CadillacEscalade_RoofPanel_Hatch/BM_fiberglass",
+      "BM_Body_2008CadillacEscalade_RoofPanel/BM_fiberglass",
+      "BM_Body_2008CadillacEscalade_HoodPanel/BM_fiberglass",
+      "BM_Body_2008CadillacEscalade_BodysidePanel_R/BM_fiberglass",
+      "BM_Body_2008CadillacEscalade_BodysidePanel_L/BM_fiberglass"
+    ],
+    "shell_culled": [
+      "BM_body_2008CadillacEscalade",
+      "BM_fiberglass"
+    ],
+    "unweldedPanels": [
+      {
+        "part": "BM_MohawkHair_Original",
+        "tris": 92800,
+        "verts": 271888
+      }
+    ],
+    "images": [
+      {
+        "name": "BM_Chassis_CRD3_Silver_b.color.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "BM_skin_GreatClipsMohawkWarrior2016.color.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "BM_skin_MohawkBase.color.dds",
+        "src": [
+          1024,
+          1024
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "BM_skin_MohawkHair_Fire.color.dds",
+        "src": [
+          1024,
+          1024
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "BM_skin_MohawkHair_Original.color.dds",
+        "src": [
+          1024,
+          1024
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      }
+    ],
+    "glb": {
+      "tris": 59980,
+      "verts": 53756,
+      "materials": [
+        {
+          "name": "CRD_batmohawk.001",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_body_2008CadillacEscalade_MohawkHair_Original",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_body_2008CadillacEscalade_MohawkHair_Fire",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_body_2008CadillacEscalade_MohawkHair",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_BodyMountBolt",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_body_2008CadillacEscalade_MohawkBase",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Chassis_CRD3",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Bolts",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Lexan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_LexanBlack",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_body_2008CadillacEscalade",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": true,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_fiberglass",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        }
+      ],
+      "images": [
+        {
+          "name": "BM_skin_MohawkHair_Original.color",
+          "mime": "image/jpeg",
+          "bytes": 35790
+        },
+        {
+          "name": "BM_skin_MohawkHair_Fire.color",
+          "mime": "image/jpeg",
+          "bytes": 59979
+        },
+        {
+          "name": "BM_skin_MohawkBase.color",
+          "mime": "image/jpeg",
+          "bytes": 39921
+        },
+        {
+          "name": "BM_Chassis_CRD3_Silver_b.color",
+          "mime": "image/jpeg",
+          "bytes": 258956
+        },
+        {
+          "name": "BM_skin_GreatClipsMohawkWarrior2016.color",
+          "mime": "image/jpeg",
+          "bytes": 108159
+        }
+      ],
+      "bbox": {
+        "min": [
+          -0.9379,
+          -0.0,
+          -2.5897
+        ],
+        "max": [
+          0.9379,
+          2.2499,
+          2.5903
+        ]
+      },
+      "bytes": 2615076,
+      "binBytes": 2582900
+    },
+    "bytes": 2615076,
+    "blend": [],
+    "over_budget": {
+      "bytes": false,
+      "tris": false
+    }
+  }
+}

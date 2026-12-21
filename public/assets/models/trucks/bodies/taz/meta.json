@@ -1,0 +1,281 @@
+{
+  "body": {
+    "family": "taz",
+    "label": "Tasmanian Devil",
+    "body": "assets/models/trucks/bodies/taz/body.glb",
+    "baseSkin": "skin_TasmanianDevil_b.color.dds",
+    "skinMats": [
+      "BM_Body_2005CustomTaz"
+    ],
+    "bodySource": "2005CustomTaz/BM_Body_2005CustomTaz.cached.dts",
+    "lengthM": 5.18,
+    "tris": 59989,
+    "bytes": 1575888,
+    "note": "The 2005 Custom TAZ - Tasmanian Devil: the Looney Tunes character as a body (the pack also carries the newer TAZ paint). Compiled Torque shape."
+  },
+  "report": {
+    "family": "taz",
+    "materials": [
+      {
+        "mat": "BM_Body_2005CustomTaz",
+        "mode": "skin",
+        "base": "skin_TasmanianDevil_b.color.dds",
+        "normal": "BM_body_2005CustomTaz_n.normal.dds"
+      },
+      {
+        "mat": "BM_Fiberglass",
+        "base": null
+      },
+      {
+        "mat": "BM_Lexan",
+        "mode": "glass"
+      },
+      {
+        "mat": "BM_LexanBlack",
+        "mode": "glass"
+      }
+    ],
+    "notes": [],
+    "dts": {
+      "file": "BM_Body_2005CustomTaz.cached.dts",
+      "objects": 12,
+      "tris": 82876,
+      "materials": [
+        "BM_Lexan",
+        "BM_LexanBlack",
+        "BM_Body_2005CustomTaz",
+        "BM_Fiberglass"
+      ],
+      "decoder": "tools/dts_to_glb.py"
+    },
+    "meshes": 12,
+    "tris_raw": 82876,
+    "size_raw": [
+      2.0163,
+      5.1276,
+      1.6256
+    ],
+    "size_scaled": [
+      2.037,
+      5.18,
+      1.6422
+    ],
+    "scale": 1.010227,
+    "tris": 59989,
+    "shell_pairs": [
+      {
+        "mesh": "BM_Body_2005CustomTaz_TailgatePanel",
+        "outer": "BM_Body_2005CustomTaz",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.269,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.914,
+          0.086
+        ]
+      },
+      {
+        "mesh": "BM_Body_2005CustomTaz_RoofPanel",
+        "outer": "BM_Body_2005CustomTaz",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.954,
+        "covered": 1.0,
+        "normal_dot": -0.998,
+        "outward": [
+          0.887,
+          0.113
+        ]
+      },
+      {
+        "mesh": "BM_Body_2005CustomTaz_HoodPanel",
+        "outer": "BM_Body_2005CustomTaz",
+        "inner": "BM_Fiberglass",
+        "area_m2": 4.092,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.978,
+          0.022
+        ]
+      },
+      {
+        "mesh": "BM_Body_2005CustomTaz_CabsidePanel_extras_R",
+        "outer": "BM_Body_2005CustomTaz",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.413,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.906,
+          0.094
+        ]
+      },
+      {
+        "mesh": "BM_Body_2005CustomTaz_CabsidePanel_extras_L",
+        "outer": "BM_Body_2005CustomTaz",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.412,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.91,
+          0.09
+        ]
+      },
+      {
+        "mesh": "BM_Body_2005CustomTaz_CabsidePanel_R",
+        "outer": "BM_Body_2005CustomTaz",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.36,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.948,
+          0.052
+        ]
+      },
+      {
+        "mesh": "BM_Body_2005CustomTaz_CabsidePanel_L",
+        "outer": "BM_Body_2005CustomTaz",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.36,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.948,
+          0.052
+        ]
+      },
+      {
+        "mesh": "BM_Body_2005CustomTaz_BedsidePanel_R",
+        "outer": "BM_Body_2005CustomTaz",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.385,
+        "covered": 1.0,
+        "normal_dot": -0.999,
+        "outward": [
+          0.963,
+          0.037
+        ]
+      },
+      {
+        "mesh": "BM_Body_2005CustomTaz_BedsidePanel_L",
+        "outer": "BM_Body_2005CustomTaz",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.385,
+        "covered": 1.0,
+        "normal_dot": -0.999,
+        "outward": [
+          0.963,
+          0.037
+        ]
+      }
+    ],
+    "shell_setback": [
+      "BM_Body_2005CustomTaz_TailgatePanel/BM_Fiberglass",
+      "BM_Body_2005CustomTaz_RoofPanel/BM_Fiberglass",
+      "BM_Body_2005CustomTaz_HoodPanel/BM_Fiberglass",
+      "BM_Body_2005CustomTaz_CabsidePanel_extras_R/BM_Fiberglass",
+      "BM_Body_2005CustomTaz_CabsidePanel_extras_L/BM_Fiberglass",
+      "BM_Body_2005CustomTaz_CabsidePanel_R/BM_Fiberglass",
+      "BM_Body_2005CustomTaz_CabsidePanel_L/BM_Fiberglass",
+      "BM_Body_2005CustomTaz_BedsidePanel_R/BM_Fiberglass",
+      "BM_Body_2005CustomTaz_BedsidePanel_L/BM_Fiberglass"
+    ],
+    "shell_culled": [
+      "BM_Body_2005CustomTaz",
+      "BM_Fiberglass"
+    ],
+    "images": [
+      {
+        "name": "BM_body_2005CustomTaz_n.normal.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "skin_TasmanianDevil_b.color.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      }
+    ],
+    "glb": {
+      "tris": 59989,
+      "verts": 33271,
+      "materials": [
+        {
+          "name": "BM_Lexan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_LexanBlack",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2005CustomTaz",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Fiberglass",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        }
+      ],
+      "images": [
+        {
+          "name": "BM_body_2005CustomTaz_n.normal",
+          "mime": "image/jpeg",
+          "bytes": 17109
+        },
+        {
+          "name": "skin_TasmanianDevil_b.color",
+          "mime": "image/jpeg",
+          "bytes": 114689
+        }
+      ],
+      "bbox": {
+        "min": [
+          -1.0184,
+          -0.0,
+          -2.59
+        ],
+        "max": [
+          1.0184,
+          1.6422,
+          2.59
+        ]
+      },
+      "bytes": 1575888,
+      "binBytes": 1556432
+    },
+    "bytes": 1575888,
+    "blend": [],
+    "over_budget": {
+      "bytes": false,
+      "tris": false
+    }
+  }
+}

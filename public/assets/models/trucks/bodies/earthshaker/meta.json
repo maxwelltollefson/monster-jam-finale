@@ -1,0 +1,294 @@
+{
+  "body": {
+    "family": "earthshaker",
+    "label": "EarthShaker",
+    "body": "assets/models/trucks/bodies/earthshaker/body.glb",
+    "baseSkin": "BM_Skin_EarthShaker2017_b.color.dds",
+    "skinMats": [
+      "BM_Body_2017CustomDumpTruck"
+    ],
+    "bodySource": "2017CustomDumpTruck/2017CustomDumpTruck.cached.dts",
+    "lengthM": 5.18,
+    "tris": 49258,
+    "bytes": 1662812,
+    "note": "The 2017 Custom Dump Truck - EarthShaker's dump body (tipping bed over a pickup cab). Compiled Torque shape; the pack ships the 2017 paint and the 2023 Neon."
+  },
+  "report": {
+    "family": "earthshaker",
+    "materials": [
+      {
+        "mat": "BM_Body_2017CustomDumpTruck",
+        "mode": "skin",
+        "normal_mode": "name",
+        "base": "BM_Skin_EarthShaker2017_b.color.dds",
+        "normal": "BM_Body_2017CustomDumpTruck_n.normal.dds"
+      },
+      {
+        "mat": "BM_Chassis_CRD3_Alt",
+        "base": null
+      },
+      {
+        "mat": "BM_Fiberglass",
+        "base": null
+      },
+      {
+        "mat": "BM_Lexan",
+        "mode": "glass"
+      },
+      {
+        "mat": "BM_LexanBlack",
+        "mode": "glass"
+      }
+    ],
+    "notes": [],
+    "dts": {
+      "file": "2017CustomDumpTruck.cached.dts",
+      "objects": 15,
+      "tris": 49258,
+      "materials": [
+        "BM_Chassis_CRD3_Alt",
+        "BM_Lexan",
+        "BM_LexanBlack",
+        "BM_Body_2017CustomDumpTruck",
+        "BM_Fiberglass"
+      ],
+      "decoder": "tools/dts_to_glb.py"
+    },
+    "meshes": 15,
+    "tris_raw": 49258,
+    "size_raw": [
+      2.032,
+      5.4194,
+      1.7681
+    ],
+    "size_scaled": [
+      1.9422,
+      5.18,
+      1.69
+    ],
+    "scale": 0.955818,
+    "tris": 49258,
+    "shell_pairs": [
+      {
+        "mesh": "BM_Body_2017CustomDumpTruck_Tailgate",
+        "outer": "BM_Body_2017CustomDumpTruck",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.928,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          1.0,
+          0.0
+        ]
+      },
+      {
+        "mesh": "BM_Body_2017CustomDumpTruck_Roof",
+        "outer": "BM_Body_2017CustomDumpTruck",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.062,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          1.0,
+          0.0
+        ]
+      },
+      {
+        "mesh": "BM_Body_2017CustomDumpTruck_HeadacheRack",
+        "outer": "BM_Fiberglass",
+        "inner": "BM_Body_2017CustomDumpTruck",
+        "area_m2": 1.585,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.698,
+          0.302
+        ]
+      },
+      {
+        "mesh": "BM_Body_2017CustomDumpTruck_Frontclip",
+        "outer": "BM_Body_2017CustomDumpTruck",
+        "inner": "BM_Fiberglass",
+        "area_m2": 2.288,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          1.0,
+          0.0
+        ]
+      },
+      {
+        "mesh": "BM_Body_2017CustomDumpTruck_Cowl",
+        "outer": "BM_Body_2017CustomDumpTruck",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.163,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.926,
+          0.074
+        ]
+      },
+      {
+        "mesh": "BM_Body_2017CustomDumpTruck_Cabside_R",
+        "outer": "BM_Body_2017CustomDumpTruck",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.735,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.908,
+          0.092
+        ]
+      },
+      {
+        "mesh": "BM_Body_2017CustomDumpTruck_Cabside_L",
+        "outer": "BM_Body_2017CustomDumpTruck",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.735,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.908,
+          0.092
+        ]
+      },
+      {
+        "mesh": "BM_Body_2017CustomDumpTruck_Bedside_R",
+        "outer": "BM_Body_2017CustomDumpTruck",
+        "inner": "BM_Fiberglass",
+        "area_m2": 3.509,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.522,
+          0.478
+        ]
+      },
+      {
+        "mesh": "BM_Body_2017CustomDumpTruck_Bedside_L",
+        "outer": "BM_Body_2017CustomDumpTruck",
+        "inner": "BM_Fiberglass",
+        "area_m2": 3.509,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.522,
+          0.478
+        ]
+      }
+    ],
+    "shell_setback": [
+      "BM_Body_2017CustomDumpTruck_Tailgate/BM_Fiberglass",
+      "BM_Body_2017CustomDumpTruck_Roof/BM_Fiberglass",
+      "BM_Body_2017CustomDumpTruck_HeadacheRack/BM_Body_2017CustomDumpTruck",
+      "BM_Body_2017CustomDumpTruck_Frontclip/BM_Fiberglass",
+      "BM_Body_2017CustomDumpTruck_Cowl/BM_Fiberglass",
+      "BM_Body_2017CustomDumpTruck_Cabside_R/BM_Fiberglass",
+      "BM_Body_2017CustomDumpTruck_Cabside_L/BM_Fiberglass",
+      "BM_Body_2017CustomDumpTruck_Bedside_R/BM_Fiberglass",
+      "BM_Body_2017CustomDumpTruck_Bedside_L/BM_Fiberglass"
+    ],
+    "shell_culled": [
+      "BM_Body_2017CustomDumpTruck",
+      "BM_Fiberglass"
+    ],
+    "images": [
+      {
+        "name": "BM_Body_2017CustomDumpTruck_n.normal.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "BM_Skin_EarthShaker2017_b.color.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      }
+    ],
+    "glb": {
+      "tris": 49258,
+      "verts": 33734,
+      "materials": [
+        {
+          "name": "BM_Chassis_CRD3_Alt",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Lexan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_LexanBlack",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2017CustomDumpTruck",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Fiberglass",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        }
+      ],
+      "images": [
+        {
+          "name": "BM_Body_2017CustomDumpTruck_n.normal",
+          "mime": "image/jpeg",
+          "bytes": 17143
+        },
+        {
+          "name": "BM_Skin_EarthShaker2017_b.color",
+          "mime": "image/jpeg",
+          "bytes": 248347
+        }
+      ],
+      "bbox": {
+        "min": [
+          -0.9711,
+          0,
+          -2.5901
+        ],
+        "max": [
+          0.9711,
+          1.6915,
+          2.59
+        ]
+      },
+      "bytes": 1662812,
+      "binBytes": 1640528
+    },
+    "bytes": 1662812,
+    "blend": [],
+    "over_budget": {
+      "bytes": false,
+      "tris": false
+    }
+  }
+}

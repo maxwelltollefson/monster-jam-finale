@@ -1,0 +1,162 @@
+{
+  "body": {
+    "family": "knucklehead",
+    "label": "KnuckleHead",
+    "body": "assets/models/trucks/bodies/knucklehead/body.glb",
+    "baseSkin": "BM_Skin_2015CustomSkull_Knucklehead2015_B.color.dds",
+    "skinMats": [
+      "BM_Body_2015CustomSkull"
+    ],
+    "bodySource": "2015CustomSkull/BM_Body_2015CustomSkull.cached.dts",
+    "lengthM": 5.179,
+    "tris": 59994,
+    "bytes": 2360884,
+    "note": "The 2015 Custom Skull - KnuckleHead: a giant skull with chrome teeth. Compiled Torque shape, 642 k tris in the pack, decimated to the 60 k budget. One paint."
+  },
+  "report": {
+    "family": "knucklehead",
+    "materials": [
+      {
+        "mat": "BM_Body_2015CustomSkull",
+        "mode": "skin",
+        "base": "BM_Skin_2015CustomSkull_Knucklehead2015_B.color.dds"
+      },
+      {
+        "mat": "BM_Fiberglass",
+        "base": null
+      },
+      {
+        "mat": "BM_Lexan",
+        "mode": "glass"
+      }
+    ],
+    "notes": [
+      "welded 430573 coincident vertices (0.01 mm) so decimation could run"
+    ],
+    "dts": {
+      "file": "BM_Body_2015CustomSkull.cached.dts",
+      "objects": 7,
+      "tris": 642672,
+      "materials": [
+        "BM_Lexan",
+        "BM_Body_2015CustomSkull",
+        "BM_Fiberglass"
+      ],
+      "decoder": "tools/dts_to_glb.py"
+    },
+    "meshes": 7,
+    "tris_raw": 642672,
+    "size_raw": [
+      1.9277,
+      5.474,
+      2.1204
+    ],
+    "size_scaled": [
+      1.8242,
+      5.18,
+      2.0065
+    ],
+    "scale": 0.946287,
+    "tris": 59994,
+    "shell_pairs": [
+      {
+        "mesh": "BM_Body_2015CustomSkull_BodysidePanel_R",
+        "outer": "BM_Body_2015CustomSkull",
+        "inner": "BM_Fiberglass",
+        "area_m2": 5.87,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.984,
+          0.016
+        ]
+      }
+    ],
+    "shell_setback": [
+      "BM_Body_2015CustomSkull_BodysidePanel_R/BM_Fiberglass"
+    ],
+    "shell_culled": [
+      "BM_Body_2015CustomSkull",
+      "BM_Fiberglass"
+    ],
+    "unweldedPanels": [
+      {
+        "part": "BM_Body_2015CustomSkull_HoodPanel",
+        "tris": 214320,
+        "verts": 193903
+      },
+      {
+        "part": "BM_Body_2015CustomSkull_Hair",
+        "tris": 163664,
+        "verts": 311489
+      }
+    ],
+    "images": [
+      {
+        "name": "BM_Skin_2015CustomSkull_Knucklehead2015_B.color.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      }
+    ],
+    "glb": {
+      "tris": 59994,
+      "verts": 56927,
+      "materials": [
+        {
+          "name": "BM_Lexan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2015CustomSkull",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": true,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Fiberglass",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        }
+      ],
+      "images": [
+        {
+          "name": "BM_Skin_2015CustomSkull_Knucklehead2015_B.color",
+          "mime": "image/jpeg",
+          "bytes": 168967
+        }
+      ],
+      "bbox": {
+        "min": [
+          -0.9122,
+          0.0001,
+          -2.59
+        ],
+        "max": [
+          0.9123,
+          2.006,
+          2.589
+        ]
+      },
+      "bytes": 2360884,
+      "binBytes": 2350604
+    },
+    "bytes": 2360884,
+    "blend": [],
+    "over_budget": {
+      "bytes": false,
+      "tris": false
+    }
+  }
+}

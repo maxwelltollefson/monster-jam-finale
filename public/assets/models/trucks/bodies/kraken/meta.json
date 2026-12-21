@@ -1,0 +1,315 @@
+{
+  "body": {
+    "family": "kraken",
+    "label": "Kraken",
+    "body": "assets/models/trucks/bodies/kraken/body.glb",
+    "baseSkin": "BM_skin_Kraken2019_b.color.dds",
+    "skinMats": [
+      "BM_body_2019CustomKraken",
+      "BM_Body_2008CadillacEscalade"
+    ],
+    "bodySource": "2019CustomKraken/2019CustomKraken.cached.dts",
+    "lengthM": 5.18,
+    "tris": 59990,
+    "bytes": 2563164,
+    "note": "The 2019 Custom Kraken - tentacles, mantle and eyes over a Cadillac Escalade shell. Compiled Torque shape, 7 paints in the pack (green, blue, purple, wood grain, World Finals editions); baked base livery = Kraken 2019."
+  },
+  "report": {
+    "family": "kraken",
+    "materials": [
+      {
+        "mat": "BM_body_2008CadillacEscalade",
+        "mode": "skin",
+        "base": "BM_skin_EscaladeKraken2019_b.color.dds",
+        "normal": "BM_body_2008CadillacEscalade_n.normal.dds"
+      },
+      {
+        "mat": "BM_Body_2019CustomKraken",
+        "mode": "skin",
+        "normal_mode": "name",
+        "base": "BM_skin_Kraken2019_b.color.dds",
+        "normal": "BM_body_2019CustomKraken_n.normal.dds"
+      },
+      {
+        "mat": "BM_BodyMountBolts",
+        "base": null
+      },
+      {
+        "mat": "BM_Fiberglass",
+        "base": null
+      },
+      {
+        "mat": "BM_Hardware",
+        "base": null
+      },
+      {
+        "mat": "BM_Lexan",
+        "mode": "glass"
+      },
+      {
+        "mat": "BM_Metal",
+        "base": null
+      }
+    ],
+    "notes": [],
+    "dts": {
+      "file": "2019CustomKraken.cached.dts",
+      "objects": 18,
+      "tris": 342524,
+      "materials": [
+        "BM_Metal",
+        "BM_Hardware",
+        "BM_Lexan",
+        "BM_body_2008CadillacEscalade",
+        "BM_Fiberglass",
+        "BM_Body_2019CustomKraken",
+        "BM_BodyMountBolts"
+      ],
+      "decoder": "tools/dts_to_glb.py"
+    },
+    "meshes": 18,
+    "tris_raw": 342524,
+    "size_raw": [
+      2.0761,
+      5.5167,
+      1.7377
+    ],
+    "size_scaled": [
+      1.9494,
+      5.18,
+      1.6316
+    ],
+    "scale": 0.938959,
+    "tris": 59990,
+    "shell_pairs": [
+      {
+        "mesh": "BM_Body_2019CustomKraken_RoofPanel_Hatch",
+        "outer": "BM_body_2008CadillacEscalade",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.23,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          1.0,
+          0.0
+        ]
+      },
+      {
+        "mesh": "BM_Body_2019CustomKraken_RoofPanel",
+        "outer": "BM_body_2008CadillacEscalade",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.517,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.973,
+          0.027
+        ]
+      },
+      {
+        "mesh": "BM_Body_2019CustomKraken_HoodPanel",
+        "outer": "BM_body_2008CadillacEscalade",
+        "inner": "BM_Fiberglass",
+        "area_m2": 3.513,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.938,
+          0.062
+        ]
+      },
+      {
+        "mesh": "BM_Body_2019CustomKraken_BodysidePanel_R",
+        "outer": "BM_body_2008CadillacEscalade",
+        "inner": "BM_Fiberglass",
+        "area_m2": 2.899,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.867,
+          0.133
+        ]
+      },
+      {
+        "mesh": "BM_Body_2019CustomKraken_BodysidePanel_L",
+        "outer": "BM_body_2008CadillacEscalade",
+        "inner": "BM_Fiberglass",
+        "area_m2": 2.899,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.874,
+          0.126
+        ]
+      },
+      {
+        "mesh": "BM_Body_2019CustomKraken_Body",
+        "outer": "BM_Body_2019CustomKraken",
+        "inner": "BM_Fiberglass",
+        "area_m2": 13.481,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.912,
+          0.088
+        ]
+      }
+    ],
+    "shell_setback": [
+      "BM_Body_2019CustomKraken_RoofPanel_Hatch/BM_Fiberglass",
+      "BM_Body_2019CustomKraken_RoofPanel/BM_Fiberglass",
+      "BM_Body_2019CustomKraken_HoodPanel/BM_Fiberglass",
+      "BM_Body_2019CustomKraken_BodysidePanel_R/BM_Fiberglass",
+      "BM_Body_2019CustomKraken_BodysidePanel_L/BM_Fiberglass",
+      "BM_Body_2019CustomKraken_Body/BM_Fiberglass"
+    ],
+    "shell_culled": [
+      "BM_Body_2019CustomKraken",
+      "BM_Fiberglass",
+      "BM_body_2008CadillacEscalade"
+    ],
+    "images": [
+      {
+        "name": "BM_body_2008CadillacEscalade_n.normal.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "BM_body_2019CustomKraken_n.normal.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "BM_skin_EscaladeKraken2019_b.color.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "BM_skin_Kraken2019_b.color.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      }
+    ],
+    "glb": {
+      "tris": 59990,
+      "verts": 56623,
+      "materials": [
+        {
+          "name": "BM_Metal",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Hardware",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Lexan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_body_2008CadillacEscalade",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Fiberglass",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2019CustomKraken",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_BodyMountBolts",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        }
+      ],
+      "images": [
+        {
+          "name": "BM_body_2008CadillacEscalade_n.normal",
+          "mime": "image/jpeg",
+          "bytes": 17094
+        },
+        {
+          "name": "BM_skin_EscaladeKraken2019_b.color",
+          "mime": "image/jpeg",
+          "bytes": 170051
+        },
+        {
+          "name": "BM_body_2019CustomKraken_n.normal",
+          "mime": "image/jpeg",
+          "bytes": 17518
+        },
+        {
+          "name": "BM_skin_Kraken2019_b.color",
+          "mime": "image/jpeg",
+          "bytes": 163858
+        }
+      ],
+      "bbox": {
+        "min": [
+          -0.975,
+          0,
+          -2.5901
+        ],
+        "max": [
+          0.975,
+          1.6318,
+          2.5903
+        ]
+      },
+      "bytes": 2563164,
+      "binBytes": 2540432
+    },
+    "bytes": 2563164,
+    "blend": [],
+    "over_budget": {
+      "bytes": false,
+      "tris": false
+    }
+  }
+}

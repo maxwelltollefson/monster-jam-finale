@@ -1,0 +1,359 @@
+{
+  "body": {
+    "family": "mutt",
+    "label": "Monster Mutt",
+    "body": "assets/models/trucks/bodies/mutt/body.glb",
+    "baseSkin": "BM_skin_MonsterMutt2016_b.color.dds",
+    "skinMats": [
+      "BM_Body_2016CustomMutt"
+    ],
+    "bodySource": "2016CustomMutt/BM_Body_2016CustomMutt.cached.dts",
+    "lengthM": 5.178,
+    "tris": 59978,
+    "bytes": 2669816,
+    "note": "The 2016 Custom Mutt - Monster Mutt's dog body: snout, ears, tongue and tail are the body itself. Compiled Torque shape; the pack ships the 2016 and 2025 paints, both naming no driver (Monster Mutt is a multi-driver truck)."
+  },
+  "report": {
+    "family": "mutt",
+    "materials": [
+      {
+        "mat": "BM_Body_2016CustomMutt",
+        "mode": "skin",
+        "normal_mode": "name",
+        "base": "BM_skin_MonsterMutt2016_b.color.dds",
+        "normal": "BM_body_2016CustomMuttt_Damaged_n.normal.dds"
+      },
+      {
+        "mat": "BM_Body_2016CustomMutt_Extras",
+        "mode": "json",
+        "base": "BM_2016CustomMutt_Extras_b.color.dds",
+        "normal": "BM_2016CustomMutt_Extras_n.normal.dds"
+      },
+      {
+        "mat": "BM_Body_2016CustomMutt_Mounts",
+        "mode": "json",
+        "base": "BM_2016CustomMutt_Mounts_b.color.dds",
+        "normal": "BM_2016CustomMutt_Mounts_n.normal.dds"
+      },
+      {
+        "mat": "BM_Bolts",
+        "base": null
+      },
+      {
+        "mat": "BM_Chassis_CRD3",
+        "base": null
+      },
+      {
+        "mat": "BM_Fiberglass",
+        "base": null
+      },
+      {
+        "mat": "BM_Lexan",
+        "mode": "glass"
+      },
+      {
+        "mat": "BM_LexanBlack",
+        "mode": "glass"
+      }
+    ],
+    "notes": [],
+    "dts": {
+      "file": "BM_Body_2016CustomMutt.cached.dts",
+      "objects": 35,
+      "tris": 385404,
+      "materials": [
+        "BM_Bolts",
+        "BM_Chassis_CRD3",
+        "BM_Body_2016CustomMutt",
+        "BM_Fiberglass",
+        "BM_Lexan",
+        "BM_LexanBlack",
+        "BM_Body_2016CustomMutt_Mounts",
+        "BM_Body_2016CustomMutt_Extras"
+      ],
+      "decoder": "tools/dts_to_glb.py"
+    },
+    "meshes": 35,
+    "tris_raw": 385404,
+    "size_raw": [
+      2.1629,
+      5.4457,
+      1.9711
+    ],
+    "size_scaled": [
+      2.0574,
+      5.18,
+      1.8749
+    ],
+    "scale": 0.95121,
+    "tris": 59978,
+    "shell_pairs": [
+      {
+        "mesh": "BM_Body_2016CustomMutt_WindshieldPanel_Frame",
+        "outer": "BM_Body_2016CustomMutt",
+        "inner": "BM_Fiberglass",
+        "area_m2": 2.567,
+        "covered": 1.0,
+        "normal_dot": -0.846,
+        "outward": [
+          0.605,
+          0.395
+        ]
+      },
+      {
+        "mesh": "BM_Body_2016CustomMutt_HoodPanel",
+        "outer": "BM_Body_2016CustomMutt",
+        "inner": "BM_Fiberglass",
+        "area_m2": 8.689,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.956,
+          0.044
+        ]
+      },
+      {
+        "mesh": "BM_Body_2016CustomMutt_Eyebrow_R",
+        "outer": "BM_Body_2016CustomMutt",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.562,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.877,
+          0.123
+        ]
+      },
+      {
+        "mesh": "BM_Body_2016CustomMutt_Eyebrow_L",
+        "outer": "BM_Body_2016CustomMutt",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.563,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.879,
+          0.121
+        ]
+      },
+      {
+        "mesh": "BM_Body_2016CustomMutt_BodysidePanel_R",
+        "outer": "BM_Body_2016CustomMutt",
+        "inner": "BM_Fiberglass",
+        "area_m2": 24.043,
+        "covered": 1.0,
+        "normal_dot": -0.971,
+        "outward": [
+          0.949,
+          0.051
+        ]
+      },
+      {
+        "mesh": "BM_Body_2016CustomMutt_BodysidePanel_L",
+        "outer": "BM_Body_2016CustomMutt",
+        "inner": "BM_Fiberglass",
+        "area_m2": 23.077,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.929,
+          0.071
+        ]
+      }
+    ],
+    "shell_setback": [
+      "BM_Body_2016CustomMutt_WindshieldPanel_Frame/BM_Fiberglass",
+      "BM_Body_2016CustomMutt_HoodPanel/BM_Fiberglass",
+      "BM_Body_2016CustomMutt_Eyebrow_R/BM_Fiberglass",
+      "BM_Body_2016CustomMutt_Eyebrow_L/BM_Fiberglass",
+      "BM_Body_2016CustomMutt_BodysidePanel_R/BM_Fiberglass",
+      "BM_Body_2016CustomMutt_BodysidePanel_L/BM_Fiberglass"
+    ],
+    "shell_culled": [
+      "BM_Body_2016CustomMutt",
+      "BM_Fiberglass"
+    ],
+    "images": [
+      {
+        "name": "BM_2016CustomMutt_Extras_b.color.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "BM_2016CustomMutt_Extras_n.normal.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "BM_2016CustomMutt_Mounts_b.color.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "BM_2016CustomMutt_Mounts_n.normal.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "BM_body_2016CustomMuttt_Damaged_n.normal.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "BM_skin_MonsterMutt2016_b.color.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      }
+    ],
+    "glb": {
+      "tris": 59978,
+      "verts": 48108,
+      "materials": [
+        {
+          "name": "BM_Bolts",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Chassis_CRD3",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2016CustomMutt",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Fiberglass",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Lexan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_LexanBlack",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2016CustomMutt_Mounts",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Body_2016CustomMutt_Extras",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        }
+      ],
+      "images": [
+        {
+          "name": "BM_body_2016CustomMuttt_Damaged_n.normal",
+          "mime": "image/jpeg",
+          "bytes": 32853
+        },
+        {
+          "name": "BM_skin_MonsterMutt2016_b.color",
+          "mime": "image/jpeg",
+          "bytes": 157587
+        },
+        {
+          "name": "BM_2016CustomMutt_Mounts_n.normal",
+          "mime": "image/jpeg",
+          "bytes": 19806
+        },
+        {
+          "name": "BM_2016CustomMutt_Mounts_b.color",
+          "mime": "image/jpeg",
+          "bytes": 107083
+        },
+        {
+          "name": "BM_2016CustomMutt_Extras_n.normal",
+          "mime": "image/jpeg",
+          "bytes": 270065
+        },
+        {
+          "name": "BM_2016CustomMutt_Extras_b.color",
+          "mime": "image/jpeg",
+          "bytes": 143989
+        }
+      ],
+      "bbox": {
+        "min": [
+          -1.028,
+          -0.0,
+          -2.587
+        ],
+        "max": [
+          1.028,
+          1.8708,
+          2.5913
+        ]
+      },
+      "bytes": 2669816,
+      "binBytes": 2630768
+    },
+    "bytes": 2669816,
+    "blend": [],
+    "over_budget": {
+      "bytes": false,
+      "tris": false
+    }
+  }
+}
