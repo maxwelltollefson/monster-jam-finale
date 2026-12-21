@@ -45,7 +45,7 @@ export type QualityName = 'high' | 'balanced' | 'performance';
 
 export interface QualityPreset {
   name: string;             // 'high' | 'balanced' | 'performance'
-  pixelRatioCap: number;    // 2 desktop, 1.5 iphone, 1.0 mobile
+  pixelRatioCap: number;    // 2 desktop, 2.5 iphone, 1 mobile
   shadowMapSize: number;    // 4096 | 2048 | 1024
   shadowsEnabled: boolean;
   bloom: boolean;
@@ -179,13 +179,14 @@ const HIGH: QualityPreset = {
  * shadow pass was 241 calls / 694 k triangles and the truck alone 175 calls. So the numbers
  * below cut draw calls and triangles first:
  *
- *  - pixelRatioCap 2.0 (was 1.0): the phone panel is a dpr-3 460 ppi screen, so a 1.0 cap
- *    rendered 390x844 backing pixels and let the compositor upscale them 3x — the "blocky PS2"
- *    look. 2.0 is 780x1688 (4x the pixels, 2/3 of native) and is what the dynamic scaler holds;
- *    minScale 0.5 still bottoms out at 1.0, i.e. the old resolution, so the ladder can never
- *    land anywhere worse than what shipped. Fill rate is not what costs the frame: measured on
- *    the proxy, dpr 1.0 -> 2.0 moves frame p50 by 0.0 ms and render() by -0.3 ms (the frame is
- *    draw-call submission bound, not fragment bound) — see docs/PERF-pass4.md.
+ *  - pixelRatioCap 2.5 (pass 4: 2.0, before that 1.0): the phone panel is a dpr-3 460 ppi
+ *    screen, so a 1.0 cap rendered 390x844 backing pixels and let the compositor upscale them
+ *    3x — the "blocky PS2" look. 2.5 is 975x2110 (5/6 of native, +56 % pixels over pass 4) and is
+ *    what the dynamic scaler holds; minScale 0.5 bottoms out at 1.25, still above the 1.0 that
+ *    shipped before pass 4, so the ladder can never land anywhere worse than what shipped. Fill
+ *    rate is not what costs the frame here: measured on the proxy, dpr 1.0 -> 2.0 moves frame p50
+ *    by 0.0 ms and render() by -0.3 ms (see docs/PERF-pass4.md), and the pass-5 sweep to native
+ *    3.0 (2.96 Mpx) moves `render()` by 0.0 ms too (docs/PERF-pass5.md §3).
  *  - bloom OFF: UnrealBloom is 5 fullscreen passes (downsample chain, upsample chain, composite)
  *    on top of the render, for a look the phone screen barely shows.
  *  - SMAA OFF: 3 more fullscreen passes. `render()` skips the whole composer when bloom and SMAA
@@ -212,7 +213,25 @@ const HIGH: QualityPreset = {
  */
 const BALANCED: QualityPreset = {
   name: 'balanced',
-  pixelRatioCap: 2,
+  /**
+   * 2.5 (was 2.0, pass 4, and 1.0 before that). The phone panel is dpr 3, so this is 5/6 of
+   * native: 975 x 2110 = 2.06 Mpx instead of 780 x 1688 = 1.32 Mpx (+56 % pixels).
+   *
+   * Swept at 2.0 / 2.25 / 2.5 / 2.75 / 3.0 on the iPhone proxy at dpr 3 (docs/PERF-pass5.md §3):
+   * NOTHING on this instrument scales with the cap — `render()` CPU 5.8-6.1 ms at 4x and
+   * 11.8-12.1 ms at 6x, the gl.finish() GPU time 5.9-6.5 ms, frame p50 16.8-16.9 ms at 4x with
+   * sim rate 0.999-1.001 and ZERO dropped time, from 1.32 Mpx up to native 2.96 Mpx. The proxy's
+   * GPU (RTX 2060 SUPER) is not fill-bound, so it can neither confirm nor rule out a fill cost on
+   * an A19 — native 3.0 is therefore UNMEASURED, not disproven.
+   *
+   * 2.5 is the highest value that leaves margin against the one cost that is unmeasurable here:
+   * the frame is 16.9 ms p50 / 25.2 p95 at 4x, and the dynamic scaler's floor (minScale 0.5) is
+   * 1.25 — still above the 1.0 that shipped before pass 4, so a phone that cannot hold 2.5 lands
+   * on a resolution that is crisper than the old default, and the ladder still has `performance`
+   * (cap 1.0) below it. Going to native 3.0 is a one-line change here or `__MJ.quality
+   * .setPresetOverride({ pixelRatioCap: 3 })` on a real device.
+   */
+  pixelRatioCap: 2.5,
   shadowMapSize: 1024,
   shadowsEnabled: true,
   bloom: false,
@@ -275,6 +294,15 @@ const DEVICE_DEFAULT: Record<DeviceClass, QualityName> = {
 // Adaptive-resolution tuning
 // ---------------------------------------------------------------------------
 
+/**
+ * The anisotropy rule three applies (WebGLTextures.setTextureParameters): the parameter is only
+ * written for a mipmapped texture with a linear minification filter, and three's own enum values
+ * are inlined here because this module imports three for TYPES only.
+ */
+const ANISO_NEAREST_FILTER = 1003;          // THREE.NearestFilter
+const ANISO_LINEAR_MIP_MIN = 1008;          // THREE.LinearMipmapLinearFilter
+const ANISO_NEAREST_MIP_MIN = 1005;         // THREE.NearestMipmapLinearFilter
+
 const DROP_MS = 22;        // smoothed frame time above this = we are missing frames
 const RAISE_MS = 14;       // smoothed frame time below this = clear headroom
 const DROP_HOLD = 0.35;    // s of sustained slowness before dropping
@@ -328,12 +356,36 @@ const LADDER_CEILING: Record<DeviceClass, QualityName> = {
 const LADDER_DROP_MS = 33;       // running-average frame time above this = missing 30 fps
 const LADDER_DROP_HOLD = 1;      // s it must stay there before we step the preset down
 const LADDER_UP_MS = 20;         // measured frame time below this = 50 fps or better
-const LADDER_UP_HOLD = 5;        // s it must stay there before stepping back up
-const LADDER_UP_HOLD_MAX = 60;   // s — ceiling after repeated failed step-ups
-const LADDER_FLAP_WINDOW = 12;   // s — a drop this soon after an up counts as flapping
-const LADDER_MIN_DWELL = 10;     // s — minimum time between two preset changes, either way
+const LADDER_UP_HOLD = 8;        // s it must stay there before stepping back up (was 5: a
+                                 // 5 s window let a device that had just been stepped DOWN
+                                 // for being slow climb straight back on its first quiet
+                                 // patch — the flap the numbers below exist to stop)
+const LADDER_UP_HOLD_MAX = 120;  // s — ceiling after repeated failed step-ups (was 60)
+const LADDER_FLAP_WINDOW = 25;   // s — a drop this soon after an up counts as flapping (was 12:
+                                 // the old window could miss a device that took 13 s to
+                                 // remember it was slow)
+const LADDER_MIN_DWELL = 15;     // s — minimum time between two preset changes, either way
 const LADDER_DROP_HOLD_MAX = 24; // s — ceiling for the back-off on the drop verdict
 const LADDER_SETTLE = 60;        // s of no change before the back-offs are forgiven
+/**
+ * s — NO ladder verdict at all while the boot is still settling.
+ *
+ * This was the actual trigger in the 6x-throttle measurement: the ladder stepped
+ * `balanced -> performance` at t = 4.5 s, i.e. off the BOOT (first frames, the wreck attach,
+ * the deferred GLB programs), not off steady-state gameplay. Measured with the ladder on:
+ * sim rate 0.887 over 40 s and a 4.3 s frame; with the ladder held out of it and nothing else
+ * changed: 0.989 and a 117 ms worst frame. A device that is genuinely too slow is still above
+ * 30 fps-missing a second later — 6 s costs it four seconds.
+ */
+const LADDER_BOOT_QUIET = 6;
+/**
+ * How many times the ladder may step UP before it stops trying for the rest of the session.
+ * A step-up that is followed by a step-down inside LADDER_FLAP_WINDOW is a flap: each one
+ * doubles the evidence required for the next up-step, and after this many the device has
+ * demonstrated (twice over) that it cannot hold the richer preset, so the ladder stays where
+ * the measurements put it instead of re-testing every minute for the life of the page.
+ */
+const LADDER_MAX_FLAPS = 2;
 
 /** Material slots that can carry a texture worth capping. */
 const TEXTURE_SLOTS = [
@@ -358,6 +410,14 @@ function num(v: any, fallback: number): number {
 
 function safeDecode(s: string): string {
   try { return decodeURIComponent(s); } catch { return s; }
+}
+
+/** Wall clock for the warm-up timings (no dependency on three). */
+function perfNow(): number {
+  try {
+    if (typeof performance !== 'undefined' && typeof performance.now === 'function') return performance.now();
+  } catch { /* ignore */ }
+  return Date.now();
 }
 
 // ---------------------------------------------------------------------------
@@ -480,6 +540,8 @@ export class QualityManager {
 
   /** What the caller asked for (explicit name or URL value); null = device default. */
   private requested: string | null;
+  /** Probe-only field override applied on top of every picked preset (see setPresetOverride). */
+  private presetOverride: Record<string, any> | null = null;
 
   // --- applied state -------------------------------------------------------
   private baseDpr = 1;
@@ -520,10 +582,28 @@ export class QualityManager {
   private ladderChangedAt = -1e9;
   /** How many times the ladder has changed the preset since boot (0 preset changes = no flap). */
   private ladderChanges = 0;
+  /** Step-ups that were followed by a step-down inside LADDER_FLAP_WINDOW (see LADDER_MAX_FLAPS). */
+  private ladderFlaps = 0;
 
   // --- captured shadow rig (once per light) --------------------------------
   /** The authored ortho extents of every shadow camera we own, so a preset can scale them. */
   private shadowCamOrig = new Map<any, { left: number; right: number; top: number; bottom: number; near: number; far: number }>();
+  /**
+   * Pre-allocated shadow depth targets, per light, keyed by their edge in px.
+   *
+   * A preset change used to dispose `shadow.map` and let three build a new depth target on the
+   * next render (framebuffer + depth texture + the allocation that goes with them, on the frame
+   * of the step). Every size this device's ladder can reach is now built ONCE behind the splash
+   * (beginShadowWarm / endShadowWarm around a normal boot render) and a preset step only
+   * re-points `shadow.map` at the matching target.
+   */
+  private shadowPool = new WeakMap<object, Map<number, any>>();
+  /** The anisotropy each texture was authored with, so a step back up can restore it. */
+  private anisoAuthored = new WeakMap<object, number>();
+  /** shadowMap.enabled/autoUpdate/needsUpdate saved across a beginShadowWarm/endShadowWarm pair. */
+  private shadowWarmSaved: { enabled: boolean; autoUpdate: boolean; needsUpdate: boolean } | null = null;
+  /** TEXTURE_MAX_ANISOTROPY_EXT writes done (probe-visible: no re-upload on a preset step). */
+  private anisoWrites = 0;
   /** The authored light/target positions + the direction between them (follow mode). */
   private shadowRigOrig = new Map<any, { pos: Float32Array; targetPos: Float32Array; dir: Float32Array; span: number }>();
   /** Frames since the shadow map was last re-rendered (the `shadowEvery` cadence). */
@@ -555,7 +635,7 @@ export class QualityManager {
       : readQualityParam();
     // An explicit `?q=` means the player picked the preset: the fps ladder must not fight it.
     this.userForced = normalizeQualityName(this.requested) !== null;
-    this.preset = pickPreset(this.device, this.requested);
+    this.preset = this.resolvePreset();
     this.applyPreset();
     this.attachResize();
   }
@@ -572,7 +652,7 @@ export class QualityManager {
       // An explicit request (player, probe, URL) outranks the fps ladder.
       if (!this.inLadder) this.userForced = true;
     }
-    this.preset = pickPreset(this.device, this.requested);
+    this.preset = this.resolvePreset();
     const p = this.preset;
 
     // fresh adaptive state: a preset change always starts at the full scale
@@ -604,7 +684,6 @@ export class QualityManager {
     const p = this.preset;
     const size = Math.max(256, Math.floor(num(p.shadowMapSize, 2048)));
     const lights = this.collectLights();
-    const resize = this.appliedShadowSize !== size;
 
     for (let i = 0; i < lights.length; i++) {
       const l: any = lights[i];
@@ -616,15 +695,7 @@ export class QualityManager {
       l.castShadow = p.shadowsEnabled !== false && wasCasting;
 
       if (!wasCasting) continue;
-      if (sh.mapSize && typeof sh.mapSize.set === 'function') sh.mapSize.set(size, size);
-      if (resize) {
-        // three rebuilds the shadow render target at the new mapSize when map === null
-        try {
-          if (sh.map && typeof sh.map.dispose === 'function') sh.map.dispose();
-        } catch { /* ignore */ }
-        sh.map = null;
-        sh.needsUpdate = true;
-      }
+      this.applyShadowSize(l, sh, size);
     }
     if (lights.length > 0) this.appliedShadowSize = size;
 
@@ -636,6 +707,197 @@ export class QualityManager {
         r.shadowMap.enabled = p.shadowsEnabled !== false;
       }
     }
+  }
+
+  /**
+   * Point a light's shadow at the depth target for `size`.
+   *
+   * NO ALLOCATION when `size` has been prewarmed: the target is swapped in by reference and
+   * three sees `shadow.map.width === shadow.mapSize` so it never calls setSize(). Only a size
+   * that has never been seen (a probe's custom preset, or a target the pool has not met yet)
+   * falls back to the old dispose-and-rebuild path — and the target three then builds is
+   * captured into the pool for next time.
+   */
+  private applyShadowSize(l: any, sh: any, size: number): void {
+    let pool = this.shadowPool.get(l);
+    if (!pool) { pool = new Map(); this.shadowPool.set(l, pool); }
+    // whatever is live right now belongs to the pool, keyed by its own edge
+    const cur = sh.map;
+    if (cur && typeof cur.width === 'number' && cur.width > 0) pool.set(cur.width, cur);
+    if (sh.mapSize && typeof sh.mapSize.set === 'function') {
+      if (sh.mapSize.x !== size || sh.mapSize.y !== size) sh.mapSize.set(size, size);
+    }
+    const warm = pool.get(size);
+    if (warm && sh.map !== warm) {
+      sh.map = warm;                     // reference swap: no dispose, no FBO rebuild
+      sh.needsUpdate = true;             // the target may hold an older frame
+      return;
+    }
+    if (warm) return;                    // already pointing at it
+    // unknown size: the old path. `map = null` is what makes three build a new depth target.
+    if (cur && typeof cur.dispose === 'function') {
+      try { cur.dispose(); } catch { /* ignore */ }
+    }
+    sh.map = null;
+    sh.needsUpdate = true;
+  }
+
+  /**
+   * Build ONE depth target for every shadow size this device's ladder can reach, behind the
+   * splash, so a preset step later never allocates a framebuffer or a depth texture.
+   *
+   * THREE PARTS, because the render has to be an ORDINARY `renderer.render()` from the frame
+   * funnel. three's `shadowMap.render()` cannot be called on its own: `currentRenderState` is a
+   * WebGLRenderer module-level that only `render()` sets, so calling it directly throws
+   * "Cannot read properties of null (reading 'state')" — AFTER it has created and bound the new
+   * depth target, which leaves the renderer with a shadow map as its current render target
+   * (measured: `renderer.getRenderTarget()` = 512x512 for the rest of the session, and every
+   * later screenshot of a frozen frame came back black).
+   *
+   *   tok = quality.beginShadowWarm(size)   // park the light on `size` with map = null
+   *   render()                              // ANY normal render: three builds the target
+   *   n   = quality.endShadowWarm(tok)      // capture it into the pool, put the light back
+   */
+  beginShadowWarm(size: number): { size: number; lights: any[]; saved: any[] } | null {
+    const r: any = this.t.renderer;
+    const sm: any = r && r.shadowMap;
+    if (!sm) return null;
+    const lights = this.collectLights();
+    if (lights.length === 0) return null;
+    const tok = { size, lights, saved: [] as any[] };
+    for (let i = 0; i < lights.length; i++) {
+      const l: any = lights[i];
+      const sh: any = l && l.shadow;
+      if (!sh || !sh.mapSize) continue;
+      let pool = this.shadowPool.get(l);
+      if (!pool) { pool = new Map(); this.shadowPool.set(l, pool); }
+      const savedMap = sh.map;
+      if (savedMap && typeof savedMap.width === 'number' && savedMap.width > 0) pool.set(savedMap.width, savedMap);
+      if (pool.has(size)) continue;                     // already warm: nothing to build
+      tok.saved.push({
+        l, sh, mapSize: num(sh.mapSize.x, 0) || size, map: savedMap,
+        autoUpdate: sh.autoUpdate, needsUpdate: sh.needsUpdate,
+      });
+      sh.mapSize.set(size, size);
+      sh.map = null;                                    // three builds a fresh target on next render
+      sh.needsUpdate = true;
+    }
+    if (tok.saved.length === 0) return null;            // nothing to do for this size
+    this.shadowWarmSaved = { enabled: sm.enabled, autoUpdate: sm.autoUpdate, needsUpdate: sm.needsUpdate };
+    sm.enabled = true;
+    sm.autoUpdate = true;
+    sm.needsUpdate = true;
+    return tok;
+  }
+
+  /** Capture the targets `beginShadowWarm` built (via a normal render) and restore the lights. */
+  endShadowWarm(tok: { size: number; lights: any[]; saved: any[] } | null): number {
+    const r: any = this.t.renderer;
+    const sm: any = r && r.shadowMap;
+    const prev = this.shadowWarmSaved;
+    this.shadowWarmSaved = null;
+    if (!tok) return 0;
+    let built = 0;
+    for (let i = 0; i < tok.saved.length; i++) {
+      const s = tok.saved[i];
+      const pool = this.shadowPool.get(s.l);
+      if (s.sh.map && s.sh.map.width === tok.size) {
+        if (pool) pool.set(tok.size, s.sh.map);
+        built++;
+      }
+      s.sh.mapSize.set(s.mapSize, s.mapSize);
+      s.sh.map = s.map || (pool ? pool.get(s.mapSize) : null) || null;
+      s.sh.needsUpdate = true;
+      if (s.autoUpdate !== undefined) s.sh.autoUpdate = s.autoUpdate;
+    }
+    if (sm) {
+      sm.enabled = prev ? prev.enabled : true;
+      sm.autoUpdate = prev ? prev.autoUpdate : true;
+      sm.needsUpdate = true;                            // the live map must be redrawn next frame
+    }
+    return built;
+  }
+
+  /**
+   * Every shadow map edge the fps ladder could ask for from the preset that is live now: this
+   * preset, plus every preset the ladder may step to (its own LADDER_CEILING, and the user's
+   * explicit choice never ladders at all).
+   */
+  ladderShadowSizes(): number[] {
+    const sizes: number[] = [];
+    const add = (name: string) => {
+      const pre = QUALITY_PRESETS[name as QualityName];
+      if (!pre) return;
+      const s = Math.max(256, Math.floor(num(pre.shadowMapSize, 2048)));
+      if (sizes.indexOf(s) < 0) sizes.push(s);
+    };
+    add(this.preset.name);
+    if (!this.userForced) {
+      const i = LADDER.indexOf(this.preset.name as QualityName);
+      const ceiling = LADDER.indexOf(LADDER_CEILING[this.device] ?? 'high');
+      if (i >= 0) {
+        for (let k = 0; k < LADDER.length; k++) {
+          if (k <= i || k <= ceiling) add(LADDER[k]);
+        }
+      }
+    }
+    return sizes;
+  }
+
+  /**
+   * Warm the other ladder-reachable tiers' shader programs behind the splash...
+   *
+   * ...but only the tiers that can actually compile anything. Measured first: `balanced` and
+   * `performance` are both shadows-on, bloom-off, SMAA-off, so they compile the SAME programs —
+   * `renderer.info.programs` reads 49 before and 49 after a step (and 78 -> 78 with the boot
+   * warm-up below). The only preset field that can change a materials DEFINE is `shadowsEnabled`
+   * (three rebuilds every material program when `shadowMap.enabled` flips); bloom/SMAA are the
+   * composer's own passes, whose programs the first post-processed frame at boot compiles, and
+   * `terrainLod` / `propCull` / `crowdFraction` / `dustFraction` / `anisotropy` / `pixelRatioCap`
+   * change no program at all.
+   *
+   * So the loop below compiles only when a reachable tier differs from the live one in
+   * `shadowsEnabled`, and it is a no-op (0 programs, ~0 ms) for every shipped preset pair. Doing
+   * an unconditional `renderer.compile()` for the other tiers cost 46 ms of boot and 27 extra
+   * programs on the phones for free — `compile()` walks objects the detail budget has hidden and
+   * the frame never draws.
+   */
+  prewarmShaderVariants(camera?: any): { compiled: number; ms: number; tiers: string[] } {
+    const t0 = perfNow();
+    const r: any = this.t.renderer;
+    const scene: any = this.t.scene;
+    const out = { compiled: 0, ms: 0, tiers: [] as string[] };
+    if (!r || !scene || typeof r.compile !== 'function' || !camera) return out;
+    const before = r.info && r.info.programs ? r.info.programs.length : 0;
+    const live = this.preset;
+    const ceiling = LADDER.indexOf(LADDER_CEILING[this.device] ?? 'high');
+    const cur = LADDER.indexOf(live.name as QualityName);
+    const savedShadow = r.shadowMap ? r.shadowMap.enabled : undefined;
+    for (let k = 0; k < LADDER.length; k++) {
+      const name = LADDER[k];
+      if (name === live.name) continue;
+      if (k > Math.max(ceiling, cur >= 0 ? cur : 0)) continue;      // unreachable on this device
+      const pre = QUALITY_PRESETS[name as QualityName];
+      if (!pre) continue;
+      // the ONLY preset field that changes a material program
+      if ((pre.shadowsEnabled !== false) === (live.shadowsEnabled !== false)) continue;
+      try {
+        if (r.shadowMap) r.shadowMap.enabled = pre.shadowsEnabled !== false;
+        this.preset = { ...pre };
+        r.compile(scene, camera);
+        out.tiers.push(name);
+      } catch { /* ignore */ }
+    }
+    // restore
+    this.preset = live;
+    if (r.shadowMap && savedShadow !== undefined) r.shadowMap.enabled = savedShadow;
+    if (out.tiers.length > 0) {
+      try { if (this.presetListener) this.presetListener(); } catch { /* ignore */ }
+    }
+    const after = r.info && r.info.programs ? r.info.programs.length : 0;
+    out.compiled = Math.max(0, after - before);
+    out.ms = Math.round((perfNow() - t0) * 10) / 10;
+    return out;
   }
 
   /**
@@ -782,6 +1044,22 @@ export class QualityManager {
     }
   }
 
+  /**
+   * Patch the live preset's fields (probe hook: the pixel-ratio sweep drives `pixelRatioCap`
+   * through this). `null` clears it. Only the fields the caller passes are overridden, on top
+   * of whatever pickPreset() returns, so a step through the ladder keeps the patch.
+   */
+  setPresetOverride(patch: Record<string, any> | null): void {
+    this.presetOverride = patch && typeof patch === 'object' ? { ...patch } : null;
+    try { this.applyPreset(); } catch { /* ignore */ }
+  }
+
+  /** The preset the current request/device resolves to, with any probe override applied. */
+  private resolvePreset(): QualityPreset {
+    const base = pickPreset(this.device, this.requested);
+    return this.presetOverride ? { ...base, ...this.presetOverride } as QualityPreset : base;
+  }
+
   /** One call per frame (from update()): advance the shadow cadence + follow the truck. */
   private shadowFrame(): void {
     const r: any = this.t.renderer;
@@ -880,27 +1158,118 @@ export class QualityManager {
     }
   }
 
-  /** Cap texture anisotropy at preset.anisotropy (never raises it). */
+  /**
+   * Cap texture anisotropy at preset.anisotropy (never raise it above what the asset was
+   * authored with).
+   *
+   * THE LADDER-STEP STUTTER LIVED HERE. three applies TEXTURE_MAX_ANISOTROPY_EXT only inside
+   * `uploadTexture()`, and `anisotropy` is part of three's texture CACHE KEY
+   * (`WebGLTextures.getTextureCacheKey`), so changing it on a live texture means a brand new GL
+   * texture and a full image upload — `needsUpdate = true` was the only lever. Measured on the
+   * iPhone proxy at 6x CPU throttle, `balanced -> performance` (cap 8 -> 2, 26 textures above
+   * the new cap): 26 `texSubImage2D` calls costing **4.2 s of GL time inside one frame**, a
+   * 4.4 s frame interval and a sim rate of 0.15 across the step window.
+   *
+   * The parameter itself is a two-instruction sampler state write. So: write it directly through
+   * three's own state cache (`renderer.state.bindTexture` + `gl.texParameterf`), keep
+   * `texture.anisotropy` in sync for any LATER real upload, and update three's cached value
+   * (`properties.get(tex).__currentAnisotropy`) so the next upload does not think it is stale.
+   * Nothing is re-uploaded, nothing is reallocated: the pass costs one texParameterf per texture
+   * (~0.01 ms) instead of 160 ms of image traffic each.
+   *
+   * The authored value is remembered per texture, so stepping the preset back up RESTORES the
+   * ground detail. The old pass was a one-way ratchet: after one step to `performance` the dirt
+   * stayed at anisotropy 2 for the rest of the session whatever the ladder did afterwards.
+   */
   private applyAnisotropy(): void {
     if (this.opts.anisotropyAtLoad === true) return;
     let cap = Math.max(1, Math.floor(num(this.preset.anisotropy, 16)));
     const r: any = this.t.renderer;
+    let hwMax = 16;
     try {
       if (r && r.capabilities && typeof r.capabilities.getMaxAnisotropy === 'function') {
         const maxA = r.capabilities.getMaxAnisotropy();
-        if (typeof maxA === 'number' && maxA >= 1) cap = Math.min(cap, Math.floor(maxA));
+        if (typeof maxA === 'number' && maxA >= 1) hwMax = Math.floor(maxA);
       }
     } catch { /* ignore */ }
+    cap = Math.min(cap, hwMax);
 
     const textures = this.collectTextures();
     for (let i = 0; i < textures.length; i++) {
       const t: any = textures[i];
       if (!t || typeof t.anisotropy !== 'number') continue;
-      if (t.anisotropy <= cap) continue;
-      t.anisotropy = cap;
-      // three only re-applies TEXTURE_MAX_ANISOTROPY_EXT on upload; render-target
-      // textures ignore the version bump, so this is safe for the PMREM env map too.
-      if (t.isRenderTargetTexture !== true) t.needsUpdate = true;
+      let orig = this.anisoAuthored.get(t);
+      if (orig === undefined) {
+        orig = Math.max(1, Math.floor(t.anisotropy));
+        this.anisoAuthored.set(t, orig);
+      }
+      const want = Math.min(orig, cap);
+      if (t.anisotropy === want) continue;
+      t.anisotropy = want;
+      // render targets (the PMREM env map, the bloom mips) never carry the extension in a way
+      // three samples differently, and they are not uploaded from an image at all
+      if (t.isRenderTargetTexture === true) continue;
+      if (!this.setAnisotropyOnGPU(t, want, hwMax)) {
+        // No direct-GL path: the texture has no GL object yet. If its IMAGE has not arrived
+        // either, do nothing at all — the loader marks it for upload when it lands and it then
+        // uploads with `t.anisotropy` (already the capped value). Marking an image-less texture
+        // is what produced 22 "Texture marked for update but no image data found" warnings on
+        // every phone boot, for textures that were going to upload correctly anyway.
+        if (t.image) t.needsUpdate = true;
+      }
+    }
+  }
+
+  /**
+   * Write TEXTURE_MAX_ANISOTROPY_EXT on an already-uploaded texture, through three's own state
+   * cache so the renderer's binding table stays truthful. Returns false when there is no GL
+   * texture to talk to (the caller then falls back to a re-upload).
+   *
+   * `state.bindTexture` is what keeps the cache honest: three compares its cached binding per
+   * texture unit, so binding through it means the next draw that wants a different texture
+   * rebinds as usual. A bare `gl.bindTexture` would desync the cache and sample the wrong image.
+   */
+  private setAnisotropyOnGPU(t: any, value: number, hwMax: number): boolean {
+    const r: any = this.t.renderer;
+    if (!r) return false;
+    let gl: any = null;
+    try { gl = typeof r.getContext === 'function' ? r.getContext() : null; } catch { /* ignore */ }
+    const state: any = r.state;
+    const props: any = r.properties;
+    if (!gl || !state || typeof state.bindTexture !== 'function' || !props || typeof props.get !== 'function') return false;
+
+    // three's own gate: anisotropy only applies to a mipmapped, linear-minified texture.
+    // Anything else ignores the parameter, so there is nothing to write AND nothing to re-upload
+    // (the old code re-uploaded these too).
+    if (t.magFilter === ANISO_NEAREST_FILTER) return true;
+    if (t.minFilter !== ANISO_LINEAR_MIP_MIN && t.minFilter !== ANISO_NEAREST_MIP_MIN) return true;
+
+    let ext: any = null;
+    try {
+      if (r.extensions && typeof r.extensions.has === 'function'
+        && r.extensions.has('EXT_texture_filter_anisotropic') === true) {
+        ext = r.extensions.get('EXT_texture_filter_anisotropic');
+      }
+    } catch { /* ignore */ }
+    if (!ext) return true;                       // the device has no anisotropic filtering at all
+
+    const tp = props.get(t);
+    const glTex = tp && tp.__webglTexture;
+    if (!glTex) return false;                    // not uploaded yet: let three do it
+
+    let target = gl.TEXTURE_2D;
+    if (t.isCubeTexture === true) target = gl.TEXTURE_CUBE_MAP;
+    else if (t.isDataArrayTexture === true || t.isCompressedArrayTexture === true) target = gl.TEXTURE_2D_ARRAY;
+    else if (t.isData3DTexture === true) target = gl.TEXTURE_3D;
+
+    try {
+      state.bindTexture(target, glTex, gl.TEXTURE0);
+      gl.texParameterf(target, ext.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(value, hwMax));
+      tp.__currentAnisotropy = value;            // what three would have cached on upload
+      this.anisoWrites++;
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -1076,10 +1445,21 @@ export class QualityManager {
     const ceiling = LADDER.indexOf(LADDER_CEILING[this.device] ?? 'high');
     const ms = this.emaMs;
 
-    // Dwell: a preset change reallocates shadow maps and render targets, so it costs a
-    // hitch of its own. Nothing is decided inside LADDER_MIN_DWELL of the last change —
-    // without this a phone that sits right on the 33 ms line can step down, recover for two
-    // seconds and step down again, and the "fix" becomes the stutter.
+    // Boot quiet: the first seconds of a page are the slowest ones there will ever be (first
+    // frames, the deferred wreck attach, the GLB programs compiling behind the splash), and a
+    // 1 s dip above 33 ms inside that window used to step the preset down for good. Measured at
+    // 6x CPU throttle: the ladder fired at t = 4.5 s off exactly this, and the step was a 4.3 s
+    // frame. Nothing is decided until the game has been running for LADDER_BOOT_QUIET.
+    if (this.clock < LADDER_BOOT_QUIET) {
+      this.ladderSlow = 0;
+      this.ladderFast = 0;
+      return false;
+    }
+
+    // Dwell: a preset change costs a hitch of its own. Nothing is decided inside
+    // LADDER_MIN_DWELL of the last change — without this a phone that sits right on the 33 ms
+    // line can step down, recover for two seconds and step down again, and the "fix" becomes
+    // the stutter.
     if (this.clock - this.ladderChangedAt < LADDER_MIN_DWELL) {
       this.ladderSlow = 0;
       this.ladderFast = 0;
@@ -1110,6 +1490,7 @@ export class QualityManager {
       if (i > 0) {
         // a step-up that is followed by a step-down this soon was a bad call: wait longer next time
         if (this.clock - this.ladderUpClock < LADDER_FLAP_WINDOW) {
+          this.ladderFlaps++;
           this.ladderUpHold = Math.min(LADDER_UP_HOLD_MAX, this.ladderUpHold * 2);
           this.ladderDropHold = Math.min(LADDER_DROP_HOLD_MAX, this.ladderDropHold * 2);
         }
@@ -1122,6 +1503,7 @@ export class QualityManager {
 
     if (this.ladderFast >= this.ladderUpHold) {
       this.ladderFast = 0;
+      if (this.ladderFlaps >= LADDER_MAX_FLAPS) return false;   // proven: it cannot hold it
       if (i < LADDER.length - 1 && i < ceiling) {
         // and the mirror: a step-up this soon after a step-down will not be believed either
         if (this.clock - this.ladderDownClock < LADDER_FLAP_WINDOW) {
@@ -1258,7 +1640,22 @@ export class QualityManager {
       physicsBudgetMs: p.physicsBudgetMs,
       terrainLod: p.terrainLod,
       propCull: p.propCull,
+      /** Probe-visible proof that a preset step allocates nothing (see docs/PERF-pass5.md). */
+      anisotropyWrites: this.anisoWrites,
+      shadowPool: this.shadowPoolSizes(),
     };
+  }
+
+  /** The shadow map sizes that have a warm depth target right now (per light, union). */
+  shadowPoolSizes(): number[] {
+    const out: number[] = [];
+    const lights = this.collectLights();
+    for (let i = 0; i < lights.length; i++) {
+      const pool = this.shadowPool.get(lights[i] as any);
+      if (!pool) continue;
+      pool.forEach((_v, k) => { if (out.indexOf(k) < 0) out.push(k); });
+    }
+    return out.sort((a, b) => a - b);
   }
 
   stats(): { device: DeviceClass; preset: string; scale: number; fps: number; drawMs: number } {
@@ -1277,7 +1674,7 @@ export class QualityManager {
   ladderState(): {
     preset: string; userForced: boolean; slowS: number; fastS: number;
     upHoldS: number; dropHoldS: number; canStepDown: boolean; canStepUp: boolean; dpr: number;
-    dwellLeftS: number; changes: number;
+    dwellLeftS: number; changes: number; flaps: number; bootQuietLeftS: number;
   } {
     const i = LADDER.indexOf(this.preset.name as QualityName);
     return {
@@ -1289,10 +1686,13 @@ export class QualityManager {
       dropHoldS: this.ladderDropHold,
       canStepDown: !this.userForced && i > 0,
       canStepUp: !this.userForced && i >= 0 && i < LADDER.length - 1
-        && i < LADDER.indexOf(LADDER_CEILING[this.device] ?? 'high'),
+        && i < LADDER.indexOf(LADDER_CEILING[this.device] ?? 'high')
+        && this.ladderFlaps < LADDER_MAX_FLAPS,
       dpr: Math.round(this.pixelRatio * 1000) / 1000,
       dwellLeftS: Math.max(0, Math.round((LADDER_MIN_DWELL - (this.clock - this.ladderChangedAt)) * 10) / 10),
       changes: this.ladderChanges,
+      flaps: this.ladderFlaps,
+      bootQuietLeftS: Math.max(0, Math.round((LADDER_BOOT_QUIET - this.clock) * 10) / 10),
     };
   }
 

@@ -88,16 +88,23 @@ untouched — the glass renders as ordinary transparent glass. Screenshot A/B of
 - **`desynchronized: true`.** Low-latency canvas presentation can tear/flicker on iOS; not worth it
   for a game that is already vsync-locked.
 
-### Not the transmission pass: the 6× ladder step
+### Not the transmission pass: the 6× ladder step — FIXED in pass 5
 
 At 6× CPU throttle the phone preset's frame p50 is 27–29 ms, which trips the fps ladder
-(`LADDER_DROP_MS 33` for 1 s) and steps `balanced → performance`. That step is a stall of its own:
-it disposes and reallocates the shadow map, rebuilds the terrain index and re-uploads every
+(`LADDER_DROP_MS 33` for 1 s) and steps `balanced → performance`. That step was a stall of its own:
+it disposed and reallocated the shadow map, rebuilt the terrain index and re-uploaded every
 texture whose anisotropy exceeds the new cap (83 textures, 33 of them above 2). Measured at 6×:
 **sim rate 0.985 with the ladder disabled** vs **0.73–0.76 in the two runs where the ladder fired**
 (one 2–4 s hole, `MAX_ACC` throws the sim away by design). This is pre-existing behaviour — pass 3
 documented a preset change as "a hitch of its own" — and it only bites a device already slow enough
 to trip the ladder, but it is the one remaining multi-second stall in the frame loop.
+
+**Pass 5 (`docs/PERF-pass5.md`) removed it**: the anisotropy cap is written as a GL sampler
+parameter instead of re-uploading the image, the shadow depth targets are pre-allocated per size
+and swapped by reference, both terrain index buffers are built once at boot, and the ladder no
+longer takes a verdict off the boot. Measured at 6×: forced step 0 GL uploads and a 4 402 ms worst
+frame → 88 ms; sim rate across the step 0.147 → 0.9965; ladder-on 40 s run 0.887 → 0.9947 against
+0.9895 for the ladder-off control. The phone `pixelRatioCap` also went 2.0 → 2.5 in the same pass.
 
 ## 4. Before / after (iPhone proxy, 4× throttle, driving, final build)
 

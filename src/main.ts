@@ -1072,6 +1072,46 @@ vec3 mjFinite3( vec3 c ) {
   refreshSceneOpt();
 
   /**
+   * The dirt mesh's TWO index buffers (stride 1 = the full grid, stride 2 = every other row for
+   * the `performance` preset), kept as references so a preset step is a pointer swap.
+   *
+   * `arena.dirt.setLod()` builds the coarse index from scratch every call — a fresh Uint32Array
+   * plus a GL buffer upload — and a preset step used to call it, so the ladder rebuilt and
+   * re-uploaded the terrain index on the frame the step happened. Both variants are built ONCE
+   * at boot (`captureTerrainIndex`, behind the splash, and the coarse one is drawn by the boot
+   * warm-up render so its GL buffer exists too). ruts.ts still owns the winding/diagonal rule:
+   * it builds the coarse buffer, we just keep it.
+   */
+  const terrainIdx: { full: any; half: any } = { full: null, half: null };
+  function captureTerrainIndex(): void {
+    try {
+      const geo: any = (arena.dirt.mesh as any).geometry;
+      if (!geo) return;
+      // ORDER MATTERS: ruts.ts only stores the full-resolution index when it is asked for
+      // stride 1 (or forced), so ask for stride 1 FIRST — that pins `fullIndex` to the aligned
+      // full grid. Calling setLod(2) first leaves ruts' own reference null and the next
+      // setLod(1) then captures the COARSE buffer as "full", which pins the dirt mesh on the
+      // low-detail index for the whole session (measured: index count 62 400 = the coarse one,
+      // at every preset).
+      arena.dirt.setLod(1, true);                  // full index, captured by ruts.ts
+      terrainIdx.full = geo.index ?? null;
+      arena.dirt.setLod(2);                        // let ruts.ts build the coarse variant once
+      terrainIdx.half = geo.index ?? null;
+      arena.dirt.setLod(1);                        // ...and put the full-resolution one back
+      terrainIdx.full = geo.index ?? terrainIdx.full;
+      if (terrainIdx.half === terrainIdx.full) terrainIdx.half = null;   // build failed: no swap
+    } catch { /* keep the authored mesh */ }
+  }
+  /** Swap the terrain index by reference: no rebuild, no allocation, no upload. */
+  function applyTerrainLod(stride: number): void {
+    try {
+      const geo: any = (arena.dirt.mesh as any).geometry;
+      const want = stride >= 2 ? terrainIdx.half : terrainIdx.full;
+      if (geo && want && geo.index !== want) geo.setIndex(want);
+    } catch { /* keep the authored mesh */ }
+  }
+
+  /**
    * Apply the truck detail budget for the preset that is now live (called on every change).
    *
    * IDEMPOTENT and unconditional: it always writes every flag on every list. The lists are
@@ -1119,8 +1159,9 @@ vec3 mjFinite3( vec3 c ) {
       if (o.visible !== !low) { o.visible = !low; castChanged = true; }
     }
     if (castChanged) quality.forceShadowUpdate();
-    // terrain mesh LOD (index stride; the Jolt height field is untouched — see ruts.ts setLod)
-    try { arena.dirt.setLod(quality.terrainLod); } catch { /* keep the authored mesh */ }
+    // terrain mesh LOD: reference swap between the two index buffers built at boot — never a
+    // rebuild (see captureTerrainIndex), so a preset step allocates nothing here
+    applyTerrainLod(quality.terrainLod);
   }
   quality.setPresetListener(applyDetailBudget);
   applyDetailBudget();
@@ -1137,10 +1178,10 @@ vec3 mjFinite3( vec3 c ) {
   // velocities and the handling are untouched, and no energy is added. See the header of
   // wheelGuard.ts for the measurements behind it.
   alignDirtMeshToHeightField(arena.dirt);
-  // the alignment pass rewrites the terrain INDEX buffer, so the preset's mesh LOD is re-applied
-  // on top of it (force = re-capture the aligned index as the full-resolution reference). The
-  // Jolt height-field collider is built from the same heights and is never touched here.
-  try { arena.dirt.setLod(quality.terrainLod, true); } catch { /* keep the authored mesh */ }
+  // both terrain index variants are built here, once (the definitions are above, next to
+  // applyDetailBudget which swaps between them)
+  captureTerrainIndex();
+  applyTerrainLod(quality.terrainLod);
   const wheelGuard = createWheelGuard(truck, arena.dirt);
   const fireworks = new Fireworks(scene);
   const replay = new Replay(16, 120);
@@ -1586,7 +1627,51 @@ vec3 mjFinite3( vec3 c ) {
   }
   // "the GPU is working", sent before the compile starts (see the beat after it).
   bootSoftBeat();
+  // Draw the COARSE terrain index in this warm-up render: the `performance` preset's index
+  // buffer is built at boot (captureTerrainIndex) but three only creates its GL buffer the first
+  // time it is drawn — and that first draw is exactly the frame a ladder step lands on.
+  applyTerrainLod(2);
   warmUpShaders('boot');
+  applyTerrainLod(quality.terrainLod);
+  // ---------- preset-step warm-up: a ladder step must cost nothing when it fires ----------
+  // Both of these run once, here, behind the splash, and both exist so a later ladder step
+  // allocates nothing:
+  //   shadow  - one depth target per shadow size the ladder can reach. Built with an ORDINARY
+  //             render(): quality.beginShadowWarm(size) parks the light on that size with
+  //             `map = null`, render() lets three construct the target, endShadowWarm() captures
+  //             it into the pool. (three's shadowMap.render() cannot be called on its own: it
+  //             throws inside, after binding the new target, which left the renderer drawing
+  //             into a shadow map — measured: getRenderTarget() stuck at 512x512.)
+  //   shaders - the other tiers' program variants: 0 new programs on the phones (both tiers
+  //             compile the same ones), it covers any preset that flips a material define.
+  let presetWarm = { shadow: null as any, shaders: null as any, terrainLod: 0 };
+  try {
+    const t0 = performance.now();
+    const sizes = quality.ladderShadowSizes();
+    let targets = 0;
+    let built = [];
+    for (let i = 0; i < sizes.length; i++) {
+      const tok = quality.beginShadowWarm(sizes[i]);
+      if (!tok) continue;                       // already warm (this preset's own size)
+      try { render(); } catch { /* ignore */ }
+      const n = quality.endShadowWarm(tok);
+      targets += n;
+      if (n > 0) built.push(sizes[i]);
+    }
+    presetWarm.shadow = { sizes, targets, built, ms: Math.round((performance.now() - t0) * 10) / 10 };
+    presetWarm.shaders = quality.prewarmShaderVariants(camera);
+    presetWarm.terrainLod = quality.terrainLod;
+    const ms = Math.round(performance.now() - t0);
+    console.info('[warmup] preset step prewarmed', {
+      shadowSizes: presetWarm.shadow.sizes, shadowTargets: presetWarm.shadow.targets,
+      shadowBuilt: presetWarm.shadow.built, shadowMs: presetWarm.shadow.ms,
+      shaderPrograms: presetWarm.shaders.compiled, shaderMs: presetWarm.shaders.ms,
+      terrainIndexVariants: terrainIdx.half ? 2 : 1, ms,
+    });
+  } catch (e) {
+    console.warn('[warmup] preset-step prewarm skipped', e);
+  }
+  bootSoftBeat();
   // The warm-up is a single synchronous block of shader compiles + texture uploads (measured 4.8 s
   // at 6x throttle here, and a phone's Metal/UPLOAD path is slower still). It reports nothing:
   // the assets it touches were all loaded long ago, so the last label on screen is "warming up
@@ -2794,7 +2879,7 @@ vec3 mjFinite3( vec3 c ) {
     /** The wheel guard (src/wheelGuard.ts): its lift and counters, for the headless checks. */
     wheelGuard,
     /** Shader warm-up bookkeeping (boot cost vs first-use compile stalls). */
-    warmUp() { return { ...warmUp }; },
+    warmUp() { return { ...warmUp, preset: presetWarm }; },
     /** Renderer program/texture census — what the warm-up actually built. */
     programs() {
       const i: any = renderer.info;
