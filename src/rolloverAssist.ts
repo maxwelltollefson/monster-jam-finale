@@ -40,6 +40,14 @@
  *   - Upright and driving: nothing is computed, no torque is handed to Jolt, `active` stays
  *     false and `impulse` stays 0. Measured over 10 s of throttle (19.6 m/s): 0 AddTorque and 0
  *     AddForce calls attributed to this module by call stack, `impulse` 0.
+ *   - LYING ON ITS FLANK: the truck now genuinely rests on its side (the flank skid boxes in
+ *     src/truck.ts make 89-91 deg a stable attitude), so there is nothing left to tip. With no
+ *     pedal input for `flankT` (1 s) this module applies a PURE ROTARY DAMPER about the roll axis
+ *     (tau = -flankDampPerRate * roll rate, capped at flankDampMax) to stop a parked truck
+ *     balancing on a skid edge: no tipping torque, no added energy, and the same input gate as
+ *     everything else, so a driver rocking the truck back onto its wheels is never pushed against.
+ *     It is a hold, not a righting — the way out of a flank rest is the run-end rule (src/game.ts
+ *     ends a not-upright, not-moving truck after 3 s), and flankT sits well inside that window.
  *
  * Measured through the real physics path (`__MJ.stepAssisted`, tools/mjroll_probe.js), 6 rollover
  * scenarios (front flip, back flip, left roll, right roll, dead-flat invert, fast aerial flip):
@@ -97,6 +105,30 @@ export const ROLLOVER_ASSIST = {
   scrubPerSpeed: 30000,
   /** N cap on that scrubbing force. */
   scrubMax: 120000,
+  /**
+   * FLANK SETTLE — the truck is lying on its side with nobody on the pedals. The flank skid boxes
+   * (src/truck.ts) make ~90 deg a real resting attitude, so there is nothing to tip it onto and
+   * NO tipping torque is applied here: this is a pure rotary damper about the roll axis (it can
+   * only ever take energy out) that stops a parked truck balancing on a skid edge and rocking.
+   * The game's run-end rule waits HANG_UP_HOLD (3 s) for the same rest, longer than `flankT`, so a
+   * truck that is still being damped down is never ended early. `flankInputGate` keeps it off
+   * while the driver is working the pedals — a save in progress is the driver's truck, never this
+   * module's — and it stays inside the `gain` gate as well.
+   */
+  /** deg of tilt (from upright) that count as "on its flank" — the band around 90 deg. */
+  flankTiltLo: 76,
+  flankTiltHi: 104,
+  /** m/s body speed and rad/s |angular velocity| under which a flanked truck counts as resting. */
+  flankRestSpeed: 1.0,
+  flankRestSpin: 0.6,
+  /** s of continuous flank + at rest + no pedal input before the flank settle engages. */
+  flankT: 1.0,
+  /** Smoothed input gate above which the pedals count as being worked (flank settle stands down). */
+  flankInputGate: 0.05,
+  /** N·m per rad/s of roll rate for the flank settle damper (pure damping: removes energy only). */
+  flankDampPerRate: 26000,
+  /** N·m cap on the flank settle damper. */
+  flankDampMax: 40000,
   /**
    * |throttle| or |steer| above this counts as "the driver is on the pedals". While they are, a
    * truck that is on its SIDE (not flat on its roof) is being saved and this module stands down:
@@ -159,6 +191,10 @@ export interface RolloverAssistState {
   inputGate: number;
   /** 0..1: how much of this module's authority is left after the save stand-down (1 = all of it). */
   gain: number;
+  /** s the truck has been lying on its flank, at rest, with nobody on the pedals. */
+  flankT: number;
+  /** True once the flank settle has engaged (pure damper only — see ROLLOVER_ASSIST.flankT). */
+  flankArmed: boolean;
 }
 
 const S = {
@@ -183,6 +219,8 @@ const S = {
   momentum: 0,
   inputGate: 0,
   gain: 1,
+  flankT: 0,
+  flankArmed: false,
 };
 
 /** Reused Jolt Vec3 (one WASM object for the whole session, like main.ts's air-pitch torque). */
@@ -213,6 +251,8 @@ export function resetRolloverAssist(): void {
   S.momentum = 0;
   S.inputGate = 0;
   S.gain = 1;
+  S.flankT = 0;
+  S.flankArmed = false;
 }
 
 /** Live state, as a plain copy (safe to JSON.stringify). */
@@ -235,6 +275,8 @@ export function rolloverAssistState(): RolloverAssistState {
     flipRate: S.flipRate,
     inputGate: S.inputGate,
     gain: S.gain,
+    flankT: S.flankT,
+    flankArmed: S.flankArmed,
   };
 }
 
@@ -441,6 +483,31 @@ export function rolloverAssistStep(
     return;
   }
 
+  // ------------------------------------------------------------------ flank ----
+  // A truck lying ON ITS FLANK (up.y near 0 — the skid boxes make ~90 deg a real resting
+  // attitude) with nobody on the pedals. Nothing is tipped here: the flank is already stable, so
+  // the only thing this does is DAMP the residual rock about the roll axis. A damper can only
+  // ever take energy out, so it cannot start a truck flopping about or walk it back over its
+  // wheels, and the input gate (flankInputGate, then `gain`) means it is off the moment the
+  // driver touches the pedals — a save in progress is the driver's truck. Its whole job is to stop
+  // a parked truck balancing on a skid edge and rocking for ever, which is what the game's
+  // run-end rule (src/game.ts, HANG_UP_HOLD 3 s for the same rest) is waiting on. flankT is 1 s,
+  // i.e. well inside that 3 s window, so a truck that is still being settled is never ended early.
+  const onFlank = tilt > ROLLOVER_ASSIST.flankTiltLo && tilt < ROLLOVER_ASSIST.flankTiltHi
+    && linSpeed < ROLLOVER_ASSIST.flankRestSpeed
+    && angSpeed < ROLLOVER_ASSIST.flankRestSpin
+    && S.cooldown <= 0;
+  const flankQuiet = onFlank && S.inputGate < ROLLOVER_ASSIST.flankInputGate;
+  S.flankT = flankQuiet ? S.flankT + dt : 0;
+  S.flankArmed = S.flankT >= ROLLOVER_ASSIST.flankT;
+  if (S.flankArmed) {
+    // torque OPPOSES the roll rate (negative sign): pure damping, no tipping torque
+    const tau = clamp(-ROLLOVER_ASSIST.flankDampPerRate * rollRate,
+      -ROLLOVER_ASSIST.flankDampMax, ROLLOVER_ASSIST.flankDampMax) * gain;
+    applyTorque(tau);
+    return;
+  }
+
   // -------------------------------------------------------------------- idle ----
   // Fire only on a truck that is genuinely parked on its roof: inverted, no tyre touching, dead
   // still, and close to the dirt (a truck stalled inverted at the top of a jump is still flying).
@@ -491,6 +558,7 @@ export function rolloverAssistStep(
   S.assistT = 0;
   S.quietT = 0;
   S.confirmT = 0;
+  S.flankT = 0;
   S.fires++;
   // The ramp starts at zero, so this step applies nothing yet: the torque eases in over tipRamp.
 }

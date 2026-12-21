@@ -41,16 +41,29 @@ export interface TruckSnapshot {
 // ------------------------------------------------------- rollover rule ----
 // The real-life rule ends a run the moment a truck lands on its lid. That is far too eager for a
 // game: a 70 deg wheelie (upY = cos 70 = 0.34), a two-wheel save, and a brief roof touch all sit
-// in the old `upY < 0.30` band and ended a run the player was still driving out of. The rule now
-// only fires when the truck is genuinely finished — resting on the roof (past 120 deg) with NO
-// tyre on the ground and no speed, held for ROLLOVER_HOLD — or hung up off its wheels and dead
-// still for HANG_UP_HOLD. Everything short of that is a save, not an ending.
+// in the old `upY < 0.30` band and ended a run the player was still driving out of. The rule only
+// fires when the truck is genuinely finished, and it fires for two different shapes of finished:
 //
-//   wheelie at 80 deg  -> upY 0.17, rear tyres down         -> never counts
-//   two-wheel save     -> upY 0.17..0.5, 2 tyres down       -> never counts
-//   brief roof touch   -> upY ~ -1 but moving / rocking     -> never counts (speed or wheels)
-//   rested on the lid  -> upY < -0.5, 0 tyres, still 1.4 s  -> run ends: 'resting on its roof'
-//   on its side, dead  -> upY < 0.35, <=1 tyre, still 3 s   -> run ends: 'hung up on its side'
+//   (1) ON THE LID  — pointed down (upY < -0.5), no tyre on anything, stopped and not rocking,
+//                     held for ROLLOVER_HOLD. The 1.4 s version of the rule.
+//   (2) DOWN AND STUCK — NOT UPRIGHT and NOT MOVING, whatever the tyres report, held for
+//                     HANG_UP_HOLD. This one is deliberately GEOMETRY-based rather than
+//                     tyre-count-based: the flank skid boxes make ~90 deg a real resting
+//                     attitude, and a truck lying on its flank reports 1-2 tyre contacts (the
+//                     skid rails / the buried wheel rays), so a "<= 1 wheel down" test cannot see
+//                     it and the player had no way out — the run never ended and the rollover
+//                     assist stood down while they were on the pedals. Attitude (upY) + body
+//                     motion (|v|, |omega|) are the things that actually say "this truck is
+//                     parked on its side", so those are what the rule reads.
+//
+// Everything short of that is a save, not an ending (the tracker credits the save itself):
+//
+//   wheelie at 80 deg  -> upY 0.17, still driving     -> never counts (speed / rocking)
+//   two-wheel save     -> upY 0.17..0.5, moving       -> never counts
+//   brief roof touch   -> upY ~ -1 but moving/rocking -> never counts
+//   rocking back over  -> the clock resets every time the truck moves; upright again = save
+//   rested on the lid  -> upY < -0.5, 0 tyres, still  -> ends at 1.4 s: 'truck resting on its roof'
+//   on its flank, dead -> upY < 0.35, at rest         -> ends at 3 s:  'truck tipped on its side'
 /** Past this up-vector y the truck is past the point of no return for a wheelie or a save. */
 export const ROLLOVER_UP_Y = -0.5;
 /** Speed (mph) under which a truck on its lid counts as "stopped". */
@@ -59,11 +72,21 @@ export const ROLLOVER_SPEED = 2.5;
 export const ROLLOVER_SPIN = 0.8;
 /** Seconds it must stay inverted + wheel-less + stopped before the run is called. */
 export const ROLLOVER_HOLD = 1.4;
-/** A truck off its wheels (on its side / leaning) at most this upright is "hung up". */
+/** A truck at most this upright (more than ~69.5 deg of tilt) counts as "not upright". */
 export const HANG_UP_UP_Y = 0.35;
-export const HANG_UP_SPEED = 1.0;
+/**
+ * Body speed (mph, the full |v| the snapshot carries) under which a tipped truck counts as at
+ * rest: 2.2 mph = 0.98 m/s. A flank-rested truck measures 0.1-0.55 m/s, so this is rest, not
+ * "slowing down".
+ */
+export const HANG_UP_SPEED = 2.2;
+/** |angular velocity| (rad/s) under which a tipped truck counts as not rocking. */
 export const HANG_UP_SPIN = 0.6;
-/** Seconds a hung-up truck has to stay dead still before the run is called. */
+/**
+ * Seconds a tipped truck has to stay dead still (upY + |v| + |omega|, NO tyre-count term) before
+ * the run is called. Longer than the rollover assist's flank settle (ROLLOVER_ASSIST.flankT), so
+ * a truck that is still being rocked / settled is never ended early.
+ */
 export const HANG_UP_HOLD = 3.0;
 /** upY under which the truck counts as "upside down" for `stats.flipTime`. */
 const FLIP_UP_Y = 0.30;
@@ -216,11 +239,14 @@ export class Game {
     this.timer = Math.max(0, EVENT_TIME - s.clockUsed);
 
     // ---- rollover rule ----
-    // Only a truck that is genuinely finished ends the run: on its lid (upY < -0.5, past 120 deg)
-    // with NO tyre touching and no speed, held for ROLLOVER_HOLD; or hung up off its wheels
-    // (upY < 0.35, at most one tyre down) and dead still for HANG_UP_HOLD. A high wheelie, a
-    // two-wheel save, and a roof touch the driver can rock out of all keep the clock running.
-    // (Save credit itself is recognised by the tracker — it sees the whole tilt history.)
+    // Only a truck that is genuinely finished ends the run, and there are two ways to be finished:
+    // (1) on its lid — upY < -0.5 with NO tyre touching and no speed, held for ROLLOVER_HOLD;
+    // (2) down and stuck — NOT UPRIGHT (upY < 0.35) and NOT MOVING (|v|, |omega|), held for
+    //     HANG_UP_HOLD, whatever the tyres report. (2) is geometry-based on purpose: a truck
+    //     resting on its flank reports 1-2 tyre contacts, so a tyre-count test cannot see it.
+    // A high wheelie, a two-wheel save, a roof touch the driver can rock out of, and a truck that
+    // comes back upright inside the window all keep the clock running: every one of them moves, so
+    // the window resets, and the save itself is credited by the tracker (it sees the tilt history).
     const upY = this.lastUpY;
     const speed = this.lastSpeed;
     const spin = Number.isFinite(snap.angSpeed) ? Math.abs(snap.angSpeed as number) : 0;
@@ -240,12 +266,21 @@ export class Game {
       this.rollover.invertedT = 0;
     }
 
-    // (2) hung up off its wheels: on its side / leaning on a bank, dead still
-    const hungUp = upY < HANG_UP_UP_Y && wheelsDown <= 1 && speed < HANG_UP_SPEED && spin < HANG_UP_SPIN;
+    // (2) down and stuck: NOT upright and NOT moving — attitude and body motion only, deliberately
+    //     NO tyre-count term. A truck resting on its flank reports 1-2 tyre contacts (the skid
+    //     rails carry it), which is exactly what the old `wheelsDown <= 1` test could not see.
+    //     Nothing else changes: if the truck is still rocking (|omega| >= 0.6 rad/s) or sliding
+    //     (|v| >= 0.98 m/s) or comes back upright (upY >= 0.35) the window resets to zero and the
+    //     run goes on — that is the save.
+    const hungUp = upY < HANG_UP_UP_Y && speed < HANG_UP_SPEED && spin < HANG_UP_SPIN;
     if (hungUp) {
       this.rollover.hangT += dt;
       if (this.rollover.hangT >= HANG_UP_HOLD) {
-        this.endRun('rollover', 'truck hung up on its side');
+        // Name the attitude that actually ended it: a lid-down truck whose wheel count kept the
+        // 1.4 s lid clock from firing (a tyre skimming while it lies there) reads as the roof.
+        this.endRun('rollover', upY < ROLLOVER_UP_Y
+          ? 'truck resting on its roof'
+          : 'truck tipped on its side');
         return;
       }
     } else {
