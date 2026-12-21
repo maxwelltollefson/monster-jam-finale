@@ -984,9 +984,26 @@ export function createArena(
   // 42 x 68 superellipse that hugs that field. Another level brings its own stadium in its
   // heightmap (World Finals 25 and Glendale both sculpt their stands into the terrain), so the
   // game's bowl would sit in the middle of the dirt - those tracks get no bowl and no crowd.
-  const crowd = isAllegiant
-    ? buildStadium(scene, mats)
-    : { count: 0, inst: null as unknown as THREE.InstancedMesh };
+  let crowd: { count: number; inst: THREE.InstancedMesh };
+  if (isAllegiant) {
+    crowd = buildStadium(scene, mats);
+  } else {
+    // No bowl - but the heightmap is cropped at the edge of the level's own field, so without a
+    // floor around it the terrain is a slab hanging in a black void. The same concrete apron
+    // buildStadium lays under Allegiant goes in, 20 m larger than the grid on every side.
+    const aw = gb.maxX - gb.minX + 40, ad = gb.maxZ - gb.minZ + 40;
+    const apronMat = makeApronMaterial(mats, Math.round(aw / 6), Math.round(ad / 6));
+    apronMat.polygonOffset = true;
+    apronMat.polygonOffsetFactor = 3;
+    apronMat.polygonOffsetUnits = 3;
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(aw, ad), apronMat);
+    apron.rotation.x = -Math.PI / 2;
+    apron.position.set((gb.minX + gb.maxX) / 2, -0.02, (gb.minZ + gb.maxZ) / 2);
+    apron.receiveShadow = true;
+    apron.name = 'apron';
+    scene.add(apron);
+    crowd = { count: 0, inst: null as unknown as THREE.InstancedMesh };
+  }
 
   // ---------- lights ----------
   const key = new THREE.DirectionalLight(0xfff1dc, 2.7);

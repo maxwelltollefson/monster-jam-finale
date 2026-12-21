@@ -1,0 +1,322 @@
+{
+ "id": "allegiant-2026-racing",
+ "name": "Allegiant 2026 Racing",
+ "sourceZip": "Allegiant2026Fall.zip",
+ "sourceLevel": "Allegiant2026Racing",
+ "importedAt": "2026-12-20T19:30:36",
+ "floorElevation": 40.0,
+ "cell": 0.5,
+ "cols": 180,
+ "rows": 280,
+ "bounds": {
+  "minX": -39.5,
+  "maxX": 50.0,
+  "minZ": -60.0,
+  "maxZ": 79.5
+ },
+ "spawn": {
+  "x": 6.5,
+  "y": 0.074,
+  "z": 12.5
+ },
+ "relief": {
+  "min": 0.0,
+  "max": 3.386
+ },
+ "terrainBlock": "levels/Allegiant2026Racing/main/MissionGroup/BaseAssets/items.level.json",
+ "squareSize": 0.125,
+ "maxHeight": 255.0,
+ "grid": {
+  "cell": 0.5,
+  "vertexBudget": 60000,
+  "cropSamples": [
+   1724,
+   2443,
+   1404,
+   2523
+  ],
+  "clamped": false
+ },
+ "counts": {
+  "props": 3,
+  "propModels": 0,
+  "vehicles": 4,
+  "decals": 336,
+  "decalTiles": 14
+ },
+ "report": {
+  "footprint": "1211 of 1325 ground-evidence points (decal nodes + vehicles + props on the floor), densest 8 m cluster",
+  "propsConverted": [
+   {
+    "model": "blankmap_backdrop",
+    "tris": 14100,
+    "sizeM": [
+     4776.013,
+     71.155,
+     4776.012
+    ],
+    "bytes": 402056
+   }
+  ],
+  "propsFailed": [],
+  "art": [
+   {
+    "shape": "/levels/allegiant2026racing/art/assets/AllegiantStadium/AllegiantStadium.dae",
+    "status": "skipped: too large to convert",
+    "bytes": 746603409
+   },
+   {
+    "shape": "/levels/allegiant2026racing/art/assets/Track/Allegiant26Track.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/art/shapes/quarter_mile_display/display_period.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_6.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_9.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_2.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/art/shapes/quarter_mile_display/display_period.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_0.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_3.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_6.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_1.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_5.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_1.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_0.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_9.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_3.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_3.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_1.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_3.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_8.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_0.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_0.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/art/shapes/quarter_mile_display/display_period.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/art/shapes/quarter_mile_display/display_period.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_6.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_0.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "/levels/Allegiant2026Racing/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+    "status": "stacked: 4 identical placements at one spot (level leftovers)"
+   },
+   {
+    "shape": "blankmap_backdrop",
+    "status": "level art (14100 tris, [4776.013, 71.155, 4776.012] m) - converted, not placed"
+   }
+  ],
+  "decals": {
+   "ok": true,
+   "error": null
+  }
+ }
+}

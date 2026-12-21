@@ -397,6 +397,8 @@ vec3 mjFinite3( vec3 c ) {
   // terrain grid is, so it has to be resolved BEFORE the arena allocates anything.
   const track = await loadTrackDef(selectedTrackId());
   const arena = createArena(scene, ctx, mats, carModels, track);
+  /** Where the arena starts the truck as it is built (the truck is spawned on this below). */
+  const bootSpawn = { x: arena.spawn.x, z: arena.spawn.z };
   // Contact-shadow blobs follow the real terrain: the dirt grid knows the height at any (x, z),
   // ruts included, so a wreck up on the 1.45 m platform gets its blob on the platform instead of
   // 1.4 m below it on the stadium floor.
@@ -745,10 +747,11 @@ vec3 mjFinite3( vec3 c ) {
   }
 
   await arena.ready.catch(() => undefined);
-  // The truck was built before the track's terrain.json arrived (truck.ts wants a ground height
-  // at build time), so it is seated on the real start pad now: arena.spawn came from the track's
-  // meta.json, and on Allegiant that is the same verified (0, -12) platform spot as before.
-  resetTruck();
+  // The truck was built before the track's terrain.json arrived (truck.ts wants a ground height at
+  // build time). A track whose meta.json names its own start pad has moved arena.spawn, so the
+  // truck is seated there now; on Allegiant the pad is the same verified (0, -12) platform spot
+  // it was always on, and the truck is left exactly where the first reset put it.
+  if (Math.hypot(arena.spawn.x - bootSpawn.x, arena.spawn.z - bootSpawn.z) > 0.01) resetTruck();
   // Optional sibling systems: pull them in before the first frame, but never let a slow or
   // missing module hold up the boot (the race caps the wait).
   await Promise.race([

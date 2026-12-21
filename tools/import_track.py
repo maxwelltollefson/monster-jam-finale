@@ -843,6 +843,8 @@ def import_level(zip_path: str, level: str, ter_name: str, track_id: str | None,
                 if o.get("class") != "TSStatic":
                     continue
                 shape = str(o.get("shapeName") or "")
+                if PL.PROP_PACK_TAG in shape:
+                    continue      # parse_level already lists it as a prop (shared prop-pack GLB)
                 member = idx.get(shape.replace("\\", "/").lstrip("/").lower()) \
                     or resolve_in_zip(zf, shape, level, idx)
                 if not member:
@@ -871,6 +873,31 @@ def import_level(zip_path: str, level: str, ter_name: str, track_id: str | None,
                     "key": key, "member": member, "shape": shape, "pos": pos,
                     "rm": o.get("rotationMatrix"), "scale": PL.scale_of(o), "group": g,
                 })
+    # A level that parks a whole prop set at one spot (36 light stands at exactly the same
+    # position, rotation and scale, as Allegiant 2026 Racing does) would draw a pile in the middle
+    # of the dirt. Four or more identical placements of the same model are treated as that pile:
+    # dropped, reported, not placed.
+    stacks = collections.Counter(
+        (p_["key"], round(p_["pos"][0], 1), round(p_["pos"][1], 1), round(p_["pos"][2], 1),
+         tuple(round(v, 2) for v in (rot_to_three(p_["rm"]) or [])),
+         tuple(round(float(v), 2) for v in p_["scale"]))
+        for p_ in raw_placements)
+    piled = {k for k, n in stacks.items() if n >= 4}
+    if piled:
+        kept = []
+        for p_ in raw_placements:
+            sig = (p_["key"], round(p_["pos"][0], 1), round(p_["pos"][1], 1), round(p_["pos"][2], 1),
+                   tuple(round(v, 2) for v in (rot_to_three(p_["rm"]) or [])),
+                   tuple(round(float(v), 2) for v in p_["scale"]))
+            if sig in piled:
+                art.append({"shape": p_["shape"], "status":
+                            "stacked: %d identical placements at one spot (level leftovers)"
+                            % stacks[sig]})
+                continue
+            kept.append(p_)
+        log("  props: %d identical pile placement(s) dropped (level leftovers)"
+            % (len(raw_placements) - len(kept)))
+        raw_placements = kept
     log("  props: %d TSStatic instance(s) in %d candidate model(s) after the size/position gates"
         % (len(raw_placements), len({p_["key"] for p_ in raw_placements})))
 
@@ -925,6 +952,11 @@ def import_level(zip_path: str, level: str, ter_name: str, track_id: str | None,
                             % (rec.get("tris"), rec.get("sizeM"))})
                 continue
             glb_urls[key] = "./assets/tracks/%s/props/%s.glb" % (out_id, key)
+        # a model that converted but was then rejected as level art must not be left in the track
+        keep_files = {os.path.basename(u) for u in glb_urls.values()}
+        for fn in os.listdir(glb_dir):
+            if fn.endswith(".glb") and fn not in keep_files:
+                os.remove(os.path.join(glb_dir, fn))
     elif do_props:
         log("  no level-specific props to convert")
 
@@ -975,7 +1007,14 @@ def import_level(zip_path: str, level: str, ter_name: str, track_id: str | None,
         % (spawn["x"], spawn["z"], spawn["y"]))
 
     # ---- props.json entries -----------------------------------------------------------
+    # Two sources, both kept: the level's own prop-pack placements (parse_level's `props`, which
+    # keep their shared ./assets/models/track/<model>.glb and are what Allegiant's MiniFlip / Pipe
+    # / TrenchBox are) and the level-specific TSStatics converted above.
     props = []
+    for e in props_doc.get("props", []):
+        e = dict(e)
+        e.setdefault("collide", True)
+        props.append(e)
     for p_ in placed:
         rec = next((x for x in glb_report if x["key"] == p_["key"]), None)
         rot3 = rot_to_three(p_["rm"])
@@ -1070,6 +1109,9 @@ def import_level(zip_path: str, level: str, ter_name: str, track_id: str | None,
     entry = {
         "id": out_id, "name": meta["name"], "date": meta["importedAt"][:10],
         "bounds": doc["bounds"], "source": os.path.basename(zip_path),
+        # extra key so --auto knows WHICH level of the zip this row is (ids can be hand-picked,
+        # e.g. the adopted Allegiant track is `allegiant2026`, not `allegiant-2026-freestyle`)
+        "level": level,
     }
     merge_index(entry)
 
@@ -1157,7 +1199,8 @@ def adopt_legacy(force: bool = False) -> dict:
         json.dump(meta, fh, indent=1)
         fh.write("\n")
     merge_index({"id": out_id, "name": meta["name"], "date": meta["importedAt"][:10],
-                 "bounds": meta["bounds"], "source": meta["sourceZip"]})
+                 "bounds": meta["bounds"], "source": meta["sourceZip"],
+                 "level": meta["sourceLevel"]})
     log("adopted the baked Allegiant track -> %s (spawn x %.2f z %.2f)" % (out_dir, spawn["x"], spawn["z"]))
     return meta
 
@@ -1194,9 +1237,31 @@ def import_zip(zip_path: str, levels: list | None = None, track_id: str | None =
     return out
 
 
+def imported_levels() -> set:
+    """{(zip basename, level)} for every track folder already on disk, read from its meta.json.
+
+    This is the honest key: a track id can be hand-picked (`--track-id`, or the adopted
+    `allegiant2026` which is Allegiant2026Freestyle), so the level name in the meta is what says
+    which level of which zip is already in the game."""
+    out = set()
+    if not os.path.isdir(TRACKS_DIR):
+        return out
+    for name in os.listdir(TRACKS_DIR):
+        meta_path = os.path.join(TRACKS_DIR, name, "meta.json")
+        if not os.path.isfile(meta_path):
+            continue
+        try:
+            meta = json.load(open(meta_path, "r", encoding="utf-8"))
+        except Exception:                                           # noqa: BLE001
+            continue
+        if meta.get("sourceZip") and meta.get("sourceLevel"):
+            out.add((meta["sourceZip"], meta["sourceLevel"]))
+    return out
+
+
 def auto_import(do_props: bool = True, do_decals: bool = True, force: bool = False) -> list:
+    have_levels = imported_levels()
     have = {(r_.get("source"), r_.get("id")) for r_ in read_index()}
-    done_sources = {r_.get("source") for r_ in read_index()}
     log("scanning %s for BeamNG level zips ..." % DOWNLOADS)
     results = []
     zips = sorted(f for f in os.listdir(DOWNLOADS) if f.lower().endswith(".zip"))
@@ -1215,7 +1280,8 @@ def auto_import(do_props: bool = True, do_decals: bool = True, force: bool = Fal
         if not found:
             skipped += 1
             continue
-        pending = [(l, t) for l, t in found if (fn, kebab(l)) not in have]
+        pending = [(l, t) for l, t in found
+                   if (fn, l) not in have_levels and (fn, kebab(l)) not in have]
         if not pending and not force:
             log("  %-40s already imported (%d level%s)"
                 % (fn, len(found), "" if len(found) == 1 else "s"))

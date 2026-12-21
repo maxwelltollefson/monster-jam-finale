@@ -74,9 +74,9 @@ const CSS = `
   letter-spacing: .3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #${OVERLAY_ID} .mj-tr-meta { display: block; margin-top: 3px; font-size: 9px;
   letter-spacing: 2.2px; text-transform: uppercase; opacity: .55; }
-#${OVERLAY_ID} .mj-tr-go { flex: 0 0 auto; padding: 8px 12px; border-radius: 999px;
+#${OVERLAY_ID} .mj-tr-go { flex: 0 0 auto; padding: 8px 13px; border-radius: 999px;
   font-size: 9px; font-weight: 900; letter-spacing: 2px; text-transform: uppercase;
-  color: #14110a; background: rgba(255,255,255,.16); }
+  color: #14110a; background: rgba(255,255,255,.34); }
 #${OVERLAY_ID} .mj-tr-row.mj-tr-on .mj-tr-go,
 #${OVERLAY_ID} .mj-tr-row:hover .mj-tr-go { background: linear-gradient(90deg,#ffd400,#ff8a00); }
 #${OVERLAY_ID} .mj-tr-foot { margin-top: 12px; font-size: 9px; letter-spacing: 2px;
