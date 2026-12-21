@@ -114,6 +114,17 @@ export class Dust {
   private readonly live: number[] = [];
   private readonly free: number[] = [];
   private dirty = false;
+  /**
+   * Live-particle ceiling for the frame budget (QualityManager.applyDust → setCap).
+   *
+   * The pool below (`max`, MAX_PARTICLES slots) is the allocation; this is how much of it the
+   * current preset is allowed to keep alive. On the phone presets the quality ladder asks for
+   * 50 % / 35 % of the pool: every live particle is CPU work in update() AND three more
+   * attribute uploads per frame, so half the pool is half the dust bill for a plume the 1x
+   * render barely resolves. Before this existed `max` was readonly and the cap was a no-op, so
+   * main.ts had to halve the update RATE instead (which it still does).
+   */
+  private cap = MAX_PARTICLES;
 
   private vpHeight = DEFAULT_HEIGHT;
   private vpPixelRatio = 1;
@@ -188,12 +199,38 @@ export class Dust {
     return this.live.length;
   }
 
+  /** Live-particle ceiling the current preset is allowed to keep (see `cap`). */
+  get capNow(): number {
+    return this.cap;
+  }
+
+  /**
+   * Set the live-particle ceiling (QualityManager.applyDust passes pool * dustFraction).
+   * Lowering it kills the oldest excess immediately rather than waiting for them to expire, so
+   * the saving starts on the frame the preset changes. Never raises above the pool.
+   */
+  setCap(n: number): void {
+    const next = Math.max(0, Math.min(MAX_PARTICLES, Math.round(Number(n))));
+    if (!Number.isFinite(next)) return;
+    this.cap = next;
+    if (this.live.length > next) {
+      // the tail of `live` is the most recently spawned: drop from the end
+      while (this.live.length > next) {
+        const i = this.live.pop() as number;
+        this.park(i);
+        this.free.push(i);
+      }
+      this.dirty = true;
+    }
+  }
+
   /**
    * Spawn one particle. Silently dropped when the pool is full.
    * `size` is a diameter in metres and `life` is in seconds; both are multiplied by the
    * module tuning constants before they take effect.
    */
   emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, life: number): void {
+    if (this.live.length >= this.cap) return;      // preset ceiling (see setCap), pool as fallback
     const i = this.free.pop();
     if (i === undefined) return;
     const p3 = i * 3;

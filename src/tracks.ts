@@ -36,6 +36,29 @@ export interface TrackIndexRow {
   source?: string;
 }
 
+/**
+ * `meta.json["stadium"]` — the bowl the arena generates around this track (src/stadium.ts), written
+ * by tools/import_track.py from the terrain it just imported. Standing practice: EVERY track gets a
+ * stadium, so the importer computes the footprint once (the superellipse that encloses the dirt plus
+ * `edge`, the terrain height at the bowl line every 360/E degrees so the seating starts on top of
+ * the level's own sculpted stands). The arena can also derive all of this from `bounds`; this block
+ * is what makes it exact.
+ */
+export interface TrackStadium {
+  /** Bowl centre (the middle of the dirt footprint). */
+  cx: number;
+  cz: number;
+  /** Superellipse half axes at the bowl line. */
+  a: number;
+  b: number;
+  /** Superellipse order (4 = ellipse-like, 20+ = rounded rectangle). */
+  n: number;
+  /** Metres between the dirt bounds and the bowl line. */
+  margin: number;
+  /** Terrain height at the bowl line, every 360 / edge.length degrees. */
+  edge: number[];
+}
+
 /** Everything the arena needs before it can allocate the terrain. */
 export interface TrackDef {
   id: string;
@@ -51,6 +74,8 @@ export interface TrackDef {
   floorElevation?: number;
   counts?: { props?: number; vehicles?: number; decals?: number };
   source?: { zip?: string; level?: string };
+  /** The generated stadium's fit (importer-written; the arena falls back to `bounds` alone). */
+  stadium?: TrackStadium;
 }
 
 /** The shape the game shipped with; also the fallback when a track's meta.json cannot be read. */
@@ -230,11 +255,27 @@ export function loadTrackDef(id: string): Promise<TrackDef | null> {
     const sp = meta.spawn;
     const spawn = sp && Number.isFinite(Number(sp.x)) && Number.isFinite(Number(sp.z))
       ? { x: Number(sp.x), y: Number(sp.y) || 0, z: Number(sp.z) } : undefined;
+    // the generated stadium's fit (tools/import_track.py writes it; sanity-checked, never trusted
+    // blindly — a malformed block just means the arena falls back to the footprint bounds)
+    const st = meta.stadium;
+    const stadium: TrackStadium | undefined =
+      st && Number.isFinite(Number(st.a)) && Number.isFinite(Number(st.b)) && Number(st.a) > 1 && Number(st.b) > 1
+        ? {
+            cx: Number.isFinite(Number(st.cx)) ? Number(st.cx) : originX,
+            cz: Number.isFinite(Number(st.cz)) ? Number(st.cz) : originZ,
+            a: Number(st.a), b: Number(st.b),
+            n: Number.isFinite(Number(st.n)) && Number(st.n) >= 2 ? Number(st.n) : 4,
+            margin: Number.isFinite(Number(st.margin)) ? Number(st.margin) : 2.5,
+            edge: Array.isArray(st.edge)
+              ? st.edge.map((v: any) => Number(v)).filter((v: number) => Number.isFinite(v) && v >= 0)
+              : [],
+          }
+        : undefined;
     return {
       id, name: String(meta.name || id),
       cols, rows,
       cellX: cell, cellZ: Number(meta.cellZ) > 0 ? Number(meta.cellZ) : cell,
-      originX, originZ, spawn,
+      originX, originZ, spawn, stadium,
       floorElevation: Number.isFinite(Number(meta.floorElevation)) ? Number(meta.floorElevation) : undefined,
       counts: meta.counts,
       source: { zip: meta.sourceZip, level: meta.sourceLevel },

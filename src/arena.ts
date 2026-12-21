@@ -13,6 +13,7 @@ import {
 } from './trackTerrain';
 import { dressImportedProp, polishPropPlacement, floodLayout } from './trackPolish';
 import { buildTrackDecals } from './trackDecals';
+import { buildStadium } from './stadium';
 import {
   TrackDef, DEFAULT_TRACK_ID, applyTrackShape, decalsUrl, loadTrackTerrain, propsUrl,
   vehiclesUrl,
@@ -498,7 +499,7 @@ function buildCrowd(scene: THREE.Scene, mats: Materials, density: number) {
   return { count, inst };
 }
 
-function buildStadium(scene: THREE.Scene, mats: Materials) {
+function buildAllegiantStadium(scene: THREE.Scene, mats: Materials) {
   // ---- apron ----
   // Concrete surround, tiled with the Allegiant apron set (colour + normal + AO) and sized to
   // reach behind the front wall so no gap can open between the dirt and the stands.
@@ -960,6 +961,24 @@ export interface Arena {
    * change it ever applied). Read by the headless checks as __MJ.arena.boundary.
    */
   boundary: SoftBoundary;
+  /**
+   * The generated stadium (src/stadium.ts): null on Allegiant, which keeps its own hand-fitted
+   * arena. Everything here comes from the track's footprint — no per-track numbers in the code.
+   * Read by the headless checks as __MJ.arena.stadium.
+   */
+  stadium: {
+    generated: true;
+    /** The superellipse the bowl was fitted to, and the numbers the builder derived from it. */
+    bowl: {
+      cx: number; cz: number; a: number; b: number; n: number; margin: number;
+      rows: number; seg: number; perimeter: number; yTop: number; sTop: number;
+    };
+    crowdCount: number;
+    crowdPerSector: number[];
+    crowdTriangles: number;
+    structureTriangles: number;
+    drawCalls: number;
+  } | null;
 }
 
 export function createArena(
@@ -1033,29 +1052,51 @@ export function createArena(
   const boundary = makeSoftBoundary(gb);
   attachSoftBoundary(ctx, boundary);
 
-  // The stadium bowl is Allegiant's: its apron, LED ribbon, seating deck and crowd are sized to a
-  // 42 x 68 superellipse that hugs that field. Another level brings its own stadium in its
-  // heightmap (World Finals 25 and Glendale both sculpt their stands into the terrain), so the
-  // game's bowl would sit in the middle of the dirt - those tracks get no bowl and no crowd.
-  let crowd: { count: number; inst: THREE.InstancedMesh };
+  // The stadium. Allegiant has always had its own hand-fitted arena (the 42 x 68 superellipse below,
+  // built by buildAllegiantStadium), so it keeps it. EVERY OTHER TRACK gets one generated from its
+  // own footprint by src/stadium.ts (standing practice: a track without a stadium is not a
+  // track): same bowl, seat decks/risers/aisles, crowd, roof, videoboard and flood rigs, fitted to
+  // the dirt rectangle by superellipse order, with the seating starting on top of the level's own
+  // sculpted stands (meta.json["stadium"].edge). Its crowd arrives as 8 angular InstancedMeshes so
+  // the frustum can drop the sectors behind the camera.
+  let crowd: { count: number; inst: THREE.InstancedMesh[] };
+  let stadiumInfo: Arena['stadium'] = null;
   if (isAllegiant) {
-    crowd = buildStadium(scene, mats);
+    const a = buildAllegiantStadium(scene, mats);
+    crowd = { count: a.count, inst: a.inst ? [a.inst] : [] };
   } else {
-    // No bowl - but the heightmap is cropped at the edge of the level's own field, so without a
-    // floor around it the terrain is a slab hanging in a black void. The same concrete apron
-    // buildStadium lays under Allegiant goes in, 20 m larger than the grid on every side.
-    const aw = gb.maxX - gb.minX + 40, ad = gb.maxZ - gb.minZ + 40;
-    const apronMat = makeApronMaterial(mats, Math.round(aw / 6), Math.round(ad / 6));
-    apronMat.polygonOffset = true;
-    apronMat.polygonOffsetFactor = 3;
-    apronMat.polygonOffsetUnits = 3;
-    const apron = new THREE.Mesh(new THREE.PlaneGeometry(aw, ad), apronMat);
-    apron.rotation.x = -Math.PI / 2;
-    apron.position.set((gb.minX + gb.maxX) / 2, -0.02, (gb.minZ + gb.maxZ) / 2);
-    apron.receiveShadow = true;
-    apron.name = 'apron';
-    scene.add(apron);
-    crowd = { count: 0, inst: null as unknown as THREE.InstancedMesh };
+    try {
+      const built = buildStadium({ scene, mats }, gb, { fit: track?.stadium ?? null });
+      crowd = { count: built.crowdCount, inst: built.crowdInstances };
+      stadiumInfo = {
+        generated: true,
+        bowl: {
+          cx: built.fit.cx, cz: built.fit.cz, a: built.fit.a, b: built.fit.b, n: built.fit.n,
+          margin: built.fit.margin, rows: built.fit.rows, seg: built.fit.seg,
+          perimeter: built.fit.perimeter, yTop: built.fit.yTop, sTop: built.fit.sTop,
+        },
+        crowdCount: built.crowdCount,
+        crowdPerSector: built.crowdPerSector,
+        crowdTriangles: built.crowdTriangles,
+        structureTriangles: built.triangles,
+        drawCalls: built.meshes.length + built.crowdInstances.length,
+      };
+    } catch (err) {
+      // Never a dead end: a stadium that cannot be built leaves the old concrete apron and no crowd.
+      console.warn('[stadium] generation failed, keeping the bare apron', err);
+      const aw = gb.maxX - gb.minX + 40, ad = gb.maxZ - gb.minZ + 40;
+      const apronMat = makeApronMaterial(mats, Math.round(aw / 6), Math.round(ad / 6));
+      apronMat.polygonOffset = true;
+      apronMat.polygonOffsetFactor = 3;
+      apronMat.polygonOffsetUnits = 3;
+      const apron = new THREE.Mesh(new THREE.PlaneGeometry(aw, ad), apronMat);
+      apron.rotation.x = -Math.PI / 2;
+      apron.position.set((gb.minX + gb.maxX) / 2, -0.02, (gb.minZ + gb.maxZ) / 2);
+      apron.receiveShadow = true;
+      apron.name = 'apron';
+      scene.add(apron);
+      crowd = { count: 0, inst: [] };
+    }
   }
 
   // ---------- lights ----------
@@ -1287,6 +1328,6 @@ export function createArena(
 
   return {
     ready, dirt, cars, crowdCount: crowd.count,
-    crowdInstances: crowd.inst ? [crowd.inst] : [], terrain, spawn, spawnPad, props, boundary,
+    crowdInstances: crowd.inst, terrain, spawn, spawnPad, props, boundary, stadium: stadiumInfo,
   };
 }

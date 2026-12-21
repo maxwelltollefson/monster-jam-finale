@@ -33,6 +33,8 @@ import { PhysicsProbe } from './physicsProbe';
 import { alignDirtMeshToHeightField, createWheelGuard } from './wheelGuard';
 import { LIGHT_RIG, LightRig, applyLightRig } from './lighting';
 import { rolloverAssistStep } from './rolloverAssist';
+import { batchWheels, mergeStaticByMaterial, mergeSummary } from './truckMerge';
+import type { WheelBatch } from './truckMerge';
 
 const FIXED_DT = 1 / 120;
 
@@ -566,6 +568,7 @@ vec3 mjFinite3( vec3 c ) {
   const quality = new QualityManager({
     renderer, composer, bloomPass, smaaPass,
     crowdInstances: crowdTargets,
+    dust,                       // dust.setCap(n) — the real pool ceiling (src/dust.ts)
     scene,
   });
 
@@ -616,6 +619,23 @@ vec3 mjFinite3( vec3 c ) {
   // the phone presets park the key light's shadow box on the truck (setFollowTarget is a no-op
   // on presets with shadowFollow off, i.e. the desktop look is untouched)
   quality.setFollowTarget(truck.root);
+
+  // ---------- draw-call pass: the truck's loose primitives, merged by material ----------
+  // createTruck() hangs ~24 one-off meshes straight on the root (skid plates, coil springs,
+  // clamps, brackets) that use three materials between them — 24 draw calls in the colour pass
+  // and 4 casters in the depth pass, for ~24 k triangles. Merging them into one mesh per
+  // material is 24 -> 3 draws with the geometry, the materials and every placement baked 1:1,
+  // so the picture does not change. (The hero body is merged in its cached prototype —
+  // src/trucks.ts — and the hubs are instanced, see syncWheelBatch below.)
+  try {
+    const primStats = mergeStaticByMaterial(truck.root, {
+      skip: (m) => m.parent !== truck.root,   // the loose root primitives only, never a subtree
+      disposeSources: true,
+    });
+    if (primStats.groups) console.info(mergeSummary('truck primitives', primStats));
+  } catch (e) {
+    console.warn('[merge] truck primitives left as they were', e);
+  }
 
   // ---------- static-scene freeze + the truck's shadow-caster budget ----------
   // Two costs the renderer pays every frame for objects that never move:
@@ -1581,8 +1601,21 @@ vec3 mjFinite3( vec3 c ) {
     if (hudLast.rpm !== v && (el = hudEl('rpm'))) { hudLast.rpm = v; el.textContent = v; }
     v = String(tel.gear);
     if (hudLast.gear !== v && (el = hudEl('gear'))) { hudLast.gear = v; el.textContent = v; }
-    v = `${Math.min(100, (tel.rpm / TRUCK.maxRPM) * 100).toFixed(0)}%`;
-    if (hudLast.rpmBar !== v && (el = hudEl('rpmBar'))) { hudLast.rpmBar = v; el.style.width = v; }
+    // The rpm bar is a COMPOSITED update, not a layout one: index.html styles `.bar > i` at
+    // width 0 %, and rewriting style.width every tick invalidated layout for the HUD row. The
+    // element is stretched to the full track once and then scaled with transform: scaleX(),
+    // which the compositor does on the GPU. The gradient lands on exactly the same pixels: a
+    // width of k% painted the gradient across k% of the track, and scaleX(k) paints it across
+    // the full track and squeezes it into the same k%.
+    v = Math.min(100, Math.max(0, (tel.rpm / TRUCK.maxRPM) * 100)).toFixed(0);
+    if (hudLast.rpmBar !== v && (el = hudEl('rpmBar'))) {
+      hudLast.rpmBar = v;
+      if (el.style.width !== '100%') {
+        el.style.width = '100%';
+        el.style.transformOrigin = 'left center';
+      }
+      el.style.transform = `scaleX(${(Number(v) / 100).toFixed(3)})`;
+    }
     const avg = tel.suspIn.reduce((a: number, b: number) => a + b, 0) / 4;
     v = avg.toFixed(1);
     if (hudLast.susp !== v && (el = hudEl('susp'))) { hudLast.susp = v; el.textContent = v; }
@@ -1834,6 +1867,31 @@ vec3 mjFinite3( vec3 c ) {
   /** Frames since boot (parity drives the half-rate dust update). */
   let frameId = 0;
 
+  // ---------- draw-call pass: the four hubs, instanced (src/truckMerge.ts) ----------
+  // truck.ts mounts the same Firestone wheel GLB on all four hubs as independent clones: 8
+  // materials x 4 hubs = 32 draw calls in the colour pass and 32 in the depth pass, for one
+  // wheel's worth of geometry under four different transforms. batchWheels() replaces them with
+  // one InstancedMesh per wheel material (8 draws each pass) whose four instance matrices are
+  // rewritten from the hub transforms every frame. It can only run once the GLB has replaced the
+  // procedural tire (an async swap in truck.ts), so it is retried every ~0.5 s until it lands.
+  let wheelBatch: WheelBatch | null = null;
+  let wheelProbeFrame = -30;
+  function syncWheelBatch(): void {
+    if (!wheelBatch) {
+      if (frameId - wheelProbeFrame < 30) return;      // ~0.5 s at 60 fps between retries
+      wheelProbeFrame = frameId;
+      try {
+        wheelBatch = batchWheels(truck.root);
+      } catch (e) {
+        console.warn('[merge] wheel batching left the hubs as they were', e);
+        wheelProbeFrame = 1e9;                          // do not retry a failure every half second
+        return;
+      }
+      if (!wheelBatch) return;
+    }
+    wheelBatch.update();
+  }
+
   function stepFrame() {
     const now = performance.now();
     frameId++;
@@ -1897,6 +1955,7 @@ vec3 mjFinite3( vec3 c ) {
     const alpha = acc <= 0 ? 0 : (acc >= FIXED_DT ? 1 : acc / FIXED_DT);
     applyInterpolatedTransform(truck, alpha);
     truck.updateWheels();
+    syncWheelBatch();             // hub instance matrices from the transforms just written
     arena.dirt.flush();
     wheelGuard.update(dt);        // no drawn tyre or shell corner below the dirt (rendering only)
     const tel = truck.telemetry(); // ONE telemetry read per frame (updateCamera used to take a 2nd)

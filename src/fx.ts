@@ -13,6 +13,14 @@ export class Fireworks {
   private maxLife: Float32Array;
   private cursor = 0;
   private mesh: THREE.Points;
+  /**
+   * Live sparks. Nothing fires until a run ENDS (main.ts bursts four shells from the scorecard),
+   * but the old update() walked all 1,400 slots every frame and the Points was submitted to the
+   * GPU every frame with `frustumCulled = false` — 1,400 vertex shader invocations per frame for
+   * a buffer in which every particle sits at y = -999. The counter makes both free: no loop, and
+   * the object is invisible (skipped by the renderer entirely) whenever the sky is empty.
+   */
+  private aliveCount = 0;
 
   constructor(scene: THREE.Scene) {
     this.pos = new Float32Array(MAX_P * 3);
@@ -36,13 +44,21 @@ export class Fireworks {
     });
     this.mesh = new THREE.Points(this.geo, mat);
     this.mesh.frustumCulled = false;
+    this.mesh.name = 'fireworks';
+    this.mesh.visible = false;          // nothing has fired yet
     scene.add(this.mesh);
+  }
+
+  /** Sparks currently in the air (0 = nothing drawn, nothing integrated). */
+  get alive(): number {
+    return this.aliveCount;
   }
 
   burst(x: number, y: number, z: number, color: THREE.Color, count = 260, speed = 15) {
     for (let n = 0; n < count; n++) {
       const i = this.cursor;
       this.cursor = (this.cursor + 1) % MAX_P;
+      if (this.life[i] <= 0) this.aliveCount++;      // a slot that was already burning is reused, not added
       this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.acos(2 * Math.random() - 1);
@@ -58,9 +74,17 @@ export class Fireworks {
       this.col[i * 3 + 1] = color.g * jitter;
       this.col[i * 3 + 2] = color.b * jitter;
     }
+    if (this.aliveCount > 0 && !this.mesh.visible) this.mesh.visible = true;
+    (this.geo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+    (this.geo.getAttribute('color') as THREE.BufferAttribute).needsUpdate = true;
   }
 
   update(dt: number) {
+    if (this.aliveCount <= 0) {
+      // idle: no loop over 1,400 slots, and the Points is not even submitted
+      if (this.mesh.visible) this.mesh.visible = false;
+      return;
+    }
     const pos = this.pos, vel = this.vel, life = this.life, col = this.col;
     let any = false;
     for (let i = 0; i < MAX_P; i++) {
@@ -68,6 +92,7 @@ export class Fireworks {
       any = true;
       life[i] -= dt;
       if (life[i] <= 0) {
+        this.aliveCount--;
         pos[i * 3 + 1] = -999;
         col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = 0;
         continue;
@@ -82,6 +107,10 @@ export class Fireworks {
       col[i * 3] *= 0.2 + f * 0.8 + 0.02;
       col[i * 3 + 1] *= 0.2 + f * 0.8 + 0.02;
       col[i * 3 + 2] *= 0.2 + f * 0.8 + 0.02;
+    }
+    if (this.aliveCount <= 0) {
+      this.aliveCount = 0;
+      this.mesh.visible = false;
     }
     if (any) {
       (this.geo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;

@@ -366,6 +366,90 @@ def choose_cell(bounds: tuple, square: float, budget: int = VERT_BUDGET):
     return CELL_LADDER[-1]
 
 
+# --------------------------------------------------------------------------- stadium fit
+# STANDING RULE (user, Dec 2026): every track gets a stadium. src/stadium.ts builds it in the game
+# from the track's own footprint; the numbers it needs are computed HERE, from the terrain that was
+# just imported, so `--auto` + a reload gives a brand new upload a stadium with no code changes:
+
+STADIUM_MARGIN = 2.5            # metres of apron between the dirt bounds and the bowl line
+STADIUM_ORDER_LADDER = (4, 6, 8, 12, 16, 20, 24, 32, 48, 64)
+
+
+def terrain_grid(doc: dict):
+    """(cols, rows, cellX, cellZ, originX, originZ, bounds) from a terrain.json document."""
+    cols, rows = int(doc["cols"]), int(doc["rows"])
+    cellx = float(doc.get("cellX") or doc.get("cell") or 0.5)
+    cellz = float(doc.get("cellZ") or doc.get("cell") or cellx)
+    ox, oz = float(doc["originX"]), float(doc["originZ"])
+    b = doc.get("bounds")
+    if not (isinstance(b, dict) and all(k in b for k in ("minX", "maxX", "minZ", "maxZ"))):
+        b = {"minX": ox, "maxX": r(ox + (cols - 1) * cellx),
+             "minZ": oz, "maxZ": r(oz + (rows - 1) * cellz)}
+    return cols, rows, cellx, cellz, ox, oz, b
+
+
+def stadium_fit(bounds: dict, margin: float = STADIUM_MARGIN) -> dict:
+    """Superellipse on the footprint centre, ordered so it ENCLOSES the whole dirt rectangle.
+
+    The arena's soft boundary is the dirt rectangle, so the truck can reach any point of it: the
+    bowl line has to sit outside every corner or the bowl would cut into drivable dirt. The order
+    `n` is the smallest one whose outline does that, which is what turns a long footprint into a
+    rounded rectangle (n 16-20) and a compact one into an ellipse-like bowl (n 4-8)."""
+    cx = (bounds["minX"] + bounds["maxX"]) / 2.0
+    cz = (bounds["minZ"] + bounds["maxZ"]) / 2.0
+    hx = max(6.0, (bounds["maxX"] - bounds["minX"]) / 2.0)
+    hz = max(6.0, (bounds["maxZ"] - bounds["minZ"]) / 2.0)
+    a, b = hx + margin, hz + margin
+    n = STADIUM_ORDER_LADDER[-1]
+    for cand in STADIUM_ORDER_LADDER:
+        if (hx / a) ** cand + (hz / b) ** cand <= 1.0:
+            n = cand
+            break
+    return {"cx": r(cx, 3), "cz": r(cz, 3), "a": r(a, 3), "b": r(b, 3), "n": n, "margin": margin}
+
+
+def stadium_block(doc: dict) -> dict:
+    """meta.json["stadium"] - the bowl the game generates around this track (src/stadium.ts)."""
+    fit = stadium_fit(terrain_grid(doc)[6])
+    fit["kind"] = "superellipse"
+    fit["generatedBy"] = "tools/import_track.py"
+    fit["note"] = ("the arena builds this track's stadium from this block (src/stadium.ts): a "
+                   "superellipse that encloses the dirt footprint, with `margin` metres of apron "
+                   "between the dirt edge and the inner barrier.")
+    return fit
+
+
+def refresh_stadium() -> int:
+    """Recompute meta.json["stadium"] for every track already on disk (no re-import, no conversion).
+
+    The same block `--auto` writes for a new upload; it exists so the tracks imported before the
+    stadium rule get their stadium without re-running the slow prop conversion."""
+    n = 0
+    if not os.path.isdir(TRACKS_DIR):
+        return 0
+    for name in sorted(os.listdir(TRACKS_DIR)):
+        d = os.path.join(TRACKS_DIR, name)
+        tpath, mpath = os.path.join(d, "terrain.json"), os.path.join(d, "meta.json")
+        if not (os.path.isfile(tpath) and os.path.isfile(mpath)):
+            continue
+        doc = json.load(open(tpath, "r", encoding="utf-8"))
+        meta = json.load(open(mpath, "r", encoding="utf-8"))
+        if not doc.get("heights"):
+            log("  %-28s no heights, skipped" % name)
+            continue
+        blk = stadium_block(doc)
+        meta["stadium"] = blk
+        with open(mpath, "w", encoding="utf-8") as fh:
+            json.dump(meta, fh, indent=1)
+            fh.write("\n")
+        log("  %-28s stadium bowl: a %.2f  b %.2f  n %d  margin %.1f  (dirt half %.2f x %.2f)"
+            % (name, blk["a"], blk["b"], blk["n"], blk["margin"],
+               blk["a"] - blk["margin"], blk["b"] - blk["margin"]))
+        n += 1
+    log("stadium block written for %d track(s)" % n)
+    return n
+
+
 def pick_spawn(terrain_doc: dict) -> dict:
     """Flattest node near the middle of the footprint -> { x, y, z } in three.js metres."""
     cols, rows = terrain_doc["cols"], terrain_doc["rows"]
@@ -1087,6 +1171,8 @@ def import_level(zip_path: str, level: str, ter_name: str, track_id: str | None,
         "relief": {"min": doc["minHeight"], "max": doc["maxHeight"]},
         "terrainBlock": terrain["terrainBlockMember"],
         "squareSize": terrain["square"], "maxHeight": terrain["max_h"],
+        # the stadium the game generates around this track (src/stadium.ts): fit + terrain edge
+        "stadium": stadium_block(doc),
         "grid": {"cell": cell, "vertexBudget": VERT_BUDGET,
                  "cropSamples": doc["cropSamples"], "clamped": doc["clamped"]},
         "counts": {"props": len(props), "propModels": len(glb_urls),
@@ -1193,6 +1279,9 @@ def adopt_legacy(force: bool = False) -> dict:
                    "decals": doc.get("roadCount", 0), "decalTiles": len(doc.get("tiles", []))},
         "spawnNote": "verified arena spawn (flat top of the central platform)",
         "adoptedFrom": "public/assets/track (baked by parse_ter.py / parse_level.py / convert_decals.py)",
+        # the fit is written for every track so the practice is uniform; the arena keeps its own
+        # hand-fitted Allegiant bowl (buildAllegiantStadium) and ignores this block for `allegiant2026`
+        "stadium": stadium_block(terr),
         "report": {"note": "copied as baked; props keep the shared ./assets/models/track/*.glb path"},
     }
     with open(os.path.join(out_dir, "meta.json"), "w", encoding="utf-8") as fh:
@@ -1318,6 +1407,8 @@ def main(argv=None) -> int:
     ap.add_argument("--list", action="store_true", help="print the track index")
     ap.add_argument("--adopt-legacy", action="store_true",
                     help="copy the baked Allegiant track into tracks/allegiant2026")
+    ap.add_argument("--stadium", action="store_true",
+                    help="recompute meta.json[\"stadium\"] for every track already on disk")
     ap.add_argument("--levels", default=None, help="comma separated level names to import")
     ap.add_argument("--track-id", default=None, help="override the generated track id")
     ap.add_argument("--no-props", action="store_true", help="skip prop .dae -> .glb conversion")
@@ -1341,6 +1432,9 @@ def main(argv=None) -> int:
     if a.adopt_legacy:
         adopt_legacy(a.force)
         print_index()
+        return 0
+    if a.stadium:
+        refresh_stadium()
         return 0
     if a.auto:
         res = auto_import(not a.no_props, not a.no_decals, a.force)

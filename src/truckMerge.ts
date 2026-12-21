@@ -1,0 +1,378 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+
+/**
+ * Draw-call merging for the truck subtree.
+ *
+ * Measured on the iPhone proxy (390x844, dpr 2, CPU throttle 4x, driving): the truck was 96 of
+ * the ~122 main-pass draw calls and 71 of the ~155 shadow-pass ones — 170 meshes and 5
+ * InstancedMeshes, when there are only ~20 distinct materials on the whole vehicle. Every mesh
+ * is a draw call, and at 4x throttle a draw call costs ~10 us of CPU submission (the frame was
+ * submission-bound, not fill-bound: render() alone was 13 ms of a 27 ms frame with the whole
+ * scene rendered at 195x422 px).
+ *
+ * Two tools, both of them "how it is submitted" only — no geometry, material or transform of
+ * anything visible changes:
+ *
+ *   mergeStaticByMaterial()  every static mesh sharing ONE material instance becomes one mesh
+ *                            with the same material, the source triangles baked into a merged
+ *                            BufferGeometry. The hero body goes 28 meshes -> 10 (one per material
+ *                            slot: body panels, bolts, fibreglass liner, lexan, lens/lights) and
+ *                            the truck's loose chassis primitives 24 -> 3.
+ *   batchWheels()            the four hub groups hold identical copies of the Firestone wheel;
+ *                            one InstancedMesh per wheel material, count 4, matrices written from
+ *                            the four hub transforms each frame → 32 meshes -> 8 draws.
+ *
+ * Rules that keep this invisible:
+ *  - Only meshes that share the SAME material object are merged, so no material state changes.
+ *  - Transparent materials are never merged: three sorts transparent objects per object, and
+ *    merging re-orders the blend. (The lexan panes are one mesh per material anyway.)
+ *  - Merged meshes inherit castShadow / receiveShadow / renderOrder from their sources, so the
+ *    two-sided shell (inner fibreglass liner after the painted shell) and the glass offset keep
+ *    working exactly as before.
+ *  - The geometry signature (attribute names, item sizes, array types, index type, morphs) must
+ *    match, so mergeGeometries() can never fail mid-way and log an error.
+ *  - Nothing invisible is touched, and nothing that has children (a merged parent would move its
+ *    children with it).
+ */
+
+export interface MergeStats {
+  /** Meshes examined. */
+  meshesIn: number;
+  /** Meshes still in the tree afterwards (merged + untouched). */
+  meshesOut: number;
+  /** Groups that were actually merged. */
+  groups: number;
+  /** Draw calls saved. */
+  saved: number;
+  /** Groups left alone (incompatible signatures, single mesh, transparent…). */
+  skipped: number;
+}
+
+export interface MergeOpts {
+  /** Return true to leave this mesh (and its subtree) exactly as it is. */
+  skip?: (mesh: THREE.Mesh) => boolean;
+  /** Where the merged meshes are attached (default: `root`). */
+  parent?: THREE.Object3D;
+  /** Dispose the source geometries once they are merged. Default false (they may be shared). */
+  disposeSources?: boolean;
+  /** Drop groups that the merge left empty. Default true. */
+  pruneEmpty?: boolean;
+}
+
+/** Everything mergeGeometries() requires to be identical across the parts. */
+function sigOf(g: THREE.BufferGeometry): string {
+  const parts: string[] = [];
+  const attrs: any = g.attributes || {};
+  for (const name of Object.keys(attrs).sort()) {
+    const a = attrs[name];
+    parts.push(`${name}:${a.itemSize}:${a.normalized ? 1 : 0}:${a.array ? a.array.constructor.name : '?'}`);
+  }
+  const idx = g.index ? `i:${(g.index as any).array.constructor.name}` : 'n';
+  const morphs = g.morphAttributes ? Object.keys(g.morphAttributes).length : 0;
+  return parts.join(';') + '|' + idx + '|' + morphs;
+}
+
+function isIdentity(m: THREE.Matrix4): boolean {
+  const e = m.elements;
+  const I = IDENTITY.elements;
+  for (let i = 0; i < 16; i++) if (Math.abs(e[i] - I[i]) > 1e-6) return false;
+  return true;
+}
+const IDENTITY = new THREE.Matrix4();
+
+/** True when this mesh and every ancestor up to `root` is visible. */
+function visibleInTree(mesh: THREE.Object3D, root: THREE.Object3D): boolean {
+  let o: THREE.Object3D | null = mesh;
+  while (o) {
+    if (!o.visible) return false;
+    if (o === root) return true;
+    o = o.parent;
+  }
+  return true;
+}
+
+/**
+ * Merge every static mesh under `root` that shares a material into one mesh per material.
+ *
+ * The merged mesh is attached to `opts.parent ?? root` with an identity transform: every source
+ * triangle is baked into root-local space, so the result is pixel-identical to the meshes it
+ * replaces. Returns counts and a one-line console summary the caller can log.
+ */
+export function mergeStaticByMaterial(root: THREE.Object3D, opts: MergeOpts = {}): MergeStats {
+  const stats: MergeStats = { meshesIn: 0, meshesOut: 0, groups: 0, saved: 0, skipped: 0 };
+  if (!root) return stats;
+  const parent = opts.parent ?? root;
+
+  root.updateMatrixWorld(true);
+  const invRoot = new THREE.Matrix4();
+  try { invRoot.copy(root.matrixWorld).invert(); } catch { invRoot.identity(); }
+
+  // material (object identity) + geometry signature -> the meshes that could become one
+  const groups = new Map<any, Map<string, THREE.Mesh[]>>();
+  const candidates: THREE.Mesh[] = [];
+  root.traverse((o: any) => {
+    if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh) return;
+    if (o.children && o.children.length) return;          // never merge a node that parents anything
+    if (!visibleInTree(o, root)) return;
+    if (Array.isArray(o.material) || !o.material) return;
+    const m: any = o.material;
+    if (m.transparent === true || m.depthWrite === false) { stats.meshesIn++; stats.skipped++; return; }
+    if (m.isShaderMaterial) return;
+    if (opts.skip && opts.skip(o)) { stats.meshesIn++; stats.skipped++; return; }
+    stats.meshesIn++;
+    candidates.push(o);
+    let bySig = groups.get(m);
+    if (!bySig) { bySig = new Map(); groups.set(m, bySig); }
+    const sig = sigOf(o.geometry);
+    const list = bySig.get(sig);
+    if (list) list.push(o); else bySig.set(sig, [o]);
+  });
+
+  let removed = 0;
+  const emptiedParents = new Set<THREE.Object3D>();
+  const tmp = new THREE.Matrix4();
+
+  for (const [material, bySig] of groups) {
+    for (const [, meshes] of bySig) {
+      if (meshes.length < 2) { stats.skipped++; continue; }
+      // bake every part into root-local space
+      const parts: THREE.BufferGeometry[] = [];
+      let ok = true;
+      for (const mesh of meshes) {
+        const g = mesh.geometry.clone();
+        tmp.multiplyMatrices(invRoot, mesh.matrixWorld);
+        if (!isIdentity(tmp)) g.applyMatrix4(tmp);
+        parts.push(g);
+      }
+      const merged = parts.length > 1 ? mergeGeometries(parts, false) : null;
+      if (!merged) {
+        for (const p of parts) { try { p.dispose(); } catch { /* ignore */ } }
+        stats.skipped++;
+        ok = false;
+        continue;
+      }
+      for (const p of parts) { try { p.dispose(); } catch { /* ignore */ } }
+
+      const any = (fn: (m: THREE.Mesh) => boolean): boolean => {
+        for (const m of meshes) if (fn(m)) return true;
+        return false;
+      };
+      const out = new THREE.Mesh(merged, material as THREE.Material);
+      out.name = `${(material as any).name || 'material'}#merged`;
+      out.castShadow = any((m) => m.castShadow);
+      out.receiveShadow = any((m) => m.receiveShadow);
+      // The two-sided shell draws its inner liner after the painted shell; renderOrder is a
+      // per-OBJECT property, so it has to travel with the merged mesh.
+      let ro = 0;
+      for (const m of meshes) if (m.renderOrder > ro) ro = m.renderOrder;
+      out.renderOrder = ro;
+      out.matrixAutoUpdate = false;
+      out.matrix.identity();
+      out.frustumCulled = true;
+      out.userData = { mjMergedFrom: meshes.length };
+      parent.add(out);
+
+      for (const mesh of meshes) {
+        const p = mesh.parent;
+        if (p) { p.remove(mesh); emptiedParents.add(p); removed++; }
+        if (opts.disposeSources) { try { mesh.geometry.dispose(); } catch { /* ignore */ } }
+      }
+      stats.groups++;
+      stats.saved += meshes.length - 1;
+    }
+  }
+
+  // Groups that only ever held merged meshes are now empty: drop them so the per-frame
+  // updateMatrixWorld() walk and the shadow-pass traversal have less to do.
+  if (opts.pruneEmpty !== false) {
+    for (const p of emptiedParents) {
+      let o: THREE.Object3D | null = p;
+      while (o && o !== root && o !== parent && o.children.length === 0) {
+        const up = o.parent;
+        if (up) up.remove(o);
+        o = up;
+      }
+    }
+  }
+
+  stats.meshesOut = candidates.length - removed;
+  return stats;
+}
+
+// ---------------------------------------------------------------- wheels ----
+
+export interface WheelBatch {
+  /** The InstancedMeshes that replaced the hub meshes (one per wheel material). */
+  meshes: THREE.InstancedMesh[];
+  /** Hub groups batched. */
+  hubs: number;
+  /** Draw calls saved per pass (main and shadow). */
+  saved: number;
+  /** Rewrite the instance matrices from the current hub transforms. Call once per frame. */
+  update(): void;
+  dispose(): void;
+}
+
+export interface WheelBatchOpts {
+  /** Hub group name pattern (truck.ts builds them as `wheel-0..3`). */
+  nameRe?: RegExp;
+}
+
+/**
+ * Replace the four hubs' separate meshes with one InstancedMesh per wheel material.
+ *
+ * truck.ts mounts the same Firestone wheel GLB on all four hubs as independent clones: 8
+ * materials × 4 hubs = 32 draw calls (and 32 in the shadow pass) for one wheel's worth of
+ * geometry, because every hub is the same mesh under a different transform. Batching them keeps
+ * the geometry and materials untouched — only the hub transform (which updateWheels() writes on
+ * the group, plus the model node's outboard rotation and the tire-pressure scale) moves into a
+ * shared instanceMatrix that is rewritten once per frame.
+ *
+ * Returns null when the hubs are not (yet) identical copies, e.g. while the procedural tire is
+ * still in place — the caller retries later.
+ */
+export function batchWheels(root: THREE.Object3D, opts: WheelBatchOpts = {}): WheelBatch | null {
+  const nameRe = opts.nameRe ?? /^wheel-\d+$/;
+  if (!root) return null;
+  root.updateMatrixWorld(true);
+  const hubs = root.children.filter((c) => nameRe.test(c.name || ''));
+  if (hubs.length < 2) return null;
+
+  interface Part { material: any; geometry: THREE.BufferGeometry; }
+  interface HubPlan { group: THREE.Object3D; parts: Map<any, Part>; chainNodes: THREE.Object3D[]; }
+
+  const plans: HubPlan[] = [];
+  let refMats: any[] | null = null;
+
+  for (const group of hubs) {
+    const invGroup = new THREE.Matrix4();
+    try { invGroup.copy(group.matrixWorld).invert(); } catch { return null; }
+    const parts = new Map<any, Part>();
+    let chainNodes: THREE.Object3D[] | null = null;
+    let bail = false;
+
+    group.traverse((o: any) => {
+      if (bail) return;
+      if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh) return;
+      if (!visibleInTree(o, group)) return;
+      if (Array.isArray(o.material) || !o.material) return;
+      const m: any = o.material;
+      if (m.transparent === true || m.depthWrite === false) return;
+      if (!isIdentity(o.matrix)) { bail = true; return; }         // needs a bake: leave it alone
+      if (parts.has(m)) { bail = true; return; }                  // two meshes, one material: unexpected
+      // The whole hub is driven by ONE instance matrix, so every part must see the same transform
+      // between its geometry and the hub group. The GLB nests the tire, the rim and the planetary
+      // under their own (identity) GLTF nodes, so only the non-identity links are kept: what is
+      // left on every hub is the wheel model node that truck.ts rotates outboard and scales with
+      // tire pressure. Identity intermediates never animate, so they cannot desync later.
+      if (o.matrixAutoUpdate) o.updateMatrix();
+      const nodes: THREE.Object3D[] = [];
+      let p: THREE.Object3D | null = o.parent;
+      while (p && p !== group) {
+        if (p.matrixAutoUpdate) p.updateMatrix();
+        if (!isIdentity(p.matrix)) nodes.unshift(p);
+        p = p.parent;
+      }
+      if (p !== group) { bail = true; return; }
+      if (chainNodes === null) chainNodes = nodes;
+      else if (chainNodes.length !== nodes.length || chainNodes.some((n, i) => n !== nodes[i])) {
+        bail = true; return;
+      }
+      parts.set(m, { material: m, geometry: o.geometry });
+    });
+
+    if (bail || !parts.size || chainNodes === null) return null;
+    if (refMats === null) refMats = [...parts.keys()];
+    else if (refMats.length !== parts.size || refMats.some((m) => !parts.has(m))) return null;
+    plans.push({ group, parts, chainNodes });
+  }
+
+  if (!refMats || !refMats.length) return null;
+  // one geometry object per material across all hubs: the GLB prototype is cloned per hub and
+  // three's clone() shares geometry, so this is what makes instancing possible at all
+  for (const m of refMats) {
+    const g = plans[0].parts.get(m)!.geometry;
+    for (let i = 1; i < plans.length; i++) {
+      if (plans[i].parts.get(m)!.geometry !== g) return null;
+    }
+  }
+
+  const count = plans.length;
+  // one shared instanceMatrix buffer for every material: 4 matrices, uploaded once per frame
+  const inst = new THREE.InstancedBufferAttribute(new Float32Array(count * 16), 16);
+  inst.setUsage(THREE.DynamicDrawUsage);
+  const meshes: THREE.InstancedMesh[] = [];
+  const parent = root;
+  for (const m of refMats) {
+    const first = plans[0].parts.get(m)!;
+    const im = new THREE.InstancedMesh(first.geometry, m, count);
+    im.name = `${m.name || 'wheel'}#inst`;
+    im.instanceMatrix = inst;               // shared: one upload feeds every material
+    im.castShadow = true;
+    im.receiveShadow = true;
+    im.frustumCulled = false;               // the hubs ride the truck, always near the camera
+    im.matrixAutoUpdate = false;
+    im.matrix.identity();
+    parent.add(im);
+    meshes.push(im);
+  }
+
+  // hide the per-hub meshes: they keep their matrices (updateWheels() still writes them) and cost
+  // nothing while invisible
+  let hidden = 0;
+  for (const plan of plans) {
+    plan.group.traverse((o: any) => {
+      if (o.isMesh && plan.parts.has(o.material) && o.visible) { o.visible = false; hidden++; }
+    });
+  }
+
+  const chain = new THREE.Matrix4();
+  const hubM = new THREE.Matrix4();
+  const out = new THREE.Matrix4();
+
+  const update = (): void => {
+    for (let i = 0; i < count; i++) {
+      const plan = plans[i];
+      // updateWheels() writes position/quaternion on the hub group; compose its local matrix
+      // here so the instance is drawn from THIS frame's hub transform, not last frame's.
+      if (plan.group.matrixAutoUpdate) plan.group.updateMatrix();
+      hubM.copy(plan.group.matrix);
+      chain.identity();
+      for (let n = 0; n < plan.chainNodes.length; n++) {
+        const node = plan.chainNodes[n];
+        if (node.matrixAutoUpdate) node.updateMatrix();
+        chain.multiply(node.matrix);
+      }
+      out.multiplyMatrices(hubM, chain);
+      // instanceMatrix is shared by every material mesh, so the four matrices are written once
+      for (let k = 0; k < 16; k++) inst.array[i * 16 + k] = out.elements[k];
+    }
+    inst.needsUpdate = true;
+  };
+  update();
+
+  console.info(
+    `[merge] wheels: ${plans.reduce((n, p) => n + p.parts.size, 0)} hub meshes -> ${meshes.length} ` +
+    `instanced draws (${hidden} hub meshes hidden, ${count} hubs)`,
+  );
+
+  return {
+    meshes,
+    hubs: count,
+    saved: plans.reduce((n, p) => n + p.parts.size, 0) - meshes.length,
+    update,
+    dispose() {
+      for (const im of meshes) {
+        try { im.removeFromParent(); im.dispose(); } catch { /* ignore */ }
+      }
+      meshes.length = 0;
+    },
+  };
+}
+
+/** One-line summary for the boot log / probes. */
+export function mergeSummary(what: string, s: MergeStats): string {
+  return `[merge] ${what}: ${s.meshesIn} meshes -> ${s.meshesOut} (${s.groups} groups merged, ` +
+    `${s.saved} draw calls saved, ${s.skipped} left alone)`;
+}

@@ -33,5 +33,16 @@
  "adoptedFrom": "public/assets/track (baked by parse_ter.py / parse_level.py / convert_decals.py)",
  "report": {
   "note": "copied as baked; props keep the shared ./assets/models/track/*.glb path"
+ },
+ "stadium": {
+  "cx": 0.0,
+  "cz": 1.0,
+  "a": 42.5,
+  "b": 67.5,
+  "n": 16,
+  "margin": 2.5,
+  "kind": "superellipse",
+  "generatedBy": "tools/import_track.py",
+  "note": "the arena builds this track's stadium from this block (src/stadium.ts): a superellipse that encloses the dirt footprint, with `margin` metres of apron between the dirt edge and the inner barrier."
  }
 }

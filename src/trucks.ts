@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeStaticByMaterial, mergeSummary } from './truckMerge';
 
 /**
  * Truck catalog + hero-body loading.
@@ -590,6 +591,23 @@ async function loadBodyProto(url: string): Promise<BodyProto | null> {
     }
     if (!model) return null;
 
+    // ---- draw-call pass: one mesh per material slot, in the PROTOTYPE -------------------
+    // The Beam-Monsters body is 28 meshes (8 painted panels, 6 fibreglass liners, 7 bolt
+    // clusters, lexan, two lenses, two bulb sets) sharing 10 materials, all at identity
+    // transforms — 28 draw calls in the colour pass and 28 more in the shadow pass for 60 k
+    // triangles. Merging by material here, once per family, means every clone inherits the
+    // 10-mesh tree: geometry is shared and the per-instance livery swap (applyTruckSkin)
+    // still finds its BM_Body_* slot by name, because the material objects are untouched.
+    // Transparent slots (lexan) are left alone — see src/truckMerge.ts.
+    const preMerge = new Set<THREE.BufferGeometry>();
+    model.traverse((o: any) => { if (o.isMesh && o.geometry) preMerge.add(o.geometry); });
+    let mergeStats = { meshesIn: 0, meshesOut: 0, groups: 0, saved: 0, skipped: 0 };
+    try {
+      mergeStats = mergeStaticByMaterial(model);
+    } catch (e) {
+      console.warn(`[trucks] body merge skipped for ${url}`, e);
+    }
+
     const geometries = new Set<THREE.BufferGeometry>();
     const textures = new Set<THREE.Texture>();
     const materials = new Set<THREE.Material>();
@@ -609,6 +627,13 @@ async function loadBodyProto(url: string): Promise<BodyProto | null> {
         }
       }
     });
+    // the source panels' buffers are referenced by nothing now that the merged parts replaced
+    // them: upload no orphans (the merged geometry carries its own copy of the vertices)
+    for (const g of preMerge) {
+      if (!geometries.has(g)) { try { g.dispose(); } catch { /* ignore */ } }
+    }
+    if (mergeStats.groups) console.info(mergeSummary(`body ${url.split('/').slice(-2).join('/')}`, mergeStats));
+
     const proto: BodyProto = { key: url, scene: model, geometries, textures, materials, live: 0 };
     protoList.push(proto);
     trimProtos();

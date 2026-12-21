@@ -374,5 +374,16 @@
    "ok": true,
    "error": null
   }
+ },
+ "stadium": {
+  "cx": -13.25,
+  "cz": -71.0,
+  "a": 81.75,
+  "b": 41.0,
+  "n": 16,
+  "margin": 2.5,
+  "kind": "superellipse",
+  "generatedBy": "tools/import_track.py",
+  "note": "the arena builds this track's stadium from this block (src/stadium.ts): a superellipse that encloses the dirt footprint, with `margin` metres of apron between the dirt edge and the inner barrier."
  }
 }

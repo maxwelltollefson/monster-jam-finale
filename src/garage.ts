@@ -1725,7 +1725,11 @@ class Garage {
       renderer.toneMappingExposure = 1.12;
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      // PCFShadowMap, not PCFSoftShadowMap: three r187 removed the soft variant and logs a
+      // console warning when it is assigned ("PCFSoftShadowMap has been deprecated"). The studio
+      // key light's own `shadow.radius = 3` still widens the PCF kernel, and main.ts has used
+      // PCFShadowMap since the perf pass, so the preview matches the game.
+      renderer.shadowMap.type = THREE.PCFShadowMap;
     } catch (e) { console.warn('[garage] renderer setup issue', e); }
 
     const scene = new THREE.Scene();

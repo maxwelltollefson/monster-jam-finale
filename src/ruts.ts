@@ -310,20 +310,42 @@ export function buildDirt(
     }
   };
 
+  /**
+   * Upload only the rows that changed.
+   *
+   * `attr.needsUpdate = true` re-sends the WHOLE buffer: 42,021 vertices x 3 floats x 3 attributes
+   * = 1.5 MB through bufferSubData for a rut a couple of cells wide (docs/PERF.md P0 #2). The
+   * dirty rect spans rows minJ..maxJ and every row of the grid is contiguous, so the changed
+   * vertices are one contiguous slice of the array: [minJ * cols, (maxJ+1) * cols). One
+   * addUpdateRange() per attribute narrows the upload to those rows — typically a few hundred
+   * floats instead of 126 k. three clears the ranges once it has uploaded them.
+   */
+  const uploadRows = (attr: THREE.BufferAttribute, j0: number, j1: number): void => {
+    const from = Math.max(0, j0);
+    const to = Math.min(NZ, j1);
+    if (to < from) return;
+    const start = from * cols * 3;
+    const count = (to - from + 1) * cols * 3;
+    attr.addUpdateRange(start, count);
+    attr.needsUpdate = true;
+  };
+
   const flush: Dirt['flush'] = () => {
     if (!dirty) return;
-    for (let j = minJ; j <= maxJ; j++) {
-      for (let i = minI; i <= maxI; i++) {
+    const j0 = minJ, j1 = maxJ, i0 = minI, i1 = maxI;
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
         const k = j * cols + i;
         pos[k * 3 + 1] = grid.heights[k] + delta[k];
         shade(k);
       }
     }
     // normals one cell wider than the vertices that moved, so the rut edge slopes correctly
-    writeNormals(Math.max(0, minI - 1), Math.min(NX, maxI + 1), Math.max(0, minJ - 1), Math.min(NZ, maxJ + 1));
-    posAttr.needsUpdate = true;
-    colAttr.needsUpdate = true;
-    nrmAttr.needsUpdate = true;
+    const n0 = Math.max(0, j0 - 1), n1 = Math.min(NZ, j1 + 1);
+    writeNormals(Math.max(0, i0 - 1), Math.min(NX, i1 + 1), n0, n1);
+    uploadRows(posAttr, j0, j1);
+    uploadRows(colAttr, j0, j1);
+    uploadRows(nrmAttr, n0, n1);
     dirty = false;
     minI = NX; maxI = 0; minJ = NZ; maxJ = 0;
   };
