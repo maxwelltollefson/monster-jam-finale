@@ -13,6 +13,15 @@
  *   - It only fires on a truck that is inverted (up.y < -0.6), has NO tyre on the ground, is at
  *     rest, and is within three metres of the dirt — a truck in the air mid-flip is never
  *     touched, so a saved flip is still the driver's.
+ *   - IT STANDS DOWN WHILE THE DRIVER IS ON THE PEDALS. A truck that is on its SIDE (from ~37 deg
+ *     off inverted, up.y -0.82, and above) with the throttle or the steering above 0.08 is a save
+ *     in progress, and every torque in this module — the tipping torque, the settle damper and the
+ *     horizontal scrub — is scaled by `gain` = 1 - (smoothed input gate) x (off-the-roof blend),
+ *     so it fades to nothing over ~0.12 s rather than switching. Measured on a truck at 105 deg
+ *     with the throttle held: the settle damper's torque in the on-its-side band drops from
+ *     114.6 kN m to 6 N m (0 steps above 1 kN m), which is what "it fights me when I try to save
+ *     it" was. Flat on the roof the gate is open again: the wheels are 1.9 m in the air and the
+ *     pedals do nothing, so the assist may still roll the truck off its lid.
  *   - The side is decided by the rollover momentum: the roll rate about the truck's own forward
  *     axis at the moment it went inverted, falling back to the decaying roll integral, then to
  *     the lateral velocity, and finally to a yaw-derived side. Never random, never per frame.

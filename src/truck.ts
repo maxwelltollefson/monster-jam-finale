@@ -515,8 +515,30 @@ const DAMPER_FORCE_CAP = 30000;        // N
 //   (zero slope at its entry, saturating at BUMP_FORCE) adds on top — the 3 m drop used to reach
 //   0.174 m of travel, i.e. through the 0.20 m stop.
 /** Body up-axis over which the shocks blend from the flank load to the full gas load. */
-const SIDE_UP_LO = 100.0;
-const SIDE_UP_HI = 200.0;
+const SIDE_UP_LO = 0.15;
+const SIDE_UP_HI = 0.45;
+/**
+ * LOAD PATH: a shock can only hold the chassis up along the direction the ground pushes, so the
+ * force is scaled by |shock axis . contact normal| — the smoothstep band below. With the truck
+ * upright this is 1 (and on a bank it is 1 even though the up-axis is not vertical, because the
+ * normal tilts with the surface); with the truck on its flank the ray is horizontal and the
+ * normal vertical, so it goes to 0.
+ *
+ * WHY IT IS NEEDED ON TOP OF THE UP-AXIS BLEND. Measured at 92 deg of roll on the start pad: the
+ * two low wheels report `HasContact() = true, GetSuspensionLength() = 0.000 m,
+ * HasHitHardPoint() = true` with a VERTICAL contact normal — the tire is not compressed, its mount
+ * is 0.4 m inside the dirt, and the ray is cast sideways from down there. The gas law reads that
+ * as a shock at full bump: 36.9 kN of gas force plus the bump stop, per wheel, shoved sideways
+ * along the ray. Even spread over the up-axis blend that is 99 kN of sideways shove and it threw
+ * the truck 6.1 m into the air at 8.9 rad/s (measured; with the spring forced to zero the same
+ * pose only rolls over gently at 2.8 rad/s and 0.34 m/s of vertical speed). The alignment gate
+ * says the physical half of that: a shock lying on its side carries nothing.
+ *
+ * (The residual 2.8 rad/s roll-up is Jolt's own hard-point impulse on the buried tire, which is
+ * the wheel-cast geometry rather than the suspension — see the note in the flank-rest report.)
+ */
+const LOAD_PATH_LO = 0.50;
+const LOAD_PATH_HI = 0.85;
 /** Fraction of the ride rate the shocks still carry with the truck lying on its flank. */
 const FLANK_SPRING_FRAC = 0.15;
 /** s — low-pass time constant on the suspension length (the spring reads this travel). */
@@ -567,6 +589,15 @@ const K_SECANT_MAX = 1.5e6;
 // gate holds). Parked on a 0.6 m ledge it sits 1.1 deg flatter than before (articulation intact).
 const ROLL_DAMPING = 24000;            // N m per rad/s of body roll rate
 const ROLL_DAMP_MAX_TORQUE = 18000;    // N m — cap on one step's roll torque
+/**
+ * Fraction of the roll damper that stays on with the truck on its flank (the rest fades in with
+ * the upright blend). A roll off the flank is exactly the roll mode this damper exists for: with
+ * it fully gated off, the truck rolled up from 92-120 deg at 4.4-4.9 rad/s and hopped 0.2 m off
+ * its own springs; a damped roll arrives on its wheels instead of bouncing onto them. It is a
+ * damper — it can only ever remove energy — and 18 kN m is ten times less than the rollover
+ * assist's settle damper, so a driver rocking the truck back up still owns the rock.
+ */
+const ROLL_DAMP_FLANK = 0.35;
 // ------------------------------------------------------------- wheel brakes ----
 //
 // 9000 N·m a wheel is 10.7 kN at the 0.8382 m tire radius — right ON the grip limit, so the wheels
@@ -669,6 +700,15 @@ export function smoothBlend(x: number, lo: number, hi: number): number {
  */
 export function sideSpringBlend(upY: number): number {
   return smoothBlend(upY, SIDE_UP_LO, SIDE_UP_HI);
+}
+
+/**
+ * How much of a shock's push can hold the chassis up: |shock axis . contact normal| — 1 with the
+ * wheel squarely under the truck (and still 1 on a bank, where the normal tilts with the truck),
+ * 0 with the truck lying on its flank and the ray cast sideways into the dirt. See LOAD_PATH_LO.
+ */
+export function loadPathBlend(axisDotNormal: number): number {
+  return smoothBlend(Math.abs(axisDotNormal), LOAD_PATH_LO, LOAD_PATH_HI);
 }
 
 /**
@@ -824,6 +864,7 @@ export interface Truck {
     damper: number[];     // signed damper force applied, N
     k: number[];          // secant stiffness handed to Jolt, N/m
     contact: number[];    // contact blend per wheel, 0..1
+    path: number[];       // load-path blend per wheel, 0..1 (see LOAD_PATH_LO)
   };
   /** Push a tuning into the live Jolt vehicle (see the implementation for what goes where). */
   applyTuning(tuning: TruckTuning): void;
@@ -1861,6 +1902,7 @@ export function createTruck(
     damper: [0, 0, 0, 0],
     k: [0, 0, 0, 0],
     contact: [0, 0, 0, 0],
+    path: [0, 0, 0, 0],
   };
   /** Scratch vector for the damper force (one per truck, no per-step allocation). */
   const damperForceVec = new Jolt.Vec3(0, 0, 0);
@@ -1889,6 +1931,9 @@ export function createTruck(
     suspDiag.upY = upY;
     suspDiag.side = side;
     suspDiag.antiRoll = side;
+    // the body's up axis in world space (the shock axis — all four wheels share it)
+    const upXw = 2 * (qx * qy - qw * qz);
+    const upZw = 2 * (qy * qz + qw * qx);
     // Anti-roll bars are impulses proportional to (left length - right length): on the flank one
     // side is buried and the other is in the air, so the bars hammer the body there — they now
     // fade with the same blend instead of being switched off and on.
@@ -1937,10 +1982,22 @@ export function createTruck(
 
       // ---- 4. THE SPRING: the gas law with both end stops, blended flank <-> upright ----
       const fGas = suspensionForceAt(filtLen[i], hz, load, tuning.rideHeight, maxLen, minLen);
-      // On the flank what is left is FLANK_SPRING_FRAC of the ride rate over the same lever — a
-      // soft spring, so the buried mounts settle the truck onto its shell instead of launching it.
+      // The flank branch: FLANK_SPRING_FRAC of the ride rate over the same lever. It is what the
+      // loaded shock has left while the chassis is standing on its shell, and with the load-path
+      // blend below it is zero once the shock is genuinely lying on its side — the truck then
+      // rests on the shell collider and the wheels do nothing at all.
       const fFlank = FLANK_SPRING_FRAC * gasRideRate(hz) * Math.max(0, refLen - filtLen[i]);
-      const fCmd = (fFlank + (fGas - fFlank) * side) * cb;
+      // ---- 4b. THE LOAD PATH: how much of the shock's push can hold the chassis up at all. With
+      //          the truck upright this is 1 (and 1 on a bank, where the normal tilts with the
+      //          truck); lying on its flank the ray is cast sideways into the dirt and it is 0, so
+      //          a shock that is not carrying anything cannot shove the chassis over (see
+      //          LOAD_PATH_LO).
+      let loadPath = 0;
+      if (touched) {
+        const n = wheel.GetContactNormal();
+        loadPath = loadPathBlend(n.GetX() * upXw + n.GetY() * upY + n.GetZ() * upZw);
+      }
+      const fCmd = (fFlank + (fGas - fFlank) * side) * cb * loadPath;
       // Jolt pushes k * (refLen - length) with ITS OWN instantaneous length, so the lever in the
       // denominator is the raw one: the force that lands on the chassis is then exactly fCmd, and a
       // flicker in the ray length never reaches it.
@@ -1950,11 +2007,12 @@ export function createTruck(
       spring.mStiffness = Number.isFinite(fCmd) ? Math.min(fCmd / lever, K_SECANT_MAX) : 0;
 
       // ---- 5. THE DAMPER: a force on the chassis at the tyre contact, asymmetric and digressive,
-      //         scaled by the same two blends so it cannot appear or vanish in a step.
+      //         scaled by the same blends so it cannot appear or vanish in a step.
       // Positive shaft speed = the shock is COMPRESSING (the body moving down toward the wheel), so
       // the shock pushes the body back UP along the contact normal; extending, it pulls it down.
       const mag = damperForce(shaftVel[i], hz,
-        shaftVel[i] >= 0 ? tuning.compressionDamping : tuning.reboundDamping) * cb * side;
+        shaftVel[i] >= 0 ? tuning.compressionDamping : tuning.reboundDamping)
+        * cb * side * loadPath;
       if (mag > 1) {
         const n = wheel.GetContactNormal();
         const s = shaftVel[i] >= 0 ? 1 : -1;
@@ -1968,13 +2026,17 @@ export function createTruck(
       suspDiag.damper[i] = shaftVel[i] >= 0 ? mag : -mag;
       suspDiag.k[i] = spring.mStiffness;
       suspDiag.contact[i] = cb;
+      suspDiag.path[i] = loadPath;
     }
 
     // ---- roll damper (see the ROLL_DAMPING block): a torque about the forward axis that opposes
     // the body's roll rate. Faded in on the upright blend and on the number of LOADED wheels (not
-    // a count of contacts), so it neither cuts in on the flank nor switches on with the second
-    // tyre — a truck being rocked back onto its wheels keeps its air control and its roll freedom.
-    const rollGain = side * smoothBlend(loaded, 1, 2);
+    // a count of contacts), with a floor of ROLL_DAMP_FLANK that stays on with the truck on its
+    // flank: the roll off a flank is exactly this damper's mode, and undamped it arrived on its
+    // wheels at 4.4-4.9 rad/s and hopped 0.2 m off its own springs. A truck being rocked back onto
+    // its wheels keeps its roll freedom (18 kN m is a tenth of the rollover assist's damper, and
+    // that one now stands down whenever the driver is on the pedals).
+    const rollGain = (ROLL_DAMP_FLANK + (1 - ROLL_DAMP_FLANK) * side) * smoothBlend(loaded, 1, 2);
     if (rollGain > 0.001) {
       // the body's forward axis in world space: local +Z through the body quaternion
       const fx = 2 * (qx * qz + qw * qy);
