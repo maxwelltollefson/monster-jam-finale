@@ -1,0 +1,923 @@
+#!/usr/bin/env python3
+"""Author the RACE lanes of the racing tracks, and prove them on a top-down map.
+
+The lanes in `public/assets/tracks/<id>/racing.json` used to be DERIVED: a Dijkstra walk
+through a 0.5 m traversability raster of the imported terrain. That produced a line that is
+technically connected and technically drivable, and looks nothing like a Monster Jam racing
+route - the player drove it and said it is "not even close to the correct path".
+
+So the racing line is now AUTHORED, the way a track builder lays it out:
+
+  * a closed two-lane loop on the drivable dirt, walked round the field the way Monster Jam
+    racing actually runs: a real start/finish straight with both lanes side by side, sweepers
+    at the ends, the long leg of the field used for the long straight, and the route taken
+    through the big open lanes rather than threaded between obstacles;
+  * corners with a radius the truck can hold under power (>= 8-12 m, truck lock is 5.32 m);
+  * lanes 6-8 m apart centre to centre, sampled every 2 m;
+  * the sculpted dirt ramps / jumps are left as optional features in the OPEN area beside the
+    lane, never a lane that has to fly over a ramp the AI cannot land.
+
+Usage (from the repo root):
+
+    python tools/build_race_lanes.py map                # top-down maps of both racing tracks
+    python tools/build_race_lanes.py map --lanes        # ... with the racing.json lanes on top
+    python tools/build_race_lanes.py build              # write racing.json for both tracks
+    python tools/build_race_lanes.py verify             # re-check what is on disk
+
+The maps go to the scratch folder (default below, override with --out) and are drawn from:
+  * terrain.json  : shaded relief of the imported dirt heightmap + contour rings
+  * props.json    : the track's own props, drawn as their footprint boxes
+  * vehicles.json : the crush cars / buses the level places
+  * meta.json     : the stadium bowl fit (a superellipse around the dirt rectangle)
+  * racing.json   : the lanes (only with --lanes, or after `build`)
+
+Nothing here touches the game: the importer (`tools/import_track.py`) calls
+`racing_lanes_are_authored()` and leaves an authored layout alone, so a re-import cannot
+overwrite a hand-laid route.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import sys
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TRACKS = os.path.join(REPO, "public", "assets", "tracks")
+DEFAULT_OUT = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")),
+                           "hermes", "cache", "scratch", "mj", "raceline")
+
+RACING_TRACKS = ("allegiant-2026-racing", "world-finals-25-racing")
+
+# --------------------------------------------------------------------------- terrain grid
+
+
+class Terrain:
+    """The imported heightmap: heights[row*cols + col] at (originX + col*cellX, originZ + row*cellZ)."""
+
+    def __init__(self, track_id: str):
+        self.id = track_id
+        d = json.load(open(os.path.join(TRACKS, track_id, "terrain.json"), "r", encoding="utf-8"))
+        self.doc = d
+        self.cols = int(d["cols"])
+        self.rows = int(d["rows"])
+        self.cellx = float(d["cellX"])
+        self.cellz = float(d["cellZ"])
+        self.x0 = float(d["originX"])
+        self.z0 = float(d["originZ"])
+        self.h = d["heights"]
+        self.minX = self.x0
+        self.maxX = self.x0 + (self.cols - 1) * self.cellx
+        self.minZ = self.z0
+        self.maxZ = self.z0 + (self.rows - 1) * self.cellz
+        self.hmax = float(max(self.h))
+
+    def height(self, x: float, z: float) -> float:
+        """Bilinear height at (x, z); clamps at the grid edge."""
+        fx = (x - self.x0) / self.cellx
+        fz = (z - self.z0) / self.cellz
+        i = min(max(int(math.floor(fx)), 0), self.cols - 2)
+        j = min(max(int(math.floor(fz)), 0), self.rows - 2)
+        tx = min(max(fx - i, 0.0), 1.0)
+        tz = min(max(fz - j, 0.0), 1.0)
+        c = self.cols
+        h00 = self.h[j * c + i]
+        h10 = self.h[j * c + i + 1]
+        h01 = self.h[(j + 1) * c + i]
+        h11 = self.h[(j + 1) * c + i + 1]
+        return (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz
+
+    def grade(self, x: float, z: float, d: float = 0.75) -> float:
+        """Steepest gradient (m per m) around (x, z), central differences."""
+        gx = (self.height(x + d, z) - self.height(x - d, z)) / (2 * d)
+        gz = (self.height(x, z + d) - self.height(x, z - d)) / (2 * d)
+        return math.hypot(gx, gz)
+
+    def bounds(self):
+        return (self.minX, self.maxX, self.minZ, self.maxZ)
+
+
+def load_json(track_id: str, name: str):
+    p = os.path.join(TRACKS, track_id, name)
+    if not os.path.isfile(p):
+        return None
+    return json.load(open(p, "r", encoding="utf-8"))
+
+
+# --------------------------------------------------------------------------- footprints
+
+
+def prop_boxes(track_id: str) -> list:
+    """Every prop of the track as a plan box: {id, x, z, sx, sz, yaw, h, kind}."""
+    doc = load_json(track_id, "props.json") or {}
+    out = []
+    for e in doc.get("props") or []:
+        pos = e.get("pos") or [0, 0, 0]
+        sz = e.get("sizeM")
+        yaw = float(e.get("yawDeg") or 0.0)
+        sc = e.get("scale") or 1.0
+        if isinstance(sc, (int, float)):
+            scv = (float(sc), float(sc), float(sc))
+        else:
+            scv = (float(sc[0]), float(sc[1]), float(sc[2]))
+        if sz:
+            sx, sy, szm = float(sz[0]) * scv[0], float(sz[1]) * scv[1], float(sz[2]) * scv[2]
+        else:
+            sx, sy, szm = 3.0 * scv[0], 1.0 * scv[1], 4.0 * scv[2]
+        out.append({"id": str(e.get("id") or e.get("model") or "prop"), "kind": "prop",
+                    "x": float(pos[0]), "z": float(pos[2]), "sx": sx, "sz": szm,
+                    "yaw": math.radians(yaw), "h": sy, "y": float(pos[1])})
+    return out
+
+
+def vehicle_boxes(track_id: str) -> list:
+    """Crush cars / buses: a 5.2 x 2.1 m plan box at each vehicle's pose."""
+    doc = load_json(track_id, "vehicles.json") or {}
+    lst = doc if isinstance(doc, list) else (doc.get("vehicles") or [])
+    out = []
+    for i, e in enumerate(lst):
+        pos = e.get("pos") or [0, 0, 0]
+        var = str(e.get("variant") or "car")
+        long_ = 11.5 if "bus" in var or "fire" in var else 5.2
+        wide = 2.6 if "bus" in var or "fire" in var else 2.1
+        sc = float(e.get("scale") or 1.0) if isinstance(e.get("scale"), (int, float)) else 1.0
+        out.append({"id": "%s#%d" % (var, i), "kind": "car", "x": float(pos[0]), "z": float(pos[2]),
+                    "sx": wide * sc, "sz": long_ * sc, "yaw": math.radians(float(e.get("yawDeg") or 0.0)),
+                    "h": 1.6, "y": float(pos[1])})
+    return out
+
+
+def decal_ribbons(track_id: str) -> list:
+    """The level's own painted ground: [{m, w, pts, g}] from decals.json.
+
+    `m` is the material: BM_Paint_* / BM_Dirt_Track / BM_Dirt_Smooth ribbons 5-8 m wide are the
+    painted RACING SURFACE the level author laid out, BM_Paint_Side* the lane edges, BM_Chalk_Real
+    the 0.8 m chalk lines (berm outlines), BM_MTtreads the monster-truck tread marks.
+    `n` is a flat [x, y, z] node list in the three.js frame (z = -BeamNG y).
+    """
+    d = load_json(track_id, "decals.json") or {}
+    out = []
+    for e in d.get("roads") or []:
+        n = e.get("n") or []
+        pts = [(float(n[i]), float(n[i + 2])) for i in range(0, len(n) - 2, 3)]
+        if len(pts) < 2:
+            continue
+        w = e.get("w") or [1.0, 1.0]
+        out.append({"m": str(e.get("m") or ""), "g": str(e.get("g") or ""),
+                    "w": float(w[0] or 1.0), "pts": pts})
+    return out
+
+
+def paint_kind(m: str) -> str:
+    """Classify a decal material: 'surface' (drivable racing paint), 'edge', 'chalk', 'tread'."""
+    if m.startswith("BM_Chalk"):
+        return "chalk"
+    if m.startswith("BM_MTtreads"):
+        return "tread"
+    if m.startswith("BM_Paint_Side"):
+        return "edge"
+    if m.startswith("BM_Paint_Base") or m in ("BM_Dirt_Track", "BM_Dirt_Smooth"):
+        return "surface"
+    return "other"
+
+
+def level_gates(track_id: str) -> dict:
+    """The level's own DragTriggersL/R gates, straight from the source zip (cached).
+
+    Returns {side: {start: rec, finish: rec, cp: [rec ...]}} with rec = {name, box=(cx, cz, hx, hz)}.
+    These are the level author's own course markers: the authored lanes must pass through them
+    in order, which is what makes a route "the level's route" rather than a guess.
+    """
+    cache = os.path.join(DEFAULT_OUT, "_gates_%s.json" % track_id)
+    if os.path.isfile(cache):
+        try:
+            return json.load(open(cache, "r", encoding="utf-8"))
+        except Exception:                                           # noqa: BLE001
+            pass
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import zipfile
+        import import_track as it
+        meta = load_json(track_id, "meta.json") or {}
+        zp = os.path.join(it.DOWNLOADS, str(meta.get("sourceZip") or ""))
+        level = meta.get("sourceLevel")
+        if not (level and os.path.isfile(zp)):
+            return {}
+        with zipfile.ZipFile(zp) as zf:
+            raw = it.racing_triggers(zf, str(level))
+    except Exception as e:                                          # noqa: BLE001
+        print("  gates: %s" % e)
+        return {}
+    out = {}
+    for side, g in raw.items():
+        rec = {}
+        if "start" in g:
+            rec["start"] = {"name": g["start"]["name"], "box": list(g["start"]["box"])}
+        if "finish" in g:
+            rec["finish"] = {"name": g["finish"]["name"], "box": list(g["finish"]["box"])}
+        rec["cp"] = [{"name": c["name"], "box": list(c["box"])} for c in g.get("cp") or []]
+        out[side] = rec
+    os.makedirs(DEFAULT_OUT, exist_ok=True)
+    json.dump(out, open(cache, "w", encoding="utf-8"), indent=1)
+    return out
+
+
+def box_corners(b):
+    cx, cz, c, s = b["x"], b["z"], math.cos(b["yaw"]), math.sin(b["yaw"])
+    hx, hz = b["sx"] / 2.0, b["sz"] / 2.0
+    return [(cx + c * dx - s * dz, cz + s * dx + c * dz)
+            for dx, dz in ((-hx, -hz), (hx, -hz), (hx, hz), (-hx, hz))]
+
+
+# --------------------------------------------------------------------------- map render
+
+
+def render_map(track_id: str, out_path: str, lanes: bool = True, px_per_m: float = 8.0,
+               extra_polylines: list | None = None, title: str | None = None,
+               paint: bool = True, gates: bool = True) -> str:
+    """Top-down shaded-relief map of one racing track with the lanes drawn on it."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    T = Terrain(track_id)
+    meta = load_json(track_id, "meta.json") or {}
+    props = prop_boxes(track_id)
+    cars = vehicle_boxes(track_id)
+    rdoc = load_json(track_id, "racing.json") if lanes else None
+
+    x0, x1, z0, z1 = T.bounds()
+    pad = 6.0
+    x0 -= pad; x1 += pad; z0 -= pad; z1 += pad
+    W = int(round((x1 - x0) * px_per_m))
+    H = int(round((z1 - z0) * px_per_m))
+
+    def P(x, z):
+        return ((x - x0) * px_per_m, (z - z0) * px_per_m)
+
+    img = Image.new("RGB", (W, H), (18, 18, 22))
+    draw = ImageDraw.Draw(img)
+
+    # ---- shaded relief of the dirt, one pixel at a time (bilinear sample + NW light)
+    hmax = max(1e-6, T.hmax)
+    light = (-0.62, -0.62, 0.48)
+    ln = math.sqrt(sum(v * v for v in light))
+    light = tuple(v / ln for v in light)
+    px = img.load()
+    for py in range(H):
+        zz = z0 + (py + 0.5) / px_per_m
+        for pxi in range(W):
+            xx = x0 + (pxi + 0.5) / px_per_m
+            if not (T.minX <= xx <= T.maxX and T.minZ <= zz <= T.maxZ):
+                continue
+            h = T.height(xx, zz)
+            d = 0.4
+            gx = (T.height(xx + d, zz) - T.height(xx - d, zz)) / (2 * d)
+            gz = (T.height(xx, zz + d) - T.height(xx, zz - d)) / (2 * d)
+            nx, ny, nz = -gx, 1.0, -gz
+            n = math.sqrt(nx * nx + ny * ny + nz * nz)
+            lam = max(0.0, (nx * light[0] + ny * light[1] + nz * light[2]) / n)
+            # base tint: dirt brown, brighter as the relief rises
+            t = min(1.0, h / hmax)
+            base = (78 + 55 * t, 62 + 48 * t, 44 + 34 * t)
+            k = 0.42 + 0.78 * lam
+            px[pxi, py] = (min(255, int(base[0] * k)), min(255, int(base[1] * k)),
+                           min(255, int(base[2] * k)))
+
+    # ---- contour rings every 0.5 m so the ramps / jumps / banks read clearly
+    step = 0.5
+    for py in range(0, H - 1, 2):
+        zz = z0 + (py + 0.5) / px_per_m
+        for pxi in range(0, W - 1, 2):
+            xx = x0 + (pxi + 0.5) / px_per_m
+            if not (T.minX <= xx <= T.maxX and T.minZ <= zz <= T.maxZ):
+                continue
+            h = T.height(xx, zz)
+            h2 = T.height(xx + 0.5, zz + 0.5)
+            if math.floor(h / step) != math.floor(h2 / step):
+                r, g, b = px[pxi, py]
+                px[pxi, py] = (min(255, int(r * 0.72)), min(255, int(g * 0.72)), min(255, int(b * 0.78)))
+
+    # ---- 10 m grid + labels
+    try:
+        font = ImageFont.truetype("C:/Windows/Fonts/arial.ttf", 13)
+        fsm = ImageFont.truetype("C:/Windows/Fonts/arial.ttf", 11)
+        fbig = ImageFont.truetype("C:/Windows/Fonts/arialbd.ttf", 17)
+    except Exception:                                               # noqa: BLE001
+        font = fsm = fbig = ImageFont.load_default()
+
+    gx0 = math.ceil(x0 / 10.0) * 10.0
+    gz0 = math.ceil(z0 / 10.0) * 10.0
+    k = gx0
+    while k <= x1:
+        a = P(k, z0); b = P(k, z1)
+        draw.line([a, b], fill=(70, 70, 92), width=1)
+        draw.text((a[0] + 2, 3), "%d" % k, fill=(150, 150, 200), font=fsm)
+        draw.text((a[0] + 2, H - 16), "%d" % k, fill=(150, 150, 200), font=fsm)
+        k += 10.0
+    k = gz0
+    while k <= z1:
+        a = P(x0, k); b = P(x1, k)
+        draw.line([a, b], fill=(70, 70, 92), width=1)
+        draw.text((3, a[1] + 1), "%d" % k, fill=(150, 150, 200), font=fsm)
+        draw.text((W - 34, a[1] + 1), "%d" % k, fill=(150, 150, 200), font=fsm)
+        k += 10.0
+
+    # ---- the drivable rectangle (soft boundary limit = dirt edge inset by the truck reach)
+    reach = 2.4
+    lim = [(T.minX + reach, T.minZ + reach), (T.maxX - reach, T.minZ + reach),
+           (T.maxX - reach, T.maxZ - reach), (T.minX + reach, T.maxZ - reach)]
+    draw.line([P(*p) for p in lim] + [P(*lim[0])], fill=(120, 200, 255), width=2)
+    draw.line([P(T.minX, T.minZ), P(T.maxX, T.minZ), P(T.maxX, T.maxZ), P(T.minX, T.maxZ),
+               P(T.minX, T.minZ)], fill=(90, 130, 165), width=1)
+
+    # ---- stadium bowl fit (superellipse): the inner barrier the truck must stay off
+    st = meta.get("stadium") or {}
+    if st.get("a") and st.get("b"):
+        cx, cz, a, bb, n = st["cx"], st["cz"], st["a"], st["b"], st.get("n", 16)
+        pts = []
+        for i in range(181):
+            t = 2 * math.pi * i / 180
+            ct, s = math.cos(t), math.sin(t)
+            pts.append(P(cx + a * math.copysign(abs(ct) ** (2.0 / n), ct),
+                         cz + bb * math.copysign(abs(s) ** (2.0 / n), s)))
+        draw.line(pts, fill=(210, 120, 255), width=2)
+
+    # ---- the level's own painted racing surface (decals.json): the strongest evidence of the
+    # route the level author laid out
+    if paint:
+        ribbons = decal_ribbons(track_id)
+        order = {"surface": 0, "tread": 1, "edge": 2, "chalk": 3, "other": 4}
+        for r in sorted(ribbons, key=lambda r: order[paint_kind(r["m"])]):
+            k = paint_kind(r["m"])
+            if k == "other":
+                continue
+            pts = [P(*p) for p in r["pts"]]
+            if k == "surface":
+                draw.line(pts, fill=(30, 110, 210), width=max(2, int(r["w"] * px_per_m)), joint="curve")
+            elif k == "tread":
+                draw.line(pts, fill=(190, 90, 220), width=max(2, int(r["w"] * px_per_m * 0.7)),
+                          joint="curve")
+            elif k == "edge":
+                draw.line(pts, fill=(235, 235, 235), width=max(1, int(r["w"] * px_per_m * 0.25)),
+                          joint="curve")
+            elif k == "chalk":
+                draw.line(pts, fill=(150, 150, 150), width=1)
+
+    # ---- the level's own course gates (DragTriggersL/R): start / checkpoints / finish beam
+    if gates:
+        g = level_gates(track_id)
+        for side, rec in g.items():
+            for k, col in (("start", (255, 60, 220)), ("finish", (60, 220, 255))):
+                r = rec.get(k)
+                if not r:
+                    continue
+                cx, cz, hx, hz = r["box"]
+                draw.rectangle([P(cx - hx, cz - hz), P(cx + hx, cz + hz)], outline=col, width=3)
+                draw.text((P(cx - hx, cz - hz)[0], P(cx - hx, cz - hz)[1] - 13), r["name"],
+                          fill=col, font=fsm)
+            for i, r in enumerate(rec.get("cp") or []):
+                cx, cz, hx, hz = r["box"]
+                col = (120, 255, 120)
+                draw.rectangle([P(cx - hx, cz - hz), P(cx + hx, cz + hz)], outline=col, width=2)
+                draw.text((P(cx - hx, cz - hz)[0], P(cx - hx, cz - hz)[1] - 12), r["name"],
+                          fill=col, font=fsm)
+
+    # ---- props + crush cars
+    for b in props:
+        cs = [P(*p) for p in box_corners(b)]
+        draw.line(cs + [cs[0]], fill=(255, 120, 60), width=2)
+        c = P(b["x"], b["z"])
+        draw.text((c[0] - 22, c[1] - 6), b["id"][:14], fill=(255, 190, 140), font=fsm)
+        draw.text((c[0] - 22, c[1] + 6), "%.1f x %.1f m" % (b["sx"], b["sz"]),
+                  fill=(220, 160, 120), font=fsm)
+    for b in cars:
+        cs = [P(*p) for p in box_corners(b)]
+        draw.line(cs + [cs[0]], fill=(240, 230, 90), width=1)
+        c = P(b["x"], b["z"])
+        draw.ellipse([c[0] - 2, c[1] - 2, c[0] + 2, c[1] + 2], fill=(240, 230, 90))
+
+    # ---- extra user polylines (scratch sketching)
+    for name, pts, col in (extra_polylines or []):
+        draw.line([P(*p) for p in pts], fill=col, width=2)
+
+    # ---- the lanes
+    if rdoc:
+        cols = [(120, 255, 160), (255, 170, 120)]
+        for ln in rdoc.get("lanes") or []:
+            wp = ln.get("waypoints") or []
+            pts = [P(p[0], p[1]) for p in wp]
+            idx = int(ln.get("index", 0))
+            c = cols[idx % 2]
+            draw.line(pts, fill=c, width=3)
+            # direction ticks every ~10 waypoints
+            for i in range(0, len(pts) - 1, 5):
+                draw.ellipse([pts[i][0] - 2, pts[i][1] - 2, pts[i][0] + 2, pts[i][1] + 2], fill=c)
+            if pts:
+                draw.ellipse([pts[0][0] - 6, pts[0][1] - 6, pts[0][0] + 6, pts[0][1] + 6],
+                             outline=(255, 255, 255), width=2)
+                st_ = ln.get("start") or [0, 0, 0]
+                hd = math.radians(float(st_[2]))
+                draw.line([pts[0], (pts[0][0] + math.sin(hd) * 34, pts[0][1] + math.cos(hd) * 34)],
+                          fill=(255, 255, 255), width=2)
+        sl = rdoc.get("startLine")
+        if sl:
+            draw.line([P(*sl["a"]), P(*sl["b"])], fill=(255, 70, 220), width=4)
+        fl = rdoc.get("finishLine")
+        if fl:
+            draw.line([P(*fl["a"]), P(*fl["b"])], fill=(255, 225, 70), width=2)
+
+    # ---- title + legend
+    name = title or "%s  ·  relief %.2f m  ·  dirt x %.1f..%.1f  z %.1f..%.1f" % (
+        track_id, T.hmax, T.minX, T.maxX, T.minZ, T.maxZ)
+    draw.rectangle([0, H - 40, W, H], fill=(10, 10, 14))
+    draw.text((8, H - 34), name, fill=(240, 240, 240), font=font)
+    draw.text((8, H - 18),
+              "grid 10 m · cyan box = drivable limit (dirt - 2.4 m) · violet = stadium bowl fit · "
+              "orange = prop · yellow = crush car · mint/peach = lane 0/1 · magenta = start/finish · "
+              "yellow line = finish plane",
+              fill=(180, 180, 190), font=fsm)
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    img.save(out_path)
+    return out_path
+
+
+# --------------------------------------------------------------------------- cli
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("cmd", choices=["map", "build", "verify"], nargs="?", default="map")
+    ap.add_argument("--out", default=DEFAULT_OUT, help="folder for the map PNGs")
+    ap.add_argument("--lanes", action="store_true", help="draw the racing.json lanes on the map")
+    ap.add_argument("--no-gates", action="store_true",
+                    help="skip the level's own DragTriggers gates")
+    ap.add_argument("--no-paint", action="store_true",
+                    help="skip the level's own painted racing surface (decals.json)")
+    ap.add_argument("--px", type=float, default=8.0, help="pixels per metre")
+    ap.add_argument("--track", default=None, help="one track id only")
+    a = ap.parse_args(argv)
+    tracks = [a.track] if a.track else list(RACING_TRACKS)
+
+    if a.cmd == "map":
+        for t in tracks:
+            p = os.path.join(a.out, "flat_%s%s.png" % (t, "" if a.lanes else "-noplan"))
+            print("map ->", render_map(t, p, lanes=a.lanes, px_per_m=a.px, paint=not a.no_paint,
+                                      gates=not a.no_gates))
+        return 0
+
+    if a.cmd == "build":
+        return build_tracks(tracks)
+    return verify_tracks(tracks, a.out)
+
+
+def verify_tracks(tracks, out_dir) -> int:
+    rc = 0
+    for t in tracks:
+        ok = verify_one(t)
+        rc |= 0 if ok else 1
+    return rc
+
+
+def verify_one(track_id: str) -> bool:
+    rdoc = load_json(track_id, "racing.json")
+    if not rdoc:
+        print("!! %s: no racing.json" % track_id)
+        return False
+    T = Terrain(track_id)
+    boxes = prop_boxes(track_id) + vehicle_boxes(track_id)
+    print("%s: method=%s lap=%.1f m lanes=%d" % (track_id, rdoc.get("method"),
+                                                 rdoc.get("lapLength", 0.0),
+                                                 len(rdoc.get("lanes") or [])))
+    for ln in rdoc.get("lanes") or []:
+        wp = ln["waypoints"]
+        st = lane_stats(T, boxes, wp)
+        print("  lane %s: %d wp, len %.1f m, h %.2f..%.2f, max grade %.3f, min radius %.2f m, "
+              "min prop clearance %.2f m, off-dirt %d"
+              % (ln.get("index"), len(wp), st["length"], st["hmin"], st["hmax"], st["maxGrade"],
+                 st["minRadius"], st["minClear"], st["offDirt"]))
+    return True
+
+
+def lane_stats(T: Terrain, boxes: list, wp: list) -> dict:
+    """The same numbers the importer's `verify` block writes."""
+    length = 0.0
+    hmin = 1e9
+    hmax = -1e9
+    max_grade = 0.0
+    min_clear = 1e9
+    off_dirt = 0
+    for i, p in enumerate(wp):
+        x, z = float(p[0]), float(p[1])
+        h = T.height(x, z)
+        hmin = min(hmin, h)
+        hmax = max(hmax, h)
+        max_grade = max(max_grade, T.grade(x, z))
+        if not (T.minX + 1.5 <= x <= T.maxX - 1.5 and T.minZ + 1.5 <= z <= T.maxZ - 1.5):
+            off_dirt += 1
+        for b in boxes:
+            min_clear = min(min_clear, box_distance(b, x, z))
+        if i:
+            q = wp[i - 1]
+            length += math.hypot(x - float(q[0]), z - float(q[1]))
+    return {"length": length, "hmin": hmin, "hmax": hmax, "maxGrade": max_grade,
+            "minClear": min_clear, "minRadius": min_radius(wp), "offDirt": off_dirt}
+
+
+def box_distance(b: dict, x: float, z: float) -> float:
+    """Distance from (x, z) to a prop's plan box (negative inside)."""
+    c, s = math.cos(b["yaw"]), math.sin(b["yaw"])
+    dx, dz = x - b["x"], z - b["z"]
+    lx = c * dx + s * dz
+    lz = -s * dx + c * dz
+    ox = abs(lx) - b["sx"] / 2.0
+    oz = abs(lz) - b["sz"] / 2.0
+    if ox <= 0 and oz <= 0:
+        return max(ox, oz)
+    return math.hypot(max(ox, 0.0), max(oz, 0.0))
+
+
+def min_radius(wp: list, ds: float = 2.5) -> float:
+    """Smallest corner radius of the polyline (the AI's 3-point stencil, ds either side)."""
+    pts = [(float(p[0]), float(p[1])) for p in wp]
+    if len(pts) < 4:
+        return 999.0
+    cum = [0.0]
+    for i in range(1, len(pts)):
+        cum.append(cum[-1] + math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]))
+    total = cum[-1]
+    if total < 3 * ds:
+        return 999.0
+
+    def at(s: float):
+        s = min(max(s, 0.0), total)
+        k = 1
+        while k < len(cum) - 1 and cum[k] < s:
+            k += 1
+        seg = cum[k] - cum[k - 1]
+        t = 0.0 if seg <= 1e-9 else (s - cum[k - 1]) / seg
+        return (pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * t,
+                pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * t)
+
+    best = 1e9
+    s = ds
+    while s <= total - ds:
+        ax, az = at(s - ds)
+        bx, bz = at(s)
+        cx, cz = at(s + ds)
+        lab = math.hypot(bx - ax, bz - az)
+        lbc = math.hypot(cx - bx, cz - bz)
+        lac = math.hypot(cx - ax, cz - az)
+        area2 = abs((bx - ax) * (cz - az) - (cx - ax) * (bz - az))
+        if area2 > 1e-7 and lab > 1e-6 and lbc > 1e-6 and lac > 1e-6:
+            best = min(best, (lab * lbc * lac) / (2.0 * area2))
+        s += 0.25
+    return best if best < 1e8 else 999.0
+
+
+# --------------------------------------------------------------------------- laying a lane
+#
+# A lane is defined the way a track builder draws one: from the grid pose, a list of straight
+# runs and turns of an explicit radius (see `turtle_path`). Every arc is a true circular arc, so
+# the corner radii in `verify` are the radii that were authored, not an artefact of the
+# sampling - and the route is a racing line, not a polygon drawn round the props.
+
+
+def turtle_path(pose: tuple, cmds: list, step: float = 0.25) -> list:
+    """Lay a lane the way a track builder does: straight runs and arcs of an explicit radius.
+
+    pose : (x, z, headingDeg) - the engine's yaw convention (0 = +Z, 90 = +X, 180 = -Z)
+    cmds : [("S", metres), ("T", headingChangeDeg, radiusM), ...]; a positive heading change
+           turns the way the game's own yaw numbers go (0 -> 90 -> 180 -> 270), so the list
+           below reads exactly like the headings in racing.json.
+    Every arc is a true circular arc of exactly that radius, which is what makes the corner
+    radii in `verify` trustworthy instead of a property of the sampling.
+    """
+    x, z, h = float(pose[0]), float(pose[1]), float(pose[2])
+    pts = [(x, z)]
+    for cmd in cmds:
+        if cmd[0] == "S":
+            d = float(cmd[1])
+            n = max(1, int(math.ceil(d / step)))
+            for _ in range(n):
+                hx = math.radians(h)
+                x += math.sin(hx) * (d / n)
+                z += math.cos(hx) * (d / n)
+                pts.append((x, z))
+        elif cmd[0] == "T":
+            ang = float(cmd[1])
+            r = float(cmd[2])
+            if r <= 0.0 or abs(ang) < 1e-6:
+                continue
+            n = max(2, int(math.ceil(abs(math.radians(ang)) * r / step)))
+            da = ang / n
+            for _ in range(n):
+                hx = math.radians(h + 0.5 * da)           # midpoint heading of the step
+                x += math.sin(hx) * abs(math.radians(da)) * r
+                z += math.cos(hx) * abs(math.radians(da)) * r
+                h += da
+                pts.append((x, z))
+        else:
+            raise ValueError("unknown lane command %r" % (cmd,))
+    return pts
+
+
+def resample(pts: list, step: float = 2.0) -> list:
+    """Re-space an open polyline to `step` metres, keeping the first and last point exactly."""
+    cum = [0.0]
+    for i in range(1, len(pts)):
+        cum.append(cum[-1] + math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]))
+    total = cum[-1]
+    if total < step:
+        return [pts[0], pts[-1]]
+    n = max(1, int(round(total / step)))
+    out = []
+    k = 1
+    for j in range(n + 1):
+        s = total * j / n
+        while k < len(cum) - 1 and cum[k] < s:
+            k += 1
+        seg = cum[k] - cum[k - 1]
+        t = 0.0 if seg <= 1e-9 else (s - cum[k - 1]) / seg
+        out.append((pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * t,
+                    pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * t))
+    out[0] = pts[0]
+    out[-1] = pts[-1]
+    return out
+
+
+def mirror_points(pts: list, axis: str, at: float) -> list:
+    """Mirror a plan polyline about the plane x = at or z = at."""
+    if axis == "x":
+        return [(-x + 2.0 * at, z) for x, z in pts]
+    return [(x, -z + 2.0 * at) for x, z in pts]
+
+
+def heading_of(a, b) -> float:
+    """The engine's yaw (0 = +Z, 90 = +X), i.e. atan2(dx, dz) in degrees."""
+    return math.degrees(math.atan2(b[0] - a[0], b[1] - a[1]))
+
+
+# --------------------------------------------------------------------------- the two layouts
+#
+# The two routes, as turtle commands from the level's own grid pose. Everything else is the
+# level's own data: the start gate position and heading, the mirror plane, the checkpoint doors,
+# the drivable dirt and the props all come from the files, so a re-import of the same level
+# reproduces the same field.
+
+LAYOUTS = {
+    "allegiant-2026-racing": {
+        "mirror": ("x", 0.0),
+        "lane_width": 6.0,
+        "pose": (-13.5, 24.06, 180.0),
+        # One lap of the west half, authored after the level's own gates: north up the start
+        # straight and over the sculpted table-top jump, a 9 m radius sweeper at the north end,
+        # back south down the west side, a 9 m radius sweeper at the south end, finish on the
+        # start straight at the exit of that sweeper.
+        "cmds": [("S", 60.06), ("T", 180.0, 9.0), ("S", 79.0), ("T", 180.0, 9.0), ("S", 9.0)],
+        "finish_line": {"a": [-16.5, 34.0], "b": [16.5, 34.0], "headingDeg": 180.0,
+                        "width": 33.01},
+        "route": "start on the level's own start gate at (-13.5, 24.06) heading north (-Z) -> "
+                 "up the start straight and over the sculpted table-top jump (the 1.6 m dirt "
+                 "table the level paints as racing surface) -> north sweeper (9 m radius) "
+                 "through the level's checkpoint 1 door at z = -18 -> down the west side past "
+                 "the pipe and the crush cars, through checkpoint 2 at z = 0 -> south sweeper "
+                 "(9 m radius) through checkpoint 3 at x = -18 -> FINISH across the start "
+                 "straight at z = 34, the exit of the last sweeper, 10 m short of the start "
+                 "line. The level's own finishTrig beam (z = -7.5) is crossed 32 m into the "
+                 "lap, so it is a drag timer, not the end of the lap",
+    },
+    "world-finals-25-racing": {
+        "mirror": ("z", -71.0),
+        "lane_width": 7.17,
+        "pose": (30.16, -54.93, 270.0),
+        # Off the line due west, an S-bend (9 m then 8 m radius) down into the wide flat south
+        # band, a long west straight, a 12 m sweeper up the west side, a 10 m sweeper back east
+        # across the top of the field over the central table-top jump, finish on the back
+        # straight.
+        "cmds": [("S", 1.5), ("T", 90.0, 9.0), ("T", -90.0, 8.0), ("S", 52.0), ("T", -90.0, 12.0),
+                 ("S", 4.07), ("T", -90.0, 10.0), ("S", 84.34)],
+        "finish_line": {"a": [42.0, -78.0], "b": [42.0, -64.0], "headingDeg": 90.0,
+                        "width": 22.0},
+        "route": "start on the level's own start gate at (30.16, -54.93) heading west (-X) -> "
+                 "S-bend off the line (9 m then 8 m radius) down into the wide flat south band, "
+                 "through the level's checkpoint 1 door at x = 12 -> long west straight along "
+                 "z = -38 -> 12 m sweeper up the west side to x = -52 -> 10 m sweeper back east "
+                 "through checkpoint 2 at x = -45 -> across the top of the field over the "
+                 "central table-top jump (the 2.2 m dirt table at x = -6..10: gentle climb, flat "
+                 "top, drop-off) -> FINISH on the back straight at x = 42, 20 m past the "
+                 "landing (21 m of run-off to the arena boundary). The level's own finishTrig "
+                 "beam (x = -6) is crossed 60 m into the "
+                 "lap, so it is a drag timer, not the end of the lap",
+    },
+}
+
+
+def build_lane(track_id: str) -> dict:
+    """Lay one lane (the left / player's lane) from its turtle commands."""
+    spec = LAYOUTS[track_id]
+    pts = resample(turtle_path(spec["pose"], spec["cmds"]), 2.0)
+    head = (heading_of(pts[0], pts[1]) + 360.0) % 360.0
+    return {"pts": pts, "start": [round(pts[0][0], 2), round(pts[0][1], 2)],
+            "heading": round(head, 1), "finish": [round(pts[-1][0], 2), round(pts[-1][1], 2)]}
+
+
+def gate_crossings(wp: list, gates: dict) -> dict:
+    """Which of the level's own gate boxes does this lane pass through, and where."""
+    out = {}
+    pts = [(float(p[0]), float(p[1])) for p in wp]
+    for side, rec in (gates or {}).items():
+        items = [("start", (rec.get("start") or {}).get("box"))]
+        items += [("cp%d" % (i + 1), c["box"]) for i, c in enumerate(rec.get("cp") or [])]
+        for key, box in items:
+            if not box:
+                continue
+            cx, cz, hx, hz = box
+            hit = None
+            for i in range(1, len(pts)):
+                (x0, z0), (x1, z1) = pts[i - 1], pts[i]
+                if hx < hz:                      # thin in x: the gate is the plane x = cx
+                    if (x0 - cx) * (x1 - cx) <= 0 and abs(x1 - x0) > 1e-9:
+                        t = (cx - x0) / (x1 - x0)
+                        zz = z0 + (z1 - z0) * t
+                        if abs(zz - cz) <= hz:
+                            hit = [round(cx, 2), round(zz, 2)]
+                            break
+                else:                            # thin in z: the gate is the plane z = cz
+                    if (z0 - cz) * (z1 - cz) <= 0 and abs(z1 - z0) > 1e-9:
+                        t = (cz - z0) / (z1 - z0)
+                        xx = x0 + (x1 - x0) * t
+                        if abs(xx - cx) <= hx:
+                            hit = [round(xx, 2), round(cz, 2)]
+                            break
+            if hit is None:
+                # a lane that starts or ends INSIDE the gate box passes through it (the grid
+                # pose sits on the gate plane, and racing.json rounds the coordinates to 2 dp)
+                for (xx, zz) in pts:
+                    if abs(xx - cx) <= hx and abs(zz - cz) <= hz:
+                        hit = [round(xx, 2), round(zz, 2)]
+                        break
+            out["%s.%s" % (side, key)] = hit
+    return out
+
+
+def _at_frac(pts: list, frac: float):
+    cum = [0.0]
+    for i in range(1, len(pts)):
+        cum.append(cum[-1] + math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]))
+    s = cum[-1] * frac
+    k = 1
+    while k < len(cum) - 1 and cum[k] < s:
+        k += 1
+    seg = cum[k] - cum[k - 1]
+    t = 0.0 if seg <= 1e-9 else (s - cum[k - 1]) / seg
+    return (pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * t,
+            pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * t)
+
+
+def lane_separation(a: list, b: list, n: int = 120) -> dict:
+    """Distance between the two lanes at the same fraction of the lap (min / median / max)."""
+    ds = []
+    for j in range(n + 1):
+        p = _at_frac(a, j / n)
+        q = _at_frac(b, j / n)
+        ds.append(math.hypot(p[0] - q[0], p[1] - q[1]))
+    ds.sort()
+    return {"min": round(ds[0], 2), "med": round(ds[len(ds) // 2], 2), "max": round(ds[-1], 2)}
+
+
+def build_one(track_id: str) -> dict:
+    """Write racing.json for one track from its authored control polygon."""
+    spec = LAYOUTS[track_id]
+    base = load_json(track_id, "racing.json") or {"id": track_id}
+    T = Terrain(track_id)
+    boxes = prop_boxes(track_id) + vehicle_boxes(track_id)
+    gates = level_gates(track_id)
+
+    laneL = build_lane(track_id)
+    axis, at = spec["mirror"]
+    ptsL = laneL["pts"]
+    ptsR = resample(mirror_points(ptsL, axis, at), 2.0)
+    headR = (heading_of(ptsR[0], ptsR[1]) + 360.0) % 360.0
+
+    lanes = []
+    for idx, (pts, head) in enumerate(((ptsL, laneL["heading"]), (ptsR, round(headR, 2)))):
+        wp = [[round(x, 2), round(z, 2)] for x, z in pts]
+        st = lane_stats(T, boxes, wp)
+        lanes.append({
+            "index": idx,
+            "side": "left" if idx == 0 else "right",
+            "waypoints": wp,
+            "start": [wp[0][0], wp[0][1], round(head, 1)],
+            "gateHeadingDeg": spec["pose"][2],
+            "finish": [wp[-1][0], wp[-1][1]],
+            "length": round(st["length"], 2),
+            "closed": False,
+            "width": spec["lane_width"],
+        })
+
+    fl = spec["finish_line"]
+    sl = dict(base.get("startLine") or {})
+    startLine = {
+        "a": list(sl.get("a") or [lanes[0]["start"][0], lanes[0]["start"][1]]),
+        "b": list(sl.get("b") or [lanes[1]["start"][0], lanes[1]["start"][1]]),
+        "headingDeg": float(spec["pose"][2]),
+        "width": float(sl.get("width") or 12.0),
+        "laneWidth": spec["lane_width"],
+        "depthM": float(sl.get("depthM") or 1.0),
+        "from": list(sl.get("from") or ["startTrigL", "startTrigR"]),
+        "note": "the level's own startTrigL/R gate line, unchanged",
+    }
+    finishLine = {
+        "a": [round(v, 2) for v in fl["a"]],
+        "b": [round(v, 2) for v in fl["b"]],
+        "headingDeg": float(fl["headingDeg"]),
+        "width": float(fl["width"]),
+        "laneWidth": spec["lane_width"],
+        "depthM": 1.0,
+        "note": "authored finish line: a separate line from the start, on the same circuit, "
+                "facing the way the lanes arrive at it",
+    }
+
+    spawns = [{"lane": ln["index"], "x": ln["start"][0], "z": ln["start"][1],
+               "headingDeg": ln["start"][2], "gateHeadingDeg": spec["pose"][2]} for ln in lanes]
+
+    sep = lane_separation(ptsL, ptsR)
+    vL = lane_stats(T, boxes, lanes[0]["waypoints"])
+    vR = lane_stats(T, boxes, lanes[1]["waypoints"])
+
+    def vblock(v, wp):
+        return {"waypoints": len(wp), "lengthM": round(v["length"], 2),
+                "terrainMinM": round(v["hmin"], 2), "terrainMaxM": round(v["hmax"], 2),
+                "maxGrade": round(v["maxGrade"], 3), "minClearanceM": round(v["minClear"], 2),
+                "offDirt": v["offDirt"], "minRadiusM": round(v["minRadius"], 2),
+                "levelGates": gate_crossings(wp, gates)}
+
+    verify = {
+        "lane0": vblock(vL, lanes[0]["waypoints"]),
+        "lane1": vblock(vR, lanes[1]["waypoints"]),
+        "laneSeparationM": sep,
+        "minRadiusTarget": 8.0,
+        "truckLockRadiusM": 5.32,
+    }
+
+    out = dict(base)
+    out.update({
+        "id": track_id,
+        "lanes": lanes,
+        "startLine": startLine,
+        "finishLine": finishLine,
+        "lapLength": round(lanes[0]["length"], 2),
+        "laps": 1,
+        "raceDistance": round(lanes[0]["length"], 2),
+        "spawns": spawns,
+        "method": "authored",
+        "route": spec["route"],
+        "verify": verify,
+        "laneSeparationM": round(math.hypot(lanes[0]["start"][0] - lanes[1]["start"][0],
+                                           lanes[0]["start"][1] - lanes[1]["start"][1]), 2),
+        "generatedBy": "tools/build_race_lanes.py",
+    })
+    out["methodNote"] = (
+        "lanes AUTHORED by hand (tools/build_race_lanes.py) as a Monster Jam two-lane one-lap "
+        "sprint: each lane is an OPEN path from its start gate to the finish line, laid from "
+        "the grid pose as straight runs and turns of an explicit radius, resampled every 2 m. "
+        "The start gates, the mirror plane and the checkpoint doors are the level's own "
+        "(DragTriggersL/R); the drivable dirt, the grades and the prop clearance are measured "
+        "back into verify. tools/import_track.py will not replace a layout whose method is "
+        "'authored', so a re-import cannot undo this route."
+    )
+    path = os.path.join(TRACKS, track_id, "racing.json")
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(out, fh, indent=1)
+        fh.write("\n")
+    return out
+
+
+def build_tracks(tracks) -> int:
+    rc = 0
+    for t in tracks:
+        if t not in LAYOUTS:
+            print("!! %s: no authored layout" % t)
+            rc = 1
+            continue
+        doc = build_one(t)
+        v = doc["verify"]
+        print("%s: method=authored lap=%.1f m  lane0 %d wp / lane1 %d wp" %
+              (t, doc["lapLength"], len(doc["lanes"][0]["waypoints"]),
+               len(doc["lanes"][1]["waypoints"])))
+        for k in ("lane0", "lane1"):
+            d = v[k]
+            print("  %s: len %.1f  h %.2f..%.2f  maxGrade %.3f  minRadius %.2f  minClear %.2f  "
+                  "offDirt %d" % (k, d["lengthM"], d["terrainMinM"], d["terrainMaxM"],
+                                  d["maxGrade"], d["minRadiusM"], d["minClearanceM"],
+                                  d["offDirt"]))
+            print("       level gates: %s" % d["levelGates"])
+        print("  lane separation min/med/max: %.1f / %.1f / %.1f m" %
+              (v["laneSeparationM"]["min"], v["laneSeparationM"]["med"],
+               v["laneSeparationM"]["max"]))
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

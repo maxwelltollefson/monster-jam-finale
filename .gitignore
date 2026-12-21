@@ -10,3 +10,4 @@ tools/bm/
 # tools/import_track.py staging cache (extracted .dae handed to Blender, plus the
 # glb conversion report) - re-created on demand, never shipped
 tools/.cache/
+__pycache__/

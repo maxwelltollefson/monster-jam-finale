@@ -82,6 +82,13 @@ export interface RaceLaneDef {
   /** [x, z, headingDeg] — heading 0 = +Z, 90 = +X (the engine's yaw convention). */
   start: [number, number, number];
   finish: [number, number];
+  /**
+   * Whether the lane is a closed loop (its own last waypoint lands back on the first). Left
+   * undefined the runtime guesses from the gap between the ends; an authored lane states it,
+   * because a one-lap sprint whose finish line sits ~10 m from its start line on the same
+   * straight would otherwise be mistaken for a loop and get a closing segment past the line.
+   */
+  closed?: boolean;
 }
 
 export interface RaceLayout {
@@ -119,6 +126,8 @@ interface LaneRun {
   finishOwn: Plane;
   checkpoints: Array<{ plane: Plane; s: number }>;
   start: { x: number; z: number; headingDeg: number };
+  /** Whether this lane closes on itself (decided in buildLaneRuns, reused by the guidance). */
+  closed: boolean;
 }
 
 const num = (v: any, d = 0): number => (Number.isFinite(Number(v)) ? Number(v) : d);
@@ -267,6 +276,8 @@ export function sanitizeLayout(raw: any, id: string): RaceLayout | null {
       waypoints: wps,
       start: [sx, sz, head],
       finish: [fp[0], fp[1]],
+      // an authored lane states whether it closes; the runtime falls back to the end-gap guess
+      ...(typeof l?.closed === 'boolean' ? { closed: l.closed } : {}),
     });
   }
   if (lanes.length < 2) return null;
@@ -328,11 +339,15 @@ export function buildLaneRuns(layout: RaceLayout): LaneRun[] {
     Math.max(3, layout.finishLine.width / 2),
   );
   for (const lane of layout.lanes) {
+    // A lane that says whether it closes is believed. The geometric guess (the ends land on
+    // each other) is only a fallback: an authored one-lap sprint finishes ~10 m from where it
+    // starts on the same straight, and the guess would glue a closing segment past the finish
+    // line - a lane that runs 10 m beyond the gate it just crossed.
     let closed = false;
     const first = lane.waypoints[0], last = lane.waypoints[lane.waypoints.length - 1];
     const lapPath = buildPath(lane.waypoints, false);
     const gap = Math.hypot(first[0] - last[0], first[1] - last[1]);
-    if (gap < Math.max(6, lapPath.length * 0.08)) closed = true;
+    closed = lane.closed ?? gap < Math.max(6, lapPath.length * 0.08);
     const base = closed ? buildPath(lane.waypoints, true) : lapPath;
     // laps: only a closed loop can be run more than once
     const laps = closed ? Math.max(1, layout.laps) : 1;
@@ -344,9 +359,14 @@ export function buildLaneRuns(layout: RaceLayout): LaneRun[] {
     const finish: Plane = layout.derived || !(layout.finishLine.width > 0)
       ? ownFinish
       : { ...sharedFinish, half: Math.max(sharedFinish.half, 4) };
-    // two mid-lane checkpoints at 1/3 and 2/3 of ONE lap (recorded, and the HUD's split points)
+    // two mid-lane checkpoints at 1/3 and 2/3 of the lane (recorded, and the HUD's split
+    // points). A closed loop calls them lap splits; an OPEN start -> finish lane (the authored
+    // one-lap sprints are open: the start line and the finish line are two different places on
+    // the course) needs them as the course's intermediate gates, because the HUD's "NEXT:
+    // CHECKPOINT", the beacon and the slim cyan posts all follow this one list - without them
+    // an open layout would point at the FINISH for the whole 200 m.
     const checkpoints: Array<{ plane: Plane; s: number }> = [];
-    if (closed && lapLength > 24) {
+    if (lapLength > 24 && base.pts.length >= 3) {
       for (const frac of [1 / 3, 2 / 3]) {
         const s = lapLength * frac;
         const p = pointAt(base, s);
@@ -359,6 +379,7 @@ export function buildLaneRuns(layout: RaceLayout): LaneRun[] {
       length: path.length,
       lapLength,
       laps,
+      closed,
       finish,
       finishOwn: ownFinish,
       checkpoints,
@@ -1214,12 +1235,10 @@ export class Race {
         nx, nz, tx: -nz, tz: nx, half: Math.max(4, sl.width / 2),
       };
     }
-    // a closed lap is one whose last waypoint lands back on the first (the same test
-    // buildLaneRuns makes) — the chevron lookahead wraps on ONE lap, not on the whole race
-    const wps = lane0.def.waypoints;
-    const firstW = wps[0], lastW = wps[wps.length - 1];
-    const gap = Math.hypot(firstW[0] - lastW[0], firstW[1] - lastW[1]);
-    const closed = gap < Math.max(6, lane0.lapLength * 0.08);
+    // the chevron lookahead wraps on ONE lap, not on the whole race — and only on a lane that
+    // actually closes: an authored start -> finish lane is open, so its arrows must run out at
+    // the finish line instead of wrapping round to the grid
+    const closed = !!lane0.closed;
     this.guide.build({
       lanes: [{
         path: lane0.path, length: lane0.length, lapLength: lane0.lapLength,

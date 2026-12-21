@@ -1752,10 +1752,33 @@ def racing_debug_png(rdoc: dict, doc: dict, path: str) -> bool:
         return False
 
 
+def racing_lanes_are_authored(out_dir: str) -> bool:
+    """True when this track already carries a hand-laid racing.json (method == 'authored').
+
+    The two racing layouts are no longer derived: `tools/build_race_lanes.py` lays them out by
+    hand as real Monster Jam two-lane one-lap sprints and writes `"method": "authored"`. The
+    Dijkstra walk through the terrain raster produced a line that was connected and drivable
+    and looked nothing like a racing route (the player could not follow it), so the derived
+    planner must never run over a hand-authored layout - not on a re-import, not on
+    `--racing --force`. `--force-racing` is the only way to put a derived layout back.
+    """
+    path = os.path.join(out_dir, "racing.json")
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            doc = json.load(fh)
+        return str(doc.get("method") or "").strip().lower() == "authored"
+    except Exception:                                               # noqa: BLE001
+        return False
+
+
 def write_racing(out_dir: str, rdoc: dict | None, doc: dict | None = None,
-                 debug: bool = True) -> bool:
+                 debug: bool = True, force: bool = False) -> bool:
     path = os.path.join(out_dir, "racing.json")
     if not rdoc:
+        return False
+    if not force and racing_lanes_are_authored(out_dir):
+        log("  racing.json is hand-authored (method 'authored') - left alone "
+            "(tools/build_race_lanes.py owns it; --force-racing overrides)")
         return False
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(rdoc, fh, indent=1)
@@ -1765,7 +1788,7 @@ def write_racing(out_dir: str, rdoc: dict | None, doc: dict | None = None,
     return True
 
 
-def refresh_racing(force: bool = False) -> int:
+def refresh_racing(force: bool = False, force_authored: bool = False) -> int:
     """Re-derive racing.json for every racing track already on disk (no props, no decals)."""
     n = 0
     rows = read_index()
@@ -1781,6 +1804,10 @@ def refresh_racing(force: bool = False) -> int:
         level = meta.get("sourceLevel")
         if not (level and os.path.isfile(zip_path)):
             continue
+        if racing_lanes_are_authored(os.path.join(TRACKS_DIR, name)) and not force_authored:
+            log("  %-28s racing.json is hand-authored - skipped "
+                "(tools/build_race_lanes.py; --force-racing overrides)" % name)
+            continue
         if not force and os.path.isfile(os.path.join(TRACKS_DIR, name, "racing.json")):
             log("  %-28s racing.json already there (use --force to rebuild)" % name)
             continue
@@ -1789,7 +1816,8 @@ def refresh_racing(force: bool = False) -> int:
             rdoc = racing_layout(zf, level, doc, name)
         if not rdoc:
             continue
-        write_racing(os.path.join(TRACKS_DIR, name), rdoc, doc)
+        if not write_racing(os.path.join(TRACKS_DIR, name), rdoc, doc, force=force_authored):
+            continue
         log("  %-28s racing.json: %d lanes, lap %.1f m"
             % (name, len(rdoc["lanes"]), rdoc["lapLength"]))
         for row in rows:
@@ -2166,13 +2194,20 @@ def import_level(zip_path: str, level: str, ter_name: str, track_id: str | None,
     # Written after the terrain, because the layout is planned OVER the imported heightmap; a
     # freestyle level has no DragTriggers group and simply gets no racing.json.
     racing_doc = None
-    with zipfile.ZipFile(zip_path) as zf:
-        racing_doc = racing_layout(zf, level, doc, out_id)
-    if racing_doc:
-        write_racing(out_dir, racing_doc, doc)
-        log("  racing: %d lanes, lap %.1f m, %d waypoints per lane -> racing.json"
-            % (len(racing_doc["lanes"]), racing_doc["lapLength"],
-               len(racing_doc["lanes"][0]["waypoints"])))
+    keep_authored = racing_lanes_are_authored(out_dir)
+    if keep_authored:
+        log("  racing.json is hand-authored (method 'authored') - lanes kept as they are "
+            "(tools/build_race_lanes.py owns them)")
+        racing_doc = json.load(open(os.path.join(out_dir, "racing.json"),
+                                    "r", encoding="utf-8"))
+    else:
+        with zipfile.ZipFile(zip_path) as zf:
+            racing_doc = racing_layout(zf, level, doc, out_id)
+        if racing_doc:
+            write_racing(out_dir, racing_doc, doc)
+            log("  racing: %d lanes, lap %.1f m, %d waypoints per lane -> racing.json"
+                % (len(racing_doc["lanes"]), racing_doc["lapLength"],
+                   len(racing_doc["lanes"][0]["waypoints"])))
 
     entry = {
         "id": out_id, "name": meta["name"], "date": meta["importedAt"][:10],
@@ -2407,6 +2442,9 @@ def main(argv=None) -> int:
     ap.add_argument("--no-props", action="store_true", help="skip prop .dae -> .glb conversion")
     ap.add_argument("--no-decals", action="store_true", help="skip the decal atlas")
     ap.add_argument("--force", action="store_true", help="re-import even if already in the index")
+    ap.add_argument("--force-racing", action="store_true",
+                    help="replace a hand-authored racing.json with a derived one "
+                         "(tools/build_race_lanes.py owns the authored lanes)")
     ap.add_argument("--engine", choices=("auto", "numpy", "pure"), default="auto")
     a = ap.parse_args(argv)
 
@@ -2430,7 +2468,7 @@ def main(argv=None) -> int:
         refresh_stadium()
         return 0
     if a.racing:
-        refresh_racing(a.force)
+        refresh_racing(a.force, a.force_racing)
         print_index()
         return 0
     if a.auto:
