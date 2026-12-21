@@ -18,8 +18,15 @@
  *
  * CACHE is versioned: bumping VERSION is the lever that evicts everything on activate.
  */
-const VERSION = 'v3';
+const VERSION = 'v4';
 const CACHE = `mj-real-finale-${VERSION}`;
+
+/** How long a navigation may wait for the network before the cached shell is served instead.
+ *  A stalled navigation is a WHITE PAGE: the browser has not parsed a single byte, so there is no
+ *  splash, no HUD, nothing to tap — on a phone that is exactly the "it just opens a blank page"
+ *  report. The fresh response still lands in the cache behind the user, so the next reload is
+ *  current. Only the shell is served from cache this way; every asset keeps its own rule below. */
+const NAV_TIMEOUT_MS = 6000;
 
 /** Build output rather than page plumbing: models, catalogs, atlases, audio, fonts. */
 const ASSET_EXT = /\.(glb|gltf|bin|json|hdr|exr|ktx2|basis|dds|png|jpe?g|webp|avif|gif|svg|mp3|ogg|wav|m4a|woff2?|ttf)$/i;
@@ -73,6 +80,28 @@ async function networkFirst(req, cache, opts) {
 }
 
 /**
+ * The navigation rule: network first (a deploy is picked up immediately), but never let a slow
+ * network leave the user looking at a white page. If the HTML has not arrived after NAV_TIMEOUT_MS
+ * the cached shell is served at once and the network response keeps landing in the cache behind
+ * the user, so the next load is current.
+ */
+async function navigation(req, cache) {
+  const net = fetch(req).then((res) => {
+    if (res && res.ok) cache.put(req, res.clone()).catch(() => {});
+    return res;
+  });
+  const shell = await cache.match(req, { ignoreVary: true })
+    || await cache.match('./index.html')
+    || await cache.match('./');
+  if (!shell) return net;                       // nothing cached yet: the network is all we have
+  const timeout = new Promise((resolve) => { setTimeout(() => resolve(null), NAV_TIMEOUT_MS); });
+  const first = await Promise.race([net.catch(() => null), timeout]);
+  if (first && first.ok) return first;           // the network answered in time (or with a usable page)
+  net.catch(() => {});                           // keep the background update alive
+  return shell;
+}
+
+/**
  * Cache first, refresh behind the user's back.  Used for content-hashed URLs (the bytes behind
  * the URL are supposed to be immutable) and for page plumbing like icons and the manifest.
  * The background fetch is best-effort: offline it simply fails and the cached copy stands.
@@ -107,9 +136,10 @@ self.addEventListener('fetch', (e) => {
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
 
-    // HTML / navigations: network first, so a fresh deploy is picked up immediately.
+    // HTML / navigations: network first, so a fresh deploy is picked up immediately — with a
+    // cached shell as the ceiling on how long a stalled network can hold the page white.
     if (req.mode === 'navigate' || (req.headers.get('accept') || '').includes('text/html')) {
-      return networkFirst(req, cache, { html: true });
+      return navigation(req, cache);
     }
 
     // Models, catalogs, atlases: always ask the network, fall back to the cache offline —

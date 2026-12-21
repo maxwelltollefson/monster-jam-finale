@@ -133,12 +133,18 @@ const CAR_LEN = 4.55, CAR_WID = 1.86, CAR_H = 1.24;
 // the wreck (its top sits below the roof, so the tyre can climb the shoulder), and it is slippery
 // enough that the tyre slides over it.
 const COL_HEIGHT_FRAC = 0.62;   // collider height = this fraction of the model height
-const COL_HEIGHT_MAX = 0.84;    // ...capped at the tyre radius (TRUCK.wheelRadius) so even a bus
-                                // stays below the axle line and can be climbed, not just bumped into
+// ...capped at 0.40 m, NOT at the tyre radius. Measured (fixed 1/120 s steps, 7 m flank hit, truck
+// at 12 mph, collider half-height forced directly): a 0.84 m box is a WALL to the truck's wheels —
+// the tyre meets the face at its widest point, the contact normal is horizontal and Jolt's solver
+// blows a single step apart: truck forward speed 12 -> -28 mph, wreck punted at 44 mph, truck
+// thrown 4.1 m into the air. 0.60 m -> -8.9 mph. 0.40 m -> clean (12 -> 6.6 mph, maxDv 2.3 mph,
+// no airtime): the tyre climbs the shoulder instead of hitting it. The step a 0.84 m tyre can
+// roll over is ~0.48 of its radius, so this sits one third below it for margin.
+const COL_HEIGHT_MAX = 0.40;    // ...capped so the tyre rolls up the shoulder, never hits a wall
 const CONVEX_RADIUS = 0.14;     // rounded edges -> the tyre rolls up the side instead of biting in
 const CAR_FRICTION = 0.75;      // was 0.34: wreck-vs-dirt mu = sqrt(0.75 x 1.0 terrain) = 0.87,
                                 // so a nudged wreck bites the dirt instead of skating across it
-const CAR_RESTITUTION = 0.02;
+const CAR_RESTITUTION = 0.0;       // was 0.02: a wreck contact must never add energy back
 const CAR_LINEAR_DAMPING = 0.55;   // was 0.05: a shoved wreck sheds speed instead of gliding on
 const CAR_ANGULAR_DAMPING = 1.10;  // was 0.15: no lazy spin after a light touch
 // Masses. A real full-size sedan is ~1800 kg and a school bus 12000+ kg; the old 700 kg wreck was
@@ -158,7 +164,18 @@ const MASS_BUS = 11000;         // >= 9.5 m school bus
 // handbrake in place: 5 mph contact -> the parked wreck only ever sees dv 0.16 m/s, 12 mph -> 7.8,
 // 25 mph -> 17.2, so a dv threshold would work too; the speed one is the clearer contract.
 const WAKE_SPEED = 3.6;         // m/s (8.1 mph) truck speed at contact -> a real hit, wake it
+const WAKE_FLOOR = 2.0;         // m/s (4.5 mph): below this the truck is only rolling over / leaning
+                                // on a wreck, which is a bump: it neither dents the car nor wakes it.
+                                // (Measured at 5 mph with the old wall collider the wreck moved
+                                // 0.017 m and took no damage; this keeps that contract while the
+                                // 0.40 m collider lets the truck roll across a parked wreck.)
+const WAKE_TAU = 0.06;          // s: low-pass on the truck's speed, in SIMULATED time, so the
+                                // wake decision is a ramp of the approach and never a one-step spike
 const CONTACT_DV = 0.02;        // m/s in ONE step -> something is genuinely touching the wreck
+const TRUCK_MASS = 5443;        // kg (TRUCK.mass) — the share of the truck's velocity a woken wreck
+                                // takes is mTruck/(mTruck+mWreck), the plastic two-body result
+const TRUCK_HALF_W = 1.91;      // m: the truck's tyre envelope half-width (track/2 + width/2)
+const TRUCK_HALF_L = 2.60;      // m: nose tip ahead of the body origin
 const WAKE_LOAD = 0.45;         // seconds of continuous loading before it gives way: a truck
                                 // parked on the roof, dropped on it, or a slow bulldoze
 const WAKE_OVER = 0.02;         // seconds the wreck may sit UNDER the truck before it gives way
@@ -348,9 +365,12 @@ function makeCar(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
   scene.add(g);
 
   const shape = new Jolt.BoxShape(new Jolt.Vec3(hx, hy, hz), cr, null);
+  // A wreck is born KINEMATIC (see the motion lock below): a parked car is a rigid wall that
+  // cannot be pushed, so no contact with it can ever put energy into the truck. It is switched
+  // back to Dynamic the moment a real impact wakes it (wakeWreck in buildCars).
   const bcs = new Jolt.BodyCreationSettings(
     shape, new Jolt.RVec3(x, hy + baseY, z), new Jolt.Quat(q.x, q.y, q.z, q.w),
-    Jolt.EMotionType_Dynamic, LAYER_MOVING,
+    Jolt.EMotionType_Kinematic, LAYER_MOVING,
   );
   const mass = carMass(len);
   bcs.mOverrideMassProperties = Jolt.EOverrideMassProperties_CalculateInertia;
@@ -406,6 +426,49 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
       baseY, (gx, gz) => groundAt(gx, gz)));
 
   const prevVel = list.map(() => ({ x: 0, y: 0, z: 0 }));
+
+  // ---- the truck's own motion, measured from consecutive steps (frame-rate independent) ----
+  // update() is handed the truck's position once per fixed step, so the step's displacement IS
+  // its contact velocity: direction + rate, no dependence on how many steps a frame ran.
+  let driveX = 0, driveZ = 0, truckVy = 0;
+  const lastTruck = new THREE.Vector3(0, 0, 0);
+  let haveTruck = false;
+
+  /**
+   * Parked -> dynamic. The wreck takes the truck's own contact velocity, scaled by the plastic
+   * two-body result mTruck / (mTruck + mWreck): zero relative velocity at the hand-off, so waking
+   * a wreck can never put a momentum jump into the truck. (The old wake left the wreck's mass
+   * re-derived by SetShape at unit density and let the solver sort the impulse out — with the
+   * truck 2.3x heavier that is exactly the step that flung it.)
+   */
+  const wakeWreck = (car: CrushCar, dirX: number, dirZ: number, speed: number): void => {
+    const id = car.body.GetID();
+    try {
+      const cr = safeRadius(car.flat ? 0.10 : CONVEX_RADIUS, car.hx, car.hy, car.hz);
+      const shape = new Jolt.BoxShape(new Jolt.Vec3(car.hx, car.hy, car.hz), cr, null);
+      bi.SetShape(id, shape, true, Jolt.EActivation_Activate);
+      bi.SetMotionType(id, Jolt.EMotionType_Dynamic, Jolt.EActivation_Activate);
+      applyMass(car);                     // SetShape re-derived it at unit density
+      const share = TRUCK_MASS / (TRUCK_MASS + Math.max(1, car.mass));
+      const v = Math.max(0, Number.isFinite(speed) ? speed : 0) * share;
+      car.body.SetLinearVelocity(new Jolt.Vec3(dirX * v, 0, dirZ * v));
+      car.body.SetAngularVelocity(new Jolt.Vec3(0, 0, 0));
+    } catch (e) {
+      noteError('wake ' + car.mass, e);
+    }
+  };
+
+  /** Dynamic -> parked: stop it dead, then make it kinematic so nothing can push it again. */
+  const parkWreck = (car: CrushCar): void => {
+    const id = car.body.GetID();
+    try {
+      car.body.SetLinearVelocity(new Jolt.Vec3(0, 0, 0));
+      car.body.SetAngularVelocity(new Jolt.Vec3(0, 0, 0));
+      bi.SetMotionType(id, Jolt.EMotionType_Kinematic, Jolt.EActivation_Activate);
+    } catch (e) {
+      noteError('park ' + car.mass, e);
+    }
+  };
 
   const register: Cars['register'] = (layout, models = [], colorOffset = list.length) => {
     const added = layout.map(([x, z, yaw, baseY = 0, mi], i) =>
@@ -591,34 +654,41 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
     if (car.frozen) {
       const lv = car.body.GetLinearVelocity();
       const vx0 = lv.GetX(), vy0 = lv.GetY(), vz0 = lv.GetZ();
-      const dvyf = vy0 - pv.y;
-      const dvf = Math.hypot(vx0 - pv.x, dvyf, vz0 - pv.z);
-      // The wake decision is taken from the truck's speed on the FIRST step of a contact episode
-      // and then held: the truck's speed a step or two later is its own post-collision speed.
-      const touching = dvf > CONTACT_DV;
-      if (touching) {
-        if (!car.hitTested) { car.hitTested = true; car.hitSpeed = speedMps; }
-      } else if (car.contactT <= 0) {
-        car.hitTested = false;
-      }
+      const bp0 = car.body.GetPosition();
+      const bpx = bp0.GetX(), bpy = bp0.GetY(), bpz = bp0.GetZ();
+      const br0 = car.body.GetRotation();
+      const bqx = br0.GetX(), bqy = br0.GetY(), bqz = br0.GetZ(), bqw = br0.GetW();
+      // ---- contact test: GEOMETRIC, so it cannot depend on where the steps fell ----------
+      // The old test was the wreck's own dv in one step. A parked wreck is kinematic now (it
+      // cannot move), so its dv is identically zero — and a dv test also reads differently at 20
+      // and 60 fps. The truck's own tyre envelope against the wreck's box is the same number at
+      // any frame rate: rotate the truck into the wreck's frame and overlap the two boxes.
+      const yaw = Math.atan2(2 * (bqw * bqy + bqx * bqz), 1 - 2 * (bqy * bqy + bqx * bqx));
+      const cy = Math.cos(yaw), sy = Math.sin(yaw);
+      const dxw = truckPos.x - bpx, dzw = truckPos.z - bpz;
+      const lx = dxw * cy - dzw * sy, lz = dxw * sy + dzw * cy;
+      const touching = Math.abs(lx) < car.hx + TRUCK_HALF_W
+        && Math.abs(lz) < car.hz + TRUCK_HALF_L
+        && Math.abs(truckPos.y - bpy) < 3.0;
+      // Windowed truck speed: a first-order low-pass in SIMULATED TIME, so a single step's speed
+      // spike is averaged down and the same approach decides the same way at 20 and 60 fps.
+      const k = dt > 0 ? dt / (dt + WAKE_TAU) : 0;
+      car.hitSpeed += ((touching ? speedMps : 0) - car.hitSpeed) * k;
+      if (touching) car.hitTested = true;
+      else if (car.contactT <= 0 && car.hitSpeed < 0.2) car.hitTested = false;
       // Three ways the truck's WEIGHT (rather than a bump) can land on the wreck, each with its own
       // short timer: the wreck under the truck's own footprint (`over`), the wreck being pushed down
-      // (`pressed`), or the truck still driving into it (`loaded`). A truck that has merely rolled
-      // to a stop against a parked car is doing none of the three: that is a bump, and a bump must
-      // not wake the wreck.
+      // (`pressed`, from the truck's own descent rather than the wreck's motion), or the truck still
+      // driving into it (`loaded`). A truck that has merely rolled to a stop against a parked car
+      // is doing none of the three: that is a bump, and a bump must not wake the wreck.
       let loaded = false, over = false, pressed = false;
       if (touching) {
-        // the wreck is being pushed DOWN: the truck's weight has arrived (a tyre up on its box, or
-        // the chassis standing on it). A nudge lifts the near corner instead of pressing on it.
-        pressed = dvyf < -WAKE_DOWN_DV;
-        const bp0 = car.body.GetPosition();
-        // the wreck is UNDER the truck: its centre is inside the truck's own footprint, so the
-        // 5.4 t chassis is standing on it. That is the truck's weight arriving, not a bump — it
-        // releases the wreck quickly (WAKE_OVER), because a parked 0.84 m box under a tyre is a
-        // step the truck climbs and its suspension then fires it off (measured 25-35 mph).
-        const ddx = bp0.GetX() - truckPos.x, ddz = bp0.GetZ() - truckPos.z;
-        over = (ddx * ddx + ddz * ddz) < UNDER_R * UNDER_R;
-        loaded = speedMps > WAKE_PUSH_SPEED;      // driving into it: a slow bulldoze
+        // a truck coming DOWN onto the wreck (dropped on it, a tyre landing on it) is weight
+        // however slow it is horizontally; a slow roll-across is not
+        pressed = truckVy < -WAKE_DOWN_DV && (car.hitSpeed >= WAKE_FLOOR || truckVy < -1.0);
+        const ddx = bpx - truckPos.x, ddz = bpz - truckPos.z;
+        over = car.hitSpeed >= WAKE_FLOOR && (ddx * ddx + ddz * ddz) < UNDER_R * UNDER_R;
+        loaded = car.hitSpeed >= WAKE_FLOOR && speedMps > WAKE_PUSH_SPEED;   // a real bulldoze
       }
       if (loaded) car.contactT += dt;
       else car.contactT = Math.max(0, car.contactT - 2 * dt);
@@ -626,32 +696,33 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
       else car.overT = Math.max(0, car.overT - 2 * dt);
       if (pressed) car.downT += dt;
       else car.downT = Math.max(0, car.downT - 2 * dt);
-      const woken = (car.hitTested && car.hitSpeed >= WAKE_SPEED)
+      const woken = (touching && car.hitSpeed >= WAKE_SPEED)
         || car.overT >= WAKE_OVER
         || car.downT >= WAKE_DOWN
         || car.contactT >= WAKE_LOAD;
       if (woken) {
-        // released: a fully dynamic 2.4 t (or 11 t) wreck from here on. pv is left alone so the
-        // crush terms below see the whole impulse this step delivered.
+        // released: a fully dynamic 2.4 t (or 11 t) wreck from here on, taking the truck's own
+        // contact velocity (see the motion-lock note above)
         car.frozen = false;
         car.contactT = 0;
         car.overT = 0;
         car.downT = 0;
         car.hitTested = false;
         car.restT = 0;
+        wakeWreck(car, driveX, driveZ, car.hitSpeed);
+        pv.x = 0; pv.y = 0; pv.z = 0;
       } else {
-        // the handbrake: cap what the bump is allowed to do to it
+        // Parked: the body is KINEMATIC, so the solver cannot move it and there is nothing to
+        // clamp. (The old handbrake — clamp a DYNAMIC body's velocity to PARK_SPEED every step —
+        // is what pumped the truck: the solver took its impulse off a free 2.4 t body, the clamp
+        // then reset that body, and the next step did it again. Measured at 0.84 m colliders:
+        // 12 mph hit -> the truck's forward speed 12 -> -28 mph, wreck punted at 44 mph.)
         const sp = Math.hypot(vx0, vy0, vz0);
-        const av = car.body.GetAngularVelocity();
-        const ax = av.GetX(), ay = av.GetY(), az = av.GetZ();
-        const spin = Math.hypot(ax, ay, az);
-        if (sp > PARK_SPEED) {
-          const k = PARK_SPEED / sp;
-          car.body.SetLinearVelocity(new Jolt.Vec3(vx0 * k, vy0 * k, vz0 * k));
-        }
-        if (spin > PARK_SPIN) {
-          const k = PARK_SPIN / spin;
-          car.body.SetAngularVelocity(new Jolt.Vec3(ax * k, ay * k, az * k));
+        const av0 = car.body.GetAngularVelocity();
+        const spin = Math.hypot(av0.GetX(), av0.GetY(), av0.GetZ());
+        if (sp > PARK_SPEED || spin > PARK_SPIN) {
+          car.body.SetLinearVelocity(new Jolt.Vec3(0, 0, 0));
+          car.body.SetAngularVelocity(new Jolt.Vec3(0, 0, 0));
         }
         pv.x = 0; pv.y = 0; pv.z = 0;
       }
@@ -713,8 +784,8 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
           car.overT = 0;
           car.downT = 0;
           car.hitTested = false;
-          car.body.SetLinearVelocity(new Jolt.Vec3(0, 0, 0));
-          car.body.SetAngularVelocity(new Jolt.Vec3(0, 0, 0));
+          car.hitSpeed = 0;
+          parkWreck(car);            // stopped dead, then kinematic again (a wall once more)
           pv.x = 0; pv.y = 0; pv.z = 0;
           return events;
         }
@@ -786,6 +857,17 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
     // wreck is therefore serviced under its own guard and counted, never thrown.
     try {
       const step = Number.isFinite(dt) ? dt : 0;
+      // the truck's contact velocity for this step, from its own displacement since the last one
+      if (step > 0) {
+        if (haveTruck) {
+          const dx = truckPos.x - lastTruck.x, dy = truckPos.y - lastTruck.y, dz = truckPos.z - lastTruck.z;
+          const l = Math.hypot(dx, dz);
+          if (l > 1e-5) { driveX = dx / l; driveZ = dz / l; }
+          truckVy = dy / step;
+        }
+        lastTruck.copy(truckPos);
+        haveTruck = true;
+      }
       for (let i = 0; i < list.length; i++) {
         try {
           events += stepCar(list[i], i, step, truckPos, speedMps);

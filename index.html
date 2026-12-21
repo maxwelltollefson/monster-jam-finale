@@ -102,6 +102,36 @@
   #boot .err { color: #ff6b6b; font-size: 12px; max-width: 80vw; text-align: center; white-space: pre-wrap; }
   body.ready #boot { opacity: 0; pointer-events: none; visibility: hidden; transition: opacity .4s, visibility 0s .4s; }
 
+  /* ---------- boot failure banner ----------
+     If the boot throws, times out, or a track cannot be built, the splash is dismissed and this
+     banner is the whole screen: the reason in plain words plus the two ways out. It sits above
+     every overlay (z 90) and is the only element on the page that may capture a tap while the
+     game is not running, so a failure can never look like an empty screen. */
+  #bootFail { position: fixed; left: 50%; transform: translate(-50%, 0); z-index: 90;
+    top: calc(14px + var(--safe-t));
+    width: min(560px, calc(100vw - 24px - var(--safe-l) - var(--safe-r)));
+    padding: 14px 16px; border-radius: 16px;
+    background: rgba(38,8,10,.94); border: 1px solid rgba(255,107,107,.55);
+    box-shadow: 0 24px 70px rgba(0,0,0,.62);
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+  #bootFail[hidden] { display: none; }
+  #bootFail .bfTitle { font-size: 10px; letter-spacing: 3px; text-transform: uppercase;
+    color: #ff8d8d; font-weight: 800; }
+  #bootFail .bfMsg { margin: 7px 0 0; font-size: 13px; line-height: 1.45; color: #fff;
+    word-break: break-word; }
+  #bootFail .bfWhy { margin: 7px 0 0; font-size: 11px; line-height: 1.5; color: #ffb3b3;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    max-height: 96px; overflow: auto; white-space: pre-wrap; }
+  #bootFail .bfRow { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  #bootFail button { flex: 1 1 auto; min-height: 44px; padding: 11px 14px; border-radius: 12px;
+    border: 1px solid rgba(255,255,255,.22); background: rgba(255,255,255,.10); color: #fff;
+    font: inherit; font-size: 11px; font-weight: 800; letter-spacing: 2px;
+    text-transform: uppercase; cursor: pointer; }
+  #bootFail button:hover { background: rgba(255,255,255,.18); }
+  #bootFail button[hidden], #bootFail .bfWhy[hidden] { display: none; }
+  #bootFail button.bfPrimary { background: linear-gradient(90deg,#ffd400,#ff8a00); color: #14110a;
+    border-color: transparent; }
+
   /* ---------- overlays (menu / scorecard / countdown) ---------- */
   .overlay { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
     background: radial-gradient(circle at 50% 30%, rgba(26,10,48,.22), rgba(3,4,8,.58)); }
@@ -323,12 +353,126 @@
     .gBtn { min-height: 40px; }
   }
 </style>
+<script>
+/* Boot watchdog — inline on purpose, and before every module, so it is the one thing that still
+   runs when the bundle never arrives (a module that fails to parse or fetch, an arena build that
+   throws for the selected track, a fetch that never settles, iOS killing the WebContent process).
+   Before this, ANY of those left the boot splash (a near-black full-screen panel) on screen for
+   ever: the user's "the tracks button just opens a blank page".
+
+   Contract with src/main.ts (window.__MJBOOT):
+     done()            first frame is up — dismiss the splash, clear the banner, stop the clock;
+     fail(reason, msg) the boot threw — same dismissal, banner carries the reason;
+     banner(show, t, m, why)  used for the "track X failed, driving the default instead" notice.
+   The 15 s timeout below fires when window.__MJ never appeared at all. There is no path left that
+   leaves a dark splash on screen with nothing to tap. */
+(function () {
+  var TIMEOUT_MS = 15000;
+  var DEFAULT_ID = 'allegiant2026';
+  var TRACK_KEY = 'mj-track-id';
+  var boot = { done: false, failed: false, why: '', timer: 0 };
+
+  function $(id) { return document.getElementById(id); }
+  function withBody(fn) {
+    if (document.body) { fn(); return; }
+    document.addEventListener('DOMContentLoaded', function () { fn(); }, { once: true });
+  }
+  function setText(id, text) { var el = $(id); if (el) el.textContent = text; }
+  function storedTrack() {
+    try { return localStorage.getItem(TRACK_KEY) || DEFAULT_ID; } catch (e) { return DEFAULT_ID; }
+  }
+
+  /** Take the splash down for good: the CSS class first, then display:none once the fade is over,
+   *  so a stale cached stylesheet or a frozen transition cannot leave it covering the page. */
+  function dismissSplash() {
+    withBody(function () {
+      if (document.body.classList) document.body.classList.add('ready');
+      var el = $('boot');
+      if (!el) return;
+      setTimeout(function () { el.style.display = 'none'; }, 700);
+    });
+  }
+
+  function banner(show, title, msg, why) {
+    withBody(function () {
+      var bar = $('bootFail');
+      if (!bar) return;
+      if (show) {
+        if (title) setText('bootFailTitle', title);
+        if (msg) setText('bootFailMsg', msg);
+        var w = $('bootFailWhy');
+        if (w) { w.textContent = why || ''; w.hidden = !why; }
+        var d = $('bootFailDefault');
+        if (d) d.hidden = storedTrack() === DEFAULT_ID;
+      }
+      bar.hidden = !show;
+    });
+  }
+
+  function fail(reason, msg) {
+    if (boot.done) return;
+    if (!boot.why) boot.why = String(reason == null ? '' : reason).slice(0, 800);
+    boot.failed = true;
+    dismissSplash();
+    banner(true, 'the game did not start',
+      msg || ('Loading ' + storedTrack() + ' did not finish. Tap RETRY to try again, or switch to Allegiant 2026 Freestyle.'),
+      boot.why);
+  }
+
+  function done() {
+    boot.done = true;
+    if (boot.timer) { clearTimeout(boot.timer); boot.timer = 0; }
+    dismissSplash();
+    banner(false);
+  }
+
+  function reasonOf(e) {
+    if (!e) return '';
+    if (e.error && (e.error.stack || e.error.message)) return e.error.stack || e.error.message;
+    if (e.reason && (e.reason.stack || e.reason.message)) return e.reason.stack || e.reason.message;
+    return e.message || String(e);
+  }
+
+  window.__MJBOOT = {
+    done: done, fail: fail, dismissSplash: dismissSplash, banner: banner,
+    get state() { return { done: boot.done, failed: boot.failed, why: boot.why }; },
+    timeoutMs: TIMEOUT_MS,
+  };
+
+  window.addEventListener('error', function (e) {
+    if (!boot.done && !boot.failed) {
+      fail(reasonOf(e), 'The game hit an error while starting. Tap RETRY, or switch to Allegiant 2026 Freestyle.');
+    }
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    if (!boot.done && !boot.failed) {
+      fail(reasonOf(e), 'The game hit an error while starting. Tap RETRY, or switch to Allegiant 2026 Freestyle.');
+    }
+  });
+
+  withBody(function () {
+    var r = $('bootFailRetry'), d = $('bootFailDefault');
+    if (r) r.addEventListener('click', function () { location.reload(); });
+    if (d) d.addEventListener('click', function () {
+      try { localStorage.removeItem(TRACK_KEY); } catch (e) { /* ignore */ }
+      location.reload();
+    });
+  });
+
+  boot.timer = setTimeout(function () {
+    if (boot.done || window.__MJ) return;
+    var step = ($('bootTxt') && $('bootTxt').textContent) || 'unknown';
+    fail('boot timeout after ' + Math.round(TIMEOUT_MS / 1000) + ' s: window.__MJ never appeared (last step: ' + step + ')',
+      'Loading ' + storedTrack() + ' is taking too long. Tap RETRY to try again, or switch to Allegiant 2026 Freestyle.');
+  }, TIMEOUT_MS);
+})();
+</script>
 </head>
 <body>
 <div id="app"></div>
 
 <div id="hud">
-  <div id="title">Monster Jam <b>Son-uva Digger · Allegiant Stadium</b></div>
+  <div id="title">Monster Jam <b><span id="titleTruck">Son-uva Digger</span> · <span id="titleTrack">Allegiant Stadium</span></b></div>
   <div id="clock" class="panel"><div class="t" id="clockT">2:00</div><div class="lbl">Freestyle</div></div>
   <div id="scoreBadge" class="panel"><div class="n" id="scoreN">—</div><div class="lbl">Judges /30</div></div>
   <div id="drive" class="panel">
@@ -357,7 +501,7 @@
   <div class="card">
     <div class="brand">Monster Jam</div>
     <h1>The Real Finale</h1>
-    <div class="sub">Allegiant Stadium · Las Vegas · Freestyle</div>
+    <div class="sub" id="menuTrack">Allegiant Stadium · Las Vegas · Freestyle</div>
     <div class="row">
       <button id="modeEvent" class="pill on">EVENT · 4 DRIVERS</button>
       <button id="modePractice" class="pill">PRACTICE</button>
@@ -445,10 +589,22 @@
 <div id="boot">
   <div class="brand">Monster Jam</div>
   <div class="name">The Real Finale</div>
-  <div class="sub">ALLEGIANT STADIUM · LAS VEGAS</div>
+  <div class="sub" id="bootTrack">ALLEGIANT STADIUM · LAS VEGAS</div>
   <div class="prog"><i id="bootBar"></i></div>
   <div class="sub" id="bootTxt">starting engine…</div>
   <div class="err" id="bootErr"></div>
+</div>
+
+<!-- Boot failure banner: shown by the inline watchdog in <head> (timeout, thrown boot) or by
+     main.ts (a track that could not be built). It replaces the splash, never sits behind it. -->
+<div id="bootFail" hidden role="alert">
+  <div class="bfTitle" id="bootFailTitle">game did not start</div>
+  <div class="bfMsg" id="bootFailMsg"></div>
+  <div class="bfWhy" id="bootFailWhy" hidden></div>
+  <div class="bfRow">
+    <button type="button" id="bootFailRetry" class="bfPrimary">retry</button>
+    <button type="button" id="bootFailDefault">allegiant 2026 freestyle</button>
+  </div>
 </div>
 
 <script type="module" src="/src/main.ts"></script>

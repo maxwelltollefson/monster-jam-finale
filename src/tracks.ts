@@ -87,6 +87,62 @@ export function selectTrack(id: string): void {
   if (typeof location !== 'undefined') location.reload();
 }
 
+// ---------------------------------------------------------------- boot failure bookkeeping
+
+/**
+ * A track that cannot be built must never be a dead end: main.ts remembers the failure, drops
+ * back to the shipped track and reloads, and the next boot shows a banner naming what failed.
+ * The note is per-tab (sessionStorage) and falls back to memory when storage is unavailable, so a
+ * private-mode browser still gets the message.
+ */
+export const TRACK_FAIL_KEY = 'mj-track-fail';
+
+export interface TrackFailure { id: string; reason: string; at: number; }
+
+let failMemory: TrackFailure | null = null;
+
+function session(): Storage | null {
+  try { return typeof sessionStorage !== 'undefined' ? sessionStorage : null; } catch { return null; }
+}
+
+/** Record that `id` failed to build, with the reason (first line of the error). */
+export function rememberTrackFailure(id: string, reason: string): void {
+  const note: TrackFailure = {
+    id: String(id || ''), reason: String(reason || '').slice(0, 400), at: Date.now(),
+  };
+  if (!note.id) return;
+  failMemory = note;
+  const s = session();
+  try { if (s) s.setItem(TRACK_FAIL_KEY, JSON.stringify(note)); } catch { /* ignore */ }
+}
+
+/** The failure note left by the previous boot, or null. */
+export function readTrackFailure(): TrackFailure | null {
+  const s = session();
+  const raw = (() => { try { return s ? s.getItem(TRACK_FAIL_KEY) : null; } catch { return null; } })();
+  if (!raw) return failMemory;
+  try {
+    const j = JSON.parse(raw);
+    if (j && typeof j.id === 'string' && j.id) {
+      return { id: j.id, reason: String(j.reason || ''), at: Number(j.at) || 0 };
+    }
+  } catch { /* malformed note: treat as none */ }
+  return null;
+}
+
+/** Forget the failure note (the track built, or the player is trying it again). */
+export function clearTrackFailure(): void {
+  failMemory = null;
+  const s = session();
+  try { if (s) s.removeItem(TRACK_FAIL_KEY); } catch { /* ignore */ }
+}
+
+/** The name to show on screen for a track: its meta.json name, else the id. */
+export function trackDisplayName(def: TrackDef | null | undefined, id: string): string {
+  const n = def && typeof def.name === 'string' ? def.name.trim() : '';
+  return n || id || 'Allegiant 2026 Freestyle';
+}
+
 // ---------------------------------------------------------------- urls
 
 export function trackBase(id: string): string { return `./assets/tracks/${id}`; }
@@ -99,14 +155,24 @@ export function metaUrl(id: string): string { return trackUrl(id, 'meta.json'); 
 
 // ---------------------------------------------------------------- fetching
 
-async function readJson(url: string): Promise<any | null> {
+async function readJson(url: string, timeoutMs = 10000): Promise<any | null> {
+  // A stalled request must not hang the caller: the picker's list and the boot's meta.json both
+  // go through here, and "the tracks button does nothing" is exactly a fetch that never settles.
+  let timer: any = 0;
+  let ctrl: AbortController | null = null;
   try {
-    const res = await fetch(url, { cache: 'no-cache' });
+    let signal: AbortSignal | undefined;
+    if (typeof AbortController !== 'undefined') {
+      ctrl = new AbortController();
+      signal = ctrl.signal;
+      timer = setTimeout(() => { try { ctrl!.abort(); } catch { /* ignore */ } }, timeoutMs);
+    }
+    const res = await fetch(url, { cache: 'no-cache', signal });
     if (!res.ok) return null;
     // the dev server answers a 404 with index.html, so the body has to prove it is JSON
     if (!(res.headers.get('content-type') || '').includes('json')) return null;
     return await res.json();
-  } catch { return null; }
+  } catch { return null; } finally { if (timer) clearTimeout(timer); }
 }
 
 let indexPromise: Promise<TrackIndexRow[]> | null = null;

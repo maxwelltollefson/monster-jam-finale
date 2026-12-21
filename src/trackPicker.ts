@@ -13,7 +13,8 @@
  * iPhone safe-area insets.
  */
 import {
-  DEFAULT_TRACK_ID, TrackIndexRow, listTracks, loadTrackIndex, selectTrack, selectedTrackId,
+  DEFAULT_TRACK_ID, TrackIndexRow, listTracks, loadTrackIndex, readTrackFailure, selectTrack,
+  selectedTrackId,
 } from './tracks';
 
 const STYLE_ID = 'mj-track-picker-style';
@@ -134,20 +135,28 @@ function render(): void {
     list.appendChild(err);
     return;
   }
+  // A track that failed to build on the previous boot is labelled, so the list never invites the
+  // player to walk into the same wall unknowingly (main.ts wrote the note before falling back).
+  const failed = readTrackFailure();
   for (const r of rows) {
     const row = el('button', 'mj-tr-row' + (r.id === sel ? ' mj-tr-on' : ''));
     row.setAttribute('type', 'button');
     row.setAttribute('data-track-id', r.id);
     const main = el('span', 'mj-tr-main');
     main.appendChild(el('span', 'mj-tr-name', r.name));
-    main.appendChild(el('span', 'mj-tr-meta', metaLine(r)));
+    const meta = metaLine(r) + (failed && failed.id === r.id ? ' · failed to load last time' : '');
+    main.appendChild(el('span', 'mj-tr-meta', meta));
     row.appendChild(main);
-    row.appendChild(el('span', 'mj-tr-go', r.id === sel ? 'Driving' : 'Drive'));
+    const go = el('span', 'mj-tr-go', r.id === sel ? 'Driving' : 'Drive');
+    row.appendChild(go);
     row.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
       if (r.id === sel) { close(); return; }
-      selectTrack(r.id);                     // stores mj-track-id and reloads the page
+      // Say what is happening before the reload: the arena is built from scratch on the next
+      // page load, which is a visible wait on a phone.
+      go.textContent = 'loading…';
+      setTimeout(() => { selectTrack(r.id); }, 60);   // stores mj-track-id and reloads the page
     });
     list.appendChild(row);
   }
@@ -163,7 +172,9 @@ function build(): void {
   btn.appendChild(el('span', 'mj-tr-dot'));
   btn.appendChild(el('span', undefined, 'Tracks'));
   btn.appendChild(el('span', 'mj-tr-cur', trackLabel(selectedTrackId())));
-  btn.addEventListener('click', () => { void open(); });
+  // NOT `open()`: a bare `open()` is the global `window.open`, so the button opened a new BLANK
+  // TAB instead of the picker — the "the tracks button ... just opens a blank page" report.
+  btn.addEventListener('click', () => { void openTrackPicker(); });
   document.body.appendChild(btn);
 
   overlay = el('div') as HTMLDivElement;
@@ -197,7 +208,23 @@ function close(): void {
 /** Open the picker (refreshing the list first). */
 export async function openTrackPicker(): Promise<void> {
   build();
-  rows = await listTracks();
+  // Show the sheet FIRST and fill it after: awaiting the index before showing the overlay is what
+  // made the TRACKS button look like it did nothing when the fetch was slow (or never settled).
+  if (overlay) overlay.classList.remove('mj-tr-hidden');
+  const list = overlay?.querySelector('.mj-tr-list');
+  if (list && !rows.length) {
+    list.textContent = '';
+    list.appendChild(el('div', 'mj-tr-meta', 'reading ./assets/tracks/index.json …'));
+  }
+  try {
+    rows = await listTracks();
+  } catch (e) {
+    if (list) {
+      list.textContent = '';
+      list.appendChild(el('div', 'mj-tr-err', `Could not read the track list: ${e}`));
+    }
+    return;
+  }
   if (btn) {
     const cur = btn.querySelector('.mj-tr-cur');
     if (cur) cur.textContent = trackLabel(selectedTrackId());
@@ -209,13 +236,15 @@ export async function openTrackPicker(): Promise<void> {
 /** Boot hook: build the button and warm the track list. Safe to call more than once. */
 export function initTrackPicker(): void {
   build();
-  void loadTrackIndex().then((r) => {
-    rows = r;
-    if (btn) {
-      const cur = btn.querySelector('.mj-tr-cur');
-      if (cur) cur.textContent = trackLabel(selectedTrackId());
-    }
-  });
+  void loadTrackIndex()
+    .then((r) => {
+      rows = r;
+      if (btn) {
+        const cur = btn.querySelector('.mj-tr-cur');
+        if (cur) cur.textContent = trackLabel(selectedTrackId());
+      }
+    })
+    .catch(() => { /* the overlay shows the error itself when it is opened */ });
 }
 
 /** `window.__TRACKS` - the handle the probes and the console use. */

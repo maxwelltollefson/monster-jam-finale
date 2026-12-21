@@ -2,7 +2,10 @@ import * as THREE from 'three';
 import { initPhysics, PhysicsCtx } from './physics';
 import { loadMaterials, Materials } from './assets';
 import { createArena } from './arena';
-import { loadTrackDef, selectedTrackId } from './tracks';
+import {
+  DEFAULT_TRACK_ID, clearTrackFailure, loadTrackDef, readTrackFailure, rememberTrackFailure,
+  selectedTrackId, setSelectedTrackId, trackDisplayName,
+} from './tracks';
 import { initTrackPicker, TRACKS_HANDLE } from './trackPicker';
 import { loadCarModels } from './crush';
 import {
@@ -163,6 +166,72 @@ function progress(pct: number, label: string) {
 }
 
 // ---------------------------------------------------------------------------
+// Boot failure handling — the contract with the inline watchdog in index.html.
+//
+// The splash used to be dismissed by exactly ONE line at the bottom of main(): anything that threw,
+// stalled or never resolved before it left a near-black full-screen panel covering the page for
+// ever, which is the "the tracks button just opens a blank page" report. Two rules now:
+//
+//   - every failure reaches the user. `window.__MJBOOT` (inline in index.html, so it also runs
+//     when the bundle itself never arrives) dismisses the splash and shows the reason with RETRY /
+//     ALLEGIANT 2026 FREESTYLE buttons, and does the same on its own 15 s timeout when
+//     `window.__MJ` never appeared at all;
+//   - a track that cannot be built is not a dead end: the failure is remembered, the stored track
+//     is reset to the shipped one and the page reloads once, so the player drives instead of
+//     reading a stack trace. The next boot names what failed in the banner.
+// ---------------------------------------------------------------------------
+interface BootGuard {
+  done(): void;
+  fail(reason: string, msg?: string): void;
+  banner(show: boolean, title?: string, msg?: string, why?: string): void;
+}
+/** The inline watchdog from index.html (null on a stale cached page without it). */
+function bootGuard(): BootGuard | null {
+  return ((window as any).__MJBOOT as BootGuard | undefined) ?? null;
+}
+
+/** sessionStorage flag: the one fall-back-to-default reload already happened in this tab. */
+const FALLBACK_FLAG = 'mj-boot-fallback';
+function fallbackTried(): boolean {
+  try { return sessionStorage.getItem(FALLBACK_FLAG) === '1'; } catch { return false; }
+}
+function markFallbackTried(): void {
+  try { sessionStorage.setItem(FALLBACK_FLAG, '1'); } catch { /* ignore */ }
+}
+
+/**
+ * The track's name everywhere the page used to hard-code "Allegiant Stadium": the boot splash
+ * subtitle, the menu subtitle and the HUD title. Called as soon as meta.json resolves, so the
+ * splash already names the track the player picked from TRACKS.
+ */
+function applyTrackText(name: string): void {
+  const set = (id: string, text: string) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  };
+  const pretty = name || 'Allegiant 2026 Freestyle';
+  set('bootTrack', pretty.toUpperCase());
+  set('menuTrack', pretty);
+  set('titleTrack', pretty);
+}
+
+/** First line of an error, for the failure note stored across the fall-back reload. */
+function firstLine(e: unknown): string {
+  const raw = e && (e as any).stack ? String((e as any).stack) : String(e);
+  return raw.split('\n')[0].slice(0, 200);
+}
+
+/** Surface a boot failure on screen. Never leaves the splash covering everything. */
+function bootFail(e: unknown, trackId: string): void {
+  const raw = e && (e as any).stack ? String((e as any).stack) : String(e);
+  console.error('[boot] failed to start', e);
+  if (bootErr) bootErr.textContent = raw;
+  if (bootTxt) bootTxt.textContent = 'failed to start';
+  bootGuard()?.fail(raw,
+    `Loading ${trackId} did not finish. Tap RETRY to try again, or switch to Allegiant 2026 Freestyle.`);
+}
+
+// ---------------------------------------------------------------------------
 // Optional sibling modules (tuning store, tuning panel, garage overlay, truck
 // catalogue). They are resolved through import.meta.glob, which simply yields
 // no entry for a file that does not exist yet — a missing module can therefore
@@ -234,6 +303,13 @@ async function main() {
   var assistReady = false;
 
   progress(8, 'starting engine…');
+  // The track is resolved first so its name is on screen for the whole boot (splash subtitle,
+  // menu subtitle, HUD title): its meta.json is ~1 kB and the arena needs the same object below.
+  const trackId = selectedTrackId();
+  const trackPromise = loadTrackDef(trackId);
+  void trackPromise
+    .then((def) => applyTrackText(trackDisplayName(def, trackId)))
+    .catch(() => applyTrackText(trackDisplayName(null, trackId)));
   const ctx: PhysicsCtx = await initPhysics();
 
   progress(24, 'loading textures…');
@@ -394,8 +470,10 @@ vec3 mjFinite3( vec3 c ) {
   progress(56, 'building the stadium…');
   // The selected track (localStorage `mj-track-id`, set by the picker in src/trackPicker.ts;
   // 'allegiant2026' is the default and what the game shipped). Its meta.json decides how big the
-  // terrain grid is, so it has to be resolved BEFORE the arena allocates anything.
-  const track = await loadTrackDef(selectedTrackId());
+  // terrain grid is, so it has to be resolved BEFORE the arena allocates anything. It was fetched
+  // at the top of the boot for the on-screen name; awaiting the same promise costs nothing.
+  const track = await trackPromise;
+  applyTrackText(trackDisplayName(track, trackId));
   const arena = createArena(scene, ctx, mats, carModels, track);
   /** Where the arena starts the truck as it is built (the truck is spawned on this below). */
   const bootSpawn = { x: arena.spawn.x, z: arena.spawn.z };
@@ -1758,6 +1836,19 @@ vec3 mjFinite3( vec3 c ) {
 
   document.body.classList.add('ready');
   progress(100, 'ready');
+  // Tell the inline watchdog the game is up: it stops its clock, keeps the splash down (class +
+  // display:none) and clears any boot banner. Keeping the classList line above as well means a
+  // page served from an old cache without the watchdog still dismisses the splash.
+  bootGuard()?.done();
+  // A track that failed to build last boot dropped the game back to this one: say so, then forget
+  // the note so the next reload is clean. The player can re-pick the failed track in TRACKS.
+  const priorFail = readTrackFailure();
+  clearTrackFailure();
+  if (priorFail && priorFail.id !== (track?.id ?? trackId)) {
+    bootGuard()?.banner(true, 'track failed to load',
+      `${priorFail.id} could not be loaded, so ${track ? trackDisplayName(track, trackId) : trackId} is loaded instead. Pick it again in TRACKS to retry.`,
+      priorFail.reason);
+  }
   const hint = document.getElementById('hint');
   setTimeout(() => { if (hint) hint.style.opacity = '0.25'; }, 9000);
 
@@ -1765,7 +1856,15 @@ vec3 mjFinite3( vec3 c ) {
 }
 
 main().catch((e) => {
-  console.error(e);
-  if (bootErr) bootErr.textContent = String(e && e.stack ? e.stack : e);
-  if (bootTxt) bootTxt.textContent = 'failed to start';
+  const failed = selectedTrackId();
+  bootFail(e, failed);
+  // A track that cannot be built must not brick the game: remember why, drop back to the shipped
+  // track and reload once per tab. The next boot shows the note in the banner (see the tail of
+  // main()), so the player is never left on a splash with nothing to tap.
+  if (failed !== DEFAULT_TRACK_ID && !fallbackTried()) {
+    markFallbackTried();
+    rememberTrackFailure(failed, firstLine(e));
+    setSelectedTrackId(DEFAULT_TRACK_ID);
+    if (typeof location !== 'undefined') location.reload();
+  }
 });
