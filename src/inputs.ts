@@ -198,14 +198,20 @@ export class Inputs {
     let lockNow = false;        // wheels locked, waiting out REVERSE_LOCK_TIME
     let throwReverse = false;   // reverse commanded while the truck is still rolling forward
     if (fwdTarget < 0 && speed > REVERSE_ENGAGE_SPEED) {
-      this.reverseLockT += dt;
-      if (this.reverseLockT <= REVERSE_LOCK_TIME) {
+      // WALL-CLOCK lock window: the sim can fall behind real time on a slow phone (dropped
+      // catch-up steps), so accumulating sim dt stretched the 1.1 s lock into several seconds
+      // there ("reverse is very very slow on iPhone but not on desktop"). Measure real time.
+      const nowMs = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+      if (this.reverseLockWall === 0) this.reverseLockWall = nowMs;
+      this.reverseLockT = Math.max(0, (nowMs - this.reverseLockWall) / 1000);
+      if (this.reverseLockT < REVERSE_LOCK_TIME) {
         forward = 0; brake = 1; lockNow = true;
       } else {
         forward = fwdTarget; brake = 0; throwReverse = true;
       }
     } else {
       this.reverseLockT = 0;
+      this.reverseLockWall = 0;
     }
 
     // ---- smoothing ----
@@ -238,6 +244,8 @@ export class Inputs {
   lastThrottle = 0;
   /** Seconds the reverse lock window has been running while the truck rolls forward. */
   private reverseLockT = 0;
+  /** performance.now() when the current lock window started (0 = not locking). */
+  private reverseLockWall = 0;
   /** True on the step after a lock-up window, so the brakes can let go at once. */
   private wasLocked = false;
 }
