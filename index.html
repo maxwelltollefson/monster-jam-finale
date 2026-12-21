@@ -310,7 +310,7 @@
   #garagePickName { font-size: 12px; font-weight: 800; letter-spacing: .4px; max-width: 40vw;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .gBtnRow { display: flex; gap: 9px; justify-content: flex-end; flex: 1 1 auto; min-width: 0; }
-  .gBtn { display: inline-flex; align-items: center; justify-content: center;
+  .gBtn { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap;
     min-height: 44px; padding: 12px 18px; border-radius: 12px; cursor: pointer; font: inherit; font-size: 12px;
     font-weight: 800; letter-spacing: 2px; text-transform: uppercase; color: #fff;
     border: 1px solid rgba(255,255,255,.22); background: rgba(255,255,255,.07);
@@ -350,8 +350,49 @@
   @media (max-height: 520px) {
     .gBody { grid-template-rows: minmax(84px, 32vh) minmax(0, 1fr); }
     .gShell { gap: 8px; }
-    .gBtn { min-height: 40px; }
+    .gBtn { min-height: 44px; padding: 10px 12px; }
   }
+
+  /* ---------- landscape phones ----------
+     The phone sheet above stacks the stage ON TOP of the list, which is right in portrait and
+     wrong in landscape: at 844x390 the 32vh stage band and the 55 px header left the list column
+     119 px tall (114 px at 667x375) — about one card — while 844 px of width sat unused beside it.
+     In landscape the scarce axis is height, so the garage goes back to the desktop two-column
+     split (list | stage), with the action row under the STAGE instead of across the whole footer:
+     the list column then runs from the header to the very bottom of the screen (no dead band
+     under it) and the three buttons sit under the preview where they never touch the list.
+     Height is bought from the chrome: no brand line, 17 px title, 44 px pinned buttons, 7 px gaps.
+     Measured after: list column 337 px of 390 (86 %), 322 px of 375 (86 %), stage 467x286. */
+  @media (orientation: landscape) and (max-height: 560px) {
+    #garage { padding: calc(8px + var(--safe-t)) calc(12px + var(--safe-r))
+                       calc(8px + var(--safe-b)) calc(12px + var(--safe-l)); }
+    .gShell { grid-template-columns: clamp(196px, 42%, 360px) minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      grid-template-areas: "head  head"  "list  stage"  "list  actions";
+      gap: 7px 8px; }
+    .gHead { grid-area: head; align-items: center; gap: 10px; padding-bottom: 6px; }
+    .gBrand { display: none; }
+    .gTitle { font-size: 17px; letter-spacing: 4px; margin: 0; line-height: 1; }
+    .gLocked { line-height: 1.15; }
+    .gLabel { font-size: 8px; letter-spacing: 2px; }
+    #garageLockedName { font-size: 11px; margin-top: 1px; max-width: 34vw; }
+    /* .gBody stops being a box: its two children (.gList, .gStage) become grid items of .gShell
+       directly, which is what lets the list span the stage row AND the action row. */
+    .gBody { display: contents; }
+    .gList { max-height: none; }
+    .gStage { min-height: 0; }
+    .gHint { display: none; }
+    .gMeta { left: 12px; bottom: 10px; max-width: 82%; }
+    .gMName { font-size: clamp(14px, 1.9vw, 20px); }
+    .gActions { grid-area: actions; gap: 8px; justify-content: flex-end; }
+    .gPick { display: none; }
+    .gBtnRow { flex: 1 1 auto; justify-content: flex-end; gap: 8px; }
+    .gBtn { flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 10px 12px;
+      font-size: 11px; letter-spacing: 1.6px; }
+    .gBtn.gPrimary { flex: 1.45 1 auto; }
+  }
+  /* the search row / card density tweaks for the same breakpoint live in src/garage.ts's
+     GARAGE_CSS: that sheet is injected after this one and owns #garage .gSearch* /.gCard. */
 </style>
 <script>
 /* Boot watchdog — inline on purpose, and before every module, so it is the one thing that still

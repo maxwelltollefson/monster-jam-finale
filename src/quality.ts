@@ -56,6 +56,26 @@ export interface QualityPreset {
   dynamicResolution: boolean;
   minScale: number;         // dynamic-resolution range
   maxScale: number;
+  /** Dust particle pool share (1 = the full pool). Handed to `dust.setCap(n)` when it exists. */
+  dustFraction: number;
+  /**
+   * Key-light shadow pass levers. All four default to "the authored rig", so a preset that
+   * leaves them at 1 / 1 / false / 1 renders exactly the shadows the arena was built with.
+   *
+   *  shadowFrustum  multiplier on the ortho extents (left/right/top/bottom). The authored
+   *                 frustum covers the whole dirt field; a phone preset that follows the truck
+   *                 gets MORE texel density out of the same map size and culls everything
+   *                 outside the box out of the depth pass.
+   *  shadowFar      multiplier on the shadow camera's far plane.
+   *  shadowFollow   keep the frustum centred on the followed object (the truck) instead of the
+   *                 field. The light DIRECTION is untouched (light + target move together), so
+   *                 this can never change the shading, only which casters are in range.
+   *  shadowEvery    re-render the shadow map every N frames (1 = every frame, as authored).
+   */
+  shadowFrustum: number;
+  shadowFar: number;
+  shadowFollow: boolean;
+  shadowEvery: number;
 }
 
 export interface QualityTargets {
@@ -73,6 +93,11 @@ export interface QualityTargets {
   textures?: THREE.Texture[];
   /** Explicit anisotropy targets (any material slot listed in TEXTURE_SLOTS). */
   materials?: THREE.Material[];
+  /**
+   * The object the shadow frustum follows when the preset sets `shadowFollow` (the truck).
+   * Only its world position is read, once per frame.
+   */
+  followTarget?: { getWorldPosition?: (v: any) => any; position?: any };
 }
 
 export interface QualityOptions {
@@ -106,42 +131,65 @@ const HIGH: QualityPreset = {
   dynamicResolution: true,
   minScale: 0.75,
   maxScale: 1,
+  // authored rig: full shadow field, every frame — the desktop look is unchanged
+  dustFraction: 1,
+  shadowFrustum: 1,
+  shadowFar: 1,
+  shadowFollow: false,
+  shadowEvery: 1,
 };
 
 /**
- * iPhone 17 Pro / Pro Max on iOS 26. Measured on this project's own frame budget: the phone
- * path is fill-rate and shadow bound, not geometry bound (a real phone holds 60 fps at 30 % of
- * the cost of the desktop preset), so the numbers below cut the two things that actually cost:
+ * iPhone 17 Pro / Pro Max on iOS 26 — the phone preset.
  *
- *  - pixelRatioCap 1.25 (was 1.5): a 390x844 CSS viewport is 0.51 Mpx instead of 0.74 Mpx, and
- *    1/2.6 of the 1.33 Mpx the old Math.min(devicePixelRatio, 2) handed the renderer before the
- *    manager ever ran. On a 460 ppi panel 1.25x is still visibly sharp.
- *  - bloom OFF (was on at 0.5 scale): UnrealBloom is 5 fullscreen passes (downsample chain,
- *    upsample chain, composite) on top of the render — the single most expensive thing in the
- *    chain on an A-series GPU, for a look the phone screen barely shows.
- *  - SMAA OFF (was on): the SMAA pass is 3 more fullscreen passes. `render()` now skips the
- *    whole composer when bloom and SMAA are both off, so the phone pays zero post copies.
- *  - shadowMapSize 1024 (was 2048): the key light is the only shadow caster (the four floods
- *    do not cast), but its ortho frustum covers the whole 80 x 130 m dirt field, so the depth
- *    pass is drawn every frame. 1024^2 is 4x cheaper than 2048^2 to render into and to sample.
- *  - crowdFraction 0.35 (was 0.6): the crowd is one 12 k-instance InstancedMesh of 56-triangle
- *    spectators = 676 k triangles with frustumCulled = false, i.e. 58 % of the main pass. 0.35
- *    leaves 4.2 k spectators and 236 k triangles.
- *  - anisotropy 4 (was 8): on a 1.25x cap the extra mip taps buy nothing visible.
+ * Profiled on the iPhone proxy (390x844 dpr 2, iPhone UA, CDP CPU throttle 4-6x, driving run):
+ * the frame is DRAW-CALL bound, not fill bound. `render()` alone was ~14.5 ms of a 27.7 ms frame
+ * at 4x and the `renderer.info` counters read 491 draw calls / 2.0 M triangles, of which the
+ * shadow pass was 241 calls / 694 k triangles and the truck alone 175 calls. So the numbers
+ * below cut draw calls and triangles first:
+ *
+ *  - pixelRatioCap 1.0 (was 1.25): 0.33 Mpx instead of 0.51 Mpx of fragment work (-35 %).
+ *    A 1:1 CSS-pixel render is still sharp on a 460 ppi panel; below that the dynamic scaler
+ *    (minScale 0.5) takes over when the frame time still will not come down.
+ *  - bloom OFF: UnrealBloom is 5 fullscreen passes (downsample chain, upsample chain, composite)
+ *    on top of the render, for a look the phone screen barely shows.
+ *  - SMAA OFF: 3 more fullscreen passes. `render()` skips the whole composer when bloom and SMAA
+ *    are both off, so the phone pays zero post copies.
+ *  - shadowFollow + shadowFrustum 0.5 + shadowFar 0.85: the key light's authored ortho box
+ *    covers the whole 80 x 130 m field, so EVERY caster was inside it and the depth pass
+ *    redrew the whole arena every frame. A box that follows the truck at half the extents
+ *    (23 x 36 m) culls the far wrecks and props out of the depth pass and puts the same 1024 px
+ *    map at 2x the texel density where the camera actually looks. The light DIRECTION is
+ *    untouched (light + target translate together), so the shading is identical.
+ *  - shadowEvery 2: the depth pass is redrawn every other frame (a 1-frame-lagged shadow is
+ *    invisible), and not at all while nothing that casts has moved (see shadowFrame()).
+ *  - shadowMapSize 1024: 4x cheaper to render into and sample than the desktop 2048.
+ *  - crowdFraction 0.22 (was 0.35): the crowd is 56-triangle instanced spectators, ~236 k
+ *    triangles at 0.35. main.ts also splits the InstancedMesh into 8 angular buckets with real
+ *    bounding spheres so the frustum can drop the two thirds of the bowl behind the camera.
+ *  - dustFraction 0.5: half the dust pool (the CSS/dust cap needs `setCap` in dust.ts, see the
+ *    PATCHES note in docs/PERF.md — until then main.ts just updates the pool at half rate).
+ *  - anisotropy 4: on a 1x cap the extra mip taps buy nothing visible.
  */
 const BALANCED: QualityPreset = {
   name: 'balanced',
-  pixelRatioCap: 1.25,
+  pixelRatioCap: 1,
   shadowMapSize: 1024,
   shadowsEnabled: true,
   bloom: false,
   bloomScale: 0.5,
   smaa: false,
-  crowdFraction: 0.35,
+  crowdFraction: 0.22,
   anisotropy: 4,
   dynamicResolution: true,
   minScale: 0.5,
   maxScale: 1,
+  // ---- shadow-pass levers: see the block comment above for the measurements ----
+  dustFraction: 0.5,
+  shadowFrustum: 0.5,
+  shadowFar: 0.85,
+  shadowFollow: true,
+  shadowEvery: 2,
 };
 
 /** Weak Android / ?q=performance: no post at all, 1x pixels, a quarter of the crowd, 512 shadows. */
@@ -153,11 +201,16 @@ const PERFORMANCE: QualityPreset = {
   bloom: false,
   bloomScale: 0.5,
   smaa: false,
-  crowdFraction: 0.25,
+  crowdFraction: 0.18,
   anisotropy: 2,
   dynamicResolution: true,
   minScale: 0.45,
   maxScale: 1,
+  dustFraction: 0.35,
+  shadowFrustum: 0.45,
+  shadowFar: 0.8,
+  shadowFollow: true,
+  shadowEvery: 3,
 };
 
 /** Exported read-only table; pickPreset() returns copies so callers cannot mutate it. */
@@ -190,7 +243,7 @@ const RAISE_STEP = 0.1;
 const SCALE_GRID = 0.05;
 const DROP_COOLDOWN = 0.5;
 const RAISE_COOLDOWN = 0.8;
-const EMA_ALPHA = 0.08;
+const EMA_ALPHA = 0.12;        // ~8-frame running average (was 0.08 = ~12)
 const WARMUP = 1.2;        // s skipped after a preset change (shader/texture hitches)
 const CAPPED_TOL = 1.03;   // "within 3% of the display cadence" = locked, no dropped frames
 
@@ -207,8 +260,8 @@ const CAPPED_TOL = 1.03;   // "within 3% of the display cadence" = locked, no dr
 
 /** Presets in ascending cost order. */
 const LADDER: QualityName[] = ['performance', 'balanced', 'high'];
-const LADDER_DROP_MS = 33;       // measured frame time above this = missing 30 fps
-const LADDER_DROP_HOLD = 2;      // s it must stay there before we step the preset down
+const LADDER_DROP_MS = 33;       // running-average frame time above this = missing 30 fps
+const LADDER_DROP_HOLD = 1;      // s it must stay there before we step the preset down
 const LADDER_UP_MS = 20;         // measured frame time below this = 50 fps or better
 const LADDER_UP_HOLD = 5;        // s it must stay there before stepping back up
 const LADDER_UP_HOLD_MAX = 60;   // s — ceiling after repeated failed step-ups
@@ -403,6 +456,20 @@ export class QualityManager {
   /** How many times the ladder has changed the preset since boot (0 preset changes = no flap). */
   private ladderChanges = 0;
 
+  // --- captured shadow rig (once per light) --------------------------------
+  /** The authored ortho extents of every shadow camera we own, so a preset can scale them. */
+  private shadowCamOrig = new Map<any, { left: number; right: number; top: number; bottom: number; near: number; far: number }>();
+  /** The authored light/target positions + the direction between them (follow mode). */
+  private shadowRigOrig = new Map<any, { pos: Float32Array; targetPos: Float32Array; dir: Float32Array; span: number }>();
+  /** Frames since the shadow map was last re-rendered (the `shadowEvery` cadence). */
+  private shadowTick = 0;
+  /** True when the caller says nothing that casts a shadow has moved this frame. */
+  private motion: boolean = true;
+  /** True while the shadow map is being kept from an idle frame (menu / parked truck). */
+  private shadowIdle = false;
+  /** Called after every preset change (main.ts re-applies its detail budget from here). */
+  private presetListener: (() => void) | null = null;
+
   // --- captured originals -------------------------------------------------
   private lights: THREE.Light[] | null = null;
   private lightOrig: boolean[] = [];
@@ -455,11 +522,16 @@ export class QualityManager {
     this.ladderFast = 0;
 
     this.applyShadows();
+    this.applyShadowCamera();
+    this.applyShadowCadence(true);
     this.applyPost();
     this.applyCrowd();
     this.applyDust();
     this.applyAnisotropy();
     this.applyScale(true);
+    if (this.presetListener) {
+      try { this.presetListener(); } catch { /* never let a listener break a preset change */ }
+    }
   }
 
   /** Shadow map size + castShadow + shadowMap.enabled. */
@@ -499,6 +571,192 @@ export class QualityManager {
         r.shadowMap.enabled = p.shadowsEnabled !== false;
       }
     }
+  }
+
+  /**
+   * Scale the shadow camera's ortho box + far plane from the preset, and (when the preset asks
+   * for it) park that box on the followed object. The light DIRECTION never changes: the light
+   * and its target are translated together, so the shading is bit-identical to the authored rig
+   * — only which casters are inside the depth pass changes.
+   *
+   * Why this is the biggest single phone lever on the shadow pass: the authored frustum covers
+   * the whole 80 x 130 m dirt field (left/right +-46, top/bottom +-72, far 170), so every one of
+   * the ~390 shadow casters is inside it and the depth pass redraws the entire arena every
+   * frame. A phone preset with shadowFollow + shadowFrustum 0.35 renders a 32 x 50 m box around
+   * the truck instead: the same 1024 px map then has 3.2x the texel density (a crisper truck
+   * shadow than the full-field 2048 desktop map) for a fraction of the casters.
+   */
+  private applyShadowCamera(): void {
+    const p = this.preset;
+    const lights = this.collectLights();
+    if (lights.length === 0) return;
+    const k = clamp(num(p.shadowFrustum, 1), 0.05, 4);
+    const farK = clamp(num(p.shadowFar, 1), 0.1, 4);
+    const follow = p.shadowFollow === true;
+
+    for (let i = 0; i < lights.length; i++) {
+      const l: any = lights[i];
+      const sh: any = l && l.shadow;
+      const cam: any = sh && sh.camera;
+      if (!cam) continue;
+
+      let orig = this.shadowCamOrig.get(l);
+      if (!orig) {
+        orig = {
+          left: num(cam.left, -46), right: num(cam.right, 46),
+          top: num(cam.top, 72), bottom: num(cam.bottom, -72),
+          near: num(cam.near, 1), far: num(cam.far, 170),
+        };
+        this.shadowCamOrig.set(l, orig);
+      }
+
+      const wantL = orig.left * k, wantR = orig.right * k;
+      const wantT = orig.top * k, wantB = orig.bottom * k;
+      const wantNear = orig.near;
+      const wantFar = orig.far * farK;
+      if (cam.left !== wantL || cam.right !== wantR || cam.top !== wantT || cam.bottom !== wantB
+        || cam.near !== wantNear || cam.far !== wantFar) {
+        cam.left = wantL; cam.right = wantR; cam.top = wantT; cam.bottom = wantB;
+        cam.near = wantNear; cam.far = wantFar;
+        try { cam.updateProjectionMatrix(); } catch { /* ignore */ }
+      }
+
+      // ---- origin rig (for follow mode) ----
+      let rig = this.shadowRigOrig.get(l);
+      if (!rig) {
+        const tp: any = l.target;
+        const lp = l.position;
+        const tpos = tp && tp.position ? tp.position : { x: 0, y: 0, z: 0 };
+        const dx = tpos.x - lp.x, dy = tpos.y - lp.y, dz = tpos.z - lp.z;
+        const span = Math.hypot(dx, dy, dz) || 1;
+        rig = {
+          pos: new Float32Array([lp.x, lp.y, lp.z]),
+          targetPos: new Float32Array([tpos.x, tpos.y, tpos.z]),
+          dir: new Float32Array([dx / span, dy / span, dz / span]),
+          span,
+        };
+        this.shadowRigOrig.set(l, rig);
+      }
+      if (!follow) this.parkShadowRig(l, rig, rig.targetPos[0], rig.targetPos[1], rig.targetPos[2]);
+    }
+    if (!follow) this.updateShadowCamera();
+  }
+
+  /** Translate a light + its target so the shadow box is centred on (x, y, z), direction kept. */
+  private parkShadowRig(l: any, rig: { dir: Float32Array; span: number; pos: Float32Array; targetPos: Float32Array }, x: number, y: number, z: number): void {
+    const dx = rig.dir[0], dy = rig.dir[1], dz = rig.dir[2];
+    const span = rig.span;
+    const wantLX = x - dx * span, wantLY = y - dy * span, wantLZ = z - dz * span;
+    if (Math.abs(l.position.x - wantLX) > 1e-4 || Math.abs(l.position.y - wantLY) > 1e-4 || Math.abs(l.position.z - wantLZ) > 1e-4) {
+      l.position.set(wantLX, wantLY, wantLZ);
+    }
+    const t: any = l.target;
+    if (!t) return;
+    const tp = t.position;
+    if (tp && (Math.abs(tp.x - x) > 1e-4 || Math.abs(tp.y - y) > 1e-4 || Math.abs(tp.z - z) > 1e-4)) {
+      tp.set(x, y, z);
+    }
+    // The target is NOT in the scene graph (the arena adds only the light), so nothing else
+    // refreshes its world matrix — without this the shadow camera keeps looking at (0, 0, 0)
+    // and the frustum never follows. updateMatrix() first: a parked target (matrixAutoUpdate
+    // false) would otherwise hand updateMatrixWorld the stale matrix.
+    try {
+      if (typeof t.updateMatrix === 'function') t.updateMatrix();
+      t.matrixWorldNeedsUpdate = true;
+      if (typeof t.updateMatrixWorld === 'function') t.updateMatrixWorld(true);
+    } catch { /* ignore */ }
+  }
+
+  /** Per-frame follow: keep the (scaled) shadow box on the follow target. */
+  private updateShadowCamera(): void {
+    if (this.preset.shadowFollow !== true) return;
+    const tgt: any = this.t.followTarget;
+    if (!tgt) return;
+    const pos = tgt.position;
+    if (!pos || !isFinite(pos.x) || !isFinite(pos.y) || !isFinite(pos.z)) return;
+    const lights = this.collectLights();
+    for (let i = 0; i < lights.length; i++) {
+      const l: any = lights[i];
+      const rig = this.shadowRigOrig.get(l);
+      if (!rig) continue;
+      this.parkShadowRig(l, rig, pos.x, pos.y, pos.z);
+    }
+  }
+
+  /**
+   * Tell the manager whether anything that casts a shadow moved this frame. When nothing did
+   * (the menu's beauty orbit, a parked truck) the whole depth pass is skipped: measured 241 of
+   * the frame's 490 draw calls and 694 k of its 2.0 M triangles. Default true, so a caller that
+   * never calls this keeps the authored per-frame updates.
+   */
+  noteMotion(moving: boolean): void {
+    this.motion = moving !== false;
+  }
+
+  /** Register a callback fired after every preset change (used for the truck detail budget). */
+  setPresetListener(fn: (() => void) | null): void {
+    this.presetListener = typeof fn === 'function' ? fn : null;
+  }
+
+  /** `shadowEvery` cadence: re-render the depth pass every N frames instead of every frame. */
+  private applyShadowCadence(force = false): void {
+    const r: any = this.t.renderer;
+    if (!r || !r.shadowMap) return;
+    const every = Math.max(1, Math.floor(num(this.preset.shadowEvery, 1)));
+    if (this.preset.shadowsEnabled === false) return;
+    if (every <= 1) {
+      // back to the authored behaviour
+      r.shadowMap.autoUpdate = true;
+      r.shadowMap.needsUpdate = false;
+      return;
+    }
+    if (force) {
+      r.shadowMap.autoUpdate = false;
+      r.shadowMap.needsUpdate = true;
+      this.shadowTick = 0;
+    }
+  }
+
+  /** One call per frame (from update()): advance the shadow cadence + follow the truck. */
+  private shadowFrame(): void {
+    const r: any = this.t.renderer;
+    if (!r || !r.shadowMap) return;
+    if (this.preset.shadowsEnabled === false) { r.shadowMap.autoUpdate = true; return; }
+    const every = Math.max(1, Math.floor(num(this.preset.shadowEvery, 1)));
+    // A following frustum has to be moved every frame (the light itself does not move the
+    // shading: direction is preserved) — the cadence below decides when the map is redrawn.
+    if (this.preset.shadowFollow === true) this.updateShadowCamera();
+
+    if (this.motion === false) {
+      // nothing that casts a shadow moved: keep the last depth map (the menu, a parked truck).
+      // One redraw when we first go idle, so the map matches the settled scene.
+      r.shadowMap.autoUpdate = false;
+      if (!this.shadowIdle) {
+        this.shadowIdle = true;
+        r.shadowMap.needsUpdate = true;
+        this.shadowTick = 0;
+      }
+      return;
+    }
+    this.shadowIdle = false;
+    if (every > 1) {
+      r.shadowMap.autoUpdate = false;
+      this.shadowTick++;
+      if (this.shadowTick >= every) {
+        this.shadowTick = 0;
+        r.shadowMap.needsUpdate = true;
+      }
+    } else {
+      r.shadowMap.autoUpdate = true;
+    }
+  }
+
+  /** Ask three for a fresh shadow map on the next render (e.g. leaving the menu). */
+  forceShadowUpdate(): void {
+    const r: any = this.t.renderer;
+    if (r && r.shadowMap) r.shadowMap.needsUpdate = true;
+    this.shadowTick = 0;
+    this.shadowIdle = false;
   }
 
   /** bloom / SMAA toggles and the bloom strength + target-size scale. */
@@ -541,7 +799,8 @@ export class QualityManager {
   private applyDust(): void {
     const d: any = this.t.dust;
     if (!d || typeof d !== 'object') return;
-    const f = clamp(num(this.preset.crowdFraction, 1), 0, 1);
+    // dustFraction when the preset has one, else the crowd fraction (older presets/probes)
+    const f = clamp(num(this.preset.dustFraction, num(this.preset.crowdFraction, 1)), 0, 1);
     const cur = num(d.max, NaN);
     if (this.dustOrig === null && !isNaN(cur)) this.dustOrig = cur;
     const cap = this.dustOrig === null ? NaN : Math.max(0, Math.round(this.dustOrig * f));
@@ -645,6 +904,8 @@ export class QualityManager {
     if (typeof dt !== 'number' || !isFinite(dt) || dt <= 0) return;
     const ms = dt * 1000;
     this.frames++;
+    // shadow-pass cadence + follow frustum: every frame, whatever else the ladder is doing
+    this.shadowFrame();
     this.clock += Math.min(dt, 1);
 
     // tab switch / breakpoint / giant stall: do not let it poison the average
@@ -852,6 +1113,39 @@ export class QualityManager {
    */
   get usePost(): boolean {
     return this.preset.bloom !== false || this.preset.smaa !== false;
+  }
+
+  /** Hand the manager the object the shadow frustum should follow (call once the truck exists). */
+  setFollowTarget(target: QualityTargets['followTarget']): void {
+    this.t.followTarget = target;
+    this.updateShadowCamera();
+  }
+
+  /** Effective key-light shadow map edge in px (0 = shadows off / none owned). */
+  shadowSize(): number {
+    if (this.preset.shadowsEnabled === false) return 0;
+    return this.appliedShadowSize > 0 ? this.appliedShadowSize : Math.floor(num(this.preset.shadowMapSize, 0));
+  }
+
+  /** Every per-feature switch the manager currently owns — for `__PERF` and probes. */
+  featureState(): Record<string, any> {
+    const p = this.preset;
+    return {
+      preset: p.name,
+      pixelRatioCap: p.pixelRatioCap,
+      shadows: p.shadowsEnabled !== false,
+      shadowMapSize: this.shadowSize(),
+      shadowFrustum: p.shadowFrustum,
+      shadowFar: p.shadowFar,
+      shadowFollow: p.shadowFollow === true,
+      shadowEvery: p.shadowEvery,
+      bloom: p.bloom !== false,
+      bloomScale: p.bloomScale,
+      smaa: p.smaa !== false,
+      crowdFraction: p.crowdFraction,
+      dustFraction: p.dustFraction,
+      anisotropy: p.anisotropy,
+    };
   }
 
   stats(): { device: DeviceClass; preset: string; scale: number; fps: number; drawMs: number } {

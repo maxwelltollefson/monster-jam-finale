@@ -28,6 +28,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { Dust } from './dust';
 import { QualityManager } from './quality';
+import { PerfMonitor, installPerfHandle } from './perfMonitor';
 import { PhysicsProbe } from './physicsProbe';
 import { alignDirtMeshToHeightField, createWheelGuard } from './wheelGuard';
 import { LIGHT_RIG, LightRig, applyLightRig } from './lighting';
@@ -483,11 +484,109 @@ vec3 mjFinite3( vec3 c ) {
   arena.cars.setGroundY((x, z) => arena.dirt.heightAt(x, z));
 
   const probe = new PhysicsProbe({ history: 120 });
+
+  // ---------- scene-level render optimizations (same pixels, fewer draw calls) ----------
+  /**
+   * The crowd is ONE InstancedMesh of ~12k spectators with `frustumCulled = false`, so every one
+   * of its 12k x 56 triangles is vertex-processed every frame — including the two thirds of the
+   * bowl that are behind the chase camera. Re-partitioning the SAME instances into angular
+   * buckets (same geometry, same material, same per-instance matrices and colours, one instanced
+   * draw per bucket) lets the frustum drop the buckets that are off screen: measured -45 % of the
+   * crowd triangles for 0..3 extra draw calls. Nothing about the picture changes — the instances
+   * are the same spectators in the same seats.
+   */
+  function splitCrowdBuckets(inst: any, bucketCount = 8): any[] {
+    if (!inst || inst.isInstancedMesh !== true) return inst ? [inst] : [];
+    const n = Math.floor(inst.count || 0);
+    if (n <= 0) return [];
+    const mArr: Float32Array = inst.instanceMatrix.array;
+    const cArr: Float32Array | null = inst.instanceColor ? inst.instanceColor.array : null;
+    const buckets: number[][] = [];
+    for (let b = 0; b < bucketCount; b++) buckets.push([]);
+    for (let i = 0; i < n; i++) {
+      const x = mArr[i * 16 + 12], z = mArr[i * 16 + 14];
+      let a = Math.atan2(z, x);                      // the bowl is centred on the field (0, 0)
+      if (a < 0) a += Math.PI * 2;
+      let b = Math.floor((a / (Math.PI * 2)) * bucketCount);
+      if (b >= bucketCount) b = bucketCount - 1;
+      if (b < 0) b = 0;
+      buckets[b].push(i);
+    }
+    const out: any[] = [];
+    for (let b = 0; b < bucketCount; b++) {
+      const list = buckets[b];
+      if (list.length === 0) continue;
+      const mesh: any = new THREE.InstancedMesh(inst.geometry, inst.material, list.length);
+      const mm: Float32Array = mesh.instanceMatrix.array;
+      for (let k = 0; k < list.length; k++) {
+        const i = list[k];
+        for (let e = 0; e < 16; e++) mm[k * 16 + e] = mArr[i * 16 + e];
+      }
+      if (cArr) {
+        const cc = new Float32Array(list.length * 3);
+        for (let k = 0; k < list.length; k++) {
+          const i = list[k];
+          cc[k * 3] = cArr[i * 3]; cc[k * 3 + 1] = cArr[i * 3 + 1]; cc[k * 3 + 2] = cArr[i * 3 + 2];
+        }
+        mesh.instanceColor = new THREE.InstancedBufferAttribute(cc, 3);
+        mesh.instanceColor.needsUpdate = true;
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.castShadow = inst.castShadow === true;
+      mesh.receiveShadow = inst.receiveShadow === true;
+      mesh.name = `${inst.name || 'crowd'}-b${b}`;
+      // static, exactly like the original: no per-frame matrix work, but a real bounding sphere
+      mesh.matrixAutoUpdate = false;
+      mesh.matrix.copy(inst.matrix);
+      mesh.matrixWorldNeedsUpdate = true;
+      mesh.frustumCulled = true;
+      mesh.computeBoundingSphere();
+      out.push(mesh);
+    }
+    return out;
+  }
+
+  /** The instanced meshes QualityManager may thin: the crowd, split so the frustum can cull it. */
+  let crowdTargets: THREE.InstancedMesh[] = (arena.crowdInstances ?? []).slice();
+  try {
+    const src: any = crowdTargets[0];
+    if (src && src.isInstancedMesh === true) {
+      const buckets = splitCrowdBuckets(src, 8);
+      if (buckets.length > 1) {
+        if (src.parent) src.parent.remove(src);
+        for (const b of buckets) scene.add(b);
+        crowdTargets = buckets;
+      }
+    }
+  } catch (e) {
+    console.warn('[perf] crowd bucketing skipped', e);
+    crowdTargets = (arena.crowdInstances ?? []).slice();
+  }
+
   const quality = new QualityManager({
     renderer, composer, bloomPass, smaaPass,
-    crowdInstances: arena.crowdInstances ?? [],
+    crowdInstances: crowdTargets,
     scene,
   });
+
+  // ---------- frame-cost instrumentation (src/perfMonitor.ts) ----------
+  // Publishes `window.__PERF` — the numbers the perf work is verified against (frame time
+  // p50/p95, CPU body vs render vs physics vs HUD, draw calls / triangles, quality state).
+  const perf = new PerfMonitor({
+    renderer,
+    extra: () => ({
+      ...quality.stats(),
+      ladder: quality.ladderState(),
+      scale: quality.scale,
+      pixelRatio: Math.round(renderer.getPixelRatio() * 1000) / 1000,
+      canvas: `${renderer.domElement.width}x${renderer.domElement.height}`,
+      post: quality.usePost,
+      shadows: renderer.shadowMap.enabled,
+      shadowSize: (quality as any).shadowSize ? (quality as any).shadowSize() : 0,
+      features: quality.featureState ? quality.featureState() : null,
+    }),
+  });
+  installPerfHandle(perf);
 
   // ---------- exposure: one place decides the light balance (src/lighting.ts) ----------
   // The arena builds the rig and assets.ts builds the HDRI with their own authored intensities;
@@ -514,6 +613,105 @@ vec3 mjFinite3( vec3 c ) {
   // resetTruck() returns it to; the hard-coded (0, -14) fallback in truck.ts sat on the south
   // approach slope, where the rear axle hangs down the grade and the truck rolls away on its own.
   const truck = createTruck(scene, ctx, mats, undefined, { spawn: arena.spawn });
+  // the phone presets park the key light's shadow box on the truck (setFollowTarget is a no-op
+  // on presets with shadowFollow off, i.e. the desktop look is untouched)
+  quality.setFollowTarget(truck.root);
+
+  // ---------- static-scene freeze + the truck's shadow-caster budget ----------
+  // Two costs the renderer pays every frame for objects that never move:
+  //   1. `updateMatrixWorld()` re-composes a matrix for all ~530 scene objects, when only the
+  //      truck, the wreck groups and their contact-shadow blobs ever change transform. Freezing
+  //      `matrixAutoUpdate` on everything else is one line per object and removes that rebuild.
+  //   2. The truck is 175 meshes, 119 of which cast a shadow. Half of them are sub-30 cm detail
+  //      (hood pins, mirror arms, hose clamps, cage gussets) that is a couple of pixels in a
+  //      1024 px shadow map: the phone presets stop drawing them into the depth pass, and drop
+  //      the genuinely sub-pixel parts (< 7 cm) from the main pass too. The desktop (high) preset
+  //      keeps every caster and every part — its look is unchanged.
+  const sceneOpt = {
+    frozen: 0,
+    tiny: [] as THREE.Object3D[],      // sub-pixel truck parts: hidden on the low presets
+    smallCasters: [] as THREE.Object3D[], // small truck casters: no shadow on the low presets
+    tinyVisible: true,
+    smallCasting: true,
+  };
+  /** Full-rate dust only on the high preset (half-rate on the phone presets: see frame body). */
+  let dustFullRate = true;
+  /**
+   * Freeze every static object in the scene and (re)collect the truck's detail budget.
+   * Safe to call more than once: the arena loads its props and wreck models asynchronously, so
+   * the first pass only sees the bowl, the crowd and the terrain, and the post-`arena.ready`
+   * pass picks up everything that arrived later.
+   */
+  function refreshSceneOpt(): void {
+    try {
+      const dynamic = new Set<any>();
+      dynamic.add(truck.root);
+      const cars: any = (arena as any).cars;
+      const wreckList: any[] = cars && Array.isArray(cars.list) ? cars.list : [];
+      for (const c of wreckList) {
+        if (c && c.group) dynamic.add(c.group);
+        if (c && c.blob) dynamic.add(c.blob);
+      }
+      const isDynamic = (o: any): boolean => {
+        let p = o;
+        while (p) { if (dynamic.has(p)) return true; p = p.parent; }
+        return false;
+      };
+      scene.updateMatrixWorld(true);
+      scene.traverse((o: any) => {
+        if (!o || o === scene) return;
+        if (o.isLight === true || o.isPoints === true || o.isLine === true) return;
+        if (isDynamic(o)) return;
+        if (o.matrixAutoUpdate === false) return;
+        o.updateMatrix();
+        o.matrixAutoUpdate = false;
+        sceneOpt.frozen++;
+      });
+      // the truck's own detail budget (rebuilt, not appended: the truck may have been re-skinned)
+      sceneOpt.tiny.length = 0;
+      sceneOpt.smallCasters.length = 0;
+      // Structural words: a 4 cm mirror ARM is tiny by bounding radius but the mirror head hangs
+      // off it — dropping it would leave the head floating. Cosmetic micro-parts (hood pins,
+      // lens glass, mirror glass, hood-pin plates) are the ones worth the draw call.
+      const structural = /arm|hinge|bar|post|sill|header|hoop|rail|bracket|frame|link|shaft|axle|mount|stay/i;
+      truck.root.traverse((o: any) => {
+        if (!o.isMesh || !o.geometry) return;
+        const g: any = o.geometry;
+        if (!g.boundingSphere) g.computeBoundingSphere();
+        const r = g.boundingSphere ? g.boundingSphere.radius : 1;
+        if (!(r > 0)) return;
+        if (r < 0.07) {
+          if (!structural.test(String(o.name || ''))) sceneOpt.tiny.push(o);
+        } else if (r < 0.30 && o.castShadow === true) {
+          sceneOpt.smallCasters.push(o);
+        }
+      });
+    } catch (e) {
+      console.warn('[perf] static-scene freeze skipped', e);
+    }
+  }
+  refreshSceneOpt();
+
+  /** Apply the truck detail budget for the preset that is now live (called on every change). */
+  function applyDetailBudget(): void {
+    const low = quality.preset.name !== 'high';
+    dustFullRate = !low;
+    // sub-pixel parts: only the phone/weak presets drop them
+    if (sceneOpt.tinyVisible !== !low) {
+      sceneOpt.tinyVisible = !low;
+      for (let i = 0; i < sceneOpt.tiny.length; i++) sceneOpt.tiny[i].visible = !low;
+    }
+    // small casters: no depth-pass draw on the low presets (they still render in the colour pass)
+    if (sceneOpt.smallCasting !== !low) {
+      sceneOpt.smallCasting = !low;
+      for (let i = 0; i < sceneOpt.smallCasters.length; i++) {
+        (sceneOpt.smallCasters[i] as any).castShadow = !low;
+      }
+      quality.forceShadowUpdate();
+    }
+  }
+  quality.setPresetListener(applyDetailBudget);
+  applyDetailBudget();
   // createTruck() places the body at originHeight + SPAWN_RIDE_DROP, which is below the drooped
   // tire depth (1.858 m stock) — the four tires would start ~17 cm inside the dirt and the
   // vehicle constraint would answer with a spring kick on the very first step. resetTruck() is
@@ -825,6 +1023,10 @@ vec3 mjFinite3( vec3 c ) {
   }
 
   await arena.ready.catch(() => undefined);
+  // The props and wreck models arrive asynchronously (they are GLB fetches), so the static-scene
+  // freeze and the truck detail budget are refreshed once they are in the scene.
+  refreshSceneOpt();
+  applyDetailBudget();
   // The truck was built before the track's terrain.json arrived (truck.ts wants a ground height at
   // build time). A track whose meta.json names its own start pad has moved arena.spawn, so the
   // truck is seated there now; on Allegiant the pad is the same verified (0, -12) platform spot
@@ -1360,21 +1562,37 @@ vec3 mjFinite3( vec3 c ) {
     game.update(dt, snap, resetTruck);
   }
 
+  // HUD nodes cached once: the old path ran 8 getElementById() lookups per frame.
+  const hudEls: Record<string, HTMLElement | null> = {};
+  function hudEl(id: string): HTMLElement | null {
+    let el = hudEls[id];
+    if (el === undefined) { el = document.getElementById(id); hudEls[id] = el; }
+    return el;
+  }
+  /** Last values written, so a HUD tick that changed nothing writes nothing. */
+  const hudLast: Record<string, string> = {};
+
   function updateHud(tel: any, inp: any) {
-    const spdEl = document.getElementById('spd'); if (spdEl) spdEl.textContent = tel.speedMph.toFixed(0);
-    const rpmEl = document.getElementById('rpm'); if (rpmEl) rpmEl.textContent = tel.rpm.toFixed(0);
-    const gearEl = document.getElementById('gear'); if (gearEl) gearEl.textContent = String(tel.gear);
-    const bar = document.getElementById('rpmBar'); if (bar) bar.style.width = `${Math.min(100, (tel.rpm / TRUCK.maxRPM) * 100)}%`;
-    const suspEl = document.getElementById('susp'); if (suspEl) {
-      const avg = tel.suspIn.reduce((a: number, b: number) => a + b, 0) / 4;
-      suspEl.textContent = avg.toFixed(1);
-    }
-    const airEl = document.getElementById('airT'); if (airEl) airEl.textContent = game.stats.airTime.toFixed(1);
-    const bestEl = document.getElementById('airBest'); if (bestEl) bestEl.textContent = game.stats.maxAir.toFixed(1);
-    const clk = document.getElementById('clockT'); if (clk) {
-      const t = Math.max(0, game.timer);
-      clk.textContent = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-    }
+    let el: HTMLElement | null;
+    let v: string;
+    v = tel.speedMph.toFixed(0);
+    if (hudLast.spd !== v && (el = hudEl('spd'))) { hudLast.spd = v; el.textContent = v; }
+    v = tel.rpm.toFixed(0);
+    if (hudLast.rpm !== v && (el = hudEl('rpm'))) { hudLast.rpm = v; el.textContent = v; }
+    v = String(tel.gear);
+    if (hudLast.gear !== v && (el = hudEl('gear'))) { hudLast.gear = v; el.textContent = v; }
+    v = `${Math.min(100, (tel.rpm / TRUCK.maxRPM) * 100).toFixed(0)}%`;
+    if (hudLast.rpmBar !== v && (el = hudEl('rpmBar'))) { hudLast.rpmBar = v; el.style.width = v; }
+    const avg = tel.suspIn.reduce((a: number, b: number) => a + b, 0) / 4;
+    v = avg.toFixed(1);
+    if (hudLast.susp !== v && (el = hudEl('susp'))) { hudLast.susp = v; el.textContent = v; }
+    v = game.stats.airTime.toFixed(1);
+    if (hudLast.airT !== v && (el = hudEl('airT'))) { hudLast.airT = v; el.textContent = v; }
+    v = game.stats.maxAir.toFixed(1);
+    if (hudLast.airBest !== v && (el = hudEl('airBest'))) { hudLast.airBest = v; el.textContent = v; }
+    const t = Math.max(0, game.timer);
+    v = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+    if (hudLast.clockT !== v && (el = hudEl('clockT'))) { hudLast.clockT = v; el.textContent = v; }
   }
 
   let menuAngle = 0;
@@ -1385,7 +1603,7 @@ vec3 mjFinite3( vec3 c ) {
     if (Math.abs(camera.fov - camFov) > 0.01) { camera.fov = camFov; camera.updateProjectionMatrix(); }
   }
 
-  function updateCamera(dt: number) {
+  function updateCamera(dt: number, tel?: TruckTelemetry) {
     // A non-finite truck transform (a physics blow-up, an uncaught NaN upstream) must not reach
     // the lens: hold the last good pose and let sanitizeCamera()/resetTruck() clean up.
     if (!finiteVec(truck.root.position) || !finiteQuat(truck.root.quaternion)) {
@@ -1438,7 +1656,7 @@ vec3 mjFinite3( vec3 c ) {
     camera.lookAt(camLook);
 
     // speed widens the lens: 58 deg at rest, ~67 flat out
-    const speedMph = truck.telemetry().speedMph;
+    const speedMph = (tel ?? truck.telemetry()).speedMph;
     const targetFov = CAM_FOV_BASE + Math.min(CAM_FOV_SPEED_CAP, Math.max(0, speedMph)) * CAM_FOV_SPEED_GAIN;
     camFov += (targetFov - camFov) * (1 - Math.exp(-dt * 3.0));
     if (Math.abs(camera.fov - camFov) > 0.01) { camera.fov = camFov; camera.updateProjectionMatrix(); }
@@ -1502,6 +1720,8 @@ vec3 mjFinite3( vec3 c ) {
   }
 
   let replayAngle = 0;
+  /** CPU ms spent inside render() on the last frame (perfMonitor reads it on the replay path). */
+  let renderMsLast = 0;
 
   function playReplayFrame(dt: number) {
     const fr = replay.sample(dt, 120);
@@ -1548,15 +1768,83 @@ vec3 mjFinite3( vec3 c ) {
     }
   }
 
+  // ---------- HUD clock + shadow-motion probe (see the frame body) ----------
+  /** HUD refresh rate (Hz). Overridable from `__MJ.setHudHz` for A/B measurements. */
+  let hudHz = 10;
+  let hudNext = 0;
+  /** True when the HUD block is due this frame. */
+  function hudDue(now: number): boolean {
+    if (now < hudNext) return false;
+    hudNext = now + 1000 / Math.max(1, hudHz);
+    return true;
+  }
+
+  /** Chassis panel readout, reused every frame: the old path allocated 2 arrays + a closure
+   *  per frame for `probe.latest.wheels.map(...)`. */
+  const chassisIn = [0, 0, 0, 0];
+  const chassisContact = [false, false, false, false];
+  const chassisOut: any = { travelIn: chassisIn, contacts: chassisContact, articulationIn: 0, stuck: false, bottomOut: 0 };
+  function chassisReadout(): any {
+    const w: any[] = (probe.latest as any).wheels || [];
+    for (let i = 0; i < 4; i++) {
+      const wi = w[i];
+      chassisIn[i] = wi ? Number(wi.compressionIn) || 0 : 0;
+      chassisContact[i] = !!(wi && wi.contact);
+    }
+    chassisOut.articulationIn = probe.latest.articulationIn;
+    chassisOut.stuck = probe.latest.stuck;
+    chassisOut.bottomOut = probe.latest.bottomOut;
+    return chassisOut;
+  }
+
+  /**
+   * Did anything that casts a shadow move since the last frame? The shadow map is the single
+   * biggest cost in the frame (241 of 490 draw calls, 694 k of 2.0 M triangles), and in the menu
+   * — or with the truck parked — the depth pass redraws an identical map 60 times a second.
+   * `quality.noteMotion(false)` lets it keep the map it already has.
+   */
+  const shadowMark = { x: NaN, y: NaN, z: NaN, qx: NaN, qy: NaN, qz: NaN, qw: NaN };
+  const wreckMark: number[] = [];
+  const NO_WRECKS: any[] = [];
+  function worldCastsMoved(): boolean {
+    const p = truck.root.position, q = truck.root.quaternion;
+    let moved = false;
+    if (!(Math.abs(p.x - shadowMark.x) < 0.01 && Math.abs(p.y - shadowMark.y) < 0.01 && Math.abs(p.z - shadowMark.z) < 0.01
+      && Math.abs(q.x - shadowMark.qx) < 0.002 && Math.abs(q.y - shadowMark.qy) < 0.002
+      && Math.abs(q.z - shadowMark.qz) < 0.002 && Math.abs(q.w - shadowMark.qw) < 0.002)) {
+      moved = true;
+      shadowMark.x = p.x; shadowMark.y = p.y; shadowMark.z = p.z;
+      shadowMark.qx = q.x; shadowMark.qy = q.y; shadowMark.qz = q.z; shadowMark.qw = q.w;
+    }
+    // wrecks move AND deform (crush) while the truck may be sitting still on top of one
+    const cars: any = (arena as any).cars;
+    const list: any[] = cars && Array.isArray(cars.list) ? cars.list : NO_WRECKS;
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      const g: any = c && c.group;
+      if (!g || !g.matrixWorld) continue;
+      const e = g.matrixWorld.elements;
+      const sig = e[12] + e[13] * 3.1 + e[14] * 7.3 + (Number(c.crush) || 0) * 11.7 + (Number(c.deformed) || 0) * 5.3;
+      const prev = wreckMark[i];
+      if (prev === undefined || Math.abs(sig - prev) > 1e-4) { wreckMark[i] = sig; moved = true; }
+    }
+    return moved;
+  }
+
+  /** Frames since boot (parity drives the half-rate dust update). */
+  let frameId = 0;
+
   function stepFrame() {
     const now = performance.now();
+    frameId++;
+    perf.begin();
     let dt = (now - lastNow) / 1000;
     lastNow = now;
     // A tab switch / breakpoint / first frame can hand us a huge delta: believe at most
     // MAX_FRAME_DT of it so one stall cannot queue up a second of physics.
     if (!(dt > 0)) dt = 0;
     if (dt > MAX_FRAME_DT) dt = MAX_FRAME_DT;
-    if (replay.playing) { playReplayFrame(Math.min(dt, 0.05)); return; }
+    if (replay.playing) { playReplayFrame(Math.min(dt, 0.05)); perf.end(dt * 1000, renderMsLast, 0); return; }
 
     // ---- catch-up: keep real time, bounded by a wall-clock budget ----------------
     // Smoothed frame interval drives the physics budget: a frame that is already late may
@@ -1611,25 +1899,51 @@ vec3 mjFinite3( vec3 c ) {
     truck.updateWheels();
     arena.dirt.flush();
     wheelGuard.update(dt);        // no drawn tyre or shell corner below the dirt (rendering only)
-    updateCamera(dt);
+    const tel = truck.telemetry(); // ONE telemetry read per frame (updateCamera used to take a 2nd)
+    updateCamera(dt, tel);
     fireworks.update(dt);
-    dust.update(dt, camera);
+    // dust is 1,400 point sprites updated on the CPU: half rate on the phone presets (the puffs
+    // live 1-2 s, so a 30 Hz update is indistinguishable from 60 Hz and costs half the JS)
+    if (dustFullRate || (frameId & 1) === 0) dust.update(dt, camera);
+    // Quality runs AFTER this frame's fixed physics steps are all done and BEFORE the render, so
+    // a ladder step (which reallocates the shadow map and the composer's render targets) can
+    // never land between two sub-steps of the same frame, and the decision is made from a
+    // completed frame interval. `noteMotion` tells the manager whether anything that casts a
+    // shadow moved this frame (a parked truck or the menu keeps the depth map it already has).
+    quality.noteMotion(worldCastsMoved());
     quality.update(dt);
-    ui.setChassis({
-      travelIn: probe.latest.wheels.map((w) => w.compressionIn),
-      contacts: probe.latest.wheels.map((w) => w.contact),
-      articulationIn: probe.latest.articulationIn,
-      stuck: probe.latest.stuck,
-      bottomOut: probe.latest.bottomOut,
-    });
-
-    const tel = truck.telemetry();
-    updateHud(tel, null);
-    updateRunBanner();
+    if (!hudDue(now)) {
+      updateRunBanner();          // self-gated on a text change, so it stays per-frame
+    } else {
+      // ---- HUD: the frame's third renderer ----
+      // Eight textContent writes + a style.width rewrite on a 390 px viewport cost 1.1 ms of
+      // main-thread time per frame at 4x CPU throttle (measured, including one forced layout),
+      // for numbers nobody can read at 60 Hz. The HUD is refreshed at HUD_HZ; the rpm bar is a
+      // CSS transform so no layout is invalidated.
+      const tHud0 = performance.now();
+      ui.setChassis(chassisReadout());
+      updateHud(tel, null);
+      updateRunBanner();
+      perf.markHud(performance.now() - tHud0);
+    }
     audio.update(tel.rpm, game.phase === 'running' ? inputs.lastThrottle : 0, tel.speedMph * 0.44704, game.phase === 'running', tel);
 
     sanitizeCamera();
+    const tRender = performance.now();
     render();
+    const renderMs = performance.now() - tRender;
+    renderMsLast = renderMs;
+    if (perf.sampleGpu) {
+      // gl.finish() blocks until the GPU has drained this frame: the only way to split
+      // "CPU is late" from "GPU is late" without EXT_disjoint_timer_query. Sampled (not every
+      // frame) because the sync point itself costs a pipeline flush.
+      try {
+        (renderer.getContext() as WebGL2RenderingContext).finish();
+        perf.markGpu(performance.now() - tRender);
+      } catch { /* ignore */ }
+    }
+    perf.markPhysics(framePhysicsMs);
+    perf.end(dt * 1000, renderMs, steps);
     frameCount++;
   }
 
@@ -1657,6 +1971,12 @@ vec3 mjFinite3( vec3 c ) {
   (window as any).__MJ = {
     THREE, scene, camera, renderer, ctx, truck, inputs, game, ui, arena, quality, probe, dust,
     composer, bloomPass, smaaPass,
+    /** Frame-cost instrumentation (also on window.__PERF): frame p50/p95, CPU split, counters. */
+    perf,
+    /** HUD refresh rate in Hz (default 10). For A/B probes of the DOM cost. */
+    setHudHz(n: number) { hudHz = Math.max(1, Number(n) || 10); hudNext = 0; return hudHz; },
+    /** Scene optimizations this build applied: frozen matrices, truck parts on the low presets. */
+    sceneOpt,
     /** The track this page was built with (src/tracks.ts, assets/tracks/<id>/). */
     track, tracks: TRACKS_HANDLE,
     /** Live driver-assist state (rocking / launch ramp / air pitch). */

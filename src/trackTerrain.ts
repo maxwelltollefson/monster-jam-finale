@@ -44,6 +44,9 @@ export const TERRAIN_URL = './assets/track/terrain.json';
  */
 export const TERRAIN_FRICTION = 1.0;
 
+/** Restitution of the dirt body: the ground is not a trampoline. Every track gets the same value. */
+export const TERRAIN_RESTITUTION = 0.0;
+
 /** Grid shape of the shipped terrain. Hard-coded so the mesh can be allocated before the fetch. */
 export const TERRAIN_DEFAULT = {
   cols: 161, rows: 261, cellX: 0.5, cellZ: 0.5, originX: -40, originZ: -64,
@@ -94,6 +97,114 @@ export function terrainSlopeAt(g: TerrainGrid, x: number, z: number): number {
   const dx = (terrainHeightAt(g, x + d, z) - terrainHeightAt(g, x - d, z)) / (2 * d);
   const dz = (terrainHeightAt(g, x, z + d) - terrainHeightAt(g, x, z - d)) / (2 * d);
   return Math.hypot(dx, dz);
+}
+
+/** Lowest / highest terrain height under a square footprint (props seat on the low side). */
+export function terrainFootprint(
+  g: TerrainGrid, x: number, z: number, halfX: number, halfZ: number, n = 3,
+): { min: number; max: number; centre: number } {
+  let min = Infinity, max = -Infinity;
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const px = x + (i / (n - 1) - 0.5) * 2 * halfX;
+      const pz = z + (j / (n - 1) - 0.5) * 2 * halfZ;
+      const h = terrainHeightAt(g, px, pz);
+      if (h < min) min = h;
+      if (h > max) max = h;
+    }
+  }
+  return { min, max, centre: terrainHeightAt(g, x, z) };
+}
+
+/**
+ * Height spread under the truck's footprint (metres, max - min). The wheels sit 1.52 m either
+ * side of the chassis centre and 1.52 m along it, so a 3.2 m square is the contact patch that
+ * decides whether the truck starts flat or rolls away on its own.
+ */
+export function spawnSpread(g: TerrainGrid, x: number, z: number, half = 1.6): number {
+  const f = terrainFootprint(g, x, z, half, half, 3);
+  return f.max - f.min;
+}
+
+export interface FlatSpawn {
+  x: number;
+  z: number;
+  y: number;
+  /** Spread under the footprint at the point returned (m). */
+  spread: number;
+  /** Spread at the authored point (m). */
+  authoredSpread: number;
+  /** How far the spawn moved from the authored point (m). */
+  moved: number;
+  /** True when the authored point was flat enough and was kept. */
+  kept: boolean;
+}
+
+/**
+ * The spawn pad: keep the authored point when the truck's whole footprint is flat there, and
+ * otherwise walk outwards for the flattest ground within `radius`.
+ *
+ * The imported tracks take their spawn from the level's own ground evidence, which is a point on
+ * the level floor and not necessarily a flat one: measured at the shipped spawn,
+ * `allegiant-2026-racing` (6.5, 12.5) has 39 cm of relief under the 3.2 m footprint and
+ * `world-finals-25-freestyle` (-11, -69.5) has 60 cm — the truck is released on a slope and
+ * creeps off it before the player touches the throttle. Allegiant's (0, -12) measures 4 cm and is
+ * inside the tolerance, so the tuned arena spawn is never moved.
+ */
+export function findFlatSpawn(
+  g: TerrainGrid, x: number, z: number,
+  opts: { tol?: number; radius?: number; step?: number; half?: number } = {},
+): FlatSpawn {
+  const tol = opts.tol ?? 0.05;
+  const radius = opts.radius ?? 12;
+  const step = opts.step ?? 0.5;
+  const half = opts.half ?? 1.6;
+  const authoredSpread = spawnSpread(g, x, z, half);
+  const here: FlatSpawn = {
+    x, z, y: terrainHeightAt(g, x, z), spread: authoredSpread,
+    authoredSpread, moved: 0, kept: true,
+  };
+  if (authoredSpread <= tol) return here;
+
+  const b = terrainBounds(g);
+  let best: FlatSpawn | null = null;
+  const n = Math.ceil(radius / step);
+  for (let j = -n; j <= n; j++) {
+    for (let i = -n; i <= n; i++) {
+      const dx = i * step, dz = j * step;
+      const dist = Math.hypot(dx, dz);
+      if (dist > radius) continue;
+      const px = x + dx, pz = z + dz;
+      if (px < b.minX + 2 || px > b.maxX - 2 || pz < b.minZ + 2 || pz > b.maxZ - 2) continue;
+      const sp = spawnSpread(g, px, pz, half);
+      if (sp > tol) continue;
+      // flattest wins; on a tie the closest to the authored point wins
+      if (!best || sp < best.spread - 1e-6 || (Math.abs(sp - best.spread) <= 1e-6 && dist < best.moved)) {
+        best = {
+          x: px, z: pz, y: terrainHeightAt(g, px, pz), spread: sp,
+          authoredSpread, moved: dist, kept: false,
+        };
+      }
+    }
+  }
+  if (best) return best;
+  // nothing under the tolerance: take the flattest point in range, and never move far
+  for (let j = -n; j <= n; j++) {
+    for (let i = -n; i <= n; i++) {
+      const dx = i * step, dz = j * step;
+      const dist = Math.hypot(dx, dz);
+      if (dist > radius) continue;
+      const px = x + dx, pz = z + dz;
+      const sp = spawnSpread(g, px, pz, half);
+      if (!best || sp < best.spread - 1e-6) {
+        best = {
+          x: px, z: pz, y: terrainHeightAt(g, px, pz), spread: sp,
+          authoredSpread, moved: dist, kept: false,
+        };
+      }
+    }
+  }
+  return best ?? here;
 }
 
 interface WireTerrain {
@@ -183,33 +294,83 @@ export interface TerrainCollider {
   offsetZ: number;
   spanX: number;
   spanZ: number;
+  /** Empty square samples on the low side of each axis (the data sits at padI .. padI+cols-1). */
+  padI: number;
+  padJ: number;
+  /** The grid this collider was built from, and its friction / restitution. */
+  cols: number;
+  rows: number;
+  cellX: number;
+  cellZ: number;
+  friction: number;
+  restitution: number;
+  /** True when every sample of the grid landed inside the square (the whole dirt has a floor). */
+  covers: boolean;
+}
+
+/**
+ * Where the grid's samples sit inside the square Jolt height field.
+ *
+ * Jolt's HeightFieldShape is SQUARE: mSampleCount is one number, rounded up to a multiple of
+ * mBlockSize, and it spans (N - 1) * mScale from mOffset along +x and +z. Our grid is not
+ * square (Allegiant is 161 x 261, World Finals 25 is 330 x 165, Glendale is 356 x 147), so the
+ * data has to be placed INSIDE the square with padding on the two short sides.
+ *
+ * This used to pad x only (`padI = ceil((cols-1)/2)`, `padJ = 0`), which is correct for a grid
+ * that is taller than it is wide (Allegiant) and silently WRONG for a grid that is wider than
+ * tall: at cols = 330 with N = 330 the data columns are written to square columns 165 .. 494 and
+ * everything past column 329 falls off the end. Measured on the shipped imports:
+ *
+ *   world-finals-25-freestyle  330 x 165 -> 165 of 330 columns survived (50 %)
+ *   world-finals-25-racing     318 x 155 -> 159 of 318 columns survived (50 %)
+ *   glendale-wf-custom-skills  356 x 147 -> 178 of 356 columns survived (50 %)
+ *
+ * i.e. HALF OF THE DIRT HAD NO COLLIDER AT ALL. The truck drove off the height field onto the
+ * flat y 0 safety box (friction 0.20, the Jolt default) while the drawn dirt rose up to 12.9 m
+ * above it: the tyres went under the track and every surface felt slippery — the two reports.
+ * Sampling the collider surface against the drawn mesh on Glendale (1000 points) before the fix:
+ * 496 of 1000 rays missed the height field entirely and the worst collider-vs-drawn gap was 12.78 m.
+ *
+ * Padding the short axis (both axes, floor) fixes it for ANY grid shape, and leaves Allegiant's
+ * collider exactly where it was in world space (its data lands on the same samples at the same
+ * x/z; only the empty border around it moved).
+ */
+export function heightFieldLayout(
+  cols: number, rows: number, cellX: number, cellZ: number, originX: number, originZ: number,
+): { N: number; padI: number; padJ: number; offsetX: number; offsetZ: number; covers: boolean } {
+  const BLOCK = 2;
+  const N = Math.ceil(Math.max(cols, rows) / BLOCK) * BLOCK;
+  const padI = Math.floor((N - cols) / 2);
+  const padJ = Math.floor((N - rows) / 2);
+  return {
+    N, padI, padJ,
+    offsetX: originX - padI * cellX,
+    offsetZ: originZ - padJ * cellZ,
+    covers: padI >= 0 && padJ >= 0 && padI + cols <= N && padJ + rows <= N,
+  };
 }
 
 export function buildTerrainCollider(ctx: PhysicsCtx, g: TerrainGrid): TerrainCollider | null {
   const { Jolt, bodyInterface } = ctx;
   try {
-    const BLOCK = 2;
-    const N = Math.ceil(Math.max(g.cols, g.rows) / BLOCK) * BLOCK;      // 262
-    // The data occupies square columns padI .. padI + cols - 1 (so the square is centred on the
-    // data in x) and square rows 0 .. rows - 1 (the one spare row is +0.5 m past the far rim).
-    const padI = Math.ceil((g.cols - 1) / 2);                           // 80
-    const ox = g.originX - padI * g.cellX;                              // -80
-    const oz = g.originZ;                                               // -64
+    const lay = heightFieldLayout(g.cols, g.rows, g.cellX, g.cellZ, g.originX, g.originZ);
+    const { N, padI, padJ, offsetX: ox, offsetZ: oz } = lay;
 
     const H = new Float32Array(N * N);
     for (let j = 0; j < N; j++) {
+      const dj = j - padJ;
+      if (dj < 0 || dj >= g.rows) continue;
       for (let i = 0; i < N; i++) {
-        const di = i - padI, dj = j;
-        H[j * N + i] = (di >= 0 && di < g.cols && dj >= 0 && dj < g.rows)
-          ? g.heights[dj * g.cols + di]
-          : 0;
+        const di = i - padI;
+        if (di < 0 || di >= g.cols) continue;
+        H[j * N + i] = g.heights[dj * g.cols + di];
       }
     }
 
     const maxH = Math.max(0.5, terrainMaxHeight(g));
     const settings = new Jolt.HeightFieldShapeSettings();
     settings.mSampleCount = N;
-    settings.mBlockSize = BLOCK;
+    settings.mBlockSize = 2;
     settings.mBitsPerSample = 16;
     settings.mScale = new Jolt.Vec3(g.cellX, 1, g.cellZ);
     settings.mOffset = new Jolt.Vec3(ox, 0, oz);
@@ -232,14 +393,18 @@ export function buildTerrainCollider(ctx: PhysicsCtx, g: TerrainGrid): TerrainCo
     );
     // Jolt combines friction as sqrt(a*b) and its default is 0.20 — with that the tyres only ever got
     // ~sqrt(2.32*0.20)=0.68 mu however high the wheel curves went ("still way too slippery").
-    bcs.mFriction = 1.0;
-    bcs.mRestitution = 0.0;
+    bcs.mFriction = TERRAIN_FRICTION;
+    bcs.mRestitution = TERRAIN_RESTITUTION;
     const body = bodyInterface.CreateBody(bcs);
     bodyInterface.AddBody(body.GetID(), Jolt.EActivation_DontActivate);
     return {
       kind: 'heightfield', sampleCount: N, body, shape,
       offsetX: ox, offsetZ: oz,
       spanX: (N - 1) * g.cellX, spanZ: (N - 1) * g.cellZ,
+      padI, padJ,
+      cols: g.cols, rows: g.rows, cellX: g.cellX, cellZ: g.cellZ,
+      friction: TERRAIN_FRICTION, restitution: TERRAIN_RESTITUTION,
+      covers: lay.covers,
     };
   } catch (err) {
     console.warn('[terrain] height field build failed, keeping the flat floor box', err);

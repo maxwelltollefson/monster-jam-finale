@@ -16,6 +16,8 @@ export interface Dirt {
    * Called once after terrain.json has been copied into the shared grid.
    */
   rebase(): void;
+  /** Where the truck starts: the clods keep a clear ring around it, and it re-seats them. */
+  spawnAt(x: number, z: number): void;
 }
 
 // ---- look tuning ------------------------------------------------------------
@@ -34,12 +36,17 @@ const WET: [number, number, number] = [0.56, 0.60, 0.68];
 /** Dry berm tint: lighter, slightly warm. */
 const DRY: [number, number, number] = [1.16, 1.11, 1.04];
 /** Scattered static dirt clods on the floor. */
-const CLOD_COUNT = 420;
 const CLOD_RADIUS = 0.11;
 /** Keep the truck spawn area clear of clods. */
-const SPAWN_CLEAR_X = 0;
-const SPAWN_CLEAR_Z = -12;
 const SPAWN_CLEAR_R = 5;
+/**
+ * Dirt clods per square metre of floor. Allegiant's 80 x 130 m field carried 420 of them (one per
+ * 25 m2); an imported 222 x 91 m Glendale field is twice the area, and the same 420 read as a
+ * sparse scatter, so the count follows the floor instead of being fixed.
+ */
+const CLOD_DENSITY = 1 / 24.76;
+const CLOD_MIN = 240;
+const CLOD_MAX = 1600;
 
 /** Smoothstep, so the tint fades in instead of banding at the threshold. */
 const smooth = (t: number): number => t * t * (3 - 2 * t);
@@ -51,7 +58,10 @@ const smooth = (t: number): number => t * t * (3 - 2 * t);
  * `grid` is held by reference, so terrain.json can still be in flight: rebase() re-seats every
  * vertex (and re-drops the clods) once the real heights have been copied in.
  */
-export function buildDirt(scene: THREE.Scene, mats: Materials, grid: TerrainGrid): Dirt {
+export function buildDirt(
+  scene: THREE.Scene, mats: Materials, grid: TerrainGrid,
+  opts: { spawnX?: number; spawnZ?: number } = {},
+): Dirt {
   const cols = grid.cols, rows = grid.rows;
   const NX = cols - 1, NZ = rows - 1;
   const cellX = grid.cellX, cellZ = grid.cellZ;
@@ -79,6 +89,12 @@ export function buildDirt(scene: THREE.Scene, mats: Materials, grid: TerrainGrid
       uv[k * 2 + 1] = z / TILE_M;
     }
   }
+
+  // clods for THIS floor, cleared around THIS track's spawn pad
+  const area = NX * cellX * NZ * cellZ;
+  const CLOD_COUNT = Math.max(CLOD_MIN, Math.min(CLOD_MAX, Math.round(area * CLOD_DENSITY)));
+  let spawnClearX = opts.spawnX ?? 0;
+  let spawnClearZ = opts.spawnZ ?? -12;
 
   const idx = new Uint32Array(NX * NZ * 6);
   let t = 0;
@@ -211,7 +227,7 @@ export function buildDirt(scene: THREE.Scene, mats: Materials, grid: TerrainGrid
       euler.set((rnd() - 0.5) * 0.6, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.6);
       const kt = 0.72 + rnd() * 0.34;
       // keep the spawn clear, and skip the steep ramp faces where a clod would hang off the slope
-      const dx = x - SPAWN_CLEAR_X, dz = z - SPAWN_CLEAR_Z;
+      const dx = x - spawnClearX, dz = z - spawnClearZ;
       const ci = Math.round((x - ox) / cellX), cj = Math.round((z - oz) / cellZ);
       if (ci < 1 || cj < 1 || ci > NX - 1 || cj > NZ - 1) continue;
       const here = grid.heights[cj * cols + ci];
@@ -331,5 +347,10 @@ export function buildDirt(scene: THREE.Scene, mats: Materials, grid: TerrainGrid
     minI = NX; maxI = 0; minJ = NZ; maxJ = 0;
   };
 
-  return { mesh, stamp, flush, heightAt, rebase };
+  const spawnAt: Dirt['spawnAt'] = (x, z) => {
+    spawnClearX = x; spawnClearZ = z;
+    seatClods();
+  };
+
+  return { mesh, stamp, flush, heightAt, rebase, spawnAt };
 }

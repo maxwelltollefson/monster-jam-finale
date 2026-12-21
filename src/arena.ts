@@ -9,7 +9,9 @@ import { addPropColliders, describePropColliders, PropColliderInfo, PROP_FRICTIO
 import {
   TerrainGrid, TerrainBounds, makeTerrainGrid, terrainHeightAt, terrainSlopeAt,
   terrainBounds, terrainMaxHeight, buildTerrainCollider, TerrainCollider, makeApronMaterial,
+  TERRAIN_FRICTION, findFlatSpawn, FlatSpawn,
 } from './trackTerrain';
+import { dressImportedProp, polishPropPlacement, floodLayout } from './trackPolish';
 import { buildTrackDecals } from './trackDecals';
 import {
   TrackDef, DEFAULT_TRACK_ID, applyTrackShape, decalsUrl, loadTrackTerrain, propsUrl,
@@ -41,13 +43,20 @@ function bodyCount(ctx: PhysicsCtx): number {
   try { return ctx.system.GetNumBodies(); } catch { return -1; }
 }
 
-function staticBox(ctx: PhysicsCtx, cx: number, cy: number, cz: number, hx: number, hy: number, hz: number, quat?: any) {
+function staticBox(ctx: PhysicsCtx, cx: number, cy: number, cz: number, hx: number, hy: number, hz: number, quat?: any, friction?: number) {
   const { Jolt, bodyInterface } = ctx;
   const shape = new Jolt.BoxShape(new Jolt.Vec3(hx, hy, hz), 0.04, null);
   const bcs = new Jolt.BodyCreationSettings(
     shape, new Jolt.RVec3(cx, cy, cz), quat ?? Jolt.Quat.prototype.sIdentity(),
     Jolt.EMotionType_Static, LAYER_NON_MOVING,
   );
+  // A static body with no mFriction carries Jolt's 0.20 default. The safety floor sits at the
+  // same y as the terrain datum (0), so wherever the height field is at height 0 the truck can
+  // touch BOTH — and a 0.20 contact under a 1.0 terrain is the "slippery" report all over again.
+  if (friction !== undefined) {
+    bcs.mFriction = friction;
+    bcs.mRestitution = 0;
+  }
   const body = bodyInterface.CreateBody(bcs);
   bodyInterface.AddBody(body.GetID(), Jolt.EActivation_DontActivate);
   return body;
@@ -897,14 +906,32 @@ export interface Arena {
     triangles: number;
     maxHeight: number;
     loaded: boolean;
+    /** Jolt friction / restitution of the static dirt body (the height field the wheels roll on). */
+    friction: number;
+    restitution: number;
+    /** Where the grid's samples sit inside the square height field (see heightFieldLayout). */
+    padI: number;
+    padJ: number;
+    offsetX: number;
+    offsetZ: number;
+    spanX: number;
+    spanZ: number;
+    /** True when every sample of the grid is inside the square: the whole dirt has a collider. */
+    covers: boolean;
+    /** The live Jolt body (probing GetFriction() / the shape), null while flat. */
+    body: any;
   };
   /**
-   * Where the truck should start: the flat top of the central platform (x 0, z -12, ground 1.477).
-   * The terrain under the whole 3.05 m wheelbase is 1.46-1.50 m there; at the old (0, -14) the rear
-   * axle already hangs 0.3 m down the south approach slope, so a truck with its brakes released
-   * creeps backwards (measured: 8.4 mph and rolling at z -19 after 5 s of idle stepSim).
+   * Where the truck should start. Allegiant's is the flat top of the central platform (x 0,
+   * z -12, ground 1.477): the terrain under the whole 3.05 m wheelbase is 1.46-1.50 m there,
+   * whereas at the old (0, -14) the rear axle already hung 0.3 m down the south approach slope
+   * and a truck with its brakes released crept backwards (measured: 8.4 mph and rolling at
+   * z -19 after 5 s of idle stepSim). An imported track's comes from its meta.json and is then
+   * settled onto the flattest ground within 12 m (findFlatSpawn) — see `spawnPad`.
    */
   spawn: { x: number; y: number; z: number };
+  /** What the spawn search did (which point it used, how flat it is, how far it moved). */
+  spawnPad: FlatSpawn | null;
   /**
    * Static Jolt colliders for the authored MJTrackPropPack props (miniflip / pipe /
    * trenchbox). One body per material, built from the mesh that is drawn, filled in by
@@ -918,6 +945,14 @@ export interface Arena {
     friction: number;
     /** true once every authored prop has been placed and collided. */
     ready: boolean;
+    /** Props hidden because the level's own dirt buries them completely (no draw, no collider). */
+    hidden: number;
+    /** Props lowered onto the dirt because they floated above it. */
+    seated: number;
+    /** Untextured prop materials re-dressed with a dust-toned albedo (trackPolish.ts). */
+    dressed: number;
+    /** Per-prop placement decisions, for the headless checks. */
+    placement: { model: string; action: string; dropped: number; float: number; proud: number }[];
   };
   /**
    * The soft arena boundary (see "soft boundary" above): the limits it keeps, the spring-damper
@@ -946,12 +981,21 @@ export function createArena(
   // ground, exactly like the arena used to be.
   const grid: TerrainGrid = makeTerrainGrid();
   applyTrackShape(grid, track);
-  const dirt = buildDirt(scene, mats, grid);
+  // The clod scatter keeps a clear ring around the spawn pad; the arena's spawn may still move
+  // (findFlatSpawn), which calls dirt.spawnAt() again once the pad is settled.
+  const dirt = buildDirt(scene, mats, grid, {
+    spawnX: isAllegiant ? 0 : (track?.spawn?.x ?? 0),
+    spawnZ: isAllegiant ? -12 : (track?.spawn?.z ?? -12),
+  });
 
   const terrain: Arena['terrain'] = {
     collider: 'none', sampleCount: 0,
     verts: grid.cols * grid.rows, triangles: (grid.cols - 1) * (grid.rows - 1) * 2,
     maxHeight: 0, loaded: false,
+    friction: TERRAIN_FRICTION, restitution: 0,
+    padI: 0, padJ: 0, offsetX: grid.originX, offsetZ: grid.originZ,
+    spanX: (grid.cols - 1) * grid.cellX, spanZ: (grid.rows - 1) * grid.cellZ,
+    covers: false, body: null,
   };
   // Allegiant's verified platform spawn; another track's comes from its meta.json (below).
   const spawn: Arena['spawn'] = { x: 0, y: 1.46, z: -12 };
@@ -960,19 +1004,28 @@ export function createArena(
     spawn.z = track.spawn.z;
     spawn.y = track.spawn.y || 0;
   }
+  // Filled in `ready` (the object identity is kept, so the returned handle sees the result).
+  const spawnPad: FlatSpawn = {
+    x: spawn.x, z: spawn.z, y: spawn.y, spread: 0, authoredSpread: 0, moved: 0, kept: true,
+  };
 
   // The authored prop colliders (filled in `ready`, once each GLB has been placed).
   const props: Arena['props'] = {
     colliders: [], bodiesBefore: 0, bodiesAfter: 0, friction: PROP_FRICTION, ready: false,
+    hidden: 0, seated: 0, dressed: 0, placement: [],
   };
 
   // Under-terrain safety floor with its top at y 0: the terrain minimum is 0 and the dirt floor
   // sits at 0.07, so this never fights the height field - it only catches anything that would
   // otherwise fall out of the world, and it is the whole ground while terrain.json is missing.
   // Sized from the grid, so it covers whatever footprint this track has.
+  // Its friction is the TERRAIN's, not Jolt's 0.20 default: its top face coincides with the
+  // terrain datum, so anywhere the dirt is at height 0 the truck can touch both bodies, and a
+  // 0.20 contact under a 1.0 height field is exactly the "still too slippery" complaint.
   const gb = terrainBounds(grid);
   staticBox(ctx, (gb.minX + gb.maxX) / 2, -0.5, (gb.minZ + gb.maxZ) / 2,
-    (gb.maxX - gb.minX) / 2 + APRON + 1, 0.5, (gb.maxZ - gb.minZ) / 2 + APRON + 1);
+    (gb.maxX - gb.minX) / 2 + APRON + 1, 0.5, (gb.maxZ - gb.minZ) / 2 + APRON + 1,
+    undefined, TERRAIN_FRICTION);
 
   // Soft arena boundary: replaces the four invisible static wall boxes that used to sit at
   // x ±39.6 / z -64.1 .. 65.6. A rate-limited spring-damper on the outward velocity component,
@@ -1024,16 +1077,26 @@ export function createArena(
 
   scene.add(new THREE.HemisphereLight(0x2b3b5c, 0x241a12, 0.36));
 
-  const floods: [number, number, number][] = [[-26, 30, -16], [26, 30, -16], [-26, 30, 16], [26, 30, 16]];
-  for (const [fx, fy, fz] of floods) {
-    const sp = new THREE.SpotLight(0xffe9c8, 1500, 80, 0.62, 0.75, 1.5);
+  // The four warm pitch floods and the cool back/rim spot: spread over THIS track's field
+  // (floodLayout, trackPolish.ts) at the same 30 m height, so the illuminance the ground gets is
+  // the rig that was tuned on Allegiant. Before, the four lamps sat at fixed (+-26, 30, +-16),
+  // which on a 222 m Glendale field lit one small pool in the middle of it and left the rest to
+  // the key light. On Allegiant the layout returns exactly (+-26, +-16): unchanged.
+  const floods = floodLayout(gb);
+  const floodScale = Math.max(1, Math.min(2.6, Math.max(gb.maxX - gb.minX, gb.maxZ - gb.minZ) / 130));
+  for (const [fx, fy, fz] of floods.spots) {
+    const sp = new THREE.SpotLight(0xffe9c8, 1500, 80 * floodScale, 0.62, 0.75, 1.5);
     sp.position.set(fx, fy, fz);
-    sp.target.position.set(fx * 0.25, 0, fz * 0.25);
+    // aim at the quarter point between the lamp's own footprint and the field centre, so the four
+    // cones overlap across the middle of the arena (the tuned Allegiant relationship)
+    sp.target.position.set(
+      fx * 0.25 + floods.target[0] * 0.75, 0, fz * 0.25 + floods.target[1] * 0.75,
+    );
     scene.add(sp, sp.target);
   }
-  const rim = new THREE.SpotLight(0x9db8ff, 700, 90, 0.7, 0.9, 1.6);
-  rim.position.set(0, 34, -22);
-  rim.target.position.set(0, 0, 6);
+  const rim = new THREE.SpotLight(0x9db8ff, 700, 90 * floodScale, 0.7, 0.9, 1.6);
+  rim.position.set(floods.target[0], 34, floods.target[1] - 22 * floodScale);
+  rim.target.position.set(floods.target[0], 0, floods.target[1] + 6 * floodScale);
   scene.add(rim, rim.target);
 
   // ---------- crush cars ----------
@@ -1057,6 +1120,31 @@ export function createArena(
       if (collider) {
         terrain.collider = collider.kind;
         terrain.sampleCount = collider.sampleCount;
+        terrain.friction = collider.friction;
+        terrain.restitution = collider.restitution;
+        terrain.padI = collider.padI;
+        terrain.padJ = collider.padJ;
+        terrain.offsetX = collider.offsetX;
+        terrain.offsetZ = collider.offsetZ;
+        terrain.spanX = collider.spanX;
+        terrain.spanZ = collider.spanZ;
+        terrain.covers = collider.covers;
+        terrain.body = collider.body;
+        if (!collider.covers) {
+          console.warn('[terrain] height field does not cover the whole grid', {
+            cols: collider.cols, rows: collider.rows, sampleCount: collider.sampleCount,
+            padI: collider.padI, padJ: collider.padJ,
+          });
+        }
+        console.info('[terrain] collider', {
+          track: trackId, cols: collider.cols, rows: collider.rows,
+          cell: [collider.cellX, collider.cellZ], sampleCount: collider.sampleCount,
+          padI: collider.padI, padJ: collider.padJ,
+          offset: [collider.offsetX, collider.offsetZ],
+          span: [collider.spanX, collider.spanZ],
+          friction: collider.friction, restitution: collider.restitution,
+          covers: collider.covers, maxHeight: terrain.maxHeight,
+        });
       }
     } else {
       console.warn('[terrain] terrain.json did not load — the arena keeps the flat dirt floor');
@@ -1065,7 +1153,23 @@ export function createArena(
     await buildTrackDecals(scene, { grid, url: decalsUrl(trackId) })
       .catch((e) => console.warn('[decals] paint layer skipped', e));
     const gy = (x: number, z: number): number => terrainHeightAt(grid, x, z) - 0.01;
+
+    // 1c) the spawn pad: keep the authored point when the whole 3.2 m footprint is flat under it,
+    // otherwise walk out to the flattest ground within 12 m (findFlatSpawn). Allegiant's (0, -12)
+    // measures a 4 cm spread and is kept exactly; an imported spawn on a slope is not.
+    const authoredSpawn = { x: spawn.x, z: spawn.z };
+    const pad = findFlatSpawn(grid, spawn.x, spawn.z, { tol: 0.05, radius: 12, step: 0.5 });
+    spawn.x = pad.x; spawn.z = pad.z;
     spawn.y = terrainHeightAt(grid, spawn.x, spawn.z);
+    Object.assign(spawnPad, pad);
+    dirt.spawnAt(spawn.x, spawn.z);            // the clod clear ring follows the settled pad
+    if (!pad.kept) {
+      console.info('[spawn] moved off a slope', {
+        track: trackId, authored: authoredSpawn, used: { x: pad.x, z: pad.z },
+        authoredSpread: +pad.authoredSpread.toFixed(3), spread: +pad.spread.toFixed(3),
+        moved: +pad.moved.toFixed(2), ground: +pad.y.toFixed(3),
+      });
+    }
 
     // 2) crush cars: the level's spawned wrecks (plus Allegiant's bus / fire truck / sedans)
     const wrecks = await readAuthoredWrecks(vehiclesUrl(trackId), isAllegiant);
@@ -1099,6 +1203,7 @@ export function createArena(
         p.pos[0], p.pos[1], p.pos[2], p.scale, (p.yawDeg * Math.PI) / 180,
       ).then((object) => ({ p, object }))));
     props.bodiesBefore = bodyCount(ctx);
+    const placement: { model: string; action: string; dropped: number; float: number; proud: number }[] = [];
     for (const { p, object } of placedProps) {
       if (!object) { console.warn('[props] not placed, no collider:', p.model); continue; }
       if (p.scaleVec) {
@@ -1120,15 +1225,38 @@ export function createArena(
         object.quaternion.setFromRotationMatrix(m);
         object.updateMatrixWorld(true);
       }
+      // The polish pass (trackPolish.ts): dust-tone the untextured materials a converted BeamNG
+      // prop arrives with (0.8 grey, metalness 0.5, no map — the "pale" read), then settle the
+      // prop on the dirt: entirely buried placements are hidden, hovering ones are lowered.
+      // Allegiant's props are textured and deliberately buried, so neither rule touches them.
+      const dressed = dressImportedProp(object);
+      const placed = polishPropPlacement(object, grid);
+      placement.push({
+        model: p.model, action: placed.action,
+        dropped: +placed.dropped.toFixed(3), float: +placed.float.toFixed(3), proud: +placed.proud.toFixed(3),
+      });
+      if (dressed.materials > 0) props.dressed += dressed.materials;
+      if (placed.action === 'hidden') {
+        props.hidden += 1;
+        scene.remove(object);
+        continue;                             // nothing visible: no collider either
+      }
+      if (placed.action === 'seated') props.seated += 1;
       if (!p.collide) continue;              // visual only (level art that was still worth loading)
       const info = addPropColliders(ctx, object, { model: p.model, pos: p.pos, yawDeg: p.yawDeg, scale: p.scale });
       if (info) props.colliders.push(info);
     }
+    props.placement = placement;
     props.bodiesAfter = bodyCount(ctx);
     props.ready = true;
     const addedBodies = props.bodiesAfter - props.bodiesBefore;
     console.info('[props] static colliders', {
+      track: trackId,
       props: props.colliders.length,
+      placed: placedProps.filter((x) => x.object).length,
+      hidden: props.hidden,
+      seated: props.seated,
+      dressedMaterials: props.dressed,
       bodies: addedBodies,
       bodiesBefore: props.bodiesBefore,
       bodiesAfter: props.bodiesAfter,
@@ -1159,6 +1287,6 @@ export function createArena(
 
   return {
     ready, dirt, cars, crowdCount: crowd.count,
-    crowdInstances: crowd.inst ? [crowd.inst] : [], terrain, spawn, props, boundary,
+    crowdInstances: crowd.inst ? [crowd.inst] : [], terrain, spawn, spawnPad, props, boundary,
   };
 }

@@ -444,6 +444,25 @@ const GARAGE_CSS = `
   #garage .gCard { grid-template-columns: 68px minmax(0, 1fr); column-gap: 9px; }
   #garage .gThumb { width: 68px; height: 46px; }
 }
+/* Landscape phones (844x390, 667x375 …).  index.html lays the garage out as list | stage there
+   with the action row under the stage, so the list column is ~320-340 px tall but only ~270-345
+   px wide; this sheet owns the pieces inside it that were sized for a portrait column, so it
+   trims the search row (a 16 px field at 10+10 padding was 55 px — a sixth of the list) and the
+   card padding/thumbnail so more than two trucks show at once.  Injected after index.html's
+   rules, so it wins the tie against the max-width: 860 px block above. */
+@media (orientation: landscape) and (max-height: 560px) {
+  /* solid to 86 % of the row so a scrolled card cannot ghost through the fade below the field
+     (the portrait row is 55 px tall, this one is ~37 px, so the same 42 % fade zone was most of
+     the input's lower edge); the fade now lands inside the row's own 6 px bottom padding */
+  #garage .gSearchRow { padding: 0 0 6px;
+    background: linear-gradient(180deg, rgba(7,9,13,.99) 0, rgba(7,9,13,.985) 86%, rgba(7,9,13,0) 100%); }
+  #garage .gSearch { padding: 7px 12px; }
+  #garage .gCard { grid-template-columns: 64px minmax(0, 1fr); column-gap: 9px;
+    padding: 9px 11px 9px 14px; gap: 6px; }
+  #garage .gThumb { width: 64px; height: 44px; }
+  #garage .gStats { gap: 3px; }
+  #garage .gGroup { padding: 7px 2px 1px; }
+}
 `;
 
 function injectGarageCss(): void {

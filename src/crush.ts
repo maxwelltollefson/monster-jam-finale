@@ -36,23 +36,20 @@ export interface CrushCar {
   /** Mass this wreck keeps for life, kg (a~2.4 t sedan, ~11 t bus, ~12 t fire truck). */
   mass: number;
   /**
-   * Motion lock: true while the wreck is parked (its speed capped, see PARK_SPEED). It is released
-   * when a real impact wakes it (WAKE_SPEED / WAKE_OVER / WAKE_DOWN / WAKE_LOAD in crush.ts) and
-   * parked again once it has come to rest on the dirt.
+   * Seconds until this wreck may take another impact impulse (see HIT_COOLDOWN). One shove per
+   * blow: the truck has to keep driving into it for another.
    */
-  frozen: boolean;
-  /** Seconds of continuous loading this parked wreck has taken while the truck drives into it. */
-  contactT: number;
-  /** Truck speed latched on the first step of the current contact episode, m/s. */
-  hitSpeed: number;
-  /** True while a contact episode is being judged (see the motion lock in stepCar). */
-  hitTested: boolean;
-  /** Seconds this parked wreck has spent under the truck's own footprint. */
-  overT: number;
-  /** Seconds this parked wreck has spent being pressed down (the truck's weight on it). */
-  downT: number;
-  /** Seconds this awake wreck has been at rest on the dirt (drives the re-park). */
-  restT: number;
+  hitCool: number;
+  /**
+   * Penetration of the truck's footprint into this wreck's box this step, metres (0 = not
+   * touching). Written by the contact test in stepCar; read by the crush rules.
+   */
+  depth: number;
+  /**
+   * True while the NEXT blow on this wreck counts as a fresh hit: the truck is not already pushing
+   * it. Set back to true the moment the truck's footprint leaves the box.
+   */
+  fresh: boolean;
 }
 
 /** One row of the perf/height report `Cars.stats()` hands back to the probes. */
@@ -63,7 +60,7 @@ export interface CrushStat {
   lastMs: number; lastVerts: number; passes: number; hy: number;
   /** Mass the wreck actually carries right now, kg (must stay at its vehicle mass). */
   mass: number;
-  /** Motion lock: true while the wreck is pinned in place like a parked car. */
+  /** True while the body is asleep in the physics world (nothing is moving it). */
   frozen: boolean;
 }
 
@@ -92,6 +89,11 @@ export interface Cars {
   setDamage(index: number, d: number): CrushStat | null;
   /** Per-wreck damage / height / cost report (for the probes and the headless checks). */
   stats(): CrushStat[];
+  /**
+   * The live impact/crush numbers (see CrushTuning). Read-only for the game; the probes nudge it
+   * to sweep the model without a reload.
+   */
+  tuning: CrushTuning;
   /**
    * Crush-side health report: exceptions the update guard swallowed (with the first message),
    * shard bursts in the air, glass materials mid-fade, and every non-finite vertex the warp
@@ -126,79 +128,122 @@ const BLOB_LIFT = 0.02;
 
 const CAR_LEN = 4.55, CAR_WID = 1.86, CAR_H = 1.24;
 
-// ---------- crush-car physics tuning ----------
-// The wrecks must be pushable and driveable-over, not walls. A tyre (r ~ 0.84 m) that meets the
-// side of a full-height box with a 0.05 convex radius is stopped dead, because the contact normal
-// is horizontal. So: the collider is a LOW, round-shouldered box covering only the bottom part of
-// the wreck (its top sits below the roof, so the tyre can climb the shoulder), and it is slippery
-// enough that the tyre slides over it.
+// ---------- crush-car physics: the wrecks are FREE bodies ----------
+// A wreck is an ordinary dynamic 2.4 t sedan / 11 t bus / 12 t fire truck for its whole life: never
+// kinematic, never velocity-clamped. The old "parked = kinematic + a velocity handbrake" model is
+// gone, and the measurements below are why.
+//
+// THE ONE HARD CONSTRAINT: THE TRUCK CAN ONLY BE STOPPED BY SOMETHING BELOW ITS BELLY.
+// The truck's tyres are suspension RAYS (no tyre bodies exist) and its lowest rigid box is the
+// belly plane 1.00 m above the dirt, so a wreck collider taller than that is a WALL the solver
+// answers by punting the truck. Measured on this build — wreck forced free+dynamic, 12 mph flank
+// hit, collider half-height set directly, 1/120 s steps:
+//     half 0.05 (0.10 m tall) -> truck 12.0 -> 10.9 mph, no reversal, wreck 0.00 m
+//     half 0.15 (0.30 m)       -> 12.0 -> 10.0,   wreck 0.01 m
+//     half 0.20 (0.40 m)       -> 12.0 ->  9.6,   wreck 0.01 m
+//     half 0.26 (0.52 m)       -> 12.0 ->  6.4,   wreck 0.47 m at 3.1 m/s
+//     half 0.31 (0.62 m)       -> 12.0 ->  2.9,   wreck 0.57 m at 4.3 m/s
+//     half 0.42 (0.84 m)       -> truck reversed to -12.3 mph, wreck punted 6.3 m/s (11x the
+//                                 truck's own kinetic energy: the solver blew the step apart)
+// A wreck the truck's rigid body can lean on therefore has to stay UNDER the belly. That is why the
+// collider is capped at 0.40 m, and why the cap is not the thing to tune — the cap is right.
+//
+// But a 0.40 m box is a SPEED BUMP to the truck and nothing else: the tyre ray climbs over it,
+// the truck loses 1-7 mph and hops, and the box itself feels NOTHING (a ray contact puts force on
+// the truck only). That is why the last generation read as "cars are rocks": whatever mass a wreck
+// had, no solver contact could ever move it — measured 25 mph flank hit: wreck moved 0.13-0.23 m
+// while the truck rode over it. So the shove is applied here, in `impact()`: the wreck takes the
+// plastic two-body share mTruck/(mTruck+mWreck) of the closing speed, which is exactly the momentum
+// the truck hands it, and the truck's own loss is the bump it drives over.
 const COL_HEIGHT_FRAC = 0.62;   // collider height = this fraction of the model height
-// ...capped at 0.40 m, NOT at the tyre radius. Measured (fixed 1/120 s steps, 7 m flank hit, truck
-// at 12 mph, collider half-height forced directly): a 0.84 m box is a WALL to the truck's wheels —
-// the tyre meets the face at its widest point, the contact normal is horizontal and Jolt's solver
-// blows a single step apart: truck forward speed 12 -> -28 mph, wreck punted at 44 mph, truck
-// thrown 4.1 m into the air. 0.60 m -> -8.9 mph. 0.40 m -> clean (12 -> 6.6 mph, maxDv 2.3 mph,
-// no airtime): the tyre climbs the shoulder instead of hitting it. The step a 0.84 m tyre can
-// roll over is ~0.48 of its radius, so this sits one third below it for margin.
-const COL_HEIGHT_MAX = 0.40;    // ...capped so the tyre rolls up the shoulder, never hits a wall
+const COL_HEIGHT_MAX = 0.40;    // ...capped BELOW the tyre's widest point and the 1.00 m belly
 const CONVEX_RADIUS = 0.14;     // rounded edges -> the tyre rolls up the side instead of biting in
-const CAR_FRICTION = 0.75;      // was 0.34: wreck-vs-dirt mu = sqrt(0.75 x 1.0 terrain) = 0.87,
-                                // so a nudged wreck bites the dirt instead of skating across it
-const CAR_RESTITUTION = 0.0;       // was 0.02: a wreck contact must never add energy back
-const CAR_LINEAR_DAMPING = 0.55;   // was 0.05: a shoved wreck sheds speed instead of gliding on
-const CAR_ANGULAR_DAMPING = 1.10;  // was 0.15: no lazy spin after a light touch
+const CAR_FRICTION = 0.55;      // wreck-vs-dirt mu: a shoved wreck skids a metre or three and stops
+const CAR_RESTITUTION = 0.0;    // a wreck contact must never add energy back
+const CAR_LINEAR_DAMPING = 0.12;  // was 0.55: the dirt's friction stops a wreck, not the damper
+const CAR_ANGULAR_DAMPING = 0.45; // was 1.10: a punted car has to be able to roll and tumble
 // Masses. A real full-size sedan is ~1800 kg and a school bus 12000+ kg; the old 700 kg wreck was
 // lighter than a quad bike, which is why the 5.4 t truck punted them across the yard.
 const MASS_SEDAN = 2400;        // 4.4-6.4 m sedan / wagon (a 1964 Continental is ~2400 kg)
 const MASS_FIRETRUCK = 12000;   // 7.5-9.5 m fire truck / heavy truck
 const MASS_BUS = 11000;         // >= 9.5 m school bus
 
-// ---------- the motion lock (static-until-hard-impact) ----------
-// A wreck is a PARKED car: it stays put until something actually hits it, so a light bump neither
-// slides nor dents it, and a real hit takes it as a normal 2.4 t / 11 t / 12 t wreck. See the
-// motion-lock block in stepCar for how the parked state is enforced (a velocity cap, NOT a frozen
-// transform and NOT extra mass — both of those were measured and both make the truck the projectile).
-//
-// The release decision is the truck's own speed on the first step of the contact, which is also
-// exactly what the player feels: <= ~8 mph is a bump, 12+ mph is an impact. Measured with the
-// handbrake in place: 5 mph contact -> the parked wreck only ever sees dv 0.16 m/s, 12 mph -> 7.8,
-// 25 mph -> 17.2, so a dv threshold would work too; the speed one is the clearer contract.
-const WAKE_SPEED = 3.6;         // m/s (8.1 mph) truck speed at contact -> a real hit, wake it
-const WAKE_FLOOR = 2.0;         // m/s (4.5 mph): below this the truck is only rolling over / leaning
-                                // on a wreck, which is a bump: it neither dents the car nor wakes it.
-                                // (Measured at 5 mph with the old wall collider the wreck moved
-                                // 0.017 m and took no damage; this keeps that contract while the
-                                // 0.40 m collider lets the truck roll across a parked wreck.)
-const WAKE_TAU = 0.06;          // s: low-pass on the truck's speed, in SIMULATED time, so the
-                                // wake decision is a ramp of the approach and never a one-step spike
-const CONTACT_DV = 0.02;        // m/s in ONE step -> something is genuinely touching the wreck
-const TRUCK_MASS = 5443;        // kg (TRUCK.mass) — the share of the truck's velocity a woken wreck
-                                // takes is mTruck/(mTruck+mWreck), the plastic two-body result
+// ---------- the impact model (how a hit moves and dents a wreck) ----------
+const TRUCK_MASS = 5443;        // kg (TRUCK.mass): the wreck's share of a plastic hit is
+                                // mTruck/(mTruck+mWreck), which is 0.694 for a 2.4 t sedan
 const TRUCK_HALF_W = 1.91;      // m: the truck's tyre envelope half-width (track/2 + width/2)
 const TRUCK_HALF_L = 2.60;      // m: nose tip ahead of the body origin
-const WAKE_LOAD = 0.45;         // seconds of continuous loading before it gives way: a truck
-                                // parked on the roof, dropped on it, or a slow bulldoze
-const WAKE_OVER = 0.02;         // seconds the wreck may sit UNDER the truck before it gives way
-const WAKE_DOWN = 0.15;         // seconds the wreck may be pressed DOWN before it gives way: a
-const WAKE_DOWN_DV = 0.05;      // m/s of downward dv in one step that counts as "pressed on"
-const UNDER_R = 2.4;            // m: how close the wreck's centre is to the truck's centre and still
-                                // count as under it (the truck is 5.18 m long, so this is well in)
-const WAKE_PUSH_SPEED = 0.5;    // m/s: below this the truck is only resting against the wreck, which
-                                // is a bump and must not count as loading it
-// The handbrake: how fast a PARKED wreck is allowed to creep when something nudges it, and how
-// fast it may spin. A real parked car takes a shove from its tyres and its brakes; these two caps
-// are that, and they are what makes a light bump cost the wreck nothing.
-const PARK_SPEED = 0.15;        // m/s
-const PARK_SPIN = 0.4;          // rad/s
-// Once a wreck has come to rest again it is parked again (the handbrake goes back on), so a crushed
-// car lying on a bank cannot creep downhill for the rest of the run. "At rest" is 0.15 m/s /
-// 0.35 rad/s for 0.6 s AND sitting on the dirt (not riding on the truck's roof or another wreck).
-// Measured after a full crush: 1200 steps (10 s) of no input -> 0.000 m of drift, 0.0001 m/s peak,
-// 0.000 rad/s peak.
-const REST_SPEED = 0.15;
-const REST_SPIN = 0.35;
-const REST_TIME = 0.60;
-const REST_GAP = 0.10;          // how far the box bottom may sit off the ground and still count
+// Below this closing speed the truck is only rolling into the wreck: a parked car's brakes hold,
+// nothing moves and nothing dents. Measured 5 mph nudge (hold-released approach): wreck 0.00 m,
+// crush 0.00, no wake, truck 5.00 -> 4.86 mph. 5.4 mph (2.4 m/s) is where a hit starts.
+const HIT_MIN = 2.4;            // m/s closing speed (5.4 mph)
+const HIT_DEFICIT_MIN = 0.30;   // m/s of normal-speed deficit still owed before another impulse
+const HIT_COOLDOWN = 0.18;      // s between impulses: one shove per blow, and a bulldozed wreck
+                                // gets shoved again every 0.18 s while the truck keeps driving in
+const HIT_SPIN = 0.22;          // rad/s of tip per m/s handed over (the low hit kicks the wheels
+                                // out from under it, so the car rolls up and over)
+const HIT_SPIN_MAX = 3.2;       // rad/s
+// The tyre rides UP the wreck's flank, so the blow is not purely horizontal: it wedges the car up
+// as well as along. Measured: a purely horizontal shove of 7.5 m/s dies 1.0 m from where it started
+// (the box's leading edge stubs into the dirt, vy 1.1 m/s, and it stops), while the same shove with
+// a lift component is off the ground and travels several metres. This is that lift, as a fraction
+// of the horizontal share.
+const HIT_LIFT = 0.22;          // vertical share of the impulse
+const HIT_LIFT_MAX = 3.0;       // m/s of upward velocity at most
+// Measured, hold-released flank hits into a 2.4 t sedan (wreck 7, +X, 160 steps):
+//   5 mph  -> crush 0.00, wreck 0.00 m
+//   8 mph  -> crush 0.16, wreck 0.7 m
+//   12 mph -> crush 0.24, wreck 1.0 m at 3.6 m/s, truck 12.0 -> 8.5 mph, no reversal
+//   25 mph -> crush 0.50 + the fold below = flat, wreck 1.7 m at 7.4 m/s, truck 25.0 -> 15.9
+const DENT_K = 0.065;           // crush per m/s of velocity handed to the wreck
+const DENT_MAX = 0.55;          // most one impact can dent (a 25 mph hit + the fold below = flat)
+// A wreck that has STARTED to fold folds quickly under the truck's weight; an intact one resists.
+// This is the yield threshold that keeps a 12-15 mph shove at "a dent" (0.2-0.3) while a 20-30 mph
+// hit ends as a flat plate, instead of both ending at the same crush.
+const FOLD_AT = 0.38;           // crush at which the wreck starts to collapse under the truck
+const FOLD_RATE = 0.95;         // crush per second while the truck's weight is on a folding wreck
+// The truck landing ON a wreck (its own downward speed) is the big Monster Jam hit: it caves the
+// car in far faster than shoving it sideways does.
+const LAND_DV = 1.1;            // m/s of downward truck speed in one step = the truck is coming down
+const LAND_K = 0.16;            // crush per m/s of landing speed
+const LAND_MAX = 0.30;          // most one landing step can add
+// A truck STANDING on a wreck (crawled up it and stopped) crushes it under its weight — 5.4 t on
+// 0.4 m2 of roof is not something a car holds up. "Standing on it" = the wreck's box is under the
+// truck's body and the truck's origin is ~1.8 m above the wreck's own footprint instead of the
+// 1.4 m it rides at on flat dirt.
+const SIT_SPEED = 0.9;          // m/s: below this the truck is parked on it, not driving over it
+const SIT_HEIGHT = 1.55;        // m of truck origin above the wreck's footprint
+const SIT_RATE = 0.55;          // crush per second while the truck stands on it
+// ...and a wreck that is itself slammed (into the dirt, or into another wreck) takes damage too.
+// Only a genuinely violent slam: the 3-7 m/s the wreck itself takes from the blow above is not a
+// slam (that would dent the car twice for one hit — measured: a 12 mph shove read 0.55, i.e. flat,
+// purely from this term). A car thrown into the dirt at the end of a 25 mph punt does count.
+const SLAM_DV = 2.5;            // m/s of the wreck's own dv in one step
+const SLAM_K = 0.004;           // crush per m/s of slam
+const SLAM_MAX = 0.02;
+
+/**
+ * The live copy of the numbers above that the per-step code reads. Same values — this object only
+ * exists so `Cars.tuning` can be nudged from the probes (`__MJ.arena.cars.tuning`) without a
+ * reload, and so every one of these numbers is documented in a single place. Nothing in the game
+ * writes to it.
+ */
+export interface CrushTuning {
+  hitMin: number; hitDeficitMin: number; hitCooldown: number; hitSpin: number; hitSpinMax: number;
+  hitLift: number; hitLiftMax: number;
+  dentK: number; dentMax: number; foldAt: number; foldRate: number;
+  landDv: number; landK: number; landMax: number;
+  sitSpeed: number; sitHeight: number; sitRate: number;
+  slamDv: number; slamK: number; slamMax: number;
+}
+const TUNE: CrushTuning = {
+  hitMin: HIT_MIN, hitDeficitMin: HIT_DEFICIT_MIN, hitCooldown: HIT_COOLDOWN,
+  hitSpin: HIT_SPIN, hitSpinMax: HIT_SPIN_MAX, hitLift: HIT_LIFT, hitLiftMax: HIT_LIFT_MAX,
+  dentK: DENT_K, dentMax: DENT_MAX, foldAt: FOLD_AT, foldRate: FOLD_RATE,
+  landDv: LAND_DV, landK: LAND_K, landMax: LAND_MAX,
+  sitSpeed: SIT_SPEED, sitHeight: SIT_HEIGHT, sitRate: SIT_RATE,
+  slamDv: SLAM_DV, slamK: SLAM_K, slamMax: SLAM_MAX,
+};
 
 // ---------- progressive crush tuning ----------
 // The wreck's box height follows the roof collapse (crushModels.ts gives the fraction). The
@@ -365,12 +410,13 @@ function makeCar(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
   scene.add(g);
 
   const shape = new Jolt.BoxShape(new Jolt.Vec3(hx, hy, hz), cr, null);
-  // A wreck is born KINEMATIC (see the motion lock below): a parked car is a rigid wall that
-  // cannot be pushed, so no contact with it can ever put energy into the truck. It is switched
-  // back to Dynamic the moment a real impact wakes it (wakeWreck in buildCars).
+  // A wreck is an ordinary DYNAMIC body with its own vehicle mass for life. It used to be born
+  // kinematic ("a parked car cannot be pushed, so no contact can put energy into the truck") — that
+  // is what turned every car into a rock, and the fling came from the wall it made, not from the
+  // mass. A free 2.4 t body cannot inject energy into a 5.4 t one; a clamped or pinned one can.
   const bcs = new Jolt.BodyCreationSettings(
     shape, new Jolt.RVec3(x, hy + baseY, z), new Jolt.Quat(q.x, q.y, q.z, q.w),
-    Jolt.EMotionType_Kinematic, LAYER_MOVING,
+    Jolt.EMotionType_Dynamic, LAYER_MOVING,
   );
   const mass = carMass(len);
   bcs.mOverrideMassProperties = Jolt.EOverrideMassProperties_CalculateInertia;
@@ -405,8 +451,7 @@ function makeCar(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
     glassT: -1, glassMats: deformer && deformer.glassMeshes.length
       ? deformer.glassMeshes.map((m) => m.material as THREE.Material) : null,
     burst: null,
-    mass, frozen: true,
-    contactT: 0, hitTested: false, overT: 0, downT: 0, hitSpeed: 0, restT: 0,
+    mass, hitCool: 0, depth: 0, fresh: true,
   };
 }
 
@@ -434,41 +479,102 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
   const lastTruck = new THREE.Vector3(0, 0, 0);
   let haveTruck = false;
 
+  // Reusable scratch for the contact test (no per-step allocation).
+  const HIT = { depth: 0, nx: 0, nz: 0, halfN: 0 };
+
   /**
-   * Parked -> dynamic. The wreck takes the truck's own contact velocity, scaled by the plastic
-   * two-body result mTruck / (mTruck + mWreck): zero relative velocity at the hand-off, so waking
-   * a wreck can never put a momentum jump into the truck. (The old wake left the wreck's mass
-   * re-derived by SetShape at unit density and let the solver sort the impulse out — with the
-   * truck 2.3x heavier that is exactly the step that flung it.)
+   * Truck footprint vs wreck box in 2D (SAT over the four face normals). Both boxes are oriented
+   * by their own yaw: the wreck's from its body rotation, the truck's from the direction it is
+   * actually travelling (its heading while it moves, which is all a collision cares about).
+   *
+   * The old test was an axis-aligned overlap that used the truck's WIDTH along both axes
+   * (`|lx| < hx + 1.91`), so on a flank hit it fired ~0.7 m late — by then the truck's nose was
+   * already inside the wreck and the solver had answered with a wall. This returns the true minimum
+   * translation axis and depth, so the impulse lands on the step the two boxes actually meet.
    */
-  const wakeWreck = (car: CrushCar, dirX: number, dirZ: number, speed: number): void => {
-    const id = car.body.GetID();
-    try {
-      const cr = safeRadius(car.flat ? 0.10 : CONVEX_RADIUS, car.hx, car.hy, car.hz);
-      const shape = new Jolt.BoxShape(new Jolt.Vec3(car.hx, car.hy, car.hz), cr, null);
-      bi.SetShape(id, shape, true, Jolt.EActivation_Activate);
-      bi.SetMotionType(id, Jolt.EMotionType_Dynamic, Jolt.EActivation_Activate);
-      applyMass(car);                     // SetShape re-derived it at unit density
-      const share = TRUCK_MASS / (TRUCK_MASS + Math.max(1, car.mass));
-      const v = Math.max(0, Number.isFinite(speed) ? speed : 0) * share;
-      car.body.SetLinearVelocity(new Jolt.Vec3(dirX * v, 0, dirZ * v));
-      car.body.SetAngularVelocity(new Jolt.Vec3(0, 0, 0));
-    } catch (e) {
-      noteError('wake ' + car.mass, e);
+  const contactTest = (car: CrushCar, px: number, pz: number, pYaw: number, tx: number, tz: number): void => {
+    HIT.depth = 0; HIT.nx = 0; HIT.nz = 0; HIT.halfN = 0;
+    if (!Number.isFinite(px) || !Number.isFinite(pz) || !Number.isFinite(tx) || !Number.isFinite(tz)) return;
+    // wreck axes: length (uW) along its +Z, width (wW) along its +X
+    const sy = Math.sin(pYaw), cy = Math.cos(pYaw);
+    const uWx = sy, uWz = cy;                 // local +Z in world
+    const wWx = cy, wWz = -sy;                // local +X in world
+    // truck axes: forward (uT) and lateral (wT). With no travel direction yet, use +Z.
+    let uTx = driveX, uTz = driveZ;
+    if (!uTx && !uTz) { uTx = 0; uTz = 1; }
+    const wTx = uTz, wTz = -uTx;
+    const dx = px - tx, dz = pz - tz;
+    let best = Infinity, bx = 0, bz = 0;
+    for (let k = 0; k < 4; k++) {
+      const ax = k === 0 ? uTx : k === 1 ? wTx : k === 2 ? uWx : wWx;
+      const az = k === 0 ? uTz : k === 1 ? wTz : k === 2 ? uWz : wWz;
+      const rT = Math.abs(ax * uTx + az * uTz) * TRUCK_HALF_L + Math.abs(ax * wTx + az * wTz) * TRUCK_HALF_W;
+      const rW = Math.abs(ax * uWx + az * uWz) * car.hz + Math.abs(ax * wWx + az * wWz) * car.hx;
+      const d = dx * ax + dz * az;
+      const overlap = rT + rW - Math.abs(d);
+      if (overlap <= 0) return;               // a separating axis exists -> no contact
+      if (overlap < best) {
+        best = overlap;
+        const s = d >= 0 ? 1 : -1;            // normal points from the truck into the wreck
+        bx = ax * s; bz = az * s;
+      }
     }
+    if (!(best < Infinity)) return;
+    HIT.depth = best;
+    HIT.nx = bx; HIT.nz = bz;
+    // how far the wreck's box reaches from its centre towards the truck, along that normal
+    HIT.halfN = Math.abs(bx * uWx + bz * uWz) * car.hz + Math.abs(bx * wWx + bz * wWz) * car.hx;
   };
 
-  /** Dynamic -> parked: stop it dead, then make it kinematic so nothing can push it again. */
-  const parkWreck = (car: CrushCar): void => {
+  /**
+   * Hand the wreck the momentum the truck's bump cannot pass on: the plastic two-body share of the
+   * closing speed, applied as an impulse at the contact patch on the wreck's near face. This is the
+   * only thing that moves a wreck at all — the tyre rays that carry the truck over a 0.40 m box put
+   * no force on the box (see the note at the top of this file).
+   *
+   * The wreck ends up at mTruck/(mTruck+mWreck) x the closing speed, the exact two-body result, so
+   * nothing is invented. The lift (HIT_LIFT) and the roll (HIT_SPIN) are the tyre wedging up the
+   * flank; without them the box's leading edge stubs into the dirt and dies inside a metre.
+   * Returns the crush this blow is worth (0 when the truck is only rolling into it).
+   */
+  const impact = (car: CrushCar, vn: number, nx: number, nz: number, vx: number, vz: number): number => {
+    if (!(vn > TUNE.hitMin) || car.hitCool > 0) return 0;
+    const share = TRUCK_MASS / (TRUCK_MASS + Math.max(1, car.mass));
+    const want = vn * share;                         // the wreck's plastic share of the closing speed
+    const have = vx * nx + vz * nz;                  // ...what it already has along the normal
+    const deficit = want - have;
+    if (!(deficit > TUNE.hitDeficitMin)) return 0;
     const id = car.body.GetID();
+    const bp = car.body.GetPosition();
     try {
-      car.body.SetLinearVelocity(new Jolt.Vec3(0, 0, 0));
-      car.body.SetAngularVelocity(new Jolt.Vec3(0, 0, 0));
-      bi.SetMotionType(id, Jolt.EMotionType_Kinematic, Jolt.EActivation_Activate);
+      bi.ActivateBody(id);
+      // The blow goes in at the contact patch on the near face, at the box's mid height so it
+      // shoves rather than stubbing the car's nose into the dirt; the lift and the roll below are
+      // what turn that into the pop-up-and-over a monster truck actually does.
+      const cx = bp.GetX() - nx * Math.max(0.05, HIT.halfN - 0.05);
+      const cz = bp.GetZ() - nz * Math.max(0.05, HIT.halfN - 0.05);
+      const lift = Math.min(TUNE.hitLiftMax, deficit * TUNE.hitLift);
+      car.body.AddImpulse(new Jolt.Vec3(nx * deficit * car.mass, lift * car.mass, nz * deficit * car.mass),
+        new Jolt.RVec3(cx, bp.GetY(), cz));
+      // ...and a little more roll than the 0.2 m lever alone gives: a monster truck does not slide
+      // a car aside, it pops it up. Axis horizontal and across the push, so the near side lifts.
+      const av = car.body.GetAngularVelocity();
+      const spin = Math.min(TUNE.hitSpinMax, deficit * TUNE.hitSpin);
+      car.body.SetAngularVelocity(new Jolt.Vec3(av.GetX() - nz * spin, av.GetY(), av.GetZ() + nx * spin));
+      car.hitCool = TUNE.hitCooldown;
     } catch (e) {
-      noteError('park ' + car.mass, e);
+      noteError('impact ' + car.mass, e);
+      return 0;
     }
+    // Only a FRESH blow dents; the bulldozing that follows does not. Without this a 12 mph shove
+    // dented once and then dented again every 0.18 s while the truck rode over it, and ended as
+    // flat as a 25 mph hit. `fresh` is only spent once a blow actually lands, so a truck that eases
+    // into a wreck at walking pace and then floors it still gets its one real dent.
+    if (!car.fresh) return 0;
+    car.fresh = false;
+    return Math.min(TUNE.dentMax, deficit * TUNE.dentK);
   };
+
 
   const register: Cars['register'] = (layout, models = [], colorOffset = list.length) => {
     const added = layout.map(([x, z, yaw, baseY = 0, mi], i) =>
@@ -632,103 +738,7 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
     let events = 0;
     const pv = prevVel[i];
 
-    // ---- the motion lock: a parked car, not a wall ------------------------------------------
-    // A wreck stays parked until something actually hits it. "Parked" is a HANDBRAKE, not a frozen
-    // transform and not extra mass:
-    //   * the body keeps its real mass (2.4 t sedan / 11 t bus / 12 t fire truck), so Jolt resolves
-    //     the tyre contact between a 5.4 t truck and a 2.4 t car physically — the truck loses only
-    //     the momentum a car can absorb, and it neither stops dead nor rebounds;
-    //   * what the wreck does with that momentum is capped: while it is parked its speed is clamped
-    //     to PARK_SPEED (0.15 m/s) and its spin to PARK_SPIN, so a bump slides it a couple of
-    //     centimetres and then it is standing still again. Measured: 5 mph nudge -> 0.017 m of
-    //     creep, 4.2 deg of yaw, 0 crush, glass intact; the truck keeps rolling over it (contacts 4).
-    //     (Two designs that were tried and measured BAD: teleporting the wreck back to its pose each
-    //     step, and parking it at 8x mass. Both make the wreck immovable, so the whole penetration
-    //     correction ends up on the truck: the 5 mph nudge fired the truck backwards at 15 mph and a
-    //     12 mph hit at 44 mph. Jolt needs the wreck to be able to move.)
-    //   * it is released the moment the contact is a real hit — the truck's speed on the first step
-    //     of the contact >= WAKE_SPEED (8 mph) — or when the truck's weight is on it: the wreck under
-    //     the truck's own footprint (WAKE_OVER), pressed down (WAKE_DOWN), or driven into for
-    //     WAKE_LOAD. Measured 12 mph -> 3.7 m and crush 0.12; 25 mph -> 9-14 m and crush 0.23-0.25;
-    //     a crawl up onto a wreck -> crushed flat (0.56, 0.78 m of 1.57 m left, glass gone).
-    if (car.frozen) {
-      const lv = car.body.GetLinearVelocity();
-      const vx0 = lv.GetX(), vy0 = lv.GetY(), vz0 = lv.GetZ();
-      const bp0 = car.body.GetPosition();
-      const bpx = bp0.GetX(), bpy = bp0.GetY(), bpz = bp0.GetZ();
-      const br0 = car.body.GetRotation();
-      const bqx = br0.GetX(), bqy = br0.GetY(), bqz = br0.GetZ(), bqw = br0.GetW();
-      // ---- contact test: GEOMETRIC, so it cannot depend on where the steps fell ----------
-      // The old test was the wreck's own dv in one step. A parked wreck is kinematic now (it
-      // cannot move), so its dv is identically zero — and a dv test also reads differently at 20
-      // and 60 fps. The truck's own tyre envelope against the wreck's box is the same number at
-      // any frame rate: rotate the truck into the wreck's frame and overlap the two boxes.
-      const yaw = Math.atan2(2 * (bqw * bqy + bqx * bqz), 1 - 2 * (bqy * bqy + bqx * bqx));
-      const cy = Math.cos(yaw), sy = Math.sin(yaw);
-      const dxw = truckPos.x - bpx, dzw = truckPos.z - bpz;
-      const lx = dxw * cy - dzw * sy, lz = dxw * sy + dzw * cy;
-      const touching = Math.abs(lx) < car.hx + TRUCK_HALF_W
-        && Math.abs(lz) < car.hz + TRUCK_HALF_L
-        && Math.abs(truckPos.y - bpy) < 3.0;
-      // Windowed truck speed: a first-order low-pass in SIMULATED TIME, so a single step's speed
-      // spike is averaged down and the same approach decides the same way at 20 and 60 fps.
-      const k = dt > 0 ? dt / (dt + WAKE_TAU) : 0;
-      car.hitSpeed += ((touching ? speedMps : 0) - car.hitSpeed) * k;
-      if (touching) car.hitTested = true;
-      else if (car.contactT <= 0 && car.hitSpeed < 0.2) car.hitTested = false;
-      // Three ways the truck's WEIGHT (rather than a bump) can land on the wreck, each with its own
-      // short timer: the wreck under the truck's own footprint (`over`), the wreck being pushed down
-      // (`pressed`, from the truck's own descent rather than the wreck's motion), or the truck still
-      // driving into it (`loaded`). A truck that has merely rolled to a stop against a parked car
-      // is doing none of the three: that is a bump, and a bump must not wake the wreck.
-      let loaded = false, over = false, pressed = false;
-      if (touching) {
-        // a truck coming DOWN onto the wreck (dropped on it, a tyre landing on it) is weight
-        // however slow it is horizontally; a slow roll-across is not
-        pressed = truckVy < -WAKE_DOWN_DV && (car.hitSpeed >= WAKE_FLOOR || truckVy < -1.0);
-        const ddx = bpx - truckPos.x, ddz = bpz - truckPos.z;
-        over = car.hitSpeed >= WAKE_FLOOR && (ddx * ddx + ddz * ddz) < UNDER_R * UNDER_R;
-        loaded = car.hitSpeed >= WAKE_FLOOR && speedMps > WAKE_PUSH_SPEED;   // a real bulldoze
-      }
-      if (loaded) car.contactT += dt;
-      else car.contactT = Math.max(0, car.contactT - 2 * dt);
-      if (over) car.overT += dt;
-      else car.overT = Math.max(0, car.overT - 2 * dt);
-      if (pressed) car.downT += dt;
-      else car.downT = Math.max(0, car.downT - 2 * dt);
-      const woken = (touching && car.hitSpeed >= WAKE_SPEED)
-        || car.overT >= WAKE_OVER
-        || car.downT >= WAKE_DOWN
-        || car.contactT >= WAKE_LOAD;
-      if (woken) {
-        // released: a fully dynamic 2.4 t (or 11 t) wreck from here on, taking the truck's own
-        // contact velocity (see the motion-lock note above)
-        car.frozen = false;
-        car.contactT = 0;
-        car.overT = 0;
-        car.downT = 0;
-        car.hitTested = false;
-        car.restT = 0;
-        wakeWreck(car, driveX, driveZ, car.hitSpeed);
-        pv.x = 0; pv.y = 0; pv.z = 0;
-      } else {
-        // Parked: the body is KINEMATIC, so the solver cannot move it and there is nothing to
-        // clamp. (The old handbrake — clamp a DYNAMIC body's velocity to PARK_SPEED every step —
-        // is what pumped the truck: the solver took its impulse off a free 2.4 t body, the clamp
-        // then reset that body, and the next step did it again. Measured at 0.84 m colliders:
-        // 12 mph hit -> the truck's forward speed 12 -> -28 mph, wreck punted at 44 mph.)
-        const sp = Math.hypot(vx0, vy0, vz0);
-        const av0 = car.body.GetAngularVelocity();
-        const spin = Math.hypot(av0.GetX(), av0.GetY(), av0.GetZ());
-        if (sp > PARK_SPEED || spin > PARK_SPIN) {
-          car.body.SetLinearVelocity(new Jolt.Vec3(0, 0, 0));
-          car.body.SetAngularVelocity(new Jolt.Vec3(0, 0, 0));
-        }
-        pv.x = 0; pv.y = 0; pv.z = 0;
-      }
-    }
-
-
+    // ---- the visual follows the body (a free body now: it can roll, tumble and fly) ----------
     const bp = car.body.GetPosition();
     const br = car.body.GetRotation();
     car.group.position.set(bp.GetX(), bp.GetY(), bp.GetZ());
@@ -749,7 +759,7 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
     const dv = Math.hypot(dvx, dvy, dvz);
     pv.x = vx; pv.y = vy; pv.z = vz;
 
-    // ---- glass + shard bursts keep running on a wreck that is already flat ----
+    // ---- glass + shard bursts keep running whatever the wreck is doing ----
     if (car.burst && !car.burst.update(dt)) {
       car.burst.dispose();
       car.burst = null;
@@ -766,67 +776,56 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
       }
     }
 
-    // ---- a crushed wreck that has come to rest is pinned back down ----
-    // Otherwise a car that was knocked onto a bank keeps creeping downhill for the rest of the run
-    // (and a settled wreck flickers against the terrain). Only wrecks actually sitting ON the dirt
-    // are pinned: one riding on the truck's roof or on another wreck must stay free to fall.
-    if (!car.frozen) {
-      const sp = Math.hypot(vx, vy, vz);
-      const av = car.body.GetAngularVelocity();
-      const spin = Math.hypot(av.GetX(), av.GetY(), av.GetZ());
-      const gap = (bp.GetY() - car.hy) - car.groundY;
-      if (gap > -0.08 && gap < 0.25 && sp < REST_SPEED && spin < REST_SPIN) {
-        car.restT += dt;
-        if (car.restT >= REST_TIME) {
-          car.frozen = true;
-          car.restT = 0;
-          car.contactT = 0;
-          car.overT = 0;
-          car.downT = 0;
-          car.hitTested = false;
-          car.hitSpeed = 0;
-          parkWreck(car);            // stopped dead, then kinematic again (a wall once more)
-          pv.x = 0; pv.y = 0; pv.z = 0;
-          return events;
-        }
-      } else {
-        car.restT = 0;
+    if (car.hitCool > 0) car.hitCool = Math.max(0, car.hitCool - dt);
+
+    // ---- the contact: is the truck's footprint inside this wreck's box? ----------------------
+    // Geometric and frame-rate free: the truck's own travel direction orients its footprint, the
+    // wreck's rotation orients its box, and SAT gives the real penetration and normal. The old test
+    // (an axis-aligned overlap using the truck's WIDTH on both axes) fired up to 0.7 m late, i.e.
+    // after the truck's nose was already inside the wreck.
+    contactTest(car, bp.GetX(), bp.GetZ(), qy, truckPos.x, truckPos.z);
+    const depth = Math.abs(truckPos.y - bp.GetY()) < 3.2 ? HIT.depth : 0;
+    car.depth = depth;
+    if (depth <= 0) car.fresh = true;              // the truck has let go: the next blow is a hit
+
+    // 1) THE BLOW: hand the wreck the momentum the 0.40 m bump cannot pass on (see impact()).
+    //    This is the only thing that moves a wreck: the tyre rays that carry the truck over the
+    //    collider put no force on it, which is why "heavy, planted" wrecks read as rocks.
+    let add = 0;
+    if (depth > 0) {
+      const nx = HIT.nx, nz = HIT.nz;
+      const vn = driveX * speedMps * nx + driveZ * speedMps * nz;      // closing speed on the normal
+      add = impact(car, vn, nx, nz, vx, vz);
+    }
+
+    // 2) THE TRUCK'S WEIGHT on it. Two ways it lands:
+    //    * the truck comes DOWN on the wreck (truckVy): this is the big Monster Jam hit, it caves
+    //      the car in far faster than shoving it sideways does;
+    //    * the truck is driving over a wreck that has already started to fold (FOLD_AT): an intact
+    //      car resists, a kinked one collapses. That yield threshold is what keeps a 12 mph hit at
+    //      "a dent" while a 25 mph hit ends as a flat plate.
+    if (depth > 0) {
+      if (truckVy < -TUNE.landDv) add = Math.max(add, Math.min(TUNE.landMax, -truckVy * TUNE.landK));
+      if (car.crush >= TUNE.foldAt && speedMps > 0.6) add = Math.max(add, dt * TUNE.foldRate);
+      // ...and a truck that came to a stop ON the wreck caves it in under its own weight, so a
+      // gentle crawl up onto a car still ends with the car crushed instead of the truck perched on
+      // an intact roof.
+      if (speedMps < TUNE.sitSpeed && truckPos.y - (bp.GetY() - car.hy) > TUNE.sitHeight) {
+        add = Math.max(add, dt * TUNE.sitRate);
       }
     }
 
-    if (car.flat) return events;
-    // a pinned wreck does not deform: it has not been hit, it has only been touched (any real load
-    // wakes it above, and an awake wreck is crushed by the same rules as before)
-    if (car.frozen) return events;
+    // 3) A WRECK SLAMMED ABOUT (punted into the dirt or into another wreck) takes damage of its
+    //    own. Gated on real speed as well as dv so a wreck settling onto the dirt at boot (dv of a
+    //    few cm/s) can never dent itself, and on the truck being in the area so a wreck nobody has
+    //    touched cannot pick up damage from an unrelated collision.
+    const slamSpeed = Math.hypot(vx, vy, vz);
+    if (slamSpeed > 1.5 && dv > TUNE.slamDv) {
+      const ddx = bp.GetX() - truckPos.x, ddz = bp.GetZ() - truckPos.z;
+      if (ddx * ddx + ddz * ddz < 16 * 16) add = Math.max(add, Math.min(TUNE.slamMax, dv * TUNE.slamK));
+    }
 
-    const dx = bp.GetX() - truckPos.x, dz = bp.GetZ() - truckPos.z, dy = bp.GetY() - truckPos.y;
-    // reach that scales with the wreck so a bus is caught along its whole length, not just at its
-    // centre, while a car does not flatten its neighbours on the other side of the yard
-    const reach = 3.5 + 0.5 * Math.max(car.hx, car.hz);   // see the note below
-    const d2 = dx * dx + dz * dz;
-    const near = d2 < reach * reach && Math.abs(dy) < 3.2;
-    let add = 0;
-    // 1) the truck's weight ARRIVES: a vertical impulse (landing on the roof) caves the car in far
-    //    faster than shoving it sideways does — this is the big one in Monster Jam
-    if (near) {
-      const dvV = Math.abs(dvy);
-      if (dvV > 1.1) add = Math.min(0.17, dvV * 0.036);
-      // 2) real hit: the wreck got knocked about with the truck right there
-      const dvH = Math.hypot(dvx, dvz);
-      if (dvH > 1.0) add = Math.max(add, Math.min(0.09, dvH * 0.016));
-    }
-    // 3) the truck is rolling over / pressing on it: crush fast, even at a crawl, so a wreck that
-    //    ends up under the truck never turns into a wall. Under the truck's belly it goes faster.
-    //    and note the 3.5 m base above: the truck's nose tip reaches 2.59 m ahead of its body origin
-    //    and the wreck's flank another ~1.05 m, so the first contact lands with the body centres
-    //    3.6-4.9 m apart (measured 4.8 m at 12 mph). With the old 2.2 m base the radius only closed
-    //    once the truck was already on top of the wreck, and a 12-25 mph hit punted the car out of
-    //    range before it took any damage at all.
-    if (near && speedMps > 0.6 && Math.abs(dy) < 2.2) {
-      const under = d2 < reach * reach * 0.36 && truckPos.y > bp.GetY() + car.hy * 0.5;
-      add = Math.max(add, dt * (0.55 + 0.12 * Math.min(speedMps, 8)) * (under ? 1.35 : 1));
-    }
-    if (!(add > 0)) return events;
+    if (!(add > 0) || car.flat) return events;
     bi.ActivateBody(car.body.GetID());
 
     const before = car.crush;
@@ -915,7 +914,7 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
       glassBroken: !!(d && d.glassBroken),
       lastMs: d ? d.lastMs : 0, lastVerts: d ? d.lastVerts : 0, passes: d ? d.passes : 0,
       hy: car.hy,
-      mass: car.mass, frozen: car.frozen,
+      mass: car.mass, frozen: !car.body.IsActive(),
     };
   };
 
@@ -960,7 +959,7 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
     };
   };
 
-  return { list, update, register, setGroundY, setDamage, stats, audit };
+  return { list, update, register, setGroundY, setDamage, stats, audit, tuning: TUNE };
 }
 
 // ----------------------------------------------------------- converted cookies pack ----
