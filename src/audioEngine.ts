@@ -135,8 +135,10 @@ export function buildBankTable(spec: EngineSpec, bank: 0 | 1, seed = 0x9e37): Ba
     delay[i] = (bank ? 0.0022 : 0) + rnd() * 0.0016;   // bank B sits a header-length further back
     level[i] = 0.76 + rnd() * 0.46;                    // 0.76 .. 1.22 (was a tame 0.92 .. 1.08)
     pitch[i] = 0.975 + rnd() * 0.05;
-    tauScale[i] = 0.85 + rnd() * 0.30;
-    crankJit[i] = (rnd() - 0.5) * 0.05;                // +-0.025 cycle = +-18° crank
+    tauScale[i] = 0.88 + rnd() * 0.24;
+    // keep the jitter small in crank degrees: a partial-k coefficient cancels as k*delta grows,
+    // so +-0.012 cycle (+-4.3 deg) already gives the burble without gutting the firing line
+    crankJit[i] = (rnd() - 0.5) * 0.024;
   }
 
   const x = new Float64Array(TABLE_N);
@@ -387,7 +389,7 @@ export class WorkletEngine implements EngineVoice {
     this.out.gain.value = 1;
     node.connect(this.out);
     this.out.connect(dest);
-    // The worklet posts a counter packet every 32 pops (never per sample): the page's debug
+    // The worklet posts a counter packet every 8 pops (never per sample): the page's debug
     // API can then report live pop/misfire rates without touching the audio thread.
     try {
       node.port.onmessage = (ev: MessageEvent) => {

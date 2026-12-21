@@ -394,7 +394,7 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
   }
 
   /**
-   * Rare counter packet to the page (every 32 pops) so `window.__AUDIO__.debug()` can report
+   * Rare counter packet to the page (every 8 pops) so `window.__AUDIO__.debug()` can report
    * live pop / misfire rates without ever touching the audio thread. Never per sample.
    */
   postStats() {
@@ -788,7 +788,7 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
         this.firePop(POP_LIMIT, 0.95 + 0.45 * rn, rn);
         stats.pop++;
         stats.limitPop++;
-        if ((stats.pop & 31) === 0) this.postStats();
+        if ((stats.pop & 7) === 0) this.postStats();
       }
 
       // scheduler: count down (in samples) to the next pop the events armed
@@ -805,7 +805,7 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
           else if (popKind === POP_OVERRUN) stats.overrunPop++;
           else if (popKind === POP_MISFIRE) stats.misfirePop++;
           else stats.leanPop++;
-          if ((stats.pop & 31) === 0) this.postStats();
+          if ((stats.pop & 7) === 0) this.postStats();
           // queue the next one
           if (popKind === POP_STAB && clusterLeft > 0) {
             clusterLeft--;
