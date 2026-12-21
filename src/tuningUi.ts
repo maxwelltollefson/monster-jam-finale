@@ -427,7 +427,7 @@ function buildPanel(): void {
     + '    <div class="mj-set-row" id="mj-set-damage-row">'
     + '      <div class="mj-set-txt">'
     + '        <span class="mj-set-label">Mechanical damage</span>'
-    + '        <span class="mj-set-hint">Wear and real failures: ring &amp; pinion, transmission, engine over-rev, wheel hubs, tie rods, rear axle.</span>'
+    + '        <span class="mj-set-hint">Wear and real failures: ring &amp; pinion, transmission, engine over-rev, wheel hubs, rear axle, 4-link. Tie rods are intact or SNAPPED — only a near-vertical nose-first drop from high up breaks one.</span>'
     + '      </div>'
     + '      <button type="button" id="mj-set-damage" class="mj-switch" role="switch" aria-checked="true">ON</button>'
     + '    </div>'

@@ -482,6 +482,8 @@ export class Ui {
    * Mechanical-damage schematic (src/damage.ts): ONE small top-down truck whose parts are coloured
    * by their own state — green healthy, yellow worn, amber critical, red failed — plus a legend of
    * what is actually broken and, once the 4-link is bent, an arrow showing which way it pulls.
+   * The TIE RODS are binary in the model (intact or snapped, no wear amount), so they only ever
+   * read green or RED and their rows say `TIE ROD L SNAPPED` instead of a percentage.
    * Collapsed and dim while every subsystem is healthy (class `.hot` off); prominent the moment
    * something is worn. Safe to call every HUD tick with a partial object: it writes only what
    * changed, and nothing at all while nothing has changed.
@@ -496,7 +498,7 @@ export class Ui {
       this.dmgTipEl = $('dmgTip');
       // order = the model's pip order (engine, trans, ring, rear, FL, FR, BL, BR, tie L, tie R) + link
       const ids = ['dmEng', 'dmTrans', 'dmRing', 'dmRear', 'dmW0', 'dmW1', 'dmW2', 'dmW3', 'dmTieL', 'dmTieR', 'dmLink'];
-      this.dmgNames = ['ENGINE', 'TRANS', 'RING', 'REAR', 'WHEEL FL', 'WHEEL FR', 'WHEEL BL', 'WHEEL BR', 'TIE L', 'TIE R', '4-LINK'];
+      this.dmgNames = ['ENGINE', 'TRANS', 'RING', 'REAR', 'WHEEL FL', 'WHEEL FR', 'WHEEL BL', 'WHEEL BR', 'TIE ROD L', 'TIE ROD R', '4-LINK'];
       this.dmgParts = [];
       for (const id of ids) {
         const el = $(id);
@@ -572,6 +574,9 @@ export class Ui {
       const show = rows.slice(0, 4);
       html = show.map((r) => {
         let nm = this.dmgNames[r.i];
+        // The tie rods are BINARY in the model: a row only exists once one has SNAPPED, and it
+        // says so rather than printing a percentage there is no such thing as.
+        if (r.i === 8 || r.i === 9) return `<div class="s3">${nm} SNAPPED</div>`;
         // once the 4-link is BENT its row also says which way it pulls (the arrow in the
         // schematic points the same way): ← = left, → = right
         if (r.i === n - 1 && r.s >= 3) nm += bent === 'l' ? ' \u2190' : bent === 'r' ? ' \u2192' : '';
@@ -596,7 +601,12 @@ export class Ui {
     if (this.dmgTipTimer) { clearTimeout(this.dmgTipTimer); this.dmgTipTimer = 0; }
     const tip = this.dmgTipEl;
     if (!tip) return;
-    const text = idx >= 0 && name ? `${name} ${Math.round(Math.min(1, this.dmgWear[idx] || 0) * 100)}%` : '';
+    // Tie rods are binary (see src/damage.ts): they read SNAPPED or OK, never a percentage.
+    const tie = idx === 8 || idx === 9;
+    const text = idx >= 0 && name
+      ? (tie ? `${name} ${(this.dmgWear[idx] || 0) >= 1 ? 'SNAPPED' : 'OK'}`
+             : `${name} ${Math.round(Math.min(1, this.dmgWear[idx] || 0) * 100)}%`)
+      : '';
     if (tip.textContent !== text) tip.textContent = text;
     const on = text !== '' || this.dmgListHtml !== '';
     if (on !== this.dmgInfo && this.dmgEl) {

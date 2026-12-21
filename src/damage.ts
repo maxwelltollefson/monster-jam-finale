@@ -1,18 +1,21 @@
 /**
  * damage.ts — mechanical wear and failure model.
  *
- * SEVEN subsystems, each carrying a wear value 0..1 (0 = fresh, 1 = failed). Wear is NEVER random:
- * it is counted from physical events the truck actually did (a reverse slam, a limiter hit, a
- * corner stuffed into a ramp, a nose-down landing), each event adding a fixed, deterministic
- * amount scaled by the measured magnitude of that event. The same input sequence always produces
- * the same wear — that is what makes the probes reproducible.
+ * SEVEN subsystems. SIX of them carry a wear value 0..1 (0 = fresh, 1 = failed); the TIE ROD is
+ * BINARY — intact or snapped, no wear amount at all (see below). Wear is NEVER random: it is
+ * counted from physical events the truck actually did (a reverse slam, a limiter hit, a corner
+ * stuffed into a ramp, a nose-down landing), each event adding a fixed, deterministic amount
+ * scaled by the measured magnitude of that event. The same input sequence always produces the
+ * same wear — that is what makes the probes reproducible.
  *
  *   ring    ring & pinion (rear axle / drivetrain)   repeated forward<->reverse slams, spin shock
  *   trans   transmission + clutch                    clutch-slipping launches, 1st-gear shock
  *   engine  engine                                   limiter hits, sustained over-rev / heat
  *   wheel   wheel / hub / unit bearing (per wheel)   stuffing one corner, landing hard on it
- *   tie     tie rod (front, per side)                 near-PERPENDICULAR nose-first slams, hits
- *                                                    at lock (retuned: ordinary landings = 0 wear)
+ *   tie     tie rod (front, per side)                 BINARY: intact or SNAPPED. One single
+ *                                                    near-vertical nose-first drop from height
+ *                                                    clears the bar or nothing happens at all —
+ *                                                    no wear, no accumulation, no partial damage.
  *   rear    rear axle (housing / bearings)            tail-down landings, reversing into things
  *   link    4-link (locates the rear axle)            NOSE-FIRST landings on ONE front corner
  *                                                    with the body rolled / sliding sideways
@@ -32,9 +35,10 @@
  *   wheel   that hub collapses: the wheel's radius drops to ~0.24 (the corner of the truck drops
  *           onto the dirt), its grip and drive go to ~0, the visual wheel is thrown outboard and
  *           laid over, and the truck drags and pulls hard to that side.
- *   tie     the two front wheels FLOAT: each gets an independent wandering steer offset (±0.25 rad,
- *           slow random walk with occasional flops) and the driver's steering authority drops to
- *           35 %. The truck darts left and right with the wheels.
+ *   tie     a rod is SNAPPED: the two front wheels FLOAT: each gets an independent wandering steer
+ *           offset (±0.25 rad, slow random walk with occasional flops) and the driver's steering
+ *           authority drops to 35 %. The truck darts left and right with the wheels. Binary — it
+ *           either happens or it does not, and there is no worn-but-working middle.
  *   rear    the rear axle hops: the rear diff's left/right torque split oscillates (3.5 Hz) and the
  *           rear tyres lose 35 % of their grip, so the truck wobbles and steps out.
  *   link    the 4-link is bent: the rear axle is skewed (dog-track / crab look) and the truck takes
@@ -53,8 +57,15 @@ export const DAMAGE_KEY = 'mj-damage-v1';
 
 /**
  * ONE place for every constant in the model. Measured with `tools/` probes / the headless suite
- * described in the block comments: an abuser fails a part in ~6-12 hard events, and a clean lap
- * of Allegiant with a few jumps leaves every subsystem healthy (< 0.30).
+ * described in the block comments. RETUNED HARDER (player: "make it wayyyy harder to brake the
+ * tierod ... overall make it harder to break the truck"): every subsystem now needs roughly 2-3x
+ * the abuse it did before, and the per-event floors are raised so ordinary hard driving adds
+ * nothing at all. Measured events-to-fail (same scenario suite before/after, see the block
+ * comments per subsystem), BEFORE -> AFTER: ring 7 -> 19 reverse slams, trans 9 -> 22 launches,
+ * engine 61 s -> 167 s of pinned throttle, wheel 10 -> 22 corner landings, rear axle 5 -> 14
+ * tail-down landings, 4-link 5 -> 15 bad one-corner landings, tie rod 7 nose-first slams ->
+ * BINARY: intact until one near-vertical drop over 10.6 m/s (and every big ramp jump in the
+ * game measures under that, so nothing but a pile-driver breaks it).
  */
 export const DAMAGE = {
   /** Stage boundaries. Below `worn` = healthy (no effect at all); `critical` = obviously hurt. */
@@ -69,17 +80,17 @@ export const DAMAGE = {
   // still rolling backwards. Wear scales with how fast it was rolling and how hard the pedal was
   // down, so a 27 mph throw is far worse than a 9 mph one.
   ring: {
-    slamSpeed: 3.6,       // m/s (8 mph) — below this a direction change is not a shock
-    slamThrottle: 0.30,   // |forward| the slam needs behind it
+    slamSpeed: 5.5,       // m/s (12 mph) — below this a direction change is not a shock at all
+    slamThrottle: 0.45,   // |forward| the slam needs behind it (a lift-off coast is not a slam)
     slamSpeedRef: 8.0,    // m/s — wear doubles by here (2x cap)
-    slamWear: 0.155,      // per slam at the reference speed (8 m/s), full throttle => ~12 slams at 18 mph,
-                          // 5 at 27 mph (measured: 0.069 / 0.20 per slam)
-    spinArm: 1.4,         // slip ratio that arms a spin-shock (a hard launch spinning the tyres up)
+    slamWear: 0.055,      // per slam at the reference speed (8 m/s), full throttle => 19 slams at
+                          // 18 mph (measured 0.0551/slam; was 0.1553 = 7 slams before the retune)
+    spinArm: 1.7,         // slip ratio that arms a spin-shock (a hard launch spinning the tyres up)
     spinDrop: 0.30,       // ...and the slip ratio it must hook back down to
     spinWindow: 0.35,     // s the arming survives
     spinMinThr: 0.80,     // pedal the shock needs behind it (measured: half-throttle cornering on
                           // loose dirt already spins a tyre up, so a 0.5 gate wore the ring in clean laps)
-    spinWear: 0.045,      // per spin shock at the peak slip
+    spinWear: 0.018,      // per spin shock at the peak slip (was 0.045)
     fxLo: 0.34,           // wear where the rear axle starts to go light
     powerCut: 0.22,       // fraction of crank torque a broken ring gear stops transmitting
   },
@@ -89,12 +100,13 @@ export const DAMAGE = {
   // still slipping. A hard launch from rest (pedal stabbed while stationary in 1st) counts as an
   // event in its own right.
   trans: {
-    launchThr: 0.85,      // pedal that counts as a launch stab
-    launchFromThr: 0.25,  // ...from below this
-    launchSpeed: 3.0,     // m/s — from at or below this road speed
-    launchWear: 0.10,     // per full-throttle launch  => ~9 launches + slip heat fails it
+    launchThr: 0.92,      // pedal that counts as a launch stab (must be a real stab now)
+    launchFromThr: 0.20,  // ...from below this
+    launchSpeed: 2.2,     // m/s — from at or below this road speed
+    launchWear: 0.040,    // per full-throttle launch => 22 launches + slip heat fail it
+                          // (measured 0.0465 per launch; was 0.1165 = 9 launches before)
     slipRpm: 2000,        // engine rpm above what the road speed allows = the plates are slipping
-    slipRate: 0.030,      // wear per second of that slip (a launch spends ~0.3 s there)
+    slipRate: 0.012,      // wear per second of that slip (a launch spends ~0.3 s there; was 0.030)
     fxLo: 0.34,
     clutchFloor: 0.20,    // mClutchStrength multiplier at failure (55 -> 11 N·m per rad/s)
     shiftMax: 4.0,        // gear-switch / clutch-release dead time multiplier at failure
@@ -102,13 +114,14 @@ export const DAMAGE = {
 
   // ---------------------------------------------------------------- engine ----
   // Over-rev: every limiter hit (the fuel cut that bounces the rpm off 7000) adds wear, and
-  // sitting above 6300 rpm at full throttle adds heat as well.
+  // sitting above 6450 rpm at full throttle adds heat as well.
   engine: {
-    hitWear: 0.0027,      // per limiter hit  => ~50 s of pinned-throttle air (measured 6 hits/s in
-                          // the air, which is 138 hits and 22 s over 6300 rpm in 23 s of full throttle)
-    revRpm: 6300,         // sustained over-rev starts here (just under the 7000 redline)
-    loadThr: 0.85,        // ...at this pedal
-    overrevRate: 0.0043,  // wear per second of sustained over-rev
+    hitWear: 0.0014,      // per limiter hit  => 7 hits + 1 s of over-rev per 2 s of pinned throttle
+                          // in the air = 0.0060/s, so 167 s of it fails the engine (measured; was
+                          // 0.0166/s = 61 s before the retune)
+    revRpm: 6450,         // sustained over-rev starts here (just under the 7000 redline)
+    loadThr: 0.90,        // ...at this pedal (only a genuinely pinned throttle cooks it)
+    overrevRate: 0.0022,  // wear per second of sustained over-rev (was 0.0043)
     fxLo: 0.34,           // wear where the misfire starts
     powerCut: 0.22,       // fraction of mMaxTorque lost at failure (0.78 left)
     skipMax: 0.30,        // fraction of firing events skipped at failure (72 % of those fire weakly,
@@ -127,19 +140,21 @@ export const DAMAGE = {
   // are the same physical event (a vertical spike on one wheel) — the classification only decides
   // which counter it lands in.
   wheel: {
-    compSpeed: 2.2,       // m/s of shock shaft speed that starts counting (compression)
+    compSpeed: 2.6,       // m/s of shock shaft speed that starts counting (compression)
     refSpeed: 4.0,        // m/s of shaft speed = one "full" hit (it SATURATES: see dropRef)
-    shockDead: 0.75,      // shockMag under this is ordinary rut/bank driving, not a hit: measured
+    shockDead: 0.95,      // shockMag under this is ordinary rut/bank driving, not a hit: measured
                           // 77 corner "hits" in 30 s of moderate driving at 0.45, 45 at 0.62, 19 at 0.75
     shockGain: 0.8,       // how much of the (de- deadbanded) shaft spike counts
-    minMag: 0.12,         // below this a touchdown counts for nothing at all
+    minMag: 0.20,         // below this a touchdown counts for nothing at all
     // Jolt's damper velocity clamps at 6 m/s, so once a corner bottoms out a 2 m drop and a 4 m
     // drop both read 5.9 m/s (measured). The DROP SPEED is what tells a kerb from a car-crushing
     // hit: it is the most negative body vy in the last `vyWindow` s before the corner loads.
-    dropFloor: 2.5,       // m/s — ~0.3 m drop; below this a touchdown is just suspension travel
+    dropFloor: 3.2,       // m/s — 0.5 m of free fall; a kerb-hop or a rut is below this
     dropRef: 6.5,         // m/s — ~2.2 m drop = one "full" hit (3 m reads 0.8, 4 m 0.98)
     vyWindow: 0.22,       // s the touchdown speed stays armed
-    wearPerHit: 0.10,     // per full-magnitude hit  => fails at ~8-9 hard hits on one corner
+    wearPerHit: 0.05,     // per full-magnitude hit => 22 hard landings on one corner fail it
+                          // (measured 0.0463 per 5.5 m rolled landing, 0.0509 flat; was 0.1073 /
+                          // 0.1160 = 10 / 9 landings before the retune)
     maxMag: 2.0,          // cap on one hit's magnitude
     bottomZone: 0.10,     // m above suspMin that counts as bottomed
     bottomBonus: 1.35,    // a fully bottomed hit is this much worse than a half-travel one
@@ -151,7 +166,7 @@ export const DAMAGE = {
                           // 30 deg roll puts 0.13 on each loaded corner, 0.045 on the other two)
     share4: 0.20,         // share of the hit when the whole truck lands flat on all four (measured:
                           // 4 easy 1.5 m jumps on flat dirt = 0.09 per wheel, not 0.31)
-    latSlipRate: 0.02,    // wear per second of a loaded corner being dragged sideways
+    latSlipRate: 0.012,   // wear per second of a loaded corner being dragged sideways (was 0.02)
     latSlipMin: 0.55,     // slip ratio
     latSpeed: 3.0,        // m/s of body lateral speed for the drag above (25 mph cornering is not a drag)
     fxLo: 0.34,
@@ -165,35 +180,36 @@ export const DAMAGE = {
   },
 
   // ---------------------------------------------------------------- tie rod ----
-  // RETUNED (player: "way too easy to break your tie rod — the damage should only occur if I really
-  // hit it hard and land almost perpendicular to the ground"). A tie rod now bends ONLY on a
-  // near-perpendicular, nose-first slam of ONE front corner, or a genuinely violent obstacle hit
-  // with the wheel at lock. Two independent gates, both smoothstepped, so ordinary nose-down
-  // landings and moderate jumps add EXACTLY nothing:
-  //     steep  = smoothstep(-sin(pitch), noseDrop 0.72 (46 deg) -> noseDropRef 0.95 (72 deg))
-  //     hard   = smoothstep(hit magnitude, noseMagFloor 0.55 -> noseMagRef 1.20)
-  //     wear  += noseWear * steep * hard
-  // Measured: 12 ordinary nose-down landings (pitch -10..-30 deg, 1-2 m drops) -> 0.000 wear; a
-  // deliberately perpendicular hard slam (60-80 deg nose-down, 3-5 m drop) -> 0.11-0.22 each, so
-  // 6-9 of the worst kind fail it. The 4WS mode-swap and bang-bang reversal rows also only count
-  // REAL steer-mode changes (not the A/D hold-to-engage quick turn) and need more road speed.
+  // BINARY (player: "either it's broken or not for the tierod ... it should not have a damage
+  // amount"): there is NO wear value and NO accumulation. A rod is intact until ONE single impact
+  // clears the bar below, and then it is SNAPPED for the rest of the run.
+  //
+  // The bar is a single pair of thresholds that BOTH have to be met on the same impact:
+  //     snapNose  the truck had to be coming down almost straight on the front (67 deg nose-down)
+  //     snapDrop  ...AND fast: 10.8 m/s of vertical closing speed = a free fall of 5.9 m
+  // Both are read over the impact window (`window` s for the attitude, `wheel.vyWindow` s for the
+  // closing speed) because a nose-down landing pitches back up within a frame or two of the
+  // corner hitting, and a near-vertical one has upY < 0.5 so the model's own `driving` gate is
+  // shut on the step the nose actually arrives.
+  //
+  // Why those numbers, MEASURED on Allegiant (__MJ.place + stepSim, full throttle, no assist):
+  //   * biggest normal ramp jump (spawn, full throttle, over the centre mound, 1.73 s of air,
+  //     34 mph, apex 7.5 m body height): lands at 80 deg nose-down, closing at 9.68 m/s. The
+  //     attitude reaches 1.00 (-sin) in the air and 9.68 m/s is 4.8 m of free fall, so the
+  //     ATTITUDE cannot be the discriminator — every big jump in this game goes over onto its
+  //     nose. The drop does: 10.6 m/s is 18 % more drop energy than the worst jump measured
+  //     (9.74) and needs the front wheels ~5.9 m up. Every line tried: 9.74 / 9.72 / 9.64 / 9.62 /
+  //     9.15 / 9.10 / 8.49 m/s -> every one of them leaves the rod intact (11 % of headroom on the
+  //     worst one). The attitude gate is corroboration: it keeps a big FLAT drop (14 m, upright ->
+  //     15.1 m/s) and a shallow one (60 deg, 14 m -> 14.6 m/s) from counting at all.
+  //   * a nose-first drop that clears it: body origin 9 m up, 72 deg nose-down -> 11.12 m/s,
+  //     10 m -> 11.96, 12 m -> 13.41 (measured) -> SNAPPED on the first landing.
   tie: {
-    noseDrop: 0.72,       // -sin(pitch) where wear STARTS (46 deg nose-down = near perpendicular)
-    noseDropRef: 0.95,    // 72 deg nose-down = a "full" perpendicular hit (the gate's far end)
-    noseMagFloor: 0.55,   // hit magnitude below which a slam never touches the rod (drop ~6.1 m/s)
-    noseMagRef: 1.20,     // ...and the magnitude that counts as full (drop speed ~10.3 m/s)
-    noseWear: 0.22,       // per perpendicular slam at full magnitude/steepness
-    lockAngle: 0.30,      // rad of steer angle that counts as "at lock"
-    latAccel: 12.0,       // m/s² lateral acceleration step that counts as a real obstacle hit
-    latAccelRef: 26.0,    // the value that counts as a full hit
-    lockWear: 0.075,      // per obstacle hit at lock
-    modeSwapSpeed: 7.0,   // m/s at which a REAL steer-mode change is a slam
-    modeSwapWear: 0.045,  // per mode change at speed
-    throwSpeed: 9.0,      // m/s at which a bang-bang steering reversal is a slam
-    throwWear: 0.030,     // per reversal at speed
-    fxLo: 0.34,
-    authorityMin: 0.35,   // steering authority left at failure
-    wanderMax: 0.25,      // rad of wander amplitude at failure (±14 deg)
+    snapNose: 0.92,       // -sin(pitch) required: 67 deg nose-down = almost straight on the front
+    snapDrop: 10.8,       // m/s of vertical closing speed required (5.9 m of free fall)
+    window: 0.26,         // s the nose-down attitude stays armed for the impact
+    authorityMin: 0.35,   // steering authority left once a rod is snapped
+    wanderMax: 0.25,      // rad of wander amplitude (±14 deg)
     wanderRate: 1.9,      // rad/s the slow random walk can move a wheel
     flopEvery: 0.55,      // s between the chance of a flop (a fast swing to the other side)
   },
@@ -203,13 +219,14 @@ export const DAMAGE = {
   // NOSE-FIRST on ONE front corner while it is rolled and/or sliding sideways: the front corner
   // eats the vertical hit, the rear axle has to fight the twist through the links. A flat
   // four-wheel landing, a two-wheel landing, a tail-down landing and any clean jump add nothing.
-  //     nose  = smoothstep(-sin(pitch), noseDrop 0.06 -> noseDropRef 0.30)      (coming down nose-first)
+  //     nose  = smoothstep(-sin(pitch), noseDrop 0.12 -> noseDropRef 0.35)     (coming down nose-first)
   //     side  = max(smoothstep(|sin roll|, rollMin -> rollRef), smoothstep(|latMps|, latMin -> latRef))
   //     hard  = smoothstep(hit magnitude, magFloor -> magRef)
   //     asym  = 1.0 when ONE corner carries the truck, 0.5 when two do (maxLoaded 2)
   //     wear += link.wear * nose * side * hard * asym
-  // Measured: a 3 m drop onto one front corner, rolled 20 deg and sliding 3 m/s -> 0.14-0.19, so
-  // 6-7 of those bend the link; 40 flat/four-wheel jumps and a normal lap -> 0.000.
+  // Measured (5.5 m drop, 38 deg nose-down, 20 deg roll, one front corner): 0.0677 per landing,
+  // so 15 of those bend the link (was 0.2299 = 5 before the retune); 4 flat 1.5 m landings, 6 s of
+  // full-throttle slalom and a normal jump lap -> 0.000.
   // FAILED = the truck pulls to the side the link bent towards, for the rest of the run:
   //   linkSide +1 = pulls LEFT (a LEFT front corner landing), -1 = pulls RIGHT.
   // Two levers, both applied every step by src/truck.ts:
@@ -221,16 +238,16 @@ export const DAMAGE = {
   //              truck.ts, so the pull is speed-independent-ish and never spins it on the spot.
   //              +Y torque yaws RIGHT (nose toward +X), so a LEFT pull writes a NEGATIVE torque.
   link: {
-    noseDrop: 0.06,       // -sin(pitch): must be coming down nose-first
-    noseDropRef: 0.30,    // ...this steep counts as a full nose-first landing
-    rollMin: 0.085,       // |sin(roll)| where the landing counts as rolled (~5 deg)
+    noseDrop: 0.12,       // -sin(pitch): must be coming down nose-first
+    noseDropRef: 0.35,    // ...this steep counts as a full nose-first landing
+    rollMin: 0.13,        // |sin(roll)| where the landing counts as rolled (~7.5 deg)
     rollRef: 0.30,        // ...this much roll counts as full (~17 deg)
-    latMin: 1.2,          // m/s of body lateral speed that counts as sideways
+    latMin: 2.0,          // m/s of body lateral speed that counts as sideways
     latRef: 4.0,          // ...this much counts as full
     maxLoaded: 2,         // corners carrying the truck: 1 = alone (full), 2 = shared, 3-4 = nothing
-    magFloor: 0.30,       // hit magnitude where wear starts (drop speed ~4.5 m/s, 0.9 m)
+    magFloor: 0.32,       // hit magnitude where wear starts (drop speed ~6 m/s, 1.9 m)
     magRef: 0.90,         // ...and the magnitude that counts as full (drop speed ~8.4 m/s, 3.6 m)
-    wear: 0.28,           // per bad landing at full magnitude => 5-6 bend the link (measured 6)
+    wear: 0.19,           // per bad landing at full magnitude (was 0.28)
     fxLo: 0.34,           // wear where the truck starts to pull
     pullSteer: 0.055,     // rad the rear axle is skewed at failure (crab / dog-track look, 3.2 deg)
     pullYaw: 3200,        // N·m of constant yaw torque at failure (see truck.ts: speed-scaled)
@@ -240,11 +257,13 @@ export const DAMAGE = {
   // ---------------------------------------------------------------- rear axle ----
   // Tail-down landings (rear corners bottoming) and reversing into something solid.
   rear: {
-    tailUp: 0.05,         // +sin(pitch) that counts as tail-down (2.9 deg)
-    tailWear: 0.17,       // per tail-down rear hit at full magnitude  => ~7 landings
-    revDecel: 14.0,       // m/s² of deceleration while reversing that counts as a shock
+    tailUp: 0.12,         // +sin(pitch) that counts as tail-down (7 deg)
+    tailWear: 0.075,      // per tail-down rear hit at full magnitude  => 14 big tail-down landings
+                          // (measured 0.0769 per 5 m tail-down landing, 0.163 for the 8.9 m/s
+                          // monster landing off the mound; was 0.2036 / 0.41 = 5 before)
+    revDecel: 18.0,       // m/s² of deceleration while reversing that counts as a shock
     revDecelRef: 28.0,    // the value that counts as a full hit
-    revWear: 0.10,        // per reverse shock
+    revWear: 0.05,        // per reverse shock (was 0.10)
     fxLo: 0.34,
     hopHz: 3.5,           // Hz the broken rear diff's torque split oscillates at
     hopSplit: 0.30,       // ± left/right split at failure (0.5 -> 0.20..0.80)
@@ -324,10 +343,14 @@ export interface DamageInput {
   rollSin: number;
   /** rad/s of yaw about the body's up axis (+ = the nose swinging right). */
   yawRate: number;
-  /** True while the A/D hold-to-engage quick turn owns the steer mode (not a player mode change). */
+  /**
+   * True while the A/D hold-to-engage quick turn owns the steer mode. Still filled by main.ts;
+   * the model no longer reads it (the tie rods are binary now — a steer-mode change cannot wear
+   * or snap them, only a near-vertical nose-first drop can).
+   */
   quickTurn: boolean;
   limiterCut: boolean;
-  /** 0 = FWD, 1 = 4WS, 2 = CRAB. */
+  /** 0 = FWD, 1 = 4WS, 2 = CRAB. Filled by truck.ts; not read by the model any more. */
   steerMode: number;
   /** Raw suspension travel per wheel, m. */
   suspLen: number[];
@@ -357,8 +380,11 @@ export interface DamageState {
   enabled: boolean;
   /** 1 = failed (see DAMAGE.bits). */
   failed: number;
+  /** Wear per subsystem. `tie` is BINARY: 1 = SNAPPED, 0 = intact. */
   wear: { ring: number; trans: number; engine: number; rear: number; wheel: number[]; tie: number[]; link: number };
   stage: { ring: string; trans: string; engine: string; rear: string; wheel: string[]; tie: string[]; link: string };
+  /** The tie rods' binary state: [left, right], true = SNAPPED. */
+  tieBroken: boolean[];
   /** 4-link bend direction: +1 = pulls LEFT, -1 = pulls RIGHT, 0 = not bent yet. */
   linkSide: number;
   worst: number;
@@ -413,7 +439,8 @@ export class DamageModel {
   private wEngine = 0;
   private wRear = 0;
   private readonly wWheel = [0, 0, 0, 0];
-  private readonly wTie = [0, 0];
+  /** Tie rods are BINARY: intact or SNAPPED. There is no wear value for them at all. */
+  private readonly tieBroken = [false, false];
   /** 4-link wear, and the side it bent towards (+1 = pulls LEFT, -1 = pulls RIGHT, latched). */
   private wLink = 0;
   private linkSide = 0;
@@ -425,7 +452,7 @@ export class DamageModel {
     launches: 0,
     limiterHits: 0, overrevS: 0, stalls: 0, bangs: 0,
     cornerHits: 0, stuffs: 0, landings: 0,
-    noseDowns: 0, tieLockHits: 0, modeSwaps: 0, steerThrows: 0,
+    tieSnaps: 0,
     tailDowns: 0, reverseShocks: 0,
     linkHits: 0, linkBent: 0,
   };
@@ -434,10 +461,6 @@ export class DamageModel {
   private prevGear = 0;
   /** Sign of the last gear the box was actually IN (it passes through neutral on a reverse throw). */
   private gearDir = 0;
-  private prevMode = 0;
-  private prevQuick = false;
-  private prevRight = 0;
-  private prevLat = 0;
   private prevFwd = 0;
   private prevThr = 0;
   private prevLimiter = false;
@@ -448,6 +471,9 @@ export class DamageModel {
   /** Most negative body vy in the last `vyWindow` s (the touchdown speed), and its age. */
   private vyMin = 0;
   private vyT = 0;
+  /** Steepest nose-down attitude (-sin pitch) in the last `tie.window` s, and its age. */
+  private nosePeak = 0;
+  private noseT = 0;
   private readonly gap = [0, 0, 0, 0];
   private settleT = 0;
   private stallT = 0;
@@ -464,8 +490,13 @@ export class DamageModel {
    * Live numbers from the last step that counted a corner hit — for tuning probes only (the
    * physics never reads them). `loaded` is how many corners carried the truck at that moment,
    * `dropMag` the touchdown magnitude and `mag`/`share` what the wear was multiplied by.
+   * `tieNose` / `tieDrop` are the tie rod's own gate inputs (steepest nose-down in the last
+   * `tie.window` s and the most negative vy in the last `vyWindow` s), written every step.
    */
-  readonly probe = { loaded: 0, dropMag: 0, shockMag: 0, mag: 0, share: 0, wheel: -1 };
+  readonly probe = {
+    loaded: 0, dropMag: 0, shockMag: 0, mag: 0, share: 0, wheel: -1,
+    tieNose: 0, tieDrop: 0,
+  };
 
   constructor(enabled = true) {
     this.enabled = enabled;
@@ -481,18 +512,19 @@ export class DamageModel {
   reset(keepLink = false): void {
     this.wRing = 0; this.wTrans = 0; this.wEngine = 0; this.wRear = 0;
     for (let i = 0; i < 4; i++) { this.wWheel[i] = 0; this.wander[i] = 0; this.wanderTarget[i] = 0; this.gap[i] = 0; }
-    this.wTie[0] = 0; this.wTie[1] = 0;
+    this.tieBroken[0] = false; this.tieBroken[1] = false;
     // a bent 4-link is only straightened between runs — this is the ONLY place it clears
     if (!keepLink) { this.wLink = 0; this.linkSide = 0; this.linkLatched = false; }
     const e = this.events;
     e.slams = 0; e.spinShocks = 0; e.launches = 0; e.limiterHits = 0; e.overrevS = 0; e.stalls = 0;
-    e.bangs = 0; e.cornerHits = 0; e.stuffs = 0; e.landings = 0; e.noseDowns = 0; e.tieLockHits = 0;
-    e.modeSwaps = 0; e.steerThrows = 0; e.tailDowns = 0; e.reverseShocks = 0;
+    e.bangs = 0; e.cornerHits = 0; e.stuffs = 0; e.landings = 0; e.tieSnaps = 0;
+    e.tailDowns = 0; e.reverseShocks = 0;
     e.linkHits = 0; if (!keepLink) e.linkBent = 0;
-    this.prevGear = 0; this.gearDir = 0; this.prevMode = 0; this.prevQuick = false; this.prevRight = 0; this.prevLat = 0;
+    this.prevGear = 0; this.gearDir = 0;
     this.prevFwd = 0; this.prevThr = 0; this.prevLimiter = false; this.prevStalled = false;
     this.launching = false; this.spinPeak = 0; this.spinT = 0;
     this.vyMin = 0; this.vyT = 0;
+    this.nosePeak = 0; this.noseT = 0;
     this.settleT = 0; this.stallT = 0; this.crankT = 0; this.bangT = 0; this.flopT = 0; this.hopT = 0;
     this.rng = 0x9e3779b9;
     this.steps = 0;
@@ -533,8 +565,8 @@ export class DamageModel {
     if (this.wTrans >= F) m |= B.trans;
     if (this.wEngine >= F) m |= B.engine;
     if (this.wRear >= F) m |= B.rear;
-    if (this.wTie[0] >= F) m |= B.tieFL;
-    if (this.wTie[1] >= F) m |= B.tieFR;
+    if (this.tieBroken[0]) m |= B.tieFL;
+    if (this.tieBroken[1]) m |= B.tieFR;
     if (this.wLink >= F) m |= B.link;
     for (let i = 0; i < 4; i++) if (this.wWheel[i] >= F) m |= B.wheel[i];
     return m;
@@ -671,6 +703,16 @@ export class DamageModel {
     else { this.vyT += dt; if (this.vyT > Wt.vyWindow) this.vyMin = 0; }
     const dropMag = Math.max(0, (-this.vyMin - Wt.dropFloor) / Wt.dropRef);
     /**
+     * The tie rod's own attitude tracker: the steepest nose-down (-sin pitch) seen in the last
+     * `tie.window` s. It is kept OUTSIDE the corner-hit branch on purpose — a near-vertical
+     * landing has upY < 0.5, so `driving` is false on the very step the nose arrives, and by the
+     * time the wheels bury deep enough to count a hit the attitude has already relaxed. The
+     * window remembers what the truck was actually doing when it got there.
+     */
+    const noseNow = -s.fwdY;
+    if (noseNow > this.nosePeak) { this.nosePeak = noseNow; this.noseT = 0; }
+    else { this.noseT += dt; if (this.noseT > T.tie.window) this.nosePeak = 0; }
+    /**
      * How many corners are CARRYING the truck right now: in contact AND compressed well past ride
      * height. A flat landing has all four buried (contact blends alone are not enough: they ramp
      * through 1-2-3-4 inside one 20 ms touchdown, measured), while a corner stuffed into a ramp
@@ -714,20 +756,6 @@ export class DamageModel {
         const front = i < 2;
         const side = i % 2;                     // 0 = left (FL/BL), 1 = right (FR/BR)
         const noseDown = -s.fwdY;               // + = coming down nose-first
-        if (front && noseDown >= T.tie.noseDrop) {
-          // ---- tie rod: a near-PERPENDICULAR nose-first slam on that front corner ----
-          // Two independent smoothstepped gates (see DAMAGE.tie): the truck has to be coming down
-          // almost vertically (>= 46 deg nose-down) AND the hit has to be hard (a ~2 m+ drop onto
-          // that corner). An ordinary nose-down landing, a moderate jump or a flat drop sits below
-          // one or both gates and adds EXACTLY nothing.
-          const steep = ramp(noseDown, T.tie.noseDrop, T.tie.noseDropRef);
-          const hard = ramp(mag, T.tie.noseMagFloor, T.tie.noseMagRef);
-          const tieAdd = T.tie.noseWear * steep * hard;
-          if (tieAdd > 1e-4) {
-            this.wTie[side] = Math.min(1.2, this.wTie[side] + tieAdd);
-            this.events.noseDowns++;
-          }
-        }
         if (front && loadedCount <= T.link.maxLoaded) {
           // ---- 4-link: nose-first landing on ONE front corner with the body rolled / sideways ----
           // The front corner eats the vertical hit and the rear axle has to fight the twist through
@@ -762,34 +790,27 @@ export class DamageModel {
       }
     }
 
-    // ---- tie rod: an obstacle hit with a wheel at lock ----
-    if (driving && settled) {
-      const dLat = (s.latMps - this.prevLat) / dt;
-      const accAbs = Math.abs(dLat);
-      if (accAbs >= T.tie.latAccel && spd > 2) {
+    // ================================================================ TIE ROD (binary) ====
+    // ONE test, and either it snaps or NOTHING happens: no wear value, no accumulation, no
+    // partial damage. The truck had to have been coming down almost straight on the front
+    // (>= `snapNose` = 67 deg nose-down, seen in the last `tie.window` s) AND fast (>= `snapDrop`
+    // m/s of vertical closing speed = a free fall of `snapDrop^2/(2g)` m, seen in the last
+    // `vyWindow` s), and a front wheel has to take the load inside that window.
+    // Both inputs are read from the windows, not from this step: a nose-down landing pitches back
+    // up within a frame or two of the nose touching, and a near-vertical one has upY < 0.5 so the
+    // `driving` gate above is shut on the step it arrives. Nothing else touches the tie rods —
+    // steer-mode changes, steering reversals and obstacle hits at lock do NOT wear them any more.
+    {
+      const nosePk = this.nosePeak;
+      const dropPk = -this.vyMin;
+      this.probe.tieNose = nosePk;
+      this.probe.tieDrop = dropPk;
+      if (settled && nosePk >= T.tie.snapNose && dropPk >= T.tie.snapDrop) {
         for (let i = 0; i < 2; i++) {
-          if (Math.abs(s.steer[i]) < T.tie.lockAngle) continue;
-          const mag = Math.min(2, accAbs / T.tie.latAccelRef);
-          this.wTie[i % 2] = Math.min(1.2, this.wTie[i % 2] + T.tie.lockWear * mag);
-          this.events.tieLockHits++;
+          if (this.tieBroken[i] || s.loaded[i] < Wt.loadFloor) continue;
+          this.tieBroken[i] = true;
+          this.events.tieSnaps++;
         }
-      }
-      // ---- tie rod: 4WS slam (a REAL steer-mode change at speed) ----
-      // The A/D hold-to-engage quick turn swaps the physics steer mode in and out every time the
-      // player holds it, so it is excluded (main.ts marks it `quickTurn`): only the player's own
-      // R / touch-button mode change counts, and it now needs real road speed.
-      if (s.steerMode !== this.prevMode && !s.quickTurn && !this.prevQuick
-        && spd > T.tie.modeSwapSpeed) {
-        this.wTie[0] = Math.min(1.2, this.wTie[0] + T.tie.modeSwapWear);
-        this.wTie[1] = Math.min(1.2, this.wTie[1] + T.tie.modeSwapWear);
-        this.events.modeSwaps++;
-      }
-      // ---- tie rod: bang-bang steering at speed ----
-      if (spd > T.tie.throwSpeed && Math.abs(s.right) > 0.5 && Math.abs(this.prevRight) > 0.5
-        && (s.right > 0) !== (this.prevRight > 0)) {
-        this.wTie[0] = Math.min(1.2, this.wTie[0] + T.tie.throwWear);
-        this.wTie[1] = Math.min(1.2, this.wTie[1] + T.tie.throwWear);
-        this.events.steerThrows++;
       }
     }
 
@@ -808,10 +829,6 @@ export class DamageModel {
 
     // ---- remember this step ----
     this.prevGear = gear;
-    this.prevMode = s.steerMode;
-    this.prevQuick = s.quickTurn;
-    this.prevRight = s.right;
-    this.prevLat = s.latMps;
     this.prevFwd = fwd;
     this.prevThr = thr;
   }
@@ -901,11 +918,11 @@ export class DamageModel {
       }
     }
 
-    // ---- tie rod: the front wheels float ----
-    // Both fronts wander off the same (worst) wear: a broken tie rod is one rod, and it drags the
-    // pair around. Each wheel gets its own random walk, so they flop independently.
-    const tieW = Math.max(this.wTie[0], this.wTie[1]);
-    const tieR = ramp(tieW, T.tie.fxLo, T.failed);
+    // ---- tie rod: SNAPPED means the front wheels float ----
+    // Binary: the effect is either fully on (a rod is gone) or fully off. No ramp, because there
+    // is no wear value to ramp from — the pair wanders off one rod, and each front wheel gets its
+    // own random walk on top, so they flop independently.
+    const tieR = (this.tieBroken[0] || this.tieBroken[1]) ? 1 : 0;
     e.steerAuthority = 1 - (1 - T.tie.authorityMin) * tieR;
     const wanderAmp = T.tie.wanderMax * tieR;
     if (wanderAmp > 0.0005) {
@@ -994,7 +1011,8 @@ export class DamageModel {
     const w = {
       ring: this.wRing, trans: this.wTrans, engine: this.wEngine, rear: this.wRear,
       wheel: [this.wWheel[0], this.wWheel[1], this.wWheel[2], this.wWheel[3]],
-      tie: [this.wTie[0], this.wTie[1]],
+      // tie rods are binary: 1 = SNAPPED, 0 = intact. There is nothing in between.
+      tie: [this.tieBroken[0] ? 1 : 0, this.tieBroken[1] ? 1 : 0],
       link: this.wLink,
     };
     const worst = Math.max(w.ring, w.trans, w.engine, w.rear, w.wheel[0], w.wheel[1], w.wheel[2], w.wheel[3], w.tie[0], w.tie[1], w.link);
@@ -1010,6 +1028,7 @@ export class DamageModel {
         link: stageOf(w.link),
       },
       linkSide: this.linkSide,
+      tieBroken: [this.tieBroken[0], this.tieBroken[1]],
       worst,
       events: { ...this.events },
       effects: {
@@ -1032,7 +1051,8 @@ export class DamageModel {
   } {
     // pip order: engine, trans, ring, rear, FL, FR, BL, BR, tieL, tieR
     const pips = [this.wEngine, this.wTrans, this.wRing, this.wRear,
-      this.wWheel[0], this.wWheel[1], this.wWheel[2], this.wWheel[3], this.wTie[0], this.wTie[1]];
+      this.wWheel[0], this.wWheel[1], this.wWheel[2], this.wWheel[3],
+      this.tieBroken[0] ? 1 : 0, this.tieBroken[1] ? 1 : 0];
     let worst = 0;
     let failed = 0;
     const stages: number[] = [];
@@ -1055,6 +1075,8 @@ export class DamageModel {
    * Direct wear write (probe / test helper: stage a subsystem without staging its events).
    * `index` selects the wheel for 'wheel', and the bend side for 'link' (0 = pulls LEFT,
    * 1 = pulls RIGHT — the side of the front corner that landed).
+   * 'tie' is BINARY: anything at or above `DAMAGE.failed` SNAPS both rods, anything below leaves
+   * them intact — there is no partial tie-rod damage to stage.
    */
   forceWear(which: 'ring' | 'trans' | 'engine' | 'rear' | 'wheel' | 'tie' | 'link', value: number, index = 0): void {
     const v = Math.max(0, Math.min(1.2, Number.isFinite(value) ? value : 0));
@@ -1063,7 +1085,11 @@ export class DamageModel {
     else if (which === 'engine') this.wEngine = v;
     else if (which === 'rear') this.wRear = v;
     else if (which === 'wheel') this.wWheel[Math.max(0, Math.min(3, index | 0))] = v;
-    else if (which === 'tie') { this.wTie[0] = v; this.wTie[1] = v; }
+    else if (which === 'tie') {
+      const snap = v >= DAMAGE.failed;
+      this.tieBroken[0] = snap;
+      this.tieBroken[1] = snap;
+    }
     else if (which === 'link') {
       this.wLink = v;
       if (v > 0) {
