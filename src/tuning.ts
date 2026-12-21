@@ -113,9 +113,9 @@ export const TUNING_GROUPS: TuningGroup[] = [
 export const FALLBACK_TUNING: TruckTuning = {
   springRateFront: 1.09,
   springRateRear: 1.09,
-  damping: 0.45,
-  compressionDamping: 0.38,
-  reboundDamping: 0.52,
+  damping: 0.55,
+  compressionDamping: 0.46,
+  reboundDamping: 0.64,
   antiRollFront: 7600,
   antiRollRear: 5200,
   rideHeight: 0,
@@ -470,7 +470,7 @@ export function findPreset(id: string): TuningPreset | null {
 // Store
 // ---------------------------------------------------------------------------
 
-export const TUNING_STORAGE_KEY = 'mj-tuning-v1';
+export const TUNING_STORAGE_KEY = 'mj-tuning-v2';
 
 /** localStorage that never throws (private mode, sandboxed iframes, node tests). */
 function storage(): Storage | null {

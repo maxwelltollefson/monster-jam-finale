@@ -27,12 +27,12 @@ export const TRUCK = {
   // reported back as psi by suspensionModel()). Both stay exactly what the truck has always run.
   suspPreload: 0.05,     // m: gas reference point — how far the shock is from zero force at full droop
   suspFrequency: 1.09,   // Hz ride frequency (was 1.32): ~27 kN/m wheel rate, soft enough to soak a car
-  suspDampingRatio: 0.45, // base damping ratio = mean of the two valvings above (was 0.32 symmetric)
+  suspDampingRatio: 0.55,   // user: stock damping ~0.55 (was 0.45) // base damping ratio = mean of the two valvings above (was 0.32 symmetric)
   // SPLIT VALVING (nitrogen bypass shocks have separate compression and rebound tubes): the base
   // ratio above is the average; compression is soft (it has to eat the ramp/car hits) and rebound
   // is stiff, which is what keeps a coil-less truck from pogo-ing after a landing.
-  suspCompressionDamping: 0.38,
-  suspReboundDamping: 0.52,
+  suspCompressionDamping: 0.46,
+  suspReboundDamping: 0.64,
   // Anti-roll 9800/6600 -> 12000/9600 ("it's a little too flip over happy"). Measured on the flat
   // 27 mph full-lock skidpad (3 s): peak roll 4.68 deg / steady 2.14 deg at 0.64 g. The bars are the
   // one lever that takes roll angle out without touching grip: with the roll damper below already in
@@ -211,9 +211,9 @@ export interface TruckTuning {
 export const DEFAULT_TUNING: TruckTuning = {
   springRateFront: TRUCK.suspFrequency,          // 1.09 Hz == ~200 psi of nitrogen (see suspensionModel)
   springRateRear: TRUCK.suspFrequency,           // 1.09 Hz
-  damping: TRUCK.suspDampingRatio,               // 0.45
-  compressionDamping: TRUCK.suspCompressionDamping, // 0.38 — soft bump valving
-  reboundDamping: TRUCK.suspReboundDamping,      // 0.52 — stiff rebound valving
+  damping: TRUCK.suspDampingRatio,               // 0.55
+  compressionDamping: TRUCK.suspCompressionDamping, // 0.46 — bump valving
+  reboundDamping: TRUCK.suspReboundDamping,      // 0.64 — stiff rebound valving
   antiRollFront: TRUCK.antiRollFront,            // 12000
   antiRollRear: TRUCK.antiRollRear,              // 9600
   rideHeight: 0,
@@ -238,7 +238,7 @@ export interface TuningLimit {
 const TUNING_LIMITS: Record<keyof TruckTuning, TuningLimit> = {
   springRateFront: { min: 0.7, max: 1.8, step: 0.01, unit: 'Hz', label: 'Spring rate — front' },
   springRateRear: { min: 0.7, max: 1.8, step: 0.01, unit: 'Hz', label: 'Spring rate — rear' },
-  damping: { min: 0.15, max: 0.6, step: 0.01, unit: 'ratio', label: 'Damping' },
+  damping: { min: 0.15, max: 0.8, step: 0.01, unit: 'ratio', label: 'Damping' },
   compressionDamping: { min: 0.05, max: 0.9, step: 0.01, unit: 'ratio', label: 'Compression damping' },
   reboundDamping: { min: 0.05, max: 0.9, step: 0.01, unit: 'ratio', label: 'Rebound damping' },
   antiRollFront: { min: 0, max: 12000, step: 100, unit: 'N/m', label: 'Anti-roll — front' },
