@@ -317,9 +317,44 @@ async function main() {
 
   progress(24, 'loading textures…');
   THREE.Cache.enabled = true;
+  /**
+   * The one place a viewport size is read from. On iOS Safari the JS geometry getters
+   * (`window.innerWidth/innerHeight`) can still report the PREVIOUS orientation for hundreds of
+   * milliseconds after a landscape launch or a rotation, and a boot-time read of them sized the
+   * canvas, the composer and the camera aspect for portrait (390x844) on an 844x390 screen —
+   * nothing corrected it until the next rotate. The rect of `#app` (position: fixed; inset: 0) is
+   * LAYOUT, so it is right the moment layout is; `visualViewport` and `innerWidth/innerHeight`
+   * are fallbacks only, and the pair always comes from ONE source (mixing them is how you get a
+   * 390x390 aspect).
+   */
+  function measureViewport(): { w: number; h: number; src: string } {
+    const app = document.getElementById('app');
+    const appW = app ? app.clientWidth : 0, appH = app ? app.clientHeight : 0;
+    if (appW > 0 && appH > 0) return { w: appW, h: appH, src: 'app' };
+    const vv: VisualViewport | null = typeof window.visualViewport === 'object' ? window.visualViewport : null;
+    if (vv && vv.width > 0 && vv.height > 0) return { w: Math.round(vv.width), h: Math.round(vv.height), src: 'visualViewport' };
+    const de = document.documentElement;
+    if (de && de.clientWidth > 0 && de.clientHeight > 0) return { w: de.clientWidth, h: de.clientHeight, src: 'documentElement' };
+    return { w: Math.max(1, window.innerWidth || 1), h: Math.max(1, window.innerHeight || 1), src: 'inner' };
+  }
+  const vpBoot = measureViewport();
+
+  // Touch device flag for the CSS (body.mj-touch hides the keyboard reminder #hint, the same
+  // thing `@media (hover: none) and (pointer: coarse)` does — the class is the fallback for a
+  // browser that does not report the media features).
+  try {
+    const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    if (coarse || (navigator.maxTouchPoints || 0) > 1) document.body.classList.add('mj-touch');
+  } catch { /* ignore */ }
+
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  // updateStyle = false: the canvas stays CSS-sized (`canvas { width: 100%; height: 100% }` inside
+  // #app), so a stale reading can never pin the ELEMENT to a wrong pixel size — inline px written
+  // by setSize() override that rule and used to leave the canvas 390 px wide on an 844 px screen.
+  // Only the drawing buffer and the camera aspect follow the measurement, and the delayed
+  // re-checks in requestViewportSync() settle those.
+  renderer.setSize(vpBoot.w, vpBoot.h, false);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   // OutputPass does the tone mapping + sRGB encode now, so the exposure is applied there.
   // The value lives in src/lighting.ts with the rest of the exposure decisions (see LIGHT_RIG);
@@ -334,7 +369,7 @@ async function main() {
   scene.background = new THREE.Color(0x05070c);
   scene.fog = new THREE.FogExp2(0x191620, 0.0125);
 
-  const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.2, 400);
+  const camera = new THREE.PerspectiveCamera(62, vpBoot.w / Math.max(1, vpBoot.h), 0.2, 400);
   camera.position.set(0, 6, -16);
 
   // ---------- post-processing: render -> bloom -> tone map/sRGB -> SMAA ----------
@@ -344,7 +379,7 @@ async function main() {
   let bloomPass: UnrealBloomPass | null = null;
   let smaaPass: SMAAPass | null = null;
   try {
-    const vw = window.innerWidth, vh = window.innerHeight;
+    const vw = vpBoot.w, vh = vpBoot.h;
     const c = new EffectComposer(renderer);
     c.addPass(new RenderPass(scene, camera));
     // bloom strength / radius / threshold come from the lighting rig (src/lighting.ts)
@@ -460,7 +495,7 @@ vec3 mjFinite3( vec3 c ) {
   // arm the post-chain NaN scrub before anything renders with it (it recompiles two materials)
   installNaNScrub();
   const dust = new Dust(scene, mats.dustSprite);
-  dust.setViewport(window.innerHeight, renderer.getPixelRatio());
+  dust.setViewport(measureViewport().h, renderer.getPixelRatio());
 
   progress(46, 'loading wreck models…');
   const carModels = await loadCarModels([
@@ -766,8 +801,11 @@ vec3 mjFinite3( vec3 c ) {
     // Start goes through the garage so the player can pick a truck; without the garage
     // module this is the old start-immediately path, unchanged.
     onStart: (drivers: string[], practice: boolean) => { void startFlow(drivers, practice); },
-    onNext: () => { resetTruck(); if (!game.nextDriver()) { ui.showMenu(true); } },
-    onMenu: () => { resetTruck(); game.phase = 'menu'; game.stats = game.stats; ui.showMenu(true); },
+    // The touch CAM button routes through the same action the keyboard 'C' emits, so the chase /
+    // onboard toggle has exactly one implementation (the inputs.onAction handler below).
+    onCamera: () => { (inputs as any)['emit']?.('camera'); },
+    onNext: () => { requestViewportSync('overlay-close'); resetTruck(); if (!game.nextDriver()) { ui.showMenu(true); } },
+    onMenu: () => { requestViewportSync('overlay-close'); resetTruck(); game.phase = 'menu'; game.stats = game.stats; ui.showMenu(true); },
   });
   game.onChange = () => {
     if (game.phase === 'ended' && game.lastResult) {
@@ -977,6 +1015,9 @@ vec3 mjFinite3( vec3 c ) {
   function beginRun(drivers: string[], practice: boolean) {
     audio.start();
     audio.resume();
+    // The HUD becomes visible now and the menu overlay stops covering the canvas: re-run the
+    // viewport pass so the round starts on a correctly sized canvas/camera/HUD without a rotate.
+    requestViewportSync('round-start');
     resetTruck();
     game.beginEvent(drivers, practice);
   }
@@ -1894,6 +1935,7 @@ vec3 mjFinite3( vec3 c ) {
 
   function stepFrame() {
     const now = performance.now();
+    pollViewport(now); // safety net: iOS can change the viewport with no JS event at all
     frameId++;
     perf.begin();
     let dt = (now - lastNow) / 1000;
@@ -2006,18 +2048,96 @@ vec3 mjFinite3( vec3 c ) {
     frameCount++;
   }
 
-  window.addEventListener('resize', () => {
-    const w = window.innerWidth, h = window.innerHeight;
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
-    renderer.setSize(w, h);
-    // composer.setSize pushes the pixel-ratio-scaled size down to every pass (bloom + SMAA)
-    if (composer) {
-      composer.setPixelRatio(renderer.getPixelRatio());
-      composer.setSize(w, h);
+  // ---------- viewport tracking: the size pass every layout read goes through ----------
+  let vpW = 0, vpH = 0, vpSrc = '', vpPasses = 0;
+  let vpRaf = 0;
+  let vpTimerIds: number[] = [];
+  const VP_RECHECKS_MS = [100, 400];
+  /** Recent size decisions (boot / start / rotate) — `__MJ.viewport()` reads this. */
+  const vpLog: Array<{ at: number; reason: string; w: number; h: number; src: string; inner: string; aspect: number }> = [];
+
+  /**
+   * Size the drawing buffer, the post chain, the dust quads and the camera aspect to the REAL
+   * viewport. Idempotent and cheap: it only writes when the measured size actually changed, so
+   * firing it on every event (plus a periodic poll in the frame loop) cannot thrash.
+   * `renderer.setSize(w, h, false)` keeps the canvas CSS-sized to #app — the element can never be
+   * left at a stale pixel size even if the measurement were wrong, only the buffer aspect can,
+   * and the delayed re-checks below settle that.
+   */
+  function syncViewport(reason = 'resize'): { w: number; h: number; src: string } {
+    const m = measureViewport();
+    vpSrc = m.src;
+    vpPasses++;
+    if (m.w !== vpW || m.h !== vpH) {
+      vpW = m.w; vpH = m.h;
+      renderer.setSize(m.w, m.h, false);
+      // composer.setSize pushes the pixel-ratio-scaled size down to every pass (bloom + SMAA)
+      if (composer) {
+        try {
+          composer.setPixelRatio(renderer.getPixelRatio());
+          composer.setSize(m.w, m.h);
+        } catch { /* ignore */ }
+      }
+      // quality owns the pixel ratio and the bloom target scale: re-run its pass so the mip sizes
+      // follow the NEW logical size instead of the stale one.
+      try { quality.resync(); } catch { /* ignore */ }
+      dust.setViewport(m.h, renderer.getPixelRatio());
     }
-    dust.setViewport(h, renderer.getPixelRatio());
-  });
+    const want = m.w / Math.max(1, m.h);
+    if (!Number.isFinite(camera.aspect) || Math.abs(camera.aspect - want) > 0.0005) {
+      camera.aspect = want;
+      camera.updateProjectionMatrix();
+    }
+    vpLog.push({
+      at: Math.round(performance.now()), reason, w: m.w, h: m.h, src: m.src,
+      inner: `${window.innerWidth}x${window.innerHeight}`, aspect: +want.toFixed(4),
+    });
+    if (vpLog.length > 60) vpLog.splice(0, vpLog.length - 60);
+    return { w: m.w, h: m.h, src: m.src };
+  }
+
+  /**
+   * Run the size pass now, on the next frame, and again at +100 ms and +400 ms: iOS Safari
+   * settles its viewport metrics late (a rotation or a landscape launch can report the previous
+   * orientation for a few hundred ms), so one read is not enough — and re-reading is the whole
+   * fix for "start in landscape, the layout is wrong until you rotate to portrait and back".
+   */
+  function requestViewportSync(reason: string): void {
+    syncViewport(reason);
+    if (vpRaf) cancelAnimationFrame(vpRaf);
+    vpRaf = requestAnimationFrame(() => { vpRaf = 0; syncViewport(`${reason}+raf`); });
+    for (const id of vpTimerIds) clearTimeout(id);
+    vpTimerIds = VP_RECHECKS_MS.map((ms) => window.setTimeout(() => syncViewport(`${reason}+${ms}ms`), ms) as unknown as number);
+  }
+
+  window.addEventListener('resize', () => requestViewportSync('resize'), { passive: true });
+  // iOS fires orientationchange and often nothing else; screen.orientation.change covers the
+  // standalone PWA, visualViewport.resize the Safari toolbar collapsing.
+  window.addEventListener('orientationchange', () => requestViewportSync('orientationchange'), { passive: true });
+  window.addEventListener('pageshow', () => requestViewportSync('pageshow'), { passive: true });
+  window.addEventListener('load', () => requestViewportSync('load'), { passive: true });
+  if (typeof window.visualViewport === 'object' && window.visualViewport) {
+    window.visualViewport.addEventListener('resize', () => requestViewportSync('visualViewport'), { passive: true });
+  }
+  try { (screen as any)?.orientation?.addEventListener?.('change', () => requestViewportSync('screen.orientation')); } catch { /* ignore */ }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) requestViewportSync('visible'); });
+  // The boot pass: whatever was read while the splash was up is re-checked against the layout
+  // that exists now that the page is interactive.
+  requestViewportSync('boot');
+
+  let vpPollAt = 0;
+  /**
+   * Cheap periodic re-measure (every ~0.5 s) from the frame loop. iOS can change the viewport
+   * with NO JS event — a rotation that was animating while the tab was busy, the Safari toolbar
+   * collapsing, a delayed layout after a landscape launch — and the player must never have to
+   * rotate to portrait and back to get a correct layout.
+   */
+  function pollViewport(now: number): void {
+    if (now - vpPollAt < 500) return;
+    vpPollAt = now;
+    const m = measureViewport();
+    if (m.w !== vpW || m.h !== vpH) requestViewportSync('poll');
+  }
 
   // ---------- track picker / debug handles ----------
   // The picker is a self-contained overlay (src/trackPicker.ts): it lists assets/tracks/index.json,
@@ -2149,10 +2269,30 @@ vec3 mjFinite3( vec3 c ) {
     /** Start an event programmatically (headless tests). */
     startEvent(names: string[], practice = false) {
       ui.showMenu(false);
+      requestViewportSync('startEvent');
       resetTruck();
       game.beginEvent(names, practice);
       if (game.phase === 'countdown') game.countdown = 0.02;
     },
+    /**
+     * Live viewport state: what the size pass measured, what the canvas actually is (buffer +
+     * CSS px), the camera aspect, and the last dozen decisions — the iOS landscape verification
+     * reads this at boot, after START and after a rotate.
+     */
+    viewport() {
+      const m = measureViewport();
+      return {
+        w: vpW, h: vpH, src: vpSrc, passes: vpPasses, measured: m,
+        canvasBuffer: [renderer.domElement.width, renderer.domElement.height],
+        canvasCss: [renderer.domElement.clientWidth, renderer.domElement.clientHeight],
+        dpr: renderer.getPixelRatio(), aspect: +camera.aspect.toFixed(4),
+        inner: [window.innerWidth, window.innerHeight],
+        docEl: [document.documentElement.clientWidth, document.documentElement.clientHeight, document.documentElement.scrollWidth],
+        log: vpLog.slice(-12),
+      };
+    },
+    /** Force a viewport pass now (probes / headless checks). */
+    syncViewport() { requestViewportSync('probe'); return { w: vpW, h: vpH, src: vpSrc }; },
     /** Hide/show the HUD + overlays for clean renders. */
     setUiVisible(v: boolean) {
       for (const id of ['hud', 'menu', 'scorecard', 'countdown', 'touch', 'hint']) {

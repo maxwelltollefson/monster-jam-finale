@@ -1199,11 +1199,25 @@ export class QualityManager {
     return d > 0 ? d : 1;
   }
 
-  /** Logical (CSS pixel) viewport, matching what main.ts passes to setSize(). */
+  /**
+   * Logical (CSS pixel) viewport, matching what main.ts passes to setSize(). The layout size of
+   * `#app` (fixed, inset 0) wins over the JS geometry getters: iOS Safari reports the PREVIOUS
+   * orientation through innerWidth/innerHeight for a while after a landscape launch or a rotation,
+   * and composer buffers sized from that reading stayed portrait-sized on a landscape screen.
+   */
   private viewport(r: any): { w: number; h: number } {
+    const app = typeof document !== 'undefined' ? document.getElementById('app') : null;
+    if (app && app.clientWidth > 0 && app.clientHeight > 0) {
+      return { w: Math.round(app.clientWidth), h: Math.round(app.clientHeight) };
+    }
     const w: any = typeof window !== 'undefined' ? window : null;
-    let lw = w ? num(w.innerWidth, 0) : 0;
-    let lh = w ? num(w.innerHeight, 0) : 0;
+    const vv: any = w && typeof w.visualViewport === 'object' ? w.visualViewport : null;
+    let lw = vv ? num(vv.width, 0) : 0;
+    let lh = vv ? num(vv.height, 0) : 0;
+    if (lw <= 0 || lh <= 0) {
+      lw = w ? num(w.innerWidth, 0) : 0;
+      lh = w ? num(w.innerHeight, 0) : 0;
+    }
     const el: any = r && r.domElement;
     if ((lw <= 0 || lh <= 0) && el && num(el.width, 0) > 0 && num(el.height, 0) > 0) {
       const pr = r && typeof r.getPixelRatio === 'function' ? num(r.getPixelRatio(), 1) : 1;

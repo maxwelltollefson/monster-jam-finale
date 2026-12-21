@@ -90,6 +90,22 @@
   #steerMode { position: absolute; right: calc(14px + var(--safe-r)); bottom: calc(306px + var(--safe-b));
     padding: 10px 14px; border-radius: 12px; background: rgba(255,255,255,.1);
     border: 2px solid rgba(255,255,255,.28); font-size: 12px; font-weight: 700; letter-spacing: 1px; }
+  /* Camera-angle toggle (chase <-> onboard). It lives inside #touch, which is display:none until
+     a touch device turns it on, so desktop never sees it. Top-LEFT corner is the one area that is
+     free at every phone size: the pedals own the right column (GAS y 92-220, BRAKE y 242-370 at
+     844x390), the steering pad and #drive own the bottom-left, the clock is top-centre and the
+     title/chassis panels start at y 70/112. 46 px tall, >= 44 px target, padded by --safe-*. */
+  #camBtn { position: absolute; left: calc(14px + var(--safe-l)); top: calc(12px + var(--safe-t));
+    width: 64px; height: 46px; border-radius: 12px; background: rgba(255,255,255,.1);
+    border: 2px solid rgba(255,255,255,.28); display: flex; align-items: center; justify-content: center;
+    gap: 4px; font-weight: 800; font-size: 12px; letter-spacing: 1px; touch-action: none; }
+  #camBtn b { font-size: 15px; line-height: 1; }
+  #camBtn.down { background: rgba(255,180,60,.45); }
+
+  /* The keyboard reminder belongs on a desktop: on a phone it sat in the middle of the play field.
+     Media query for the normal case, body.mj-touch (set by main.ts) as the fallback. */
+  @media (hover: none) and (pointer: coarse) { #hint { display: none !important; } }
+  body.mj-touch #hint { display: none !important; }
 
   /* ---------- loading ---------- */
   #boot { position: fixed; inset: 0; z-index: 70; background: #05060a; display: flex; flex-direction: column;
@@ -625,6 +641,8 @@
   <div class="pedal" id="gas">GAS</div>
   <div class="pedal" id="brake">BRAKE</div>
   <div id="steerMode">4WS: FWD</div>
+  <!-- touch camera-angle toggle (chase <-> onboard): same action as the keyboard 'C' -->
+  <div id="camBtn" role="button" aria-label="Change camera angle"><b>&#9673;</b>CAM</div>
 </div>
 
 <div id="boot">

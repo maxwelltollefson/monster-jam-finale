@@ -9,6 +9,8 @@ export interface UiHooks {
   onStart: (drivers: string[], practice: boolean) => void;
   onNext: () => void;
   onMenu: () => void;
+  /** Touch camera-angle button: the same action the keyboard 'C' emits (chase <-> onboard). */
+  onCamera?: () => void;
 }
 
 /** Per-frame chassis/suspension telemetry fed to the HUD by main.ts. */
@@ -156,7 +158,29 @@ export class Ui {
     $('startBtn')?.addEventListener('click', () => this.start());
     $('scNext')?.addEventListener('click', () => { this.hideScorecard(); this.hooks.onNext(); });
     $('scMenu')?.addEventListener('click', () => { this.hideScorecard(); this.hooks.onMenu(); });
+    this.bindCamButton();
     this.restoreNames();
+  }
+
+  /**
+   * Camera-angle toggle for touch: lives in `#touch` (so it only exists on a touch device) and
+   * fires the same `camera` action the keyboard 'C' does. Pointer events, not click, so the
+   * button responds during a run when the player is already holding GAS/BRAKE with other fingers;
+   * `pointerleave/cancel` clears the .down state so it can never stick on.
+   */
+  private bindCamButton(): void {
+    const btn = $('camBtn');
+    if (!btn) return;
+    const fire = (e: Event) => {
+      e.preventDefault();
+      btn.classList.add('down');
+      try { this.hooks.onCamera?.(); } catch { /* never let a camera toggle break input */ }
+    };
+    const release = () => btn.classList.remove('down');
+    btn.addEventListener('pointerdown', fire);
+    btn.addEventListener('pointerup', release);
+    btn.addEventListener('pointercancel', release);
+    btn.addEventListener('pointerleave', release);
   }
 
   private setMode(practice: boolean) {
