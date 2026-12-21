@@ -884,7 +884,18 @@ RACE_GATE_DEDUPE = 15.0        # m: checkpoints closer than this are the same ga
 RACE_STEP = 2.0                # m: waypoint spacing
 RACE_AXIS_MARGIN = 0.0         # m: hard floor on how close a lane may come to the mirror plane
 RACE_AXIS_PENALTY = 2.0        # extra cost multiplier at the mirror plane: keeps the two lanes apart
+RACE_AXIS_SCALE = 2.0          # m: e-fold distance of that penalty (bigger = the keep-apart reaches further)
 RACE_SMOOTH = 2                # (a + 4b + c) / 6 passes over the resampled loop
+# Minimum corner radius (m) of a lane. The truck's own lock is a 5.32 m turning circle
+# (3.048 m wheelbase / tan(TRUCK.frontSteer 0.52)), so a polyline kink of 2 m radius is not
+# drivable by anybody: the AI's pure pursuit blows it wide, loses the lane and its projected
+# progress jumps (measured on Allegiant: a 108 deg kink at the last gate put the AI 17 m off its
+# lane, crossing the finish plane in the middle of the arena). RACE_MIN_RADIUS sits above the
+# truck's lock so the driver has room to be a driver, not a slot car.
+RACE_MIN_RADIUS = 6.5          # m: corner radius the fillet aims for (truck lock is 5.32 m)
+RACE_FILLET_PASSES = 400       # cap on the fillet's smoothing passes
+RACE_FILLET_SHIFT = 6.0        # m: a fillet may not move a waypoint further than this
+RACE_FILLET_DS = 2.5           # m: half-span of the curvature stencil (matches src/aiDriver.ts)
 RACE_HEADINGS = ("start", "prestage", "falseStart", "checkpoint", "finish", "reset")
 
 
@@ -1170,6 +1181,147 @@ def _race_resample(pts, step):
     return out
 
 
+def _race_curvature(ring, ds=None):
+    """Menger curvature (1/m) at every point of a CLOSED ring, stencil half-span `ds` metres.
+
+    Matches src/aiDriver.ts `curvatureAt` (the same stencil the driver plans its speed with), so
+    a lane this says is legal is a lane the driver can actually hold.
+    """
+    n = len(ring)
+    if n < 3:
+        return [0.0] * n
+    k = max(1, int(round((RACE_FILLET_DS if ds is None else ds) / RACE_STEP)))
+    out = []
+    for i in range(n):
+        ax, az = ring[(i - k) % n]
+        bx, bz = ring[i]
+        cx, cz = ring[(i + k) % n]
+        abx, abz = bx - ax, bz - az
+        bcx, bcz = cx - bx, cz - bz
+        acx, acz = cx - ax, cz - az
+        cross = abx * bcz - abz * bcx
+        den = math.hypot(abx, abz) * math.hypot(bcx, bcz) * math.hypot(acx, acz)
+        out.append(0.0 if den < 1e-6 else abs(2.0 * cross / den))
+    return out
+
+
+def _race_lane_radii(pts):
+    """(tightest corner away from the gate, the gate corner) in metres, for a closed lane."""
+    ring = pts[:-1] if len(pts) > 2 and math.hypot(pts[0][0] - pts[-1][0],
+                                                    pts[0][1] - pts[-1][1]) < 1e-6 else pts
+    k = _race_curvature(ring)
+    if not k:
+        return (float("inf"), float("inf"))
+    gate = k[0]
+    rest = max(k[1:]) if len(k) > 1 else 0.0
+    return ((1.0 / rest) if rest > 1e-9 else float("inf"),
+            (1.0 / gate) if gate > 1e-9 else float("inf"))
+
+
+def _race_min_radius(pts, ds=None):
+    """Smallest radius of curvature (m) on a lane polyline (closed, last point repeats the first)."""
+    ring = pts[:-1] if len(pts) > 2 and math.hypot(pts[0][0] - pts[-1][0],
+                                                    pts[0][1] - pts[-1][1]) < 1e-6 else pts
+    k = _race_curvature(ring, ds)
+    kmax = max(k) if k else 0.0
+    return (1.0 / kmax) if kmax > 1e-9 else float("inf")
+
+
+def _race_respace(ring, m):
+    """Re-space a closed ring to exactly `m` points evenly in arc length (ring[0] stays put)."""
+    n = len(ring)
+    if n < 2 or m < 2:
+        return list(ring)
+    cum = [0.0]
+    for i in range(n):
+        a = ring[i]
+        b = ring[(i + 1) % n]
+        cum.append(cum[-1] + math.hypot(b[0] - a[0], b[1] - a[1]))
+    L = cum[-1]
+    if L <= 1e-9:
+        return list(ring)
+    out = []
+    j = 0
+    for k in range(m):
+        s = L * k / m
+        while j + 1 < n and cum[j + 1] < s:
+            j += 1
+        a = ring[j]
+        b = ring[(j + 1) % n]
+        seg = cum[j + 1] - cum[j]
+        t = 0.0 if seg < 1e-12 else (s - cum[j]) / seg
+        out.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+    return out
+
+
+def _race_dist_to_ring(p, ring):
+    """Distance (m) from a point to a closed polyline (point-to-segment, not point-to-vertex)."""
+    best = 1e18
+    n = len(ring)
+    px, pz = p
+    for i in range(n):
+        ax, az = ring[i]
+        bx, bz = ring[(i + 1) % n]
+        vx, vz = bx - ax, bz - az
+        L2 = vx * vx + vz * vz
+        t = 0.0 if L2 < 1e-12 else max(0.0, min(1.0, ((px - ax) * vx + (pz - az) * vz) / L2))
+        d = math.hypot(px - (ax + vx * t), pz - (az + vz * t))
+        if d < best:
+            best = d
+    return best
+
+
+def _race_fillet(pts, min_r=None, pin_first=True, max_shift=None):
+    """Round every corner tighter than `min_r` metres so a truck can follow the lane.
+
+    Each pass pulls the over-curved points towards the midpoint of their neighbours (the chord
+    cut a driver makes at a corner), then re-spaces the ring evenly in arc length so the
+    curvature stencil always measures the same arc span — without that re-space the points bunch
+    up in the corners and the measured radius goes DOWN while the shape is being rounded.
+    `pin_first` holds waypoint 0 — the start/finish gate — exactly where the gate put it, so the
+    grid pose and the finish plane do not move. A point may never end up more than `max_shift`
+    metres from the polyline the planner chose (measured to the ORIGINAL line, not by index: the
+    re-space slides the indices along the loop, so an index comparison compares the wrong
+    points and stalls the fillet), so a fillet can never re-route the lane into an obstacle.
+    """
+    min_r = RACE_MIN_RADIUS if min_r is None else min_r
+    max_shift = RACE_FILLET_SHIFT if max_shift is None else max_shift
+    if len(pts) < 9:
+        return pts
+    closed = math.hypot(pts[0][0] - pts[-1][0], pts[0][1] - pts[-1][1]) < 1e-6
+    ring = [tuple(p) for p in (pts[:-1] if closed else pts)]
+    if len(ring) < 8:
+        return pts
+    ring = _race_resample(ring + [ring[0]], RACE_STEP)[:-1]
+    m = len(ring)
+    if m < 8:
+        return pts
+    orig = list(ring)
+    limit = 1.0 / max(0.5, min_r)
+    for _ in range(RACE_FILLET_PASSES):
+        k = _race_curvature(ring)
+        over = [i for i in range(m) if k[i] > limit and not (pin_first and i == 0)]
+        if not over:
+            break
+        moved = False
+        new = list(ring)
+        for i in over:
+            a = ring[(i - 1) % m]
+            b = ring[(i + 1) % m]
+            mx, mz = (a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5
+            w = min(0.5, 0.12 + 0.5 * (k[i] * min_r - 1.0))
+            nx = ring[i][0] + (mx - ring[i][0]) * w
+            nz = ring[i][1] + (mz - ring[i][1]) * w
+            if _race_dist_to_ring((nx, nz), orig) > max_shift:
+                continue
+            new[i] = (nx, nz)
+            moved = True
+        if not moved:
+            break
+        ring = _race_respace(new, m)
+    return ring + [ring[0]] if closed else ring
+
+
 def _race_heading(a, b) -> float:
     """Heading in degrees from a to b in the ENGINE's yaw convention (src/racing.ts headingOf).
 
@@ -1280,7 +1432,7 @@ def racing_layout(zf: zipfile.ZipFile, level: str, doc: dict, track_id: str,
         keep = (side_s * sign) > RACE_AXIS_MARGIN
         # soft wall on the mirror plane: the two lanes must not share a line (without this the
         # loop's far turn of both lanes lands on the plane and the trucks collide there)
-        axis_cost = base_cost * (1.0 + RACE_AXIS_PENALTY * np.exp(-np.abs(side_s) / 2.0))
+        axis_cost = base_cost * (1.0 + RACE_AXIS_PENALTY * np.exp(-np.abs(side_s) / RACE_AXIS_SCALE))
         cost = np.where(keep, axis_cost, np.inf)
         start_cell = free_near(*cell_of(g["start"]["box"][0], g["start"]["box"][1]))
         if start_cell is None or not keep[start_cell[1], start_cell[0]]:
@@ -1318,7 +1470,12 @@ def racing_layout(zf: zipfile.ZipFile, level: str, doc: dict, track_id: str,
         pts = _race_thin(pts, 0.7)
         pts = _race_smooth(pts, RACE_SMOOTH)
         pts = _race_resample(pts, RACE_STEP)
-        # smoothing can nudge a corner into the clearance band: put those back on a free cell
+        raw = [tuple(p) for p in pts]
+        # a corner tighter than the truck's lock is not a lane, it is a wall the driver will run
+        # into: round every kink below RACE_MIN_RADIUS (waypoint 0 stays exactly on the gate)
+        pts = _race_fillet(pts)
+        # smoothing/filletting can nudge a corner into the clearance band: put those back on a
+        # free cell
         snapped = 0
         for k, p in enumerate(pts):
             ii, jj = cell_of(p[0], p[1])
@@ -1406,6 +1563,15 @@ def racing_layout(zf: zipfile.ZipFile, level: str, doc: dict, track_id: str,
             "maxGrade": r(max(grade), 3),
             "minClearanceM": r(min(cl), 2),
             "blockedWaypoints": blocked_wp,
+            # the fillet's own report: the tightest corner away from the gate (m), the gate
+            # corner itself (pinned: the grid and the finish line are where the level put them)
+            # and how many waypoints the fillet moved. A radius under RACE_MIN_RADIUS means the
+            # fillet ran out of shift budget — visible in the file instead of in the driving.
+            "minRadiusM": r(_race_lane_radii(pts)[0], 2),
+            "gateCornerRadiusM": r(_race_lane_radii(pts)[1], 2),
+            "filletedWaypoints": sum(1 for k2, p2 in enumerate(pts)
+                                     if k2 < len(raw) and math.hypot(p2[0] - raw[k2][0],
+                                                                     p2[1] - raw[k2][1]) > 0.05),
         }
         say("  racing lane %s: %d waypoints, loop %.1f m, gates %s, h %.2f..%.2f m, "
             "min clearance %.1f m, blocked %d"
@@ -1476,8 +1642,12 @@ def racing_layout(zf: zipfile.ZipFile, level: str, doc: dict, track_id: str,
                    "start, one loop per lane) planned with Dijkstra over a 0.5 m raster of the "
                    "imported terrain (gradient > %.2f and the small chalk-outlined berms are "
                    "obstacles) with %s m of clearance and the wide painted DecalRoad ribbons as "
-                   "the racing surface; waypoints every %.1f m"
-                   % (RACE_SLOPE_MAX, RACE_CLEAR_FLOOR, RACE_STEP)),
+                   "the racing surface; waypoints every %.1f m, then every corner tighter than a "
+                   "%.1f m radius filleted (chord-cut towards its neighbours) so the lane is "
+                   "drivable by the truck's 5.3 m turning circle - the grid pose at waypoint 0 is "
+                   "pinned to the gate and no point moves more than %.1f m"
+                   % (RACE_SLOPE_MAX, RACE_CLEAR_FLOOR, RACE_STEP, RACE_MIN_RADIUS,
+                      RACE_FILLET_SHIFT)),
         "convention": {
             "frame": "three.js plan: [x, z] with x right and z toward the viewer (BeamNG y = -z)",
             "headingDeg": ("the ENGINE's yaw, i.e. three.js Object3D.rotation.y in degrees, which is "

@@ -100,7 +100,14 @@ export interface AiTuning {
 
 export const AI_TUNING: AiTuning = {
   maxSpeed: 15.5,
-  cornerG: 5.2,
+  /**
+   * Lateral budget for corners (m/s²). The tyres make ~0.61 g (6.0 m/s²) laterally on flat
+   * dirt, and the AI plans `v = sqrt(cornerG / k)` with `k` clamped to a 2.2 m radius, so the
+   * margin below the real grip is what decides whether it holds the lane or slides wide: at
+   * 5.2 m/s² it arrived at 8.4 m/s into Allegiant's 9 m-radius sweep (7.1 m/s² needed), pushed
+   * 12 m off its lane and took 40 m to rejoin. 4.2 m/s² keeps the demand under the grip.
+   */
+  cornerG: 4.2,
   brakeG: 4.6,
   lookMin: 6.0,
   lookGain: 0.26,

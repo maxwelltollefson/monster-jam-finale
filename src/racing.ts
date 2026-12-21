@@ -884,8 +884,15 @@ export class Race {
     }
     // the AI's pace comes from the bracket rating: a 1.14 truck really is quicker
     const rating = opp && !opp.isPlayer ? clamp(opp.rating, 0.7, 1.3) : 1;
+    // ...and from its lane's own length: the two lanes are planned independently around the
+    // level's gates, so one can be a few percent shorter (World Finals 25: 151.5 m against the
+    // player's 157.3 m). Equal pace over unequal distance is not a fair heat, so the AI's top
+    // speed is scaled by its own lane length / the player's: 3.7 % shorter lane, 3.7 % slower.
+    const aiLaneLen = this.lanes[Math.min(1, this.lanes.length - 1)].length;
+    const playerLaneLen = this.lanes[0]?.length ?? aiLaneLen;
+    const laneBalance = clamp(aiLaneLen / Math.max(1, playerLaneLen), 0.85, 1.15);
     this.aiDriver = new AiDriver(this.lanes[Math.min(1, this.lanes.length - 1)].path, {
-      maxSpeed: AI_BASE_SPEED * rating,
+      maxSpeed: AI_BASE_SPEED * rating * laneBalance,
     });
     this.diag.heatStarts++;
     this.phase = 'grid';
@@ -1714,29 +1721,56 @@ export function installRaceHandle(race: Race, helpers: {
       await race.skipToRound(n, force);
       return race.state();
     },
-    /** Teleport the player along its own lane at `seconds` pace and across the finish line. */
+    /**
+     * Teleport the player along its own lane at `seconds` pace, then DRIVE it over the finish
+     * line. The last stretch is deliberately not a teleport: on a closed loop the lane's final
+     * waypoint IS the finish point, so a hop that lands exactly on it never crosses the plane
+     * (asked at s > length, `pointAt` on a closed path clamps to the end) and the finish test
+     * would never run — the helper would report a lap that never finished. Ten metres of real
+     * throttle on the lane's own heading is the same segment test a driven heat uses.
+     */
     finishForTest(seconds = 6) {
       const lane = race.lanes[0];
       if (!lane) return { ok: false, error: 'no lane' };
       const total = lane.length;
       const speed = total / Math.max(0.5, seconds);
       const stepS = Math.max(1.5, speed / 60);      // metres per scripted hop
+      const RUN_IN = 10;                            // m of lane driven for real, at the line
+      // the finish only counts while the heat is running: burn the start lights first
+      for (let i = 0; i < 420 && race.phase === 'grid'; i++) {
+        helpers.stepSim(1, { forward: 0, right: 0, brake: 1, handbrake: 1 });
+      }
       // drive the polyline in hops (2 physics steps each), advancing the race clock the way a
       // real truck covering that distance would
       let s = 0;
       let t = 0;
       race.setElapsedForTest(0);
-      while (s <= total + stepS * 0.5) {
-        const p = race.lanePoint(0, Math.min(s, total + stepS * 0.5));
+      while (s < total - RUN_IN) {
+        const p = race.lanePoint(0, s);
         helpers.place(p.x, helpers.groundY(p.x, p.z) + 2.2, p.z, p.headingDeg);
         helpers.stepSim(2, { forward: 0, right: 0, brake: 0, handbrake: 0 });
         s += stepS;
         t += stepS / speed;
         race.setElapsedForTest(t);
       }
-      // a couple of extra steps past the line so the crossing is registered
-      helpers.stepSim(4, { forward: 0, right: 0, brake: 0, handbrake: 1 });
-      return { ok: true, seconds: +t.toFixed(2), state: race.state() };
+      // the run-in: on the lane, aimed at the finish line, on the throttle until the plane is
+      // crossed. The heading is the CHORD from the run-in point to the lane's end, not the local
+      // tangent there: 10 m before the line the lane can still be curving (World Finals 25 ends
+      // in a 90 deg sweep, where the tangent at s = length - 10 points 60 deg off the line and a
+      // truck held on it drives straight past the finish).
+      const p0 = race.lanePoint(0, Math.max(0, total - RUN_IN));
+      const pe = race.lanePoint(0, total);
+      const chord = (Math.atan2(pe.x - p0.x, pe.z - p0.z) * 180) / Math.PI;
+      helpers.place(p0.x, helpers.groundY(p0.x, p0.z) + 2.2, p0.z, chord);
+      helpers.stepSim(3, { forward: 0, right: 0, brake: 1, handbrake: 1 });
+      for (let k = 0; k < 40 && race.playerTime === null; k++) {
+        helpers.stepSim(20, { forward: 1, right: 0, brake: 0, handbrake: 0 });
+      }
+      const crossed = race.playerTime !== null;
+      return {
+        ok: crossed, seconds: +race.elapsed.toFixed(2), crossed,
+        state: race.state(),
+      };
     },
     exit() { race.exit(); return race.state(); },
     async rematch() { await race.startBracket({ fresh: true }); return race.state(); },
