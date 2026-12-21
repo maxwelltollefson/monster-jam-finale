@@ -556,8 +556,48 @@ const BUMP_SOFT = 0.030;
 const BUMP_ZONE = 0.080;
 /** N — what that rubber stop saturates at (on top of the 36.9 kN the gas law makes at the stop). */
 const BUMP_FORCE = 14000;
+/** N — the solid-rubber rate BEYOND the stop (zero at suspMin, saturating here). See suspensionForceAt. */
+const BUMP_DEEP_FORCE = 220000;
 /** N/m — runaway guard on the secant stiffness (50 kN over a 0.05 m lever is 1 MN/m). */
 const K_SECANT_MAX = 1.5e6;
+
+// ------------------------------------------------- ZERO STIFFNESS IS A RIGID STRUT ----
+// THIS IS THE "LAUNCH AND CORKSCREW" BUG. Jolt's ESpringMode_StiffnessAndDamping does NOT
+// interpret a zero stiffness as "no force". VehicleConstraint::InitializeVelocityConstraints
+// copies our numbers straight through (stiffness = settings->mSuspensionSpring.mStiffness,
+// damping = ...) and hands them to AxisConstraintPart::CalculateConstraintPropertiesWithStiffnessAndDamping,
+// which does:
+//     if (inStiffness > 0.0f || inDamping > 0.0f)   ->  soft spring, impulse = force x dt
+//     else                                          ->  mEffectiveMass = 1/inv_effective_mass
+//                                                       (a HARD velocity constraint, bias 0,
+//                                                        impulse limit FLT_MAX)
+// (AxisConstraintPart.h: "Turns to a hard limit when inSpringSettings has stiffness /
+//  frequency = 0".) A hard constraint there means: the suspension can never compress, and the
+// whole approach velocity at that tyre contact point is cancelled in ONE step, whatever force
+// the rest of the truck is under.
+//
+// Every blend in this file deliberately fades the gas force to ZERO — the top-out ramp
+// (suspensionForceAt returns 0 at full droop), the contact blend (CONTACT_TAU_OUT), and the
+// load-path blend (a shock lying on its side carries nothing, LOAD_PATH_LO). So the wheels that
+// this file says are carrying NOTHING were the ones Jolt turned into infinitely rigid struts -
+// exactly the wheels whose contact normal is far from the body's up axis (a steep ramp face, a
+// bank, a prop's side, a crush car, a wheelie's rear wheel, a truck on its flank). Measured on a
+// 220-episode suite (wheelies, nose-dives, crests, obstacle sides, wreck hits): single-step
+// d(vy) up to 33 m/s and d(omega) up to 30 rad/s, always on a wheel whose commanded force was
+// 0-600 N -- 6-180 kN s of impulse out of a step where this file asked for nothing. Reproduced
+// standalone (place the truck pitched 24.4 deg nose-down at 12.4 m/s on the platform ramp,
+// 0.54 m clear of the dirt, no hard point, no chassis contact): step 1 gives d(vy) +15.1 m/s and
+// d(omega) +25.0 rad/s with the front shocks commanding 19.6 kN / 20.1 kN and wheels 2-3 at zero.
+// (The flank rest is untouched by this: a truck placed at 92 deg still settles at 89.5 deg with
+// peak |omega| 0.42 rad/s and 0.03 m/s of vertical speed, before and after.)
+//
+// THE FIX: never hand Jolt a stiffness of zero. The soft path is chosen on `stiffness > 0`, and
+// the impulse it produces is dt^2 k / (1 + inv_eff dt^2 k) x bias -> 0 as k -> 0, so a 1 N/m
+// floor costs nothing (measured: the residual force on a blended-out wheel is < 2 N) while
+// keeping the wheel a spring with no force instead of a rigid leg. Nothing else changes: the gas
+// law, the bump stop, the damper, the anti-roll bars, the load-path and flank blends and every
+// handling number are untouched.
+const SUSP_STIFFNESS_FLOOR = 1.0;      // N/m — keeps Jolt on its SOFT suspension path (see above)
 
 // ---------------------------------------------------------------- roll damper ----
 //
@@ -736,6 +776,14 @@ export function suspensionForceAt(
   let f = gasSpringForce(softLen, hz, staticCornerLoad, rideOffsetM) * droop;
   const pen = (minLenM + BUMP_ZONE - lenM) / BUMP_ZONE;
   if (pen > 0) f += BUMP_FORCE * (pen * pen) / (1 + pen * pen);
+  // PAST THE STOP the rubber is nearly solid, and this is now the ONLY thing that arrests a
+  // bottom-out: Jolt's rigid max-up strut used to catch the wheel for us at suspMin (that is what
+  // SUSP_STIFFNESS_FLOOR removed, and a 3 m drop then went 0.228 -> 0.156 m of travel). The stop
+  // carries a real solid-rubber rate instead: zero at suspMin (continuous), ~50 kN a wheel 0.045 m
+  // in, saturating at BUMP_DEEP_FORCE. Nothing above suspMin is touched, so every handling number
+  // measured off the stop is unchanged.
+  const deep = (minLenM - lenM) / BUMP_ZONE;
+  if (deep > 0) f += BUMP_DEEP_FORCE * (deep * deep) / (1 + deep * deep);
   return Number.isFinite(f) ? f : 0;
 }
 
@@ -2053,7 +2101,10 @@ export function createTruck(
       const lever = Math.max(0.05, refLen - Lraw);
       spring.mMode = Jolt.ESpringMode_StiffnessAndDamping;
       spring.mDamping = 0;                 // the shock's valving is the force below (see damperForce)
-      spring.mStiffness = Number.isFinite(fCmd) ? Math.min(fCmd / lever, K_SECANT_MAX) : 0;
+      // NEVER 0: a zero stiffness is not "no force" in Jolt, it is a rigid strut (see the
+      // SUSP_STIFFNESS_FLOOR block above). The floor is 1 N/m, i.e. under 2 N of residual force.
+      const kSecant = Number.isFinite(fCmd) ? Math.min(fCmd / lever, K_SECANT_MAX) : 0;
+      spring.mStiffness = Math.max(SUSP_STIFFNESS_FLOOR, kSecant);
 
       // ---- 5. THE DAMPER: a force on the chassis at the tyre contact, asymmetric and digressive,
       //         scaled by the same blends so it cannot appear or vanish in a step.
