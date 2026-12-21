@@ -34,6 +34,22 @@
  *    each placed prop's real world bounds against the terrain under it and either hides it
  *    (nothing above the dirt), seats it (its lowest point floats above the dirt — lowered until
  *    it touches), or leaves it alone (Allegiant's props are deliberately buried up to 1.96 m).
+ *
+ *    THE LEVEL'S OWN `hidden: true` WINS over both of those. Glendale WF Custom Skills lists 160
+ *    TSStatics: 17 are its real furniture (11 ATLTrenchBoxColorB, 4 MJPipe, 1 MetalRamp26 and the
+ *    stadium shell) and 143 are RampPack ramp pieces the level author hid — `hidden: true`, with
+ *    `isRenderEnabled: false` on every TSStatic in the file so that flag tells us nothing. The
+ *    level's ramps are the SCULPTED DIRT (its 470 DecalRoad splines paint the yellow/blue decks
+ *    and the white curbing on it), and the hidden ramp pieces are the leftover forms: stretched
+ *    8-12x on one axis, poking up to 4 m out of the dirt they were replaced by, plus seven
+ *    `ramp_rampbase_medium` at x 108.2 that stand 12.6 m above the east bank as 52 m slabs.
+ *    Measured on the rendered meshes against terrain.json, 151 of the 159 placements showed
+ *    something above the dirt — 9 140 m2 of untextured taupe panel across the whole course
+ *    (the "weird walls and stuff on the ramps" report). `polishPropPlacement({ levelHidden })`
+ *    hides them before anything else looks at them: no draw, no collider, no shadow — and the
+ *    arena's `props.levelHidden` counter says how many. Four levels' props.json carry the flag
+ *    (only Glendale's placements are hidden in the source), so Allegiant and World Finals 25 keep
+ *    exactly the props they had.
  */
 import * as THREE from 'three';
 import { TerrainGrid, terrainFootprint } from './trackTerrain';
@@ -116,8 +132,13 @@ export function dressImportedProp(root: THREE.Object3D): DressedStats {
 
 export type PropPlacement = 'kept' | 'seated' | 'hidden';
 
+/** Why a placement was hidden. */
+export type PropHideReason = '' | 'level-hidden' | 'buried';
+
 export interface PlacementResult {
   action: PropPlacement;
+  /** Which rule decided the action ('' = nothing to do). */
+  reason: PropHideReason;
   /** Terrain height at the prop's footprint centre (m). */
   ground: number;
   /** How far the prop was lowered to seat it (m), 0 when it was not moved. */
@@ -134,10 +155,14 @@ export interface PlacementResult {
  * lower what floats, leave everything else exactly where the level put it.
  *
  * `root` must already carry its final position / rotation / scale (its matrixWorld is read).
+ *
+ * `levelHidden` is the level's own `hidden: true` on the TSStatic it came from, and it comes
+ * FIRST: a level hides a placement it does not draw, and those are exactly the pieces the level
+ * has already superseded with its sculpted dirt (see the note above `polishPropPlacement`).
  */
 export function polishPropPlacement(
   root: THREE.Object3D, grid: TerrainGrid,
-  opts: { hideBelow?: number; seatGap?: number; sink?: number } = {},
+  opts: { hideBelow?: number; seatGap?: number; sink?: number; levelHidden?: boolean } = {},
 ): PlacementResult {
   const hideBelow = opts.hideBelow ?? 0.05;   // top this far under the dirt -> invisible, hide
   const seatGap = opts.seatGap ?? 0.04;       // floating by more than this -> seat it
@@ -146,7 +171,7 @@ export function polishPropPlacement(
   root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(root);
   const res: PlacementResult = {
-    action: 'kept', ground: 0, dropped: 0, float: 0, proud: 0,
+    action: 'kept', reason: '', ground: 0, dropped: 0, float: 0, proud: 0,
     box: {
       min: [box.min.x, box.min.y, box.min.z],
       max: [box.max.x, box.max.y, box.max.z],
@@ -163,10 +188,19 @@ export function polishPropPlacement(
   res.proud = box.max.y - fp.centre;
   res.float = box.min.y - fp.min;
 
+  if (opts.levelHidden) {
+    // the level hid this placement: it is not part of the level's art, so it is neither drawn
+    // nor collided (the level's own dirt is the ramp there)
+    root.visible = false;
+    res.action = 'hidden';
+    res.reason = 'level-hidden';
+    return res;
+  }
   if (res.proud <= -hideBelow) {
     // nothing of it stands above the dirt the level sculpted over it
     root.visible = false;
     res.action = 'hidden';
+    res.reason = 'buried';
     return res;
   }
   if (res.float > seatGap) {

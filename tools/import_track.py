@@ -1954,6 +1954,12 @@ def import_level(zip_path: str, level: str, ter_name: str, track_id: str | None,
                 raw_placements.append({
                     "key": key, "member": member, "shape": shape, "pos": pos,
                     "rm": o.get("rotationMatrix"), "scale": PL.scale_of(o), "group": g,
+                    # the level's own `hidden: true`: it does not draw this placement (Glendale's
+                    # 143 leftover RampPack ramp pieces, superseded by its sculpted dirt). Every
+                    # TSStatic in these files has isRenderEnabled:false, so `hidden` is the only
+                    # per-placement visibility flag there is. The arena hides these through
+                    # trackPolish.polishPropPlacement({ levelHidden }) — no draw, no collider.
+                    "levelHidden": bool(o.get("hidden", False)),
                 })
     # A level that parks a whole prop set at one spot (36 light stands at exactly the same
     # position, rotation and scale, as Allegiant 2026 Racing does) would draw a pile in the middle
@@ -1982,6 +1988,11 @@ def import_level(zip_path: str, level: str, ter_name: str, track_id: str | None,
         raw_placements = kept
     log("  props: %d TSStatic instance(s) in %d candidate model(s) after the size/position gates"
         % (len(raw_placements), len({p_["key"] for p_ in raw_placements})))
+    n_level_hidden = sum(1 for p_ in raw_placements if p_.get("levelHidden"))
+    if n_level_hidden:
+        log("  props: %d of them are marked hidden in the level (not drawn, no collider: the level's"
+            " own dirt supersedes them) — `levelHidden`, honoured by trackPolish.polishPropPlacement"
+            % n_level_hidden)
 
     glb_urls, glb_report = {}, []
     if do_props and raw_placements:
@@ -2113,6 +2124,8 @@ def import_level(zip_path: str, level: str, ter_name: str, track_id: str | None,
         if not uniform:
             e["scaleRaw"] = [r(v) for v in s]              # BeamNG order (x, y, z)
             e["scaleVec"] = [r(s[0]), r(s[2]), r(s[1])]    # three order (x, y, z)
+        if p_.get("levelHidden"):
+            e["levelHidden"] = True                        # the level itself hides this placement
         if rec:
             e["tris"] = rec.get("tris")
             e["sizeM"] = rec.get("sizeM")
@@ -2132,7 +2145,9 @@ def import_level(zip_path: str, level: str, ter_name: str, track_id: str | None,
     props_doc["propsNote"] = (
         "converted props carry a `url` (this track's props/ folder) and a `rot3` 3x3 rotation in "
         "the three.js frame plus a `scaleVec` when the level scales them non-uniformly; `collide` "
-        "says whether the arena should build static colliders from the mesh")
+        "says whether the arena should build static colliders from the mesh; `levelHidden` means "
+        "the level itself marks that TSStatic hidden:true — it is not part of the level's art "
+        "(the level's sculpted dirt supersedes it), so it is neither drawn nor collided")
     with open(os.path.join(out_dir, "props.json"), "w", encoding="utf-8") as fh:
         json.dump(props_doc, fh, indent=1)
         fh.write("\n")

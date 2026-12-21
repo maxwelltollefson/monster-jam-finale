@@ -22,19 +22,59 @@ const BTN_ID = 'mj-track-btn';
 const OVERLAY_ID = 'mj-track-overlay';
 
 const CSS = `
+/* The TRACKS pill lives at the TOP of the screen, never in the pedal zone. On an iPhone the touch
+   pedals own the bottom-right column (at 844x390 GAS is y 92..220 and BRAKE y 242..370, x 710..830)
+   and the old bottom-right pill sat at y 332..376 across x 710..830 — i.e. on top of the bottom
+   38 px of BRAKE, so a thumb reaching for the brake could hit TRACKS. Free top spots, measured
+   with elementFromPoint at 390x844, 844x390 and 667x375 (safe-area vars simulated):
+     portrait   under the HUD title, right of the #chassis panel:  x 160..378, y 126..170
+                (126 = #title's worst-case bottom 125 with a 34-char truck + 25-char track name)
+     landscape  the top row, left of #scoreBadge (98 px) and clear of #steerMode (y 44..84):
+                y 12..56, right edge at 100vw - 124
+     race       body.mj-racing hides #title/#chassis/#scoreBadge and lays the #mjRaceHud strip
+                across the screen at y 92..191, so on a phone in portrait the pill moves up into
+                the empty top-right corner beside the clock (118 px wide, label over name).
+   min-height 44 px, padded by var(--safe-*), and it still shows the track name. */
 #${BTN_ID} {
-  position: fixed; right: calc(14px + var(--safe-r, 0px)); bottom: calc(14px + var(--safe-b, 0px));
-  z-index: 46; display: flex; align-items: center; gap: 8px; padding: 10px 14px;
+  position: fixed; z-index: 46; display: flex; align-items: center; gap: 8px; overflow: hidden;
+  top: calc(126px + var(--safe-t, 0px)); right: calc(12px + var(--safe-r, 0px));
+  max-width: min(218px, calc(100vw - 172px - var(--safe-l, 0px) - var(--safe-r, 0px)));
+  min-height: 44px; padding: 8px 12px;
   background: rgba(8,10,14,.62); border: 1px solid rgba(255,255,255,.14); border-radius: 12px;
   color: #fff; font: inherit; font-size: 10px; font-weight: 800; letter-spacing: 3px;
   text-transform: uppercase; cursor: pointer; backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px); transition: border-color .15s, background .15s;
 }
 #${BTN_ID}:hover { background: rgba(255,255,255,.10); border-color: rgba(255,212,0,.45); }
-#${BTN_ID} .mj-tr-dot { width: 7px; height: 7px; border-radius: 50%; background: #ffd400;
+#${BTN_ID} .mj-tr-dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: #ffd400;
   box-shadow: 0 0 10px rgba(255,212,0,.8); }
-#${BTN_ID} .mj-tr-cur { opacity: .55; letter-spacing: 1.6px; font-weight: 700; max-width: 34vw;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#${BTN_ID} .mj-tr-txt { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; }
+/* The label never shrinks: when the pill has to give up width it is the track name that
+   ellipsises, never "TRACKS" (flex-shrink on both split the shortfall and the label lost half its
+   letters on a 667 px landscape screen). */
+#${BTN_ID} .mj-tr-lbl { flex: 0 0 auto; white-space: nowrap; }
+#${BTN_ID} .mj-tr-cur { flex: 0 1 auto; min-width: 0; opacity: .55; letter-spacing: 1.6px;
+  font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The clock is centred with left:50% and so ignores the side insets: a notch in landscape pulls
+   the pill left by --safe-r, and the width cap has to follow or it runs over the clock. */
+@media (orientation: landscape) {
+  #${BTN_ID} {
+    top: calc(12px + var(--safe-t, 0px)); right: calc(124px + var(--safe-r, 0px));
+    max-width: min(230px, calc(50vw - 194px - var(--safe-r, 0px)));
+    gap: 6px; padding: 8px 10px;
+  }
+  #${BTN_ID} .mj-tr-txt { gap: 6px; }
+}
+/* phone portrait in a race: the corner beside the clock is 126 px wide, so the pill stacks the
+   label over the name to keep both inside it */
+@media (orientation: portrait) and (max-width: 520px) {
+  body.mj-racing #${BTN_ID} {
+    top: calc(12px + var(--safe-t, 0px));
+    max-width: calc(118px - var(--safe-r, 0px));
+  }
+  body.mj-racing #${BTN_ID} .mj-tr-txt { flex-direction: column; align-items: flex-start; gap: 1px; }
+  body.mj-racing #${BTN_ID} .mj-tr-cur { max-width: 100%; font-size: 9px; letter-spacing: 1.2px; }
+}
 
 #${OVERLAY_ID} {
   position: fixed; inset: 0; z-index: 48; display: flex; align-items: center; justify-content: center;
@@ -170,8 +210,12 @@ function build(): void {
   btn.id = BTN_ID;
   btn.setAttribute('type', 'button');
   btn.appendChild(el('span', 'mj-tr-dot'));
-  btn.appendChild(el('span', undefined, 'Tracks'));
-  btn.appendChild(el('span', 'mj-tr-cur', trackLabel(selectedTrackId())));
+  // The label and the track name share one wrapper so the narrow top-corner variant (portrait,
+  // race) can stack them under 118 px; `.mj-tr-cur` is still the node the refresh paths look up.
+  const txt = el('span', 'mj-tr-txt');
+  txt.appendChild(el('span', 'mj-tr-lbl', 'Tracks'));
+  txt.appendChild(el('span', 'mj-tr-cur', trackLabel(selectedTrackId())));
+  btn.appendChild(txt);
   // NOT `open()`: a bare `open()` is the global `window.open`, so the button opened a new BLANK
   // TAB instead of the picker — the "the tracks button ... just opens a blank page" report.
   btn.addEventListener('click', () => { void openTrackPicker(); });

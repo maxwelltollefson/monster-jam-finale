@@ -55,7 +55,23 @@ export const TRUCK = {
   // (a 940 N·m crank torque in 1st is the tipping point: above it the excess goes into wheelspin).
   // If the terrain body's friction is ever raised off the Jolt default 0.20 (arena.ts /
   // trackTerrain.ts set no mFriction), this number scales up with it.
-  fMaxTorque: 1280,      // N·m (~775 lb-ft at the crank; the 5:1 hub reduction is in diffRatio)
+  //
+  // 1280 -> 1500 N·m ("the truck does not have enough grunt down low; it is a blown 540 big
+  // block"): 1106 lb-ft, the blown-540 neighbourhood, and the curve below is reshaped to match
+  // (see TORQUE_CURVE — near-peak torque from 1800 rpm, flat 1.00 from 2800 to 5200).
+  // Measured on the flat lane at (32,-52) heading +Z, 120 Hz, dead stop then full throttle:
+  //   crank N·m   1200  1800  2500  4000  5500  7000
+  //   1280        1197  1258  1280  1280  1220  1024
+  //   1500        1418  1425  1471  1500  1444  1200
+  //   0-28 mph    2.16 -> 1.99 s      0-45 mph  4.42 -> 3.54 s      5 s speed 48.3 -> 55.6 mph
+  //   0-28 with the throttle-only path (inputs.ts pedal + standing-start ramp) 2.16 -> 2.05 s
+  //   0-45 is where the extra torque still buys something: 3rd gear is torque-limited (28 kN of
+  //   thrust against 41 kN of grip), the launch is not.
+  // 0-28 IS AT THE TIRE LIMIT: applying +15 % / +30 % torque through the tuning panel leaves it
+  // at 1.97 / 1.99 s while 0-45 keeps falling (3.53 -> 3.25 -> 3.25 s) and the 5 s speed climbs
+  // 55.6 -> 58.5 -> 61.1 mph. A traction limiter was built and measured out (see the note at the
+  // bottom of the ENGINE block); the next lever for the launch is GRIP_SCALE, not the crank.
+  fMaxTorque: 1500,      // N·m (~1106 lb-ft at the crank; the 5:1 hub reduction is in diffRatio)
   idleRPM: 1200,
   maxRPM: 7000,
   gearRatios: [2.46, 1.46, 1.0],
@@ -135,17 +151,47 @@ let prevPedal = 0;
 //   rev limiter: a fuel cut (LIMITER_CUT) in drive(), not just Jolt's hard rpm clamp — the engine
 //   bounces off 7000 rpm instead of sitting pinned on it, which is also what the audio's limiter
 //   and any rpm-driven effect wants to see.
+//
+//   A LAUNCH TRACTION LIMITER WAS BUILT AND MEASURED OUT — don't rebuild it without new numbers.
+//   With 1500 N·m the crank can put 82 kN of thrust through 1st gear against ~41 kN of grip, so a
+//   slip-feedback throttle cap (feedforward = mu_eff x weight x tire radius / gear ratio, trimmed
+//   on the measured slip of the wheels on the ground) looks like the obvious fix. It was tried
+//   both ways round (proportional 0.35 floor, and the feedforward cap with an integral trim) and
+//   every version made the launch SLOWER: 0-28 mph 2.16 -> 3.06 s at a 0.54 cap. The reason is in
+//   Jolt's own numbers, measured live: thrust is monotonic in the pedal — 13.5 / 19.1 / 26.4 /
+//   32.6 / 33.5 kN at 0.3 / 0.5 / 0.7 / 0.9 / 1.0 throttle in 1st — so cutting the pedal only
+//   takes thrust away. At full throttle the tires sit on the clamp of the longitudinal friction
+//   curve's tail (0.66 mu of their 0.78 mu peak) and that is the most thrust this surface gives.
+//   A rear-biased centre diff (35/65 and 25/75 through mEngineTorqueRatio) was measured too:
+//   0-28 2.041 / 2.129 s against 2.041 s at the stock 50/50 (Jolt's own mDifferentialLimitedSlip
+//   Ratio 1.4 already sends the torque to the slower axle), so the split stays stock.
 const ENGINE_INERTIA = 0.90;            // kg m² — crank + blower + flywheel
 const ENGINE_ANGULAR_DAMPING = 0.35;    // 1/s — parasitic drag, always on
 const ENGINE_OVERRUN = 1.25;            // 1/s — closed-throttle spin-down with the clutch open
 const LIMITER_CUT_TIME = 0.10;          // s of fuel cut at the limiter (~5 Hz bounce)
 const LIMITER_HYSTERESIS = 40;          // rpm below mMaxRPM the limiter re-arms at
 const CLUTCH_STRENGTH = 55;             // N m per rad/s of clutch slip at full engagement
-const GEAR_SWITCH_TIME = 0.14;          // s with zero clutch torque on a shift (was 0.26)
-const CLUTCH_RELEASE_TIME = 0.10;       // s for the clutch to come back in after a shift (was 0.18)
-/** Normalized torque curve: [rpm, fraction of mMaxRPM -> torque fraction of mMaxTorque]. */
+// Both are SHORTER since the 1500 N·m tune: a shift is dead time in the middle of the 0-28 and
+// 0-45 runs (the 1->2 change happens at ~24-25 mph, right inside the 0-28 window), and 0.14 s of
+// zero torque plus a 0.10 s clutch ramp was a tenth of the whole run. 0.07 + 0.06 leaves the
+// engine free for 0.07 s; at the 0.90 kg m² crank's 14 300 rpm/s that is ~1000 rpm of run-away
+// from the 5400 rpm shift point, still under the limiter (measured: one limiter sample in a 5 s
+// launch, same as before the change; 0-45 3.91 -> 3.54 s, 0-28 2.04 -> 1.99 s).
+const GEAR_SWITCH_TIME = 0.07;          // s with zero clutch torque on a shift (was 0.14, 0.26 before)
+const CLUTCH_RELEASE_TIME = 0.06;       // s for the clutch to come back in after a shift (was 0.10, 0.18 before)
+/**
+ * Normalized torque curve: [rpm, fraction of mMaxRPM -> torque fraction of mMaxTorque].
+ *
+ * BLOWN 540, NOT A TURBO MOTOR. The old curve was 0.90 at 900 rpm and did not reach 1.00 until
+ * 2200 (0.86 at zero), i.e. a 29 % hole under the powerband; a roots-blown big block makes its
+ * torque almost flat from just off idle. Now: 0.945 at the 1200 rpm idle, 0.95 by 1820 rpm (0.26
+ * of maxRPM), 1.00 flat from 2800 to 5200 (0.40-0.74), then 0.90 at 6000 and 0.80 at the 7000
+ * limiter so the redline is still a soft ceiling. X is rpm / mMaxRPM — Jolt clamps anything past
+ * the end of the curve, and the numbers are rpm here only because the loop divides by maxRPM.
+ */
 const TORQUE_CURVE: [number, number][] = [
-  [0, 0.86], [900, 0.90], [1500, 0.97], [2200, 1.00], [4500, 1.00], [6000, 0.93], [7000, 0.80],
+  [0, 0.90], [1200, 0.945], [1820, 0.95], [2100, 0.955], [2800, 1.00], [5200, 1.00],
+  [6000, 0.90], [7000, 0.80],
 ];
 
 // ----------------------------------------------------------------- tuning ----
@@ -1892,9 +1938,10 @@ export function createTruck(
   ctrl.mEngine.mAngularDamping = ENGINE_ANGULAR_DAMPING;
   const tq = ctrl.mEngine.mNormalizedTorque;
   tq.Clear();
-  // X is rpm / mMaxRPM (0..1), Y is the fraction of mMaxTorque. Blower curve: nearly full torque
-  // just off idle (0.90 at 900 rpm, 0.97 by 1500), flat 1.00 from 2200 to 4500, then falling to
-  // 0.80 at the 7000 rpm redline so the limiter is a soft ceiling rather than a cliff.
+  // X is rpm / mMaxRPM (0..1), Y is the fraction of mMaxTorque. Blown-540 curve (see TORQUE_CURVE):
+  // nearly full torque just off idle (0.945 at the 1200 rpm idle, 0.95 by 1820), flat 1.00 from
+  // 2800 to 5200, then falling to 0.90 at 6000 and 0.80 at the 7000 rpm redline so the limiter is
+  // a soft ceiling rather than a cliff.
   for (const [rpm, y] of TORQUE_CURVE) tq.AddPoint(rpm / TRUCK.maxRPM, y);
 
   ctrl.mTransmission.mMode = Jolt.ETransmissionMode_Auto;
@@ -1909,12 +1956,15 @@ export function createTruck(
   // gear reports ratio -2.18 and the truck backs up: 8.9 mph at 1 s, 12.8 mph at 1.33 s, 20.2 mph
   // at 2 s from a standstill. Forward (gear 1, ratio 2.46) is untouched.
   ctrl.mTransmission.mReverseGearRatios.push_back(-TRUCK.reverseRatio);
-  // Shift a little earlier (6650 -> 6300) and quicker: a shift is 0.14 s of zero clutch torque plus
-  // a 0.10 s clutch release. The release is the window where the engine is NOT connected to the
-  // wheels, so it is the one part of a shift where the rpm can run away from the tire speed:
-  // measured 6878 rpm against 4103 rpm at the wheels in the old 0.44 s window, 6300 / 3800 now.
+  // Shift a little earlier (6650 -> 6300) and quicker: a shift is GEAR_SWITCH_TIME of zero clutch
+  // torque plus a CLUTCH_RELEASE_TIME clutch release (0.07 + 0.06 s now; 0.14 + 0.10 s before the
+  // 1500 N·m tune). The release is the window where the engine is NOT connected to the wheels, so
+  // it is the one part of a shift where the rpm can run away from the tire speed: measured 6878
+  // rpm against 4103 rpm at the wheels in the old 0.44 s window, 6300 / 3800 on the 0.24 s one,
+  // and with the 0.07 s switch the free-rev is ~1000 rpm so a launch still touches the limiter
+  // only once, exactly as it did before.
   // Gear ratios and diffRatio are untouched, so 7000 rpm in 3rd is still 7000/18.65 = 375 wheel
-  // rpm = 32.9 m/s = 73.7 mph.
+  // rpm = 32.9 m/s = 73.7 mph, and cruise at 30 mph is still ~4160 rpm in 2nd.
   ctrl.mTransmission.mShiftUpRPM = 5400;
   ctrl.mTransmission.mShiftDownRPM = 3000;
   ctrl.mTransmission.mSwitchTime = GEAR_SWITCH_TIME;

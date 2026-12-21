@@ -807,6 +807,12 @@ interface AuthoredProp {
   scaleVec?: [number, number, number];
   /** false = visual only: no Jolt collider is built from the mesh. */
   collide: boolean;
+  /**
+   * true = the level itself marks this TSStatic `hidden: true`, i.e. it is NOT part of the level's
+   * art (Glendale's 143 hidden RampPack ramp pieces, superseded by its sculpted dirt). The polish
+   * pass hides it before anything else: no draw, no collider, no shadow.
+   */
+  levelHidden?: boolean;
 }
 
 const AUTHORED_PROPS: AuthoredProp[] = [
@@ -865,6 +871,10 @@ async function readAuthoredProps(url: string, fallback: boolean): Promise<Author
       scaleVec: Array.isArray(sv) && sv.length === 3
         ? [Number(sv[0]), Number(sv[1]), Number(sv[2])] as [number, number, number] : undefined,
       collide: e.collide !== false,
+      // a placement the level marks hidden is not part of its art (Glendale's 143 leftover
+      // RampPack ramp pieces): accepted from the importer's `levelHidden` or parse_level's own
+      // `hidden`. No other track's props.json sets either, so nothing else changes.
+      levelHidden: e.levelHidden === true || e.hidden === true,
     });
   }
   return out.length ? out : (fallback ? AUTHORED_PROPS : []);
@@ -889,7 +899,6 @@ async function readAuthoredWrecks(url: string, fallback: boolean): Promise<Autho
 // Dressing props around the field: [x, z, yaw, scale, url]. Their y is sampled from the terrain.
 const M_BARRIER = './assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf';
 const M_TYRE = './assets/models/old_tyre/old_tyre_1k.gltf';
-const M_BARRICADE = './assets/models/prop-barricade/barricade.glb';
 
 const DRESSING: [number, number, number, number, string][] = [
   [-26.0, 14.0, 0.2, 1, M_BARRIER],
@@ -901,18 +910,14 @@ const DRESSING: [number, number, number, number, string][] = [
   [27.4, -11.6, 0.9, 0.65, M_TYRE],
   [-26.5, 9.5, 0.8, 1.15, './assets/models/covered_car/covered_car_1k.gltf'],
   [26.0, 13.5, -0.6, 1.1, './assets/models/portable_searchlight/portable_searchlight_1k.gltf'],
-  [-8.0, 17.6, 0, 1, M_BARRICADE],
-  [-4.4, 17.6, 0, 1, M_BARRICADE],
-  [4.4, 17.6, 0, 1, M_BARRICADE],
-  [8.0, 17.6, 0, 1, M_BARRICADE],
-  [-14.0, 17.6, 0, 1, M_BARRICADE],
-  [14.0, 17.6, 0, 1, M_BARRICADE],
-  // the two south barricades used to stand at (0, -17.4) and (4, -17.4): with the real terrain that
-  // is the south approach slope (0.68 m and climbing), so they moved out onto flat dirt
-  [0.0, -21.5, Math.PI, 1, M_BARRICADE],
-  [4.0, -21.5, Math.PI, 1, M_BARRICADE],
+  // The A-frame road barricades (prop-barricade/barricade.glb, material 'traffic_barricade') that
+  // stood here are gone: eight of them — a row of six along z 17.6 at x -14 .. 14 across the
+  // middle of the dirt, plus two at z -21.5 by the school bus and the wreck row (the previous
+  // round had already moved those two off the south slope). They read as traffic fencing in the
+  // middle of the course. Nothing else in the dressing changed: the concrete road barriers, tyre
+  // stacks, covered car, searchlight, clumps and the authored miniflip/pipe/trenchbox stay.
   // (the five cone clusters that stood at (-16, 15.2), (16, 15), (24.5, -10), (0, 31) and
-  //  (-20, -16.4) are gone: no traffic cones on the track)
+  //  (-20, -16.4) are gone too: no traffic cones on the track)
 ];
 
 // Optional Cookies wrecks: [x, z, yaw]. Verified flat on the real terrain (whole footprint within
@@ -1027,12 +1032,14 @@ export interface Arena {
     ready: boolean;
     /** Props hidden because the level's own dirt buries them completely (no draw, no collider). */
     hidden: number;
+    /** Of those, the ones the LEVEL marks `hidden: true` — not part of its art at all. */
+    levelHidden: number;
     /** Props lowered onto the dirt because they floated above it. */
     seated: number;
     /** Untextured prop materials re-dressed with a dust-toned albedo (trackPolish.ts). */
     dressed: number;
     /** Per-prop placement decisions, for the headless checks. */
-    placement: { model: string; action: string; dropped: number; float: number; proud: number }[];
+    placement: { model: string; action: string; reason: string; dropped: number; float: number; proud: number }[];
   };
   /**
    * The soft arena boundary (see "soft boundary" above): the limits it keeps, the spring-damper
@@ -1121,7 +1128,7 @@ export function createArena(
   // The authored prop colliders (filled in `ready`, once each GLB has been placed).
   const props: Arena['props'] = {
     colliders: [], bodiesBefore: 0, bodiesAfter: 0, friction: PROP_FRICTION, ready: false,
-    hidden: 0, seated: 0, dressed: 0, placement: [],
+    hidden: 0, levelHidden: 0, seated: 0, dressed: 0, placement: [],
   };
 
   // Under-terrain safety floor with its top at y 0: the terrain minimum is 0 and the dirt floor
@@ -1376,7 +1383,7 @@ export function createArena(
     // (the list + the GLB downloads were started at the top of ready() — see step 0)
     const placedProps = await placedPropsP;
     props.bodiesBefore = bodyCount(ctx);
-    const placement: { model: string; action: string; dropped: number; float: number; proud: number }[] = [];
+    const placement: { model: string; action: string; reason: string; dropped: number; float: number; proud: number }[] = [];
     for (const { p, object } of placedProps) {
       if (!object) { console.warn('[props] not placed, no collider:', p.model); continue; }
       if (p.scaleVec) {
@@ -1400,17 +1407,20 @@ export function createArena(
       }
       // The polish pass (trackPolish.ts): dust-tone the untextured materials a converted BeamNG
       // prop arrives with (0.8 grey, metalness 0.5, no map — the "pale" read), then settle the
-      // prop on the dirt: entirely buried placements are hidden, hovering ones are lowered.
-      // Allegiant's props are textured and deliberately buried, so neither rule touches them.
+      // prop on the dirt: a placement the LEVEL marks hidden is dropped outright (no draw, no
+      // collider — Glendale's 143 leftover RampPack ramp pieces, replaced by its sculpted dirt),
+      // one the dirt buries completely is hidden, and a hovering one is lowered.
+      // Allegiant's props are textured and deliberately buried, so none of the rules touch them.
       const dressed = dressImportedProp(object);
-      const placed = polishPropPlacement(object, grid);
+      const placed = polishPropPlacement(object, grid, { levelHidden: p.levelHidden });
       placement.push({
-        model: p.model, action: placed.action,
+        model: p.model, action: placed.action, reason: placed.reason,
         dropped: +placed.dropped.toFixed(3), float: +placed.float.toFixed(3), proud: +placed.proud.toFixed(3),
       });
       if (dressed.materials > 0) props.dressed += dressed.materials;
       if (placed.action === 'hidden') {
         props.hidden += 1;
+        if (placed.reason === 'level-hidden') props.levelHidden += 1;
         scene.remove(object);
         continue;                             // nothing visible: no collider either
       }
@@ -1428,6 +1438,7 @@ export function createArena(
       props: props.colliders.length,
       placed: placedProps.filter((x) => x.object).length,
       hidden: props.hidden,
+      levelHidden: props.levelHidden,
       seated: props.seated,
       dressedMaterials: props.dressed,
       bodies: addedBodies,
