@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { initPhysics, PhysicsCtx } from './physics';
 import { loadMaterials, Materials } from './assets';
 import { createArena } from './arena';
+import type { Arena } from './arena';
 import {
   DEFAULT_TRACK_ID, clearTrackFailure, loadTrackDef, readTrackFailure, rememberTrackFailure,
   selectedTrackId, setSelectedTrackId, trackDisplayName,
@@ -36,7 +37,7 @@ import { rolloverAssistStep } from './rolloverAssist';
 import { batchWheels, mergeStaticByMaterial, mergeSummary } from './truckMerge';
 import type { WheelBatch } from './truckMerge';
 import { Race, installRaceHandle } from './racing';
-import { bootElapsed, bootStage, installBootHeartbeat, keepAlive, bootState } from './bootProgress';
+import { bootElapsed, bootStage, bootSoftBeat, installBootHeartbeat, keepAlive, bootState } from './bootProgress';
 
 const FIXED_DT = 1 / 120;
 
@@ -183,6 +184,73 @@ function progress(pct: number, label: string) {
   // fires when nothing has reported progress for 15 s AND the main thread was idle (see
   // src/bootProgress.ts).
   bootStage(label);
+}
+
+/**
+ * Hand the main thread back for one turn.
+ *
+ * The boot is one long synchronous run of construction — arena, props, colliders, truck, shader
+ * warm-up, HUD — and while it runs a phone can neither repaint the splash, nor run the inline
+ * watchdog's poll, nor report anything. Yielding a macrotask between the heavy phases costs
+ * ~nothing (measured: 0-1 ms) and buys three things: a splash that actually shows the stage it
+ * is on, watchdog ticks that arrive on time instead of being swallowed by the block, and — with
+ * a bootStage() beat on both sides of each gap — a stall verdict that can only be about a real
+ * hang.
+ *
+ * A timer, not requestAnimationFrame: rAF waits for a composite, and on a 6x-throttled phone
+ * proxy that is 0.5-1 s per call — a delay in the boot for a splash nobody is reading. A task
+ * boundary is all the watchdog, the HUD write and the paint need.
+ */
+function yieldToUi(ms = 0): Promise<void> {
+  return new Promise<void>((resolve) => { setTimeout(resolve, ms > 0 ? ms : 0); });
+}
+
+/**
+ * Heartbeats for the arena build.
+ *
+ * `arena.ready` reports nothing of its own: terrain.json, props.json, the prop GLB downloads,
+ * the height-field collider, the prop colliders and `mergeStaticProps` are awaited network work
+ * plus long synchronous blocks, and a phone sits in there for 10-20 s. The last label on screen
+ * is then whatever small GLB finished last — "loaded track/trenchbox.glb" is what a player saw
+ * while the truck body and the props were still coming in.
+ *
+ * The counters below are the arena's OWN, so a beat means something really happened:
+ *   - terrain.loaded flips  -> the height field and its Jolt collider are in;
+ *   - props.colliders grows -> the prop colliders are being built;
+ *   - props.ready flips     -> placements, polish and the static merge are done;
+ *   - scene.children count  -> something was added to the scene.
+ * Nothing moving = no beat, which is exactly what keeps a genuine hang fatal.
+ */
+function watchFieldBuild(arena: Arena, scene: THREE.Scene): () => void {
+  let terrain = false, colliders = 0, ready = false, children = scene.children.length;
+  const timer = setInterval(() => {
+    try {
+      const t = arena.terrain;
+      if (t && t.loaded !== terrain) {
+        terrain = t.loaded;
+        bootStage(terrain ? `dirt collider in (${t.sampleCount} samples)` : 'flat dirt floor');
+        return;
+      }
+      const p = arena.props;
+      const n = p && p.colliders ? p.colliders.length : 0;
+      if (n !== colliders) {
+        colliders = n;
+        bootStage(`prop colliders ${n}`);
+        return;
+      }
+      if (p && p.ready !== ready) {
+        ready = p.ready;
+        if (ready) bootStage('props placed and merged');
+        return;
+      }
+      const c = scene.children.length;
+      if (c !== children) {
+        children = c;
+        bootStage(`field built (${c} objects)`);
+      }
+    } catch { /* the arena is the game's, the beat is not */ }
+  }, 1000);
+  return () => { clearInterval(timer); };
 }
 
 // ---------------------------------------------------------------------------
@@ -555,11 +623,17 @@ vec3 mjFinite3( vec3 c ) {
   // at the top of the boot for the on-screen name; awaiting the same promise costs nothing.
   const track = await trackPromise;
   applyTrackText(trackDisplayName(track, trackId));
+  // meta.json is a plain fetch: nothing in the loading manager reports it, so the beat is ours.
+  bootStage(`track ${trackId} meta in`);
   // `deferWrecks` + `deferDecals`: the crush wrecks (their layout came from the track's
   // vehicles.json, their models are downloading since the top of main()) and the track's paint
   // layer (its atlas PNGs) are attached by `attachDeferred` below, after the first frame — the
   // arena build, the truck, the first frame and the menu never wait on them.
   const arena = createArena(scene, ctx, mats, [], track, { deferWrecks: true, deferDecals: true });
+  // A beat and a yield right after the build: this is the first of the two long synchronous runs
+  // the boot is made of, and the splash has not been able to repaint since progress(56).
+  bootStage(`stadium built (${scene.children.length} objects${arena.stadium ? ', generated bowl' : ''})`);
+  await yieldToUi();
   /** Where the arena starts the truck as it is built (the truck is spawned on this below). */
   const bootSpawn = { x: arena.spawn.x, z: arena.spawn.z };
   // Contact-shadow blobs follow the real terrain: the dirt grid knows the height at any (x, z),
@@ -1246,7 +1320,18 @@ vec3 mjFinite3( vec3 c ) {
   }
 
   progress(80, 'settling the dirt…');
-  await arena.ready.catch(() => undefined);
+  // The field build is the longest silent stretch of the boot (see watchFieldBuild): terrain.json
+  // + props.json + the prop GLB downloads + the height-field and prop colliders + the static
+  // merge, none of which reports anything until `arena.ready` resolves. The watcher beats from
+  // the arena's own counters, so a beat means real progress and a genuine hang still reaches the
+  // watchdog's 15 s.
+  const fieldBeats = watchFieldBuild(arena, scene);
+  try {
+    await arena.ready.catch(() => undefined);
+  } finally {
+    fieldBeats();
+  }
+  bootStage(`field ready (${arena.props.colliders.length} prop colliders)`);
   // The props arrive asynchronously (they are GLB fetches), so the static-scene freeze and the
   // truck detail budget are refreshed once they are in the scene. The crush wrecks are NOT in
   // here any more — `attachDeferred` below adds them after the first frame.
@@ -1305,7 +1390,17 @@ vec3 mjFinite3( vec3 c ) {
       console.warn('[warmup] shader precompile skipped', e);
     }
   }
+  // "the GPU is working", sent before the compile starts (see the beat after it).
+  bootSoftBeat();
   warmUpShaders('boot');
+  // The warm-up is a single synchronous block of shader compiles + texture uploads (measured 4.8 s
+  // at 6x throttle here, and a phone's Metal/UPLOAD path is slower still). It reports nothing:
+  // the assets it touches were all loaded long ago, so the last label on screen is "warming up
+  // the lights…" — or, if a background GLB finished during it, that GLB. A soft beat either side
+  // says "the GPU is working" (45 s ceiling), the hard beat after it is real progress, and the
+  // yield lets the splash repaint and the watchdog tick on time.
+  bootStage(`shaders up (${warmUp.programs} programs, ${Math.round(warmUp.ms)} ms)`);
+  await yieldToUi();
 
   // ---------- run clock is owned by the Game object ----------
   let acc = 0;
@@ -2652,6 +2747,11 @@ vec3 mjFinite3( vec3 c ) {
     navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('[sw]', e));
   }
 
+  // Everything between the warm-up and here is cheap (HUD, race handle, picker, audio wiring) but
+  // it is the same synchronous run: one beat and one yield before the menu comes up, so the
+  // watchdog gets a real 'menu ready' beat immediately before `done()` stops its clock.
+  bootStage(`menu wired (${bootElapsed()} ms)`);
+  await yieldToUi();
   document.body.classList.add('ready');
   progress(100, 'ready');
   // Tell the inline watchdog the game is up: it stops its clock, keeps the splash down (class +

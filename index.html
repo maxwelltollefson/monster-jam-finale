@@ -202,8 +202,9 @@
 
   /* phone: every menu control gets a 44 px hit area, and the name fields go to 16 px so iOS
      does not zoom the page when one is focused.  #mj-track-btn is the track picker's own floating
-     button (src/trackPicker.ts): it sets no min-height, so this is the one property this sheet can
-     contribute without fighting its stylesheet. */
+     button (src/trackPicker.ts): it pins itself to the TOP of the screen now (out of the pedal
+     zone) and sets its own 44 px min-height, so this sheet only has to keep the menu controls in
+     line with it. */
   @media (max-width: 860px) {
     .pill, .cta, #garageBtn, .name, #mj-track-btn { min-height: 44px; }
     .name { font-size: 16px; }
@@ -306,11 +307,12 @@
     transition: opacity .25s, transform .25s; }
   .gToast.on { opacity: 1; transform: translate(-50%, 0); }
 
-  /* the two overlays never stack: src/trackPicker.ts injects #mj-track-btn (fixed, z 46,
-     bottom-right) and #mj-track-overlay (fixed inset 0, z 48) into <body> with its own sheet that
-     lands after this one, so the garage marks <body> with .mj-garage-open (src/garage.ts) and
-     hides both outright.  The audio unlock hint (src/audioIOS.ts, z 9999, pointer-events none)
-     is hidden too — it parked on top of the footer buttons. */
+  /* the two overlays never stack: src/trackPicker.ts injects #mj-track-btn (fixed, z 46, top of
+     the screen — see its own comment) and #mj-track-overlay (fixed inset 0, z 48) into <body>
+     with its own sheet that lands after this one, so the garage marks <body> with
+     .mj-garage-open (src/garage.ts) and hides both outright.  The audio unlock hint
+     (src/audioIOS.ts, z 9999, pointer-events none) is hidden too — it parked on top of the
+     footer buttons. */
   body.mj-garage-open #mj-track-btn,
   body.mj-garage-open #mj-track-overlay,
   body.mj-garage-open #audioTapHint { display: none !important; }
@@ -431,6 +433,12 @@
        phone does not;
      - a late watchdog tick (the main thread blocked for more than BUSY_GAP_MS) is credited as
        work being done — an 11 s GLB decode on a throttled CPU is not a hang;
+     - the beats are therefore REAL evidence, not a ticker: a finished asset, a boot stage the
+       game reached, a chunk of a download that arrived (src/bootProgress.ts beats per
+       FileLoader progress event) or one arena counter that moved. A boot stage that reports
+       nothing of its own is instrumented where it lives (main.ts: stadium built / field ready /
+       shaders up / menu wired, plus watchFieldBuild on the arena's own counters) rather than
+       given a blanket keep-alive — a genuinely hung fetch must still banner at STALL_MS;
      - before the first heartbeat the window is PREBOOT_MS (30 s): that is the bundle + wasm still
        arriving, the one phase the game cannot heartbeat from;
      - the WALL CAP (60 s touch/narrow, 30 s desktop) shows a "still loading" notice that lets the
@@ -601,6 +609,11 @@
     // with nothing in flight the stall window is STALL_MS, with a live request it is SOFT_CAP_MS.
     var softLive = (now - boot.softAt) <= SOFT_FRESH_MS;
     var limit = preboot ? PREBOOT_MS : (softLive ? SOFT_CAP_MS : STALL_MS);
+    // NOTE: there is deliberately no credit for "the ticks kept arriving late". Measured on a
+    // 6x-throttled phone proxy, the watchdog's own 500 ms poll lands every ~3.5 s while the
+    // thread is completely IDLE (the throttler slows the task queue, not the game), so tick
+    // lateness cannot tell work from a hang: an accumulated-lateness credit let a fetch that
+    // never settles sit for 95 s without a banner. Work is credited by real beats instead.
     if (quiet >= limit) {
       stallFail(now, quiet, now - Math.max(work, boot.softAt), preboot);
       return;
@@ -626,6 +639,7 @@
         done: boot.done, failed: boot.failed, why: boot.why, stage: boot.stage,
         elapsedMs: now - startedAt, sinceProgressMs: now - work, received: boot.received,
         warned: boot.warned, ticks: boot.ticks, wallCapMs: wallCap(),
+        softAgoMs: now - boot.softAt,
         lastError: boot.lastError || '', stages: boot.stages.slice(),
       };
     },
@@ -657,6 +671,26 @@
       fail('boot resource failed to load: ' + tag + ' ' + src,
         'The game could not load its code (' + src + '). Tap RETRY, or switch to Allegiant 2026 Freestyle.');
     } catch (err) { /* never let the reporter break the page */ }
+  }, true);
+
+  // A module <script> fires `load` the moment its graph is in — the ONE heartbeat available
+  // before a line of the game has run. Without it a phone that spent 25 s downloading the bundle
+  // was indistinguishable from a boot that never started, and only PREBOOT_MS stood between the
+  // player and a "boot never started" banner. Capturing, so it works for elements that never
+  // reach window. It is a SOFT beat on purpose: nothing has been built yet, the code has only
+  // landed — so the 30 s pre-boot window stays the hard rule, but a boot that is now evaluating
+  // its modules is no longer mistaken for one that never arrived. Wrapped: the reporter must
+  // never break the page.
+  document.addEventListener('load', function (e) {
+    try {
+      var t = e && e.target;
+      if (!t || t === window || !t.tagName) return;
+      if (String(t.tagName).toUpperCase() !== 'SCRIPT') return;
+      if (boot.done || boot.failed) return;
+      var src = String(t.src || '');
+      if (!src || /vite\/client|node_modules/.test(src)) return;   // dev tooling, not the game
+      progress('code loaded', true);
+    } catch (err) { /* the watchdog is not the game */ }
   }, true);
 
   withBody(function () {

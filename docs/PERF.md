@@ -199,3 +199,44 @@ Measured on the dev server, 390x844 dpr2 iPhone UA, cache disabled, 6x CPU throt
 
 Read the timeline from a live page: `__MJ.boot()` → `{ elapsedMs, stage, sinceStageMs, pending,
 stages: [[ms, name], …], watchdog: { done, failed, stage, ticks, warned, lastError, … } }`.
+
+### The beatless stretches (the "stopped making progress at loaded track…" report)
+
+The heartbeat only ever fired at `itemEnd` — i.e. per FINISHED asset — so any long stretch that was
+not finishing assets was silent, and the label left on screen was the last small file that landed.
+That is what a phone showed as `boot stalled: no progress for 15 s while at "loaded track/…"`
+(the shared `assets/models/track/*.glb` props finish early; the 3.1 MB body GLB, the prop GLBs and
+the arena build come after them). Measured on the phone proxy, the stretches with no beat of their
+own were:
+
+| stretch | measured (6x throttle) | why it was silent |
+|---|---|---|
+| a big GLB streaming in | up to **24.7 s** of hard-beat silence (858 kB prop at 45 kB/s) | the manager beats on `itemEnd` only |
+| the arena build (`arena.ready`) | 3-6 s, in chunks | terrain.json/props.json/GLB awaits + the collider and merge blocks report nothing |
+| the shader warm-up | **4.8 s** (one synchronous block) | `renderer.compile()` + the first render beat nothing at all |
+
+Fixes (no watchdog knob was loosened — `STALL_MS`/`SOFT_CAP_MS` are unchanged):
+
+* `src/bootProgress.ts` hooks `THREE.FileLoader.prototype.load` and beats on each streamed chunk
+  (soft, rate limited to 1/s, `bytes`/`lastByteAgoMs` in `__MJ.boot()`). A request that never sends
+  a byte buys nothing, so a hung download still banners at 15 s.
+* `src/main.ts` beats where the work is: `stadium built`, `field ready`, `shaders up (N programs,
+  ms)`, `menu wired`, plus `watchFieldBuild()` — a 1 s watcher on the arena's OWN counters
+  (`terrain.loaded`, `props.colliders`, `props.ready`, scene children) that beats only when one of
+  them moves. There is a `yieldToUi()` (a macrotask, not rAF: rAF costs 0.5-1 s each on the
+  throttled proxy) after the arena build, after the warm-up and before `progress(100)`.
+* `index.html` adds one pre-module heartbeat: a capturing `load` listener on the entry `<script>`
+  sends a soft beat when the bundle has landed, so a slow download of the code itself is no longer
+  indistinguishable from a boot that never started (the 30 s pre-boot window stays the hard rule).
+* Explicitly NOT done: no credit for "the ticks arrived late". Under a 6x CPU throttle the
+  watchdog's own 500 ms poll lands every ~3.5 s while the thread is idle, so tick lateness cannot
+  tell work from a hang — an accumulated-lateness credit let a fetch that never settles sit for 95 s
+  without a banner. (Comment left in `watch()` so nobody re-adds it.)
+
+Measured after, dev server, 390x844 dpr2 iPhone UA, cache + site data cleared, 6x CPU throttle:
+menu up 16.4 s (was 17.8 s), banner never appears, **longest inter-beat gap 4.81 s** (the shader
+warm-up, bracketed by beats on both sides; every other gap <= 1.34 s), 0 console errors,
+23.2 MB counted through the byte beat. Forced hangs still fail loudly: a `props.json` fetch that
+never settles banners at 17 s of quiet with the stage and the last steps, and RETRY recovers the
+boot (verified: banner -> RETRY -> ready in 15.5 s warm, 6x throttle). A GLB trickling in at
+45 kB/s for 28 s (24.7 s without a hard beat) no longer banners.
