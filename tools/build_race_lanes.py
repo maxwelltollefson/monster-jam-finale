@@ -17,6 +17,13 @@ So the racing line is now AUTHORED, the way a track builder lays it out:
   * the sculpted dirt ramps / jumps are left as optional features in the OPEN area beside the
     lane, never a lane that has to fly over a ramp the AI cannot land.
 
+The one piece of track that IS part of the route rather than an option is World Finals 25's west
+bank: the level paints its own dirt racing surface up it and puts checkpoint 2 at x = -45 on the
+way in, so the race climbs it (see the layout note and `lane_profile`). A bank has to be taken
+DIAGONALLY - the grade a truck pulls is the along-path component of the terrain gradient, and the
+component across the lane is the lean that rolls it, so `verify` reports both, plus the same pair
+measured only on the raised part of the lane.
+
 Usage (from the repo root):
 
     python tools/build_race_lanes.py map                # top-down maps of both racing tracks
@@ -492,10 +499,16 @@ def verify_one(track_id: str) -> bool:
     for ln in rdoc.get("lanes") or []:
         wp = ln["waypoints"]
         st = lane_stats(T, boxes, wp)
+        pr = lane_profile(T, wp)
         print("  lane %s: %d wp, len %.1f m, h %.2f..%.2f, max grade %.3f, min radius %.2f m, "
               "min prop clearance %.2f m, off-dirt %d"
               % (ln.get("index"), len(wp), st["length"], st["hmin"], st["hmax"], st["maxGrade"],
                  st["minRadius"], st["minClear"], st["offDirt"]))
+        print("          along-path grade: climbs %+.3f, drops %+.3f, leans %.3f  |  up on the "
+              "bank (h >= %.1f m, peak %.2f m): climbs %+.3f, drops %+.3f, leans %.3f"
+              % (pr["climbGrade"], pr["descentGrade"], pr["crossSlopeMax"], 3.0,
+                 pr["bankPeakHeightM"], pr["bankClimbGrade"], pr["bankDescentGrade"],
+                 pr["bankCrossSlopeMax"]))
     return True
 
 
@@ -522,6 +535,47 @@ def lane_stats(T: Terrain, boxes: list, wp: list) -> dict:
             length += math.hypot(x - float(q[0]), z - float(q[1]))
     return {"length": length, "hmin": hmin, "hmax": hmax, "maxGrade": max_grade,
             "minClear": min_clear, "minRadius": min_radius(wp), "offDirt": off_dirt}
+
+
+def lane_profile(T: Terrain, wp: list, bank_h: float = 3.0) -> dict:
+    """How the lane actually RIDES the dirt: the along-path grade and the cross-slope.
+
+    `lane_stats.maxGrade` is the terrain's steepest LOCAL gradient at a waypoint, which on a bank
+    is the fall line - the slope only the lane that drives straight up it has to pull. What a
+    truck feels is the component ALONG the lane (the grade it climbs / drops) and the component
+    ACROSS it (the lean that rolls it). Both are measured here from the resampled waypoints, and
+    repeated for the part of the lane that is up on the raised bank (terrain >= `bank_h`), which
+    is where the grade matters.
+    """
+    pts = [(float(p[0]), float(p[1])) for p in wp]
+    n = len(pts)
+    climb, desc, cross = 0.0, 0.0, 0.0
+    b_climb, b_desc, b_cross, b_peak = 0.0, 0.0, 0.0, 0.0
+    for i, (x, z) in enumerate(pts):
+        a, b = pts[max(0, i - 1)], pts[min(n - 1, i + 1)]
+        dx, dz = b[0] - a[0], b[1] - a[1]
+        ln = math.hypot(dx, dz) or 1.0
+        ux, uz = dx / ln, dz / ln
+        d = 0.75
+        gx = (T.height(x + d, z) - T.height(x - d, z)) / (2 * d)
+        gz = (T.height(x, z + d) - T.height(x, z - d)) / (2 * d)
+        along = gx * ux + gz * uz
+        side = abs(gx * -uz + gz * ux)
+        climb, desc, cross = max(climb, along), min(desc, along), max(cross, side)
+        if T.height(x, z) >= bank_h:
+            b_climb, b_desc = max(b_climb, along), min(b_desc, along)
+            b_cross = max(b_cross, side)
+            b_peak = max(b_peak, T.height(x, z))
+    return {
+        "climbGrade": round(climb, 3),
+        "descentGrade": round(desc, 3),
+        "crossSlopeMax": round(cross, 3),
+        "bankClimbGrade": round(b_climb, 3),
+        "bankDescentGrade": round(b_desc, 3),
+        "bankCrossSlopeMax": round(b_cross, 3),
+        "bankPeakHeightM": round(b_peak, 2),
+        "bankNote": "the part of the lane more than %.1f m above the field (the raised bank)" % bank_h,
+    }
 
 
 def box_distance(b: dict, x: float, z: float) -> float:
@@ -692,20 +746,32 @@ LAYOUTS = {
         "lane_width": 7.17,
         "pose": (30.16, -54.93, 270.0),
         # Off the line due west, an S-bend (9 m then 8 m radius) down into the wide flat south
-        # band, a long west straight, a 12 m sweeper up the west side, a 10 m sweeper back east
-        # across the top of the field over the central table-top jump, finish on the back
-        # straight.
-        "cmds": [("S", 1.5), ("T", 90.0, 9.0), ("T", -90.0, 8.0), ("S", 52.0), ("T", -90.0, 12.0),
-                 ("S", 4.07), ("T", -90.0, 10.0), ("S", 84.34)],
-        "finish_line": {"a": [42.0, -78.0], "b": [42.0, -64.0], "headingDeg": 90.0,
+        # band, a long west straight along z = -38 to the foot of the west embankment, then the
+        # race CLIMBS THE EMBANKMENT: an 18 m sweeper up the bank to the top of the turn at
+        # x = -80 (6.3 m above the field), a 10 m sweeper back east off it, then the back
+        # straight over the central table-top jump to the finish.
+        #
+        # The west bank is the level's own raised bank (relief 10.2 m at the crest, painted as
+        # dirt racing surface by the level author, and the reason the level puts checkpoint 2 at
+        # x = -45 on the way IN to it). It is a 0.10 grade at its foot and 0.40-0.44 at the top,
+        # so the two sweepers keep the lane off the fall line: the arc's heading is already
+        # turning north before the grade reaches 0.4, which is what keeps the along-path grade
+        # at 0.27 (climb) / 0.31 (descent) - see verify.gradeProfile.
+        "cmds": [("S", 1.5), ("T", 90.0, 9.0), ("T", -90.0, 8.0), ("S", 73.66), ("T", -90.0, 18.0),
+                 ("T", -90.0, 10.0), ("S", 112.0)],
+        "finish_line": {"a": [42.0, -76.07], "b": [42.0, -65.93], "headingDeg": 90.0,
                         "width": 22.0},
+        "grade_report": True,
         "route": "start on the level's own start gate at (30.16, -54.93) heading west (-X) -> "
                  "S-bend off the line (9 m then 8 m radius) down into the wide flat south band, "
                  "through the level's checkpoint 1 door at x = 12 -> long west straight along "
-                 "z = -38 -> 12 m sweeper up the west side to x = -52 -> 10 m sweeper back east "
-                 "through checkpoint 2 at x = -45 -> across the top of the field over the "
-                 "central table-top jump (the 2.2 m dirt table at x = -6..10: gentle climb, flat "
-                 "top, drop-off) -> FINISH on the back straight at x = 42, 20 m past the "
+                 "z = -38 to the foot of the west embankment at x = -62 -> 18 m sweeper UP the "
+                 "embankment (the level's own 10.2 m west bank; 5.9 m of climb, along-path "
+                 "grade 0.27) to the top of the turn at x = -80, 6.3 m above the field -> 10 m "
+                 "sweeper back east off the bank (descent grade 0.31) through the level's "
+                 "checkpoint 2 door at x = -45 (z = -66) -> across the top of the field over "
+                 "the central table-top jump (the 2.2 m dirt table at x = -6..10: gentle climb, "
+                 "flat top, drop-off) -> FINISH on the back straight at x = 42, 20 m past the "
                  "landing (21 m of run-off to the arena boundary). The level's own finishTrig "
                  "beam (x = -6) is crossed 60 m into the "
                  "lap, so it is a drag timer, not the end of the lap",
@@ -860,6 +926,14 @@ def build_one(track_id: str) -> dict:
         "minRadiusTarget": 8.0,
         "truckLockRadiusM": 5.32,
     }
+    if spec.get("grade_report"):
+        # The grade the truck actually pulls on each lane, and how far it leans (see lane_profile).
+        # Only the layouts that state they want it get the block, so a track without it keeps the
+        # racing.json it already had, byte for byte.
+        verify["gradeProfile"] = {
+            "lane0": lane_profile(T, lanes[0]["waypoints"]),
+            "lane1": lane_profile(T, lanes[1]["waypoints"]),
+        }
 
     out = dict(base)
     out.update({
