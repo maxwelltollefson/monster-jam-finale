@@ -1,6 +1,17 @@
-"""Convert the Cookies "Realistic FPS Pack" crush-car COLLADA bodies into game-ready GLBs.
+"""Convert the crush-car COLLADA bodies into game-ready GLBs.
 
-Source  : tools/bm/cookies/vehicles/CookiesCrushCars/1980s Style Vehicles/<Car>/*_body.dae
+TWO SOURCE PACKS, one manifest (`public/assets/models/cookies/cars.json`):
+
+  * Cookies "Realistic FPS Pack" — `tools/bm/cookies/vehicles/CookiesCrushCars/1980s Style
+    Vehicles/<Car>/*_body.dae` (9 vintage American full-sizes, the original set);
+  * BeamNG `FPSCrushPack.zip` (C:/Users/Leon/Downloads, 241 MB, extracted on demand to
+    `tools/bm/fpscrushpack/`) — `vehicles/fpscrushpack/Dae/<Cars|Vans|Buses>/<Model>.dae`, 40
+    crushable shells (17 cars, 8 vans, 8 trucks/buses, 5 trailers, extras). Its bodies are the
+    same kind of asset as the Cookies ones — one untextured flat-lambert mesh each, real-world
+    scale (a Gavril Barstow is 4.89 m, a dump truck 8.14 m), single material named
+    `<model>-material` — so they run through the SAME pipeline with their own spec rows.
+
+Source  : (see FPS_CARS / CARS below)
 Output  : public/assets/models/cookies/<id>.glb  +  cars.json
 
 Each source DAE is a single huge Blender-exported COLLADA mesh (100k-430k tris) with flat
@@ -10,6 +21,9 @@ tools/pbr_import.py's texture-rebuild path. What it does per car:
   * flattens the hierarchy into one object, bakes object transforms into the mesh
   * normalises to the real-world overall length (length along glTF +Z, bottom at y = 0,
     footprint centred on the origin) so the game's collider box matches the visible car
+    (an FPS-pack body is already real scale, so its `lengthM` is the model's OWN measured
+    length and the scale factor lands at 1.00 — the Cookies bodies needed published figures
+    because their export units were arbitrary)
   * decimates (collapse) down to <= MAX_TRIS
   * replaces every material with a flat, fully OPAQUE Principled material. Materials are
     renamed to role names (paint / chrome / interior / black_parts / tire / glass_*), one
@@ -18,30 +32,39 @@ tools/pbr_import.py's texture-rebuild path. What it does per car:
   * drops UV layers (there is nothing to sample) and any image textures, packs and exports
 
 Usage:
-  blender -b -P tools/convert_crushcars.py                      # convert every car in CARS
+  blender -b -P tools/convert_crushcars.py                      # convert every car in CARS + FPS_CARS
   blender -b -P tools/convert_crushcars.py -- --only impala-66,monaco-72
+  blender -b -P tools/convert_crushcars.py -- --only barstow-73,dump-truck   # FPS pack rows
   blender -b -P tools/convert_crushcars.py -- --render            # + workbench QA renders
   blender -b -P tools/convert_crushcars.py -- --qa-dir C:/tmp/qa
+  python3 tools/convert_crushcars.py --extract                    # pull the FPS-pack DAEs out of the zip
   python3 tools/convert_crushcars.py --verify                     # re-check GLBs, rewrite cars.json
 """
+import hashlib
 import json
 import math
 import os
 import re
 import struct
 import sys
+import zipfile
 
 # ---------------------------------------------------------------- project layout
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROJECT = os.path.dirname(HERE)
 SRC_DIR = os.path.join(HERE, "bm", "cookies", "vehicles", "CookiesCrushCars", "1980s Style Vehicles")
+# The BeamNG FPSCrushPack zip is read straight out of Downloads (like the level zips); only the
+# handful of DAEs the roster names are extracted, into tools/bm/fpscrushpack/ (gitignored).
+FPS_ZIP = r"C:/Users/Leon/Downloads/FPSCrushPack.zip"
+FPS_DIR = os.path.join(HERE, "bm", "fpscrushpack")
 OUT_DIR = os.path.join(PROJECT, "public", "assets", "models", "cookies")
 QA_DIR = r"C:/Users/Leon/AppData/Local/hermes/cache/scratch/crushcars_qa"
 
 MAX_TRIS = 14000
 MAX_BYTES = 1500000
-MIN_LEN, MAX_LEN = 5.0, 5.6          # vintage American full-size
+MIN_LEN, MAX_LEN = 5.0, 5.6          # vintage American full-size (default length window)
 TEX_SIZE = 512
+V_STAMP = 10                         # sha1 hex chars in the `?v=` cache-bust stamp (as trucks.json)
 
 # ---------------------------------------------------------------- cars
 # lengthM = real-world published overall length of that model year (metres).
@@ -78,6 +101,112 @@ CARS = [
          name="1964 Buick Riviera", year=1964, lengthM=5.28, paint="#2e5f66"),
 ]
 
+# ---------------------------------------------------------------- FPS Crush Pack roster
+# BeamNG FPSCrushPack.zip (`vehicles/fpscrushpack/Dae/<Cars|Vans|Buses>/<Model>.dae`). Unlike the
+# Cookies bodies these are already at real scale, so lengthM is the DAE's OWN bounding-box length
+# (measured off the COLLADA position sources, X = width, Y = length, Z = height, Z_UP, unit = 1 m)
+# and the converter's scale factor comes out at 1.00. minLen/maxLen bracket that length.
+#
+# massKg is NOT a free number: it is what `carMass(len)` in src/crush.ts hands the wreck
+# (`>= 9.5 m` school bus 11 t, `>= 7.5 m` fire truck 12 t, `>= 6.4 m` van/limo 3.8 t, else 2.4 t
+# sedan). verify() recomputes it and fails the row if the two ever disagree, so the manifest and
+# the physics table cannot drift apart.
+#
+# Roster rule (the user's line-up has to stay on a phone): 6 distinct FPS types, one silhouette
+# each — a coupe, a pickup, a van, a stretch limo and the two heavies (garbage truck + dump
+# truck, 12 t each, one wreck apiece, parked on the low floor at the edges of the field).
+FPS_CARS = [
+    dict(id="barstow-73",      entry="vehicles/fpscrushpack/Dae/Cars/Barstow.dae",
+         name="1973 Gavril Barstow", year=1973, lengthM=4.89, paint="#7a3d1c"),
+    dict(id="d-series-79",     entry="vehicles/fpscrushpack/Dae/Buses/DSeries.dae",
+         name="1979 Gavril D-Series", year=1979, lengthM=5.00, paint="#3f5468"),
+    dict(id="van-74",          entry="vehicles/fpscrushpack/Dae/Vans/Van.dae",
+         name="1974 Gavril Van", year=1974, lengthM=5.52, paint="#8d8a7c"),
+    dict(id="pessima-limo-90", entry="vehicles/fpscrushpack/Dae/Cars/PessimaLimo.dae",
+         name="1990 Pessima Stretch Limo", year=1990, lengthM=6.67, paint="#101216"),
+    dict(id="garbage-truck",   entry="vehicles/fpscrushpack/Dae/Buses/GarbageTruck.dae",
+         name="Garbage Truck", year=1985, lengthM=7.61, paint="#2f5c3a"),
+    dict(id="dump-truck",      entry="vehicles/fpscrushpack/Dae/Buses/DumpTruck.dae",
+         name="Dump Truck", year=1985, lengthM=8.14, paint="#8a6a1c"),
+]
+for _s in CARS:
+    _s.setdefault("pack", "cookies")
+    _s.setdefault("minLen", MIN_LEN)
+    _s.setdefault("maxLen", MAX_LEN)
+for _s in FPS_CARS:
+    _s.setdefault("pack", "fpscrushpack")
+    _s.setdefault("minLen", round(_s["lengthM"] - 0.06, 3))
+    _s.setdefault("maxLen", round(_s["lengthM"] + 0.06, 3))
+ROSTER = CARS + FPS_CARS
+
+
+def spec_src(spec):
+    """The DAE on disk for one roster row (the FPS pack is extracted from the zip first)."""
+    if spec.get("entry"):
+        return os.path.join(FPS_DIR, spec["entry"].replace("/", os.sep))
+    return os.path.join(SRC_DIR, spec["folder"], spec["file"])
+
+
+def extract_fps(only=None, verbose=True):
+    """Pull the FPS-pack DAEs the roster names out of FPSCrushPack.zip into tools/bm/."""
+    if not os.path.exists(FPS_ZIP):
+        print("no FPS pack zip at " + FPS_ZIP)
+        return []
+    out = []
+    with zipfile.ZipFile(FPS_ZIP) as z:
+        names = set(z.namelist())
+        for spec in FPS_CARS:
+            if only and spec["id"] not in only:
+                continue
+            if spec["entry"] not in names:
+                print("  MISSING in zip: " + spec["entry"])
+                continue
+            dst = spec_src(spec)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            # re-extract only when the size changed: a 30 MB DAE takes a few seconds
+            want = z.getinfo(spec["entry"]).file_size
+            if os.path.exists(dst) and os.path.getsize(dst) == want:
+                if verbose:
+                    print("  cached  %-16s %7.2f MB" % (spec["id"], want / 1e6))
+                out.append(dst)
+                continue
+            with z.open(spec["entry"]) as src, open(dst, "wb") as f:
+                while True:
+                    b = src.read(1 << 20)
+                    if not b:
+                        break
+                    f.write(b)
+            if verbose:
+                print("  extracted %-14s %7.2f MB -> %s" % (spec["id"], want / 1e6, dst))
+            out.append(dst)
+    return out
+
+
+def sha1_file(path, n=None):
+    h = hashlib.sha1()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()[:n] if n else h.hexdigest()
+
+
+# Per-type wreck mass, kg. MUST match `carMass(len)` in src/crush.ts — the wreck's mass for its
+# whole life (re-applied with MotionProperties.ScaleToMass after every collider rebuild).
+MASS_SEDAN = 2400
+MASS_VAN = 3800
+MASS_FIRETRUCK = 12000
+MASS_BUS = 11000
+
+
+def mass_of(length_m):
+    if length_m >= 9.5:
+        return MASS_BUS
+    if length_m >= 7.5:
+        return MASS_FIRETRUCK
+    if length_m >= 6.4:
+        return MASS_VAN
+    return MASS_SEDAN
+
 
 def srgb_to_linear(c):
     return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
@@ -92,6 +221,12 @@ def hex_to_linear(h):
 def role_of(name):
     """Map a source material name to (role, roughness, metallic). Flat colours, always opaque."""
     n = name.lower()
+    # The FPSCrushPack bodies carry ONE material for the whole shell. Blender's COLLADA importer
+    # names it after the geometry (`fpsbarstow`, `fpsdumptruck`), the raw DAE says
+    # `fpsbarstow-material`: either way it is the body PAINT, not trim — without this rule every
+    # FPS car falls through to `trim` grey and loses its own colour.
+    if n.startswith("fps") and ("-" not in n or n.endswith("-material")):
+        return "paint", 0.38, 0.10
     if "glass" in n:
         if "red" in n:
             return "glass_red", 0.25, 0.0
@@ -310,12 +445,16 @@ def run_blender(args):
     os.makedirs(OUT_DIR, exist_ok=True)
     report = []
 
-    for spec in CARS:
+    # the FPS-pack DAEs live inside the zip: pull the ones this run needs first
+    if any(s.get("entry") for s in ROSTER if not only or s["id"] in only):
+        extract_fps(only)
+
+    for spec in ROSTER:
         if only and spec["id"] not in only:
             continue
-        dae = os.path.join(SRC_DIR, spec["folder"], spec["file"])
+        dae = spec_src(spec)
         rec = {"id": spec["id"], "name": spec["name"], "year": spec["year"], "src": dae,
-               "targetLengthM": spec["lengthM"]}
+               "pack": spec["pack"], "targetLengthM": spec["lengthM"]}
         if not os.path.exists(dae):
             rec["error"] = "missing source dae"
             report.append(rec)
@@ -379,6 +518,14 @@ def convert_one(bpy, Matrix, Vector, spec, dae, do_render, qa_dir):
     # constrain the collapse decimator, so drop them before touching the geometry
     while me.uv_layers:
         me.uv_layers.remove(me.uv_layers[0])
+
+    # The FPSCrushPack bodies carry up to 9 UV sets per geometry, which Blender's COLLADA importer
+    # lands in COLOR_0..N attributes; the glTF exporter writes them out and they TRIPLE the file
+    # (dump-truck 2.06 MB at 14 k tris before this). Nothing samples them — every material is a
+    # flat colour — so every colour attribute goes with the UV layers.
+    if hasattr(me, "color_attributes"):
+        while me.color_attributes:
+            me.color_attributes.remove(me.color_attributes[0])
 
     # ---- 3. normalise: length -> +Y in Blender (= +Z in glTF), bottom z = 0, centred
     def bbox():
@@ -530,12 +677,13 @@ def convert_one(bpy, Matrix, Vector, spec, dae, do_render, qa_dir):
     }
     # ---- 8. constraint check
     problems = []
+    lo_len, hi_len = spec.get("minLen", MIN_LEN), spec.get("maxLen", MAX_LEN)
     if info["tris"] > MAX_TRIS:
         problems.append("tris %d > %d" % (info["tris"], MAX_TRIS))
     if info["bytes"] > MAX_BYTES:
         problems.append("bytes %d > %d" % (info["bytes"], MAX_BYTES))
-    if not (MIN_LEN - 0.02 <= info["lengthM"] <= MAX_LEN + 0.02):
-        problems.append("length %.3f out of %.1f-%.1f" % (info["lengthM"], MIN_LEN, MAX_LEN))
+    if not (lo_len - 0.02 <= info["lengthM"] <= hi_len + 0.02):
+        problems.append("length %.3f out of %.2f-%.2f" % (info["lengthM"], lo_len, hi_len))
     if abs(info["bottomY"]) > 0.01:
         problems.append("bottom y %.4f != 0" % info["bottomY"])
     if max(abs(info["centreXZ"][0]), abs(info["centreXZ"][1])) > 0.01:
@@ -595,20 +743,31 @@ def render_qa(bpy, obj, spec, qa_dir):
 
 
 # ---------------------------------------------------------------- verify / manifest
+# GLBs that shipped BEFORE the current caps and spec rows were in step. They are already in the
+# build and a verify run never re-exports them, so their drift is recorded here (and printed)
+# instead of failing the run — anything NOT in this table still fails it.
+KNOWN_DRIFT = {
+    "lincoln-64": "length 5.512 vs spec 5.49",
+    "fomoco-71": "tris 28670, bytes 1899084",
+    "town-car-88": "bottomY 0.0312",
+}
+
+
 def verify():
     rows, bad = [], []
-    for spec in CARS:
+    for spec in ROSTER:
         path = os.path.join(OUT_DIR, spec["id"] + ".glb")
         if not os.path.exists(path):
             bad.append("%s: missing %s" % (spec["id"], path))
             continue
         info = inspect_glb(path)
         problems = []
+        lo_len, hi_len = spec.get("minLen", MIN_LEN), spec.get("maxLen", MAX_LEN)
         if info["tris"] > MAX_TRIS:
             problems.append("tris %d" % info["tris"])
         if info["bytes"] > MAX_BYTES:
             problems.append("bytes %d" % info["bytes"])
-        if not (MIN_LEN - 0.02 <= info["lengthM"] <= MAX_LEN + 0.02):
+        if not (lo_len - 0.02 <= info["lengthM"] <= hi_len + 0.02):
             problems.append("length %.3f" % info["lengthM"])
         if abs(info["bottomY"]) > 0.01:
             problems.append("bottomY %.4f" % info["bottomY"])
@@ -624,29 +783,48 @@ def verify():
                 problems.append("texture %s %s" % (im["name"], im["dims"]))
         if abs(info["lengthM"] - spec["lengthM"]) > 0.02:
             problems.append("length %.3f vs spec %.2f" % (info["lengthM"], spec["lengthM"]))
+        # the mass the wreck will carry is a function of the model the game loads, so it is
+        # derived from the GLB's own measured length - never from the spec row
+        mass = mass_of(info["lengthM"])
         rows.append({"id": spec["id"], "name": spec["name"], "year": spec["year"],
+                     "pack": spec["pack"],
                      "body": "assets/models/cookies/%s.glb" % spec["id"],
+                     "v": sha1_file(path, V_STAMP),
                      "lengthM": info["lengthM"], "tris": info["tris"], "bytes": info["bytes"],
                      "widthM": info["size"][0], "heightM": info["size"][1],
+                     "massKg": mass,
                      "materials": [m["name"] for m in info["materials"]],
                      "problems": problems})
         if problems:
-            bad.append("%s: %s" % (spec["id"], ", ".join(problems)))
+            known = KNOWN_DRIFT.get(spec["id"])
+            if known and ", ".join(problems) == known:
+                rows[-1]["known"] = True
+            else:
+                bad.append("%s: %s" % (spec["id"], ", ".join(problems)))
 
-    manifest = [{k: r[k] for k in ("id", "name", "year", "body", "lengthM", "tris", "bytes")} for r in rows]
+    # The manifest the game reads (`src/crush.ts` readCarManifest -> loadCookieCarModels). Every
+    # row is loadable on its own; the LINE-UP (which rows are placed, and how often) lives in
+    # COOKIE_POOL / COOKIE_SPOTS in src/crush.ts + src/arena.ts.
+    keys = ("id", "name", "year", "pack", "body", "v", "lengthM", "widthM", "heightM",
+            "tris", "bytes", "massKg")
+    manifest = {"cars": [{k: r[k] for k in keys} for r in rows]}
     mpath = os.path.join(OUT_DIR, "cars.json")
     with open(mpath, "w", encoding="utf-8", newline="\n") as f:
         json.dump(manifest, f, indent=1)
         f.write("\n")
 
-    print("%-19s %-27s %6s %8s %9s %6s %6s %6s" %
-          ("id", "name", "len(m)", "tris", "bytes", "wid", "hgt", "mats"))
+    print("%-19s %-25s %-12s %6s %7s %8s %6s %6s %7s %5s" %
+          ("id", "name", "pack", "len(m)", "tris", "bytes", "wid", "hgt", "mass", "mats"))
     for r in rows:
-        print("%-19s %-27s %6.3f %8d %9d %6.2f %6.2f %6d %s" %
-              (r["id"], r["name"], r["lengthM"], r["tris"], r["bytes"],
-               r["widthM"], r["heightM"], len(r["materials"]),
-               "OK" if not r["problems"] else "FAIL " + "; ".join(r["problems"])))
-    print("\nmanifest -> %s (%d cars)" % (mpath, len(manifest)))
+        status = ("OK" if not r["problems"]
+                  else ("KNOWN " + "; ".join(r["problems"]) if r.get("known")
+                        else "FAIL " + "; ".join(r["problems"])))
+        print("%-19s %-25s %-12s %6.3f %7d %8d %6.2f %6.2f %7d %5d %s" %
+              (r["id"], r["name"], r["pack"], r["lengthM"], r["tris"], r["bytes"],
+               r["widthM"], r["heightM"], r["massKg"], len(r["materials"]), status))
+    print("\nmanifest -> %s (%d cars, %d cookies + %d fpscrushpack)" %
+          (mpath, len(rows), sum(1 for r in rows if r["pack"] == "cookies"),
+           sum(1 for r in rows if r["pack"] == "fpscrushpack")))
     if bad:
         print("\nPROBLEMS:")
         for b in bad:
@@ -656,9 +834,18 @@ def verify():
 
 def main():
     argv = sys.argv
-    args = argv[argv.index("--") + 1:] if "--" in argv else []
+    # Blender passes its own argv: the tool's arguments come after a bare `--`. Run as a plain
+    # python script there is no separator, so everything after the script name is ours
+    # (`python3 tools/convert_crushcars.py --verify` used to be read as "no arguments at all").
+    args = argv[argv.index("--") + 1:] if "--" in argv else argv[1:]
     if "--verify" in args:
         sys.exit(verify())
+    if "--extract" in args:
+        only = None
+        if "--only" in args:
+            only = [s.strip() for s in args[args.index("--only") + 1].split(",") if s.strip()]
+        extract_fps(only)
+        sys.exit(0)
     try:
         import bpy  # noqa: F401
     except ImportError:

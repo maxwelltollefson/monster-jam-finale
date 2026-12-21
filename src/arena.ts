@@ -942,15 +942,31 @@ const DRESSING: [number, number, number, number, string][] = [
   //  (-20, -16.4) are gone too: no traffic cones on the track)
 ];
 
-// Optional Cookies wrecks: [x, z, yaw]. Verified flat on the real terrain (whole footprint within
-// 0.1 m); the first three are on the central platform, the rest on the low floor.
-const COOKIE_SPOTS: [number, number, number][] = [
-  [-8.0, -3.0, 0.0],
-  [11.0, 0.0, 0.0],
-  [18.0, 1.0, 0.4],
-  [-28.0, 0.0, 0.0],
-  [27.0, 6.0, 0.6],
-  [-12.0, 14.0, -1.3],
+// The crush-car LINE-UP: [x, z, yaw, modelIndex] — modelIndex is the position in
+// `COOKIE_POOL` (src/crush.ts), which is also the order the GLBs load in. Twelve wrecks in
+// COOKIE_POOL order: 6 vintage American iron from the Cookies pack + 6 BeamNG FPSCrushPack types
+// (coupe, pickup, van, stretch limo, garbage truck, dump truck). The old list hard-coded a model
+// index of 0 for every spot, so all six wrecks were the SAME country squire and the other five
+// models were downloaded and never drawn.
+//
+// Every footprint is verified flat on the real terrain.json (height spread over the model's own
+// box: 0.00-0.21 m) and clear of every other wreck, prop, dressing piece and the spawn pad by
+// >= 4.8 m (checked against the level's own prop list + DRESSING). Spots 0/2/4/6/8/10 are the
+// original six; 1/3/5/7/9/11 are new — the limo on the west low floor, the two 12 t heavies on
+// the flat south-east / east edges (heavier ones are rarer).
+const COOKIE_SPOTS: [number, number, number, number][] = [
+  [-8.0, -3.0, 0.0, 0],     // country-squire-80  (2.4 t) platform
+  [0.0, 6.0, 1.57, 1],      // barstow-73         (2.4 t) platform centre, crossways
+  [11.0, 0.0, 0.0, 2],      // gran-torino-75     (2.4 t) platform
+  [13.0, -11.0, 1.57, 3],   // d-series-79        (2.4 t) platform south-east edge
+  [18.0, 1.0, 0.4, 4],      // impala-66          (2.4 t) platform
+  [8.0, 14.0, 0.6, 5],      // van-74             (2.4 t) foot of the central mound
+  [-28.0, 0.0, 0.0, 6],     // lincoln-64         (2.4 t) west low floor
+  [-34.0, 26.0, 0.6, 7],    // pessima-limo-90    (3.8 t) west low floor, behind the mound
+  [27.0, 6.0, 0.6, 8],      // monaco-72          (2.4 t) east low floor
+  [26.0, -34.0, 0.6, 9],    // garbage-truck      (12 t)  south-east flat floor
+  [-12.0, 14.0, -1.3, 10],  // riviera-64         (2.4 t) west of the mound
+  [34.0, -25.0, 1.2, 11],   // dump-truck         (12 t)  east low floor
 ];
 
 /** Flat-dirt scatter for the dirtclumps / gravelclumps GLBs (1.17 x 0.04 x 0.98 m clod decals). */
@@ -1387,8 +1403,8 @@ export function createArena(
     //     waits on it — main.ts awaits `arena.wrecks.cookies` for the scene-pass refresh once the
     //     first frame is up.
     wrecksHook.cookies = isAllegiant
-      ? addCookieCars(cars, COOKIE_SPOTS.map(([x, z, yaw]) =>
-          [x, z, yaw, terrainHeightAt(grid, x, z), 0] as CarSpot))
+      ? addCookieCars(cars, COOKIE_SPOTS.map(([x, z, yaw, mi]) =>
+          [x, z, yaw, terrainHeightAt(grid, x, z), mi] as CarSpot))
           .catch((e) => {
             console.warn('[cars] cookies pack skipped', e);
             return [] as CrushCar[];

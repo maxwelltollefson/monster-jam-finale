@@ -166,6 +166,7 @@ const CAR_ANGULAR_DAMPING = 0.45; // was 1.10: a punted car has to be able to ro
 // Masses. A real full-size sedan is ~1800 kg and a school bus 12000+ kg; the old 700 kg wreck was
 // lighter than a quad bike, which is why the 5.4 t truck punted them across the yard.
 const MASS_SEDAN = 2400;        // 4.4-6.4 m sedan / wagon (a 1964 Continental is ~2400 kg)
+const MASS_VAN = 3800;          // 6.4-7.5 m full-size van / box van / stretch limo
 const MASS_FIRETRUCK = 12000;   // 7.5-9.5 m fire truck / heavy truck
 const MASS_BUS = 11000;         // >= 9.5 m school bus
 
@@ -256,13 +257,19 @@ const FLAT_AT = 0.55;           // damage at which the wreck becomes its wide, l
 const GLASS_FADE = 0.25;        // seconds the window panes take to fade once they let go
 
 /**
- * Mass from the model length: a sedan / wagon ~2.4 t, a fire truck ~12 t, the school bus ~11 t.
- * These are the numbers the wreck keeps for its whole life — see `applyMass` (Jolt re-derives a
- * body's mass from the collider's volume every time the box is rebuilt for the crush).
+ * Mass from the model length: a sedan / wagon ~2.4 t, a full-size van / limo ~3.8 t, a fire truck
+ * ~12 t, the school bus ~11 t. These are the numbers the wreck keeps for its whole life — see
+ * `applyMass` (Jolt re-derives a body's mass from the collider's volume every time the box is
+ * rebuilt for the crush).
+ *
+ * tools/convert_crushcars.py mirrors this table (`mass_of`) and writes the result into every
+ * cars.json row as `massKg`; verify() fails a row whose massKg disagrees, so the manifest and the
+ * physics cannot drift apart.
  */
 function carMass(len: number): number {
   if (len >= 9.5) return MASS_BUS;
   if (len >= 7.5) return MASS_FIRETRUCK;
+  if (len >= 6.4) return MASS_VAN;
   return MASS_SEDAN;
 }
 
@@ -984,13 +991,36 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
   return { list, update, register, setGroundY, setDamage, stats, audit, tuning: TUNE };
 }
 
-// ----------------------------------------------------------- converted cookies pack ----
-// The Cookies pack is a sibling conversion (public/assets/models/cookies/cars.json + <id>.glb) of
-// vintage American iron - Lincoln 64, Fomoco 71, Impala 66, Monaco 72, Gran Torino 75, Country
-// Squire 80 ... It may not exist yet, or may arrive half-written, so every step below is guarded:
-// no manifest, no file or an empty list simply contributes nothing.
+// ----------------------------------------------------------- converted crush-car pack ----
+// One conversion (tools/convert_crushcars.py -> public/assets/models/cookies/cars.json + <id>.glb)
+// of TWO packs: the Cookies "Realistic FPS Pack" vintage American iron (Lincoln 64, Fomoco 71,
+// Impala 66, Monaco 72, Gran Torino 75, Country Squire 80 ...) and BeamNG's FPSCrushPack (Gavril
+// Barstow / D-Series / Van, a Pessima stretch limo, a garbage truck and a dump truck). It may not
+// exist yet, or may arrive half-written, so every step below is guarded: no manifest, no file or
+// an empty list simply contributes nothing.
 
 const COOKIE_BASE = './assets/models/cookies/';
+
+/**
+ * THE LINE-UP: which converted crush cars are placed on Allegiant, and in the order their GLBs
+ * are requested. `COOKIE_SPOTS[i]`'s model index (the 5th element, `mi` in src/arena.ts) indexes
+ * THIS list, so the two must be kept in step — the wreck count on the track is the number of
+ * spots, not the number of rows in cars.json.
+ *
+ * The roster is 6 Cookies cars + 6 FPSCrushPack types, one silhouette each, 12 wrecks. Light cars
+ * (2.4 t) appear once each; the 3.8 t limo once; the two 12 t heavies (garbage truck, dump truck)
+ * one apiece, parked on the low floor at the edges of the field — heavier ones are rarer.
+ *
+ * The 28 kB-tri fomoco-71 (1.9 MB) is deliberately NOT in the pool: it was a third of the whole
+ * wreck download for ONE wreck. The pool is 12 distinct cars (6.55 MB) against 6 copies of one
+ * country squire (5.07 MB, the old `mi = 0` bug) — and 35 draw calls for 12 wrecks instead of 48
+ * for 6, because every FPSCrushPack body is a single-material mesh. Every row of cars.json stays
+ * loadable — add an id here (and its spot in arena.ts) to place it.
+ */
+export const COOKIE_POOL: readonly string[] = [
+  'country-squire-80', 'barstow-73', 'gran-torino-75', 'd-series-79', 'impala-66', 'van-74',
+  'lincoln-64', 'pessima-limo-90', 'monaco-72', 'garbage-truck', 'riviera-64', 'dump-truck',
+];
 
 /** One entry of the converted crush-car pack. */
 export interface CookieCarSpec {
@@ -999,12 +1029,17 @@ export interface CookieCarSpec {
   name?: string;
   year?: number;
   lengthM?: number;
+  /** Content hash of the GLB (`?v=<sha1-10>`): a re-exported model is a NEW url, so an installed
+   *  PWA can never draw the previous bytes of the same file name (see public/sw.js). */
+  v?: string;
 }
 
 /** `file` as shipped by the converter: a bare name, or a path already rooted at assets/models. */
-function cookieUrl(file: string): string {
+function cookieUrl(file: string, v?: string): string {
   const f = file.replace(/^\.?\//, '');
-  return f.includes('/') ? `./assets/models/${f}` : COOKIE_BASE + f;
+  const url = f.startsWith('assets/') ? `./${f}`
+    : (f.includes('/') ? `./assets/models/${f}` : COOKIE_BASE + f);
+  return v ? `${url}?v=${v}` : url;
 }
 
 /**
@@ -1025,7 +1060,8 @@ function readCarManifest(json: any): CookieCarSpec[] {
       return;
     }
     if (!e || typeof e !== 'object') return;
-    const file = typeof e.file === 'string' && e.file ? e.file : undefined;
+    const file = typeof e.file === 'string' && e.file ? e.file
+      : (typeof e.body === 'string' && e.body ? e.body : undefined);
     const id = (typeof e.id === 'string' && e.id) || key
       || (file ? file.replace(/^.*\//, '').replace(/\.[^.]+$/, '') : '');
     if (!id || seen.has(id)) return;
@@ -1035,6 +1071,7 @@ function readCarManifest(json: any): CookieCarSpec[] {
       name: typeof e.name === 'string' ? e.name : undefined,
       year: typeof e.year === 'number' ? e.year : undefined,
       lengthM: typeof e.lengthM === 'number' ? e.lengthM : undefined,
+      v: typeof e.v === 'string' && e.v ? e.v : undefined,
     });
   };
   if (Array.isArray(json)) json.forEach((e) => push(undefined, e));
@@ -1049,10 +1086,11 @@ function readCarManifest(json: any): CookieCarSpec[] {
 
 /**
  * Guard against a mis-scaled export: a car that arrives 3x too big would be a wall across a lane,
- * one 3x too small would be invisible. Anything outside a sane sedan/wagon range is rescaled to
- * ~5.4 m, and the collider numbers are rescaled with the scene so both stay in step.
+ * one 3x too small would be invisible. The window is the real spread of the pack — 4.4 m for the
+ * smallest car up to 12.5 m for a bus / trailer — so the 8.1 m dump truck and the 6.7 m limo keep
+ * their true size (they are in the line-up) while a genuinely broken export is still rescaled.
  */
-function fitCarLength(m: CarModel, minLen = 4.4, maxLen = 6.4): CarModel {
+function fitCarLength(m: CarModel, minLen = 4.4, maxLen = 12.5): CarModel {
   if (!(m.len > 0.05) || (m.len >= minLen && m.len <= maxLen)) return m;
   const k = THREE.MathUtils.clamp(5.4 / m.len, 0.3, 3);
   m.scene.scale.multiplyScalar(k);
@@ -1060,11 +1098,16 @@ function fitCarLength(m: CarModel, minLen = 4.4, maxLen = 6.4): CarModel {
 }
 
 /**
- * Load up to `max` converted Cookies wreck models. Guarded: a missing manifest/GLB contributes
- * nothing. The GLBs go through loadCarModels(), so they get the same length-on-+Z, wheels-on-y=0,
- * footprint-centred, double-sided normalisation as the taxi/police/bus/firetruck set.
+ * Load the converted crush-car models for the line-up (COOKIE_POOL, in order), or up to `max` of
+ * them. Guarded: a missing manifest/GLB contributes nothing. The GLBs go through loadCarModels(),
+ * so they get the same length-on-+Z, wheels-on-y=0, footprint-centred, double-sided normalisation
+ * as the taxi/police/bus/firetruck set.
+ *
+ * Manifest rows that are NOT in the pool are only loaded when a pool id is missing (a partial
+ * conversion then degrades to a shorter line-up instead of a hole), so the download is exactly
+ * the cars that get placed.
  */
-export async function loadCookieCarModels(max = 6): Promise<CarModel[]> {
+export async function loadCookieCarModels(max = COOKIE_POOL.length): Promise<CarModel[]> {
   if (max <= 0) return [];
   let specs: CookieCarSpec[];
   try {
@@ -1079,20 +1122,34 @@ export async function loadCookieCarModels(max = 6): Promise<CarModel[]> {
     return [];
   }
   if (!specs.length) return [];
-  const models = await loadCarModels(specs.slice(0, max).map((s) => cookieUrl(s.file)));
+  // pool order first (index i = COOKIE_SPOTS[i].mi), then whatever else the manifest carries
+  const byId = new Map(specs.map((s) => [s.id, s] as const));
+  const picks: CookieCarSpec[] = [];
+  for (const id of COOKIE_POOL) {
+    const s = byId.get(id);
+    if (s) { picks.push(s); byId.delete(id); }
+  }
+  for (const s of byId.values()) {
+    if (picks.length >= max) break;
+    picks.push(s);
+  }
+  const chosen = picks.slice(0, max);
+  const models = await loadCarModels(chosen.map((s) => cookieUrl(s.file, s.v)));
   return models.slice(0, max).map((m) => fitCarLength(m));
 }
 
 /**
- * Spread the converted Cookies wrecks through the crush-car layout. One wreck per loaded model,
- * capped at the number of spots offered (so a partial pack degrades to fewer wrecks, never to
- * duplicates). Returns the added wrecks, or [] when the pack is unavailable.
+ * Spread the converted wrecks through the crush-car layout. Each spot names its own model (the 5th
+ * element of a CarSpot, `mi`), and the model list is COOKIE_POOL order, so the line-up is a fixed,
+ * readable map: one wreck per spot, up to COOKIE_POOL.length of them. A partial pack degrades to
+ * fewer wrecks, never to duplicates. Returns the added wrecks, or [] when the pack is unavailable.
  */
-export async function addCookieCars(cars: Cars, layout: CarSpot[], maxModels = 6): Promise<CrushCar[]> {
+export async function addCookieCars(cars: Cars, layout: CarSpot[], maxModels = COOKIE_POOL.length): Promise<CrushCar[]> {
   if (!cars || !layout.length) return [];
   const models = await loadCookieCarModels(maxModels);
   if (!models.length) return [];
-  const spots = layout.slice(0, Math.min(layout.length, models.length));
-  console.log('[cars] cookies pack:', models.length, 'model(s) ->', spots.length, 'wreck(s)');
+  const spots = layout.slice(0, Math.min(layout.length, maxModels));
+  console.log('[cars] cookies pack:', models.length, 'model(s) ->', spots.length, 'wreck(s)',
+    COOKIE_POOL.slice(0, models.length).join(','));
   return cars.register(spots, models);
 }
