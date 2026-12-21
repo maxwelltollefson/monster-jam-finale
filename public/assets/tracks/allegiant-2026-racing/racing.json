@@ -1,0 +1,1067 @@
+{
+ "id": "allegiant-2026-racing",
+ "lanes": [
+  {
+   "index": 0,
+   "side": "left",
+   "waypoints": [
+    [
+     -13.5,
+     24.62
+    ],
+    [
+     -13.26,
+     22.64
+    ],
+    [
+     -13.25,
+     20.64
+    ],
+    [
+     -13.25,
+     18.64
+    ],
+    [
+     -13.22,
+     16.64
+    ],
+    [
+     -12.82,
+     14.69
+    ],
+    [
+     -12.75,
+     12.69
+    ],
+    [
+     -12.75,
+     10.69
+    ],
+    [
+     -12.75,
+     8.69
+    ],
+    [
+     -12.75,
+     6.69
+    ],
+    [
+     -12.75,
+     4.69
+    ],
+    [
+     -12.75,
+     2.69
+    ],
+    [
+     -12.83,
+     0.7
+    ],
+    [
+     -13.23,
+     -1.25
+    ],
+    [
+     -13.25,
+     -3.25
+    ],
+    [
+     -13.25,
+     -5.25
+    ],
+    [
+     -13.25,
+     -7.25
+    ],
+    [
+     -13.25,
+     -9.25
+    ],
+    [
+     -13.25,
+     -11.25
+    ],
+    [
+     -13.25,
+     -13.25
+    ],
+    [
+     -13.25,
+     -15.25
+    ],
+    [
+     -13.25,
+     -17.25
+    ],
+    [
+     -13.25,
+     -19.25
+    ],
+    [
+     -13.23,
+     -21.25
+    ],
+    [
+     -12.55,
+     -23.1
+    ],
+    [
+     -12.25,
+     -25.04
+    ],
+    [
+     -12.25,
+     -27.04
+    ],
+    [
+     -12.25,
+     -29.04
+    ],
+    [
+     -12.36,
+     -31.04
+    ],
+    [
+     -13.29,
+     -32.78
+    ],
+    [
+     -14.7,
+     -34.2
+    ],
+    [
+     -16.2,
+     -35.5
+    ],
+    [
+     -18.16,
+     -35.75
+    ],
+    [
+     -20.16,
+     -35.75
+    ],
+    [
+     -22.16,
+     -35.75
+    ],
+    [
+     -24.15,
+     -35.59
+    ],
+    [
+     -25.68,
+     -34.32
+    ],
+    [
+     -27.09,
+     -32.91
+    ],
+    [
+     -28.51,
+     -31.49
+    ],
+    [
+     -29.92,
+     -30.08
+    ],
+    [
+     -31.3,
+     -28.63
+    ],
+    [
+     -31.74,
+     -26.73
+    ],
+    [
+     -31.75,
+     -24.73
+    ],
+    [
+     -31.75,
+     -22.73
+    ],
+    [
+     -31.75,
+     -20.73
+    ],
+    [
+     -31.75,
+     -18.73
+    ],
+    [
+     -31.75,
+     -16.73
+    ],
+    [
+     -31.75,
+     -14.73
+    ],
+    [
+     -31.75,
+     -12.73
+    ],
+    [
+     -31.75,
+     -10.73
+    ],
+    [
+     -31.75,
+     -8.73
+    ],
+    [
+     -31.75,
+     -6.73
+    ],
+    [
+     -31.75,
+     -4.73
+    ],
+    [
+     -31.75,
+     -2.73
+    ],
+    [
+     -31.75,
+     -0.73
+    ],
+    [
+     -31.75,
+     1.27
+    ],
+    [
+     -31.75,
+     3.27
+    ],
+    [
+     -31.75,
+     5.27
+    ],
+    [
+     -31.75,
+     7.27
+    ],
+    [
+     -31.75,
+     9.27
+    ],
+    [
+     -31.75,
+     11.27
+    ],
+    [
+     -31.75,
+     13.27
+    ],
+    [
+     -31.75,
+     15.27
+    ],
+    [
+     -31.75,
+     17.27
+    ],
+    [
+     -31.75,
+     19.27
+    ],
+    [
+     -31.75,
+     21.27
+    ],
+    [
+     -31.75,
+     23.27
+    ],
+    [
+     -31.75,
+     25.27
+    ],
+    [
+     -31.75,
+     27.27
+    ],
+    [
+     -31.75,
+     29.27
+    ],
+    [
+     -31.67,
+     31.27
+    ],
+    [
+     -30.88,
+     33.06
+    ],
+    [
+     -29.5,
+     34.5
+    ],
+    [
+     -28.08,
+     35.92
+    ],
+    [
+     -26.67,
+     37.33
+    ],
+    [
+     -25.25,
+     38.75
+    ],
+    [
+     -23.84,
+     40.16
+    ],
+    [
+     -22.43,
+     41.57
+    ],
+    [
+     -21.02,
+     42.99
+    ],
+    [
+     -20.26,
+     44.78
+    ],
+    [
+     -20.25,
+     46.78
+    ],
+    [
+     -20.23,
+     48.78
+    ],
+    [
+     -19.14,
+     50.17
+    ],
+    [
+     -17.14,
+     50.25
+    ],
+    [
+     -15.15,
+     50.15
+    ],
+    [
+     -13.83,
+     48.9
+    ],
+    [
+     -13.63,
+     46.92
+    ],
+    [
+     -13.26,
+     44.97
+    ],
+    [
+     -13.25,
+     42.97
+    ],
+    [
+     -13.25,
+     40.97
+    ],
+    [
+     -13.25,
+     38.97
+    ],
+    [
+     -13.25,
+     36.97
+    ],
+    [
+     -13.25,
+     34.97
+    ],
+    [
+     -13.25,
+     32.97
+    ],
+    [
+     -13.25,
+     30.97
+    ],
+    [
+     -13.25,
+     28.97
+    ],
+    [
+     -13.28,
+     26.97
+    ],
+    [
+     -13.47,
+     24.97
+    ],
+    [
+     -13.5,
+     24.62
+    ]
+   ],
+   "start": [
+    -13.5,
+    24.62,
+    176.4
+   ],
+   "gateHeadingDeg": 180.0,
+   "finish": [
+    -13.5,
+    24.62
+   ],
+   "length": 193.58,
+   "closed": true,
+   "width": 6.0,
+   "gates": [
+    "checkpoint1L",
+    "checkpoint2L",
+    "checkpoint3L",
+    "start#lap"
+   ],
+   "legLengths": [
+    40.5,
+    62.0,
+    46.5,
+    37.0
+   ],
+   "finishBeamCrossing": [
+    -13.25,
+    -7.5
+   ],
+   "finishBeamArc": 32.22
+  },
+  {
+   "index": 1,
+   "side": "right",
+   "waypoints": [
+    [
+     13.5,
+     24.62
+    ],
+    [
+     13.26,
+     22.64
+    ],
+    [
+     13.25,
+     20.64
+    ],
+    [
+     13.25,
+     18.64
+    ],
+    [
+     13.22,
+     16.64
+    ],
+    [
+     12.82,
+     14.69
+    ],
+    [
+     12.75,
+     12.69
+    ],
+    [
+     12.75,
+     10.69
+    ],
+    [
+     12.75,
+     8.69
+    ],
+    [
+     12.75,
+     6.69
+    ],
+    [
+     12.75,
+     4.69
+    ],
+    [
+     12.75,
+     2.69
+    ],
+    [
+     12.75,
+     0.69
+    ],
+    [
+     12.75,
+     -1.31
+    ],
+    [
+     12.75,
+     -3.31
+    ],
+    [
+     12.75,
+     -5.31
+    ],
+    [
+     12.75,
+     -7.31
+    ],
+    [
+     12.75,
+     -9.31
+    ],
+    [
+     12.75,
+     -11.31
+    ],
+    [
+     12.75,
+     -13.31
+    ],
+    [
+     12.75,
+     -15.31
+    ],
+    [
+     12.75,
+     -17.31
+    ],
+    [
+     12.75,
+     -19.31
+    ],
+    [
+     12.67,
+     -21.3
+    ],
+    [
+     12.32,
+     -23.27
+    ],
+    [
+     12.25,
+     -25.26
+    ],
+    [
+     12.25,
+     -27.26
+    ],
+    [
+     12.26,
+     -29.26
+    ],
+    [
+     12.59,
+     -31.21
+    ],
+    [
+     13.79,
+     -32.79
+    ],
+    [
+     15.2,
+     -34.2
+    ],
+    [
+     16.71,
+     -35.5
+    ],
+    [
+     18.67,
+     -35.75
+    ],
+    [
+     20.67,
+     -35.75
+    ],
+    [
+     22.67,
+     -35.75
+    ],
+    [
+     24.66,
+     -35.58
+    ],
+    [
+     26.19,
+     -34.31
+    ],
+    [
+     27.6,
+     -32.9
+    ],
+    [
+     29.01,
+     -31.49
+    ],
+    [
+     30.43,
+     -30.07
+    ],
+    [
+     31.63,
+     -28.5
+    ],
+    [
+     31.75,
+     -26.51
+    ],
+    [
+     31.75,
+     -24.51
+    ],
+    [
+     31.75,
+     -22.51
+    ],
+    [
+     31.75,
+     -20.51
+    ],
+    [
+     31.75,
+     -18.51
+    ],
+    [
+     31.75,
+     -16.51
+    ],
+    [
+     31.75,
+     -14.51
+    ],
+    [
+     31.75,
+     -12.51
+    ],
+    [
+     31.75,
+     -10.51
+    ],
+    [
+     31.75,
+     -8.51
+    ],
+    [
+     31.75,
+     -6.51
+    ],
+    [
+     31.75,
+     -4.51
+    ],
+    [
+     31.75,
+     -2.51
+    ],
+    [
+     31.75,
+     -0.51
+    ],
+    [
+     31.75,
+     1.49
+    ],
+    [
+     31.75,
+     3.49
+    ],
+    [
+     31.75,
+     5.49
+    ],
+    [
+     31.75,
+     7.49
+    ],
+    [
+     31.75,
+     9.49
+    ],
+    [
+     31.75,
+     11.49
+    ],
+    [
+     31.75,
+     13.49
+    ],
+    [
+     31.75,
+     15.49
+    ],
+    [
+     31.75,
+     17.49
+    ],
+    [
+     31.75,
+     19.49
+    ],
+    [
+     31.75,
+     21.49
+    ],
+    [
+     31.75,
+     23.49
+    ],
+    [
+     31.75,
+     25.49
+    ],
+    [
+     31.75,
+     27.49
+    ],
+    [
+     31.75,
+     29.49
+    ],
+    [
+     31.7,
+     31.49
+    ],
+    [
+     30.8,
+     33.2
+    ],
+    [
+     29.38,
+     34.62
+    ],
+    [
+     27.97,
+     36.03
+    ],
+    [
+     26.56,
+     37.44
+    ],
+    [
+     25.14,
+     38.86
+    ],
+    [
+     23.73,
+     40.27
+    ],
+    [
+     22.31,
+     41.69
+    ],
+    [
+     20.91,
+     43.11
+    ],
+    [
+     20.26,
+     44.94
+    ],
+    [
+     20.25,
+     46.94
+    ],
+    [
+     20.2,
+     48.94
+    ],
+    [
+     18.98,
+     50.2
+    ],
+    [
+     16.98,
+     50.25
+    ],
+    [
+     14.99,
+     50.13
+    ],
+    [
+     13.78,
+     48.75
+    ],
+    [
+     13.59,
+     46.76
+    ],
+    [
+     13.26,
+     44.8
+    ],
+    [
+     13.25,
+     42.8
+    ],
+    [
+     13.25,
+     40.8
+    ],
+    [
+     13.25,
+     38.8
+    ],
+    [
+     13.25,
+     36.8
+    ],
+    [
+     13.25,
+     34.8
+    ],
+    [
+     13.25,
+     32.8
+    ],
+    [
+     13.25,
+     30.8
+    ],
+    [
+     13.25,
+     28.8
+    ],
+    [
+     13.3,
+     26.81
+    ],
+    [
+     13.48,
+     24.81
+    ],
+    [
+     13.5,
+     24.62
+    ]
+   ],
+   "start": [
+    13.5,
+    24.62,
+    183.6
+   ],
+   "gateHeadingDeg": 180.0,
+   "finish": [
+    13.5,
+    24.62
+   ],
+   "length": 193.48,
+   "closed": true,
+   "width": 6.0,
+   "gates": [
+    "checkpoint1R",
+    "checkpoint2R",
+    "checkpoint3R",
+    "start#lap"
+   ],
+   "legLengths": [
+    40.5,
+    62.0,
+    46.5,
+    37.0
+   ],
+   "finishBeamCrossing": [
+    12.75,
+    -7.5
+   ],
+   "finishBeamArc": 32.18
+  }
+ ],
+ "startLine": {
+  "a": [
+   -16.5,
+   24.06
+  ],
+  "b": [
+   16.5,
+   24.06
+  ],
+  "headingDeg": 180.0,
+  "width": 33.01,
+  "laneWidth": 6.0,
+  "depthM": 1.0,
+  "from": [
+   "startTrigL",
+   "startTrigR"
+  ]
+ },
+ "finishLine": {
+  "a": [
+   -16.5,
+   24.06
+  ],
+  "b": [
+   16.5,
+   24.06
+  ],
+  "headingDeg": 180.0,
+  "width": 33.01,
+  "laneWidth": 6.0,
+  "depthM": 1.0,
+  "from": [
+   "startTrigL",
+   "startTrigR"
+  ],
+  "note": "same gate as the start line: this level's own finishTrig is a BeamNG timing beam 32.2 m past the start gate, not the end of the lap"
+ },
+ "lapLength": 193.53,
+ "laps": 1,
+ "raceDistance": 193.53,
+ "source": "Allegiant2026Racing",
+ "method": "derived from the level's own DragTriggersL/R gates (start -> checkpoint -> start, one loop per lane) planned with Dijkstra over a 0.5 m raster of the imported terrain (gradient > 0.80 and the small chalk-outlined berms are obstacles) with 1.4 m of clearance and the wide painted DecalRoad ribbons as the racing surface; waypoints every 2.0 m",
+ "convention": {
+  "frame": "three.js plan: [x, z] with x right and z toward the viewer (BeamNG y = -z)",
+  "headingDeg": "the ENGINE's yaw, i.e. three.js Object3D.rotation.y in degrees, which is what src/racing.ts headingOf() returns: 0 = +Z, 90 = +X, 180 = -Z, 270 = -X, forward = (sin h, 0, cos h) because the truck's forward axis is its local +Z",
+  "start": "[x, z, headingDeg] = the grid pose: headings equal to rotation.y, so Euler(0, heading*PI/180, 0) faces the truck down the lane",
+  "waypoints": "closed loop, one lap: waypoints[0] is the start/finish gate and the last point repeats it (the closure is a full segment, so a path built with closed = true is the whole lap)",
+  "finish": "the same point as the start: a lap race finishes where it started. `finish` is the lane's own finish point (the crossing of finishLine) for a consumer that builds a per-lane plane; the level's own BeamNG finish trigger is reported separately as finishBeam",
+  "width": "startLine/finishLine `width` is the drawn span a->b in metres (a crossing plane built with half = width/2 therefore spans both lanes); `laneWidth` is one lane's width at the line, off the level's trigger scale"
+ },
+ "gates": {
+  "L": {
+   "start": {
+    "name": "startTrigL",
+    "centre": [
+     -13.5,
+     24.06
+    ],
+    "halfExtents": [
+     3.0,
+     0.5
+    ]
+   },
+   "checkpoints": [
+    {
+     "name": "checkpoint1L",
+     "centre": [
+      -13.5,
+      -18.0
+     ]
+    },
+    {
+     "name": "checkpoint2L",
+     "centre": [
+      -31.0,
+      0.0
+     ]
+    },
+    {
+     "name": "checkpoint3L",
+     "centre": [
+      -18.0,
+      44.5
+     ]
+    }
+   ],
+   "finishBeam": {
+    "name": "finishTrigL",
+    "centre": [
+     0.0,
+     -7.5
+    ],
+    "halfExtents": [
+     35.47,
+     0.22
+    ]
+   }
+  },
+  "R": {
+   "start": {
+    "name": "startTrigR",
+    "centre": [
+     13.5,
+     24.06
+    ],
+    "halfExtents": [
+     3.0,
+     0.5
+    ]
+   },
+   "checkpoints": [
+    {
+     "name": "checkpoint1R",
+     "centre": [
+      13.5,
+      -18.0
+     ]
+    },
+    {
+     "name": "checkpoint2R",
+     "centre": [
+      31.0,
+      0.0
+     ]
+    },
+    {
+     "name": "checkpoint3R",
+     "centre": [
+      18.0,
+      44.5
+     ]
+    }
+   ],
+   "finishBeam": {
+    "name": "finishTrigR",
+    "centre": [
+     0.0,
+     -7.5
+    ],
+    "halfExtents": [
+     35.47,
+     0.22
+    ]
+   }
+  }
+ },
+ "spawns": [
+  {
+   "lane": 0,
+   "x": -13.5,
+   "z": 24.62,
+   "headingDeg": 176.4,
+   "gateHeadingDeg": 180.0
+  },
+  {
+   "lane": 1,
+   "x": 13.5,
+   "z": 24.62,
+   "headingDeg": 183.6,
+   "gateHeadingDeg": 180.0
+  }
+ ],
+ "laneSeparationM": 27.01,
+ "mirrorAxis": {
+  "point": [
+   0.0,
+   24.06
+  ],
+  "dir": [
+   1.0,
+   0.0
+  ]
+ },
+ "verify": {
+  "lane0": {
+   "waypoints": 99,
+   "lengthM": 193.58,
+   "terrainMinM": 0.05,
+   "terrainMaxM": 1.6,
+   "maxGrade": 0.31,
+   "minClearanceM": 2.0,
+   "blockedWaypoints": 0
+  },
+  "lane1": {
+   "waypoints": 99,
+   "lengthM": 193.48,
+   "terrainMinM": 0.07,
+   "terrainMaxM": 1.6,
+   "maxGrade": 0.31,
+   "minClearanceM": 2.0,
+   "blockedWaypoints": 0
+  },
+  "berms": 31,
+  "raster": 0.5,
+  "slopeMax": 0.8,
+  "clearanceFloorM": 1.4
+ },
+ "generatedBy": "tools/import_track.py"
+}

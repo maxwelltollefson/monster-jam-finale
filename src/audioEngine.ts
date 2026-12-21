@@ -372,9 +372,11 @@ export class WorkletEngine implements EngineVoice {
   private pThr: AudioParam | null;
   private pLoad: AudioParam | null;
   private pPop: AudioParam | null;
+  private pBody: AudioParam | null;
   private out: GainNode;
   private level = 1;
   private popLevel = 1;
+  private bodyLevel = 1;
   private disposed = false;
   /** Latest event counters posted by the worklet thread (pops / misfires so far). */
   stats: { pop: number; misfire: number; limitPop: number; stabPop: number; overrunPop: number; misfirePop: number; leanPop: number } | null = null;
@@ -385,6 +387,7 @@ export class WorkletEngine implements EngineVoice {
     this.pThr = node.parameters.get('throttle') ?? null;
     this.pLoad = node.parameters.get('load') ?? null;
     this.pPop = node.parameters.get('popGain') ?? null;
+    this.pBody = node.parameters.get('bodyGain') ?? null;
     this.out = ctx.createGain();
     this.out.gain.value = 1;
     node.connect(this.out);
@@ -406,15 +409,26 @@ export class WorkletEngine implements EngineVoice {
   }
 
   /**
-   * Exhaust-pop / crackle trim, 0..1 (1 = full). The pop layer is inside the worklet, so this
-   * is the only handle the page needs: duck the crackle under a menu or a scoring sting
-   * without touching the engine note itself.
-   */
-  setPopGain(v: number): void {
-    if (this.disposed) return;
-    this.popLevel = v < 0 ? 0 : v > 1 ? 1 : v;
-    if (this.pPop) this.pPop.value = this.popLevel;
-  }
+   /** Pop/crackle layer trim, 0..1 (1 = on). The pop layer is inside the worklet, so this
+    *  is the only handle the page needs: duck the crackle under a menu or a scoring sting
+    *  without touching the engine note itself.
+    */
+   setPopGain(v: number): void {
+     if (this.disposed) return;
+     this.popLevel = v < 0 ? 0 : v > 1 ? 1 : v;
+     if (this.pPop) this.pPop.value = this.popLevel;
+   }
+
+   /**
+    * Synthesised-exhaust-body trim, 0..1 (1 = full). The page turns this down while the
+    * real-recording texture bank is live, so the recordings carry the body and the synth keeps
+    * the firing line, the blower whine, the pops and the rev limiter.
+    */
+   setBodyGain(v: number): void {
+     if (this.disposed) return;
+     this.bodyLevel = v < 0 ? 0 : v > 1 ? 1 : v;
+     if (this.pBody) this.pBody.value = this.bodyLevel;
+   }
 
   update(rpm: number, throttle: number, load: number): void {
     if (this.disposed) return;
@@ -452,7 +466,7 @@ export interface WorkletLoad {
  * compiled-module cache per URL), so the query string is what makes an updated engine actually
  * reach a returning player. Dev is `no-cache`, production is not.
  */
-export const WORKLET_REV = 4;
+export const WORKLET_REV = 5;
 
 /**
  * Load the pulse-synth worklet. Never throws and never rejects: any failure (no

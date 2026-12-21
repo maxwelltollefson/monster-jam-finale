@@ -1,0 +1,83 @@
+{
+  "version": 2,
+  "bands": [
+    {
+      "name": "idle",
+      "file": "band-idle.wav",
+      "refRpm": 1200,
+      "seconds": 1.701,
+      "periods": 503,
+      "loopHz": 295.6,
+      "centroidHz": 470,
+      "rms": 0.0939,
+      "peak": 0.89,
+      "source": "bb460_127980.mp3",
+      "at": 1.15,
+      "note": "Ford 460 big-block V8, steady idle",
+      "ratioToNext": 1.5,
+      "worstRate": 1.225
+    },
+    {
+      "name": "low",
+      "file": "band-low.wav",
+      "refRpm": 1800,
+      "seconds": 1.698,
+      "periods": 407,
+      "loopHz": 239.6,
+      "centroidHz": 877,
+      "rms": 0.16,
+      "peak": 0.728,
+      "source": "openheader_432508.ogg",
+      "at": 115.55,
+      "note": "big-cam V8 on open headers, held rev",
+      "ratioToNext": 1.683,
+      "worstRate": 1.297
+    },
+    {
+      "name": "mid",
+      "file": "band-mid.wav",
+      "refRpm": 3030,
+      "seconds": 1.6,
+      "periods": 1344,
+      "loopHz": 840.1,
+      "centroidHz": 330,
+      "rms": 0.16,
+      "peak": 0.496,
+      "source": "mt_742781.ogg",
+      "at": 84.95,
+      "note": "real monster truck, ~3030 rpm",
+      "ratioToNext": 1.144,
+      "worstRate": 1.069
+    },
+    {
+      "name": "high",
+      "file": "band-high.wav",
+      "refRpm": 3465,
+      "seconds": 1.499,
+      "periods": 349,
+      "loopHz": 232.8,
+      "centroidHz": 335,
+      "rms": 0.16,
+      "peak": 0.539,
+      "source": "mt_742781.ogg",
+      "at": 96.4,
+      "note": "real monster truck, ~3465 rpm",
+      "ratioToNext": 1.501,
+      "worstRate": 1.225
+    },
+    {
+      "name": "redline",
+      "file": "band-redline.wav",
+      "refRpm": 5200,
+      "seconds": 1.499,
+      "periods": 789,
+      "loopHz": 526.3,
+      "centroidHz": 816,
+      "rms": 0.16,
+      "peak": 0.806,
+      "source": "burnout_260445.mp3",
+      "at": 35.45,
+      "note": "supercharged V8 hot-rod, full load"
+    }
+  ]
+}

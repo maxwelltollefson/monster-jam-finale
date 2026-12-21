@@ -10,7 +10,11 @@
    "maxZ": 79.5
   },
   "source": "Allegiant2026Fall.zip",
-  "level": "Allegiant2026Racing"
+  "level": "Allegiant2026Racing",
+  "racing": true,
+  "racingLanes": 2,
+  "lapLength": 193.53,
+  "laps": 1
  },
  {
   "id": "allegiant2026",
@@ -62,6 +66,10 @@
    "maxZ": -32.5
   },
   "source": "WorldFinals25.zip",
-  "level": "WorldFinals25Racing"
+  "level": "WorldFinals25Racing",
+  "racing": true,
+  "racingLanes": 2,
+  "lapLength": 185.73,
+  "laps": 1
  }
 ]

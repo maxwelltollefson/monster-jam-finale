@@ -36,13 +36,28 @@
  *     convolver, so crackle lands in the bowl instead of sitting dry on top of it.
  *   - Rev limiter: a soft fuel-cut bounce (see LIM_* below), NOT an audio-rate gate.
  *
+ *   - COMBUSTION NOISE: a firing is not a sine. Each one also carries a ~1.2 ms broadband roar
+ *     of the charge burning, scaled by that cylinder's own fill and loudest off-idle — at high
+ *     rpm the firings overlap into one continuous exhaust column and the pressure waves take
+ *     over. Band-limited downstream by the bank lowpass and the formants.
+ *   - EXHAUST PIPES: a header is a tube, not a wire. Each bank's pulse train runs through its
+ *     own feedback comb with a damping pole in the loop — the pipe's reflection train, i.e. its
+ *     impulse response in IIR form — with two different primary-tube round-trip times
+ *     (2L/c, ~2.6 and ~2.9 ms, shortening as the gas heats up with rpm) so the two banks' comb
+ *     notches do not line up. A third, longer comb (collector + tailpipe) and an allpass
+ *     diffuser finish the pipe. That comb structure is what a cross-plane big-block burbles
+ *     through; without it the note is just a pulse train with no tube around it.
+ *
  * Engine character: SUPERCHARGED (belt-driven roots/twin-screw), never turbocharged — there is
  * no spool, no lag and no turbine whistle anywhere in here. The blower is bolted to the crank by
  * a belt, so its whine is a pure multiple of engine rpm and starts on the same sample the
  * throttle does; it ducks back while the exhaust is popping.
  *
  * Zero sample files, zero allocation in process(), bounded voices. Mono out; the page mixes it
- * with the rest of the game audio.
+ * with the rest of the game audio — and the page layers real CC0 big-block / monster-truck
+ * recordings on top as an rpm-mapped texture bank (src/audioSamples.ts); the `bodyGain` param
+ * lets it trim this synth's exhaust body while the recordings carry the texture, leaving the
+ * blower whine, the pops and the limiter bounce at full level.
  *
  * MIT licensed — see CREDITS.md in this folder.
  */
@@ -123,6 +138,34 @@ const POP_SLAP2_G = 0.07;
 const TURB_LEVEL = 0.28;
 const FLUTTER_DEPTH = 0.075;
 
+// ------------------------------------------------------------------------ exhaust pipes ---
+// A header is a PIPE, not a wire. Each firing launches a pressure wave down it; the wave
+// reflects off the collector, comes back, reflects again — an exponentially decaying train of
+// echoes. That is a feedback comb filter, and its impulse response IS the pipe's impulse
+// response (the IIR form of it: a reflection train that dies away). Two banks with two
+// different primary-tube lengths = two combs whose notches do not line up, which is where the
+// cross-plane burble's comb texture comes from.
+//
+// Round-trip time = 2L / c. A 0.75 m primary at ~560 m/s (exhaust gas at 700 °C) is 2.7 ms,
+// so the comb peaks land ~370 Hz apart — right across the firing line. Delay shortens as rpm
+// climbs because hotter gas carries the wave faster.
+const HEADER_A_MS = 2.60;
+const HEADER_B_MS = 2.92;
+const HEADER_FB = 0.44;
+const HEADER_TEMP_K = 0.18;       // delay shortens by this fraction from idle to redline
+const COLLECTOR_MS = 4.60;        // collector + tailpipe: the longer, looser comb
+const COLLECTOR_FB = 0.30;
+const DIFFUSER_MS = 1.35;         // allpass: smears the reflection train so it reads as a pipe
+const PIPE_TRIM = 1.28;           // comb peak gain is 1/(1-fb); this trims the level back
+
+// ------------------------------------------------------------------ combustion noise ---
+// A firing is not a sine. It is a resonant pressure wave (the swept sine, below) PLUS the
+// broadband roar of the charge actually burning, a 2-4 ms noise burst that dies with the
+// cylinder's own decay. The burst is band-limited downstream by the bank lowpass and the
+// formants, so a raw decaying noise term is the whole model.
+const BURST_LEVEL = 0.072;
+const BURST_TAU_S = 0.0012;       // ~1.6 ms charge-roar decay (per-cylinder scaled)
+
 class Rng {
   constructor(seed) {
     this.s = (seed >>> 0) || 1;
@@ -185,6 +228,72 @@ class Biquad {
   }
 }
 
+/**
+ * Feedback comb with a damping pole in the loop — an exhaust pipe's reflection train.
+ *
+ * y[n] = x[n] + fb * lp(y[n-D])  is the impulse response of a tube: every round trip comes
+ * back a little quieter and a little duller (the gas and the wall absorb the top end), which
+ * is what puts the comb notches on the note.
+ */
+class Comb {
+  constructor(sr, maxMs) {
+    let n = 1;
+    const want = Math.ceil((sr * maxMs) / 1000) + 4;
+    while (n < want) n <<= 1;
+    this.buf = new Float32Array(n);
+    this.mask = n - 1;
+    this.idx = 0;
+    this.delay = 64;
+    this.fb = 0.4;
+    this.damp = 0.34;      // one-pole lp inside the loop: hf dies faster than lf
+    this.state = 0;
+  }
+  set(delaySamples, fb) {
+    const d = Math.round(delaySamples);
+    this.delay = d < 1 ? 1 : d > this.mask - 1 ? this.mask - 1 : d;
+    this.fb = fb;
+  }
+  run(x) {
+    const r = this.buf[(this.idx - this.delay) & this.mask];
+    this.state += (r - this.state) * this.damp;
+    const y = x + this.state * this.fb;
+    this.buf[this.idx] = y;
+    this.idx = (this.idx + 1) & this.mask;
+    return y;
+  }
+  reset() {
+    this.buf.fill(0);
+    this.idx = 0;
+    this.state = 0;
+  }
+}
+
+/** Schroeder allpass: diffuses the reflection train without colouring the level. */
+class Allpass {
+  constructor(sr, maxMs) {
+    let n = 1;
+    const want = Math.ceil((sr * maxMs) / 1000) + 4;
+    while (n < want) n <<= 1;
+    this.buf = new Float32Array(n);
+    this.mask = n - 1;
+    this.idx = 0;
+    this.delay = 32;
+    this.g = 0.5;
+  }
+  set(delaySamples, g) {
+    const d = Math.round(delaySamples);
+    this.delay = d < 1 ? 1 : d > this.mask - 1 ? this.mask - 1 : d;
+    this.g = g;
+  }
+  run(x) {
+    const d = this.buf[(this.idx - this.delay) & this.mask];
+    const v = x + d * this.g;
+    this.buf[this.idx] = v;
+    this.idx = (this.idx + 1) & this.mask;
+    return d - v * this.g;
+  }
+}
+
 class MJMEngineProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
@@ -194,6 +303,11 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
       // Pop/crackle layer trim (1 = on). Lets the page duck crackle and lets the headless
       // harness render the pop layer on its own (render(1) - render(0) = pops only).
       { name: 'popGain', defaultValue: 1, minValue: 0, maxValue: 1, automationRate: 'k-rate' },
+      // Synthesised-exhaust-body trim (1 = full). The page's hybrid engine turns this down
+      // when the real-recording sample bank is live and carrying the exhaust texture, and
+      // turns it back to 1 if the samples fail to load. The blower whine, the pops and the
+      // rev limiter are NOT behind this gain: they stay regardless.
+      { name: 'bodyGain', defaultValue: 1, minValue: 0, maxValue: 1, automationRate: 'k-rate' },
     ];
   }
 
@@ -240,8 +354,14 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
     this.vClick = new Float64Array(MAX_VOICES);
     this.vDelay = new Float64Array(MAX_VOICES);
     this.vBank = new Int8Array(MAX_VOICES);
+    // Combustion-chamber noise burst per firing: a firing is a resonant pressure wave AND the
+    // broadband roar of the charge burning. One extra envelope per voice, no filter (the bank
+    // lowpass and the formants band-limit it downstream).
+    this.vBurst = new Float64Array(MAX_VOICES);
+    this.vBurstDec = new Float64Array(MAX_VOICES);
     this.vNext = 0;
     this.clickDecay = Math.exp(-1 / (0.00045 * this.sr));
+    this.burstDecay = Math.exp(-1 / (BURST_TAU_S * this.sr));
 
     // ---- pop voice pool ----
     this.pA = new Float64Array(MAX_POPS);       // resonator 2r·cos(w)
@@ -335,6 +455,14 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
     this.form3 = new Biquad();
     this.popLp = new Biquad();          // tames the fizz on the pop click
     this.popLp.set('lp', 7000, 0.7, this.sr);
+    // ---- exhaust pipe network ----
+    // One reflection comb per bank (two different primary lengths), then the collector/tailpipe
+    // comb and an allpass diffuser. See the HEADER_*/COLLECTOR_* comments above.
+    this.headerA = new Comb(this.sr, 12);
+    this.headerB = new Comb(this.sr, 12);
+    this.collector = new Comb(this.sr, 16);
+    this.diffuser = new Allpass(this.sr, 8);
+    this.pipeReady = false;
     this._lastRpm = -1;
     this._lastThr = -1;
     this.shapeFilters(1200, 0);
@@ -375,6 +503,14 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
     this.form3.set('bp', f3, 7.0, sr);
     // blower: narrow band that rides the gear-mesh frequency (mechanical whine under load)
     this.blMeshBp.set('bp', Math.min(9000, Math.max(300, whineHz * 1.5)), 5.5, sr);
+    // exhaust pipe network: round-trip time = 2L/c, and c rises as the gas gets hotter, so the
+    // combs shorten with rpm (the note's comb notches slide up with the firing line)
+    const hot = 1 - HEADER_TEMP_K * rn;
+    this.headerA.set((HEADER_A_MS * 0.001 * sr) * hot, HEADER_FB);
+    this.headerB.set((HEADER_B_MS * 0.001 * sr) * hot, HEADER_FB);
+    this.collector.set((COLLECTOR_MS * 0.001 * sr) * hot, COLLECTOR_FB);
+    this.diffuser.set((DIFFUSER_MS * 0.001 * sr), 0.5);
+    this.pipeReady = true;
   }
 
   /** Fire cylinder event `i`: schedule one decaying pressure pulse. */
@@ -391,6 +527,10 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
     this.vClick[v] = 0.26 + 0.82 * thr;
     this.vDelay[v] = this.cDelay[i];
     this.vBank[v] = this.evBank[i];
+    // the charge burning: a 2-3 ms broadband roar, scaled by this cylinder's own fill, and
+    // strongest on a light throttle (at WOT the exhaust note swamps it, as in a real engine)
+    this.vBurst[v] = BURST_LEVEL * chop * (0.34 + 0.66 * (1 - 0.55 * thr)) * gain * this.burstRpm;
+    this.vBurstDec[v] = Math.pow(this.burstDecay, this.cDecay[i]);
   }
 
   /**
@@ -490,6 +630,7 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
     const thr = params.throttle[0];
     const load = params.load[0];
     const popGain = params.popGain ? params.popGain[0] : 1;
+    const bodyGain = params.bodyGain ? params.bodyGain[0] : 1;
     this.shapeFilters(rpm, thr);
 
     const sr = this.sr;
@@ -500,6 +641,7 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
     const kV = MAX_VOICES;
     const vPhase = this.vPhase, vFreq = this.vFreq, vAmp = this.vAmp;
     const vDecay = this.vDecay, vClick = this.vClick, vDelay = this.vDelay, vBank = this.vBank;
+    const vBurst = this.vBurst, vBurstDec = this.vBurstDec;
     const noise = this.noise;
     const popNoise = this.popNoise;
     const stats = this.stats;
@@ -509,6 +651,9 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
     if (wobAmt > 1) wobAmt = 1;
     if (wobAmt < 0) wobAmt = 0;
     const misfireProb = MISFIRE_P * wobAmt;
+    // charge roar is the idle/part-throttle sound; at high rpm the firings overlap into a
+    // continuous exhaust column and the roar is a much smaller part of it
+    this.burstRpm = 1 - 0.62 * rn;
     const wobIncA = TWO_PI * WOBBLE_HZ_A * invSr;
     const wobIncB = TWO_PI * WOBBLE_HZ_B * invSr;
     // cam chop spread: widest at idle, tightens with revs but never evens out
@@ -604,6 +749,8 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
     const intBp = this.intBp, growlBp = this.growlBp, raspBp = this.raspBp, turbBp = this.turbBp;
     const blMeshBp = this.blMeshBp, popLp = this.popLp;
     const form1 = this.form1, form2 = this.form2, form3 = this.form3;
+    const headerA = this.headerA, headerB = this.headerB;
+    const collector = this.collector, diffuser = this.diffuser;
     const hp = this.hp;
 
     // pop pool aliases
@@ -710,16 +857,32 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
           vClick[v] *= clickDecay;
           s += noise.next() * vClick[v];
         }
+        // combustion-chamber roar: decays with this cylinder's own blowdown
+        let bst = vBurst[v];
+        if (bst > 0.0006) {
+          bst *= vBurstDec[v];
+          vBurst[v] = bst;
+          s += noise.next() * bst;
+        }
         if (vBank[v] === 0) a += s; else b += s;
       }
 
       // ---- per-bank exhaust: overdrive, then the bank's own body ----
       a = exhA.run(Math.tanh(a * 1.25));
       b = exhB.run(Math.tanh(b * 1.25));
-      let x = (a * 0.62 + b * 0.55) * (0.55 + 0.45 * load);
+      // ---- the primary pipes: each bank reflects off its collector ----
+      a = headerA.run(a);
+      b = headerB.run(b);
+      let x = (a * 0.62 + b * 0.55) * (0.55 + 0.45 * load) * PIPE_TRIM;
 
       // ---- header / exhaust formants: three resonant peaks riding the firing line ----
       x += form1.run(x) * FORM1_G + form2.run(x) * FORM2_G + form3.run(x) * FORM3_G;
+
+      // ---- collector + tailpipe, then the diffuser ----
+      // The comb's output already IS direct + reflection train, so it is replaced, not blended:
+      // summing a dry copy back in just comb-filters the note against its own delayed self and
+      // takes 12 dB off the level.
+      x = diffuser.run(collector.run(x));
 
       // ---- asymmetric soft saturation: even AND odd orders (the big-block snarl) ----
       // A biased tanh generates the 2nd, 4th, 6th ... order far harder than a symmetric one,
@@ -778,7 +941,10 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
       popDuck *= popDuckDec;
 
       // ---- combustion path: the fuel cut gates the engine, not the belt-driven blower ----
-      let y = (x + int + ras + turb) * limEnv + bl * (1 - LIM_BLOWER_DUCK * (1 - limEnv));
+      // bodyGain trims the synthesised exhaust body (the page turns it down while the real
+      // recording bank is carrying the texture); the blower, the pops and the limiter bounce
+      // are outside it and stay at full level.
+      let y = (x + int + ras + turb) * limEnv * bodyGain + bl * (1 - LIM_BLOWER_DUCK * (1 - limEnv));
       y = tone2.run(y) * 0.50;
 
       // ---- pop / crackle layer: event-driven transient voices ----

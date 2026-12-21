@@ -144,6 +144,14 @@ export function judgeRun(
 export class Game {
   phase: Phase = 'menu';
   practice = false;
+  /**
+   * RACE mode (src/racing.ts) borrows this machine for its start lights and then owns the round
+   * itself: the countdown still runs (3-2-1 → running) so the HUD, the drive-hold while the
+   * lights are on and `__MJ.state().phase` all behave exactly as they do in freestyle, but the
+   * freestyle run rules — the 2:00 clock, the move tracker, the rollover end, the judges — are
+   * off. Nothing else in this class changes; a freestyle event simply leaves this false.
+   */
+  raceMode = false;
   drivers: string[] = [];
   currentIdx = -1;
   timer = EVENT_TIME;
@@ -228,6 +236,11 @@ export class Game {
       return;
     }
     if (this.phase !== 'running') return;
+
+    // RACE mode (src/racing.ts) owns the clock, the finish and the rollover bookkeeping for its
+    // own round: the freestyle rules below must not touch it (a 2:00 time-up or a "truck resting
+    // on its roof" would end a heat the race is still timing).
+    if (this.raceMode) return;
 
     this.lastX = snap.x; this.lastZ = snap.z;
     this.lastSpeed = Number.isFinite(snap.speedMph) ? Math.abs(snap.speedMph) : 0;
@@ -327,6 +340,8 @@ export class Game {
 
   endRun(reason: EndReason, detail = '') {
     if (this.phase !== 'running') return;
+    // RACE mode has its own finish line (src/racing.ts): a freestyle end must never land on it.
+    if (this.raceMode) return;
     this.phase = 'ended';
     const s = this.stats;
     // the finish the judges score: the last ten seconds, the full clock, a truck still upright

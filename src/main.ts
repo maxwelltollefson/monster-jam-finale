@@ -35,6 +35,7 @@ import { LIGHT_RIG, LightRig, applyLightRig } from './lighting';
 import { rolloverAssistStep } from './rolloverAssist';
 import { batchWheels, mergeStaticByMaterial, mergeSummary } from './truckMerge';
 import type { WheelBatch } from './truckMerge';
+import { Race, installRaceHandle } from './racing';
 
 const FIXED_DT = 1 / 120;
 
@@ -639,6 +640,12 @@ vec3 mjFinite3( vec3 c ) {
   };
   let lightRig: LightRig = { ...LIGHT_RIG };
   const rigLights = applyLightRig(scene, rigTargets, lightRig);
+  /**
+   * RACE mode's object (src/racing.ts). Declared here, before the static-scene pass that wants
+   * its dynamic roots, and assigned when the Race is constructed further down: a `const` would
+   * still be in its temporal dead zone at the boot pass. Null means "no race mode yet".
+   */
+  let raceRef: Race | null = null;
   /** Live re-tune of the rig (used by the probes through __MJ.setLightRig). */
   function setLightRig(patch: Partial<LightRig> = {}): LightRig {
     lightRig = { ...lightRig, ...patch };
@@ -701,6 +708,11 @@ vec3 mjFinite3( vec3 c ) {
     try {
       const dynamic = new Set<any>();
       dynamic.add(truck.root);
+      // RACE: the AI truck is a second dynamic root (it is added to the scene lazily, long after
+      // this pass has frozen everything else, but a later refresh must not freeze it either).
+      // `raceRef` is assigned when the Race is constructed further down; the boot pass runs
+      // before that, so it reads null and simply has no AI root to exclude yet.
+      for (const r of (raceRef ? raceRef.dynamicRoots : [])) dynamic.add(r);
       const cars: any = (arena as any).cars;
       const wreckList: any[] = cars && Array.isArray(cars.list) ? cars.list : [];
       for (const c of wreckList) {
@@ -800,7 +812,7 @@ vec3 mjFinite3( vec3 c ) {
   const ui = new Ui({
     // Start goes through the garage so the player can pick a truck; without the garage
     // module this is the old start-immediately path, unchanged.
-    onStart: (drivers: string[], practice: boolean) => { void startFlow(drivers, practice); },
+    onStart: (drivers: string[], practice: boolean, race?: boolean) => { void startFlow(drivers, practice, !!race); },
     // The touch CAM button routes through the same action the keyboard 'C' emits, so the chase /
     // onboard toggle has exactly one implementation (the inputs.onAction handler below).
     onCamera: () => { (inputs as any)['emit']?.('camera'); },
@@ -818,6 +830,43 @@ vec3 mjFinite3( vec3 c ) {
     }
   };
   ui.showMenu(true);
+
+  // ---------- RACE mode (src/racing.ts): the two-lane bracket ----------
+  // Created once, before the loop starts. It builds its second truck lazily on the first race
+  // (nothing is allocated for freestyle), injects its own HUD/bracket DOM (src/raceHud.ts) and
+  // borrows the Game's countdown for the 3-2-1 lights (game.raceMode -> the freestyle run rules
+  // stand down for the round). The three calls into it are in stepPhysics (preStep), afterStep
+  // (postStep) and the frame body (syncVisual).
+  const race = new Race({
+    scene, ctx, mats, arena, track,
+    trackId: track?.id ?? selectedTrackId(),
+    player: truck, game,
+    groundY: (x: number, z: number) => terrainYAt(x, z),
+    placePlayer: (x: number, z: number, headingDeg: number) => resetTruckTo(x, z, headingDeg),
+    exitToMenu: () => {
+      game.raceMode = false;
+      game.phase = 'menu';
+      resetTruck();
+      ui.showMenu(true);
+      requestViewportSync('overlay-close');
+    },
+    onWin: () => {
+      try { audio.cheer(0.10, 2.4); } catch { /* ignore */ }
+      const cols = [new THREE.Color(0xffd400), new THREE.Color(0xff3ba8), new THREE.Color(0x49b8ff), new THREE.Color(0x9a55ff)];
+      for (let i = 0; i < 4; i++) {
+        setTimeout(() => {
+          try {
+            fireworks.burst(-14 + i * 10, 26 + Math.random() * 8, -6 + Math.random() * 12, cols[i % cols.length], 240, 17);
+          } catch { /* ignore */ }
+        }, i * 300);
+      }
+    },
+    onLose: () => { try { audio.cheer(0.05, 1.2); } catch { /* ignore */ } },
+    // Every heat (whether the menu's START RACE or `__RACE.start()` began the bracket) puts the
+    // menu away and re-runs the viewport pass, exactly like `ui.start()` does for freestyle.
+    onHeatStart: () => { ui.showMenu(false); requestViewportSync('round-start'); },
+  });
+  raceRef = race;
   let camMode: 'chase' | 'onboard' | 'free' = 'chase';
   const freeCam = { pos: new THREE.Vector3(8, 4, -18), look: new THREE.Vector3(0, 2, -14) };
   const steerModes: SteerMode[] = ['FWD', '4WS', 'CRAB'];
@@ -853,6 +902,18 @@ vec3 mjFinite3( vec3 c ) {
   }
 
   function resetTruck() {
+    // The event's start line: the track's spawn pad (arena.spawn.x/z, ground height arena.spawn.y).
+    resetTruckTo(arena.spawn.x, arena.spawn.z, 0, arena.spawn.y);
+  }
+
+  /**
+   * Teleport the primary truck to (x, z) facing `headingDeg` (0 = +Z, 90 = +X), at rest.
+   * `groundY` overrides the dirt height under the point (the spawn pad carries its own from
+   * meta.json); the ride height is the same clearance rule resetTruck() has always used.
+   * This is the one teleport path: the freestyle reset, the boot placement and RACE mode's grid
+   * slots (src/racing.ts `placePlayer`) all go through it.
+   */
+  function resetTruckTo(x: number, z: number, headingDeg = 0, groundY?: number) {
     const Jolt = ctx.Jolt;
     const bi = ctx.bodyInterface;
     const id = truck.body.GetID();
@@ -867,11 +928,14 @@ vec3 mjFinite3( vec3 c ) {
     // chassis origin (1.858 m stock). originHeight + SPAWN_RIDE_DROP is only 1.69 m, so the old
     // placement started all four tires ~17 cm INSIDE the dirt — the vehicle constraint answered
     // with a full-compression spring kick on every reset. Measured clearance is enforced here.
-    const sp = arena.spawn;
     const rideY = Math.max(TRUCK.originHeight + SPAWN_RIDE_DROP, spawnClearance(currentTuning()));
-    const pos = new Jolt.RVec3(sp.x, sp.y + rideY, sp.z);
-    if (bi.SetPositionAndRotation) bi.SetPositionAndRotation(id, pos, Jolt.Quat.prototype.sIdentity(), Jolt.EActivation_Activate);
-    else { bi.SetPosition(id, pos, Jolt.EActivation_Activate); bi.SetRotation(id, Jolt.Quat.prototype.sIdentity(), Jolt.EActivation_Activate); }
+    const gy = Number.isFinite(groundY as number) ? (groundY as number) : terrainYAt(x, z);
+    const yaw = (headingDeg * Math.PI) / 180;
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0, 'YXZ'));
+    const jq = new Jolt.Quat(q.x, q.y, q.z, q.w);
+    const pos = new Jolt.RVec3(x, gy + rideY, z);
+    if (bi.SetPositionAndRotation) bi.SetPositionAndRotation(id, pos, jq, Jolt.EActivation_Activate);
+    else { bi.SetPosition(id, pos, Jolt.EActivation_Activate); bi.SetRotation(id, jq, Jolt.EActivation_Activate); }
     truck.body.SetLinearVelocity(new Jolt.Vec3(0, 0, 0));
     truck.body.SetAngularVelocity(new Jolt.Vec3(0, 0, 0));
     // a rebuilt / teleported truck keeps the user's tune
@@ -1012,12 +1076,19 @@ vec3 mjFinite3( vec3 c ) {
   }
 
   /** The classic start path: audio, back to the start line, clock starts. */
-  function beginRun(drivers: string[], practice: boolean) {
+  function beginRun(drivers: string[], practice: boolean, raceMode = false) {
     audio.start();
     audio.resume();
     // The HUD becomes visible now and the menu overlay stops covering the canvas: re-run the
     // viewport pass so the round starts on a correctly sized canvas/camera/HUD without a rotate.
     requestViewportSync('round-start');
+    if (raceMode) {
+      // RACE (src/racing.ts): the two-lane bracket. It puts both trucks on the grid itself and
+      // drives the 3-2-1 through the same Game countdown; freestyle's reset/beginEvent are not
+      // touched so the practice and event paths below stay exactly as they were.
+      void race.startBracket();
+      return;
+    }
     resetTruck();
     game.beginEvent(drivers, practice);
   }
@@ -1027,14 +1098,14 @@ vec3 mjFinite3( vec3 c ) {
    * it closes. If the garage module is missing (or refuses to open) this is exactly the old
    * start-immediately flow. The run can only be started once per button press.
    */
-  async function startFlow(drivers: string[], practice: boolean) {
+  async function startFlow(drivers: string[], practice: boolean, raceMode = false) {
     let done = false;
     const run = (truckId?: string) => {
       if (done) return;
       done = true;
       garageOpen = false;
       if (truckId) console.info(`[garage] truck selected: ${truckId}`);
-      beginRun(drivers, practice);
+      beginRun(drivers, practice, raceMode);
     };
     const opened = await openGarageOverlay({
       drivers,
@@ -1454,6 +1525,9 @@ vec3 mjFinite3( vec3 c ) {
       resetAssist();
       truck.drive(0, 0, 1, 1); // brakes held while the clock is not running
     }
+    // RACE: the AI truck is driven into the SAME step as the player's (one Jolt world, one
+    // fixed-step loop, real collisions between the two trucks).
+    race.preStep(dt);
     ctx.jolt.Step(dt, 1);
     readBodyTransform(truck);
     simClock += dt;
@@ -1621,6 +1695,9 @@ vec3 mjFinite3( vec3 c ) {
     replay.push(_bp.x, _bp.y, _bp.z, _q.x, _q.y, _q.z, _q.w);
     const ps = probe.sample(dt, snap, tel);
     game.update(dt, snap, resetTruck);
+    // RACE: the heat clock, lane progress, finish plane and the racing HUD. Runs for every fixed
+    // step in both the live loop and `__MJ.stepSim`, and does nothing when no race is on.
+    race.postStep(dt);
   }
 
   // HUD nodes cached once: the old path ran 8 getElementById() lookups per frame.
@@ -1665,7 +1742,9 @@ vec3 mjFinite3( vec3 c ) {
     v = game.stats.maxAir.toFixed(1);
     if (hudLast.airBest !== v && (el = hudEl('airBest'))) { hudLast.airBest = v; el.textContent = v; }
     const t = Math.max(0, game.timer);
-    v = !Number.isFinite(t) ? '∞' : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+    // RACE owns the clock while a heat is on: the big #clock shows the race time, not 2:00.
+    const raceTxt = race.clockText();
+    v = raceTxt !== null ? raceTxt : (!Number.isFinite(t) ? '∞' : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`);
     if (hudLast.clockT !== v && (el = hudEl('clockT'))) { hudLast.clockT = v; el.textContent = v; }
   }
 
@@ -1890,6 +1969,9 @@ vec3 mjFinite3( vec3 c ) {
       shadowMark.x = p.x; shadowMark.y = p.y; shadowMark.z = p.z;
       shadowMark.qx = q.x; shadowMark.qy = q.y; shadowMark.qz = q.z; shadowMark.qw = q.w;
     }
+    // RACE: the AI truck casts a shadow too — a parked player must not freeze the depth map
+    // while the opponent is still driving.
+    if (race.castsMoved()) moved = true;
     // wrecks move AND deform (crush) while the truck may be sitting still on top of one
     const cars: any = (arena as any).cars;
     const list: any[] = cars && Array.isArray(cars.list) ? cars.list : NO_WRECKS;
@@ -1998,6 +2080,7 @@ vec3 mjFinite3( vec3 c ) {
     applyInterpolatedTransform(truck, alpha);
     truck.updateWheels();
     syncWheelBatch();             // hub instance matrices from the transforms just written
+    race.syncVisual(alpha);       // RACE: the AI truck's interpolated transform + wheels
     arena.dirt.flush();
     wheelGuard.update(dt);        // no drawn tyre or shell corner below the dirt (rendering only)
     const tel = truck.telemetry(); // ONE telemetry read per frame (updateCamera used to take a 2nd)
@@ -2150,6 +2233,10 @@ vec3 mjFinite3( vec3 c ) {
   (window as any).__MJ = {
     THREE, scene, camera, renderer, ctx, truck, inputs, game, ui, arena, quality, probe, dust,
     composer, bloomPass, smaaPass,
+    /** RACE mode (src/racing.ts): the live race, its HUD (src/raceHud.ts) and the bracket. */
+    race,
+    /** Wheel guard factory for the AI truck (src/racing.ts asks for one when it builds it). */
+    createAiWheelGuard(t: any) { return createWheelGuard(t, arena.dirt); },
     /** Frame-cost instrumentation (also on window.__PERF): frame p50/p95, CPU split, counters. */
     perf,
     /** HUD refresh rate in Hz (default 10). For A/B probes of the DOM cost. */
@@ -2229,12 +2316,14 @@ vec3 mjFinite3( vec3 c ) {
       for (let i = 0; i < n; i++) {
         latchPrevTransform(truck);
         truck.drive(inp.forward, inp.right, inp.brake, inp.handbrake);
+        race.preStep(FIXED_DT);           // RACE: the AI truck is driven into the same step
         ctx.jolt.Step(FIXED_DT, 1);
         readBodyTransform(truck);
-        afterStep(FIXED_DT);
+        afterStep(FIXED_DT);              // ...and postStep() runs at its end, as in the live loop
       }
       applyInterpolatedTransform(truck, 1);
       truck.updateWheels();
+      race.syncVisual(1);
       wheelGuard.update(FIXED_DT);
       return this.state();
     },
@@ -2347,6 +2436,15 @@ vec3 mjFinite3( vec3 c ) {
       };
     },
   };
+
+  // RACE handle for the headless checks: `window.__RACE = { start, state, bracket, skipToRound,
+  // finishForTest, exit, rematch }`. It reaches the physics through __MJ.stepSim / __MJ.place, so
+  // a scripted "player run" is the same fixed-step path the live loop uses.
+  (window as any).__RACE = installRaceHandle(race, {
+    stepSim: (n: number, input?: any) => (window as any).__MJ.stepSim(n, input),
+    place: (x: number, y: number, z: number, yawDeg?: number) => (window as any).__MJ.place(x, y, z, yawDeg),
+    groundY: (x: number, z: number) => terrainYAt(x, z),
+  });
 
   // PWA service worker (needs HTTPS or localhost; LAN http dev stays offline-free)
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {

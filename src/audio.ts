@@ -28,6 +28,7 @@ import {
   NativeEngine, WorkletEngine, loadEngineWorklet, V8_CROSS, blowerHz,
   EngineVoice, EngineSpec,
 } from './audioEngine';
+import { SampleBank, loadSampleBank } from './audioSamples';
 
 /** Flavour for impact(): loose dirt thud (default) or a metallic chassis clang. */
 export type ImpactKind = 'dirt' | 'metal';
@@ -56,6 +57,18 @@ export interface AudioDebug extends UnlockDebug {
   crackle: number;
   /** Pop/misfire counters posted by the worklet thread (-1 = native path, no worklet). */
   workletPops: number;
+  /** Outcome of the real-recording texture bank load ('ok' | 'not attempted' | 'loading' | reason). */
+  samples: string;
+  /** Bands live in the bank (0 = the pure synthesiser is the whole engine note). */
+  sampleBands: number;
+  /** Nodes the bank added to the persistent graph. */
+  sampleNodes: number;
+  /** Per-band crossfade weight at the last update (constant power, sums to 1). */
+  sampleWeight: number[];
+  /** Per-band playbackRate at the last update. */
+  sampleRates: number[];
+  /** Trim applied to the synthesiser's exhaust body while the bank is live (1 = none). */
+  bodyTrim: number;
   built: boolean;
 }
 
@@ -64,6 +77,14 @@ const REDLINE_RPM = 7000;
 const LIMITER_HZ = 5;
 const MAX_ONESHOTS_PER_WINDOW = 8;
 const ONESHOT_WINDOW_MS = 200;
+/**
+ * How much of the synthesiser's exhaust BODY is left when the real-recording bank is live.
+ * 0.70 keeps the firing line and the big-block low end from the synth (it is the pitch
+ * reference) while the recordings supply the texture on top — the two are different sounds of
+ * the same engine, so the sum is thicker than either alone. The blower whine, the pops and the
+ * limiter bounce are NOT behind this trim.
+ */
+const SAMPLE_BODY_TRIM = 0.70;
 
 // ------------------------------------------------------------------ node counter ---
 // Dev-only instrumentation so "how many audio nodes did we create" is measurable from the page
@@ -151,6 +172,16 @@ export class EngineAudio {
   private workletReason = 'not attempted';
   private workletActive = false;
 
+  /** Real-recording texture bank (src/audioSamples.ts). Null until it loads, and null forever
+   *  if the fetch or the decode fails — the synthesiser is the engine note either way. */
+  private sampleBank: SampleBank | null = null;
+  private sampleReason = 'not attempted';
+  private sampleNodes = 0;
+  /** Synthesised-exhaust trim while the recording bank is carrying the body. */
+  private bodyTrim = 1;
+  /** Native path only: the bank replaces the intake/rasp noise stems, so their gain is pinned. */
+  private raspSuppressed = false;
+
   // stems
   private intakeGain!: GainNode;
   private raspGain!: GainNode;
@@ -232,6 +263,44 @@ export class EngineAudio {
   private onRunning(): void {
     this.running = true;
     if (!this.workletActive && this.workletReason === 'not attempted') this.tryWorklet();
+    if (this.sampleReason === 'not attempted') this.trySamples();
+  }
+
+  /**
+   * Load the real-recording texture bank. Runs on both engine backends (it is a layer, not a
+   * replacement), never throws, and on any failure leaves `sampleBank` null so the pure
+   * synthesiser keeps the engine note. When it does load, the synthesiser's exhaust body is
+   * trimmed so the two do not just add up into mush — the synth keeps the firing line, the
+   * blower, the pops and the limiter bounce, the recordings add the body.
+   */
+  private trySamples(): void {
+    const ctx = this.unlock.ctx;
+    if (!ctx || !this.engBus) return;
+    this.sampleReason = 'loading';
+    const before = this.counter.nodes;
+    void loadSampleBank(ctx, this.engBus).then((res) => {
+      this.sampleReason = res.reason;
+      if (!res.bank) { this.publishDebug(); return; }
+      this.sampleBank = res.bank;
+      this.sampleNodes = res.bank.nodes.length;
+      this.bodyTrim = SAMPLE_BODY_TRIM;
+      // the worklet's synth body ducks under the recordings; its whine / pops / limiter do not
+      if (this.voice && this.voice.kind === 'worklet') {
+        (this.voice as WorkletEngine).setBodyGain(SAMPLE_BODY_TRIM);
+      } else {
+        // native path: there is no bodyGain param, so trim the two noise stems the bank
+        // replaces and let the recording carry them
+        const t = ctx.currentTime;
+        this.intakeGain.gain.setTargetAtTime(0, t, 0.05);
+        this.raspGain.gain.setTargetAtTime(0, t, 0.05);
+        this.raspSuppressed = true;
+      }
+      this.publishDebug();
+    }).catch((e) => {
+      this.sampleReason = 'failed: ' + ((e as any)?.message || e);
+      this.publishDebug();
+    });
+    void before;
   }
 
   /** Load the combustion-pulse worklet; keep the native engine if anything goes wrong. */
@@ -254,6 +323,9 @@ export class EngineAudio {
         this.intakeGain.gain.setTargetAtTime(0, t, 0.02);
         this.raspGain.gain.setTargetAtTime(0, t, 0.02);
         this.blowerGain.gain.setTargetAtTime(0, t, 0.02);
+        // the recording bank may have finished loading before the worklet did (both are async);
+        // if so its trim has to be applied to the voice that just took over
+        if (this.sampleBank) wl.setBodyGain(this.bodyTrim);
         this.publishDebug();
       } catch (e) {
         this.workletReason = 'node failed: ' + ((e as any)?.message || e);
@@ -449,6 +521,10 @@ export class EngineAudio {
     // ---- engine ----
     if (this.voice) this.voice.update(r, thr, load);
 
+    // ---- real-recording texture bank (rpm-mapped, crossfaded, throttle/load driven) ----
+    // It is a LAYER: the synth above is still the pitch reference, this is the body.
+    if (this.sampleBank) this.sampleBank.update(r, thr, load);
+
     // ---- rev limiter (native path only; the worklet bounces on its own audio clock) ----
     if (!this.workletActive) {
       const limiting = r > REDLINE_RPM * 0.965;
@@ -461,9 +537,12 @@ export class EngineAudio {
       if (limiting) this.maybeLimiterPop(t, r);
 
       // ---- engine stems the worklet would otherwise render ----
-      this.intakeGain.gain.setTargetAtTime(0.03 + 0.11 * thr * (0.3 + 0.7 * rn), t, 0.07);
+      // (when the recording bank is live on this path it replaces the two noise stems, so they
+      // are trimmed to nothing rather than being re-raised every frame)
+      const stem = this.raspSuppressed ? 0 : 1;
+      this.intakeGain.gain.setTargetAtTime(stem * (0.03 + 0.11 * thr * (0.3 + 0.7 * rn)), t, 0.07);
       this.intakeBp.frequency.setTargetAtTime(240 + 900 * rn, t, 0.08);
-      this.raspGain.gain.setTargetAtTime(0.02 + 0.11 * load * rn, t, 0.07);
+      this.raspGain.gain.setTargetAtTime(stem * (0.02 + 0.11 * load * rn), t, 0.07);
       this.raspBp.frequency.setTargetAtTime(clamp((r / 15) * 3.4, 180, 6200), t, 0.06);
       // supercharger: rpm-locked gear-mesh whine (rpm/60*BLOWER_ORDER) + 2nd partial. No spool:
       // a belt-driven blower is a function of rpm, so the pitch moves with the engine with no
@@ -795,6 +874,12 @@ export class EngineAudio {
       workletPops: this.voice && this.voice.kind === 'worklet'
         ? ((this.voice as WorkletEngine).stats?.pop ?? 0)
         : -1,
+      samples: this.sampleReason,
+      sampleBands: this.sampleBank ? this.sampleBank.bands.length : 0,
+      sampleNodes: this.sampleNodes,
+      sampleWeight: this.sampleBank ? this.sampleBank.debug().weight : [],
+      sampleRates: this.sampleBank ? this.sampleBank.debug().rate : [],
+      bodyTrim: this.bodyTrim,
       built: this.built,
     };
   }

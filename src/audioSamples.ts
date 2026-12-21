@@ -1,0 +1,298 @@
+/**
+ * Real-recording engine texture bank — the sample half of the hybrid engine.
+ *
+ * WHY THIS IS A TEXTURE LAYER, NOT THE NOTE
+ * -----------------------------------------
+ * Every permissively licensed monster-truck / big-block recording that could actually be
+ * fetched from this machine is a FAR-FIELD capture: a phone or handheld recorder somewhere on
+ * the venue, 10-300 m from the truck. Measured with a whitened harmonic comb and with YIN
+ * (see tools notes in public/audio/CREDITS.md) those recordings give ONE dominant partial and
+ * almost no harmonic comb, and the loudest thing in a burnout recording is 8-24 Hz of ground
+ * rumble, not the engine. None of them can BE the engine note: you cannot pitch-track a note
+ * that is not there, and shifting one partial across 1200->7000 rpm is exactly the "chipmunk"
+ * smear that makes sample-based car audio sound worse than synthesis.
+ *
+ * What they do have is the thing the synthesiser cannot invent: real exhaust texture, real
+ * cam-chop irregularity, real recorded airflow, real recording noise. So the split is:
+ *
+ *   - the AudioWorklet firing-order synth (engine-worklet.js) is the PITCH REFERENCE: it puts
+ *     the firing line at exactly rpm/60*4 Hz, tracks rpm continuously, and owns the blower
+ *     whine, the exhaust pops/crackle and the rev-limiter bounce;
+ *   - this bank is the BODY: five bands of real big-block / monster-truck / supercharged V8
+ *     exhaust, mapped across the rpm range and constant-power crossfaded between neighbours,
+ *     with playbackRate = rpm / refRpm inside each band and level driven by throttle and load.
+ *
+ * Because the bands' `refRpm` is the rpm the recording was actually running at (measured), a
+ * band at playbackRate 1.0 is a real V8 running at that rpm — and the crossfade keeps the
+ * playbackRate within ~1.2x of 1.0 everywhere, which is what stops the formants from sliding.
+ *
+ * If the fetch or the decode fails for any reason, loadSampleBank() resolves to `{ bank: null }`
+ * and the caller keeps the pure synthesiser — the game never loses its engine note.
+ */
+
+export interface SampleBandSpec {
+  /** Band label (also the file stem: `band-<name>.wav`). */
+  name: string;
+  /** File name inside the samples directory. */
+  file: string;
+  /** rpm at which this band plays at playbackRate 1.0. */
+  refRpm: number;
+}
+
+/**
+ * The baked bank (public/audio/samples/bank.json is the source of truth at runtime; this is the
+ * fallback copy for when the json cannot be fetched but the WAVs can).
+ */
+export const DEFAULT_BANDS: SampleBandSpec[] = [
+  { name: 'idle', file: 'band-idle.wav', refRpm: 1200 },
+  { name: 'low', file: 'band-low.wav', refRpm: 1800 },
+  { name: 'mid', file: 'band-mid.wav', refRpm: 3030 },
+  { name: 'high', file: 'band-high.wav', refRpm: 3465 },
+  { name: 'redline', file: 'band-redline.wav', refRpm: 5200 },
+];
+
+/** playbackRate is clamped here so a band never has to stretch far past the recorded pitch. */
+export const RATE_MIN = 0.72;
+export const RATE_MAX = 1.46;
+/** Time constant for every gain / rate move. 40 ms: fast enough to hear the throttle, slow
+ *  enough that a frame-rate hitch cannot step a gain and click. */
+const TC = 0.04;
+/** Overall level of the texture layer relative to the synthesiser's exhaust body. */
+const BANK_LEVEL = 0.62;
+
+export interface SampleBankDebug {
+  ready: boolean;
+  bands: number;
+  weight: number[];
+  rate: number[];
+  level: number;
+}
+
+/**
+ * The live bank: one looping AudioBufferSourceNode + one GainNode per band, into a single bus
+ * gain. 2 nodes per band + 1 bus = 11 nodes for five bands, no allocation after construction.
+ */
+export class SampleBank {
+  readonly kind = 'samples' as const;
+  readonly bus: GainNode;
+  readonly nodes: AudioNode[] = [];
+  readonly bands: SampleBandSpec[];
+
+  private srcs: AudioBufferSourceNode[] = [];
+  private gains: GainNode[] = [];
+  private weight: number[];
+  private rate: number[];
+  private level = BANK_LEVEL;
+  private muted = false;
+  private disposed = false;
+  /** Log of each band's refRpm, for the crossfade. */
+  private logRef: number[];
+
+  constructor(ctx: AudioContext, dest: AudioNode, bands: SampleBandSpec[], buffers: AudioBuffer[]) {
+    this.bands = bands;
+    this.bus = ctx.createGain();
+    this.bus.gain.value = 0;
+    this.bus.connect(dest);
+    this.nodes.push(this.bus);
+
+    this.weight = bands.map(() => 0);
+    this.rate = bands.map(() => 1);
+    this.logRef = bands.map((b) => Math.log(Math.max(1, b.refRpm)));
+
+    const t = ctx.currentTime;
+    for (let i = 0; i < bands.length; i++) {
+      const src = ctx.createBufferSource();
+      src.buffer = buffers[i];
+      src.loop = true;
+      src.playbackRate.value = 1;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      src.connect(g);
+      g.connect(this.bus);
+      try { src.start(t, 0); } catch { /* a context that is not running yet starts later */ }
+      this.srcs.push(src);
+      this.gains.push(g);
+      this.nodes.push(src, g);
+    }
+  }
+
+  /**
+   * Drive the bank. `rpm` picks the band pair and the playback rate, `throttle` / `load` the
+   * level (a real exhaust is louder under load, and it opens up with throttle).
+   */
+  update(rpm: number, throttle: number, load: number): void {
+    if (this.disposed) return;
+    const ctx = this.bus.context as AudioContext;
+    const t = ctx.currentTime;
+    const r = rpm > 1 ? rpm : 1;
+    const thr = throttle < 0 ? 0 : throttle > 1 ? 1 : throttle;
+    const ld = load < 0 ? 0 : load > 1 ? 1 : load;
+    const n = this.bands.length;
+    const lr = Math.log(r);
+
+    // ---- constant-power crossfade between the two bands that bracket this rpm ----
+    for (let i = 0; i < n; i++) this.weight[i] = 0;
+    if (lr <= this.logRef[0]) {
+      this.weight[0] = 1;
+    } else if (lr >= this.logRef[n - 1]) {
+      this.weight[n - 1] = 1;
+    } else {
+      let lo = 0;
+      for (let i = 0; i + 1 < n; i++) if (lr >= this.logRef[i] && lr <= this.logRef[i + 1]) { lo = i; break; }
+      const span = this.logRef[lo + 1] - this.logRef[lo];
+      const u = span > 1e-9 ? (lr - this.logRef[lo]) / span : 0;
+      // equal-power: the two bands sum to constant power, so the level does not dip in the
+      // middle of the crossfade (a linear crossfade would drop ~3 dB there — audible banding)
+      this.weight[lo] = Math.cos((u * Math.PI) / 2);
+      this.weight[lo + 1] = Math.sin((u * Math.PI) / 2);
+    }
+
+    // ---- per-band playback rate, clamped so nothing stretches into a chipmunk ----
+    for (let i = 0; i < n; i++) {
+      let rt = r / this.bands[i].refRpm;
+      if (rt < RATE_MIN) rt = RATE_MIN; else if (rt > RATE_MAX) rt = RATE_MAX;
+      this.rate[i] = rt;
+    }
+
+    // ---- level: the texture comes in with load and opens up with rpm ----
+    // Deliberately quiet at idle: down there the synthesiser's firing line and its idle chop
+    // are the engine note, and a loud recording just fights them (measured: the recordings' own
+    // sub-200 Hz leakage raised the noise floor around an 80 Hz firing line and halved the
+    // firing-line dominance). It opens up with revs and load, where the recording is what makes
+    // the note sound like a real engine instead of a synth.
+    const rn = Math.min(1, r / 7000);
+    const want = this.muted ? 0 : this.level * (0.16 + 0.44 * ld + 0.36 * rn);
+    this.bus.gain.setTargetAtTime(want, t, TC);
+
+    for (let i = 0; i < n; i++) {
+      this.gains[i].gain.setTargetAtTime(this.weight[i], t, TC);
+      this.srcs[i].playbackRate.setTargetAtTime(this.rate[i], t, TC);
+    }
+  }
+
+  /** Trim the whole layer (0..1 of full). */
+  setLevel(v: number): void {
+    this.level = v < 0 ? 0 : v > 1 ? 1 : v * BANK_LEVEL;
+  }
+
+  /** Silence / restore without disconnecting, so the graph stays intact. */
+  mute(on: boolean): void {
+    this.muted = on;
+  }
+
+  debug(): SampleBankDebug {
+    return {
+      ready: !this.disposed,
+      bands: this.bands.length,
+      weight: this.weight.slice(),
+      rate: this.rate.slice(),
+      level: this.level,
+    };
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const s of this.srcs) { try { s.stop(); } catch { /* ignore */ } }
+    for (const n of this.nodes) { try { n.disconnect(); } catch { /* ignore */ } }
+    this.nodes.length = 0;
+    this.srcs = [];
+    this.gains = [];
+  }
+}
+
+export interface SampleBankLoad {
+  bank: SampleBank | null;
+  /** Human-readable outcome for the debug overlay / headless harness. */
+  reason: string;
+  /** How many band WAVs decoded. */
+  decoded: number;
+}
+
+function decodeBuffer(ctx: AudioContext, data: ArrayBuffer): Promise<AudioBuffer> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const ok = (b: AudioBuffer) => { if (!settled) { settled = true; resolve(b); } };
+    const bad = (e: any) => { if (!settled) { settled = true; reject(e); } };
+    try {
+      const p: any = ctx.decodeAudioData(data, ok, bad);
+      if (p && typeof p.then === 'function') p.then(ok).catch(bad);
+    } catch (e) { bad(e); }
+  });
+}
+
+/**
+ * Fetch + decode the bank and build the graph on `dest`.
+ *
+ * NEVER throws and NEVER rejects. Any failure — no network, 404, a host that does not serve
+ * `public/`, a decode error, a context that refuses a buffer — resolves to `{ bank: null }` with
+ * a reason, and the caller keeps the pure synthesiser. This is the path that has to work on a
+ * phone over a flaky link, so it is the path with the fewest assumptions.
+ *
+ * @param baseUrl directory holding bank.json and the band WAVs (default `audio/samples/`)
+ */
+export async function loadSampleBank(
+  ctx: AudioContext,
+  dest: AudioNode,
+  baseUrl?: string,
+  onProgress?: (loaded: number, total: number) => void,
+): Promise<SampleBankLoad> {
+  let dir = baseUrl;
+  if (!dir) {
+    try { dir = new URL('audio/samples/', document.baseURI).href; } catch { dir = 'audio/samples/'; }
+  }
+  if (!dir.endsWith('/')) dir += '/';
+
+  try {
+    // 1. the manifest (optional: the baked defaults are the fallback)
+    let bands: SampleBandSpec[] = DEFAULT_BANDS;
+    try {
+      const r = await fetch(dir + 'bank.json', { cache: 'force-cache' });
+      if (r.ok) {
+        const j: any = await r.json();
+        if (j && Array.isArray(j.bands) && j.bands.length) {
+          const parsed: SampleBandSpec[] = [];
+          for (const b of j.bands) {
+            if (b && typeof b.file === 'string' && typeof b.refRpm === 'number' && b.refRpm > 0) {
+              parsed.push({ name: String(b.name || b.file), file: b.file, refRpm: b.refRpm });
+            }
+          }
+          if (parsed.length) bands = parsed;
+        }
+      }
+    } catch { /* fall back to DEFAULT_BANDS */ }
+
+    // 2. the WAVs
+    const buffers: AudioBuffer[] = [];
+    const specs: SampleBandSpec[] = [];
+    let lastErr = '';
+    for (const b of bands) {
+      try {
+        const res = await fetch(dir + b.file);
+        if (!res.ok) { lastErr = `${b.file}: HTTP ${res.status}`; continue; }
+        const raw = await res.arrayBuffer();
+        if (!raw || raw.byteLength < 64) { lastErr = `${b.file}: empty`; continue; }
+        const buf = await decodeBuffer(ctx, raw);
+        if (!buf || buf.length < 512) { lastErr = `${b.file}: decoded too short`; continue; }
+        buffers.push(buf);
+        specs.push(b);
+        if (onProgress) onProgress(buffers.length, bands.length);
+      } catch (e: any) {
+        lastErr = `${b.file}: ${e?.message || e}`;
+      }
+    }
+
+    // 3. a bank with fewer than two bands cannot crossfade; one band still works for the
+    //    reference rpm, below that fall back to the synthesiser
+    if (buffers.length === 0) return { bank: null, reason: 'no bands decoded' + (lastErr ? ' (' + lastErr + ')' : ''), decoded: 0 };
+
+    const bank = new SampleBank(ctx, dest, specs, buffers);
+    return {
+      bank,
+      reason: buffers.length === bands.length ? 'ok' : `partial: ${buffers.length}/${bands.length}${lastErr ? ' (' + lastErr + ')' : ''}`,
+      decoded: buffers.length,
+    };
+  } catch (e: any) {
+    return { bank: null, reason: 'load failed: ' + (e?.message || e), decoded: 0 };
+  }
+}

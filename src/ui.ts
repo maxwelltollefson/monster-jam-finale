@@ -6,7 +6,7 @@ import {
 const $ = (id: string) => document.getElementById(id) as HTMLElement | null;
 
 export interface UiHooks {
-  onStart: (drivers: string[], practice: boolean) => void;
+  onStart: (drivers: string[], practice: boolean, race?: boolean) => void;
   onNext: () => void;
   onMenu: () => void;
   /** Touch camera-angle button: the same action the keyboard 'C' emits (chase <-> onboard). */
@@ -133,6 +133,8 @@ function stripPct(detail: string): string {
 
 export class Ui {
   private practice = false;
+  /** RACE mode (src/racing.ts): a bracket, not a freestyle run — see `setMode`. */
+  private race = false;
   private names: string[] = ['', '', '', ''];
 
   // chassis panel element cache (filled on first setChassis call)
@@ -155,6 +157,7 @@ export class Ui {
     ensureScorecardCss();
     $('modeEvent')?.addEventListener('click', () => this.setMode(false));
     $('modePractice')?.addEventListener('click', () => this.setMode(true));
+    $('modeRace')?.addEventListener('click', () => this.setMode(false, true));
     $('startBtn')?.addEventListener('click', () => this.start());
     $('scNext')?.addEventListener('click', () => { this.hideScorecard(); this.hooks.onNext(); });
     $('scMenu')?.addEventListener('click', () => { this.hideScorecard(); this.hooks.onMenu(); });
@@ -183,12 +186,22 @@ export class Ui {
     btn.addEventListener('pointerleave', release);
   }
 
-  private setMode(practice: boolean) {
-    this.practice = practice;
-    $('modeEvent')?.classList.toggle('on', !practice);
-    $('modePractice')?.classList.toggle('on', practice);
+  /**
+   * The three menu modes: EVENT (4 drivers, judged freestyle), PRACTICE (untimed) and RACE
+   * (the two-lane bracket, src/racing.ts). Exactly one is active; RACE clears PRACTICE and vice
+   * versa, so the existing EVENT/PRACTICE pills and the flows behind them are untouched.
+   */
+  private setMode(practice: boolean, race = false) {
+    this.practice = practice && !race;
+    this.race = !!race;
+    $('modeEvent')?.classList.toggle('on', !this.practice && !this.race);
+    $('modePractice')?.classList.toggle('on', this.practice);
+    $('modeRace')?.classList.toggle('on', this.race);
+    // the driver-name boxes belong to the 4-driver EVENT; practice and race drive one truck
     const names = $('names');
-    if (names) names.style.opacity = practice ? '0.35' : '1';
+    if (names) names.style.opacity = (this.practice || this.race) ? '0.35' : '1';
+    const start = $('startBtn');
+    if (start) start.textContent = this.race ? 'START RACE' : 'START FREESTYLE';
   }
 
   private restoreNames() {
@@ -209,8 +222,12 @@ export class Ui {
     this.names = inputs.map((i) => i.value.trim());
     try { localStorage.setItem('mj-names', JSON.stringify(this.names)); } catch { /* ignore */ }
     this.showMenu(false);
-    this.hooks.onStart(names, this.practice);
+    this.hooks.onStart(names, this.practice, this.race);
   }
+
+  /** True while the menu's RACE pill is the selected mode (the probes read this). */
+  get raceSelected(): boolean { return this.race; }
+  get practiceSelected(): boolean { return this.practice; }
 
   showMenu(show: boolean) {
     const m = $('menu');

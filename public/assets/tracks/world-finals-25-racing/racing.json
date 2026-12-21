@@ -1,0 +1,1031 @@
+{
+ "id": "world-finals-25-racing",
+ "lanes": [
+  {
+   "index": 0,
+   "side": "left",
+   "waypoints": [
+    [
+     29.86,
+     -55.39
+    ],
+    [
+     29.12,
+     -53.62
+    ],
+    [
+     27.7,
+     -52.2
+    ],
+    [
+     26.29,
+     -50.79
+    ],
+    [
+     24.87,
+     -49.37
+    ],
+    [
+     23.46,
+     -47.96
+    ],
+    [
+     22.05,
+     -46.55
+    ],
+    [
+     20.63,
+     -45.13
+    ],
+    [
+     19.22,
+     -43.72
+    ],
+    [
+     17.8,
+     -42.3
+    ],
+    [
+     16.3,
+     -41.0
+    ],
+    [
+     14.34,
+     -40.75
+    ],
+    [
+     12.34,
+     -40.75
+    ],
+    [
+     10.34,
+     -40.75
+    ],
+    [
+     8.34,
+     -40.75
+    ],
+    [
+     6.34,
+     -40.75
+    ],
+    [
+     4.34,
+     -40.75
+    ],
+    [
+     2.34,
+     -40.75
+    ],
+    [
+     0.34,
+     -40.75
+    ],
+    [
+     -1.66,
+     -40.76
+    ],
+    [
+     -3.56,
+     -41.32
+    ],
+    [
+     -5.49,
+     -41.74
+    ],
+    [
+     -7.49,
+     -41.75
+    ],
+    [
+     -9.49,
+     -41.75
+    ],
+    [
+     -11.43,
+     -42.08
+    ],
+    [
+     -12.91,
+     -43.41
+    ],
+    [
+     -14.33,
+     -44.83
+    ],
+    [
+     -15.74,
+     -46.24
+    ],
+    [
+     -17.15,
+     -47.65
+    ],
+    [
+     -18.57,
+     -49.07
+    ],
+    [
+     -19.98,
+     -50.48
+    ],
+    [
+     -21.4,
+     -51.9
+    ],
+    [
+     -22.81,
+     -53.31
+    ],
+    [
+     -24.24,
+     -54.71
+    ],
+    [
+     -26.12,
+     -55.24
+    ],
+    [
+     -28.12,
+     -55.25
+    ],
+    [
+     -30.12,
+     -55.25
+    ],
+    [
+     -32.12,
+     -55.26
+    ],
+    [
+     -34.08,
+     -55.53
+    ],
+    [
+     -36.05,
+     -55.88
+    ],
+    [
+     -37.64,
+     -57.06
+    ],
+    [
+     -39.29,
+     -58.2
+    ],
+    [
+     -40.88,
+     -59.39
+    ],
+    [
+     -42.3,
+     -60.8
+    ],
+    [
+     -43.83,
+     -62.08
+    ],
+    [
+     -45.81,
+     -62.25
+    ],
+    [
+     -47.81,
+     -62.25
+    ],
+    [
+     -49.74,
+     -62.55
+    ],
+    [
+     -50.24,
+     -64.39
+    ],
+    [
+     -50.24,
+     -66.39
+    ],
+    [
+     -49.73,
+     -68.27
+    ],
+    [
+     -47.88,
+     -68.76
+    ],
+    [
+     -45.91,
+     -69.08
+    ],
+    [
+     -43.93,
+     -69.37
+    ],
+    [
+     -41.98,
+     -69.74
+    ],
+    [
+     -39.98,
+     -69.75
+    ],
+    [
+     -37.98,
+     -69.75
+    ],
+    [
+     -35.98,
+     -69.75
+    ],
+    [
+     -33.98,
+     -69.75
+    ],
+    [
+     -31.99,
+     -69.56
+    ],
+    [
+     -30.07,
+     -69.04
+    ],
+    [
+     -28.43,
+     -67.92
+    ],
+    [
+     -27.01,
+     -66.51
+    ],
+    [
+     -25.6,
+     -65.1
+    ],
+    [
+     -24.05,
+     -63.85
+    ],
+    [
+     -22.14,
+     -63.31
+    ],
+    [
+     -20.14,
+     -63.25
+    ],
+    [
+     -18.14,
+     -63.25
+    ],
+    [
+     -16.14,
+     -63.25
+    ],
+    [
+     -14.14,
+     -63.25
+    ],
+    [
+     -12.14,
+     -63.25
+    ],
+    [
+     -10.14,
+     -63.25
+    ],
+    [
+     -8.14,
+     -63.25
+    ],
+    [
+     -6.14,
+     -63.25
+    ],
+    [
+     -4.14,
+     -63.25
+    ],
+    [
+     -2.14,
+     -63.25
+    ],
+    [
+     -0.14,
+     -63.25
+    ],
+    [
+     1.86,
+     -63.25
+    ],
+    [
+     3.86,
+     -63.16
+    ],
+    [
+     5.77,
+     -62.59
+    ],
+    [
+     7.72,
+     -62.26
+    ],
+    [
+     9.72,
+     -62.25
+    ],
+    [
+     11.72,
+     -62.25
+    ],
+    [
+     13.72,
+     -62.25
+    ],
+    [
+     15.72,
+     -62.25
+    ],
+    [
+     17.72,
+     -62.25
+    ],
+    [
+     19.72,
+     -62.25
+    ],
+    [
+     21.72,
+     -62.25
+    ],
+    [
+     23.72,
+     -62.18
+    ],
+    [
+     25.59,
+     -61.52
+    ],
+    [
+     27.55,
+     -61.24
+    ],
+    [
+     29.14,
+     -60.36
+    ],
+    [
+     29.32,
+     -58.37
+    ],
+    [
+     29.66,
+     -56.4
+    ],
+    [
+     29.86,
+     -55.39
+    ]
+   ],
+   "start": [
+    29.86,
+    -55.39,
+    325.9
+   ],
+   "gateHeadingDeg": 270.0,
+   "finish": [
+    29.86,
+    -55.39
+   ],
+   "length": 186.12,
+   "closed": true,
+   "width": 6.95,
+   "gates": [
+    "checkpoint1L",
+    "checkpoint2L",
+    "start#lap"
+   ],
+   "legLengths": [
+    16.5,
+    58.5,
+    96.5
+   ],
+   "finishBeamCrossing": [
+    -6.0,
+    -63.25
+   ],
+   "finishBeamArc": 145.48
+  },
+  {
+   "index": 1,
+   "side": "right",
+   "waypoints": [
+    [
+     29.86,
+     -86.61
+    ],
+    [
+     29.12,
+     -88.38
+    ],
+    [
+     27.7,
+     -89.8
+    ],
+    [
+     26.29,
+     -91.21
+    ],
+    [
+     25.22,
+     -92.87
+    ],
+    [
+     24.55,
+     -94.74
+    ],
+    [
+     23.25,
+     -96.25
+    ],
+    [
+     21.83,
+     -97.67
+    ],
+    [
+     20.42,
+     -99.08
+    ],
+    [
+     19.01,
+     -100.49
+    ],
+    [
+     17.54,
+     -101.85
+    ],
+    [
+     15.62,
+     -102.24
+    ],
+    [
+     13.62,
+     -102.25
+    ],
+    [
+     11.62,
+     -102.25
+    ],
+    [
+     9.62,
+     -102.25
+    ],
+    [
+     7.62,
+     -102.25
+    ],
+    [
+     5.62,
+     -102.25
+    ],
+    [
+     3.62,
+     -102.25
+    ],
+    [
+     1.62,
+     -102.24
+    ],
+    [
+     -0.29,
+     -101.77
+    ],
+    [
+     -2.04,
+     -100.83
+    ],
+    [
+     -3.98,
+     -100.35
+    ],
+    [
+     -5.98,
+     -100.25
+    ],
+    [
+     -7.98,
+     -100.25
+    ],
+    [
+     -9.98,
+     -100.25
+    ],
+    [
+     -11.97,
+     -100.2
+    ],
+    [
+     -13.69,
+     -99.31
+    ],
+    [
+     -15.11,
+     -97.89
+    ],
+    [
+     -16.52,
+     -96.48
+    ],
+    [
+     -17.94,
+     -95.06
+    ],
+    [
+     -19.35,
+     -93.65
+    ],
+    [
+     -20.76,
+     -92.24
+    ],
+    [
+     -22.18,
+     -90.82
+    ],
+    [
+     -23.59,
+     -89.41
+    ],
+    [
+     -25.04,
+     -88.03
+    ],
+    [
+     -26.87,
+     -87.31
+    ],
+    [
+     -28.86,
+     -87.17
+    ],
+    [
+     -30.82,
+     -86.8
+    ],
+    [
+     -32.74,
+     -86.31
+    ],
+    [
+     -34.62,
+     -85.63
+    ],
+    [
+     -36.38,
+     -84.69
+    ],
+    [
+     -38.14,
+     -83.73
+    ],
+    [
+     -39.61,
+     -82.39
+    ],
+    [
+     -41.03,
+     -80.97
+    ],
+    [
+     -42.5,
+     -79.62
+    ],
+    [
+     -44.42,
+     -79.25
+    ],
+    [
+     -46.42,
+     -79.25
+    ],
+    [
+     -48.41,
+     -79.13
+    ],
+    [
+     -49.24,
+     -77.5
+    ],
+    [
+     -49.25,
+     -75.5
+    ],
+    [
+     -48.95,
+     -73.56
+    ],
+    [
+     -47.27,
+     -72.76
+    ],
+    [
+     -45.27,
+     -72.75
+    ],
+    [
+     -43.27,
+     -72.75
+    ],
+    [
+     -41.27,
+     -72.75
+    ],
+    [
+     -39.27,
+     -72.75
+    ],
+    [
+     -37.27,
+     -72.75
+    ],
+    [
+     -35.27,
+     -72.75
+    ],
+    [
+     -33.27,
+     -72.75
+    ],
+    [
+     -31.27,
+     -72.82
+    ],
+    [
+     -29.47,
+     -73.59
+    ],
+    [
+     -28.02,
+     -74.98
+    ],
+    [
+     -26.61,
+     -76.39
+    ],
+    [
+     -25.18,
+     -77.79
+    ],
+    [
+     -23.42,
+     -78.66
+    ],
+    [
+     -21.45,
+     -79.02
+    ],
+    [
+     -19.48,
+     -79.25
+    ],
+    [
+     -17.48,
+     -79.25
+    ],
+    [
+     -15.48,
+     -79.25
+    ],
+    [
+     -13.48,
+     -79.25
+    ],
+    [
+     -11.48,
+     -79.25
+    ],
+    [
+     -9.48,
+     -79.24
+    ],
+    [
+     -7.51,
+     -78.94
+    ],
+    [
+     -5.52,
+     -78.75
+    ],
+    [
+     -3.52,
+     -78.75
+    ],
+    [
+     -1.52,
+     -78.75
+    ],
+    [
+     0.48,
+     -78.75
+    ],
+    [
+     2.47,
+     -78.86
+    ],
+    [
+     4.42,
+     -79.24
+    ],
+    [
+     6.42,
+     -79.25
+    ],
+    [
+     8.42,
+     -79.25
+    ],
+    [
+     10.42,
+     -79.25
+    ],
+    [
+     12.42,
+     -79.25
+    ],
+    [
+     14.42,
+     -79.25
+    ],
+    [
+     16.42,
+     -79.25
+    ],
+    [
+     18.42,
+     -79.25
+    ],
+    [
+     20.42,
+     -79.25
+    ],
+    [
+     22.42,
+     -79.25
+    ],
+    [
+     24.4,
+     -79.46
+    ],
+    [
+     26.18,
+     -80.36
+    ],
+    [
+     28.11,
+     -80.82
+    ],
+    [
+     29.22,
+     -82.19
+    ],
+    [
+     29.41,
+     -84.18
+    ],
+    [
+     29.77,
+     -86.15
+    ],
+    [
+     29.86,
+     -86.61
+    ]
+   ],
+   "start": [
+    29.86,
+    -86.61,
+    214.1
+   ],
+   "gateHeadingDeg": 270.0,
+   "finish": [
+    29.86,
+    -86.61
+   ],
+   "length": 185.34,
+   "closed": true,
+   "width": 7.39,
+   "gates": [
+    "checkpoint1R",
+    "checkpoint2R",
+    "start#lap"
+   ],
+   "legLengths": [
+    18.5,
+    57.5,
+    95.5
+   ],
+   "finishBeamCrossing": [
+    -6.0,
+    -78.8
+   ],
+   "finishBeamArc": 144.66
+  }
+ ],
+ "startLine": {
+  "a": [
+   30.16,
+   -90.75
+  ],
+  "b": [
+   30.16,
+   -51.45
+  ],
+  "headingDeg": 270.0,
+  "width": 39.3,
+  "laneWidth": 7.17,
+  "depthM": 1.0,
+  "from": [
+   "startTrigL",
+   "startTrigR"
+  ]
+ },
+ "finishLine": {
+  "a": [
+   30.16,
+   -90.75
+  ],
+  "b": [
+   30.16,
+   -51.45
+  ],
+  "headingDeg": 270.0,
+  "width": 39.3,
+  "laneWidth": 7.17,
+  "depthM": 1.0,
+  "from": [
+   "startTrigL",
+   "startTrigR"
+  ],
+  "note": "same gate as the start line: this level's own finishTrig is a BeamNG timing beam 145.5 m past the start gate, not the end of the lap"
+ },
+ "lapLength": 185.73,
+ "laps": 1,
+ "raceDistance": 185.73,
+ "source": "WorldFinals25Racing",
+ "method": "derived from the level's own DragTriggersL/R gates (start -> checkpoint -> start, one loop per lane) planned with Dijkstra over a 0.5 m raster of the imported terrain (gradient > 0.80 and the small chalk-outlined berms are obstacles) with 1.4 m of clearance and the wide painted DecalRoad ribbons as the racing surface; waypoints every 2.0 m",
+ "convention": {
+  "frame": "three.js plan: [x, z] with x right and z toward the viewer (BeamNG y = -z)",
+  "headingDeg": "the ENGINE's yaw, i.e. three.js Object3D.rotation.y in degrees, which is what src/racing.ts headingOf() returns: 0 = +Z, 90 = +X, 180 = -Z, 270 = -X, forward = (sin h, 0, cos h) because the truck's forward axis is its local +Z",
+  "start": "[x, z, headingDeg] = the grid pose: headings equal to rotation.y, so Euler(0, heading*PI/180, 0) faces the truck down the lane",
+  "waypoints": "closed loop, one lap: waypoints[0] is the start/finish gate and the last point repeats it (the closure is a full segment, so a path built with closed = true is the whole lap)",
+  "finish": "the same point as the start: a lap race finishes where it started. `finish` is the lane's own finish point (the crossing of finishLine) for a consumer that builds a per-lane plane; the level's own BeamNG finish trigger is reported separately as finishBeam",
+  "width": "startLine/finishLine `width` is the drawn span a->b in metres (a crossing plane built with half = width/2 therefore spans both lanes); `laneWidth` is one lane's width at the line, off the level's trigger scale"
+ },
+ "gates": {
+  "L": {
+   "start": {
+    "name": "startTrigL",
+    "centre": [
+     30.16,
+     -54.93
+    ],
+    "halfExtents": [
+     0.5,
+     3.47
+    ]
+   },
+   "checkpoints": [
+    {
+     "name": "checkpoint1L",
+     "centre": [
+      12.0,
+      -40.0
+     ]
+    },
+    {
+     "name": "checkpoint2L",
+     "centre": [
+      -45.0,
+      -64.07
+     ]
+    },
+    {
+     "name": "checkpoint3L",
+     "centre": [
+      12.0,
+      -40.2
+     ]
+    }
+   ],
+   "finishBeam": {
+    "name": "finishTrigL",
+    "centre": [
+     -6.0,
+     -70.0
+    ],
+    "halfExtents": [
+     0.22,
+     15.0
+    ]
+   }
+  },
+  "R": {
+   "start": {
+    "name": "startTrigR",
+    "centre": [
+     30.14,
+     -87.05
+    ],
+    "halfExtents": [
+     0.5,
+     3.69
+    ]
+   },
+   "checkpoints": [
+    {
+     "name": "checkpoint1R",
+     "centre": [
+      12.0,
+      -103.25
+     ]
+    },
+    {
+     "name": "checkpoint2R",
+     "centre": [
+      -45.0,
+      -78.28
+     ]
+    },
+    {
+     "name": "checkpoint3R",
+     "centre": [
+      12.0,
+      -102.73
+     ]
+    }
+   ],
+   "finishBeam": {
+    "name": "finishTrigR",
+    "centre": [
+     -6.0,
+     -75.0
+    ],
+    "halfExtents": [
+     0.22,
+     15.0
+    ]
+   }
+  }
+ },
+ "spawns": [
+  {
+   "lane": 0,
+   "x": 29.86,
+   "z": -55.39,
+   "headingDeg": 325.9,
+   "gateHeadingDeg": 270.0
+  },
+  {
+   "lane": 1,
+   "x": 29.86,
+   "z": -86.61,
+   "headingDeg": 214.1,
+   "gateHeadingDeg": 270.0
+  }
+ ],
+ "laneSeparationM": 32.13,
+ "mirrorAxis": {
+  "point": [
+   30.15,
+   -70.99
+  ],
+  "dir": [
+   -0.0008,
+   -1.0
+  ]
+ },
+ "verify": {
+  "lane0": {
+   "waypoints": 95,
+   "lengthM": 186.12,
+   "terrainMinM": 0.31,
+   "terrainMaxM": 2.19,
+   "maxGrade": 0.352,
+   "minClearanceM": 1.41,
+   "blockedWaypoints": 0
+  },
+  "lane1": {
+   "waypoints": 95,
+   "lengthM": 185.34,
+   "terrainMinM": 0.33,
+   "terrainMaxM": 2.19,
+   "maxGrade": 0.46,
+   "minClearanceM": 1.41,
+   "blockedWaypoints": 0
+  },
+  "berms": 24,
+  "raster": 0.5,
+  "slopeMax": 0.8,
+  "clearanceFloorM": 1.4
+ },
+ "generatedBy": "tools/import_track.py"
+}

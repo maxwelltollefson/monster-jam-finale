@@ -1,0 +1,1747 @@
+/**
+ * src/racing.ts — Monster Jam style two-lane bracket RACE mode.
+ *
+ * WHAT IT IS
+ *   Two physical `createTruck()` trucks on a two-lane course cut from the track's own
+ *   `racing.json` (the player on lane 0, a computer-driven opponent on lane 1). A Monster Jam
+ *   start (the existing 3-2-1 lights, both trucks held on the line), a finish line with a lane
+ *   progress gate, and an 8-truck single-elimination bracket (QUARTERFINALS / SEMIFINALS /
+ *   FINAL) whose other heats are simulated from each truck's rating against the player's own
+ *   measured pace. The bracket lives in localStorage and survives a reload.
+ *
+ * WHAT OWNS WHAT
+ *   - `raceHud.ts` owns every pixel (racing HUD, start tree, banners, bracket overlay).
+ *   - `aiDriver.ts` owns the computer driver (pure pursuit + curvature throttle + stuck
+ *     recovery) and the lane polyline maths.
+ *   - This file owns the RULES: the layout, the grid, the clock, the finish plane, the bracket,
+ *     persistence and the per-step integration with main.ts's fixed-step loop.
+ *
+ * MAIN.TS INTEGRATION (3 calls)
+ *   race.preStep(dt)   — inside the fixed step, BEFORE ctx.jolt.Step(): drives the AI truck.
+ *   race.postStep(dt)  — inside afterStep(), AFTER the step: clock, progress, finish, HUD.
+ *   race.syncVisual(a) — once per rendered frame, after the player's interpolated transform.
+ *
+ * PHYSICS: both trucks are stepped by the SAME `ctx.jolt.Step(dt, 1)` call, so they share one
+ * fixed-step loop and one another's collisions. The AI truck is built lazily (first race) and
+ * parked out of the world when racing is not active, so freestyle/practice is exactly the
+ * single-truck path it always was.
+ */
+import * as THREE from 'three';
+import { PhysicsCtx } from './physics';
+import { Materials } from './assets';
+import { TrackDef, trackUrl, selectTrack } from './tracks';
+import {
+  createTruck, Truck, TRUCK, readBodyTransform, latchPrevTransform, applyInterpolatedTransform,
+  SPAWN_RIDE_DROP,
+} from './truck';
+import { Game } from './game';
+import { AiDriver, Path2, buildPath, unrollPath, pointAt, projectOnPath, wrapPi } from './aiDriver';
+import { createRaceHud, RaceHudApi, BracketView, RaceHudView, BracketTruckView } from './raceHud';
+import {
+  TruckDef, loadTruckCatalog, FALLBACK_TRUCKS, getSelectedTruckId, skinTargets,
+  applyTruckSkin, loadTruckBodyInstance, disposeTruckBody,
+} from './trucks';
+import { tryHeroBody } from './heroModel';
+
+// ------------------------------------------------------------------- constants ---
+
+/** Persistence key for the bracket (bump the version to invalidate). */
+export const BRACKET_KEY = 'mj-race-bracket-v1';
+/** Laps' worth of the lane the truck must have covered before the finish plane counts. */
+export const FINISH_PROGRESS_MIN = 0.90;
+/** Longest a heat may run before both unfinished trucks are called DNF (s of race clock). */
+export const HEAT_TIMEOUT = 150;
+/** Grace (s of race clock) after the FIRST truck finishes: the other one is then called DNF.
+ *  Without it a player who is stuck on a ramp sits in a heat that cannot end for 150 s. */
+export const HEAT_GRACE = 25;
+/** How long the FINISH banner stays up before the bracket overlay opens (s of sim time). */
+export const FINISH_HOLD = 2.6;
+/** Grid: how far (m) the trucks are wound back from the start line. */
+const GRID_SETBACK = 0.0;
+/** Speed (m/s) the bracket's nominal pace assumes on this track, for simulation. */
+const NOMINAL_SPEED = 12.5;
+/** AI top speed (m/s) before its rating / rubber band. */
+const AI_BASE_SPEED = 15.0;
+/** Rubber band: ±fraction of top speed per 10 m of gap, and its clamp. */
+const BAND_PER_10M = 0.055;
+const BAND_MIN = 0.93;
+const BAND_MAX = 1.07;
+/** The AI is re-spotted upright on its lane after this long inverted (s). */
+const AI_RESpotAfter = 2.4;
+
+const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
+
+// ---------------------------------------------------------------- layout types ---
+
+export interface RaceLine { a: [number, number]; b: [number, number]; headingDeg: number; width: number; }
+
+export interface RaceLaneDef {
+  index: number;
+  waypoints: Array<[number, number]>;
+  /** [x, z, headingDeg] — heading 0 = +Z, 90 = +X (the engine's yaw convention). */
+  start: [number, number, number];
+  finish: [number, number];
+}
+
+export interface RaceLayout {
+  id: string;
+  lanes: RaceLaneDef[];
+  startLine: RaceLine;
+  finishLine: RaceLine;
+  lapLength: number;
+  laps: number;
+  source: string;
+  method: string;
+  /** True when the layout was derived here because racing.json was missing/unreadable. */
+  derived?: boolean;
+}
+
+/** A finish/checkpoint plane in the XZ plane: through (px,pz), travel normal (nx,nz). */
+interface Plane {
+  px: number; pz: number;
+  nx: number; nz: number;
+  tx: number; tz: number;
+  half: number;
+}
+
+/** One lane's runtime: its race-long polyline, finish plane and start pose. */
+interface LaneRun {
+  def: RaceLaneDef;
+  /** The full race distance: the lap polyline, laps unrolled. */
+  path: Path2;
+  length: number;
+  lapLength: number;
+  laps: number;
+  /** The shared finish line (across both lanes), or the lane's own when there is no shared one. */
+  finish: Plane;
+  /** The same line built from THIS lane's finish point and its own direction of travel. */
+  finishOwn: Plane;
+  checkpoints: Array<{ plane: Plane; s: number }>;
+  start: { x: number; z: number; headingDeg: number };
+}
+
+const num = (v: any, d = 0): number => (Number.isFinite(Number(v)) ? Number(v) : d);
+
+function parsePoint(p: any): [number, number] | null {
+  if (!p) return null;
+  if (Array.isArray(p)) {
+    const x = num(p[0], NaN), z = num(p[1], NaN);
+    return Number.isFinite(x) && Number.isFinite(z) ? [x, z] : null;
+  }
+  const x = num(p.x, NaN), z = num(p.z, NaN);
+  return Number.isFinite(x) && Number.isFinite(z) ? [x, z] : null;
+}
+
+function headingOf(from: [number, number], to: [number, number]): number {
+  return (Math.atan2(to[0] - from[0], to[1] - from[1]) * 180) / Math.PI;
+}
+
+/** Build a plane across the track at `pt`, perpendicular to `(tx,tz)` (the direction of travel). */
+function makePlane(pt: [number, number], tx: number, tz: number, half: number): Plane {
+  const L = Math.hypot(tx, tz) || 1;
+  const nx = tx / L, nz = tz / L;
+  return { px: pt[0], pz: pt[1], nx, nz, tx: -nz, tz: nx, half: Math.max(2, half) };
+}
+
+/** Signed distance to the plane along the direction of travel. */
+function sideOf(p: Plane, x: number, z: number): number {
+  return (x - p.px) * p.nx + (z - p.pz) * p.nz;
+}
+/** Lateral coordinate along the plane's segment. */
+function latOf(p: Plane, x: number, z: number): number {
+  return (x - p.px) * p.tx + (z - p.pz) * p.tz;
+}
+
+/**
+ * Did the segment prev -> curr cross the plane? Returns the crossing point (or null). The test
+ * is direction-checked: the truck must come from the negative side and end on the positive one
+ * (along the plane's travel normal), which is what makes a loop's finish line one-way.
+ */
+function crossPlane(
+  p: Plane, px: number, pz: number, cx: number, cz: number, margin = 2.5,
+): { x: number; z: number } | null {
+  const s0 = sideOf(p, px, pz);
+  const s1 = sideOf(p, cx, cz);
+  if (!(s0 < 0 && s1 >= 0)) return null;
+  const t = s0 === s1 ? 0 : -s0 / (s1 - s0);
+  const x = px + (cx - px) * clamp(t, 0, 1);
+  const z = pz + (cz - pz) * clamp(t, 0, 1);
+  const lat = latOf(p, x, z);
+  if (Math.abs(lat) > p.half + margin) return null;
+  return { x, z };
+}
+
+// ------------------------------------------------------------------ the layout ---
+
+/** Bounds of a track's dirt from its terrain grid (min/max corners of the sample grid). */
+function trackBounds(track: TrackDef | null): { minX: number; maxX: number; minZ: number; maxZ: number } {
+  const cellX = num(track?.cellX, 0.5) || 0.5;
+  const cellZ = num(track?.cellZ, 0.5) || 0.5;
+  const cols = Math.max(2, num(track?.cols, 161));
+  const rows = Math.max(2, num(track?.rows, 261));
+  const minX = num(track?.originX, -40);
+  const minZ = num(track?.originZ, -64);
+  return { minX, maxX: minX + (cols - 1) * cellX, minZ, maxZ: minZ + (rows - 1) * cellZ };
+}
+
+/**
+ * The fallback layout: two straight lanes down the track's long axis, start at one end and
+ * finish at the other. Only used when the track has no usable racing.json — it is a real
+ * two-lane sprint, not a stub, so RACE works on any imported track.
+ */
+export function deriveLayout(id: string, track: TrackDef | null): RaceLayout {
+  const b = trackBounds(track);
+  const spanX = b.maxX - b.minX, spanZ = b.maxZ - b.minZ;
+  const alongZ = spanZ >= spanX;
+  const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
+  const margin = 14;
+  const halfSpan = (alongZ ? spanX : spanZ) * 0.5;
+  const laneHalf = clamp(halfSpan * 0.32, 3, 7);          // lane centres sit ±laneHalf from the axis
+  const runLen = Math.max(30, (alongZ ? spanZ : spanX) - margin * 2);
+  const heading = alongZ ? 0 : 90;                        // 0 = +Z, 90 = +X
+  const s0 = (alongZ ? b.minZ : b.minX) + margin;
+  const wps = (off: number): Array<[number, number]> => {
+    const out: Array<[number, number]> = [];
+    for (let k = 0; k <= 4; k++) {
+      const t = s0 + (runLen * k) / 4;
+      out.push(alongZ ? [cx + off, t] : [t, cz + off]);
+    }
+    return out;
+  };
+  // lane 0 is the player's: left of the direction of travel
+  const off0 = alongZ ? laneHalf : -laneHalf;
+  const off1 = -off0;
+  const p0 = alongZ ? cx + off0 : cx, q0 = alongZ ? cz : cz + off0;
+  const p1 = alongZ ? cx + off1 : cx, q1 = alongZ ? cz : cz + off1;
+  const end0: [number, number] = alongZ ? [cx + off0, s0 + runLen] : [s0 + runLen, cz + off0];
+  const end1: [number, number] = alongZ ? [cx + off1, s0 + runLen] : [s0 + runLen, cz + off1];
+  const start0: [number, number] = alongZ ? [cx + off0, s0] : [s0, cz + off0];
+  const start1: [number, number] = alongZ ? [cx + off1, s0] : [s0, cz + off1];
+  return {
+    id,
+    lanes: [
+      { index: 0, waypoints: wps(off0), start: [p0, alongZ ? s0 : q0, heading], finish: end0 },
+      { index: 1, waypoints: wps(off1), start: [p1, alongZ ? s0 : q1, heading], finish: end1 },
+    ],
+    startLine: { a: start0, b: start1, headingDeg: heading, width: laneHalf * 2 + 6 },
+    finishLine: { a: end0, b: end1, headingDeg: heading, width: laneHalf * 2 + 6 },
+    lapLength: runLen,
+    laps: 1,
+    source: 'derived',
+    method: 'straight-sprint-long-axis',
+    derived: true,
+  };
+}
+
+/** Sanitise whatever racing.json holds. Returns null when it cannot be used at all. */
+export function sanitizeLayout(raw: any, id: string): RaceLayout | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const lanesRaw: any[] = Array.isArray(raw.lanes) ? raw.lanes : [];
+  const lanes: RaceLaneDef[] = [];
+  for (let i = 0; i < lanesRaw.length && lanes.length < 2; i++) {
+    const l = lanesRaw[i];
+    const wps: Array<[number, number]> = [];
+    for (const p of (Array.isArray(l?.waypoints) ? l.waypoints : [])) {
+      const q = parsePoint(p);
+      if (!q) continue;
+      const prev = wps[wps.length - 1];
+      if (prev && Math.hypot(prev[0] - q[0], prev[1] - q[1]) < 0.05) continue;
+      wps.push(q);
+    }
+    if (wps.length < 2) continue;
+    // start: [x, z, headingDeg] (heading derived from the first segment when absent)
+    const sp = parsePoint(l.start);
+    const sx = sp ? sp[0] : wps[0][0];
+    const sz = sp ? sp[1] : wps[0][1];
+    let head = num(Array.isArray(l.start) ? l.start[2] : l.start?.headingDeg, NaN);
+    if (!Number.isFinite(head)) {
+      // first waypoint that is not the start itself
+      let to = wps[1];
+      for (const w of wps) { if (Math.hypot(w[0] - sx, w[1] - sz) > 1.5) { to = w; break; } }
+      head = headingOf([sx, sz], to);
+    }
+    const fp = parsePoint(l.finish) ?? wps[wps.length - 1];
+    lanes.push({
+      index: num(l.index, lanes.length),
+      waypoints: wps,
+      start: [sx, sz, head],
+      finish: [fp[0], fp[1]],
+    });
+  }
+  if (lanes.length < 2) return null;
+  // sort so lane 0 is the player's lane (index 0)
+  lanes.sort((a, b) => a.index - b.index);
+  const lane0 = lanes[0], lane1 = lanes[1];
+
+  const sanitiseLine = (raw: any, fallbackAt: Array<[number, number]>, headingDeg: number, width: number): RaceLine => {
+    const a = parsePoint(raw?.a), b = parsePoint(raw?.b);
+    const aa = a ?? fallbackAt[0];
+    const bb = b ?? fallbackAt[1];
+    return {
+      a: [aa[0], aa[1]],
+      b: [bb[0], bb[1]],
+      headingDeg: num(raw?.headingDeg, headingDeg),
+      width: Math.max(4, num(raw?.width, width)),
+    };
+  };
+
+  const lastDir = (lane: RaceLaneDef): number => {
+    const n = lane.waypoints.length;
+    return headingOf(lane.waypoints[n - 2], lane.waypoints[n - 1]);
+  };
+  const endHeading = lastDir(lane0);
+  const startHeading = lane0.start[2];
+
+  const startLine = sanitiseLine(raw.startLine, [lane0.start as any, lane1.start as any], startHeading, 12);
+  const finishLine = sanitiseLine(raw.finishLine, [lane0.finish, lane1.finish], endHeading, 12);
+
+  const lapPath = buildPath(lane0.waypoints, false);
+  const lapLength = num(raw.lapLength, 0) > 1 ? num(raw.lapLength, 0) : lapPath.length;
+  let laps = Math.round(num(raw.laps, 1));
+  if (!(laps >= 1)) laps = 1;
+  if (laps > 12) laps = 12;
+
+  return {
+    id: String(raw.id || id),
+    lanes,
+    startLine,
+    finishLine,
+    lapLength,
+    laps,
+    source: String(raw.source || 'racing.json'),
+    method: String(raw.method || 'racing.json'),
+  };
+}
+
+/** Turn a layout into the runtime lane structures (paths, finish planes, checkpoints). */
+export function buildLaneRuns(layout: RaceLayout): LaneRun[] {
+  const runs: LaneRun[] = [];
+  const finishLineDir = (() => {
+    const h = (layout.finishLine.headingDeg * Math.PI) / 180;
+    return { tx: Math.sin(h), tz: Math.cos(h) };
+  })();
+  const sharedFinish: Plane = makePlane(
+    [(layout.finishLine.a[0] + layout.finishLine.b[0]) / 2, (layout.finishLine.a[1] + layout.finishLine.b[1]) / 2],
+    Math.sin((layout.finishLine.headingDeg * Math.PI) / 180),
+    Math.cos((layout.finishLine.headingDeg * Math.PI) / 180),
+    Math.max(3, layout.finishLine.width / 2),
+  );
+  for (const lane of layout.lanes) {
+    let closed = false;
+    const first = lane.waypoints[0], last = lane.waypoints[lane.waypoints.length - 1];
+    const lapPath = buildPath(lane.waypoints, false);
+    const gap = Math.hypot(first[0] - last[0], first[1] - last[1]);
+    if (gap < Math.max(6, lapPath.length * 0.08)) closed = true;
+    const base = closed ? buildPath(lane.waypoints, true) : lapPath;
+    // laps: only a closed loop can be run more than once
+    const laps = closed ? Math.max(1, layout.laps) : 1;
+    const path = laps > 1 ? unrollPath(base, laps) : base;
+    const lapLength = base.length || lapPath.length;
+    // the finish plane: the shared finishLine when the layout gave one, else this lane's own
+    const endTan = pointAt(path, path.length);
+    const ownFinish = makePlane(lane.finish, endTan.tx, endTan.tz, Math.max(4, sharedFinish.half));
+    const finish: Plane = layout.derived || !(layout.finishLine.width > 0)
+      ? ownFinish
+      : { ...sharedFinish, half: Math.max(sharedFinish.half, 4) };
+    // two mid-lane checkpoints at 1/3 and 2/3 of ONE lap (recorded, and the HUD's split points)
+    const checkpoints: Array<{ plane: Plane; s: number }> = [];
+    if (closed && lapLength > 24) {
+      for (const frac of [1 / 3, 2 / 3]) {
+        const s = lapLength * frac;
+        const p = pointAt(base, s);
+        checkpoints.push({ plane: makePlane([p.x, p.z], p.tx, p.tz, 8), s });
+      }
+    }
+    runs.push({
+      def: lane,
+      path,
+      length: path.length,
+      lapLength,
+      laps,
+      finish,
+      finishOwn: ownFinish,
+      checkpoints,
+      start: { x: lane.start[0], z: lane.start[1], headingDeg: lane.start[2] },
+    });
+  }
+  void finishLineDir;
+  return runs;
+}
+
+/** Fetch + sanitise a track's racing.json; null when it is missing or unusable. */
+export async function loadRacingLayout(trackId: string): Promise<RaceLayout | null> {
+  try {
+    const res = await fetch(trackUrl(trackId, 'racing.json'), { cache: 'no-store' });
+    if (!res.ok) return null;
+    const raw = await res.json();
+    return sanitizeLayout(raw, trackId);
+  } catch {
+    return null;
+  }
+}
+
+const layoutCache = new Map<string, RaceLayout | null>();
+
+/** The track's racing layout, or the derived fallback. Cached per track id. */
+export async function resolveRacingLayout(trackId: string, track: TrackDef | null): Promise<RaceLayout> {
+  if (layoutCache.has(trackId)) {
+    const hit = layoutCache.get(trackId);
+    if (hit) return hit;
+    return deriveLayout(trackId, track);
+  }
+  const raw = await loadRacingLayout(trackId);
+  layoutCache.set(trackId, raw);
+  return raw ?? deriveLayout(trackId, track);
+}
+
+/** Does this track have a real racing.json? (the menu asks, to offer RACE) */
+export async function hasRacingLayout(trackId: string): Promise<boolean> {
+  if (layoutCache.has(trackId)) return !!layoutCache.get(trackId);
+  const raw = await loadRacingLayout(trackId);
+  layoutCache.set(trackId, raw);
+  return !!raw;
+}
+
+// ------------------------------------------------------------------- the bracket ---
+
+export interface BracketTruck {
+  id: string;
+  name: string;
+  driver: string;
+  rating: number;
+  isPlayer: boolean;
+}
+
+export interface BracketHeat {
+  a: number;                 // slot index in `trucks` (-1 = not decided yet)
+  b: number;
+  timeA: number | null;
+  timeB: number | null;
+  winner: number | null;
+  /** True when this heat was simulated from the ratings rather than driven. */
+  simulated: boolean;
+}
+
+export interface BracketRound {
+  key: 'QF' | 'SF' | 'F';
+  name: string;
+  heats: BracketHeat[];
+}
+
+export interface BracketState {
+  v: 1;
+  trackId: string;
+  trackName: string;
+  lapLength: number;
+  laps: number;
+  distance: number;
+  seed: number;
+  trucks: BracketTruck[];
+  rounds: BracketRound[];
+  roundIdx: number;
+  playerSlot: number;
+  playerOut: boolean;
+  outRound: number | null;
+  champion: number | null;
+  /** The player's measured pace for this track/distance (s), the anchor for every simulation. */
+  basePace: number | null;
+  createdAt: number;
+  updatedAt: number;
+  done: boolean;
+}
+
+const ROUND_NAMES: Array<{ key: 'QF' | 'SF' | 'F'; name: string; heats: number }> = [
+  { key: 'QF', name: 'QUARTERFINALS', heats: 4 },
+  { key: 'SF', name: 'SEMIFINALS', heats: 2 },
+  { key: 'F', name: 'FINAL', heats: 1 },
+];
+
+/** Deterministic 32-bit hash of a string (the whole bracket is reproducible from names). */
+function hash32(s: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+const hash01 = (s: string): number => (hash32(s) % 100000) / 100000;
+
+/** A truck's strength rating, 0.80..1.14, from its own name (stable across reloads). */
+export function truckRating(id: string, name: string): number {
+  const r = hash01(`${id}|${name}|rating`);
+  return +(0.80 + 0.34 * r).toFixed(4);
+}
+
+/** Small deterministic race-to-race variation (±1.5 %) so simulated heats are not identical. */
+function heatJitter(truckId: string, round: number, heat: number): number {
+  const r = hash01(`${truckId}|r${round}|h${heat}|jitter`);
+  return 1 + (r - 0.5) * 0.03;
+}
+
+/** Nominal time for a race distance (s) — used until the player has a measured pace. */
+export function nominalPace(distance: number): number {
+  return Math.max(4, distance / NOMINAL_SPEED);
+}
+
+export function newBracket(
+  trackId: string, trackName: string, layout: RaceLayout, roster: TruckDef[], playerDef: TruckDef | null,
+): BracketState {
+  const distance = Math.max(10, layout.lapLength * Math.max(1, layout.laps));
+  const seed = (hash32(trackId) % 100000) + 1;
+  const playerId = playerDef?.id ?? getSelectedTruckId() ?? FALLBACK_TRUCKS[0].id;
+  const playerName = playerDef?.name ?? 'Your Truck';
+  const player: BracketTruck = {
+    id: playerId, name: playerName, driver: playerDef?.driver || 'You',
+    rating: 1, isPlayer: true,
+  };
+  // 7 other trucks, picked deterministically from the roster, best rating first so the seeds
+  // mean something (the pick is stable for a given track + roster).
+  const pool = (roster && roster.length ? roster : FALLBACK_TRUCKS)
+    .filter((d) => d && d.id && d.id !== playerId)
+    .map((d) => ({ def: d, key: hash01(`${seed}|${d.id}`) }))
+    .sort((a, b) => a.key - b.key)
+    .slice(0, 7)
+    .map((x) => x.def);
+  const others: BracketTruck[] = pool.map((d) => ({
+    id: d.id, name: d.name || d.id, driver: d.driver || '',
+    rating: truckRating(d.id, d.name || d.id), isPlayer: false,
+  }));
+  const all = [player, ...others];
+  // seed 1..8 by rating (the player's rating is 1.0, i.e. the measured pace itself)
+  const seeded = all.slice().sort((a, b) => b.rating - a.rating || a.name.localeCompare(b.name));
+  const order = [0, 7, 3, 4, 2, 5, 1, 6];   // 1v8, 4v5, 3v6, 2v7
+  const trucks = order.map((i) => seeded[i]).filter(Boolean);
+  while (trucks.length < 8) trucks.push(seeded[trucks.length] ?? player);
+  const playerSlot = Math.max(0, trucks.findIndex((t) => t.isPlayer));
+
+  const rounds: BracketRound[] = ROUND_NAMES.map((r, ri) => ({
+    key: r.key, name: r.name,
+    heats: Array.from({ length: r.heats }, () => ({
+      a: ri === 0 ? 0 : -1, b: ri === 0 ? 1 : -1,
+      timeA: null, timeB: null, winner: null, simulated: false,
+    })),
+  }));
+  // quarterfinal pairings come from the seed order: heat k = trucks[2k] vs trucks[2k+1]
+  for (let k = 0; k < 4; k++) {
+    rounds[0].heats[k].a = k * 2;
+    rounds[0].heats[k].b = k * 2 + 1;
+  }
+  const now = Date.now();
+  return {
+    v: 1, trackId, trackName, lapLength: layout.lapLength, laps: layout.laps, distance,
+    seed, trucks, rounds, roundIdx: 0, playerSlot,
+    playerOut: false, outRound: null, champion: null, basePace: null,
+    createdAt: now, updatedAt: now, done: false,
+  };
+}
+
+export function saveBracket(b: BracketState): void {
+  try {
+    b.updatedAt = Date.now();
+    localStorage.setItem(BRACKET_KEY, JSON.stringify(b));
+  } catch { /* private mode / quota */ }
+}
+
+export function loadBracket(trackId: string, distance: number): BracketState | null {
+  try {
+    const raw = localStorage.getItem(BRACKET_KEY);
+    if (!raw) return null;
+    const b = JSON.parse(raw) as BracketState;
+    if (!b || b.v !== 1) return null;
+    if (b.trackId !== trackId) return null;
+    if (!Array.isArray(b.trucks) || b.trucks.length < 8) return null;
+    if (!Array.isArray(b.rounds) || b.rounds.length !== 3) return null;
+    if (Math.abs(num(b.distance, 0) - distance) > 1) return null;
+    // a finished bracket is not resumed: the menu starts a fresh one
+    if (b.done) return null;
+    return b;
+  } catch { return null; }
+}
+
+export function clearBracket(): void {
+  try { localStorage.removeItem(BRACKET_KEY); } catch { /* ignore */ }
+}
+
+/** The player's heats index in a round, or -1 when the player is not in it. */
+export function playerHeatIdx(b: BracketState, roundIdx: number): number {
+  const r = b.rounds[roundIdx];
+  if (!r) return -1;
+  return r.heats.findIndex((h) => h.a === b.playerSlot || h.b === b.playerSlot);
+}
+
+/** The player's opponent slot in a round (-1 when unknown / the player is out). */
+export function playerOpponentSlot(b: BracketState, roundIdx: number): number {
+  const i = playerHeatIdx(b, roundIdx);
+  if (i < 0) return -1;
+  const h = b.rounds[roundIdx].heats[i];
+  return h.a === b.playerSlot ? h.b : h.a;
+}
+
+/** Simulated heat time for a truck: the player's pace divided by its rating, with jitter. */
+export function simHeatTime(b: BracketState, slot: number, roundIdx: number, heatIdx: number): number {
+  const t = b.trucks[slot];
+  if (!t) return Number.POSITIVE_INFINITY;
+  const pace = b.basePace && b.basePace > 0 ? b.basePace : nominalPace(b.distance);
+  // the player's rating is 1.0 by definition, so its own time is the pace itself
+  const rating = t.isPlayer ? 1 : Math.max(0.5, t.rating);
+  return (pace / rating) * heatJitter(t.id, roundIdx, heatIdx);
+}
+
+/** Decide one heat from two times (a null time is a DNF and loses; ties go to the player). */
+function decideHeat(
+  b: BracketState, heat: BracketHeat, timeA: number | null, timeB: number | null, simulated: boolean,
+): void {
+  heat.timeA = timeA; heat.timeB = timeB; heat.simulated = simulated;
+  const A = b.trucks[heat.a], B = b.trucks[heat.b];
+  if (timeA == null && timeB == null) {
+    heat.winner = A?.isPlayer ? heat.a : (B?.isPlayer ? heat.b : heat.a);
+    return;
+  }
+  if (timeA == null) { heat.winner = heat.b; return; }
+  if (timeB == null) { heat.winner = heat.a; return; }
+  if (timeA === timeB) { heat.winner = A?.isPlayer ? heat.a : (B?.isPlayer ? heat.b : heat.a); return; }
+  heat.winner = timeA < timeB ? heat.a : heat.b;
+}
+
+/**
+ * Simulate every heat of `roundIdx` that has no result yet (except `skipHeat`, the player's own
+ * driven heat), then build the next round from the winners. Idempotent.
+ */
+export function resolveRound(b: BracketState, roundIdx: number, skipHeat = -1): void {
+  const round = b.rounds[roundIdx];
+  if (!round) return;
+  for (let i = 0; i < round.heats.length; i++) {
+    const h = round.heats[i];
+    if (i === skipHeat) continue;
+    if (h.winner !== null) continue;
+    if (h.a < 0 || h.b < 0) continue;
+    decideHeat(b, h, simHeatTime(b, h.a, roundIdx, i), simHeatTime(b, h.b, roundIdx, i), true);
+  }
+  // the player goes out when their heat is decided against them
+  const pi = playerHeatIdx(b, roundIdx);
+  if (pi >= 0 && round.heats[pi].winner !== null && round.heats[pi].winner !== b.playerSlot && !b.playerOut) {
+    b.playerOut = true;
+    b.outRound = roundIdx;
+  }
+}
+
+/** Build round `roundIdx + 1` from the winners of `roundIdx`. */
+export function advanceRound(b: BracketState, roundIdx: number): void {
+  const round = b.rounds[roundIdx];
+  const next = b.rounds[roundIdx + 1];
+  if (!round || !next) return;
+  const winners = round.heats.map((h) => h.winner);
+  if (winners.some((w) => w === null || w < 0)) return;
+  for (let i = 0; i < next.heats.length; i++) {
+    const a = winners[i * 2], c = winners[i * 2 + 1];
+    if (a === undefined || c === undefined || a < 0 || c < 0) continue;
+    next.heats[i].a = a; next.heats[i].b = c;
+    next.heats[i].timeA = null; next.heats[i].timeB = null;
+    next.heats[i].winner = null; next.heats[i].simulated = false;
+  }
+}
+
+/** The champion, when the final has been decided. */
+export function bracketChampion(b: BracketState): number | null {
+  const h = b.rounds[2]?.heats?.[0];
+  return h && h.winner !== null ? h.winner : null;
+}
+
+/** Play out everything that is left (used once the player is out, and by skipToRound). */
+export function playOutBracket(b: BracketState, fromRound: number): void {
+  for (let r = Math.max(0, fromRound); r < b.rounds.length; r++) {
+    resolveRound(b, r);
+    if (r < b.rounds.length - 1) advanceRound(b, r);
+  }
+  b.champion = bracketChampion(b);
+  b.done = b.champion !== null;
+  b.roundIdx = b.rounds.length - 1;
+}
+
+// ---------------------------------------------------------------------- the race ---
+
+export interface RaceHooks {
+  scene: THREE.Scene;
+  ctx: PhysicsCtx;
+  mats: Materials;
+  arena: any;
+  track: TrackDef | null;
+  trackId: string;
+  player: Truck;
+  game: Game;
+  /** Ground height (the dirt) under a world point. */
+  groundY: (x: number, z: number) => number;
+  /** main.ts's resetTruck path, aimed at a grid slot. */
+  placePlayer: (x: number, z: number, headingDeg: number) => void;
+  /** Back to the main menu (the bracket overlay's EXIT). */
+  exitToMenu?: () => void;
+  /** Cheer / fireworks on a win. */
+  onWin?: () => void;
+  onLose?: () => void;
+  onHeatStart?: () => void;
+}
+
+export type RacePhase = 'idle' | 'grid' | 'racing' | 'done';
+
+interface Runner {
+  lane: number;
+  s: number;
+  frac: number;
+  laps: number;
+  px: number;
+  pz: number;
+  finished: boolean;
+  time: number | null;
+  checkpoints: boolean[];
+  respots: number;
+  maxSpeed: number;
+}
+
+const newRunner = (lane: number, checkpoints: number): Runner => ({
+  lane, s: 0, frac: 0, laps: 0, px: 0, pz: 0, finished: false, time: null,
+  checkpoints: new Array(checkpoints).fill(false), respots: 0, maxSpeed: 0,
+});
+
+export class Race {
+  layout: RaceLayout | null = null;
+  lanes: LaneRun[] = [];
+  bracket: BracketState | null = null;
+  phase: RacePhase = 'idle';
+  elapsed = 0;
+  playerTime: number | null = null;
+  aiTime: number | null = null;
+  winner: 'player' | 'ai' | null = null;
+  /** True from the moment a bracket is active until the player leaves race mode. */
+  active = false;
+  heatLabel = '';
+  roundName = '';
+  goFlash = 0;
+  /** Diagnostics for the headless checks. */
+  diag = {
+    steps: 0,
+    aiSteps: 0,
+    aiRespos: 0,
+    aiMaxSpeed: 0,
+    aiStuckLegs: 0,
+    playerChecked: 0,
+    aiChecked: 0,
+    bandLast: 1,
+    heatStarts: 0,
+    lastHeatEnd: null as any,
+    endT: 0,
+  };
+
+  private hud: RaceHudApi;
+  private ai: Truck | null = null;
+  private aiDriver: AiDriver | null = null;
+  private aiGuard: any = null;
+  private aiMark = { x: NaN, y: NaN, z: NaN, qx: NaN, qy: NaN, qz: NaN, qw: NaN };
+  private aiLiveryId: string | null = null;
+  private aiInvertedT = 0;
+  private runners: [Runner, Runner] = [newRunner(0, 0), newRunner(1, 0)];
+  private catalog: TruckDef[] | null = null;
+  private endT = 0;
+  private bracketShown = false;
+  private pendingStart = false;
+  private aiBand = 1;
+  private _q = new THREE.Quaternion();
+  private _v = new THREE.Vector3();
+  private _v2 = new THREE.Vector3();
+  /** The AI truck's pose, sampled once per fixed step (preStep) and reused by postStep. */
+  private aiPoseNow: { x: number; z: number; yaw: number; speed: number; upY: number; grounded: boolean } | null = null;
+  private hudT = 0;
+
+  constructor(private h: RaceHooks) {
+    this.hud = createRaceHud({
+      onNextRound: () => { void this.nextRound(); },
+      onExit: () => { this.exit(); },
+      onRematch: () => { void this.startBracket({ fresh: true }); },
+    });
+  }
+
+  // ------------------------------------------------------------------ public API ---
+
+  /** Is a heat on the line / running (so main.ts should drive the AI)? */
+  get live(): boolean { return this.active && (this.phase === 'grid' || this.phase === 'racing'); }
+  get aiTruck(): Truck | null { return this.ai; }
+
+  /**
+   * The race clock as the big `#clock` should print it, or null when no race is on (main.ts's
+   * updateHud shows the freestyle clock then). Two decimals under a minute, m:ss.s above it.
+   */
+  clockText(): string | null {
+    if (!this.active) return null;
+    const t = this.phase === 'done'
+      ? (this.playerTime ?? this.aiTime ?? this.elapsed)
+      : this.elapsed;
+    const s = Math.max(0, t);
+    if (s < 60) return s.toFixed(2);
+    const m = Math.floor(s / 60);
+    const rem = s - m * 60;
+    return `${m}:${rem < 10 ? '0' : ''}${rem.toFixed(1)}`;
+  }
+
+  /** The AI truck's root, for main.ts's static-scene freeze exclusion. */
+  get dynamicRoots(): THREE.Object3D[] {
+    return this.ai ? [this.ai.root] : [];
+  }
+
+  /** Start (or resume) the bracket on this track. Builds the AI truck on first use. */
+  async startBracket(opts: { fresh?: boolean } = {}): Promise<{ ok: boolean; layout: RaceLayout | null; error?: string }> {
+    const trackId = this.h.trackId;
+    try {
+      this.layout = await resolveRacingLayout(trackId, this.h.track);
+    } catch (e) {
+      return { ok: false, layout: null, error: String(e) };
+    }
+    this.lanes = buildLaneRuns(this.layout);
+    this.catalog = await this.loadCatalog();
+    const distance = Math.max(10, this.layout.lapLength * Math.max(1, this.layout.laps));
+    const saved = opts.fresh ? null : loadBracket(trackId, distance);
+    if (saved) {
+      this.bracket = saved;
+      // a resumed bracket may have been left mid-round with the player's heat pending
+      if (saved.roundIdx >= saved.rounds.length) saved.roundIdx = saved.rounds.length - 1;
+    } else {
+      const playerDef = this.playerDef();
+      this.bracket = newBracket(trackId, this.trackName(), this.layout, this.catalog, playerDef);
+      saveBracket(this.bracket);
+    }
+    this.active = true;
+    this.h.game.raceMode = true;
+    this.ensureAi();
+    await this.startHeat();
+    return { ok: true, layout: this.layout };
+  }
+
+  /** End race mode completely: park the AI truck, drop the HUD, let freestyle have the game back. */
+  exit(): void {
+    this.active = false;
+    this.phase = 'idle';
+    this.parkAi();
+    this.hud.setVisible(false);
+    this.hud.showBracket(null);
+    this.h.game.raceMode = false;
+    if (this.h.game.phase === 'countdown' || this.h.game.phase === 'running') this.h.game.phase = 'menu';
+    this.h.exitToMenu?.();
+  }
+
+  /** Start the heat for the current bracket round (the player's heat). */
+  async startHeat(): Promise<void> {
+    const b = this.bracket;
+    if (!b || !this.lanes.length) return;
+    const round = b.rounds[b.roundIdx];
+    this.roundName = round?.name ?? '';
+    let heatIdx = playerHeatIdx(b, b.roundIdx);
+    if (heatIdx < 0 || b.playerOut) {
+      // the player is out (or the bracket is done): show the finished bracket, no heat
+      playOutBracket(b, b.roundIdx);
+      saveBracket(b);
+      this.phase = 'done';
+      this.showBracketNow();
+      return;
+    }
+    if (round.heats[heatIdx].winner !== null) {
+      // RESUMED MID-BRACKET (a reload after the round was raced): this round is already
+      // decided, so roll on to the next one instead of re-running a heat that has a result.
+      if (b.roundIdx < b.rounds.length - 1) {
+        advanceRound(b, b.roundIdx);
+        b.roundIdx++;
+        saveBracket(b);
+        return this.startHeat();
+      }
+      b.champion = bracketChampion(b);
+      b.done = b.champion !== null;
+      saveBracket(b);
+      this.phase = 'done';
+      this.showBracketNow();
+      return;
+    }
+    const heat = round.heats[heatIdx];
+    const oppSlot = heat.a === b.playerSlot ? heat.b : heat.a;
+    const opp = b.trucks[oppSlot] ?? null;
+    this.heatLabel = `${round.name} · HEAT ${heatIdx + 1}`;
+    this.playerTime = null;
+    this.aiTime = null;
+    this.winner = null;
+    this.elapsed = 0;
+    this.endT = 0;
+    this.bracketShown = false;
+    this.goFlash = 0;
+    this.aiInvertedT = 0;
+    this.aiBand = 1;
+    this.runners = [
+      newRunner(0, this.lanes[0].checkpoints.length),
+      newRunner(1, this.lanes[Math.min(1, this.lanes.length - 1)].checkpoints.length),
+    ];
+    this.placeOnGrid();
+    this.ensureAi();
+    if (this.ai) {
+      this.aiDriver?.reset();
+      this.aiInvertedT = 0;
+      await this.mountOpponent(opp);
+    }
+    // the AI's pace comes from the bracket rating: a 1.14 truck really is quicker
+    const rating = opp && !opp.isPlayer ? clamp(opp.rating, 0.7, 1.3) : 1;
+    this.aiDriver = new AiDriver(this.lanes[Math.min(1, this.lanes.length - 1)].path, {
+      maxSpeed: AI_BASE_SPEED * rating,
+    });
+    this.diag.heatStarts++;
+    this.phase = 'grid';
+    this.diag.endT = 0;
+    // the 3-2-1 lights: the Game's own countdown machine, held until GO by `raceMode`
+    this.h.game.raceMode = true;
+    this.h.game.beginEvent(['You'], false);
+    this.hud.setVisible(true);
+    this.hud.showBracket(null);
+    this.h.onHeatStart?.();
+  }
+
+  /** The bracket overlay's NEXT — start the next round (or the next heat inside this round). */
+  async nextRound(): Promise<void> {
+    const b = this.bracket;
+    if (!b) return;
+    this.hud.showBracket(null);
+    if (b.done || b.playerOut || b.champion !== null) {
+      // nothing left for the player: finish the bracket view and stop
+      this.phase = 'done';
+      return;
+    }
+    // the current round is resolved: move on
+    if (b.roundIdx < b.rounds.length - 1) {
+      advanceRound(b, b.roundIdx);
+      b.roundIdx++;
+    }
+    saveBracket(b);
+    await this.startHeat();
+  }
+
+  /** `__RACE.skipToRound(n)`: simulate the player's way to round n, then start its heat. */
+  async skipToRound(n: number, force = false): Promise<void> {
+    const b = this.bracket;
+    if (!b) return;
+    const target = clamp(Math.round(n), 0, b.rounds.length - 1);
+    b.playerOut = false;
+    b.outRound = null;
+    b.champion = null;
+    b.done = false;
+    // reset every round from 0 so the skip is repeatable
+    for (let r = 0; r < b.rounds.length; r++) {
+      for (const h of b.rounds[r].heats) {
+        h.timeA = null; h.timeB = null; h.winner = null; h.simulated = false;
+        if (r > 0) { h.a = -1; h.b = -1; }
+      }
+    }
+    for (let r = 0; r < target; r++) {
+      const pi = playerHeatIdx(b, r);
+      if (pi >= 0) {
+        const h = b.rounds[r].heats[pi];
+        const oppSlot = h.a === b.playerSlot ? h.b : h.a;
+        const oppTime = simHeatTime(b, oppSlot, r, pi);
+        // the player's simulated run: their measured pace, or a hair quicker when forced
+        let myTime = simHeatTime(b, b.playerSlot, r, pi);
+        if (force && myTime >= oppTime) myTime = oppTime * 0.97;
+        const isA = h.a === b.playerSlot;
+        decideHeat(b, h, isA ? myTime : oppTime, isA ? oppTime : myTime, true);
+        resolveRound(b, r, pi);
+      } else {
+        resolveRound(b, r);
+      }
+      if (r < b.rounds.length - 1) advanceRound(b, r);
+      if (b.playerOut) { b.roundIdx = r; saveBracket(b); this.phase = 'done'; this.showBracketNow(); return; }
+    }
+    b.roundIdx = target;
+    saveBracket(b);
+    await this.startHeat();
+  }
+
+  /** Record the player's driven heat result and roll the round on. */
+  finishHeat(playerTime: number | null, aiTime: number | null, simulated = false): void {
+    const b = this.bracket;
+    if (!b) return;
+    const round = b.rounds[b.roundIdx];
+    const heatIdx = playerHeatIdx(b, b.roundIdx);
+    if (round && heatIdx >= 0) {
+      const h = round.heats[heatIdx];
+      const playerIsA = h.a === b.playerSlot;
+      decideHeat(b, h, playerIsA ? playerTime : aiTime, playerIsA ? aiTime : playerTime, simulated);
+      // the player's measured pace anchors EVERY simulated heat in the bracket, this round's
+      // included — so the field is always "as fast as the player was", never a mix of scales
+      if (playerTime != null && playerTime > 0) b.basePace = playerTime;
+      resolveRound(b, b.roundIdx, heatIdx);
+      if (b.roundIdx < b.rounds.length - 1) {
+        // a round still short of results (the player's heat was the last one) advances now
+        const allDecided = round.heats.every((h2) => h2.winner !== null || h2.a < 0);
+        if (allDecided) advanceRound(b, b.roundIdx);
+      }
+      if (b.roundIdx === b.rounds.length - 1) {
+        b.champion = bracketChampion(b);
+        b.done = b.champion !== null;
+      }
+    }
+    saveBracket(b);
+  }
+
+  /** Is the finish line of lane `i` behind the truck (used by the tests' placement helpers). */
+  laneFinish(laneIdx: number): { x: number; z: number; headingDeg: number } {
+    const lane = this.lanes[Math.min(laneIdx, this.lanes.length - 1)];
+    const p = pointAt(lane.path, lane.length);
+    return { x: p.x, z: p.z, headingDeg: (Math.atan2(p.tx, p.tz) * 180) / Math.PI };
+  }
+
+  /** Tests only: set the race clock (the headless scripted run fakes its own pace). */
+  setElapsedForTest(seconds: number): void {
+    this.elapsed = Math.max(0, Number(seconds) || 0);
+  }
+
+  /**
+   * Put the opponent's livery on the AI truck. The AI truck is a full `createTruck()` instance,
+   * so it arrives wearing the player's truck body; here it is re-skinned as the truck it is
+   * racing against. Same family = a livery swap on the mounted body (instant); a different
+   * family = that family's shared body, cloned from its cached prototype.
+   */
+  private async mountOpponent(def: BracketTruck | null): Promise<void> {
+    const ai = this.ai;
+    if (!ai || !def || def.isPlayer) return;
+    const root = ai.root;
+    const shell = root.getObjectByName('shellGroup') as THREE.Group | null;
+    // createTruck() kicked a tryHeroBody() off; wait for it to settle before touching the body
+    if (shell) { try { await tryHeroBody(root, shell); } catch { /* keep what is mounted */ } }
+    const list = this.catalog && this.catalog.length ? this.catalog : FALLBACK_TRUCKS;
+    const want = list.find((d) => d.id === def.id) ?? null;
+    if (!want) return;
+    try {
+      const mounted = root.children.find((c) => c.name === 'heroBody') ?? null;
+      if (mounted && skinFits(mounted, want)) {
+        const applied = await applyTruckSkin(mounted, want);
+        this.aiLiveryId = def.id;
+        if (applied.length) return;
+      }
+      const inst = await loadTruckBodyInstance(want, {});
+      if (!inst) return;
+      const body = inst.root;
+      body.name = 'heroBody';
+      body.position.set(0, (TRUCK as any).bodyBottom - TRUCK.originHeight, 0);
+      if (body.userData) (body.userData as any).mjDispose = inst.dispose;
+      tuneBodyMaterials(body);
+      if (mounted) {
+        mounted.removeFromParent();
+        disposeTruckBody(mounted);
+      }
+      root.add(body);
+      if (shell) shell.visible = false;
+      this.aiLiveryId = def.id;
+    } catch (e) {
+      console.warn('[race] could not put the opponent livery on the AI truck', e);
+    }
+  }
+  /** Which livery the AI truck is wearing right now. */
+  get aiLivery(): string | null { return this.aiLiveryId; }
+
+  /** A point at arc distance `s` on lane `i`, with the lane's heading there. */
+  lanePoint(laneIdx: number, s: number): { x: number; z: number; headingDeg: number } {
+    const lane = this.lanes[Math.min(laneIdx, this.lanes.length - 1)];
+    const p = pointAt(lane.path, s);
+    return { x: p.x, z: p.z, headingDeg: (Math.atan2(p.tx, p.tz) * 180) / Math.PI };
+  }
+
+  // ------------------------------------------------------------------ the step ---
+
+  /** BEFORE ctx.jolt.Step(): drive the AI truck for this fixed step. */
+  preStep(dt: number): void {
+    const ai = this.ai;
+    if (!ai) return;
+    this.diag.steps++;
+    if (!this.live) { ai.drive(0, 0, 1, 1); return; }
+    latchPrevTransform(ai);
+    if (this.phase === 'grid') {
+      // held on the line with the player: brakes + handbrake, engine on the limiter
+      ai.drive(0, 0, 1, 1);
+      return;
+    }
+    const pose = this.poseOf(ai);
+    this.aiPoseNow = pose;
+    // the AI has crossed the line: brake to a stop on its lane instead of driving off into the
+    // arena furniture (it would otherwise follow the lane's last tangent for ever)
+    if (this.aiTime !== null) {
+      const v = Math.abs(pose.speed);
+      if (v > 1.2) ai.drive(0, 0, 1, 0);
+      else ai.drive(0, 0, 1, 1);
+      return;
+    }
+    const lane = this.lanes[Math.min(1, this.lanes.length - 1)];
+    const r = this.runners[1];
+    const out = this.aiDriver
+      ? this.aiDriver.update(dt, pose, r.s, this.aiBand)
+      : { forward: 0, right: 0, brake: 1, handbrake: 0 };
+    ai.drive(out.forward, out.right, out.brake, out.handbrake);
+    this.diag.aiSteps++;
+  }
+
+  /** AFTER the step (and after afterStep's reads): clock, progress, finish, HUD. */
+  postStep(dt: number): void {
+    if (!this.active || !this.lanes.length) return;
+    const player = this.h.player;
+    const ai = this.ai;
+    // ---- the GO: the Game's countdown machine flips to 'running' ----
+    if (this.phase === 'grid') {
+      if (this.h.game.phase === 'running') {
+        this.phase = 'racing';
+        this.elapsed = 0;
+        this.goFlash = 1.6;
+      } else {
+        // keep the runners glued to the grid while everyone waits for the lights (and fall
+        // through to the HUD update so the start tree lights up)
+        this.syncRunner(0, false, dt);
+      }
+    }
+    if (this.goFlash > 0) this.goFlash = Math.max(0, this.goFlash - dt);
+
+    if (this.phase === 'racing') {
+      this.elapsed += dt;
+      this.syncRunner(0, true, dt);
+      if (ai) {
+        readBodyTransform(ai);
+        this.syncRunner(1, true, dt);
+        this.aiSafety(dt);
+        this.updateBand();
+      } else {
+        // no AI truck (should not happen): the heat is the player's alone
+        if (this.aiTime === null && this.playerTime !== null) this.aiTime = this.playerTime + 1;
+      }
+      // ---- finish ----
+      const pr = this.runners[0];
+      if (this.playerTime !== null && this.aiTime !== null) this.endHeat();
+      else if (this.elapsed >= HEAT_TIMEOUT) this.endHeat();
+      else {
+        // one truck is home and the other is not: give it HEAT_GRACE, then call it a DNF
+        const first = this.playerTime !== null ? this.playerTime : this.aiTime;
+        if (first !== null && this.elapsed - first >= HEAT_GRACE) this.endHeat();
+      }
+      void pr;
+    } else if (this.phase === 'done') {
+      // the player may keep driving; the AI parks itself
+      this.endT += dt;
+      if (!this.bracketShown && this.endT >= FINISH_HOLD) this.showBracketNow();
+      if (ai) readBodyTransform(ai);
+    }
+    // ---- HUD (throttled: 12 Hz is plenty for numbers a human reads) ----
+    this.hudT += dt;
+    if (this.hudT >= 1 / 12) {
+      this.hudT = 0;
+      this.hud.update(this.view());
+    }
+  }
+
+  /** Once per rendered frame: interpolate + update the AI truck's wheels. */
+  syncVisual(alpha: number): void {
+    const ai = this.ai;
+    if (!ai || !ai.root.visible) return;
+    applyInterpolatedTransform(ai, alpha);
+    ai.updateWheels();
+    if (this.aiGuard) {
+      try { this.aiGuard.update(1 / 60); } catch { /* cosmetic only */ }
+    }
+  }
+
+  /** Did anything that casts a shadow move? (main.ts's shadow-map reuse asks.) */
+  castsMoved(): boolean {
+    const ai = this.ai;
+    if (!ai || !ai.root.visible) return false;
+    const p = ai.root.position, q = ai.root.quaternion;
+    const m = this.aiMark;
+    if (Math.abs(p.x - m.x) < 0.01 && Math.abs(p.y - m.y) < 0.01 && Math.abs(p.z - m.z) < 0.01
+      && Math.abs(q.x - m.qx) < 0.002 && Math.abs(q.y - m.qy) < 0.002
+      && Math.abs(q.z - m.qz) < 0.002 && Math.abs(q.w - m.qw) < 0.002) return false;
+    m.x = p.x; m.y = p.y; m.z = p.z;
+    m.qx = q.x; m.qy = q.y; m.qz = q.z; m.qw = q.w;
+    return true;
+  }
+
+  // ------------------------------------------------------------------ internals ---
+
+  private trackName(): string {
+    return this.h.track?.name || this.h.trackId;
+  }
+
+  private playerDef(): TruckDef | null {
+    const id = getSelectedTruckId();
+    const list = this.catalog && this.catalog.length ? this.catalog : FALLBACK_TRUCKS;
+    return list.find((d) => d.id === id) ?? list[0] ?? null;
+  }
+
+  private async loadCatalog(): Promise<TruckDef[]> {
+    try {
+      const list = await loadTruckCatalog();
+      if (list && list.length) return list;
+    } catch { /* fall through */ }
+    return FALLBACK_TRUCKS.slice();
+  }
+
+  /** Build the second truck (once) and hand heroModel's singleton back to the player. */
+  private ensureAi(): void {
+    if (this.ai) return;
+    const lane = this.lanes[Math.min(1, this.lanes.length - 1)];
+    const gy = this.h.groundY(lane.start.x, lane.start.z);
+    const spawn = { x: lane.start.x, y: gy, z: lane.start.z };
+    try {
+      this.ai = createTruck(this.h.scene, this.h.ctx, this.h.mats, undefined, { spawn });
+    } catch (e) {
+      console.warn('[race] could not build the AI truck — the heat will be a solo run', e);
+      return;
+    }
+    const ai = this.ai;
+    ai.root.name = 'AI truck';
+    ai.root.visible = false;
+    this.applyTuning(ai);
+    // heroModel keeps ONE truck's state (src/heroModel.ts): createTruck()'s tryHeroBody call
+    // re-points it at the AI truck, which would send later garage picks to the wrong truck.
+    // Hand it back to the player's truck — its own body is reloaded from the cached family
+    // prototype, so this is a cheap, invisible re-clone.
+    try {
+      const shell = this.h.player.root.getObjectByName('shellGroup') as THREE.Group | null;
+      if (shell) void tryHeroBody(this.h.player.root, shell);
+    } catch { /* cosmetic only */ }
+    // a wheel guard for the AI so its tyres do not hang into the dirt on a banked cell
+    try {
+      const mod = (window as any).__MJ;
+      if (mod && typeof mod.createAiWheelGuard === 'function') this.aiGuard = mod.createAiWheelGuard(ai);
+    } catch { /* cosmetic only */ }
+  }
+
+  /** Park the AI truck out of the world (no collider in the arena, no draws). */
+  private parkAi(): void {
+    const ai = this.ai;
+    if (!ai) return;
+    ai.root.visible = false;
+    try {
+      const Jolt = this.h.ctx.Jolt;
+      const bi = this.h.ctx.bodyInterface;
+      const id = ai.body.GetID();
+      const pos = new Jolt.RVec3(0, -600, 0);
+      if (bi.SetPositionAndRotation) bi.SetPositionAndRotation(id, pos, Jolt.Quat.prototype.sIdentity(), Jolt.EActivation_Activate);
+      else { bi.SetPosition(id, pos, Jolt.EActivation_Activate); bi.SetRotation(id, Jolt.Quat.prototype.sIdentity(), Jolt.EActivation_Activate); }
+      ai.body.SetLinearVelocity(new Jolt.Vec3(0, 0, 0));
+      ai.body.SetAngularVelocity(new Jolt.Vec3(0, 0, 0));
+      if (typeof ai.body.SetGravityFactor === 'function') ai.body.SetGravityFactor(0);
+      if (typeof ai.body.SetIsActive === 'function') ai.body.SetIsActive(false);
+      else if (bi.DeactivateBody) bi.DeactivateBody(id);
+    } catch (e) {
+      console.warn('[race] could not park the AI truck', e);
+    }
+  }
+
+  /** Put the AI truck back on its grid slot (undo parkAi). */
+  private unparkAi(): void {
+    const ai = this.ai;
+    if (!ai) return;
+    try {
+      if (typeof ai.body.SetGravityFactor === 'function') ai.body.SetGravityFactor(1);
+      const Jolt = this.h.ctx.Jolt;
+      ai.body.SetLinearVelocity(new Jolt.Vec3(0, 0, 0));
+      ai.body.SetAngularVelocity(new Jolt.Vec3(0, 0, 0));
+      if (typeof ai.body.SetIsActive === 'function') ai.body.SetIsActive(true);
+      else if (this.h.ctx.bodyInterface.ActivateBody) this.h.ctx.bodyInterface.ActivateBody(ai.body.GetID());
+    } catch { /* ignore */ }
+  }
+
+  private applyTuning(truck: Truck): void {
+    // the AI truck runs whatever tune the game is running (same truck, same class)
+    try {
+      const mod = (window as any).__MJ;
+      const tune = mod && typeof mod.tuning === 'function' ? mod.tuning() : null;
+      if (tune && typeof (truck as any).applyTuning === 'function') (truck as any).applyTuning(tune);
+    } catch { /* the stock tune is fine */ }
+  }
+
+  /** Put both trucks on their grid slots, facing the lane headings. */
+  private placeOnGrid(): void {
+    const lane0 = this.lanes[0], lane1 = this.lanes[Math.min(1, this.lanes.length - 1)];
+    this.unparkAi();
+    // lane 0: the player's truck, through main.ts's resetTruck path
+    this.h.placePlayer(lane0.start.x, lane0.start.z, lane0.start.headingDeg);
+    this.runners[0].px = lane0.start.x;
+    this.runners[0].pz = lane0.start.z;
+    const ai = this.ai;
+    if (ai) {
+      ai.root.visible = true;
+      this.teleport(ai, lane1.start.x, lane1.start.z, lane1.start.headingDeg);
+      this.runners[1].px = lane1.start.x;
+      this.runners[1].pz = lane1.start.z;
+    }
+    void GRID_SETBACK;
+  }
+
+  /** Teleport a truck onto the ground at (x,z) facing headingDeg, at rest. */
+  private teleport(truck: Truck, x: number, z: number, headingDeg: number): void {
+    const Jolt = this.h.ctx.Jolt;
+    const bi = this.h.ctx.bodyInterface;
+    const id = truck.body.GetID();
+    const gy = this.h.groundY(x, z);
+    const rideY = Math.max(TRUCK.originHeight + SPAWN_RIDE_DROP, this.spawnClearance());
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, (headingDeg * Math.PI) / 180, 0, 'YXZ'));
+    const jq = new Jolt.Quat(q.x, q.y, q.z, q.w);
+    const pos = new Jolt.RVec3(x, gy + rideY, z);
+    try {
+      if (bi.SetPositionAndRotation) bi.SetPositionAndRotation(id, pos, jq, Jolt.EActivation_Activate);
+      else { bi.SetPosition(id, pos, Jolt.EActivation_Activate); bi.SetRotation(id, jq, Jolt.EActivation_Activate); }
+      truck.body.SetLinearVelocity(new Jolt.Vec3(0, 0, 0));
+      truck.body.SetAngularVelocity(new Jolt.Vec3(0, 0, 0));
+    } catch (e) {
+      console.warn('[race] teleport failed', e);
+    }
+    readBodyTransform(truck);
+    latchPrevTransform(truck);
+    truck.root.position.copy(truck.currPos);
+    truck.root.quaternion.copy(truck.currQuat);
+    truck.root.visible = true;
+    latchPrevTransform(truck);
+  }
+
+  /** Same clearance rule main.ts's resetTruck uses (a drooped tyre out of the dirt). */
+  private spawnClearance(): number {
+    let tune: any = null;
+    try {
+      const mod = (window as any).__MJ;
+      tune = mod && typeof mod.tuning === 'function' ? mod.tuning() : null;
+    } catch { tune = null; }
+    const travel = tune && typeof tune.travel === 'number' ? tune.travel : (TRUCK.suspMax - TRUCK.suspMin);
+    const psiF = tune && typeof tune.tirePressureFront === 'number' ? tune.tirePressureFront : 8;
+    const psiR = tune && typeof tune.tirePressureRear === 'number' ? tune.tirePressureRear : 8;
+    const radius = TRUCK.wheelRadius * (1 + (Math.max(psiF, psiR) - 8) * 0.004);
+    return TRUCK.suspMin + Math.max(0, travel) + radius + 0.03;
+  }
+
+  /** The truck's pose from its Jolt body (the same frame main.ts's snapshot reads). */
+  private poseOf(truck: Truck): { x: number; z: number; yaw: number; speed: number; upY: number; grounded: boolean } {
+    const bp = truck.body.GetPosition();
+    const bq = truck.body.GetRotation();
+    const q = this._q.set(bq.GetX(), bq.GetY(), bq.GetZ(), bq.GetW());
+    const f = this._v.set(0, 0, 1).applyQuaternion(q);
+    const up = this._v2.set(0, 1, 0).applyQuaternion(q);
+    const lv = truck.body.GetLinearVelocity();
+    // signed speed along the heading, straight from the body (no telemetry arrays): the AI
+    // driver only needs the sign, and the grounded flag below
+    const speed = f.x * lv.GetX() + f.z * lv.GetZ();
+    let grounded = false;
+    try { grounded = truck.telemetry().contact.some((c: boolean) => c); } catch { grounded = true; }
+    return {
+      x: bp.GetX(), z: bp.GetZ(),
+      yaw: Math.atan2(f.x, f.z),
+      speed: Number.isFinite(speed) ? speed : 0,
+      upY: up.y,
+      grounded,
+    };
+  }
+
+  /** Under-terrain safety net + upside-down re-spot for the AI truck. */
+  private aiSafety(dt: number): void {
+    const ai = this.ai;
+    if (!ai) return;
+    const bp = ai.body.GetPosition();
+    const x = bp.GetX(), y = bp.GetY(), z = bp.GetZ();
+    const ground = this.h.groundY(x, z);
+    if (!Number.isFinite(y) || y < ground - 0.6 || y < -8) {
+      // fell through / out of the world: back onto its lane at its current progress
+      const lane = this.lanes[Math.min(1, this.lanes.length - 1)];
+      const p = pointAt(lane.path, this.runners[1].s);
+      const head = (Math.atan2(p.tx, p.tz) * 180) / Math.PI;
+      this.teleport(ai, p.x, p.z, head);
+      this.runners[1].respots++;
+      this.diag.aiRespos++;
+      this.aiInvertedT = 0;
+      return;
+    }
+    const pose = this.aiPoseNow ?? this.poseOf(ai);
+    if (pose.upY < 0.25) {
+      this.aiInvertedT += dt;
+      if (this.aiInvertedT >= AI_RESpotAfter) {
+        const lane = this.lanes[Math.min(1, this.lanes.length - 1)];
+        const p = pointAt(lane.path, this.runners[1].s);
+        const head = (Math.atan2(p.tx, p.tz) * 180) / Math.PI;
+        this.teleport(ai, p.x, p.z, head);
+        this.aiDriver?.reset();
+        this.aiDriver?.seedSteer(0);
+        this.runners[1].respots++;
+        this.diag.aiRespos++;
+        this.aiInvertedT = 0;
+      }
+    } else {
+      this.aiInvertedT = 0;
+    }
+    const speed = Math.abs(pose.speed);
+    if (speed > this.diag.aiMaxSpeed) this.diag.aiMaxSpeed = speed;
+    if (speed > this.runners[1].maxSpeed) this.runners[1].maxSpeed = speed;
+  }
+
+  /** The rubber band: a few percent of the AI's top speed, from the gap to the player. */
+  private updateBand(): void {
+    const gap = this.runners[0].s - this.runners[1].s;      // + = the player is ahead
+    let band = 1 + clamp(gap / 10, -3, 3) * BAND_PER_10M;
+    if (this.runners[1].finished) band = BAND_MIN;
+    band = clamp(band, BAND_MIN, BAND_MAX);
+    this.aiBand = band;
+    this.diag.bandLast = band;
+  }
+
+  /** Project one truck onto its lane, counting checkpoints and the finish plane. */
+  private syncRunner(which: 0 | 1, detect: boolean, _dt: number): void {
+    const r = this.runners[which];
+    const lane = this.lanes[Math.min(r.lane, this.lanes.length - 1)];
+    const truck = which === 0 ? this.h.player : this.ai;
+    if (!truck) return;
+    const p = truck.currPos;
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.z)) return;
+    const proj = projectOnPath(lane.path, p.x, p.z, r.s, 45);
+    // a fresh runner (grid) starts where the truck is
+    if (r.s === 0 && r.frac === 0 && Math.hypot(p.x - r.px, p.z - r.pz) < 30) r.s = proj.s;
+    else r.s = proj.s;
+    r.frac = lane.length > 0 ? clamp(r.s / lane.length, 0, 1) : 0;
+    r.laps = lane.lapLength > 0 ? Math.min(lane.laps, Math.floor(r.s / lane.lapLength)) : 0;
+    if (detect) {
+      // mid-lane checkpoints (loops): recorded, and the ≥90 % progress gate is what really
+      // guards the finish line
+      for (let i = 0; i < lane.checkpoints.length; i++) {
+        if (r.checkpoints[i]) continue;
+        const cp = lane.checkpoints[i];
+        if (crossPlane(cp.plane, r.px, r.pz, p.x, p.z, 12)) r.checkpoints[i] = true;
+      }
+      // the finish plane: direction-checked segment test + the lane progress gate. BOTH the
+      // shared finish line (across both lanes) and this lane's own finish point count — a
+      // layout's shared line can be drawn either way round, and the lane's own end is
+      // unambiguous, so a truck that has driven its lane always gets its time.
+      if (!r.finished && r.time === null) {
+        const hit = crossPlane(lane.finish, r.px, r.pz, p.x, p.z) || crossPlane(lane.finishOwn, r.px, r.pz, p.x, p.z);
+        const gate = lane.length * FINISH_PROGRESS_MIN;
+        if (hit) {
+          if (r.s >= gate) {
+            r.finished = true;
+            r.time = this.elapsed;
+            if (which === 0) { this.playerTime = r.time; this.diag.playerChecked++; }
+            else { this.aiTime = r.time; this.diag.aiChecked++; }
+          }
+        }
+      }
+    }
+    r.px = p.x; r.pz = p.z;
+  }
+
+  /** Both trucks are done (or the heat timed out): score it and roll the bracket on. */
+  private endHeat(): void {
+    if (this.phase === 'done') return;
+    const pt = this.playerTime, at = this.aiTime;
+    this.winner = pt != null && (at == null || pt <= at) ? 'player' : 'ai';
+    this.phase = 'done';
+    this.endT = 0;
+    this.finishHeat(pt, at, false);
+    const b = this.bracket;
+    this.diag.lastHeatEnd = {
+      playerTime: pt, aiTime: at, winner: this.winner, round: this.roundName, heat: this.heatLabel,
+      playerOut: b?.playerOut ?? null, champion: b?.champion ?? null,
+      aiSpeedMax: this.runners[1].maxSpeed, aiRespos: this.runners[1].respots,
+      aiCheckpoints: this.runners[1].checkpoints.slice(), playerCheckpoints: this.runners[0].checkpoints.slice(),
+      playerFrac: this.runners[0].frac, aiFrac: this.runners[1].frac,
+    };
+    this.hud.banner(
+      pt == null && at == null ? 'NO TIME' : this.winner === 'player' ? 'FINISH — YOU WIN' : 'FINISH — YOU LOSE',
+      this.winner === 'player' ? 'win' : 'lose',
+    );
+    if (this.winner === 'player') this.h.onWin?.(); else this.h.onLose?.();
+  }
+
+  /** Open the bracket overlay (once the FINISH banner has had its moment). */
+  private showBracketNow(): void {
+    if (this.bracketShown) return;
+    this.bracketShown = true;
+    const b = this.bracket;
+    if (!b) return;
+    // the player went out before the final: play the rest out so the bracket shows a champion
+    if (b.playerOut && b.champion === null) {
+      playOutBracket(b, b.roundIdx);
+      saveBracket(b);
+    }
+    this.hud.showBracket(this.bracketView());
+  }
+
+  /** The bracket overlay's data: 8 trucks, three rounds, who advanced and with what time. */
+  bracketView(): BracketView {
+    const b = this.bracket;
+    if (!b) return { trucks: [], rounds: [], roundIdx: 0, playerSlot: -1, playerOut: false, outRound: null, champion: null, done: false, headline: '', sub: '' };
+    const trucks: BracketTruckView[] = b.trucks.map((t, i) => ({
+      slot: i, name: t.name, driver: t.driver, rating: t.rating, isPlayer: t.isPlayer,
+    }));
+    // which round the player races (or waits for) NEXT: once their heat in the current round is
+    // decided the bracket has already rolled on, so the "next opponent" is the following round's
+    const pi = playerHeatIdx(b, b.roundIdx);
+    const decidedHere = pi >= 0 && b.rounds[b.roundIdx]?.heats?.[pi]?.winner !== null;
+    const upcoming = decidedHere && b.roundIdx < b.rounds.length - 1 ? b.roundIdx + 1 : b.roundIdx;
+    const rounds = b.rounds.map((r, ri) => ({
+      key: r.key, name: r.name, current: ri === upcoming && !b.done && !b.playerOut,
+      heats: r.heats.map((h, hi) => ({
+        a: h.a, b: h.b, timeA: h.timeA, timeB: h.timeB, winner: h.winner,
+        simulated: h.simulated, isPlayerHeat: h.a === b.playerSlot || h.b === b.playerSlot,
+        label: `HEAT ${hi + 1}`,
+      })),
+    }));
+    const nextOpp = b.playerOut || b.done ? -1 : playerOpponentSlot(b, upcoming);
+    const champ = b.champion;
+    const champName = b.trucks[champ ?? 0]?.name ?? '—';
+    const outName = (b.rounds[b.outRound ?? b.roundIdx]?.name ?? 'quarterfinals').toUpperCase();
+    let headline = b.rounds[b.roundIdx]?.name ?? '';
+    let sub = nextOpp >= 0 ? `NEXT: ${b.trucks[nextOpp]?.name ?? '—'}` : '';
+    if (b.done && champ === b.playerSlot) {
+      headline = 'WINNER';
+      sub = 'BRACKET CHAMPION';
+    } else if (b.done) {
+      // the bracket is over: say where the player went out and who took it
+      headline = b.playerOut ? `OUT IN THE ${outName}` : `${champName} WINS`;
+      sub = `${champName} takes the bracket`;
+    } else if (b.playerOut) {
+      headline = 'ELIMINATED';
+      sub = `you went out in the ${outName.toLowerCase()}`;
+    } else if (decidedHere) {
+      // the player's heat is in the book: show the round they are waiting on
+      headline = decidedHere && b.roundIdx < b.rounds.length - 1
+        ? `${b.rounds[b.roundIdx].name} · THROUGH`
+        : `${b.rounds[b.roundIdx].name} · DONE`;
+      sub = nextOpp >= 0
+        ? `NEXT: ${b.trucks[nextOpp]?.name ?? '—'} IN THE ${(b.rounds[upcoming]?.name ?? '').toUpperCase()}`
+        : '';
+    }
+    return {
+      trucks, rounds, roundIdx: b.roundIdx, playerSlot: b.playerSlot,
+      playerOut: b.playerOut, outRound: b.outRound, champion: champ,
+      done: b.done, headline, sub,
+      winnerText: b.done && champ === b.playerSlot ? (b.trucks[champ]?.name ?? '') : '',
+      playerWon: !!(b.done && champ === b.playerSlot),
+      nextLabel: upcoming >= b.rounds.length - 1 ? 'RUN THE FINAL' : 'NEXT ROUND',
+    };
+  }
+
+  /** The live HUD's data. */
+  view(): RaceHudView {
+    const b = this.bracket;
+    const pr = this.runners[0], ar = this.runners[1];
+    const l0 = this.lanes[0], l1 = this.lanes[Math.min(1, this.lanes.length - 1)];
+    const oppSlot = b && !b.playerOut ? playerOpponentSlot(b, b.roundIdx) : -1;
+    const oppName = oppSlot >= 0 ? (b?.trucks[oppSlot]?.name ?? 'Opponent') : 'Opponent';
+    // gap in seconds. Before anyone finishes it is the distance between them over the leader's
+    // speed; once a truck has its time in the book it is the clock: the player's margin over the
+    // opponent (positive = the player is ahead / was faster).
+    const gapM = pr.s - ar.s;
+    const speed = Math.max(6, Math.abs(this.poseOf(this.h.player).speed));
+    let gapS = gapM / speed;
+    if (this.playerTime != null && this.aiTime != null) {
+      gapS = this.aiTime - this.playerTime;
+    } else if (this.playerTime != null) {
+      gapS = Math.max(0.1, this.elapsed - this.playerTime);
+    } else if (this.aiTime != null) {
+      gapS = -Math.max(0.1, this.elapsed - this.aiTime);
+    }
+    const names = this.h.game.drivers;
+    return {
+      active: this.active,
+      phase: this.phase,
+      countdown: this.h.game.phase === 'countdown' ? this.h.game.countdown : 0,
+      goFlash: this.goFlash,
+      roundName: this.roundName,
+      heatLabel: this.heatLabel,
+      trackName: this.trackName(),
+      playerName: 'YOU',
+      playerTruck: b?.trucks[b.playerSlot]?.name ?? (names[0] ?? 'You'),
+      oppName,
+      elapsed: this.elapsed,
+      playerTime: this.playerTime,
+      aiTime: this.aiTime,
+      playerFrac: l0 ? clamp(pr.s / l0.length, 0, 1) : 0,
+      aiFrac: l1 ? clamp(ar.s / l1.length, 0, 1) : 0,
+      playerLap: pr.laps, aiLap: ar.laps,
+      laps: l0 ? l0.laps : 1,
+      lapLength: l0 ? l0.lapLength : 0,
+      gapS,
+      gapLeader: gapM >= 0 ? 'player' : 'ai',
+      winner: this.winner,
+      finished: this.phase === 'done',
+      aiSpeedMph: ar.maxSpeed * 2.23694,
+    };
+  }
+
+  /** Everything the headless checks read (also `__RACE.state()`). */
+  state() {
+    const b = this.bracket;
+    const lane0 = this.lanes[0] ?? null;
+    const lane1 = this.lanes[1] ?? null;
+    const aiPose = this.ai ? this.poseOf(this.ai) : null;
+    const pp = this.poseOf(this.h.player);
+    return {
+      active: this.active, phase: this.phase,
+      trackId: this.h.trackId, layout: this.layout ? {
+        id: this.layout.id, method: this.layout.method, derived: !!this.layout.derived,
+        lapLength: this.layout.lapLength, laps: this.layout.laps,
+        lanes: this.layout.lanes.length,
+        start: this.layout.lanes.map((l) => l.start.map((v) => +v.toFixed(2))),
+        finish: this.layout.lanes.map((l) => l.finish.map((v) => +v.toFixed(2))),
+      } : null,
+      lanes: this.lanes.map((l) => ({
+        length: +l.length.toFixed(2), lapLength: +l.lapLength.toFixed(2), laps: l.laps,
+        start: { x: +l.start.x.toFixed(2), z: +l.start.z.toFixed(2), headingDeg: +l.start.headingDeg.toFixed(2) },
+        checkpoints: l.checkpoints.length,
+      })),
+      round: this.roundName, heat: this.heatLabel,
+      elapsed: +this.elapsed.toFixed(3),
+      playerTime: this.playerTime, aiTime: this.aiTime, winner: this.winner,
+      player: {
+        x: +pp.x.toFixed(3), z: +pp.z.toFixed(3), yawDeg: +((pp.yaw * 180) / Math.PI).toFixed(2),
+        speedMps: +pp.speed.toFixed(2), s: +this.runners[0].s.toFixed(2), frac: +this.runners[0].frac.toFixed(3),
+        laps: this.runners[0].laps, finished: this.runners[0].finished,
+        checkpoints: this.runners[0].checkpoints.slice(), respots: this.runners[0].respots,
+      },
+      ai: aiPose ? {
+        x: +aiPose.x.toFixed(3), z: +aiPose.z.toFixed(3), yawDeg: +((aiPose.yaw * 180) / Math.PI).toFixed(2),
+        speedMps: +aiPose.speed.toFixed(2), upY: +aiPose.upY.toFixed(3), grounded: aiPose.grounded,
+        s: +this.runners[1].s.toFixed(2), frac: +this.runners[1].frac.toFixed(3),
+        laps: this.runners[1].laps, finished: this.runners[1].finished, time: this.runners[1].time,
+        maxSpeedMps: +this.runners[1].maxSpeed.toFixed(2), maxSpeedMph: +(this.runners[1].maxSpeed * 2.23694).toFixed(1),
+        checkpoints: this.runners[1].checkpoints.slice(), respots: this.runners[1].respots,
+        driver: this.aiDriver ? { ...this.aiDriver.info } : null,
+        band: +this.aiBand.toFixed(3),
+      } : null,
+      band: +this.aiBand.toFixed(3),
+      diag: { ...this.diag, lastHeatEnd: this.diag.lastHeatEnd },
+      bracket: b ? {
+        roundIdx: b.roundIdx, playerSlot: b.playerSlot, playerOut: b.playerOut, outRound: b.outRound,
+        champion: b.champion, done: b.done, basePace: b.basePace,
+        trucks: b.trucks.map((t) => `${t.name}(${t.rating}${t.isPlayer ? ',you' : ''})`),
+        rounds: b.rounds.map((r) => r.heats.map((h) => ({
+          a: h.a, b: h.b, tA: h.timeA, tB: h.timeB, w: h.winner, sim: h.simulated,
+        }))),
+      } : null,
+    };
+  }
+
+  /** Switch track (reloads the page: the arena is built once at boot). */
+  switchTrack(trackId: string): boolean {
+    if (!trackId || trackId === this.h.trackId) return false;
+    selectTrack(trackId);
+    return true;
+  }
+}
+
+// ------------------------------------------------------- opponent livery plumbing ---
+
+/**
+ * Readability pass for a converted body (the same numbers heroModel's tuneHeroMaterials uses:
+ * showroom metal/roughness under this light rig blows out to white). Duplicated here because
+ * heroModel keeps its copy private and owns ONE truck; the opponent's body is mounted by this
+ * module so the player's truck is never touched.
+ */
+function tuneBodyMaterials(body: THREE.Object3D): void {
+  const seen = new Set<any>();
+  const GLASS = /lexan|glass|window/i;
+  const FIBRE = /fib(?:er|re)glass/i;
+  body.traverse((o: any) => {
+    if (!o.isMesh || !o.material) return;
+    const mats: any[] = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (!m || seen.has(m)) continue;
+      seen.add(m);
+      const name = String(m.name ?? '');
+      if (typeof m.roughness === 'number') m.roughness = Math.max(m.roughness, 0.55);
+      if (typeof m.metalness === 'number') m.metalness = Math.min(m.metalness, 0.05);
+      if (typeof m.envMapIntensity === 'number') m.envMapIntensity = 0.55;
+      const flagged = m.userData ? m.userData.mjTwoSidedShell : undefined;
+      const role = typeof flagged === 'string' ? flagged : (FIBRE.test(name) ? 'inner' : '');
+      if (role === 'outer' || role === 'inner') {
+        m.side = THREE.FrontSide;
+        if (role === 'inner') { m.polygonOffset = true; m.polygonOffsetFactor = 1; m.polygonOffsetUnits = 2; }
+      }
+      if (GLASS.test(name) && !FIBRE.test(name)) {
+        m.transparent = true; m.opacity = 0.35; m.roughness = 0.1; m.depthWrite = false;
+        m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -2;
+      }
+      m.needsUpdate = true;
+    }
+  });
+}
+
+/** Do this truck's skin target material slots exist on that body? (family match test) */
+function skinFits(body: THREE.Object3D, def: TruckDef): boolean {
+  const names = new Set<string>();
+  body.traverse((o: any) => {
+    if (!o.isMesh || !o.material) return;
+    for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
+      if (m && m.name) names.add(String(m.name));
+    }
+  });
+  const targets = skinTargets(def);
+  if (!targets.length) return false;
+  for (const [want] of targets) {
+    if (want === '*') continue;                       // wildcard slot: any BM_Body_* material works
+    if (!names.has(want)) return false;
+  }
+  return names.size > 0;
+}
+
+export interface RaceApi {
+  start(trackId?: string): Promise<any>;
+  state(): any;
+  bracket(): any;
+  skipToRound(n: number, force?: boolean): Promise<any>;
+  finishForTest(seconds?: number): any;
+  exit(): void;
+  rematch(): Promise<any>;
+  clear(): void;
+  layout(): any;
+}
+
+/** Wire the `__RACE` debug handle (main.ts calls this once at boot). */
+export function installRaceHandle(race: Race, helpers: {
+  stepSim: (n: number, input?: any) => any;
+  place: (x: number, y: number, z: number, yawDeg?: number) => void;
+  groundY: (x: number, z: number) => number;
+}): RaceApi {
+  const api: RaceApi = {
+    /** Start (or resume) the bracket. A different trackId switches track (reloads). */
+    async start(trackId?: string) {
+      if (trackId && race.switchTrack(trackId)) return { reloading: true, trackId };
+      const res = await race.startBracket();
+      return { ok: res.ok, error: res.error, state: race.state() };
+    },
+    state() { return race.state(); },
+    bracket() { return race.bracketView(); },
+    async skipToRound(n: number, force = true) {
+      await race.skipToRound(n, force);
+      return race.state();
+    },
+    /** Teleport the player along its own lane at `seconds` pace and across the finish line. */
+    finishForTest(seconds = 6) {
+      const lane = race.lanes[0];
+      if (!lane) return { ok: false, error: 'no lane' };
+      const total = lane.length;
+      const speed = total / Math.max(0.5, seconds);
+      const stepS = Math.max(1.5, speed / 60);      // metres per scripted hop
+      // drive the polyline in hops (2 physics steps each), advancing the race clock the way a
+      // real truck covering that distance would
+      let s = 0;
+      let t = 0;
+      race.setElapsedForTest(0);
+      while (s <= total + stepS * 0.5) {
+        const p = race.lanePoint(0, Math.min(s, total + stepS * 0.5));
+        helpers.place(p.x, helpers.groundY(p.x, p.z) + 2.2, p.z, p.headingDeg);
+        helpers.stepSim(2, { forward: 0, right: 0, brake: 0, handbrake: 0 });
+        s += stepS;
+        t += stepS / speed;
+        race.setElapsedForTest(t);
+      }
+      // a couple of extra steps past the line so the crossing is registered
+      helpers.stepSim(4, { forward: 0, right: 0, brake: 0, handbrake: 1 });
+      return { ok: true, seconds: +t.toFixed(2), state: race.state() };
+    },
+    exit() { race.exit(); return race.state(); },
+    async rematch() { await race.startBracket({ fresh: true }); return race.state(); },
+    clear() { clearBracket(); return true; },
+    layout() { return race.layout; },
+  };
+  return api;
+}
