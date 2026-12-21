@@ -13,6 +13,48 @@ const STEER_RATE = 5.2;      // how fast the steering input builds (keyboard/tou
 const STEER_RETURN = 6.5;
 const THROTTLE_RATE = 3.4;
 
+// ------------------------------------------------------------------ reverse ----
+// "The reverse should happen almost immediately. Keep the momentum but basically lock the wheels up
+// and throw it into reverse if I hold the reverse button even if I'm going forward. The reverse
+// should be the same speed as forward."
+//
+// What it used to do: while the truck was rolling forward faster than 0.8 m/s, holding reverse just
+// held the BRAKES (forward = 0, brake = 1) and waited for the truck to stop, and only then selected
+// reverse — so from 20 mph the driver sat through ~1.5 s of braking before anything reversed, and
+// reverse never engaged while there was still way on.
+//
+// What it does now: REVERSE_LOCK_TIME (0.22 s) of full lock — brake = 1 on all four AND the
+// handbrake, which is the lock-up torque in truck.ts (brake straight to 1, pedal straight to 0), and
+// then reverse is commanded straight away without waiting for the truck to stop. Jolt's auto box
+// drops into gear -1 on the first negative input, so the reverse torque fights the forward motion
+// and the truck goes forward-to-back in one continuous move.
+//
+// MEASURED through the real input path (__MJ.stepAssisted, keys via __MJ.press, 120 Hz), holding S
+// from 21 mph:
+//   full lock + throttle to 0   t = 0.008 s      (was: brake only, and it waited for a stop)
+//   gear -1                     t = 0.225 s      (was 1.708 s)
+//   direction reversed (fwd<=0) t = 1.375 s      (was 1.850 s)
+//   20 mph IN REVERSE           t = 2.783 s      (was 3.283 s)
+// and 0-20 mph from a standstill, same path: forward 1.508 s, reverse 1.508 s (ratio 1.000) with
+// TRUCK.reverseRatio 2.46 (was 2.18, 11 % less torque multiplication).
+//
+// The stop itself is grip-limited, not logic-limited: the tires make 0.78-0.80 g on this dirt, so
+// from 20 mph the truck cannot physically be going backwards in under ~1.2 s (8.94 m/s / 7.8 m/s^2)
+// — the 1.375 s measured above is within 15 % of that floor, and the lock-up is what makes it read
+// as "locked up and thrown into reverse" rather than as braking.
+//
+// The throttle is smoothed, so the reverse command arrives over ~0.11 s (REVERSE_ENGAGE_RATE)
+// instead of the pedal's usual 0.29 s. That rate is used ONLY for the throw-into-reverse sequence:
+// reverse from a standstill keeps the stock THROTTLE_RATE and is untouched (0-20 in 1.508 s).
+// A tap of S shorter than REVERSE_LOCK_TIME only ever sees the brakes: measured, a 0.1 s tap at 20
+// mph brakes to 15.5 mph, stays in gear 1 and never selects reverse.
+/** Rolling-forward speed (m/s) above which holding reverse counts as "throw it into reverse". */
+const REVERSE_ENGAGE_SPEED = 0.8;
+/** Seconds of full lock (brakes + handbrake) before reverse is engaged while still rolling. */
+const REVERSE_LOCK_TIME = 0.22;
+/** Throttle ramp rate while throwing the truck into reverse (THROTTLE_RATE 3.4 = 0.29 s). */
+const REVERSE_ENGAGE_RATE = 9.0;
+
 export class Inputs {
   keys = new Set<string>();
   steerPad = 0;      // -1..1 from touch pad
@@ -149,24 +191,53 @@ export class Inputs {
       if (gp.handbrake) hb = 1;
     }
 
-    // braking vs reverse: if rolling forward and asking to go back -> brake
+    // ---- braking vs reverse (see the reverse block at the top of the file) ----
     const speed = this.lastSpeed;
     let forward = fwdTarget;
     let brake = brakeTarget;
-    if (fwdTarget < 0 && speed > 0.8) { forward = 0; brake = 1; }
+    let lockNow = false;        // wheels locked, waiting out REVERSE_LOCK_TIME
+    let throwReverse = false;   // reverse commanded while the truck is still rolling forward
+    if (fwdTarget < 0 && speed > REVERSE_ENGAGE_SPEED) {
+      this.reverseLockT += dt;
+      if (this.reverseLockT <= REVERSE_LOCK_TIME) {
+        forward = 0; brake = 1; lockNow = true;
+      } else {
+        forward = fwdTarget; brake = 0; throwReverse = true;
+      }
+    } else {
+      this.reverseLockT = 0;
+    }
 
     // ---- smoothing ----
     const rate = Math.abs(steerTarget) > Math.abs(this.steer) ? STEER_RATE : STEER_RETURN;
     this.steer += (steerTarget - this.steer) * Math.min(1, dt * rate);
     if (Math.abs(this.steer) < 0.002) this.steer = 0;
-    this.throttle += (forward - this.throttle) * Math.min(1, dt * THROTTLE_RATE);
+    // The throw-into-reverse ramp is faster than the pedal's (0.11 s vs 0.29 s); reverse from a
+    // standstill (reverseLockT = 0) keeps the stock rate, so that launch is unchanged.
+    const throttleRate = throwReverse ? REVERSE_ENGAGE_RATE : THROTTLE_RATE;
+    this.throttle += (forward - this.throttle) * Math.min(1, dt * throttleRate);
     this.brakeVal += (Math.max(brake, hb) - this.brakeVal) * Math.min(1, dt * 8);
+    if (lockNow) {
+      // The lock is a step, not a ramp: brakes straight to 1 and the pedal straight to 0. Leaving
+      // the pedal to decay on its own 0.29 s time constant fought the brakes — it still pushed
+      // ~half throttle through the whole lock window and measured 0.28 g instead of the 0.54-0.80 g
+      // the tires can actually give.
+      this.brakeVal = 1;
+      this.throttle = 0;
+    } else if (this.wasLocked) {
+      this.brakeVal = 0;       // ... and the brakes let go the instant reverse is called
+    }
+    this.wasLocked = lockNow;
 
     this.prevHandbrake = hb;
     this.lastThrottle = this.throttle;
-    return { forward: this.throttle, right: this.steer, brake: this.brakeVal, handbrake: hb };
+    return { forward: this.throttle, right: this.steer, brake: this.brakeVal, handbrake: lockNow ? 1 : hb };
   }
 
   lastSpeed = 0;
   lastThrottle = 0;
+  /** Seconds the reverse lock window has been running while the truck rolls forward. */
+  private reverseLockT = 0;
+  /** True on the step after a lock-up window, so the brakes can let go at once. */
+  private wasLocked = false;
 }

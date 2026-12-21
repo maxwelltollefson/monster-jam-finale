@@ -1,0 +1,168 @@
+{
+ "id": "glendale-wf-custom-skills",
+ "name": "Glendale WF Custom Skills",
+ "sourceZip": "GlendaleWFCustomSkills.zip",
+ "sourceLevel": "GlendaleWFCustomSkills",
+ "importedAt": "2026-12-20T19:02:29",
+ "floorElevation": 40.0,
+ "cell": 0.625,
+ "cols": 356,
+ "rows": 147,
+ "bounds": {
+  "minX": -108.125,
+  "maxX": 113.75,
+  "minZ": -172.5,
+  "maxZ": -81.25
+ },
+ "spawn": {
+  "x": 2.5,
+  "y": 0.0,
+  "z": -126.875
+ },
+ "relief": {
+  "min": 0.0,
+  "max": 12.899
+ },
+ "terrainBlock": "levels/GlendaleWFCustomSkills/main/MissionGroup/BaseAssets/items.level.json",
+ "squareSize": 0.125,
+ "maxHeight": 255.0,
+ "grid": {
+  "cell": 0.625,
+  "vertexBudget": 60000,
+  "cropSamples": [
+   1175,
+   2954,
+   2690,
+   3424
+  ],
+  "clamped": false
+ },
+ "counts": {
+  "props": 159,
+  "propModels": 10,
+  "vehicles": 0,
+  "decals": 470,
+  "decalTiles": 6
+ },
+ "report": {
+  "footprint": "1340 of 1375 ground-evidence points (decal nodes + vehicles + props on the floor), densest 8 m cluster",
+  "propsConverted": [
+   {
+    "model": "atltrenchboxcolorb",
+    "tris": 4548,
+    "sizeM": [
+     7.15,
+     3.484,
+     4.271
+    ],
+    "bytes": 246928
+   },
+   {
+    "model": "backfliponesided",
+    "tris": 576,
+    "sizeM": [
+     5.371,
+     1.829,
+     9.153
+    ],
+    "bytes": 17476
+   },
+   {
+    "model": "jump_turnbox",
+    "tris": 264,
+    "sizeM": [
+     2.374,
+     0.852,
+     2.813
+    ],
+    "bytes": 9588
+   },
+   {
+    "model": "metalramp26",
+    "tris": 2448,
+    "sizeM": [
+     1.879,
+     0.479,
+     4.556
+    ],
+    "bytes": 126736
+   },
+   {
+    "model": "mjpipe",
+    "tris": 256,
+    "sizeM": [
+     4.589,
+     0.342,
+     0.339
+    ],
+    "bytes": 14828
+   },
+   {
+    "model": "ramp_curvetoplong",
+    "tris": 18,
+    "sizeM": [
+     3.716,
+     0.764,
+     5.548
+    ],
+    "bytes": 1856
+   },
+   {
+    "model": "ramp_jammer",
+    "tris": 432,
+    "sizeM": [
+     6.186,
+     1.717,
+     5.763
+    ],
+    "bytes": 11808
+   },
+   {
+    "model": "ramp_rampbase_medium",
+    "tris": 240,
+    "sizeM": [
+     6.129,
+     1.723,
+     4.1
+    ],
+    "bytes": 7344
+   },
+   {
+    "model": "ramp_rampbase_shallow",
+    "tris": 240,
+    "sizeM": [
+     6.129,
+     1.723,
+     5.008
+    ],
+    "bytes": 7348
+   },
+   {
+    "model": "ramp_rampbase_steep",
+    "tris": 240,
+    "sizeM": [
+     6.129,
+     1.723,
+     3.211
+    ],
+    "bytes": 7340
+   }
+  ],
+  "propsFailed": [],
+  "art": [
+   {
+    "shape": "/levels/GlendaleWFCustomSkills/art/assets/StateFarmStadium/StateFarmStadium.dae",
+    "status": "skipped: too large to convert",
+    "bytes": 130848879
+   },
+   {
+    "shape": "/levels/GlendaleWFCustomSkills/art/background/BlankMap_Backdrop.dae",
+    "status": "75 m outside the footprint (level art, not placed)"
+   }
+  ],
+  "decals": {
+   "ok": true,
+   "error": null
+  }
+ }
+}

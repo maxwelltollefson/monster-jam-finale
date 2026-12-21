@@ -1,0 +1,37 @@
+{
+ "id": "allegiant2026",
+ "name": "Allegiant 2026 Freestyle",
+ "sourceZip": "Allegiant2026Fall.zip",
+ "sourceLevel": "Allegiant2026Freestyle",
+ "importedAt": "2026-12-20T19:02:51",
+ "floorElevation": 40.0,
+ "cell": 0.5,
+ "cols": 161,
+ "rows": 261,
+ "bounds": {
+  "minX": -40.0,
+  "maxX": 40.0,
+  "minZ": -64.0,
+  "maxZ": 66.0
+ },
+ "spawn": {
+  "x": 0.0,
+  "y": 0.0,
+  "z": -12.0
+ },
+ "relief": {
+  "min": 0.0,
+  "max": 3.405
+ },
+ "counts": {
+  "props": 3,
+  "vehicles": 4,
+  "decals": 516,
+  "decalTiles": 15
+ },
+ "spawnNote": "verified arena spawn (flat top of the central platform)",
+ "adoptedFrom": "public/assets/track (baked by parse_ter.py / parse_level.py / convert_decals.py)",
+ "report": {
+  "note": "copied as baked; props keep the shared ./assets/models/track/*.glb path"
+ }
+}

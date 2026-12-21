@@ -1,0 +1,50 @@
+[
+ {
+  "id": "allegiant2026",
+  "name": "Allegiant 2026 Freestyle",
+  "date": "2026-12-20",
+  "bounds": {
+   "minX": -40.0,
+   "maxX": 40.0,
+   "minZ": -64.0,
+   "maxZ": 66.0
+  },
+  "source": "Allegiant2026Fall.zip"
+ },
+ {
+  "id": "glendale-wf-custom-skills",
+  "name": "Glendale WF Custom Skills",
+  "date": "2026-12-20",
+  "bounds": {
+   "minX": -108.125,
+   "maxX": 113.75,
+   "minZ": -172.5,
+   "maxZ": -81.25
+  },
+  "source": "GlendaleWFCustomSkills.zip"
+ },
+ {
+  "id": "world-finals-25-freestyle",
+  "name": "World Finals 25 Freestyle",
+  "date": "2026-12-20",
+  "bounds": {
+   "minX": -92.5,
+   "maxX": 72.0,
+   "minZ": -109.5,
+   "maxZ": -27.5
+  },
+  "source": "WorldFinals25.zip"
+ },
+ {
+  "id": "world-finals-25-racing",
+  "name": "World Finals 25 Racing",
+  "date": "2026-12-20",
+  "bounds": {
+   "minX": -92.5,
+   "maxX": 66.0,
+   "minZ": -109.5,
+   "maxZ": -32.5
+  },
+  "source": "WorldFinals25.zip"
+ }
+]

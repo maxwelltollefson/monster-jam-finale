@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { TRUCK } from './truck';
 import {
   DEFAULT_TRUCK_ID,
+  applyTruckSkin,
   disposeTruckBody,
   getSelectedTruckId,
   loadTruckBody,
@@ -44,6 +45,8 @@ interface HeroState {
   body: THREE.Object3D | null;
   /** Truck id whose GLB is on the truck (null = procedural shell). */
   appliedId: string | null;
+  /** Body family the mounted GLB belongs to — lets a livery swap skip the remount. */
+  appliedFamily: string | null;
   /** Outcome of the last settled request, so a repeat pick does not re-hit the network. */
   attemptId: string | null;
   attemptOk: boolean;
@@ -70,6 +73,7 @@ function ensureState(root: THREE.Group, shellGroup: THREE.Group): HeroState {
     shellGroup,
     body: findBody(root),
     appliedId: null,
+    appliedFamily: null,
     attemptId: null,
     attemptOk: false,
     token: 0,
@@ -82,6 +86,7 @@ function ensureState(root: THREE.Group, shellGroup: THREE.Group): HeroState {
 function unmountBody(st: HeroState): void {
   const old = st.body ?? findBody(st.root);
   st.body = null;
+  st.appliedFamily = null;
   if (!old) return;
   old.removeFromParent();
   disposeTruckBody(old);
@@ -198,6 +203,23 @@ async function runApply(st: HeroState, wantId: string, opts: HeroOpts): Promise<
 
   const catalog = await loadTruckCatalog();
   const def = pickDef(catalog, wantId);
+  if (token !== st.token) return false;
+
+  // Livery swap on the body that is already mounted.  Bodies are shared per family now, so a
+  // pick that stays on the same family (60 trucks ride on 7 bodies) needs no remount at all:
+  // re-paint the skin slot and keep the geometry, which is instant and does not pop.
+  if (def && st.body && st.appliedFamily && st.appliedFamily === (def.family ?? '')) {
+    const applied = await applyTruckSkin(st.body, def, bodyOpts);
+    if (token !== st.token) return false;
+    st.appliedId = def.id;
+    st.attemptId = wantId;
+    st.attemptOk = applied.length > 0;
+    console.info(
+      `[hero] livery ${def.id} on the mounted ${st.appliedFamily} body: ` +
+      (applied.map((a) => `${a.material} <- ${a.url.split('/').pop()}`).join(', ') || 'no slot matched'),
+    );
+    return st.attemptOk;
+  }
 
   let body: THREE.Object3D | null = def ? await loadTruckBody(def, bodyOpts) : null;
   let viaLegacy = false;
@@ -228,10 +250,13 @@ async function runApply(st: HeroState, wantId: string, opts: HeroOpts): Promise<
   st.root.add(body);
   st.body = body;
   st.appliedId = def?.id ?? wantId;
+  st.appliedFamily = def?.family ?? '';
   st.attemptOk = true;
   st.shellGroup.visible = false;     // procedural shell out, converted body in
+  const skinUrls = Array.isArray((body.userData as any)?.mjSkin) ? (body.userData as any).mjSkin : [];
   console.info(
     `[hero] body ${st.appliedId}${viaLegacy ? ' (legacy hero/body.glb)' : ''} mounted, ` +
+    `family ${st.appliedFamily || '?'}, livery ${skinUrls.length ? skinUrls.map((u: string) => u.split('/').pop()).join(' + ') : 'baked'}, ` +
     `rocker ${rocker.toFixed(2)} m, length ${(opts.targetLength ?? 5.18).toFixed(2)} m`,
   );
   return true;

@@ -1,0 +1,109 @@
+{
+  "body": {
+    "family": "scooby",
+    "label": "Scooby-Doo!",
+    "body": "assets/models/trucks/bodies/scooby/body.glb",
+    "baseSkin": "BM_Skin_ScoobyDoo_b.color.dds",
+    "skinMats": [
+      "BM_Body_2013CustomScooby",
+      "BM_Body_2013CustomScooby_Tail"
+    ],
+    "bodySource": "2013CustomScooby/2013CustomScooby.dae",
+    "lengthM": 5.18,
+    "tris": 43012,
+    "bytes": 1620708,
+    "note": "FELD's custom Scooby-Doo! body (2013CustomScooby). The livery paints two atlases - the dog body and its tail - so the catalog row carries a skinsByMaterial pair. Baked base livery = ScoobyDoo.",
+    "migratedFrom": "assets/models/trucks/scoobydoo/body.glb"
+  },
+  "report": {
+    "note": "body built before the body/skin split; migrated by copying the verified GLB into the shared-bodies layout",
+    "materials": [
+      "BM_Lexan",
+      "BM_Body_2013CustomScooby_Tail",
+      "BM_Body_2013CustomScooby",
+      "BM_Fiberglass"
+    ],
+    "images": [
+      {
+        "name": "BM_Body_2013CustomScooby_n.normal",
+        "mime": "image/jpeg",
+        "bytes": 17490
+      },
+      {
+        "name": "BM_Skin_ScoobyDoo_Tail_b.color",
+        "mime": "image/jpeg",
+        "bytes": 86978
+      },
+      {
+        "name": "BM_Skin_ScoobyDoo_b.color",
+        "mime": "image/jpeg",
+        "bytes": 139860
+      }
+    ],
+    "glb": {
+      "tris": 43012,
+      "verts": 28091,
+      "materials": [
+        {
+          "name": "BM_Lexan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2013CustomScooby_Tail",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Body_2013CustomScooby",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Fiberglass",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        }
+      ],
+      "images": [
+        {
+          "name": "BM_Body_2013CustomScooby_n.normal",
+          "mime": "image/jpeg",
+          "bytes": 17490
+        },
+        {
+          "name": "BM_Skin_ScoobyDoo_Tail_b.color",
+          "mime": "image/jpeg",
+          "bytes": 86978
+        },
+        {
+          "name": "BM_Skin_ScoobyDoo_b.color",
+          "mime": "image/jpeg",
+          "bytes": 139860
+        }
+      ],
+      "bbox": {
+        "min": [
+          -0.9038,
+          -0.0,
+          -2.59
+        ],
+        "max": [
+          0.9038,
+          1.9344,
+          2.59
+        ]
+      },
+      "bytes": 1620708,
+      "binBytes": 1615204
+    }
+  }
+}

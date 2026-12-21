@@ -88,6 +88,21 @@ export const ROLLOVER_ASSIST = {
   scrubPerSpeed: 30000,
   /** N cap on that scrubbing force. */
   scrubMax: 120000,
+  /**
+   * |throttle| or |steer| above this counts as "the driver is on the pedals". While they are, a
+   * truck that is on its SIDE (not flat on its roof) is being saved and this module stands down:
+   * the tipping torque, the settle damper and the scrub force all fade to nothing.
+   */
+  inputThresh: 0.08,
+  /** s time constant of that gate (a pedal tap cannot switch the assist off and on). */
+  inputTau: 0.12,
+  /**
+   * Body up-axis band over which "flat on the roof" hands over to "on its side". On the roof the
+   * wheels are 1.9 m in the air and the pedals do nothing, so the assist may still roll the truck
+   * off its lid; from ~37 deg off inverted (upY -0.82) upward it is the driver's truck.
+   */
+  sideUpLo: -0.93,
+  sideUpHi: -0.82,
   /** s hard cap on one assist (tipping + settling). */
   maxAssistT: 3.2,
   /** s of quiet after an assist before it may fire again. */
@@ -131,6 +146,10 @@ export interface RolloverAssistState {
   rollMom: number;
   lateralMom: number;
   flipRate: number;
+  /** 0..1: how much of the player's input the gate currently sees (1 = they are on the pedals). */
+  inputGate: number;
+  /** 0..1: how much of this module's authority is left after the save stand-down (1 = all of it). */
+  gain: number;
 }
 
 const S = {
@@ -153,6 +172,8 @@ const S = {
   flipRateAge: 1e9,
   wasInverted: false,
   momentum: 0,
+  inputGate: 0,
+  gain: 1,
 };
 
 /** Reused Jolt Vec3 (one WASM object for the whole session, like main.ts's air-pitch torque). */
@@ -181,6 +202,8 @@ export function resetRolloverAssist(): void {
   S.flipRateAge = 1e9;
   S.wasInverted = false;
   S.momentum = 0;
+  S.inputGate = 0;
+  S.gain = 1;
 }
 
 /** Live state, as a plain copy (safe to JSON.stringify). */
@@ -201,10 +224,20 @@ export function rolloverAssistState(): RolloverAssistState {
     rollMom: S.rollMom,
     lateralMom: S.lateralMom,
     flipRate: S.flipRate,
+    inputGate: S.inputGate,
+    gain: S.gain,
   };
 }
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
+
+/** Smoothstep 0..1 over [lo, hi] — the same shape truck.ts's suspension blends use. */
+const smooth01 = (x: number, lo: number, hi: number): number => {
+  if (!(x > lo)) return 0;
+  if (x >= hi) return 1;
+  const t = (x - lo) / (hi - lo);
+  return t * t * (3 - 2 * t);
+};
 
 /**
  * One physics step of the assist. Call from the fixed-step loop, next to the air-pitch torque.
@@ -262,6 +295,25 @@ export function rolloverAssistStep(
   const tilt = 180 - tiltInv;
   S.tilt = tilt;
 
+  // ---- IS THE DRIVER WORKING THE PEDALS? (the save stand-down, see ROLLOVER_ASSIST.inputThresh)
+  // A truck on its side with the driver on the throttle and the steering is a save in progress.
+  // Nothing in this module may push against that, so the tipping torque, the settle damper and
+  // the scrub force are all scaled by `gain`, which goes to zero while the pedals are being
+  // worked AND the truck is off its roof. Flat on the lid it is a different case: the wheels are
+  // 1.9 m in the air and the pedals do nothing, so the assist may still roll it onto a flank.
+  // Measured before this gate: a truck at 92 deg rocking under steer+throttle had the 90 kN m/rad
+  // settle damper (up to 200 kN m) holding the roll rate down for the whole 5 s — the rock the
+  // driver was using to right it was being damped away by the assist.
+  const li = truck ? truck.lastInput : null;
+  const pedal = li ? Math.max(Math.abs(li.forward), Math.abs(li.right)) : 0;
+  const aGate = 1 - Math.exp(-dt / ROLLOVER_ASSIST.inputTau);
+  const gateTarget = pedal > ROLLOVER_ASSIST.inputThresh ? 1 : 0;
+  S.inputGate += (gateTarget - S.inputGate) * aGate;
+  if (!(S.inputGate >= 0) || S.inputGate > 1) S.inputGate = clamp(S.inputGate || 0, 0, 1);
+  const onSideBand = smooth01(upY, ROLLOVER_ASSIST.sideUpLo, ROLLOVER_ASSIST.sideUpHi);
+  const gain = clamp(1 - S.inputGate * onSideBand, 0, 1);
+  S.gain = gain;
+
   // ---- momentum memory: runs on every step, driving or not, so the history is always there
   // when the truck does go over. Both integrals decay with a 0.45 s time constant, so a roll that
   // happened a second ago still counts, and one from a minute ago counts for nothing.
@@ -311,11 +363,12 @@ export function rolloverAssistStep(
    * velocity is pure damping (it can only ever remove energy) and is what a rolled truck's own
    * rubber does on dirt.
    */
-  const applyScrub = (): void => {
+  const applyScrub = (g: number): void => {
     const vh = Math.hypot(vx, vz);
     if (vh < 0.15) return;
     if (typeof body.AddForce !== 'function' || !Jolt) return;
-    const k = clamp(ROLLOVER_ASSIST.scrubPerSpeed * vh, 0, ROLLOVER_ASSIST.scrubMax);
+    const k = clamp(ROLLOVER_ASSIST.scrubPerSpeed * vh, 0, ROLLOVER_ASSIST.scrubMax) * g;
+    if (!(k > 1)) return;
     const f = k / vh;
     if (!forceVec) forceVec = new Jolt.Vec3(0, 0, 0);
     forceVec.Set(-vx * f, 0, -vz * f);
@@ -339,12 +392,13 @@ export function rolloverAssistStep(
   }
 
   if (S.phase === 'tipping') {
-    // smoothstep ramp, then fade to nothing at the rate cap so the roll can never run away
+    // smoothstep ramp, then fade to nothing at the rate cap so the roll can never run away, and
+    // faded out again by `gain` while the driver is working the pedals (a save attempt).
     const k = clamp(S.assistT / ROLLOVER_ASSIST.tipRamp, 0, 1);
     const ramp = k * k * (3 - 2 * k);
     const along = rollRate * S.dir;
     const headroom = clamp(1 - along / ROLLOVER_ASSIST.tipRateCap, 0, 1);
-    applyTorque(S.dir * ROLLOVER_ASSIST.tipTorque * ramp * headroom);
+    applyTorque(S.dir * ROLLOVER_ASSIST.tipTorque * ramp * headroom * gain);
     return;
   }
 
@@ -365,13 +419,15 @@ export function rolloverAssistStep(
       return;
     }
     // A damper, and only about the roll axis: torque opposes the roll rate, so it can never add
-    // energy and can never push the truck back over the roof edge it just came over.
+    // energy and can never push the truck back over the roof edge it just came over. Faded out by
+    // `gain` while the driver is on the pedals — a truck being rocked back onto its wheels must
+    // not have its roll rate damped away by this module.
     const inBand = tilt < ROLLOVER_ASSIST.dampTiltHi && tilt > ROLLOVER_ASSIST.dampTiltLo;
     if (inBand) {
       const tau = clamp(-ROLLOVER_ASSIST.dampPerRate * rollRate,
-        -ROLLOVER_ASSIST.dampMax, ROLLOVER_ASSIST.dampMax);
+        -ROLLOVER_ASSIST.dampMax, ROLLOVER_ASSIST.dampMax) * gain;
       applyTorque(tau);
-      applyScrub();
+      applyScrub(gain);
     }
     return;
   }

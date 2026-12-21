@@ -1,0 +1,218 @@
+{
+ "id": "world-finals-25-freestyle",
+ "name": "World Finals 25 Freestyle",
+ "sourceZip": "WorldFinals25.zip",
+ "sourceLevel": "WorldFinals25Freestyle",
+ "importedAt": "2026-12-20T19:02:13",
+ "floorElevation": 40.0,
+ "cell": 0.5,
+ "cols": 330,
+ "rows": 165,
+ "bounds": {
+  "minX": -92.5,
+  "maxX": 72.0,
+  "minZ": -109.5,
+  "maxZ": -27.5
+ },
+ "spawn": {
+  "x": -11.0,
+  "y": 0.327,
+  "z": -69.5
+ },
+ "relief": {
+  "min": 0.0,
+  "max": 10.193
+ },
+ "terrainBlock": "levels/WorldFinals25Freestyle/main/MissionGroup/BaseAssets/items.level.json",
+ "squareSize": 0.125,
+ "maxHeight": 255.0,
+ "grid": {
+  "cell": 0.5,
+  "vertexBudget": 60000,
+  "cropSamples": [
+   1300,
+   2619,
+   2260,
+   2919
+  ],
+  "clamped": false
+ },
+ "counts": {
+  "props": 4,
+  "propModels": 3,
+  "vehicles": 11,
+  "decals": 592,
+  "decalTiles": 18
+ },
+ "report": {
+  "footprint": "1681 of 1854 ground-evidence points (decal nodes + vehicles + props on the floor), densest 8 m cluster",
+  "propsConverted": [
+   {
+    "model": "8packnew",
+    "tris": 24800,
+    "sizeM": [
+     3.76,
+     1.653,
+     2.156
+    ],
+    "bytes": 773632
+   },
+   {
+    "model": "metalramp_blue",
+    "tris": 2448,
+    "sizeM": [
+     1.879,
+     0.479,
+     4.556
+    ],
+    "bytes": 126872
+   },
+   {
+    "model": "metalramp_red",
+    "tris": 2448,
+    "sizeM": [
+     1.879,
+     0.479,
+     4.556
+    ],
+    "bytes": 126600
+   }
+  ],
+  "propsFailed": [],
+  "art": [
+   {
+    "shape": "/levels/WorldFinals25Freestyle/art/assets/RiceEccles/Crowd/MainEventCrowd.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Freestyle/art/assets/Mountains/UTAH_MountainBackground.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Freestyle/art/assets/BoothProps/MJTable/MJHostDesk.dae",
+    "status": "24 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Freestyle/art/assets/BoothProps/MJPodium/MJPodiumStage.dae",
+    "status": "23 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Freestyle/art/assets/BoothProps/FloodLight/FloodLight.dae",
+    "status": "29 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Freestyle/art/assets/BoothProps/FloodLight/FloodLight.dae",
+    "status": "29 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals25freestyle/art/assets/RampPack/RampBases/6ft_Ramp_Full.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/worldfinals25freestyle/art/assets/RampPack/RampBases/6ft_RampShallow_Full.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/WorldFinals25Freestyle/art/background/BlankMap_Backdrop.dae",
+    "status": "21 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_1.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_3.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_9.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_1.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_3.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_9.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/worldfinals25freestyle/levels/WorldFinals25Racing/art/assets/RiceEccles/RiceEcclesWF25.dae",
+    "status": "skipped: too large to convert",
+    "bytes": 304714595
+   },
+   {
+    "shape": "/levels/WorldFinals25Freestyle/art/assets/RiceEccles/RiceEcclesWF25Screen.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_1.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_3.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_9.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/WorldFinals25Freestyle/art/shapes/DragTree/BM_LightStand2025RedPassive.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Freestyle/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Freestyle/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Freestyle/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Freestyle/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Freestyle/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Freestyle/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Freestyle/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Freestyle/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Freestyle/art/shapes/DragTree/BM_LightStand2025.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Freestyle/art/assets/WFTrack/WF25Day1.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/WorldFinals25Freestyle/art/assets/WFProps/WFProps.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   }
+  ],
+  "decals": {
+   "ok": true,
+   "error": null
+  }
+ }
+}

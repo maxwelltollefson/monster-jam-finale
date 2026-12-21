@@ -7,10 +7,14 @@ import { buildDirt, Dirt } from './ruts';
 import { buildCars, Cars, CarModel, CarSpot, addCookieCars } from './crush';
 import { addPropColliders, describePropColliders, PropColliderInfo, PROP_FRICTION } from './propColliders';
 import {
-  TerrainGrid, TerrainBounds, makeTerrainGrid, loadTerrain, terrainHeightAt, terrainSlopeAt,
+  TerrainGrid, TerrainBounds, makeTerrainGrid, terrainHeightAt, terrainSlopeAt,
   terrainBounds, terrainMaxHeight, buildTerrainCollider, TerrainCollider, makeApronMaterial,
 } from './trackTerrain';
 import { buildTrackDecals } from './trackDecals';
+import {
+  TrackDef, DEFAULT_TRACK_ID, applyTrackShape, decalsUrl, loadTrackTerrain, propsUrl,
+  vehiclesUrl,
+} from './tracks';
 
 // Dirt half extents. The real Allegiant 2026 terrain (public/assets/track/terrain.json) covers
 // x -40..40, z -64..66, so the half extents are 40 x 65 about the origin. Nothing else in the
@@ -720,19 +724,26 @@ function makeModelStore(scene: THREE.Scene): ModelStore {
 // it. The Polyl Haven dressing props below are still visual only.
 
 const TRACK_BASE = './assets/models/track/';
-const PROPS_URL = './assets/track/props.json';
-const VEHICLES_URL = './assets/track/vehicles.json';
 
 interface AuthoredProp {
   kind: string; model: string;
   pos: [number, number, number];
   yawDeg: number; scale: number;
+  /** per-track GLB (assets/tracks/<id>/props/<model>.glb); when absent the shared
+   *  assets/models/track/<model>.glb is used, which is what the Allegiant props.json wants. */
+  url?: string;
+  /** full 3x3 rotation in the three.js frame (row-major) when the level is not a pure yaw. */
+  rot3?: number[];
+  /** non-uniform scale (three order x, y, z) - a level stretches its ramp pieces. */
+  scaleVec?: [number, number, number];
+  /** false = visual only: no Jolt collider is built from the mesh. */
+  collide: boolean;
 }
 
 const AUTHORED_PROPS: AuthoredProp[] = [
-  { kind: 'miniflip', model: 'miniflip', pos: [20.0663, 0, 29.3162], yawDeg: 0, scale: 1 },
-  { kind: 'pipe', model: 'pipe', pos: [-23.4104, 0.5271, -1.1984], yawDeg: -90, scale: 1.25 },
-  { kind: 'trenchbox', model: 'trenchbox', pos: [0, 0, -53.3776], yawDeg: -90, scale: 1 },
+  { kind: 'miniflip', model: 'miniflip', pos: [20.0663, 0, 29.3162], yawDeg: 0, scale: 1, collide: true },
+  { kind: 'pipe', model: 'pipe', pos: [-23.4104, 0.5271, -1.1984], yawDeg: -90, scale: 1.25, collide: true },
+  { kind: 'trenchbox', model: 'trenchbox', pos: [0, 0, -53.3776], yawDeg: -90, scale: 1, collide: true },
 ];
 
 interface AuthoredWreck { pos: [number, number, number]; yawDeg: number; }
@@ -758,9 +769,13 @@ async function readJson(url: string): Promise<any | null> {
   }
 }
 
-/** props.json -> authored props (falls back to the verified values above). */
-async function readAuthoredProps(): Promise<AuthoredProp[]> {
-  const json = await readJson(PROPS_URL);
+/**
+ * props.json -> authored props. `here` is true for the Allegiant track, the only one that has
+ * verified fallback values inlined: another track's props.json is the whole truth, and when it
+ * fails to load that track simply has no props instead of Allegiant's three.
+ */
+async function readAuthoredProps(url: string, fallback: boolean): Promise<AuthoredProp[]> {
+  const json = await readJson(url);
   const out: AuthoredProp[] = [];
   for (const e of (json && Array.isArray(json.props) ? json.props : [])) {
     const p = e && e.pos;
@@ -770,18 +785,25 @@ async function readAuthoredProps(): Promise<AuthoredProp[]> {
     const model = String(e.model || e.kind || e.id || '');
     if (!model) continue;
     const yaw = Number(e.yawDeg), scale = Number(e.scale);
+    const sv = e.scaleVec;
+    const rot = e.rot3;
     out.push({
       kind: String(e.kind || model), model, pos,
       yawDeg: Number.isFinite(yaw) ? yaw : 0,
       scale: Number.isFinite(scale) && scale > 0.05 ? scale : 1,
+      url: typeof e.url === 'string' ? e.url : undefined,
+      rot3: Array.isArray(rot) && rot.length === 9 ? rot.map(Number) : undefined,
+      scaleVec: Array.isArray(sv) && sv.length === 3
+        ? [Number(sv[0]), Number(sv[1]), Number(sv[2])] as [number, number, number] : undefined,
+      collide: e.collide !== false,
     });
   }
-  return out.length ? out : AUTHORED_PROPS;
+  return out.length ? out : (fallback ? AUTHORED_PROPS : []);
 }
 
-/** vehicles.json -> authored wreck row (falls back to the verified values above). */
-async function readAuthoredWrecks(): Promise<AuthoredWreck[]> {
-  const json = await readJson(VEHICLES_URL);
+/** vehicles.json -> authored wreck row (falls back to the verified values for Allegiant only). */
+async function readAuthoredWrecks(url: string, fallback: boolean): Promise<AuthoredWreck[]> {
+  const json = await readJson(url);
   const out: AuthoredWreck[] = [];
   for (const e of (json && Array.isArray(json.vehicles) ? json.vehicles : [])) {
     if (e && e.hero) continue;                                 // hero vehicles are not wrecks
@@ -792,14 +814,13 @@ async function readAuthoredWrecks(): Promise<AuthoredWreck[]> {
     const yaw = Number(e.yawDeg);
     out.push({ pos, yawDeg: Number.isFinite(yaw) ? yaw : 0 });
   }
-  return out.length ? out : AUTHORED_WRECKS;
+  return out.length ? out : (fallback ? AUTHORED_WRECKS : []);
 }
 
 // Dressing props around the field: [x, z, yaw, scale, url]. Their y is sampled from the terrain.
 const M_BARRIER = './assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf';
 const M_TYRE = './assets/models/old_tyre/old_tyre_1k.gltf';
 const M_BARRICADE = './assets/models/prop-barricade/barricade.glb';
-const M_CONES = './assets/models/prop-cones/cones.glb';
 
 const DRESSING: [number, number, number, number, string][] = [
   [-26.0, 14.0, 0.2, 1, M_BARRIER],
@@ -821,12 +842,8 @@ const DRESSING: [number, number, number, number, string][] = [
   // is the south approach slope (0.68 m and climbing), so they moved out onto flat dirt
   [0.0, -21.5, Math.PI, 1, M_BARRICADE],
   [4.0, -21.5, Math.PI, 1, M_BARRICADE],
-  [-16.0, 15.2, 0.4, 1.2, M_CONES],
-  [16.0, 15.0, -0.5, 1.2, M_CONES],
-  [24.5, -10.0, 1.2, 1.2, M_CONES],
-  // ... and the fifth cone cluster used to sit at (0, 16.4), which is 3.0 m up the north ramp
-  [0.0, 31.0, 0.1, 1.1, M_CONES],
-  [-20.0, -16.4, 2.4, 1.1, M_CONES],
+  // (the five cone clusters that stood at (-16, 15.2), (16, 15), (24.5, -10), (0, 31) and
+  //  (-20, -16.4) are gone: no traffic cones on the track)
 ];
 
 // Optional Cookies wrecks: [x, z, yaw]. Verified flat on the real terrain (whole footprint within
@@ -910,13 +927,25 @@ export interface Arena {
   boundary: SoftBoundary;
 }
 
-export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials, carModels: CarModel[] = []): Arena {
-  // ---------- dirt: the real Allegiant 2026 terrain ----------
-  // The grid is allocated at the shipped shape (161 x 261 @ 0.5 m) so the mesh exists immediately;
-  // terrain.json is fetched inside `ready`, then the ruts are re-seated on it and the Jolt height
-  // field is built from the same samples. If the fetch fails the heights stay 0 (flat floor) and
-  // the safety box below is the ground, exactly like the arena used to be.
+export function createArena(
+  scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials, carModels: CarModel[] = [],
+  track: TrackDef | null = null,
+): Arena {
+  // ---------- the selected track ----------
+  // Every asset the arena used to hard-code under ./assets/track/ now lives per track in
+  // ./assets/tracks/<id>/ (tools/import_track.py writes it, src/tracks.ts resolves it). The id is
+  // passed in by main.ts from localStorage `mj-track-id`; `allegiant2026` is what the game shipped.
+  const trackId = track?.id || DEFAULT_TRACK_ID;
+  const isAllegiant = trackId === DEFAULT_TRACK_ID;
+
+  // ---------- dirt: the track's heightmap ----------
+  // The grid is shaped from the track's meta.json BEFORE the mesh is allocated (buildDirt sizes
+  // every buffer from grid.cols / rows / cell / origin), then terrain.json is fetched inside
+  // `ready`, the ruts are re-seated on it and the Jolt height field is built from the same
+  // samples. If the fetch fails the heights stay 0 (flat floor) and the safety box below is the
+  // ground, exactly like the arena used to be.
   const grid: TerrainGrid = makeTerrainGrid();
+  applyTrackShape(grid, track);
   const dirt = buildDirt(scene, mats, grid);
 
   const terrain: Arena['terrain'] = {
@@ -924,7 +953,13 @@ export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
     verts: grid.cols * grid.rows, triangles: (grid.cols - 1) * (grid.rows - 1) * 2,
     maxHeight: 0, loaded: false,
   };
+  // Allegiant's verified platform spawn; another track's comes from its meta.json (below).
   const spawn: Arena['spawn'] = { x: 0, y: 1.46, z: -12 };
+  if (!isAllegiant && track?.spawn) {
+    spawn.x = track.spawn.x;
+    spawn.z = track.spawn.z;
+    spawn.y = track.spawn.y || 0;
+  }
 
   // The authored prop colliders (filled in `ready`, once each GLB has been placed).
   const props: Arena['props'] = {
@@ -934,24 +969,36 @@ export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
   // Under-terrain safety floor with its top at y 0: the terrain minimum is 0 and the dirt floor
   // sits at 0.07, so this never fights the height field - it only catches anything that would
   // otherwise fall out of the world, and it is the whole ground while terrain.json is missing.
-  staticBox(ctx, 0, -0.5, 0, FIELD.x + APRON + 1, 0.5, FIELD.z + APRON + 1);
+  // Sized from the grid, so it covers whatever footprint this track has.
+  const gb = terrainBounds(grid);
+  staticBox(ctx, (gb.minX + gb.maxX) / 2, -0.5, (gb.minZ + gb.maxZ) / 2,
+    (gb.maxX - gb.minX) / 2 + APRON + 1, 0.5, (gb.maxZ - gb.minZ) / 2 + APRON + 1);
 
   // Soft arena boundary: replaces the four invisible static wall boxes that used to sit at
   // x ±39.6 / z -64.1 .. 65.6. A rate-limited spring-damper on the outward velocity component,
   // run inside the physics step (see "soft boundary" above), instead of a hard contact impulse.
-  const boundary = makeSoftBoundary(terrainBounds(grid));
+  const boundary = makeSoftBoundary(gb);
   attachSoftBoundary(ctx, boundary);
 
-  const crowd = buildStadium(scene, mats);
+  // The stadium bowl is Allegiant's: its apron, LED ribbon, seating deck and crowd are sized to a
+  // 42 x 68 superellipse that hugs that field. Another level brings its own stadium in its
+  // heightmap (World Finals 25 and Glendale both sculpt their stands into the terrain), so the
+  // game's bowl would sit in the middle of the dirt - those tracks get no bowl and no crowd.
+  const crowd = isAllegiant
+    ? buildStadium(scene, mats)
+    : { count: 0, inst: null as unknown as THREE.InstancedMesh };
 
   // ---------- lights ----------
   const key = new THREE.DirectionalLight(0xfff1dc, 2.7);
   key.position.set(18, 62, 28);
   key.castShadow = true;
   key.shadow.mapSize.set(4096, 4096);
-  // the shadow frustum has to cover the whole 80 x 130 m dirt field now (was ±34 / ±30)
-  key.shadow.camera.left = -46; key.shadow.camera.right = 46;
-  key.shadow.camera.top = 72; key.shadow.camera.bottom = -72;
+  // the shadow frustum covers the whole dirt field of THIS track: Allegiant's 80 x 130 m grid
+  // gives the same ±46 / ±72 it was tuned to, a bigger track gets a bigger frustum.
+  const shX = (gb.maxX - gb.minX) / 2 + 6;
+  const shZ = (gb.maxZ - gb.minZ) / 2 + 7;
+  key.shadow.camera.left = -shX; key.shadow.camera.right = shX;
+  key.shadow.camera.top = shZ; key.shadow.camera.bottom = -shZ;
   key.shadow.camera.near = 1; key.shadow.camera.far = 170;
   key.shadow.bias = -0.0009;
   key.shadow.normalBias = 0.05;
@@ -983,8 +1030,8 @@ export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
   // ---------- props ----------
   const store = makeModelStore(scene);
   const ready = (async () => {
-    // 1) terrain.json -> shared grid -> re-seat the ruts -> Jolt height field
-    const loaded = await loadTerrain(grid);
+    // 1) the track's terrain.json -> shared grid -> re-seat the ruts -> Jolt height field
+    const loaded = (await loadTrackTerrain(grid, trackId)).ok;
     if (loaded) {
       dirt.rebase();
       terrain.maxHeight = terrainMaxHeight(grid);
@@ -997,41 +1044,66 @@ export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
     } else {
       console.warn('[terrain] terrain.json did not load — the arena keeps the flat dirt floor');
     }
-    // 1b) the track's paint: 516 DecalRoad splines draped on the terrain, 2 draw calls (trackDecals.ts)
-    await buildTrackDecals(scene, { grid }).catch((e) => console.warn('[decals] paint layer skipped', e));
+    // 1b) the track's paint: DecalRoad splines draped on the terrain, 2 draw calls (trackDecals.ts)
+    await buildTrackDecals(scene, { grid, url: decalsUrl(trackId) })
+      .catch((e) => console.warn('[decals] paint layer skipped', e));
     const gy = (x: number, z: number): number => terrainHeightAt(grid, x, z) - 0.01;
     spawn.y = terrainHeightAt(grid, spawn.x, spawn.z);
 
-    // 2) crush cars: authored wreck row + bus / fire truck + loose sedans, all seated on the dirt
-    const wrecks = await readAuthoredWrecks();
+    // 2) crush cars: the level's spawned wrecks (plus Allegiant's bus / fire truck / sedans)
+    const wrecks = await readAuthoredWrecks(vehiclesUrl(trackId), isAllegiant);
     const layout: CarSpot[] = [];
     wrecks.forEach((w, i) => {
       const x = w.pos[0], z = w.pos[2];
       layout.push([x, z, (w.yawDeg * Math.PI) / 180, terrainHeightAt(grid, x, z), i % 2]);
     });
-    for (const [x, z, yaw, mi] of [
-      [7.0, -23.0, Math.PI / 2, 2],      // school bus: 10.5 x 3.1 m, flat low ground south of the platform
-      [-11.0, -23.0, 0.0, 3],            // fire truck: 8.5 x 2.8 m
-      [2.0, -30.0, 0.0, 0],
-      [-25.0, -29.0, 0.35, 1],
-    ] as [number, number, number, number][]) {
-      layout.push([x, z, yaw, terrainHeightAt(grid, x, z), mi]);
+    if (isAllegiant) {
+      for (const [x, z, yaw, mi] of [
+        [7.0, -23.0, Math.PI / 2, 2],      // school bus: 10.5 x 3.1 m, flat low ground south of the platform
+        [-11.0, -23.0, 0.0, 3],            // fire truck: 8.5 x 2.8 m
+        [2.0, -30.0, 0.0, 0],
+        [-25.0, -29.0, 0.35, 1],
+      ] as [number, number, number, number][]) {
+        layout.push([x, z, yaw, terrainHeightAt(grid, x, z), mi]);
+      }
     }
     cars.register(layout, carModels, 0);
 
-    // 3) the authored MJTrackPropPack props at their authored position / yaw / scale
+    // 3) the authored props at their authored position / rotation / scale
     // Every one of them is loaded first, then (in one synchronous block, so Jolt's body count
     // brackets exactly these bodies) given static colliders built from the mesh just placed.
+    // A prop's own `url` points at its track's converted GLB; `rot3` carries the level's full
+    // rotation (a pitched ramp is not a yaw) and `scaleVec` its non-uniform scale.
     const jobs: Promise<unknown>[] = [];
-    const authored = await readAuthoredProps();
+    const authored = await readAuthoredProps(propsUrl(trackId), isAllegiant);
     const placedProps = await Promise.all(authored.map((p) =>
       store.placeObject(
-        `${TRACK_BASE}${p.model}.glb`,
+        p.url ?? `${TRACK_BASE}${p.model}.glb`,
         p.pos[0], p.pos[1], p.pos[2], p.scale, (p.yawDeg * Math.PI) / 180,
       ).then((object) => ({ p, object }))));
     props.bodiesBefore = bodyCount(ctx);
     for (const { p, object } of placedProps) {
       if (!object) { console.warn('[props] not placed, no collider:', p.model); continue; }
+      if (p.scaleVec) {
+        object.scale.set(p.scaleVec[0], p.scaleVec[1], p.scaleVec[2]);
+        object.updateMatrixWorld(true);
+      }
+      if (p.rot3) {
+        // Matrix4.fromArray wants 16 elements and reads them column-major: a 9-element rot3 would
+        // leave the last 7 undefined and turn the whole transform into NaN (measured: every prop
+        // vertex collapsed to one point and propColliders reported "nothing to build").
+        // Matrix4.set takes its arguments row-major, which is how props.json stores rot3.
+        const r = p.rot3;
+        const m = new THREE.Matrix4().set(
+          r[0], r[1], r[2], 0,
+          r[3], r[4], r[5], 0,
+          r[6], r[7], r[8], 0,
+          0, 0, 0, 1,
+        );
+        object.quaternion.setFromRotationMatrix(m);
+        object.updateMatrixWorld(true);
+      }
+      if (!p.collide) continue;              // visual only (level art that was still worth loading)
       const info = addPropColliders(ctx, object, { model: p.model, pos: p.pos, yawDeg: p.yawDeg, scale: p.scale });
       if (info) props.colliders.push(info);
     }
@@ -1047,22 +1119,29 @@ export function createArena(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials
       detail: props.colliders.map(describePropColliders),
     });
 
-    // 4) dressing, seated on the dirt
-    for (const [x, z, yaw, scale, url] of DRESSING) jobs.push(store.place(url, x, gy(x, z), z, scale, yaw));
+    // 4) Allegiant-only dressing, seated on the dirt: its layout was authored for that field
+    if (isAllegiant) {
+      for (const [x, z, yaw, scale, url] of DRESSING) jobs.push(store.place(url, x, gy(x, z), z, scale, yaw));
 
-    // 5) dirt / gravel clump decals on the flat dirt
-    scatterClumps(grid, store, jobs);
+      // 5) dirt / gravel clump decals on the flat dirt
+      scatterClumps(grid, store, jobs);
+    }
 
     await Promise.all(jobs);
 
     // 6) optional Cookies wrecks, registered into the same set so arena.cars.update() drives them
-    const cookieLayout: CarSpot[] = COOKIE_SPOTS.map(([x, z, yaw]) =>
-      [x, z, yaw, terrainHeightAt(grid, x, z), 0] as CarSpot);
-    await addCookieCars(cars, cookieLayout).catch((e) => {
-      console.warn('[cars] cookies pack skipped', e);
-      return [];
-    });
+    if (isAllegiant) {
+      const cookieLayout: CarSpot[] = COOKIE_SPOTS.map(([x, z, yaw]) =>
+        [x, z, yaw, terrainHeightAt(grid, x, z), 0] as CarSpot);
+      await addCookieCars(cars, cookieLayout).catch((e) => {
+        console.warn('[cars] cookies pack skipped', e);
+        return [];
+      });
+    }
   })();
 
-  return { ready, dirt, cars, crowdCount: crowd.count, crowdInstances: [crowd.inst], terrain, spawn, props, boundary };
+  return {
+    ready, dirt, cars, crowdCount: crowd.count,
+    crowdInstances: crowd.inst ? [crowd.inst] : [], terrain, spawn, props, boundary,
+  };
 }

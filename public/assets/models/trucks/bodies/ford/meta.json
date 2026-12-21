@@ -1,0 +1,156 @@
+{
+  "body": {
+    "family": "ford",
+    "label": "Grave Digger \u2014 The Legend & Grandma",
+    "body": "assets/models/trucks/bodies/ford/body.glb",
+    "baseSkin": "BM_skin_GraveDiggerTheLegend2011_b.color.dds",
+    "skinMats": [
+      "BM_Body_1951FordPanelVan"
+    ],
+    "bodySource": "1951FordPanelVan/BM_Body_1951FordPanelVan.dae",
+    "lengthM": 5.18,
+    "tris": 59978,
+    "bytes": 2412676,
+    "note": "The 1951 Ford Panel Van (the only panel van the pack ships as a .dae): Grave Digger the Legend 2011-2017 and the Grave Digger Grandma trucks. Baked base livery = Grave Digger the Legend 2011.",
+    "migratedFrom": "assets/models/trucks/gravediggerlegend/body.glb"
+  },
+  "report": {
+    "note": "body built before the body/skin split; migrated by copying the verified GLB into the shared-bodies layout",
+    "materials": [
+      "BM_Body_1951FordPanelVan",
+      "BM_Fiberglass",
+      "BM_Bolts",
+      "BM_Chassis_CRD3",
+      "BM_Body_1951FordPanelVan_Lens_L",
+      "BM_Lexan",
+      "BM_LexanBlack",
+      "BM_Body_1951FordPanelVan_Lights_R",
+      "BM_Body_1951FordPanelVan_Lens_R",
+      "BM_Body_1951FordPanelVan_Lights_L"
+    ],
+    "images": [
+      {
+        "name": "BM_body_1951FordPanelVan_n.normal",
+        "mime": "image/jpeg",
+        "bytes": 33716
+      },
+      {
+        "name": "BM_skin_GraveDiggerTheLegend2011_b.color",
+        "mime": "image/jpeg",
+        "bytes": 82053
+      },
+      {
+        "name": "BM_Body_1951FordPanelVan_B.color",
+        "mime": "image/jpeg",
+        "bytes": 71949
+      }
+    ],
+    "glb": {
+      "tris": 59978,
+      "verts": 56652,
+      "materials": [
+        {
+          "name": "BM_Body_1951FordPanelVan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Fiberglass",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Bolts",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Chassis_CRD3",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_1951FordPanelVan_Lens_L",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Lexan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_LexanBlack",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_1951FordPanelVan_Lights_R",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Body_1951FordPanelVan_Lens_R",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Body_1951FordPanelVan_Lights_L",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        }
+      ],
+      "images": [
+        {
+          "name": "BM_body_1951FordPanelVan_n.normal",
+          "mime": "image/jpeg",
+          "bytes": 33716
+        },
+        {
+          "name": "BM_skin_GraveDiggerTheLegend2011_b.color",
+          "mime": "image/jpeg",
+          "bytes": 82053
+        },
+        {
+          "name": "BM_Body_1951FordPanelVan_B.color",
+          "mime": "image/jpeg",
+          "bytes": 71949
+        }
+      ],
+      "bbox": {
+        "min": [
+          -0.9671,
+          -0.0003,
+          -2.59
+        ],
+        "max": [
+          0.9671,
+          1.4898,
+          2.59
+        ]
+      },
+      "bytes": 2412676,
+      "binBytes": 2371780
+    }
+  }
+}

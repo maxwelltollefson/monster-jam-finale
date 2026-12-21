@@ -4,14 +4,23 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 /**
  * Truck catalog + hero-body loading.
  *
- * The truck bodies are Beam-Monsters shells converted to GLB by the asset pipeline:
- *   public/assets/models/trucks/<id>/body.glb
- *   public/assets/models/trucks/trucks.json   (catalog: [{ id, name, driver, body, skin, lengthM, tris, bytes }])
+ * BODIES AND LIVERIES ARE SEPARATE ASSETS.  The Beam-Monsters pack paints ~150 liveries onto
+ * seven body meshes, so `tools/convert_trucks.py` ships one shared GLB per body family
+ * (`assets/models/trucks/bodies/<family>/body.glb`, carrying only the family's default paint)
+ * plus a 1024 px JPEG per livery (`assets/tex/skins/<truck id>.jpg`).  A catalog row is
+ * { bodyUrl, skinMapUrl, skinsByMaterial }; at runtime this module mounts the shared body and
+ * swaps the livery onto the family's `BM_Body_*` material slots.  Everything else on the body
+ * (bolts, lexan, fibreglass, lens/lights) keeps the maps baked into the GLB.
  *
- * CACHE BUSTING.  A body lives at a fixed path, so re-exporting it changes the bytes but not the
- * URL — and the service worker happily served the copy an installed PWA had cached on its first
- * visit (correct livery, wrong body, for ever).  `python tools/convert_trucks.py --catalog`
- * therefore writes every catalog `body` as `.../body.glb?v=<sha1 of the file>`, and public/sw.js
+ * MEMORY.  Clicking through 60 trucks must not load 60 meshes.  The parsed GLB is cached per
+ * family as a prototype (geometry + baked textures), an instance is a clone that shares that
+ * geometry and owns only its materials, and the livery JPEGs go through a small LRU.  Geometry
+ * in flight is therefore bounded by the number of families touched, not by the roster size.
+ *
+ * CACHE BUSTING.  A body lives at a fixed path, so re-exporting it changes the bytes but not
+ * the URL — and the service worker happily served the copy an installed PWA had cached on its
+ * first visit (correct livery, wrong body, for ever).  `python tools/convert_trucks.py
+ * --catalog` therefore writes every catalog URL as `...?v=<sha1 of the file>`, and public/sw.js
  * only serves a URL cache-first when it carries that `v=` stamp; anything else is network-first
  * with a cache fallback.  FALLBACK_TRUCKS below deliberately carries NO stamp: it is the path
  * used when the catalog itself could not be fetched, so its URLs must stay network-first rather
@@ -31,78 +40,108 @@ export interface TruckDef {
   id: string;
   name: string;
   driver: string;
-  /** Path relative to the site root, e.g. `assets/models/trucks/sonuvadigger/body.glb?v=1b39c9fac6`. */
+  /** Path relative to the site root, e.g. `assets/models/trucks/bodies/chevy/body.glb?v=1b39c9fac6`. */
   body: string;
+  /** Same as `body`; the catalog writes both so either name reads naturally. */
+  bodyUrl?: string;
+  /** Livery JPEG for the family's main skin material (`assets/tex/skins/gd42-aanderson-2026.jpg?v=…`). */
+  skinMapUrl?: string;
+  /** Livery JPEG per material slot — for bodies that paint more than one atlas. */
+  skinsByMaterial?: Record<string, string>;
+  /** Body family the truck is built on (`willys`, `chevy`, `ford`, `shark`, `dragon`, …). */
+  family?: string;
+  /** Display name of the family, used to group the garage list. */
+  familyName?: string;
+  /** Model year the livery depicts, when the pack's own label gives one. */
+  year?: number;
+  /** The pack's livery id (`GraveDigger42_AAnderson2026`) — provenance, never fetched. */
+  skinId?: string;
+  /** Source .dds the livery JPEG was decoded from. */
   skin?: string;
-  /** Every livery atlas baked into the GLB (custom bodies paint more than one). */
+  /** Every livery atlas baked into the GLB (legacy rows only). */
   skins?: string[];
-  /** Content hash of body.glb, written by tools/convert_trucks.py --catalog. */
+  /** Content hash of the body GLB, written by tools/convert_trucks.py --catalog. */
   hash?: string;
   lengthM?: number;
   tris?: number;
   bytes?: number;
+  skinBytes?: number;
+  note?: string;
 }
 
 export const DEFAULT_TRUCK_ID = 'sonuvadigger';
 
-/** Menu content before (or without) the generated catalog. Mirrors trucks.json (tools/convert_trucks.py). */
+/**
+ * Menu content before (or without) the generated catalog.  Mirrors trucks.json
+ * (tools/convert_trucks.py); no `?v=` stamps on purpose — see the header.
+ */
 export const FALLBACK_TRUCKS: TruckDef[] = [
   {
-    id: 'sonuvadigger',
-    name: 'Son-uva Digger',
-    driver: 'Ryan Anderson',
-    body: 'assets/models/trucks/sonuvadigger/body.glb',
-    skin: 'BM_Skin_SonUvaDigger2024_b.color.dds',
+    id: 'sonuvadigger', name: 'Son-uva Digger', driver: 'Ryan Anderson', year: 2024,
+    family: 'willys', familyName: 'Son-uva Digger',
+    body: 'assets/models/trucks/bodies/willys/body.glb',
+    skinMapUrl: 'assets/tex/skins/sonuvadigger.jpg',
     lengthM: 5.18,
   },
   {
-    id: 'gravedigger',
-    name: 'Grave Digger',
-    driver: 'Dennis Anderson',
-    body: 'assets/models/trucks/gravedigger/body.glb',
-    skin: 'BM_Skin_GraveDigger36_DAnderson2021_b.color.dds',
+    id: 'sud-2026', name: 'Son-uva Digger (2026)', driver: 'Ryan Anderson', year: 2026,
+    family: 'willys', familyName: 'Son-uva Digger',
+    body: 'assets/models/trucks/bodies/willys/body.glb',
+    skinMapUrl: 'assets/tex/skins/sud-2026.jpg',
     lengthM: 5.18,
   },
   {
-    id: 'gravediggerlegend',
-    name: 'Grave Digger the Legend',
-    driver: 'Adam Anderson',
-    body: 'assets/models/trucks/gravediggerlegend/body.glb',
-    skin: 'BM_skin_GraveDiggerTheLegend2011_b.color.dds',
+    id: 'gravedigger', name: 'Grave Digger 36', driver: 'Dennis Anderson', year: 2021,
+    family: 'chevy', familyName: 'Grave Digger',
+    body: 'assets/models/trucks/bodies/chevy/body.glb',
+    skinMapUrl: 'assets/tex/skins/gravedigger.jpg',
     lengthM: 5.18,
   },
   {
-    id: 'megalodon',
-    name: 'Megalodon',
-    driver: 'Multiple drivers',
-    body: 'assets/models/trucks/megalodon/body.glb',
-    skin: 'BM_Skin_2017CustomShark_Megalodon.color.dds',
+    id: 'gd42-aanderson-2026', name: 'Grave Digger 42 (2026)', driver: 'Adam Anderson', year: 2026,
+    family: 'chevy', familyName: 'Grave Digger',
+    body: 'assets/models/trucks/bodies/chevy/body.glb',
+    skinMapUrl: 'assets/tex/skins/gd42-aanderson-2026.jpg',
     lengthM: 5.18,
   },
   {
-    id: 'dragon',
-    name: 'Dragon',
-    driver: 'Coty Saucier',
-    body: 'assets/models/trucks/dragon/body.glb',
-    skin: 'BM_Skin_Dragon.color.dds',
+    id: 'gravediggerlegend', name: 'Grave Digger the Legend', driver: 'Adam Anderson', year: 2011,
+    family: 'ford', familyName: 'Grave Digger — The Legend & Grandma',
+    body: 'assets/models/trucks/bodies/ford/body.glb',
+    skinMapUrl: 'assets/tex/skins/gravediggerlegend.jpg',
     lengthM: 5.18,
   },
   {
-    id: 'zombie',
-    name: 'Zombie',
-    driver: 'Bari Musawwir',
-    body: 'assets/models/trucks/zombie/body.glb',
-    skin: 'BM_Skin_Zombie_b.color.dds',
+    id: 'megalodon', name: 'Megalodon', driver: '', family: 'shark', familyName: 'Megalodon',
+    body: 'assets/models/trucks/bodies/shark/body.glb',
+    skinMapUrl: 'assets/tex/skins/megalodon.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'dragon', name: 'Dragon', driver: '', family: 'dragon', familyName: 'Dragon',
+    body: 'assets/models/trucks/bodies/dragon/body.glb',
+    skinMapUrl: 'assets/tex/skins/dragon.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'zombie', name: 'Zombie', driver: 'Bari Musawwir', family: 'zombie', familyName: 'Zombie',
+    body: 'assets/models/trucks/bodies/zombie/body.glb',
+    skinMapUrl: 'assets/tex/skins/zombie.jpg',
+    skinsByMaterial: {
+      BM_Body_2008CustomZombie: 'assets/tex/skins/zombie.jpg',
+      BM_Body_2008CustomZombie_Extras: 'assets/tex/skins/zombie.extras.jpg',
+    },
     lengthM: 5.18,
   },
   {
     // FELD's custom dog body: the livery paints two atlases, the body and its tail.
-    id: 'scoobydoo',
-    name: 'Scooby-Doo!',
-    driver: 'Multiple drivers',
-    body: 'assets/models/trucks/scoobydoo/body.glb',
-    skin: 'BM_Skin_ScoobyDoo_b.color.dds',
-    skins: ['BM_Skin_ScoobyDoo_b.color.dds', 'BM_Skin_ScoobyDoo_Tail_b.color.dds'],
+    id: 'scoobydoo', name: 'Scooby-Doo!', driver: '', family: 'scooby', familyName: 'Scooby-Doo!',
+    body: 'assets/models/trucks/bodies/scooby/body.glb',
+    skinMapUrl: 'assets/tex/skins/scoobydoo.jpg',
+    skinsByMaterial: {
+      BM_Body_2013CustomScooby: 'assets/tex/skins/scoobydoo.jpg',
+      BM_Body_2013CustomScooby_Tail: 'assets/tex/skins/scoobydoo.tail.jpg',
+    },
     lengthM: 5.18,
   },
 ];
@@ -130,7 +169,7 @@ function assetUrl(p: string): string {
  * which is slower but never stale.
  */
 function bodyUrl(def: TruckDef): string {
-  const url = assetUrl(def?.body ?? '');
+  const url = assetUrl(def?.bodyUrl ?? def?.body ?? '');
   if (!url) return '';
   if (/[?&]v=/.test(url)) return url;
   const v = String(def.hash ?? '').trim();
@@ -143,15 +182,20 @@ function slug(v: unknown): string {
   return String(v ?? '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '');
 }
 
+/** Material slot name without the `.001` suffix three appends to duplicates. */
+function baseMatName(m: any): string {
+  return String(m?.name ?? '').replace(/\.\d+$/, '');
+}
+
 /** Validate one catalog row; returns null for anything unusable. */
 function toDef(raw: any): TruckDef | null {
   if (!raw || typeof raw !== 'object') return null;
   const id = slug(raw.id ?? raw.truckId ?? raw.slug);
   if (!id) return null;
 
-  let body = String(raw.body ?? raw.glb ?? raw.model ?? '').trim();
-  // a row that names the truck but omits `body` still resolves via the directory convention
-  if (!body && (raw.name || raw.driver)) body = `assets/models/trucks/${id}/body.glb`;
+  let body = String(raw.bodyUrl ?? raw.body ?? raw.glb ?? raw.model ?? '').trim();
+  // a row that names the truck but omits `body` still resolves via the family convention
+  if (!body && raw.family) body = `assets/models/trucks/bodies/${slug(raw.family)}/body.glb`;
   if (!body) return null;
 
   const def: TruckDef = {
@@ -160,6 +204,7 @@ function toDef(raw: any): TruckDef | null {
     driver: String(raw.driver ?? '').trim(),
     body,
   };
+  if (raw.bodyUrl != null) def.bodyUrl = String(raw.bodyUrl).trim();
   if (typeof raw.skin === 'string' && raw.skin.trim()) def.skin = raw.skin.trim();
   else if (Array.isArray(raw.skin)) {
     const list = raw.skin.map((s: unknown) => String(s ?? '').trim()).filter(Boolean);
@@ -169,6 +214,25 @@ function toDef(raw: any): TruckDef | null {
     const list = raw.skins.map((s: unknown) => String(s ?? '').trim()).filter(Boolean);
     if (list.length) { def.skins = list; if (!def.skin) def.skin = list[0]; }
   }
+  if (typeof raw.skinMapUrl === 'string' && raw.skinMapUrl.trim()) def.skinMapUrl = raw.skinMapUrl.trim();
+  const byMat = raw.skinsByMaterial;
+  if (byMat && typeof byMat === 'object' && !Array.isArray(byMat)) {
+    const map: Record<string, string> = {};
+    for (const k of Object.keys(byMat)) {
+      const url = String(byMat[k] ?? '').trim();
+      if (url) map[k] = url;
+    }
+    if (Object.keys(map).length) def.skinsByMaterial = map;
+  }
+  if (raw.family != null) def.family = slug(raw.family);
+  else {
+    const m = /bodies\/([a-z0-9-]+)\//i.exec(body);
+    if (m) def.family = slug(m[1]);
+  }
+  if (raw.familyName != null) def.familyName = String(raw.familyName).trim();
+  if (raw.skinId != null) def.skinId = String(raw.skinId).trim();
+  const year = Number(raw.year);
+  if (Number.isFinite(year) && year > 0) def.year = year;
   const hash = raw.hash ?? raw.v ?? raw.rev;
   if (typeof hash === 'string' && hash.trim()) def.hash = hash.trim();
   const len = Number(raw.lengthM ?? raw.length);
@@ -177,6 +241,9 @@ function toDef(raw: any): TruckDef | null {
   if (Number.isFinite(tris) && tris > 0) def.tris = tris;
   const bytes = Number(raw.bytes);
   if (Number.isFinite(bytes) && bytes > 0) def.bytes = bytes;
+  const skinBytes = Number(raw.skinBytes);
+  if (Number.isFinite(skinBytes) && skinBytes > 0) def.skinBytes = skinBytes;
+  if (typeof raw.note === 'string' && raw.note.trim()) def.note = raw.note.trim();
   return def;
 }
 
@@ -278,7 +345,7 @@ export function onTruckChange(cb: (id: string) => void): void {
   if (!listeners.includes(cb)) listeners.push(cb);
 }
 
-// --------------------------------------------------------------- body models ----
+// --------------------------------------------------------------- textures ----
 
 /** Texture slots the normaliser touches (anisotropy 8 on every map the GLB ships). */
 const TEX_SLOTS = [
@@ -296,7 +363,152 @@ export interface TruckBodyOpts {
   yaw?: number;
   /** Anisotropy applied to every texture (default 8). */
   anisotropy?: number;
+  /** Skip the livery JPEG and keep the body's baked base paint (thumbnails, diagnostics). */
+  noSkin?: boolean;
 }
+
+const textureLoader = new THREE.TextureLoader();
+
+/** Livery textures, LRU: a 1024² JPEG is ~5 MB of GPU memory, so only a handful stay resident. */
+const SKIN_CACHE_MAX = 6;
+const skinCache = new Map<string, Promise<THREE.Texture | null>>();
+const skinOrder: string[] = [];
+
+function evictSkins(): void {
+  while (skinOrder.length > SKIN_CACHE_MAX) {
+    const url = skinOrder.shift();
+    if (!url) break;
+    const p = skinCache.get(url);
+    skinCache.delete(url);
+    if (p) void p.then((t) => { try { t?.dispose(); } catch { /* ignore */ } }).catch(() => { /* ignore */ });
+  }
+}
+
+/**
+ * Load (or reuse) one livery JPEG as a texture in the GLB's own UV space.
+ *
+ * The GLB's baked maps come from GLTFLoader with `flipY = false` (glTF UVs are top-left
+ * origin), so a TextureLoader JPEG — which defaults to `flipY = true` — would land the livery
+ * upside down.  flipY/wrap are therefore copied off the map the material already carries, which
+ * keeps the two in the same space whatever the exporter did.
+ */
+function loadSkinTexture(url: string, aniso: number, like?: any): Promise<THREE.Texture | null> {
+  const hit = skinCache.get(url);
+  if (hit) {
+    return hit.then((t) => {
+      if (t && aniso > 0) t.anisotropy = aniso;
+      return t;
+    });
+  }
+
+  const promise = new Promise<THREE.Texture | null>((resolve) => {
+    textureLoader.load(
+      url,
+      (tex) => {
+        tex.name = url;
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.flipY = like && typeof like.flipY === 'boolean' ? like.flipY : false;
+        if (like) {
+          tex.wrapS = like.wrapS;
+          tex.wrapT = like.wrapT;
+        } else {
+          tex.wrapS = THREE.ClampToEdgeWrapping;
+          tex.wrapT = THREE.ClampToEdgeWrapping;
+        }
+        tex.anisotropy = aniso > 0 ? aniso : 8;
+        tex.needsUpdate = true;
+        resolve(tex);
+      },
+      undefined,
+      () => {
+        console.info(`[trucks] livery ${url} is not available — keeping the body's base paint`);
+        resolve(null);
+      },
+    );
+  }).then((tex) => {
+    if (!tex) { skinCache.delete(url); return null; }   // a miss must not poison the cache
+    skinOrder.push(url);
+    evictSkins();
+    return tex;
+  });
+
+  skinCache.set(url, promise);
+  return promise;
+}
+
+// ---------------------------------------------------------------- skin swap ----
+
+/** Material slot -> livery URL for a catalog row (main material first). */
+export function skinTargets(def: TruckDef): Array<[string, string]> {
+  const out: Array<[string, string]> = [];
+  const seen = new Set<string>();
+  const add = (mat: string, url: string) => {
+    const u = assetUrl(url);
+    if (!mat || !u || seen.has(mat)) return;
+    seen.add(mat);
+    out.push([mat, u]);
+  };
+  const byMat = def?.skinsByMaterial;
+  if (byMat) for (const mat of Object.keys(byMat)) add(mat, byMat[mat]);
+  if (!out.length && def?.skinMapUrl) {
+    // a row that names only the livery: the body's own BM_Body_* slot is found at apply time
+    add('*', def.skinMapUrl);
+  }
+  return out;
+}
+
+/** Every material of a body that belongs to this instance (never the cached prototype's). */
+function materialsOf(root: THREE.Object3D): any[] {
+  const out: any[] = [];
+  const seen = new Set<any>();
+  root.traverse((o: any) => {
+    if (!o.isMesh) return;
+    const mats: any[] = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (m && !seen.has(m)) { seen.add(m); out.push(m); }
+    }
+  });
+  return out;
+}
+
+/**
+ * Paint a livery onto an already-loaded body.
+ *
+ * Matches `def.skinsByMaterial` keys against the body's material slots by name and leaves every
+ * other slot (bolts, lexan, fibreglass, lens/lights) alone.  A row with only `skinMapUrl` paints
+ * the first `BM_Body_*` slot.  Returns what it applied, so callers and probes can see which
+ * material carries which livery.
+ */
+export async function applyTruckSkin(
+  root: THREE.Object3D, def: TruckDef, opts: TruckBodyOpts = {},
+): Promise<Array<{ material: string; url: string }>> {
+  const aniso = Number(opts.anisotropy) > 0 ? Number(opts.anisotropy) : 8;
+  const mats = materialsOf(root);
+  if (!mats.length) return [];
+  const targets = skinTargets(def);
+  const applied: Array<{ material: string; url: string }> = [];
+
+  for (const [want, url] of targets) {
+    const hit = want === '*'
+      ? mats.find((m) => /^BM_Body_/i.test(baseMatName(m)) && m.map) ?? null
+      : mats.find((m) => baseMatName(m) === want) ?? null;
+    if (!hit) {
+      console.info(`[trucks] ${def?.id ?? '?'}: no material slot '${want}' on this body — livery skipped`);
+      continue;
+    }
+    const like = hit.map ?? null;
+    const tex = await loadSkinTexture(url, aniso, like);
+    if (!tex) continue;
+    hit.map = tex;
+    if (hit.color && typeof hit.color.setRGB === 'function') hit.color.setRGB(1, 1, 1);  // the livery IS the colour
+    hit.needsUpdate = true;
+    applied.push({ material: baseMatName(hit), url });
+  }
+  if (applied.length && root.userData) root.userData.mjSkin = applied.map((a) => a.url);
+  return applied;
+}
+
+// --------------------------------------------------------------- body models ----
 
 /** Shadows on, two-sided, crisp textures. */
 function dressMaterials(root: THREE.Object3D, anisotropy: number): void {
@@ -318,6 +530,119 @@ function dressMaterials(root: THREE.Object3D, anisotropy: number): void {
       m.needsUpdate = true;
     }
   });
+}
+
+/**
+ * The shared body mesh for one family: geometry, materials and baked maps, parsed once.
+ *
+ * Instances are clones of `scene`; they share the geometry and the baked textures and get their
+ * own material copies.  `sharedGeometry` records what an instance must never dispose, and `live`
+ * keeps the LRU from evicting a family that is still mounted (the game's hero body lives for the
+ * whole session while the garage clicks through families).
+ */
+interface BodyProto {
+  key: string;
+  scene: THREE.Object3D;
+  geometries: Set<THREE.BufferGeometry>;
+  textures: Set<THREE.Texture>;
+  materials: Set<THREE.Material>;
+  live: number;
+}
+
+const protoCache = new Map<string, Promise<BodyProto | null>>();
+const protoList: BodyProto[] = [];
+const sharedGeometry = new WeakSet<THREE.BufferGeometry>();
+const MAX_PROTOS = 4;
+
+function disposeProto(p: BodyProto): void {
+  for (const g of p.geometries) { try { g.dispose(); } catch { /* ignore */ } }
+  for (const t of p.textures) { try { t.dispose(); } catch { /* ignore */ } }
+  for (const m of p.materials) { try { m.dispose(); } catch { /* ignore */ } }
+  p.geometries.clear();
+  p.textures.clear();
+  p.materials.clear();
+  const i = protoList.indexOf(p);
+  if (i >= 0) protoList.splice(i, 1);
+}
+
+function trimProtos(): void {
+  while (protoList.length > MAX_PROTOS) {
+    const idle = protoList.find((p) => p.live === 0);
+    if (!idle) break;                 // everything is on screen: keep them, they are bounded anyway
+    protoCache.delete(idle.key);
+    disposeProto(idle);
+  }
+}
+
+async function loadBodyProto(url: string): Promise<BodyProto | null> {
+  const hit = protoCache.get(url);
+  if (hit) return hit;
+
+  const promise = (async (): Promise<BodyProto | null> => {
+    let model: THREE.Object3D | null = null;
+    try {
+      const loader = new GLTFLoader();
+      const gltf = await loader.loadAsync(url);
+      model = gltf.scene ?? gltf.scenes?.[0] ?? null;
+    } catch (e) {
+      console.info(`[trucks] body ${url} is not available — keeping the procedural shell`);
+      return null;
+    }
+    if (!model) return null;
+
+    const geometries = new Set<THREE.BufferGeometry>();
+    const textures = new Set<THREE.Texture>();
+    const materials = new Set<THREE.Material>();
+    model.traverse((o: any) => {
+      if (!o.isMesh) return;
+      if (o.geometry) {
+        geometries.add(o.geometry);
+        sharedGeometry.add(o.geometry);
+      }
+      const mats: any[] = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (!m) continue;
+        materials.add(m);
+        for (const k of TEX_SLOTS) {
+          const t = m[k];
+          if (t && t.isTexture) textures.add(t);
+        }
+      }
+    });
+    const proto: BodyProto = { key: url, scene: model, geometries, textures, materials, live: 0 };
+    protoList.push(proto);
+    trimProtos();
+    console.info(
+      `[trucks] body cached: ${url} (${geometries.size} geometries, ${textures.size} textures, ` +
+      `${protoList.length}/${MAX_PROTOS} families resident)`,
+    );
+    return proto;
+  })();
+
+  protoCache.set(url, promise);
+  const resolved = await promise;
+  if (!resolved) protoCache.delete(url);
+  return resolved;
+}
+
+/** Clone a prototype into an instance that shares geometry and owns its materials. */
+function instantiateProto(proto: BodyProto): { root: THREE.Object3D; materials: any[] } {
+  const root = proto.scene.clone(true);
+  const clones = new Map<any, any>();
+  root.traverse((o: any) => {
+    if (!o.isMesh || !o.material) return;
+    const swap = (m: any) => {
+      if (!m) return m;
+      let c = clones.get(m);
+      if (!c) {
+        c = m.clone();     // keeps the prototype's texture references (shared, freed with the proto)
+        clones.set(m, c);
+      }
+      return c;
+    };
+    o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material);
+  });
+  return { root, materials: [...clones.values()] };
 }
 
 /**
@@ -372,62 +697,145 @@ function normaliseBody(model: THREE.Object3D, def: TruckDef, opts: TruckBodyOpts
 
   const holder = new THREE.Group();
   holder.name = `truckBody:${def?.id ?? ''}`;
-  holder.userData = { truckId: def?.id ?? '', lengthM: target, sourceLengthM: span, sourceScale: scale };
+  holder.userData = {
+    truckId: def?.id ?? '', family: def?.family ?? '', lengthM: target,
+    sourceLengthM: span, sourceScale: scale, bodyUrl: bodyUrl(def),
+  };
   holder.add(model);
   dressMaterials(holder, Number(opts.anisotropy) > 0 ? Number(opts.anisotropy) : 8);
   return holder;
 }
 
+/** A mounted truck body: the normalised holder plus the one call that frees it. */
+export interface TruckBodyInstance {
+  root: THREE.Group;
+  /** Which material slot got which livery URL. */
+  skin: Array<{ material: string; url: string }>;
+  /** Family the shared mesh belongs to. */
+  family: string;
+  /** Frees this instance only — the family prototype and the livery LRU outlive it. */
+  dispose: () => void;
+}
+
 /**
- * Load one truck body GLB and normalise it to hero-body space.
- * Returns null on any failure (missing file, bad GLB, empty scene) so callers keep the procedural shell.
+ * Load a truck = shared family body + this truck's livery.
+ *
+ * The family's GLB is parsed once and cached; each call clones it (geometry shared, materials
+ * private), normalises it to hero-body space and paints `def.skinsByMaterial` on.  Returns null
+ * on any failure (missing file, bad GLB, empty scene) so callers keep the procedural shell.
  */
-export async function loadTruckBody(def: TruckDef, opts: TruckBodyOpts = {}): Promise<THREE.Object3D | null> {
+export async function loadTruckBodyInstance(
+  def: TruckDef, opts: TruckBodyOpts = {},
+): Promise<TruckBodyInstance | null> {
+  if (!def) return null;
   const url = bodyUrl(def);
   if (!url) return null;
 
-  let model: THREE.Object3D | null = null;
-  try {
-    const loader = new GLTFLoader();
-    const gltf = await loader.loadAsync(url);
-    model = gltf.scene ?? gltf.scenes?.[0] ?? null;
-  } catch (e) {
-    console.info(`[trucks] no body model for ${def?.id ?? '?'} (${url}) — keeping the procedural shell`);
-    return null;
-  }
-  if (!model) return null;
+  const proto = await loadBodyProto(url);
+  if (!proto) return null;
 
+  const inst = instantiateProto(proto);
+  proto.live++;
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    proto.live = Math.max(0, proto.live - 1);
+    trimProtos();
+  };
+
+  let holder: THREE.Group | null = null;
   try {
-    const holder = normaliseBody(model, def, opts);
-    if (!holder) {
-      console.info(`[trucks] body for ${def?.id ?? '?'} has no usable geometry — keeping the procedural shell`);
-      disposeTruckBody(model);
-    }
-    return holder;
+    holder = normaliseBody(inst.root, def, opts) as THREE.Group | null;
   } catch (e) {
     console.warn(`[trucks] could not normalise ${url}`, e);
-    disposeTruckBody(model);
+  }
+  if (!holder) {
+    for (const m of inst.materials) { try { m.dispose(); } catch { /* ignore */ } }
+    release();
+    console.info(`[trucks] body for ${def?.id ?? '?'} has no usable geometry — keeping the procedural shell`);
     return null;
   }
+
+  let skin: Array<{ material: string; url: string }> = [];
+  if (!opts.noSkin) {
+    try {
+      skin = await applyTruckSkin(holder, def, opts);
+    } catch (e) {
+      console.warn(`[trucks] livery for ${def?.id ?? '?'} failed`, e);
+    }
+  }
+
+  const dispose = () => {
+    try { holder?.removeFromParent(); } catch { /* ignore */ }
+    for (const m of inst.materials) { try { m.dispose(); } catch { /* ignore */ } }
+    release();
+  };
+  return { root: holder, skin, family: def.family ?? '', dispose };
 }
 
-/** Free geometries, materials and textures of a body returned by loadTruckBody(). */
+/**
+ * Load one truck body (shared family mesh + livery) and normalise it to hero-body space.
+ * Returns null on any failure (missing file, bad GLB, empty scene) so callers keep the procedural shell.
+ */
+export async function loadTruckBody(def: TruckDef, opts: TruckBodyOpts = {}): Promise<THREE.Object3D | null> {
+  const inst = await loadTruckBodyInstance(def, opts);
+  if (!inst) return null;
+  // disposeTruckBody() runs this, so the prototype reference is always released
+  if (inst.root.userData) inst.root.userData.mjDispose = inst.dispose;
+  return inst.root;
+}
+
+/**
+ * Free a body returned by loadTruckBody(): its materials, its holder, and the prototype
+ * reference it held.  Geometry and baked textures belong to the cached family prototype and are
+ * only freed when that prototype is evicted, so disposing one truck never breaks the next.
+ */
 export function disposeTruckBody(obj: THREE.Object3D | null | undefined): void {
   if (!obj) return;
+  const custom = (obj as any).userData?.mjDispose;
+  if (typeof custom === 'function') {
+    try { custom(); } catch { /* ignore */ }
+    return;
+  }
   obj.traverse((o: any) => {
     if (o.isMesh) {
-      try { o.geometry?.dispose?.(); } catch { /* ignore */ }
+      const g = o.geometry;
+      if (g && !sharedGeometry.has(g)) { try { g.dispose?.(); } catch { /* ignore */ } }
       const mats: any[] = Array.isArray(o.material) ? o.material : [o.material];
-      for (const m of mats) {
-        if (!m) continue;
-        for (const k of TEX_SLOTS) {
-          const t = m[k];
-          if (t && t.isTexture) { try { t.dispose(); } catch { /* ignore */ } }
-        }
-        try { m.dispose?.(); } catch { /* ignore */ }
-      }
+      for (const m of mats) { try { m?.dispose?.(); } catch { /* ignore */ } }
     }
     if (o.isSkinnedMesh && o.skeleton) { try { o.skeleton.dispose?.(); } catch { /* ignore */ } }
   });
   try { obj.removeFromParent(); } catch { /* ignore */ }
+}
+
+/** Diagnostics for probes: what is resident, and how big. */
+export function truckAssetStats(): Record<string, unknown> {
+  let geoms = 0;
+  let texs = 0;
+  for (const p of protoList) { geoms += p.geometries.size; texs += p.textures.size; }
+  return {
+    protos: protoList.map((p) => ({
+      key: p.key, live: p.live, geometries: p.geometries.size, textures: p.textures.size,
+    })),
+    protoCount: protoList.length,
+    maxProtos: MAX_PROTOS,
+    prototypeGeometries: geoms,
+    prototypeTextures: texs,
+    skinCache: [...skinCache.keys()],
+    skinCacheMax: SKIN_CACHE_MAX,
+  };
+}
+
+/** Drop every cached prototype and livery texture (tests, teardown). */
+export function clearTruckAssetCache(): void {
+  for (const p of protoList.slice()) disposeProto(p);
+  protoList.length = 0;
+  protoCache.clear();
+  for (const p of skinCache.values()) {
+    void p.then((t) => { try { t?.dispose(); } catch { /* ignore */ } }).catch(() => { /* ignore */ });
+  }
+  skinCache.clear();
+  skinOrder.length = 0;
 }

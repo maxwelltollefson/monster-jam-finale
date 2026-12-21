@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { initPhysics, PhysicsCtx } from './physics';
 import { loadMaterials, Materials } from './assets';
 import { createArena } from './arena';
+import { loadTrackDef, selectedTrackId } from './tracks';
+import { initTrackPicker, TRACKS_HANDLE } from './trackPicker';
 import { loadCarModels } from './crush';
 import {
   createTruck, TRUCK, Truck, TruckTelemetry, SteerMode, readBodyTransform, applyInterpolatedTransform, latchPrevTransform,
@@ -390,7 +392,11 @@ vec3 mjFinite3( vec3 c ) {
   ]);
 
   progress(56, 'building the stadium…');
-  const arena = createArena(scene, ctx, mats, carModels);
+  // The selected track (localStorage `mj-track-id`, set by the picker in src/trackPicker.ts;
+  // 'allegiant2026' is the default and what the game shipped). Its meta.json decides how big the
+  // terrain grid is, so it has to be resolved BEFORE the arena allocates anything.
+  const track = await loadTrackDef(selectedTrackId());
+  const arena = createArena(scene, ctx, mats, carModels, track);
   // Contact-shadow blobs follow the real terrain: the dirt grid knows the height at any (x, z),
   // ruts included, so a wreck up on the 1.45 m platform gets its blob on the platform instead of
   // 1.4 m below it on the stadium floor.
@@ -739,6 +745,10 @@ vec3 mjFinite3( vec3 c ) {
   }
 
   await arena.ready.catch(() => undefined);
+  // The truck was built before the track's terrain.json arrived (truck.ts wants a ground height
+  // at build time), so it is seated on the real start pad now: arena.spawn came from the track's
+  // meta.json, and on Allegiant that is the same verified (0, -12) platform spot as before.
+  resetTruck();
   // Optional sibling systems: pull them in before the first frame, but never let a slow or
   // missing module hold up the boot (the race caps the wait).
   await Promise.race([
@@ -1555,10 +1565,19 @@ vec3 mjFinite3( vec3 c ) {
     dust.setViewport(h, renderer.getPixelRatio());
   });
 
+  // ---------- track picker / debug handles ----------
+  // The picker is a self-contained overlay (src/trackPicker.ts): it lists assets/tracks/index.json,
+  // stores the choice under localStorage `mj-track-id` and reloads onto that track.
+  TRACKS_HANDLE.active = track?.id ?? selectedTrackId();
+  (window as any).__TRACKS = TRACKS_HANDLE;
+  try { initTrackPicker(); } catch (e) { console.warn('[tracks] picker did not initialise', e); }
+
   // ---------- debug / verification handle ----------
   (window as any).__MJ = {
     THREE, scene, camera, renderer, ctx, truck, inputs, game, ui, arena, quality, probe, dust,
     composer, bloomPass, smaaPass,
+    /** The track this page was built with (src/tracks.ts, assets/tracks/<id>/). */
+    track, tracks: TRACKS_HANDLE,
     /** Live driver-assist state (rocking / launch ramp / air pitch). */
     assist,
     /** Current exposure / light rig (src/lighting.ts). */

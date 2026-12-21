@@ -1,4 +1,7 @@
-import { Game, RunResult, loadLeaderboard, endReasonText } from './game';
+import {
+  Game, RunResult, JudgeCard, MoveRecord,
+  loadLeaderboard, endReasonText, QUALIFY_TIME, EVENT_TIME, FINISH_WINDOW,
+} from './game';
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement | null;
 
@@ -10,7 +13,7 @@ export interface UiHooks {
 
 /** Per-frame chassis/suspension telemetry fed to the HUD by main.ts. */
 export interface ChassisReadout {
-  /** Suspension travel per wheel in inches, order FL, FR, BL, RR. */
+  /** Suspension travel per wheel in inches, order FL, FR, BL, BR. */
   travelIn: number[];
   /** Wheel-on-ground flags, same order as travelIn. */
   contacts: boolean[];
@@ -35,6 +38,97 @@ function travelColor(frac: number): string {
   return `hsl(${hue.toFixed(0)}, 92%, 48%)`;
 }
 
+// ------------------------------------------------------------ scorecard DOM ---
+
+const CSS_ID = 'mjScorecardCss';
+/**
+ * The detailed scorecard's own styles. Injected from here rather than added to index.html so the
+ * judging model and the card that shows it stay in one file; every rule is scoped under
+ * #scorecard so nothing else in the game can be affected.
+ */
+const SCORECARD_CSS = `
+#scorecard .card { text-align: left; padding: 18px 18px 60px; }
+#scorecard .card .brand { text-align: center; }
+#scorecard #scDriver { text-align: center; margin: 2px 0 4px; font-size: 24px; }
+#scorecard #scReason { text-align: center; margin-bottom: 10px; line-height: 1.35; letter-spacing: 1px; }
+#scorecard .mjVerdict { display: flex; flex-direction: column; align-items: center; gap: 2px; margin: 4px 0 12px; }
+#scorecard #scTotal { font-size: 42px; line-height: 1; margin: 0; }
+#scorecard #scTotal span { font-size: 14px; }
+#scorecard #scTotal.empty { color: #ff5b5b; font-size: 30px; letter-spacing: 2px; }
+#scorecard .mjSplit { font-size: 11px; letter-spacing: 1.2px; opacity: .62; font-variant-numeric: tabular-nums; }
+#scorecard #scFan { font-size: 12px; opacity: .8; margin: 2px 0 0; }
+#scorecard .mjBadge { display: inline-block; margin-top: 6px; padding: 3px 10px; border-radius: 999px;
+  font-size: 10px; font-weight: 800; letter-spacing: 1.4px; text-transform: uppercase; }
+#scorecard .mjBadge.ok { background: rgba(52,199,89,.16); border: 1px solid rgba(52,199,89,.5); color: #5ee07f; }
+#scorecard .mjBadge.no { background: rgba(255,69,58,.14); border: 1px solid rgba(255,69,58,.5); color: #ff7a70; }
+#scorecard .mjHead { font-size: 10px; letter-spacing: 2.4px; text-transform: uppercase; opacity: .6;
+  margin: 14px 0 6px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+#scorecard #scJudges { display: grid; grid-template-columns: 1fr; gap: 8px; margin: 0; }
+#scorecard .jcard { min-width: 0; padding: 9px 11px; border-radius: 12px; text-align: left; }
+#scorecard .mjTop { display: flex; align-items: baseline; gap: 6px; }
+#scorecard .jcard .jl { font-size: 10px; letter-spacing: 1.6px; opacity: .66; }
+#scorecard .mjPersona { font-size: 10px; letter-spacing: 1px; opacity: .55; flex: 1; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; }
+#scorecard .jcard .jn { font-size: 22px; font-weight: 900; font-variant-numeric: tabular-nums; }
+#scorecard .mjCrit { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 12px; margin-top: 5px; }
+#scorecard .mjC { display: flex; justify-content: space-between; align-items: baseline; gap: 6px;
+  font-size: 11.5px; line-height: 1.55; }
+#scorecard .mjC .k { opacity: .66; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#scorecard .mjC .v { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#scorecard .mjC .v i { font-style: normal; opacity: .45; font-weight: 600; }
+#scorecard .break { margin: 0; }
+#scorecard .brow { padding: 7px 0; font-size: 12px; }
+#scorecard .brow .hd { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+#scorecard .brow .pts { float: none; font-weight: 800; color: #ffd400; font-variant-numeric: tabular-nums; }
+#scorecard .brow .det { font-size: 11px; opacity: .62; margin-top: 2px; line-height: 1.42; }
+#scorecard .mjLog { margin-top: 10px; border-top: 1px solid rgba(255,255,255,.1); padding-top: 2px; }
+#scorecard .mjLog .mjHead { margin-top: 10px; }
+#scorecard #scMoves { max-height: 34vh; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain; border-radius: 10px; }
+#scorecard .mjMove { display: flex; align-items: baseline; gap: 8px; padding: 5px 2px;
+  border-bottom: 1px solid rgba(255,255,255,.06); font-size: 12px; }
+#scorecard .mjMove .t { flex: none; width: 34px; font-size: 11px; opacity: .55; font-variant-numeric: tabular-nums; }
+#scorecard .mjMove .n { flex: 1; font-weight: 700; min-width: 0; }
+#scorecard .mjMove .n em { display: block; font-style: normal; font-weight: 400; font-size: 11px;
+  opacity: .55; margin-top: 1px; line-height: 1.35; overflow-wrap: anywhere; }
+#scorecard .mjMove .p { flex: none; font-weight: 900; color: #ffd400; font-variant-numeric: tabular-nums; }
+#scorecard .mjMove.hi .n { color: #ffd400; }
+#scorecard .mjEmpty { font-size: 12px; opacity: .55; padding: 8px 2px; line-height: 1.4; }
+#scorecard .mjNote { font-size: 10.5px; opacity: .46; line-height: 1.45; margin-top: 10px; }
+#scorecard .cta { margin-top: 14px; }
+@media (min-width: 560px) {
+  #scorecard #scJudges { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #scorecard #scMoves { max-height: 30vh; }
+}
+`;
+
+function ensureScorecardCss() {
+  if (typeof document === 'undefined' || document.getElementById(CSS_ID)) return;
+  const st = document.createElement('style');
+  st.id = CSS_ID;
+  st.textContent = SCORECARD_CSS;
+  document.head.appendChild(st);
+}
+
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] => {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+};
+
+/** mm:ss on the run clock. */
+function clockText(t: number): string {
+  const s = Math.max(0, Math.round(t));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/** Drop the trailing "→ 79%" a criteria detail carries — the row itself shows the percentage. */
+function stripPct(detail: string): string {
+  const cut = detail.lastIndexOf(' → ');
+  return cut > 0 ? detail.slice(0, cut) : detail;
+}
+
 export class Ui {
   private practice = false;
   private names: string[] = ['', '', '', ''];
@@ -48,7 +142,15 @@ export class Ui {
   private chBottom: HTMLElement | null = null;
   private chBottomUntil = 0;
 
+  // scorecard element cache
+  private scCached = false;
+  private scSplit: HTMLElement | null = null;
+  private scBadge: HTMLElement | null = null;
+  private scMovesEl: HTMLElement | null = null;
+  private scMovePts: HTMLElement | null = null;
+
   constructor(private hooks: UiHooks) {
+    ensureScorecardCss();
     $('modeEvent')?.addEventListener('click', () => this.setMode(false));
     $('modePractice')?.addEventListener('click', () => this.setMode(true));
     $('startBtn')?.addEventListener('click', () => this.start());
@@ -93,10 +195,69 @@ export class Ui {
     if (show) this.renderLeaderboard();
   }
 
+  /**
+   * Build (once) the detailed scorecard shell inside the existing #scorecard card: a verdict
+   * block holding the /30 total, the judge split, the fan line and the qualified badge; the judge
+   * cards; the criteria breakdown; and the scrollable move log. Every original id (#scTotal,
+   * #scFan, #scJudges, #scBreak, #scNext, #scMenu, #scDriver, #scReason) is preserved and still
+   * holds what it always held — the elements are moved, not replaced.
+   */
+  private buildScorecardShell(card: HTMLElement) {
+    if (this.scCached) return;
+    this.scCached = true;
+    const judgesEl = $('scJudges');
+    const breakEl = $('scBreak');
+    const totalEl = $('scTotal');
+    const fanEl = $('scFan');
+
+    if (judgesEl) judgesEl.innerHTML = '';
+
+    // the verdict block sits above the judge cards: big total, judge split, fan line, badge
+    const verdict = el('div', 'mjVerdict');
+    verdict.id = 'scVerdict';
+    if (judgesEl && judgesEl.parentNode) judgesEl.parentNode.insertBefore(verdict, judgesEl);
+    else card.appendChild(verdict);
+    if (totalEl) verdict.appendChild(totalEl);
+    const split = el('div', 'mjSplit');
+    split.id = 'scSplit';
+    verdict.appendChild(split);
+    if (fanEl) verdict.appendChild(fanEl);
+    const badge = el('div', 'mjBadge');
+    badge.id = 'scQual';
+    verdict.appendChild(badge);
+    this.scSplit = split;
+    this.scBadge = badge;
+
+    // the move log goes under the criteria breakdown, above the buttons
+    const wrap = el('div', 'mjLog');
+    wrap.id = 'scMovesWrap';
+    const head = el('div', 'mjHead');
+    head.appendChild(el('span', undefined, 'Move log'));
+    const pts = el('span');
+    pts.id = 'scMovePts';
+    head.appendChild(pts);
+    wrap.appendChild(head);
+    const list = el('div');
+    list.id = 'scMoves';
+    wrap.appendChild(list);
+    const note = el('div', 'mjNote');
+    note.id = 'scLegend';
+    note.textContent = `3 judges score every run 1–10 on air, variety, difficulty, use of the track, saves and the finish; a judge's sub-scores are their own weights and add up to their card. A run must complete ${QUALIFY_TIME} s to score at all, and a big move inside the last ${FINISH_WINDOW} s is the finish the judges reward.`;
+    wrap.appendChild(note);
+    if (breakEl && breakEl.parentNode) breakEl.parentNode.insertBefore(wrap, breakEl.nextSibling);
+    else card.appendChild(wrap);
+    this.scMovesEl = list;
+    this.scMovePts = pts;
+  }
+
   showScorecard(r: RunResult, isLast: boolean, practice: boolean) {
     const sc = $('scorecard');
     if (!sc) return;
+    ensureScorecardCss();
     sc.classList.remove('hidden');
+    const card = (sc.querySelector('.card') as HTMLElement | null) || sc;
+    this.buildScorecardShell(card);
+
     const drv = $('scDriver'); if (drv) drv.textContent = r.driver;
     const reason = $('scReason');
     if (reason) {
@@ -105,43 +266,97 @@ export class Ui {
       reason.textContent = endReasonText(r, practice);
     }
 
+    const j = r.judgement;
+    const scored = !practice && j.qualified && !!j.cards && j.cards.length > 0;
+
+    // ---- judge cards: each judge's six sub-scores, summing exactly to their /10 ----
     const judgesEl = $('scJudges');
     if (judgesEl) {
       judgesEl.innerHTML = '';
-      if (!practice) {
-        r.judgement.judges.forEach((j, i) => {
-          const d = document.createElement('div');
-          d.className = 'jcard';
-          d.innerHTML = `<div class="jl">JUDGE ${i + 1}</div><div class="jn">${j.toFixed(1)}</div>`;
-          judgesEl.appendChild(d);
-        });
+      if (scored) {
+        for (const c of j.cards) judgesEl.appendChild(judgeCardEl(c));
+      } else if (!practice) {
+        const d = el('div', 'mjEmpty');
+        d.id = 'scNoScore';
+        d.textContent = `No score — ${j.noScore || 'the run did not qualify'}. A truck has to complete ${QUALIFY_TIME} s to be judged (Monster Jam 2020+ rule).`;
+        judgesEl.appendChild(d);
       }
     }
 
+    // ---- the verdict: total /30, the split, the fan line, the qualified badge ----
+    const totalEl = $('scTotal');
+    if (totalEl) {
+      if (practice) {
+        totalEl.classList.add('empty');
+        totalEl.textContent = 'PRACTICE';
+      } else if (!j.qualified) {
+        totalEl.classList.add('empty');
+        totalEl.textContent = '0.0';
+      } else {
+        totalEl.classList.remove('empty');
+        totalEl.innerHTML = `${j.total.toFixed(1)} <span>/ 30</span>`;
+      }
+    }
+    if (this.scSplit) {
+      this.scSplit.textContent = scored
+        ? `JUDGE 1 ${j.judges[0].toFixed(1)} · JUDGE 2 ${j.judges[1].toFixed(1)} · JUDGE 3 ${j.judges[2].toFixed(1)}`
+        : '';
+    }
+    const fan = $('scFan');
+    if (fan) {
+      fan.textContent = scored ? `Fan vote (JudgesZone): ${j.fan.toFixed(1)} / 10` : '';
+    }
+    if (this.scBadge) {
+      this.scBadge.classList.remove('ok', 'no');
+      if (practice) {
+        this.scBadge.textContent = '';
+        this.scBadge.style.display = 'none';
+      } else {
+        this.scBadge.style.display = '';
+        this.scBadge.classList.add(j.qualified ? 'ok' : 'no');
+        this.scBadge.textContent = j.qualified
+          ? `Qualified · ${r.stats.clockUsed.toFixed(0)} s of ${Math.round(EVENT_TIME / 60)}:00`
+          : `Not qualified · under ${QUALIFY_TIME} s`;
+      }
+    }
+
+    // ---- how the judges saw it: the six criteria, with the numbers that produced them ----
     const br = $('scBreak');
     if (br) {
       br.innerHTML = '';
       if (!practice) {
-        if (!r.judgement.qualified) {
-          br.innerHTML = `<div class="brow"><b>Not qualified.</b> A truck must complete 30 seconds to receive a score (Monster Jam 2020+ rule).</div>`;
-        }
-        for (const b of r.judgement.breakdown) {
-          const d = document.createElement('div');
-          d.className = 'brow';
-          d.innerHTML = `<div><b>${b.label}</b> <span class="pts">${b.pts.toFixed(1)}</span></div><div class="det">${b.detail}</div>`;
-          br.appendChild(d);
+        const head = el('div', 'mjHead');
+        head.id = 'scBreakHead';
+        head.appendChild(el('span', undefined, 'How the judges saw it'));
+        head.appendChild(el('span', undefined, j.qualified ? `cleanliness ${(j.clean * 100).toFixed(0)}%` : ''));
+        br.appendChild(head);
+        for (const b of j.breakdown) {
+          const row = el('div', 'brow');
+          const hd = el('div', 'hd');
+          hd.appendChild(el('b', undefined, b.label));
+          // pts is 0-10 (the judges' scale); the percentage is what the row is really saying
+          hd.appendChild(el('span', 'pts', `${Math.round(b.pts * 10)}%`));
+          row.appendChild(hd);
+          row.appendChild(el('div', 'det', stripPct(b.detail)));
+          br.appendChild(row);
         }
       }
     }
 
-    const total = $('scTotal');
-    if (total) {
-      total.innerHTML = practice ? '—' : `${(r.judgement.total).toFixed(1)} <span>/ 30</span>`;
+    // ---- the move log: every recognised move, its value and when it landed ----
+    if (this.scMovesEl && this.scMovePts) {
+      const moves: MoveRecord[] = (j.moves && j.moves.length ? j.moves : r.stats.moves) || [];
+      this.scMovesEl.innerHTML = '';
+      this.scMovePts.textContent = moves.length
+        ? `${moves.length} moves · ${Math.round(j.movePts || r.stats.movePts)} pts`
+        : '';
+      if (!moves.length) {
+        this.scMovesEl.appendChild(el('div', 'mjEmpty', 'Nothing the judges could score — no air, no obstacles, no rotations.'));
+      } else {
+        for (const m of moves) this.scMovesEl.appendChild(moveRowEl(m));
+      }
     }
-    const fan = $('scFan');
-    if (fan) {
-      fan.textContent = practice ? '' : `Fan vote average: ${r.judgement.fan.toFixed(1)} / 10`;
-    }
+
     const next = $('scNext');
     if (next) next.textContent = isLast ? 'FINISH EVENT' : 'NEXT DRIVER';
   }
@@ -151,12 +366,12 @@ export class Ui {
   }
 
   setCountdown(v: number) {
-    const el = $('countdown');
-    if (!el) return;
-    if (v <= 0) { el.textContent = ''; el.classList.remove('show'); return; }
+    const cd = $('countdown');
+    if (!cd) return;
+    if (v <= 0) { cd.textContent = ''; cd.classList.remove('show'); return; }
     const n = Math.ceil(v);
-    el.textContent = n > 0 ? String(n) : 'GO';
-    el.classList.add('show');
+    cd.textContent = n > 0 ? String(n) : 'GO';
+    cd.classList.add('show');
   }
 
   /**
@@ -210,6 +425,45 @@ export class Ui {
       ? entries.map((e) => `<li><span>${e.name}</span><b>${e.total.toFixed(1)}</b></li>`).join('')
       : `<li class="empty">no scores yet — run a freestyle</li>`;
   }
+}
+
+/** One judge's card: persona, the /10, and the six weighted sub-scores behind it. */
+function judgeCardEl(c: JudgeCard): HTMLElement {
+  const card = el('div', 'jcard');
+  card.dataset.judge = String(c.judge);
+  card.dataset.score = c.score.toFixed(1);
+  const top = el('div', 'mjTop');
+  top.appendChild(el('div', 'jl', `JUDGE ${c.judge}`));
+  top.appendChild(el('div', 'mjPersona', c.persona));
+  top.appendChild(el('div', 'jn', c.score.toFixed(1)));
+  card.appendChild(top);
+  const grid = el('div', 'mjCrit');
+  for (const k of c.criteria) {
+    const row = el('div', 'mjC');
+    row.dataset.key = k.key;
+    row.dataset.pts = k.pts.toFixed(1);
+    row.dataset.max = k.max.toFixed(1);
+    row.appendChild(el('span', 'k', k.label));
+    const v = el('span', 'v', k.pts.toFixed(1));
+    v.appendChild(el('i', undefined, `/${k.max.toFixed(1)}`));
+    row.appendChild(v);
+    grid.appendChild(row);
+  }
+  card.appendChild(grid);
+  return card;
+}
+
+/** One line of the move log: when, what, how much, and the physics that earned it. */
+function moveRowEl(m: MoveRecord): HTMLElement {
+  const row = el('div', 'mjMove' + (m.pts >= 26 ? ' hi' : ''));
+  row.dataset.id = m.id;
+  row.dataset.pts = String(m.pts);
+  row.appendChild(el('span', 't', clockText(m.t)));
+  const n = el('span', 'n', m.name);
+  if (m.detail) n.appendChild(el('em', undefined, m.detail));
+  row.appendChild(n);
+  row.appendChild(el('span', 'p', `+${m.pts}`));
+  return row;
 }
 
 export function bindGameUi(game: Game, ui: Ui) { return { game, ui }; }

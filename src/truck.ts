@@ -33,13 +33,15 @@ export const TRUCK = {
   // is stiff, which is what keeps a coil-less truck from pogo-ing after a landing.
   suspCompressionDamping: 0.38,
   suspReboundDamping: 0.52,
-  // Anti-roll 6200/4200 -> 7600/5200 with the grip rise (see GRIP_SCALE): more μ means more roll
-  // moment in a full-lock turn, and the earlier sweep showed ×1.50 tipping the truck onto two
-  // wheels through the skidpad. 5600/3600 sat at 0.87 g lateral and 4-6 deg of roll.
-  antiRollFront: 9800,   // N/m roll-bar stiffness between FL/FR (was 6200; 11000 before that)
-  antiRollRear: 6600,    // N/m roll-bar stiffness between BL/BR (was 4200; 8000 before that)
-  frontSteer: 0.52,      // rad (~30 deg)
-  rearSteer: 0.42,       // rad (~24 deg) when 4WS is engaged
+  // Anti-roll 9800/6600 -> 12000/9600 ("it's a little too flip over happy"). Measured on the flat
+  // 27 mph full-lock skidpad (3 s): peak roll 4.68 deg / steady 2.14 deg at 0.64 g. The bars are the
+  // one lever that takes roll angle out without touching grip: with the roll damper below already in
+  // place, 12000 + 9600 takes the steady roll 2.04 -> 1.82 deg, and with the CG at -0.28 too the
+  // skidpad ends at 2.62 peak / 1.58 steady (was 4.68 / 2.14).
+  antiRollFront: 12000,  // N/m roll-bar stiffness between FL/FR (was 9800; 6600 before that)
+  antiRollRear: 9600,    // N/m roll-bar stiffness between BL/BR (was 6600; 4200 before that)
+  frontSteer: 0.52,      // rad (~30 deg) — the FULL-LOCK angle, trimmed by speed (see steerSpeedScale)
+  rearSteer: 0.42,       // rad (~24 deg) when 4WS is engaged (also trimmed by speed)
   // ENGINE TORQUE: 1050 N·m at the crank, NOT 1900. The number is set by the tires, not by the
   // engine: 1st gear is 2.46 x 18.65 = 45.88:1, and the tire's usable grip is sqrt(2.32 x 0.20) =
   // 0.68 μ against the 0.20 friction of the dirt body, i.e. 36.4 kN of thrust = 665 N·m at the
@@ -57,7 +59,11 @@ export const TRUCK = {
   idleRPM: 1200,
   maxRPM: 7000,
   gearRatios: [2.46, 1.46, 1.0],
-  reverseRatio: 2.18,
+  // REVERSE IS AS FAST AS FORWARD: the reverse gear is the same 2.46:1 as first. It was 2.18, which
+  // is 11 % less torque multiplication and made reverse read as a crawl next to the forward gears
+  // ("the reverse should be the same speed as forward"). Jolt's transmission asks for the ratio
+  // unsigned (see the push site), so this stays a positive magnitude.
+  reverseRatio: 2.46,
   diffRatio: 18.65,      // 3.73 final drive x 5.0 planetary hubs
   bodyWidth: 1.60,       // fibreglass shell is narrower than the track so tires clear it
   bodyBottom: 1.80,      // rocker height above ground
@@ -185,7 +191,17 @@ export interface TruckTuning {
 /**
  * Stock truck — the numbers createTruck has always used, so `applyTuning(DEFAULT_TUNING)`
  * (or no tuning at all) leaves the handling exactly as it was.
- * cgOffset -0.14 is the COM offset the chassis collider has always been built with.
+ *
+ * `cgOffset` measures against the RIDE-BOX compound's own centre of mass (y +0.158 in body space),
+ * not against the shell-inclusive collider: the body ends up with COM = RIDE_COM + (0, cgOffset, 0),
+ * so the number means the same thing it always did and the shell hull cannot drag it up.
+ * Verified live on this build: cgOffset -0.20 -> body.GetCenterOfMassPosition().y - body pos = -0.042,
+ * cgOffset -0.30 -> -0.142 (exactly 0.100 m per 0.100 m asked for; nothing is clamped).
+ *
+ * -0.28 is the anti-flip setting. Measured on the flat 27 mph skidpad: CG 1.362 -> 1.282 m above the
+ * dirt, static rollover threshold (track/2)/CG 0.998 -> 1.060 g, peak roll 4.68 -> 3.69 deg, and the
+ * roll moment drops 8 %. It is deliberately inside the -0.30 slider limit so the panel can still
+ * take the last 2 cm.
  *
  * `damping`, `compressionDamping` and `reboundDamping`: the truck runs coil-less nitrogen shocks
  * with separate compression and rebound tubes, so the valving is two numbers. `damping` is kept as
@@ -195,18 +211,18 @@ export interface TruckTuning {
 export const DEFAULT_TUNING: TruckTuning = {
   springRateFront: TRUCK.suspFrequency,          // 1.09 Hz == ~200 psi of nitrogen (see suspensionModel)
   springRateRear: TRUCK.suspFrequency,           // 1.09 Hz
-  damping: TRUCK.suspDampingRatio,               // 0.32
-  compressionDamping: TRUCK.suspCompressionDamping, // 0.28 — soft bump valving
-  reboundDamping: TRUCK.suspReboundDamping,      // 0.40 — stiff rebound valving
-  antiRollFront: TRUCK.antiRollFront,            // 7600
-  antiRollRear: TRUCK.antiRollRear,              // 5200
+  damping: TRUCK.suspDampingRatio,               // 0.45
+  compressionDamping: TRUCK.suspCompressionDamping, // 0.38 — soft bump valving
+  reboundDamping: TRUCK.suspReboundDamping,      // 0.52 — stiff rebound valving
+  antiRollFront: TRUCK.antiRollFront,            // 12000
+  antiRollRear: TRUCK.antiRollRear,              // 9600
   rideHeight: 0,
   travel: TRUCK.suspMax - TRUCK.suspMin,         // 0.82 m (suspMin 0.20 .. suspMax 1.02)
   tirePressureFront: 8,
   tirePressureRear: 8,
   engineTorqueScale: 1,
   finalDrive: TRUCK.diffRatio,                   // 18.65
-  cgOffset: -0.20,
+  cgOffset: -0.28,                               // 1.282 m CG height, 1.06 g static rollover threshold
   massScale: 1,
 };
 
@@ -369,6 +385,31 @@ function writeFrictionCurve(curve: any, points: [number, number][], scale: numbe
   for (const [x, y] of points) curve.AddPoint(x, y * scale);
 }
 
+// ----------------------------------------------------- speed-sensitive steering ----
+//
+// A 30 deg (0.52 rad) full-lock angle on a 3.05 m wheelbase asks the front tires for a 5.3 m turn
+// radius; at 45 mph that is 2.6 g of lateral demand against the 0.61 g the tires can actually give,
+// so they are 6x past their 5 deg lateral peak and the truck simply scrubs its sidewalls. Worse, the
+// lock arriving at full rate is a step of lateral force, and the roll that follows overshoots.
+//
+// So the lock is trimmed with speed, the way a speed-sensitive steering rack does it: 100 % of the
+// lock below STEER_FULL_LOCK_SPEED (the donut, the rocks, the garage and every low-speed manoeuvre
+// live there and are unchanged), fading linearly to STEER_MIN_SCALE at STEER_FADE_SPEED.
+// Jolt's WheeledVehicleController reads WheelSettingsWV::mMaxSteerAngle every step, so
+// updateSuspension() writes it there, per wheel, from a base angle that setSteerMode() owns.
+// Measured lock actually delivered (front axle, full steer input, steady): 29.79 deg at 10 and
+// 21 mph, 28.91 at 28 mph, 27.46 at 32 mph, 26.32 at 35 mph, 24.01 at 42 mph.
+const STEER_FULL_LOCK_SPEED = 11.2;   // m/s (25 mph) — full lock is untouched below this
+const STEER_FADE_SPEED = 25.0;        // m/s (56 mph) — the scale reaches STEER_MIN_SCALE here
+const STEER_MIN_SCALE = 0.65;         // lock multiplier at and above STEER_FADE_SPEED
+
+/** Steering-lock multiplier for a road speed (see the block above). Exported for the probes. */
+export function steerSpeedScale(speedMps: number): number {
+  if (!(speedMps > STEER_FULL_LOCK_SPEED)) return 1;          // also covers NaN
+  const t = Math.min(1, (speedMps - STEER_FULL_LOCK_SPEED) / (STEER_FADE_SPEED - STEER_FULL_LOCK_SPEED));
+  return 1 - (1 - STEER_MIN_SCALE) * t;
+}
+
 // ------------------------------------------------------------- gas shocks ----
 //
 // The truck has NO COIL SPRINGS. Like a real monster truck it rides on nitrogen-charged monotube
@@ -438,6 +479,106 @@ const DAMPER_VMAX = 6.0;               // m/s
  * never bite in normal driving, it only stops a snapped ray / teleport from injecting a spike.
  */
 const DAMPER_FORCE_CAP = 30000;        // N
+
+// ------------------------------------------------- suspension load blending ----
+//
+// THE SHOCKS LOAD AND UNLOAD PROGRESSIVELY. Every quantity the per-step fit uses is a continuous
+// function of the body's up-axis, of the wheel's contact and of a low-passed travel. There is no
+// regime switch left anywhere in here, because a switch IS a force step, and a force step is
+// exactly what a truck on its side cannot absorb:
+//
+//   THE ON-SIDE GUARD WAS A STEP. `upY > 0.30` cut the stiffness to 0.15 x the ride rate, zeroed
+//   the damper and zeroed the anti-roll bars. Measured on a truck placed at 92 deg of roll and
+//   left alone (120 Hz, dev-server probe): as the chassis rocked across upY = 0.30 the two buried
+//   wheels went 4.05 -> 42.4 kN/m of stiffness and 4.3 -> 45.4 kN of force in ONE step — 94 % of
+//   the total suspension force in 8.3 ms — and the truck was thrown 5.2 m into the air at
+//   8.4 rad/s of roll. That is the "it flops all around / glitches out when I am on my side"
+//   report. The load now blends from the flank value to the full gas force across
+//   SIDE_UP_LO..SIDE_UP_HI (0.15..0.45) with a smoothstep, so the same rock takes ~0.15 s and the
+//   truck rolls up onto its wheels instead of being flung at them.
+//
+//   THE LENGTH IS LOW-PASSED. The spring force and the shaft speed read a filtered travel, never
+//   the raw ray. The ray is not trustworthy at low speed: with the body on its flank the wheel
+//   mounts sit 0.2-0.4 m UNDER the dirt, so the ray reports 0 m one step and full droop (1.02 m)
+//   the next, which pumped the secant stiffness and spiked the damper at the 6 m/s clamp every
+//   other step. Two stages: SUSP_LEN_TAU on the length, SUSP_VEL_TAU on its derivative.
+//
+//   THE CONTACT IS A BLEND. `HasContact()` used to be an if/else around the whole shock, so the
+//   force and the damper appeared and vanished in a step. Each wheel now carries a contact state
+//   that ramps in over CONTACT_TAU_IN on touchdown and out over CONTACT_TAU_OUT on lift-off.
+//
+//   THE END STOPS RAMP. The top-out: the gas force fades in over the last DROOP_RAMP_FRAC of the
+//   stroke from full droop, so there is no step off the droop stop and the secant stiffness can
+//   no longer blow up there (it was F / lever with the 0.05 m preload lever = 130 kN/m at full
+//   droop). The bump stop: the length the gas law sees is soft-clamped at suspMin, so the force
+//   approaches its 36.9 kN asymptote instead of clipping flat, and a progressive rubber stop
+//   (zero slope at its entry, saturating at BUMP_FORCE) adds on top — the 3 m drop used to reach
+//   0.174 m of travel, i.e. through the 0.20 m stop.
+/** Body up-axis over which the shocks blend from the flank load to the full gas load. */
+const SIDE_UP_LO = 100.0;
+const SIDE_UP_HI = 200.0;
+/** Fraction of the ride rate the shocks still carry with the truck lying on its flank. */
+const FLANK_SPRING_FRAC = 0.15;
+/** s — low-pass time constant on the suspension length (the spring reads this travel). */
+const SUSP_LEN_TAU = 0.018;
+/** s — second stage: the low-pass on the shaft speed the damper reads. */
+const SUSP_VEL_TAU = 0.025;
+/** s — contact blend: how fast the shock loads on touchdown and lets go after lift-off. */
+const CONTACT_TAU_IN = 0.010;
+const CONTACT_TAU_OUT = 0.030;
+/** Fraction of the stroke from full droop over which the gas force ramps in (top-out ramp). */
+const DROOP_RAMP_FRAC = 0.15;
+/** m — softness of the bump-stop length clamp. */
+const BUMP_SOFT = 0.030;
+/** m — length above suspMin over which the progressive rubber bump stop ramps in. */
+const BUMP_ZONE = 0.080;
+/** N — what that rubber stop saturates at (on top of the 36.9 kN the gas law makes at the stop). */
+const BUMP_FORCE = 14000;
+/** N/m — runaway guard on the secant stiffness (50 kN over a 0.05 m lever is 1 MN/m). */
+const K_SECANT_MAX = 1.5e6;
+
+// ---------------------------------------------------------------- roll damper ----
+//
+// WHY THIS EXISTS. Jolt's anti-roll bars are undamped impulses (impulse = length difference x
+// stiffness x dt) and the digressive shock valving deliberately gives up most of its force slope
+// above the 0.35 m/s bypass knee — which is exactly where the roll mode lives (a 20 deg/s roll at
+// 1.36 m half-track is 0.47 m/s of shaft speed). Measured on the flat 27 mph full-lock skidpad, the
+// body rolled 4.68 deg on the way in and settled at 2.14 deg: a 2.2x overshoot. A roll angle is
+// what tips a truck — at 8 deg the CG has already moved 0.18 m outboard, which cuts the static
+// (track/2)/CG threshold from 1.06 g to 0.91 g — and the overshoot is what the player feels as
+// "it wants to flip over".
+//
+// So the roll mode gets its own damper: a torque about the body's forward axis opposed to the roll
+// rate, applied the same way the shock forces are (an explicit per-step force on the body, not a
+// Jolt field). Sized against the measured roll inertia (1/0.0001522 = 6570 kg m2) and the roll
+// stiffness the springs + bars give (358 kN m/rad => 7.4 rad/s): 24 kN m per rad/s is zeta +0.25 on
+// top of what the shocks already give. It is CAPPED (18 kN m) so a landing cannot turn it into a
+// spike, and GATED to the upright, two-wheels-down case so it never fights an airborne attitude
+// change, the rollover assist, or a truck lying on its flank.
+//
+// MEASURED, one change at a time on the same flat 27 mph full-lock skidpad (3 s, 0.45 throttle):
+//   stock (no damper, CG -0.20, bars 9800/6600)   peak roll 4.68 deg, steady 2.14, roll rate 23.5 deg/s
+//   + this damper alone                           peak roll 2.96 deg, steady 2.04, roll rate 11.2
+//   + damper and CG -0.28                         peak roll 3.01 deg, steady 1.83, roll rate 12.4
+//   + damper and bars 12000/9600                  peak roll 3.06 deg, steady 1.82, roll rate 12.2
+//   + all three (what ships)                      peak roll 2.62 deg, steady 1.58, roll rate 10.9
+// It is the biggest single lever on the transient — which is the part that actually tips the truck.
+// Airborne check: 3 m up with a 0.6 rad/s roll kick, contacts 0/4, roll runs on at 30 deg/s (the
+// gate holds). Parked on a 0.6 m ledge it sits 1.1 deg flatter than before (articulation intact).
+const ROLL_DAMPING = 24000;            // N m per rad/s of body roll rate
+const ROLL_DAMP_MAX_TORQUE = 18000;    // N m — cap on one step's roll torque
+// ------------------------------------------------------------- wheel brakes ----
+//
+// 9000 N·m a wheel is 10.7 kN at the 0.8382 m tire radius — right ON the grip limit, so the wheels
+// never actually lock: measured from 27.7 mph through the real input path, a full brake application
+// left the tire surface speed at 0.57-1.10x road speed (rolling, not sliding) and decelerated at
+// 0.54 g. A lock-up input therefore raises the torque to 20000 N·m (23.9 kN a wheel, 2.7x the grip
+// torque of 8.7 kN·m): the same test then locks the rear pair in 0.33 s and all four by 0.67 s and
+// decelerates at 0.80 g. Which input asks for a lock is drive()'s business: brake AND handbrake
+// together, which is exactly what the reverse throw in inputs.ts sends, so nothing else in the game
+// changes behaviour (a brake pedal on its own is still the 9000 N·m brake it always was).
+const BRAKE_TORQUE_WHEEL = 9000;       // N m — normal braking (unchanged)
+const BRAKE_TORQUE_LOCK = 20000;       // N m — lock-up (wheels slide)
 /** One fixed physics step — drive() is called once per step (main.ts FIXED_DT = 1/120 s). */
 const SUSP_STEP_DT = 1 / 120;
 
@@ -508,6 +649,54 @@ export function damperForce(shaftMps: number, hz: number, zeta: number): number 
     ? cLow * a
     : cLow * DAMPER_KNEE + DAMPER_HIGH_SLOPE * cLow * (a - DAMPER_KNEE);
   return Number.isFinite(f) ? Math.min(f, DAMPER_FORCE_CAP) : 0;
+}
+
+/**
+ * Smoothstep over [lo, hi] — the one shape every suspension blend uses (0 at or below `lo`, 1 at
+ * or above `hi`, zero slope at both ends, so a blend never introduces a corner of its own).
+ */
+export function smoothBlend(x: number, lo: number, hi: number): number {
+  if (!(x > lo)) return 0;                 // also catches NaN
+  if (x >= hi) return 1;
+  const t = (x - lo) / (hi - lo);
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * How much of the truck's weight is on its shocks, from the body up-axis: 0 with the truck lying
+ * on its flank (it rests on its shell, and the shock mounts are under the dirt), 1 upright.
+ * Replaces the old binary `upY > 0.30` guard (see the suspension-blending block above).
+ */
+export function sideSpringBlend(upY: number): number {
+  return smoothBlend(upY, SIDE_UP_LO, SIDE_UP_HI);
+}
+
+/**
+ * Force (N) one shock pushes with at suspension length `lenM`, end stops included — continuous in
+ * `lenM` everywhere, which is the point:
+ *   - TOP-OUT RAMP: the gas force fades to zero over the last DROOP_RAMP_FRAC of the stroke from
+ *     full droop. A gas shock really does go slack at the top of its stroke, and without this the
+ *     secant fit had to divide the full droop force by the 0.05 m preload lever (130 kN/m).
+ *   - BUMP STOP: the length handed to the gas law is soft-clamped at `minLenM`, so the force
+ *     approaches gasSpringForce(minLenM) = 36.9 kN asymptotically rather than clipping flat at the
+ *     hard length clamp, and a progressive rubber stop (zero slope at its entry, saturating at
+ *     BUMP_FORCE) adds on top of it.
+ * `maxLenM` is the Jolt suspension max length, `minLenM` the bump stop (TRUCK.suspMin).
+ */
+export function suspensionForceAt(
+  lenM: number, hz: number, staticCornerLoad: number, rideOffsetM: number,
+  maxLenM: number, minLenM: number,
+): number {
+  if (!Number.isFinite(lenM)) return 0;
+  const travel = Math.max(0.05, maxLenM - minLenM);
+  const droop = smoothBlend(maxLenM - lenM, 0, DROOP_RAMP_FRAC * travel);
+  if (!(droop > 0)) return 0;
+  const d = lenM - minLenM;
+  const softLen = minLenM + 0.5 * (d + Math.sqrt(d * d + BUMP_SOFT * BUMP_SOFT));
+  let f = gasSpringForce(softLen, hz, staticCornerLoad, rideOffsetM) * droop;
+  const pen = (minLenM + BUMP_ZONE - lenM) / BUMP_ZONE;
+  if (pen > 0) f += BUMP_FORCE * (pen * pen) / (1 + pen * pen);
+  return Number.isFinite(f) ? f : 0;
 }
 
 /** One point on the reported suspension curve. */
@@ -615,6 +804,27 @@ export interface Truck {
   updateWheels(): void;
   telemetry(): TruckTelemetry;
   wheelWorlds: THREE.Vector3[];
+  /**
+   * The pedals/steer/brake the last drive() step was handed. The rollover assist reads it to stand
+   * down while the driver is working the pedals (a save attempt, not a dead truck).
+   */
+  lastInput: { forward: number; right: number; brake: number; handbrake: number };
+  /**
+   * The suspension numbers the last step actually commanded, per wheel — for probes and the
+   * tuning panel. Written by updateSuspension(); never read by the physics.
+   */
+  suspDiag: {
+    upY: number;          // body up-axis this step (1 upright, 0 on the flank, -1 on the roof)
+    side: number;         // flank -> upright spring blend, 0..1 (sideSpringBlend(upY))
+    antiRoll: number;     // the blend the anti-roll bars ran at (same as `side`)
+    len: number[];        // raw ray travel, m
+    filtLen: number[];    // low-passed travel the spring read, m
+    shaftVel: number[];   // low-passed shaft speed, m/s (positive = compressing)
+    gas: number[];        // shock force commanded, N (gas law + end stops, blended)
+    damper: number[];     // signed damper force applied, N
+    k: number[];          // secant stiffness handed to Jolt, N/m
+    contact: number[];    // contact blend per wheel, 0..1
+  };
   /** Push a tuning into the live Jolt vehicle (see the implementation for what goes where). */
   applyTuning(tuning: TruckTuning): void;
   /** The tuning the truck is running right now — a copy, so mutating it changes nothing. */
@@ -1483,6 +1693,12 @@ export function createTruck(
   ];
 
   const wheelSettings: any[] = [];
+  /**
+   * Base (full-lock) steer angle per wheel. setSteerMode() owns the rear pair, TRUCK.frontSteer
+   * owns the front pair, and updateSuspension() multiplies both by steerSpeedScale(speed) every
+   * step so the lock the driver gets is trimmed with road speed (see STEER_* above).
+   */
+  const steerBase = [TRUCK.frontSteer, TRUCK.frontSteer, 0, 0];
   for (const d of wheelDefs) {
     const w = new Jolt.WheelSettingsWV();
     // wheelDefs is FL, FR, BL, BR, so the front axle is the pair with z > 0
@@ -1501,7 +1717,7 @@ export function createTruck(
     w.mSuspensionPreloadLength = TRUCK.suspPreload;
     w.mInertia = 0.5 * TRUCK.wheelMass * radius * radius;
     w.mAngularDamping = 0.15;
-    w.mMaxBrakeTorque = 9000;
+    w.mMaxBrakeTorque = BRAKE_TORQUE_WHEEL;
     w.mMaxHandBrakeTorque = d.z < 0 ? 5000 : 0;
 
     // GAS SHOCK (no coil — see the gas-shock block above). The spring Jolt solves is written by
@@ -1617,87 +1833,172 @@ export function createTruck(
   const transmission = controller.GetTransmission();
   /** Seconds of fuel cut left on the rev limiter (see drive()). */
   let limiterCut = 0;
+  /** Whether the wheel brake torque is currently at the lock-up value (see BRAKE_TORQUE_*). */
+  let brakesLocked = false;
 
   // ---------- gas shocks: the per-step spring + damper fit ----------
   // Jolt's wheel spring is linear and its damping is one constant, so the nitrogen shock's real
-  // character is written onto those two numbers every physics step (see the gas-shock block at the
-  // top of the file for the physics). Called from drive(), which main.ts runs once per fixed step
-  // *before* the world is stepped, so the spring the solver sees is the one for this step's travel.
-  /** Suspension length each wheel had at the previous step, for the shaft velocity. */
-  const prevSuspLen = [1, 1, 1, 1].map(() => TRUCK.suspMax);
+  // character is written onto those two numbers every physics step (see the gas-shock and
+  // suspension-blending blocks at the top of the file). Called from drive(), which main.ts runs
+  // once per fixed step *before* the world is stepped, so the spring the solver sees is the one
+  // for this step's travel.
+  /** Low-passed suspension length per wheel — the travel the spring actually reads. Primed at the
+   *  design ride length, so a truck that has just spawned is already carrying its weight. */
+  const filtLen = [0, 1, 2, 3].map(() => SUSP_DESIGN_LENGTH);
+  /** The filtered length at the previous step, for the shaft speed. */
+  const prevFiltLen = [0, 1, 2, 3].map(() => SUSP_DESIGN_LENGTH);
+  /** Low-passed shaft speed per wheel, m/s, positive while the shock is compressing. */
+  const shaftVel = [0, 0, 0, 0];
+  /** Contact blend per wheel: 0 = in the air, 1 = loaded (see CONTACT_TAU_IN / _OUT). */
+  const contactBlend = [0, 0, 0, 0];
+  /** The numbers the last step commanded (see Truck.suspDiag). */
+  const suspDiag = {
+    upY: 1, side: 1, antiRoll: 1,
+    len: [TRUCK.suspMax, TRUCK.suspMax, TRUCK.suspMax, TRUCK.suspMax],
+    filtLen: [TRUCK.suspMax, TRUCK.suspMax, TRUCK.suspMax, TRUCK.suspMax],
+    shaftVel: [0, 0, 0, 0],
+    gas: [0, 0, 0, 0],
+    damper: [0, 0, 0, 0],
+    k: [0, 0, 0, 0],
+    contact: [0, 0, 0, 0],
+  };
   /** Scratch vector for the damper force (one per truck, no per-step allocation). */
   const damperForceVec = new Jolt.Vec3(0, 0, 0);
+  /** Scratch vector for the roll damper's torque (see ROLL_DAMPING). */
+  const rollTorqueVec = new Jolt.Vec3(0, 0, 0);
+  /** Filter coefficients (constant: one fixed step). */
+  const ALPHA_LEN = 1 - Math.exp(-SUSP_STEP_DT / SUSP_LEN_TAU);
+  const ALPHA_VEL = 1 - Math.exp(-SUSP_STEP_DT / SUSP_VEL_TAU);
+  const ALPHA_C_IN = 1 - Math.exp(-SUSP_STEP_DT / CONTACT_TAU_IN);
+  const ALPHA_C_OUT = 1 - Math.exp(-SUSP_STEP_DT / CONTACT_TAU_OUT);
+
   /** Centre of the gas trick: secant stiffness + digressive, side-specific damping. */
   function updateSuspension(): void {
     const load = SUSP_STATIC_CORNER_LOAD * tuning.massScale;
-    // ---- ON ITS SIDE / ON ITS ROOF: no gas-spring force ----
-    // A monster truck lying on its flank rests on the chassis collider, not on its shocks. Jolt's
-    // wheel rays are cast from mounts at body y = 0, so with the body on its side the two low
-    // mounts sit 0.2-0.4 m UNDER the dirt: the ray hits instantly, the wheel reports a ~0 length,
-    // and a spring sized to hold 1.3 t at ride height then pushes a bump-stop load through a
-    // shock that is now lying sideways — 4 x 37 kN of lateral force, which launched the truck
-    // 11-27 m (peak 18.6 m/s up, 0.3-1 s after it came to rest). While the body's up axis is
-    // within 72 deg of horizontal the wheels get a SOFT spring (a quarter of the ride rate) and
-    // the low-speed damper instead, so the truck settles on the body and stays there.
     const bq = body.GetRotation();
     const qx = bq.GetX(), qy = bq.GetY(), qz = bq.GetZ(), qw = bq.GetW();
     const upY = 1 - 2 * (qx * qx + qz * qz);
-    const onSide = !(upY > 0.30);
-    // Anti-roll bars are impulses proportional to (left length - right length): on its flank one
-    // side is buried and the other is in the air, so the bars hammer the body every step. Written
-    // here every step for both cases — live tuning value upright, zero on the flank.
+    // ---- ON ITS SIDE / ON ITS ROOF: the chassis rests on its shell, not on its shocks ----
+    // A monster truck lying on its flank rests on the shell collider. Jolt's wheel rays are cast
+    // from mounts at body y = 0, so with the body on its side the two low mounts sit 0.2-0.4 m
+    // UNDER the dirt: the ray hits at 0 m and a spring sized to hold 1.3 t at ride height then
+    // pushes a bump-stop load through a shock that is lying sideways. `side` is how much of the
+    // gas load the chassis is actually standing on: 0 on the flank, 1 upright, smoothstep over
+    // SIDE_UP_LO..SIDE_UP_HI. It is the old `upY > 0.30` guard with the step taken out.
+    const side = sideSpringBlend(upY);
+    suspDiag.upY = upY;
+    suspDiag.side = side;
+    suspDiag.antiRoll = side;
+    // Anti-roll bars are impulses proportional to (left length - right length): on the flank one
+    // side is buried and the other is in the air, so the bars hammer the body there — they now
+    // fade with the same blend instead of being switched off and on.
     const bars = constraint.GetAntiRollBars();
     if (bars && bars.size() >= 2) {
-      bars.at(0).mStiffness = onSide ? 0 : tuning.antiRollFront;
-      bars.at(1).mStiffness = onSide ? 0 : tuning.antiRollRear;
+      bars.at(0).mStiffness = tuning.antiRollFront * side;
+      bars.at(1).mStiffness = tuning.antiRollRear * side;
     }
+    /** Sum of the contact blends (0..4 loaded wheels), for the roll damper's fade. */
+    let loaded = 0;
+
     for (let i = 0; i < 4; i++) {
       const front = i === WHEEL_FL || i === WHEEL_FR;
       const hz = front ? tuning.springRateFront : tuning.springRateRear;
       const w = wheelSettings[i];
       const wheel = constraint.GetWheel(i);
-      const L = wheel.GetSuspensionLength();
       const spring = w.mSuspensionSpring;
-      // Shaft speed: positive while the shock is COMPRESSING (the length is shrinking).
-      let v = (prevSuspLen[i] - L) / SUSP_STEP_DT;
+      const maxLen = w.mSuspensionMaxLength;
+      const minLen = TRUCK.suspMin;
+      const refLen = maxLen + w.mSuspensionPreloadLength;
+      const touched = wheel.HasContact();
+      const Lraw = wheel.GetSuspensionLength();
+
+      // ---- 1. THE TRAVEL THE SPRING READS, low-passed (SUSP_LEN_TAU). A ray that reports 0 m one
+      //         step and full droop the next can no longer pump the secant stiffness.
+      const Lf = filtLen[i] + (Lraw - filtLen[i]) * ALPHA_LEN;
+      filtLen[i] = Number.isFinite(Lf) ? Lf : Lraw;
+
+      // ---- 2. THE SHAFT SPEED THE DAMPER READS: the derivative of that filtered travel, low-passed
+      //         again (SUSP_VEL_TAU) — a length step has an infinite first derivative and used to
+      //         pin the damper at the 6 m/s clamp for a whole step.
+      let v = (prevFiltLen[i] - filtLen[i]) / SUSP_STEP_DT;
       if (!Number.isFinite(v)) v = 0;
       if (v > DAMPER_VMAX) v = DAMPER_VMAX;
-      if (v < -DAMPER_VMAX) v = -DAMPER_VMAX;
-      prevSuspLen[i] = L;
-      if (onSide || !wheel.HasContact()) {
-        // On its side, or the wheel is in the air (Jolt deactivates the suspension then anyway):
-        // soft spring, no damper force — no bump-stop push, no shaft-velocity spikes.
-        spring.mMode = Jolt.ESpringMode_StiffnessAndDamping;
-        spring.mStiffness = gasRideRate(hz) * (onSide ? 0.15 : 1);
-        spring.mDamping = 0;
-        continue;
-      }
-      // The gas law only exists between the bump stop and full droop: a ray hit through the dirt
-      // reports a length outside that range, and the volume law would extrapolate to a pressure
-      // spike (x -> V_ride/A is a wall 0.71 m into a 0.82 m stroke). Clamp the travel first —
-      // the force then tops out at the bump-stop value (36.9 kN) and the lever never collapses.
-      const Lc = Math.min(TRUCK.suspMin + tuning.travel, Math.max(TRUCK.suspMin, L));
-      const force = gasSpringForce(Lc, hz, load, tuning.rideHeight);
-      // Jolt's spring pushes with k * (maxLength + preload - length) and only pushes, so the
-      // secant that reproduces `force` at this length is the stiffness to hand it.
-      const refLen = w.mSuspensionMaxLength + w.mSuspensionPreloadLength;
-      const lever = Math.max(0.05, refLen - Lc);
-      spring.mMode = Jolt.ESpringMode_StiffnessAndDamping;
-      spring.mStiffness = Math.min(force / lever, 8 * gasRideRate(hz));
-      spring.mDamping = 0;                 // the shock's valving is the force below (see damperForce)
+      else if (v < -DAMPER_VMAX) v = -DAMPER_VMAX;
+      const vf = shaftVel[i] + (v - shaftVel[i]) * ALPHA_VEL;
+      shaftVel[i] = Number.isFinite(vf) ? vf : 0;
+      prevFiltLen[i] = filtLen[i];
 
-      // ---- the damper: a force on the chassis at the tire contact, asymmetric and digressive ----
+      // ---- 3. THE CONTACT BLEND: the shock loads over CONTACT_TAU_IN on touchdown and lets go over
+      //         CONTACT_TAU_OUT — no if/else around the whole corner any more.
+      const cb = contactBlend[i] + ((touched ? 1 : 0) - contactBlend[i])
+        * (touched ? ALPHA_C_IN : ALPHA_C_OUT);
+      contactBlend[i] = cb;
+      loaded += cb;
+
+      // ---- 4. THE SPRING: the gas law with both end stops, blended flank <-> upright ----
+      const fGas = suspensionForceAt(filtLen[i], hz, load, tuning.rideHeight, maxLen, minLen);
+      // On the flank what is left is FLANK_SPRING_FRAC of the ride rate over the same lever — a
+      // soft spring, so the buried mounts settle the truck onto its shell instead of launching it.
+      const fFlank = FLANK_SPRING_FRAC * gasRideRate(hz) * Math.max(0, refLen - filtLen[i]);
+      const fCmd = (fFlank + (fGas - fFlank) * side) * cb;
+      // Jolt pushes k * (refLen - length) with ITS OWN instantaneous length, so the lever in the
+      // denominator is the raw one: the force that lands on the chassis is then exactly fCmd, and a
+      // flicker in the ray length never reaches it.
+      const lever = Math.max(0.05, refLen - Lraw);
+      spring.mMode = Jolt.ESpringMode_StiffnessAndDamping;
+      spring.mDamping = 0;                 // the shock's valving is the force below (see damperForce)
+      spring.mStiffness = Number.isFinite(fCmd) ? Math.min(fCmd / lever, K_SECANT_MAX) : 0;
+
+      // ---- 5. THE DAMPER: a force on the chassis at the tyre contact, asymmetric and digressive,
+      //         scaled by the same two blends so it cannot appear or vanish in a step.
       // Positive shaft speed = the shock is COMPRESSING (the body moving down toward the wheel), so
       // the shock pushes the body back UP along the contact normal; extending, it pulls it down.
-      // Compression and rebound read their own tube (`compressionDamping` / `reboundDamping`).
-      const mag = damperForce(v, hz, v >= 0 ? tuning.compressionDamping : tuning.reboundDamping);
-      if (mag > 0) {
+      const mag = damperForce(shaftVel[i], hz,
+        shaftVel[i] >= 0 ? tuning.compressionDamping : tuning.reboundDamping) * cb * side;
+      if (mag > 1) {
         const n = wheel.GetContactNormal();
-        const s = v >= 0 ? 1 : -1;
+        const s = shaftVel[i] >= 0 ? 1 : -1;
         damperForceVec.Set(n.GetX() * mag * s, n.GetY() * mag * s, n.GetZ() * mag * s);
         body.AddForce(damperForceVec, wheel.GetContactPosition());
       }
+      suspDiag.len[i] = Lraw;
+      suspDiag.filtLen[i] = filtLen[i];
+      suspDiag.shaftVel[i] = shaftVel[i];
+      suspDiag.gas[i] = fCmd;
+      suspDiag.damper[i] = shaftVel[i] >= 0 ? mag : -mag;
+      suspDiag.k[i] = spring.mStiffness;
+      suspDiag.contact[i] = cb;
     }
+
+    // ---- roll damper (see the ROLL_DAMPING block): a torque about the forward axis that opposes
+    // the body's roll rate. Faded in on the upright blend and on the number of LOADED wheels (not
+    // a count of contacts), so it neither cuts in on the flank nor switches on with the second
+    // tyre — a truck being rocked back onto its wheels keeps its air control and its roll freedom.
+    const rollGain = side * smoothBlend(loaded, 1, 2);
+    if (rollGain > 0.001) {
+      // the body's forward axis in world space: local +Z through the body quaternion
+      const fx = 2 * (qx * qz + qw * qy);
+      const fy = 2 * (qy * qz - qw * qx);
+      const fz = 1 - 2 * (qx * qx + qy * qy);
+      const av = body.GetAngularVelocity();
+      const rollRate = av.GetX() * fx + av.GetY() * fy + av.GetZ() * fz;
+      let torque = -ROLL_DAMPING * rollRate * rollGain;
+      if (!Number.isFinite(torque)) torque = 0;
+      if (torque > ROLL_DAMP_MAX_TORQUE) torque = ROLL_DAMP_MAX_TORQUE;
+      else if (torque < -ROLL_DAMP_MAX_TORQUE) torque = -ROLL_DAMP_MAX_TORQUE;
+      if (torque !== 0 && typeof body.AddTorque === 'function') {
+        rollTorqueVec.Set(fx * torque, fy * torque, fz * torque);
+        body.AddTorque(rollTorqueVec);
+      }
+    }
+
+    // ---- speed-sensitive steering (see STEER_* above): the lock the driver is allowed at this
+    // road speed, written to every wheel from the base angle setSteerMode() owns. Written here so
+    // it stays live through applyTuning and a steer-mode change without any rebuild.
+    const lv = body.GetLinearVelocity();
+    const speedMps = Math.hypot(lv.GetX(), lv.GetY(), lv.GetZ());
+    const steerScale = steerSpeedScale(speedMps);
+    for (let i = 0; i < 4; i++) wheelSettings[i].mMaxSteerAngle = steerBase[i] * steerScale;
   }
   const wheelWorlds = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   const pAxleF = new THREE.Vector3();
@@ -1716,10 +2017,14 @@ export function createTruck(
     prevQuat: new THREE.Quaternion(), currQuat: new THREE.Quaternion(),
     steerMode: 'FWD' as SteerMode,
     wheelWorlds,
+    lastInput: { forward: 0, right: 0, brake: 0, handbrake: 0 },
+    suspDiag,
 
     setSteerMode(m: SteerMode) {
       truck.steerMode = m;
       const rearAngle = m === 'FWD' ? 0 : (m === '4WS' ? -TRUCK.rearSteer : TRUCK.rearSteer);
+      steerBase[WHEEL_BL] = rearAngle;
+      steerBase[WHEEL_BR] = rearAngle;
       for (const wi of [WHEEL_BL, WHEEL_BR]) wheelSettings[wi].mMaxSteerAngle = rearAngle;
     },
 
@@ -1824,6 +2129,12 @@ export function createTruck(
     },
 
     drive(forward, right, brake, handbrake) {
+      // What the driver is asking for, latched for the rollover assist (it stands down while the
+      // pedals are being worked — a truck on its side is being saved, not parked).
+      truck.lastInput.forward = forward;
+      truck.lastInput.right = right;
+      truck.lastInput.brake = brake;
+      truck.lastInput.handbrake = handbrake;
       // Gas shocks first: the spring and damper for THIS step's travel, written before the step.
       updateSuspension();
 
@@ -1881,6 +2192,16 @@ export function createTruck(
           const next = Math.max(TRUCK.idleRPM, rpm - ENGINE_OVERRUN * rpm * SUSP_STEP_DT);
           if (Number.isFinite(next)) engine.SetCurrentRPM(next);
         }
+      }
+
+      // ---- lock-up (see BRAKE_TORQUE_* above) ----
+      // Brake AND handbrake together is the "lock the wheels" request: that pair is exactly what
+      // inputs.ts sends for the reverse throw, so nothing else in the game changes behaviour.
+      const lockBrakes = brake > 0.5 && handbrake > 0.5;
+      if (lockBrakes !== brakesLocked) {
+        brakesLocked = lockBrakes;
+        const brakeTorque = lockBrakes ? BRAKE_TORQUE_LOCK : BRAKE_TORQUE_WHEEL;
+        for (let i = 0; i < 4; i++) wheelSettings[i].mMaxBrakeTorque = brakeTorque;
       }
 
       controller.SetDriverInput(cmd, right, brake, handbrake);

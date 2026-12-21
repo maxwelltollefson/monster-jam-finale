@@ -1,0 +1,119 @@
+{
+  "body": {
+    "family": "zombie",
+    "label": "Zombie",
+    "body": "assets/models/trucks/bodies/zombie/body.glb",
+    "baseSkin": "BM_Skin_Zombie_b.color.dds",
+    "skinMats": [
+      "BM_Body_2008CustomZombie",
+      "BM_Body_2008CustomZombie_Extras"
+    ],
+    "bodySource": "2008CustomZombie/2008CustomZombie.dae",
+    "lengthM": 5.18,
+    "tris": 59993,
+    "bytes": 2203396,
+    "note": "Zombie (2008CustomZombie). The livery paints two atlases - the body and its extras - so the catalog row carries a skinsByMaterial pair. Baked base livery = Zombie.",
+    "migratedFrom": "assets/models/trucks/zombie/body.glb"
+  },
+  "report": {
+    "note": "body built before the body/skin split; migrated by copying the verified GLB into the shared-bodies layout",
+    "materials": [
+      "BM_Body_2008CustomZombie_Extras",
+      "BM_Fiberglass",
+      "BM_Body_2008CustomZombie",
+      "BM_Lexan"
+    ],
+    "images": [
+      {
+        "name": "BM_Body_2008CustomZombie_n.normal",
+        "mime": "image/jpeg",
+        "bytes": 17256
+      },
+      {
+        "name": "BM_Skin_Zombie_Extras_b.color",
+        "mime": "image/jpeg",
+        "bytes": 215633
+      },
+      {
+        "name": "BM_Body_2008CustomZombie_Extras_n.normal",
+        "mime": "image/jpeg",
+        "bytes": 17356
+      },
+      {
+        "name": "BM_Skin_Zombie_b.color",
+        "mime": "image/jpeg",
+        "bytes": 125913
+      }
+    ],
+    "glb": {
+      "tris": 59993,
+      "verts": 37516,
+      "materials": [
+        {
+          "name": "BM_Body_2008CustomZombie_Extras",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Fiberglass",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2008CustomZombie",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Lexan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        }
+      ],
+      "images": [
+        {
+          "name": "BM_Body_2008CustomZombie_n.normal",
+          "mime": "image/jpeg",
+          "bytes": 17256
+        },
+        {
+          "name": "BM_Skin_Zombie_Extras_b.color",
+          "mime": "image/jpeg",
+          "bytes": 215633
+        },
+        {
+          "name": "BM_Body_2008CustomZombie_Extras_n.normal",
+          "mime": "image/jpeg",
+          "bytes": 17356
+        },
+        {
+          "name": "BM_Skin_Zombie_b.color",
+          "mime": "image/jpeg",
+          "bytes": 125913
+        }
+      ],
+      "bbox": {
+        "min": [
+          -1.3479,
+          -0.0004,
+          -2.59
+        ],
+        "max": [
+          1.3479,
+          1.4004,
+          2.5896
+        ]
+      },
+      "bytes": 2203396,
+      "binBytes": 2194352
+    }
+  }
+}

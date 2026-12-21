@@ -1,0 +1,186 @@
+[
+ {
+  "key": "atltrenchboxcolorb",
+  "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\glendale-wf-custom-skills\\ATLTrenchBoxColorB.dae",
+  "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\glendale-wf-custom-skills\\props\\atltrenchboxcolorb.glb",
+  "ok": true,
+  "tris": 4548,
+  "trisBefore": 4548,
+  "sizeM": [
+   7.15,
+   3.484,
+   4.271
+  ],
+  "objects": 1,
+  "bytes": 246928,
+  "materials": [
+   "DirtTrenchBoxColorB",
+   "TrenchBoxColorB",
+   "Trench_Box_Ramp_B"
+  ]
+ },
+ {
+  "key": "backfliponesided",
+  "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\glendale-wf-custom-skills\\BackflipOneSided.dae",
+  "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\glendale-wf-custom-skills\\props\\backfliponesided.glb",
+  "ok": true,
+  "tris": 576,
+  "trisBefore": 576,
+  "sizeM": [
+   5.371,
+   1.829,
+   9.153
+  ],
+  "objects": 1,
+  "bytes": 17476,
+  "materials": [
+   "Ramp_Mat.001",
+   "Ramp_Mat.003"
+  ]
+ },
+ {
+  "key": "jump_turnbox",
+  "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\glendale-wf-custom-skills\\Jump_TurnBox.dae",
+  "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\glendale-wf-custom-skills\\props\\jump_turnbox.glb",
+  "ok": true,
+  "tris": 264,
+  "trisBefore": 264,
+  "sizeM": [
+   2.374,
+   0.852,
+   2.813
+  ],
+  "objects": 1,
+  "bytes": 9588,
+  "materials": [
+   "Ramps"
+  ]
+ },
+ {
+  "key": "metalramp26",
+  "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\glendale-wf-custom-skills\\MetalRamp26.dae",
+  "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\glendale-wf-custom-skills\\props\\metalramp26.glb",
+  "ok": true,
+  "tris": 2448,
+  "trisBefore": 2448,
+  "sizeM": [
+   1.879,
+   0.479,
+   4.556
+  ],
+  "objects": 1,
+  "bytes": 126736,
+  "materials": [
+   "BM_MetalRamp",
+   "BM_MetalRamp_ConcreteBlock"
+  ]
+ },
+ {
+  "key": "mjpipe",
+  "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\glendale-wf-custom-skills\\MJPipe.dae",
+  "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\glendale-wf-custom-skills\\props\\mjpipe.glb",
+  "ok": true,
+  "tris": 256,
+  "trisBefore": 256,
+  "sizeM": [
+   4.589,
+   0.342,
+   0.339
+  ],
+  "objects": 1,
+  "bytes": 14828,
+  "materials": [
+   "MJMetalPipe"
+  ]
+ },
+ {
+  "key": "ramp_curvetoplong",
+  "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\glendale-wf-custom-skills\\Ramp_CurveTopLong.dae",
+  "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\glendale-wf-custom-skills\\props\\ramp_curvetoplong.glb",
+  "ok": true,
+  "tris": 18,
+  "trisBefore": 18,
+  "sizeM": [
+   3.716,
+   0.764,
+   5.548
+  ],
+  "objects": 1,
+  "bytes": 1856,
+  "materials": [
+   "Ramps"
+  ]
+ },
+ {
+  "key": "ramp_jammer",
+  "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\glendale-wf-custom-skills\\Ramp_Jammer.dae",
+  "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\glendale-wf-custom-skills\\props\\ramp_jammer.glb",
+  "ok": true,
+  "tris": 432,
+  "trisBefore": 432,
+  "sizeM": [
+   6.186,
+   1.717,
+   5.763
+  ],
+  "objects": 1,
+  "bytes": 11808,
+  "materials": [
+   "Ramps"
+  ]
+ },
+ {
+  "key": "ramp_rampbase_medium",
+  "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\glendale-wf-custom-skills\\Ramp_Rampbase_Medium.dae",
+  "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\glendale-wf-custom-skills\\props\\ramp_rampbase_medium.glb",
+  "ok": true,
+  "tris": 240,
+  "trisBefore": 240,
+  "sizeM": [
+   6.129,
+   1.723,
+   4.1
+  ],
+  "objects": 1,
+  "bytes": 7344,
+  "materials": [
+   "Ramps"
+  ]
+ },
+ {
+  "key": "ramp_rampbase_shallow",
+  "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\glendale-wf-custom-skills\\Ramp_Rampbase_Shallow.dae",
+  "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\glendale-wf-custom-skills\\props\\ramp_rampbase_shallow.glb",
+  "ok": true,
+  "tris": 240,
+  "trisBefore": 240,
+  "sizeM": [
+   6.129,
+   1.723,
+   5.008
+  ],
+  "objects": 1,
+  "bytes": 7348,
+  "materials": [
+   "Ramps"
+  ]
+ },
+ {
+  "key": "ramp_rampbase_steep",
+  "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\glendale-wf-custom-skills\\Ramp_Rampbase_Steep.dae",
+  "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\glendale-wf-custom-skills\\props\\ramp_rampbase_steep.glb",
+  "ok": true,
+  "tris": 240,
+  "trisBefore": 240,
+  "sizeM": [
+   6.129,
+   1.723,
+   3.211
+  ],
+  "objects": 1,
+  "bytes": 7340,
+  "materials": [
+   "Ramps"
+  ]
+ }
+]

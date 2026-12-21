@@ -1,0 +1,98 @@
+{
+  "body": {
+    "family": "dragon",
+    "label": "Dragon",
+    "body": "assets/models/trucks/bodies/dragon/body.glb",
+    "baseSkin": "BM_Skin_Dragon.color.dds",
+    "skinMats": [
+      "BM_Body_2018CustomDragon"
+    ],
+    "bodySource": "2018CustomDragon/BM_Body_2018CustomDragon.dae",
+    "lengthM": 5.18,
+    "tris": 38906,
+    "bytes": 1572092,
+    "note": "FELD's custom dragon body (2018CustomDragon): Dragon, Dragon Ice and Dragon Fire liveries. Baked base livery = Dragon.",
+    "migratedFrom": "assets/models/trucks/dragon/body.glb"
+  },
+  "report": {
+    "note": "body built before the body/skin split; migrated by copying the verified GLB into the shared-bodies layout",
+    "materials": [
+      "BM_Body_2018CustomDragon",
+      "BM_Bolts",
+      "BM_Fiberglass",
+      "BM_Lexan"
+    ],
+    "images": [
+      {
+        "name": "BM_Body_2018CustomDragon_n.normal",
+        "mime": "image/jpeg",
+        "bytes": 195560
+      },
+      {
+        "name": "BM_Skin_Dragon.color",
+        "mime": "image/jpeg",
+        "bytes": 274442
+      }
+    ],
+    "glb": {
+      "tris": 38906,
+      "verts": 26250,
+      "materials": [
+        {
+          "name": "BM_Body_2018CustomDragon",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Bolts",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Fiberglass",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Lexan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        }
+      ],
+      "images": [
+        {
+          "name": "BM_Body_2018CustomDragon_n.normal",
+          "mime": "image/jpeg",
+          "bytes": 195560
+        },
+        {
+          "name": "BM_Skin_Dragon.color",
+          "mime": "image/jpeg",
+          "bytes": 274442
+        }
+      ],
+      "bbox": {
+        "min": [
+          -0.9899,
+          -0.0,
+          -2.59
+        ],
+        "max": [
+          0.9899,
+          2.0563,
+          2.59
+        ]
+      },
+      "bytes": 1572092,
+      "binBytes": 1543444
+    }
+  }
+}

@@ -13,11 +13,16 @@
  *
  *  - `WorkletEngine` — an AudioWorklet firing-order pulse synth (`public/audio/engine-worklet.js`):
  *    every combustion event is a synthesized pressure pulse fired on the audio clock at its
- *    real crank angle, per bank, with per-cylinder header delay/pitch/level variance, exhaust
- *    formants, intake/exhaust noise bands, a belt-driven supercharger whine and a soft,
- *    bouncing fuel-cut rev limiter. Used whenever
- *    `ctx.audioWorklet` exists (desktop, https, installed PWA); the native engine is muted
- *    under it so the two never double-voice.
+ *    real crank angle, per bank, with per-cylinder charge strength / header delay / blowdown
+ *    length / crank angle variance (the race-cam chop), an unstable idle (9.6 + 13.1 Hz lope,
+ *    misfire dropouts), three exhaust formant peaks that track the firing line, an asymmetric
+ *    overdrive (even + odd orders), a per-firing sub thump, intake growl gated by throttle,
+ *    inter-pulse turbulence, exhaust flutter at high rpm, a belt-driven supercharger whine and
+ *    a soft, bouncing fuel-cut rev limiter. On top of that sits an EVENT-DRIVEN exhaust pop /
+ *    crackle layer (throttle stab, lift-off overrun clusters, rev-limiter cut, idle misfires,
+ *    high-rpm throttle changes), each pop a 5-15 ms resonant burst at 150-900 Hz through a
+ *    short bowl slap. Used whenever `ctx.audioWorklet` exists (desktop, https, installed PWA);
+ *    the native engine is muted under it so the two never double-voice.
  *
  * The firing-order model follows the approach of the MIT-licensed
  * https://github.com/rawcommit-dev/engine-sound-synth (see public/audio/CREDITS.md); the code
@@ -89,17 +94,19 @@ export interface BankTable {
  * One combustion event of a blown V8, as a function of time since ignition (seconds).
  * A damped pressure pulse with a fast downward pitch sweep, a second exhaust mode and the
  * ignition click. Everything is in "cycle time" of NOMINAL_RPM so the whole table scales.
+ * `tauScale` is the cylinder's own blowdown length (a cammed engine does not empty every
+ * cylinder the same way), `clickAmt` its ignition crack.
  */
-function pulse(d: number, f0: number, amp: number): number {
+function pulse(d: number, f0: number, amp: number, tauScale = 1, clickAmt = 0.5): number {
   if (d <= 0) return 0;
-  const tau = 0.0105;                     // exhaust pressure decay
+  const tau = 0.0105 * tauScale;          // exhaust pressure decay
   const sweep = 0.55;                     // pitch drop after the pop
   const ts = 0.012;
   // closed-form integral of f0*(1 + sweep*exp(-d/ts))
   const ph = f0 * (d + sweep * ts * (1 - Math.exp(-d / ts)));
   const a = Math.sin(ph * 6.283185307179586) * Math.exp(-d / tau);
   const b = 0.42 * Math.sin(ph * 6.283185307179586 * 2.05) * Math.exp(-d / (tau * 0.45));
-  const click = 0.5 * Math.exp(-d / 0.00035);
+  const click = clickAmt * Math.exp(-d / 0.00035);
   return amp * (a + b + click);
 }
 
@@ -116,14 +123,20 @@ export function buildBankTable(spec: EngineSpec, bank: 0 | 1, seed = 0x9e37): Ba
   const f0 = fireHz * 1.02;
 
   const rnd = mulberry32(seed ^ (bank ? 0x5bd1 : 0x1f3a));
-  // deterministic per-cylinder variance: header length, level, pitch
+  // deterministic per-cylinder variance: header length, charge strength, blowdown length.
+  // This is the cam chop on the stock-node path — a big-cam engine does not fill every hole
+  // the same way, and nothing fires at exactly 90° after the last one.
   const delay = new Float64Array(n);
   const level = new Float64Array(n);
   const pitch = new Float64Array(n);
+  const tauScale = new Float64Array(n);
+  const crankJit = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     delay[i] = (bank ? 0.0022 : 0) + rnd() * 0.0016;   // bank B sits a header-length further back
-    level[i] = 0.92 + rnd() * 0.16;
-    pitch[i] = 0.985 + rnd() * 0.03;
+    level[i] = 0.76 + rnd() * 0.46;                    // 0.76 .. 1.22 (was a tame 0.92 .. 1.08)
+    pitch[i] = 0.975 + rnd() * 0.05;
+    tauScale[i] = 0.85 + rnd() * 0.30;
+    crankJit[i] = (rnd() - 0.5) * 0.05;                // +-0.025 cycle = +-18° crank
   }
 
   const x = new Float64Array(TABLE_N);
@@ -131,13 +144,13 @@ export function buildBankTable(spec: EngineSpec, bank: 0 | 1, seed = 0x9e37): Ba
   for (let i = 0; i < n; i++) {
     const inBank = bank === 0 ? bankSet.has(spec.order[i]) : !bankSet.has(spec.order[i]);
     if (!inBank) continue;
-    const phase = i / n;                              // crank phase of this event, in cycles
+    const phase = i / n + crankJit[i];                // crank phase of this event, in cycles
     for (let s = 0; s < TABLE_N; s++) {
       const t = s / TABLE_N;
       // modular time since this cylinder fired, in cycles
       let dt = t - phase - delay[i] / cycleT;
       dt -= Math.floor(dt);
-      const v = pulse(dt * cycleT, f0 * pitch[i], level[i]);
+      const v = pulse(dt * cycleT, f0 * pitch[i], level[i], tauScale[i]);
       x[s] += v;
     }
   }
@@ -356,19 +369,49 @@ export class WorkletEngine implements EngineVoice {
   private pRpm: AudioParam | null;
   private pThr: AudioParam | null;
   private pLoad: AudioParam | null;
+  private pPop: AudioParam | null;
   private out: GainNode;
   private level = 1;
+  private popLevel = 1;
   private disposed = false;
+  /** Latest event counters posted by the worklet thread (pops / misfires so far). */
+  stats: { pop: number; misfire: number; limitPop: number; stabPop: number; overrunPop: number; misfirePop: number; leanPop: number } | null = null;
 
   constructor(ctx: AudioContext, dest: AudioNode, node: AudioWorkletNode) {
     this.node = node;
     this.pRpm = node.parameters.get('rpm') ?? null;
     this.pThr = node.parameters.get('throttle') ?? null;
     this.pLoad = node.parameters.get('load') ?? null;
+    this.pPop = node.parameters.get('popGain') ?? null;
     this.out = ctx.createGain();
     this.out.gain.value = 1;
     node.connect(this.out);
     this.out.connect(dest);
+    // The worklet posts a counter packet every 32 pops (never per sample): the page's debug
+    // API can then report live pop/misfire rates without touching the audio thread.
+    try {
+      node.port.onmessage = (ev: MessageEvent) => {
+        const d: any = ev.data;
+        if (d && d.type === 'stats') {
+          this.stats = {
+            pop: d.pop | 0, misfire: d.misfire | 0, limitPop: d.limitPop | 0,
+            stabPop: d.stabPop | 0, overrunPop: d.overrunPop | 0,
+            misfirePop: d.misfirePop | 0, leanPop: d.leanPop | 0,
+          };
+        }
+      };
+    } catch { /* ignore */ }
+  }
+
+  /**
+   * Exhaust-pop / crackle trim, 0..1 (1 = full). The pop layer is inside the worklet, so this
+   * is the only handle the page needs: duck the crackle under a menu or a scoring sting
+   * without touching the engine note itself.
+   */
+  setPopGain(v: number): void {
+    if (this.disposed) return;
+    this.popLevel = v < 0 ? 0 : v > 1 ? 1 : v;
+    if (this.pPop) this.pPop.value = this.popLevel;
   }
 
   update(rpm: number, throttle: number, load: number): void {
@@ -389,6 +432,7 @@ export class WorkletEngine implements EngineVoice {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    try { this.node.port.onmessage = null; } catch { /* ignore */ }
     try { this.node.disconnect(); } catch { /* ignore */ }
     try { this.out.disconnect(); } catch { /* ignore */ }
   }
@@ -406,7 +450,7 @@ export interface WorkletLoad {
  * compiled-module cache per URL), so the query string is what makes an updated engine actually
  * reach a returning player. Dev is `no-cache`, production is not.
  */
-export const WORKLET_REV = 3;
+export const WORKLET_REV = 4;
 
 /**
  * Load the pulse-synth worklet. Never throws and never rejects: any failure (no

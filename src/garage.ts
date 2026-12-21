@@ -2,16 +2,27 @@
  * Garage — truck selection overlay with a live 3D turntable preview.
  *
  * Owns nothing but `#garage` (index.html) and its own dedicated WebGLRenderer on
- * `#garagePreview`, so the main game renderer / scene / window.__MJ are untouched.
+ * `#garagePreview`, so the main game renderer / scene / window.__MJ are untouched.  Everything
+ * this module needs beyond the overlay markup (the search field, the family headers, the card
+ * thumbnails) it creates itself, so index.html stays the other agents' file.
  *
- * The sibling `src/trucks.ts` catalog is optional: it is pulled in lazily (and
- * defensively) so this module builds and runs — on a built-in 3-truck list and
- * `public/assets/models/trucks/<id>/body.glb` — whether or not it exists yet.
+ * THE ROSTER IS BIG NOW.  60 trucks ride on 7 shared body meshes (`tools/convert_trucks.py`
+ * ships bodies/<family>/body.glb + assets/tex/skins/<id>.jpg), so:
+ *   * the list is grouped by body family and searchable (name, driver, year, family, id);
+ *   * exactly one truck is ever loaded for the turntable — clicking a card swaps the model and
+ *     disposes the previous one (its materials and any livery it pulled in);
+ *   * card thumbnails are rendered on demand, when a card scrolls into view, from the same
+ *     renderer into an offscreen target — never 60 GLBs at boot;
+ *   * src/trucks.ts keeps one cached prototype per body family, so re-picking a truck from a
+ *     family already seen costs a clone and a JPEG, not a parse.
+ *
+ * The sibling `src/trucks.ts` catalog is optional: it is pulled in lazily (and defensively) so
+ * this module builds and runs on its built-in list whether or not it exists yet.
  *
  * Public API:
  *   openGarage(opts?: { onClose?: (id: string) => void }): Promise<void>
  *   closeGarage(): void
- *   window.__GARAGE = { open, close, state, select, lock }   (test handle)
+ *   window.__GARAGE = { open, close, state, select, lock, filter, stats }   (test handles)
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -26,17 +37,41 @@ export interface GarageTruckDef {
   id: string;
   name: string;
   driver: string;
+  /** Shared family body: `assets/models/trucks/bodies/<family>/body.glb?v=<hash>`. */
   body: string;
+  /** Same value, spelled the way the catalog writes it. */
+  bodyUrl?: string;
+  /** Livery JPEG for the main skin slot: `assets/tex/skins/<id>.jpg?v=<hash>`. */
+  skinMapUrl?: string;
+  /** Livery JPEG per material slot (bodies that paint more than one atlas). */
+  skinsByMaterial?: Record<string, string>;
+  /** Body family id + display name — what the list groups by. */
+  family?: string;
+  familyName?: string;
+  /** Model year the livery depicts, when the pack's label gives one. */
+  year?: number;
+  /** Source livery id / .dds, provenance only. */
+  skinId?: string;
   /** May already carry the catalog's `?v=<hash>` cache-bust stamp. */
   skin?: string;
-  /** Content hash of body.glb (catalog `hash`), used to stamp a URL the catalog left bare. */
+  /** Content hash of the body GLB (catalog `hash`), used to stamp a URL left bare. */
   hash?: string;
   lengthM?: number;
+  tris?: number;
+  skinBytes?: number;
+  note?: string;
 }
 
 export interface OpenGarageOpts {
   /** Fired on every close (BACK or LOCK IN) with the truck the game should use. */
   onClose?: (id: string) => void;
+}
+
+interface TruckBodyInstance {
+  root: THREE.Object3D;
+  skin?: Array<{ material: string; url: string }>;
+  family?: string;
+  dispose?: () => void;
 }
 
 interface TrucksModule {
@@ -45,6 +80,9 @@ interface TrucksModule {
   setSelectedTruckId?: (id: string) => void;
   onTruckChange?: (cb: (t: unknown) => void) => void;
   loadTruckBody?: (def: GarageTruckDef) => unknown;
+  /** Preferred: shared family body + livery, with its own dispose(). */
+  loadTruckBodyInstance?: (def: GarageTruckDef) => Promise<TruckBodyInstance | null>;
+  truckAssetStats?: () => Record<string, unknown>;
 }
 
 type ModelSource = 'module' | 'glb' | 'placeholder';
@@ -91,28 +129,78 @@ const PREVIEW_WHEEL_URLS = [
 ];
 
 // Mirrors public/assets/models/trucks/trucks.json (tools/convert_trucks.py), used only when
-// src/trucks.ts and the catalog are both unavailable. The F-150 that used to sit here had no
-// livery in the pack and read as a bare shell, so Scooby-Doo! took its slot.
+// src/trucks.ts and the catalog are both unavailable.  One row per body family (the shipped
+// catalog has 60 trucks over these same 7 shared bodies), so the garage still opens with the
+// right shapes if the catalog fetch fails.
 const FALLBACK_TRUCKS: GarageTruckDef[] = [
   {
-    id: 'sonuvadigger', name: 'Son-uva Digger', driver: 'Ryan Anderson',
-    body: 'assets/models/trucks/sonuvadigger/body.glb', skin: 'sonuvadigger', lengthM: 5.18,
+    id: 'sonuvadigger', name: 'Son-uva Digger', driver: 'Ryan Anderson', year: 2024,
+    family: 'willys', familyName: 'Son-uva Digger',
+    body: 'assets/models/trucks/bodies/willys/body.glb',
+    skinMapUrl: 'assets/tex/skins/sonuvadigger.jpg', lengthM: 5.18,
   },
   {
-    id: 'gravedigger', name: 'Grave Digger', driver: 'Dennis Anderson',
-    body: 'assets/models/trucks/gravedigger/body.glb', skin: 'gravedigger', lengthM: 5.18,
+    id: 'gravedigger', name: 'Grave Digger 36', driver: 'Dennis Anderson', year: 2021,
+    family: 'chevy', familyName: 'Grave Digger',
+    body: 'assets/models/trucks/bodies/chevy/body.glb',
+    skinMapUrl: 'assets/tex/skins/gravedigger.jpg', lengthM: 5.18,
   },
   {
-    id: 'megalodon', name: 'Megalodon', driver: 'Multiple drivers',
-    body: 'assets/models/trucks/megalodon/body.glb', skin: 'megalodon', lengthM: 5.18,
+    id: 'gd42-aanderson-2026', name: 'Grave Digger 42 (2026)', driver: 'Adam Anderson', year: 2026,
+    family: 'chevy', familyName: 'Grave Digger',
+    body: 'assets/models/trucks/bodies/chevy/body.glb',
+    skinMapUrl: 'assets/tex/skins/gd42-aanderson-2026.jpg', lengthM: 5.18,
   },
   {
-    id: 'scoobydoo', name: 'Scooby-Doo!', driver: 'Multiple drivers',
-    body: 'assets/models/trucks/scoobydoo/body.glb', skin: 'scoobydoo', lengthM: 5.18,
+    id: 'gravediggerlegend', name: 'Grave Digger the Legend', driver: 'Adam Anderson', year: 2011,
+    family: 'ford', familyName: 'Grave Digger — The Legend & Grandma',
+    body: 'assets/models/trucks/bodies/ford/body.glb',
+    skinMapUrl: 'assets/tex/skins/gravediggerlegend.jpg', lengthM: 5.18,
+  },
+  {
+    id: 'megalodon', name: 'Megalodon', driver: '', family: 'shark', familyName: 'Megalodon',
+    body: 'assets/models/trucks/bodies/shark/body.glb',
+    skinMapUrl: 'assets/tex/skins/megalodon.jpg', lengthM: 5.18,
+  },
+  {
+    id: 'dragon', name: 'Dragon', driver: '', family: 'dragon', familyName: 'Dragon',
+    body: 'assets/models/trucks/bodies/dragon/body.glb',
+    skinMapUrl: 'assets/tex/skins/dragon.jpg', lengthM: 5.18,
+  },
+  {
+    id: 'zombie', name: 'Zombie', driver: 'Bari Musawwir', family: 'zombie', familyName: 'Zombie',
+    body: 'assets/models/trucks/bodies/zombie/body.glb',
+    skinMapUrl: 'assets/tex/skins/zombie.jpg',
+    skinsByMaterial: {
+      BM_Body_2008CustomZombie: 'assets/tex/skins/zombie.jpg',
+      BM_Body_2008CustomZombie_Extras: 'assets/tex/skins/zombie.extras.jpg',
+    },
+    lengthM: 5.18,
+  },
+  {
+    id: 'scoobydoo', name: 'Scooby-Doo!', driver: '', family: 'scooby', familyName: 'Scooby-Doo!',
+    body: 'assets/models/trucks/bodies/scooby/body.glb',
+    skinMapUrl: 'assets/tex/skins/scoobydoo.jpg',
+    skinsByMaterial: {
+      BM_Body_2013CustomScooby: 'assets/tex/skins/scoobydoo.jpg',
+      BM_Body_2013CustomScooby_Tail: 'assets/tex/skins/scoobydoo.tail.jpg',
+    },
+    lengthM: 5.18,
   },
 ];
 
 const STAT_LABELS = ['POWER', 'GRIP', 'AIR', 'SPEED'];
+
+// ---- list thumbnails ---------------------------------------------------------
+// A 60-truck list needs pictures, and 60 GLBs at boot is not an option.  Each thumbnail is the
+// truck rendered once by the garage's own renderer into an offscreen target, when its card
+// scrolls into view, then kept as a data URL.  The body it needs comes from the shared family
+// prototype in src/trucks.ts, so scrolling the whole list touches 7 meshes at most.
+const THUMB_W = 176;
+const THUMB_H = 120;
+const THUMB_YAW = -0.62;          // same hero 3/4 angle the turntable starts on
+const THUMB_BG = [13, 16, 24];    // the RT is transparent; composite over the card's dark tone
+const THUMB_JPEG_Q = 0.82;
 
 const TEXTURE_KEYS = [
   'map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap',
@@ -139,6 +227,17 @@ function esc(s: unknown): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+/**
+ * Fold text for searching: lowercase, accents stripped, punctuation collapsed to spaces.
+ * "Scooby-Doo!" and "scoobydoo" and "SCOOBY DOO" all fold to the same tokens, so a query for
+ * "gd42" or "anderson 2026" or "scooby" finds what the user meant.
+ */
+function foldText(v: unknown): string {
+  let s = String(v ?? '');
+  try { s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); } catch { /* old engine: skip */ }
+  return s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
 function readStoredId(): string {
@@ -187,9 +286,17 @@ function sanitizeDef(raw: any): GarageTruckDef | null {
   if (!id) return null;
   const name = String(raw.name ?? raw.title ?? raw.label ?? id).trim();
   const driver = String(raw.driver ?? raw.driverName ?? '').trim();
-  const body = String(raw.body ?? raw.bodyStyle ?? '').trim();
+  const body = String(raw.bodyUrl ?? raw.body ?? raw.bodyStyle ?? '').trim();
+  if (!body && raw.family) {
+    // a row that only names the family still resolves to the shared body
+    return finishDef(raw, id, name, driver, `assets/models/trucks/bodies/${String(raw.family).trim()}/body.glb`);
+  }
+  return finishDef(raw, id, name, driver, body);
+}
+
+function finishDef(raw: any, id: string, name: string, driver: string, body: string): GarageTruckDef {
   const lenRaw = Number(raw.lengthM ?? raw.length ?? DEFAULT_LENGTH_M);
-  return {
+  const def: GarageTruckDef = {
     id,
     name: name || id,
     driver,
@@ -198,6 +305,32 @@ function sanitizeDef(raw: any): GarageTruckDef | null {
     hash: raw.hash != null ? String(raw.hash) : undefined,
     lengthM: Number.isFinite(lenRaw) && lenRaw > 0 ? lenRaw : DEFAULT_LENGTH_M,
   };
+  if (raw.bodyUrl != null) def.bodyUrl = String(raw.bodyUrl);
+  if (raw.skinMapUrl != null) def.skinMapUrl = String(raw.skinMapUrl);
+  const byMat = raw.skinsByMaterial;
+  if (byMat && typeof byMat === 'object' && !Array.isArray(byMat)) {
+    const map: Record<string, string> = {};
+    for (const k of Object.keys(byMat)) {
+      const u = String(byMat[k] ?? '').trim();
+      if (u) map[k] = u;
+    }
+    if (Object.keys(map).length) def.skinsByMaterial = map;
+  }
+  if (raw.family != null) def.family = String(raw.family).trim();
+  else {
+    const m = /bodies\/([a-z0-9_-]+)\//i.exec(body);
+    if (m) def.family = m[1].toLowerCase();
+  }
+  if (raw.familyName != null) def.familyName = String(raw.familyName).trim();
+  if (raw.skinId != null) def.skinId = String(raw.skinId).trim();
+  if (raw.note != null) def.note = String(raw.note).trim();
+  const year = Number(raw.year);
+  if (Number.isFinite(year) && year > 0) def.year = year;
+  const tris = Number(raw.tris);
+  if (Number.isFinite(tris) && tris > 0) def.tris = tris;
+  const skinBytes = Number(raw.skinBytes);
+  if (Number.isFinite(skinBytes) && skinBytes > 0) def.skinBytes = skinBytes;
+  return def;
 }
 
 /** POWER / GRIP / AIR / SPEED bars: stable per truck, nudged by its real wheelbase. */
@@ -212,6 +345,103 @@ function statsFor(def: GarageTruckDef): { label: string; v: number }[] {
     0.6 + rnd() * 0.38 + lenBias,
   ];
   return STAT_LABELS.map((label, i) => ({ label, v: clamp(vals[i], 0.34, 0.99) }));
+}
+
+// ---------------------------------------------------------------------------
+// Thumbnail compositing + the module's own stylesheet
+// ---------------------------------------------------------------------------
+
+let thumbCanvas2d: HTMLCanvasElement | null = null;
+
+/**
+ * GL pixels (bottom-up rows, premultiplied-looking alpha) -> a JPEG data URL: rows flipped,
+ * alpha composited over the card's dark tone so a transparent render target cannot punch holes.
+ */
+function compositeThumb(buf: Uint8Array, w: number, h: number): string | null {
+  if (!thumbCanvas2d) {
+    thumbCanvas2d = document.createElement('canvas');
+    thumbCanvas2d.width = THUMB_W;
+    thumbCanvas2d.height = THUMB_H;
+  }
+  const cv = thumbCanvas2d;
+  const ctx = cv.getContext('2d');
+  if (!ctx) return null;
+  const img = ctx.createImageData(w, h);
+  const dst = img.data;
+  const [br, bg, bb] = THUMB_BG;
+  for (let y = 0; y < h; y++) {
+    const srow = (h - 1 - y) * w * 4;
+    const drow = y * w * 4;
+    for (let x = 0; x < w; x++) {
+      const si = srow + x * 4;
+      const di = drow + x * 4;
+      const a = buf[si + 3] / 255;
+      dst[di] = buf[si] * a + br * (1 - a);
+      dst[di + 1] = buf[si + 1] * a + bg * (1 - a);
+      dst[di + 2] = buf[si + 2] * a + bb * (1 - a);
+      dst[di + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  try { return cv.toDataURL('image/jpeg', THUMB_JPEG_Q); } catch { return null; }
+}
+
+/**
+ * Styles for the pieces this module adds to the overlay (search field, family headers, thumbnail
+ * slots).  Appended to <head> once, so it lands after index.html's rules and wins the ties on
+ * the classes it shares with them — the garage owns its own look without editing index.html.
+ */
+const GARAGE_CSS = `
+#garage .gSearchRow { position: sticky; top: 0; z-index: 4; display: grid; align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 2px 0 8px;
+  background: linear-gradient(180deg, rgba(7,9,13,.99) 58%, rgba(7,9,13,0)); }
+#garage .gSearch { width: 100%; margin: 0; padding: 9px 12px; border-radius: 10px; font: inherit;
+  font-size: 12px; letter-spacing: .3px; color: #fff; background: rgba(255,255,255,.06);
+  border: 1px solid rgba(255,255,255,.14); outline: none;
+  -webkit-appearance: none; appearance: none; }
+#garage .gSearch::placeholder { color: rgba(255,255,255,.36); }
+#garage .gSearch:focus { border-color: rgba(255,212,0,.6); background: rgba(255,255,255,.09); }
+#garage .gSearch::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+#garage .gCount { font-size: 9px; letter-spacing: 1.8px; text-transform: uppercase; opacity: .45;
+  white-space: nowrap; }
+#garage .gGroup { display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  padding: 9px 2px 1px; border-bottom: 1px solid rgba(255,255,255,.07); }
+#garage .gGroupName { font-size: 9.5px; font-weight: 900; letter-spacing: 2.2px;
+  text-transform: uppercase; color: #ffd400; opacity: .92; }
+#garage .gGroupCount { font-size: 9px; letter-spacing: 1.4px; opacity: .42; }
+#garage .gEmpty { padding: 16px 2px; font-size: 11px; letter-spacing: 1.6px;
+  text-transform: uppercase; opacity: .45; }
+#garage .gCard { grid-template-columns: 76px minmax(0, 1fr); align-items: start;
+  grid-template-areas: "thumb top" "thumb stats"; column-gap: 10px; }
+#garage .gCard > .gCardTop { grid-area: top; min-width: 0; }
+#garage .gCard > .gStats { grid-area: stats; }
+#garage .gThumb { grid-area: thumb; position: relative; display: block; width: 76px; height: 52px;
+  border-radius: 9px; overflow: hidden; border: 1px solid rgba(255,255,255,.09);
+  background: linear-gradient(140deg, rgba(255,255,255,.09), rgba(255,255,255,.015)); }
+#garage .gThumb img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0;
+  transition: opacity .28s ease; }
+#garage .gThumb img.on { opacity: 1; }
+/* the name now has a picture beside it, so it gets the full card width: the LOCKED IN badge
+   rides on the thumbnail instead of eating 60 px of the title */
+#garage .gCard .gName { padding-right: 4px; }
+#garage .gCard .gTag { left: 5px; right: auto; top: 5px; padding: 1px 5px; font-size: 7px;
+  letter-spacing: 1px; }
+#garage .gCard .gYear { display: inline-block; margin-left: 6px; padding: 1px 5px;
+  border-radius: 5px; font-size: 8.5px; font-weight: 800; letter-spacing: 1.2px;
+  background: rgba(255,255,255,.10); color: rgba(255,255,255,.72); }
+@media (max-width: 430px) {
+  #garage .gCard { grid-template-columns: 68px minmax(0, 1fr); column-gap: 9px; }
+  #garage .gThumb { width: 68px; height: 46px; }
+}
+`;
+
+function injectGarageCss(): void {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById('mjGarageCss')) return;
+  const style = document.createElement('style');
+  style.id = 'mjGarageCss';
+  style.textContent = GARAGE_CSS;
+  document.head.appendChild(style);
 }
 
 // ---------------------------------------------------------------------------
@@ -635,10 +865,45 @@ function makeFloorTexture(): THREE.Texture {
 // Model acquisition
 // ---------------------------------------------------------------------------
 
+/** Wrap an already-normalised body (src/trucks.ts owns its geometry and textures). */
+function wrapSharedInstance(obj: THREE.Object3D, def: GarageTruckDef, free: () => void): ModelInstance {
+  const holder = new THREE.Group();
+  holder.name = 'garageTruck';
+  prepareForStage(obj);
+  normalizeInto(obj, holder, def);          // a no-op on an already-normalised holder
+  return {
+    root: holder,
+    dispose: () => {
+      holder.remove(obj);
+      // geometry + baked textures belong to the cached family prototype and the livery JPEG to
+      // its LRU, so only the instance's own materials are freed here
+      try { free(); } catch (e) { console.warn('[garage] shared body dispose failed', e); }
+    },
+  };
+}
+
 async function acquireModel(def: GarageTruckDef): Promise<{ instance: ModelInstance; source: ModelSource }> {
   const mod = trucksModule;
 
-  // 1) the catalog's own loader (knows about skins, cached bodies, …)
+  // 1) the catalog's own loader: shared family body + this truck's livery, with its own dispose
+  if (mod && typeof mod.loadTruckBodyInstance === 'function') {
+    try {
+      const inst = await mod.loadTruckBodyInstance(def);
+      if (inst && inst.root) {
+        return {
+          instance: wrapSharedInstance(inst.root, def, () => {
+            if (typeof inst.dispose === 'function') inst.dispose();
+            else inst.root.removeFromParent();
+          }),
+          source: 'module',
+        };
+      }
+    } catch (e) {
+      console.warn('[garage] loadTruckBodyInstance failed — falling back to the GLB on disk', e);
+    }
+  }
+
+  // 2) an older/src-less catalog module that only hands back a mounted body
   if (mod && typeof mod.loadTruckBody === 'function') {
     try {
       const got: any = await mod.loadTruckBody(def);
@@ -647,7 +912,13 @@ async function acquireModel(def: GarageTruckDef): Promise<{ instance: ModelInsta
         return { instance: makeModelInstance(scene, def, true), source: 'glb' };
       }
       const obj = toObject3D(got);
-      if (obj) return { instance: makeModelInstance(cloneForGarage(obj), def, false), source: 'module' };
+      if (obj) {
+        const free = (obj.userData && obj.userData.mjDispose) as (() => void) | undefined;
+        const inst = wrapSharedInstance(obj, def, () => {
+          if (typeof free === 'function') free();
+        });
+        return { instance: inst, source: 'module' };
+      }
     } catch (e) {
       console.warn('[garage] loadTruckBody failed — falling back to the GLB on disk', e);
     }
@@ -665,18 +936,21 @@ async function acquireModel(def: GarageTruckDef): Promise<{ instance: ModelInsta
   return { instance: makeModelInstance(makePlaceholder(def), def, true), source: 'placeholder' };
 }
 
-/** Candidate body URLs: `def.body` when it is a model path, else `assets/models/trucks/<id>/body.glb`. */
+/**
+ * Candidate body URLs: the shared family body from the catalog first, then the two directory
+ * conventions (bodies/<family>/, and the pre-split <id>/ for an old catalog).
+ */
 function bodyUrls(def: GarageTruckDef): string[] {
   const urls: string[] = [];
   const stamp = (u: string): string =>
     /[?&]v=/.test(u) || !def.hash ? u : u + (u.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(def.hash);
-  const raw = String(def.body ?? '').trim();
-  if (raw && /\.(glb|gltf)(\?|#|$)/i.test(raw)) urls.push(stamp(asUrl(raw)));
+  const push = (u: string) => { if (u && !urls.includes(u)) urls.push(u); };
+  const raw = String(def.bodyUrl ?? def.body ?? '').trim();
+  if (raw && /\.(glb|gltf)(\?|#|$)/i.test(raw)) push(stamp(asUrl(raw)));
+  const fam = String(def.family ?? '').trim();
+  if (fam) push(stamp(`./assets/models/trucks/bodies/${fam}/body.glb`));
   const id = String(def.id ?? '').trim();
-  if (id) {
-    const guess = stamp(`./assets/models/trucks/${id}/body.glb`);
-    if (!urls.includes(guess)) urls.push(guess);
-  }
+  if (id) push(stamp(`./assets/models/trucks/${id}/body.glb`));
   return urls;
 }
 
@@ -711,6 +985,7 @@ class Garage {
   private modelDispose: (() => void) | null = null;
   private modelId = '';
   private modelSource: ModelSource = 'placeholder';
+  private lastFamily = '';
   private resizeObs: ResizeObserver | null = null;
 
   // state
@@ -724,6 +999,23 @@ class Garage {
   private loadToken = 0;
   private subscribed = false;
   private toastTimer = 0;
+
+  // search + grouping (60 trucks is a list you filter, not one you scroll blind)
+  private searchRow: HTMLElement | null = null;
+  private searchEl: HTMLInputElement | null = null;
+  private countEl: HTMLElement | null = null;
+  private query = '';
+  private filterTimer = 0;
+
+  // thumbnails: rendered on demand into an offscreen target, kept as data URLs
+  private thumbCache = new Map<string, string>();
+  private thumbRT: THREE.WebGLRenderTarget | null = null;
+  private thumbCam: THREE.PerspectiveCamera | null = null;
+  private thumbQueue: string[] = [];
+  private thumbBusy = false;
+  private thumbIO: IntersectionObserver | null = null;
+  private thumbRendered = 0;
+  private thumbFailed = 0;
 
   // loop
   private raf = 0;
@@ -747,6 +1039,7 @@ class Garage {
     byId('garageBack')?.addEventListener('click', () => this.back());
     byId('garageSelect')?.addEventListener('click', () => this.commit());
     byId('garageTune')?.addEventListener('click', () => { void this.openTune(); });
+    this.buildSearchRow();
 
     // The garage is modal: swallow hotkeys on the way down so W/S/A/D/C/V/R never
     // reach the sim underneath. keyup is deliberately NOT swallowed — a key held
@@ -756,7 +1049,21 @@ class Garage {
 
   private onKeyDown = (e: KeyboardEvent): void => {
     if (!this.isOpen) return;
+    // the sim must never see these keys, but the search field needs its arrows/typing
     e.stopPropagation();
+    const typing = !!this.searchEl && e.target === this.searchEl;
+    if (typing) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (this.searchEl && this.searchEl.value) {
+          this.searchEl.value = '';
+          this.setQuery('');
+        } else {
+          this.back();
+        }
+      }
+      return;                     // every other key belongs to the input
+    }
     if (e.key === 'Escape') { e.preventDefault(); this.back(); return; }
     if (e.key === 'ArrowDown' || e.key === 'ArrowRight') { e.preventDefault(); this.step(1); return; }
     if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); this.step(-1); }
@@ -830,45 +1137,164 @@ class Garage {
 
   // ---------------------------------------------------------------- list UI
 
+  /** The search field + result count, kept as one element so re-rendering cannot blur it. */
+  private buildSearchRow(): void {
+    if (this.searchRow || !this.listEl) return;
+    const row = document.createElement('div');
+    row.className = 'gSearchRow';
+    const input = document.createElement('input');
+    input.type = 'search';
+    input.id = 'garageSearch';
+    input.className = 'gSearch';
+    input.placeholder = 'Search trucks — name, driver, year';
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.setAttribute('aria-label', 'Search trucks');
+    input.addEventListener('input', () => {
+      if (this.filterTimer) clearTimeout(this.filterTimer);
+      this.filterTimer = window.setTimeout(() => {
+        this.filterTimer = 0;
+        this.setQuery(input.value);
+      }, 90);
+    });
+    const count = document.createElement('span');
+    count.className = 'gCount';
+    count.id = 'garageCount';
+    row.appendChild(input);
+    row.appendChild(count);
+    this.searchRow = row;
+    this.searchEl = input;
+    this.countEl = count;
+  }
+
+  /** Everything a query token is matched against, folded to bare lowercase letters + digits. */
+  private haystack(t: GarageTruckDef): string {
+    return foldText([t.name, t.driver, t.familyName, t.family, t.year ? String(t.year) : '',
+      t.id, t.skinId].filter(Boolean).join(' '));
+  }
+
+  /** The catalog rows the current query leaves visible, in catalog order. */
+  private visibleCatalog(): GarageTruckDef[] {
+    const tokens = foldText(this.query).split(/\s+/).filter(Boolean);
+    if (!tokens.length) return this.catalog;
+    return this.catalog.filter((t) => {
+      const hay = this.haystack(t);
+      return tokens.every((tok) => hay.includes(tok));
+    });
+  }
+
+  private updateCount(shown: number): void {
+    const el = this.countEl;
+    if (!el) return;
+    const total = this.catalog.length;
+    el.textContent = shown === total ? `${total} trucks` : `${shown} of ${total}`;
+  }
+
+  /** Apply a filter query (from the search field or the __GARAGE test handle). */
+  setQuery(q: string): void {
+    const next = String(q ?? '');
+    if (next === this.query) return;
+    this.query = next;
+    if (this.searchEl && this.searchEl.value !== next) this.searchEl.value = next;
+    this.renderList();
+    // keep the selection reachable: if the filter hid it, preview the first match instead
+    const shown = this.visibleCatalog();
+    if (shown.length && !shown.some((t) => t.id === this.pendingId)) {
+      this.previewById(shown[0].id);
+    }
+  }
+
+  private buildCard(t: GarageTruckDef): HTMLElement {
+    const { h1, h2 } = accentHues(t.id);
+    const stats = statsFor(t);
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'gCard';
+    card.dataset.id = t.id;
+    card.dataset.family = t.family || '';
+    card.style.setProperty('--c1', cssHsl(h1, 85, 58));
+    card.style.setProperty('--c2', cssHsl(h2, 92, 54));
+    card.setAttribute('aria-pressed', 'false');
+    card.innerHTML =
+      `<span class="gTag">LOCKED IN</span>` +
+      `<span class="gThumb"><img alt="" decoding="async"></span>` +
+      `<span class="gCardTop">` +
+        `<span class="gName">${esc(t.name)}</span>` +
+        `<span class="gDriver">${esc(t.driver || '—')}${t.year ? `<span class="gYear">${t.year}</span>` : ''}</span>` +
+      `</span>` +
+      `<span class="gStats">` +
+        stats.map((st) =>
+          `<span class="gStat"><span class="gStatL">${esc(st.label)}</span>` +
+          `<span class="gStatBar"><i data-w="${(st.v * 100).toFixed(0)}"></i></span></span>`).join('') +
+      `</span>`;
+    card.addEventListener('click', () => { this.previewById(t.id); });
+    return card;
+  }
+
   private renderList(): void {
     const list = this.listEl;
     if (!list) return;
-    list.innerHTML = '';
-    this.cards.clear();
-
-    for (const t of this.catalog) {
-      const { h1, h2 } = accentHues(t.id);
-      const stats = statsFor(t);
-      const card = document.createElement('button');
-      card.type = 'button';
-      card.className = 'gCard';
-      card.dataset.id = t.id;
-      card.style.setProperty('--c1', cssHsl(h1, 85, 58));
-      card.style.setProperty('--c2', cssHsl(h2, 92, 54));
-      card.setAttribute('aria-pressed', 'false');
-      card.innerHTML =
-        `<span class="gTag">LOCKED IN</span>` +
-        `<span class="gCardTop">` +
-          `<span class="gName">${esc(t.name)}</span>` +
-          `<span class="gDriver">${esc(t.driver || '—')}</span>` +
-        `</span>` +
-        `<span class="gStats">` +
-          stats.map((s) =>
-            `<span class="gStat"><span class="gStatL">${esc(s.label)}</span>` +
-            `<span class="gStatBar"><i data-w="${(s.v * 100).toFixed(0)}"></i></span></span>`).join('') +
-        `</span>`;
-      card.addEventListener('click', () => this.previewById(t.id));
-      list.appendChild(card);
-      this.cards.set(t.id, card);
+    // Clear the cards but keep the search row: re-inserting it would blur the field mid-typing.
+    const keep = this.searchRow;
+    for (const child of Array.from(list.children)) {
+      if (child !== keep) child.remove();
     }
+    if (keep && keep.parentElement !== list) list.insertBefore(keep, list.firstChild);
+    this.cards.clear();
+    if (this.thumbIO) { try { this.thumbIO.disconnect(); } catch { /* ignore */ } this.thumbIO = null; }
+
+    const shown = this.visibleCatalog();
+    this.updateCount(shown.length);
+
+    if (!shown.length) {
+      const empty = document.createElement('div');
+      empty.className = 'gEmpty';
+      empty.textContent = `no truck matches “${this.query}”`;
+      list.appendChild(empty);
+      return;
+    }
+
+    // one section per body family, in catalog order (the catalog is sorted by family)
+    const groups: Array<{ key: string; label: string; rows: GarageTruckDef[] }> = [];
+    const at = new Map<string, number>();
+    for (const t of shown) {
+      const key = t.family || 'other';
+      let i = at.get(key);
+      if (i === undefined) {
+        i = groups.length;
+        at.set(key, i);
+        groups.push({ key, label: t.familyName || t.family || 'Trucks', rows: [] });
+      }
+      groups[i].rows.push(t);
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const g of groups) {
+      const head = document.createElement('div');
+      head.className = 'gGroup';
+      head.dataset.family = g.key;
+      head.innerHTML = `<span class="gGroupName">${esc(g.label)}</span>` +
+        `<span class="gGroupCount">${g.rows.length}</span>`;
+      frag.appendChild(head);
+      for (const t of g.rows) {
+        const card = this.buildCard(t);
+        frag.appendChild(card);
+        this.cards.set(t.id, card);
+      }
+    }
+    list.appendChild(frag);
 
     // let the bars grow in once the cards are in the layout
     requestAnimationFrame(() => {
-      list.querySelectorAll<HTMLElement>('.gStatBar > i').forEach((bar) => {
-        const w = bar.dataset.w;
-        if (w) bar.style.width = `${w}%`;
-      });
+      for (const [, card] of this.cards) {
+        card.querySelectorAll<HTMLElement>('.gStatBar > i').forEach((bar) => {
+          const w = bar.dataset.w;
+          if (w) bar.style.width = `${w}%`;
+        });
+      }
+      this.syncUi();
     });
+    this.observeThumbs();
   }
 
   private syncUi(): void {
@@ -878,6 +1304,7 @@ class Garage {
       card.classList.toggle('locked', id === this.lockedId);
       card.setAttribute('aria-pressed', on ? 'true' : 'false');
     }
+    this.updateCount(this.cards.size);
     const pick = this.defOf(this.pendingId);
     const locked = this.defOf(this.lockedId);
     setText('garageTruckName', pick ? pick.name : '—');
@@ -902,10 +1329,11 @@ class Garage {
   }
 
   private step(dir: number): void {
-    if (!this.catalog.length) return;
-    const i = this.catalog.findIndex((t) => t.id === this.pendingId);
-    const n = this.catalog.length;
-    const next = this.catalog[((i < 0 ? 0 : i) + dir + n) % n];
+    const list = this.visibleCatalog();          // arrows walk what the filter left on screen
+    if (!list.length) return;
+    const i = list.findIndex((t) => t.id === this.pendingId);
+    const n = list.length;
+    const next = list[((i < 0 ? 0 : i) + dir + n) % n];
     if (next) this.previewById(next.id);
   }
 
@@ -969,6 +1397,7 @@ class Garage {
       this.hookSize();
       this.resize();
       this.start();
+      this.observeThumbs();          // the list was built before there was a renderer to draw it
     } else {
       this.setSpinner(false);
       this.flash('3D preview unavailable');
@@ -983,6 +1412,7 @@ class Garage {
 
   close(): void {
     this.stop();
+    this.thumbQueue.length = 0;
     if (this.toastTimer) { clearTimeout(this.toastTimer); this.toastTimer = 0; }
     this.toastEl?.classList.remove('on');
     this.spinEl?.classList.remove('on');
@@ -1002,7 +1432,38 @@ class Garage {
     return true;
   }
 
+  /** Which material slot of the mounted truck carries which map — what the probes read back. */
+  private modelInfo(): Record<string, unknown> | null {
+    if (!this.model) return null;
+    const materials: Array<Record<string, unknown>> = [];
+    const seen = new Set<string>();
+    this.model.traverse((o: any) => {
+      if (!o.isMesh || !o.material) return;
+      const list = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of list) {
+        if (!m) continue;
+        const name = String(m.name ?? '');
+        if (seen.has(name)) continue;
+        seen.add(name);
+        materials.push({
+          name,
+          map: m.map ? String(m.map.name || '(unnamed)') : null,
+          mapSize: m.map && m.map.image ? [m.map.image.width, m.map.image.height] : null,
+        });
+      }
+    });
+    return { id: this.modelId, source: this.modelSource, family: this.lastFamily, materials };
+  }
+
   debugState(): Record<string, unknown> {
+    const info = this.renderer ? this.renderer.info : null;
+    const fams: Array<{ family: string; label: string; count: number }> = [];
+    for (const t of this.catalog) {
+      const key = t.family || 'other';
+      const hit = fams.find((f) => f.family === key);
+      if (hit) hit.count++;
+      else fams.push({ family: key, label: t.familyName || key, count: 1 });
+    }
     return {
       open: this.isOpen,
       selected: this.pendingId,
@@ -1012,10 +1473,164 @@ class Garage {
       hasModel: !!this.model,
       catalogSource: this.catalogSource,
       trucks: this.catalog.map((t) => t.id),
+      roster: this.catalog.length,
+      families: fams,
+      query: this.query,
+      visible: this.visibleCatalog().map((t) => t.id),
+      thumbs: {
+        cached: this.thumbCache.size, rendered: this.thumbRendered,
+        failed: this.thumbFailed, queued: this.thumbQueue.length,
+      },
+      memory: info ? {
+        textures: info.memory.textures, geometries: info.memory.geometries,
+        programs: info.programs ? info.programs.length : 0,
+      } : null,
+      model: this.modelInfo(),
+      assets: trucksModule && typeof trucksModule.truckAssetStats === 'function'
+        ? trucksModule.truckAssetStats() : null,
       webgl: !!this.renderer,
       rendering: this.running,
       frames: this.frames,
     };
+  }
+
+  // ---------------------------------------------------------------- thumbnails
+
+  /** Watch the cards that are on screen and queue a thumbnail for each. */
+  private observeThumbs(): void {
+    if (!this.renderer || typeof IntersectionObserver === 'undefined') return;
+    try {
+      this.thumbIO = new IntersectionObserver((entries) => {
+        for (const e of entries) {
+          if (!e.isIntersecting) continue;
+          const el = e.target as HTMLElement;
+          const id = el.dataset.id || '';
+          try { this.thumbIO?.unobserve(el); } catch { /* ignore */ }
+          if (id) this.requestThumb(id);
+        }
+      }, { root: this.listEl ?? null, rootMargin: '140px 0px' });
+      for (const [, card] of this.cards) this.thumbIO.observe(card);
+    } catch (e) {
+      console.info('[garage] thumbnails unavailable (no IntersectionObserver)', e);
+    }
+  }
+
+  private requestThumb(id: string): void {
+    if (this.thumbCache.has(id)) { this.paintThumb(id); return; }
+    if (this.thumbQueue.includes(id)) return;
+    this.thumbQueue.push(id);
+    void this.pumpThumbs();
+  }
+
+  /** One thumbnail at a time: each is a full render + GPU read-back, so never a burst. */
+  private async pumpThumbs(): Promise<void> {
+    if (this.thumbBusy) return;
+    this.thumbBusy = true;
+    try {
+      while (this.thumbQueue.length && this.isOpen) {
+        const id = this.thumbQueue.shift() as string;
+        if (this.thumbCache.has(id)) { this.paintThumb(id); continue; }
+        try {
+          const url = await this.renderThumb(id);
+          if (url) {
+            this.thumbCache.set(id, url);
+            this.thumbRendered++;
+            this.paintThumb(id);
+          } else {
+            this.thumbFailed++;
+          }
+        } catch (e) {
+          this.thumbFailed++;
+          console.info('[garage] thumbnail failed', id, e);
+        }
+      }
+    } finally {
+      this.thumbBusy = false;
+    }
+  }
+
+  private paintThumb(id: string): void {
+    const url = this.thumbCache.get(id);
+    const card = this.cards.get(id);
+    if (!url || !card) return;
+    const img = card.querySelector('img');
+    if (!img) return;
+    img.src = url;
+    img.classList.add('on');
+  }
+
+  private thumbTarget(w: number, h: number): THREE.WebGLRenderTarget {
+    if (this.thumbRT && this.thumbRT.width === w && this.thumbRT.height === h) return this.thumbRT;
+    if (this.thumbRT) { try { this.thumbRT.dispose(); } catch { /* ignore */ } }
+    const rt = new THREE.WebGLRenderTarget(w, h, {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      depthBuffer: true,
+      stencilBuffer: false,
+    });
+    rt.texture.colorSpace = THREE.SRGBColorSpace;
+    this.thumbRT = rt;
+    return rt;
+  }
+
+  /** Fixed 3/4 camera that frames any 5.18 m body standing on the deck. */
+  private thumbCamera(): THREE.PerspectiveCamera {
+    if (!this.thumbCam) {
+      const cam = new THREE.PerspectiveCamera(30, THUMB_W / THUMB_H, 0.1, 60);
+      cam.position.set(4.9, 3.35, 6.6);
+      cam.lookAt(0, 1.45, 0);
+      cam.updateMatrixWorld(true);
+      this.thumbCam = cam;
+    }
+    return this.thumbCam;
+  }
+
+  /**
+   * Render one truck to a data URL using the garage's own renderer and scene.
+   *
+   * Nothing is added to the page: the live turntable model is hidden, the thumbnail's instance
+   * is stood on the deck for the length of one render into an offscreen target, then removed and
+   * disposed.  The body comes from src/trucks.ts's per-family prototype, so a list of 60 trucks
+   * costs at most 7 meshes and one livery JPEG per card.
+   */
+  private async renderThumb(id: string): Promise<string | null> {
+    const def = this.defOf(id);
+    const r = this.renderer;
+    const scene = this.scene;
+    const tt = this.turntable;
+    if (!def || !r || !scene || !tt) return null;
+
+    let instance: ModelInstance | null = null;
+    let liveHidden = false;
+    const saveYaw = tt.rotation.y;
+    try {
+      const res = await acquireModel(def);
+      instance = res.instance;
+      // the live truck must not sit in the shot, and must survive the render untouched
+      const live = this.model;
+      if (live) { live.visible = false; liveHidden = true; }
+      if (res.source !== 'placeholder') {
+        try { await attachPreviewWheels(instance.root); } catch { /* body only is fine */ }
+      }
+      instance.root.position.y = DECK_Y;
+      tt.add(instance.root);
+      tt.rotation.y = THUMB_YAW;
+
+      const rt = this.thumbTarget(THUMB_W, THUMB_H);
+      const cam = this.thumbCamera();
+      const prevTarget = r.getRenderTarget();
+      r.setRenderTarget(rt);
+      r.render(scene, cam);
+      const buf = new Uint8Array(THUMB_W * THUMB_H * 4);
+      r.readRenderTargetPixels(rt, 0, 0, THUMB_W, THUMB_H, buf);
+      r.setRenderTarget(prevTarget);
+      return compositeThumb(buf, THUMB_W, THUMB_H);
+    } finally {
+      try { instance?.root.removeFromParent(); } catch { /* ignore */ }
+      try { instance?.dispose(); } catch { /* ignore */ }
+      tt.rotation.y = saveYaw;
+      if (liveHidden && this.model) this.model.visible = true;
+    }
   }
 
   // ---------------------------------------------------------------- three scene
@@ -1266,6 +1881,7 @@ class Garage {
     this.modelDispose = instance.dispose;
     this.modelId = def.id;
     this.modelSource = source;
+    this.lastFamily = def.family || '';
     tt.add(instance.root);
     tt.rotation.y = HERO_YAW; // every truck enters on the same hero angle
     this.frameModel(instance.root);
@@ -1333,6 +1949,7 @@ export function closeGarage(): void {
 function boot(): void {
   if (booted || typeof document === 'undefined') return;
   booted = true;
+  injectGarageCss();
   garage.mount();
   (window as any).__GARAGE = {
     open: openGarage,
@@ -1340,6 +1957,13 @@ function boot(): void {
     state: () => garage.debugState(),
     select: (id: string) => garage.previewById(id),
     lock: (id: string) => garage.lockById(id),
+    /** Filter the list from a probe: `__GARAGE.filter('anderson 2026')`. */
+    filter: (q: string) => { garage.setQuery(q); return garage.debugState(); },
+    /** Which material slot of the truck on the turntable carries which map. */
+    model: () => garage.debugState().model,
+    /** Shared-body / livery cache state, straight from src/trucks.ts. */
+    stats: () => (trucksModule && typeof trucksModule.truckAssetStats === 'function'
+      ? trucksModule.truckAssetStats() : null),
   };
 }
 

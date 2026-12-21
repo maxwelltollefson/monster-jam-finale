@@ -1,0 +1,148 @@
+{
+  "body": {
+    "family": "chevy",
+    "label": "Grave Digger",
+    "body": "assets/models/trucks/bodies/chevy/body.glb",
+    "baseSkin": "BM_Skin_GraveDigger36_DAnderson2021_b.color.dds",
+    "skinMats": [
+      "BM_Body_1950ChevyPanelVan"
+    ],
+    "bodySource": "1950ChevyPanelVan/BM_Body_1950ChevyPanelVan.cached.dts",
+    "lengthM": 5.18,
+    "tris": 59985,
+    "bytes": 2195340,
+    "note": "The modern Grave Digger fleet body: the 1950 Chevy Panel Van, a compiled Torque shape (BM_Body_1950ChevyPanelVan.cached.dts) decoded by tools/dts_to_glb.py. 111 liveries ship for it. Baked base livery = Grave Digger 36, Dennis Anderson 2021.",
+    "migratedFrom": "assets/models/trucks/gravedigger/body.glb"
+  },
+  "report": {
+    "note": "body built before the body/skin split; migrated by copying the verified GLB into the shared-bodies layout",
+    "materials": [
+      "BM_Body_1950ChevyPanelVan",
+      "BM_Fiberglass",
+      "BM_Bolts",
+      "BM_Lexan",
+      "BM_LexanBlack",
+      "BM_Body_1950ChevyPanelVan_Lens_R",
+      "BM_Body_1950ChevyPanelVan_Lens_L",
+      "BM_Body_1950ChevyPanelVan_Lights_R",
+      "BM_Body_1950ChevyPanelVan_Lights_L"
+    ],
+    "images": [
+      {
+        "name": "BM_body_1950ChevyPanelVan_n.normal",
+        "mime": "image/jpeg",
+        "bytes": 45943
+      },
+      {
+        "name": "BM_Skin_GraveDigger36_DAnderson2021_b.color",
+        "mime": "image/jpeg",
+        "bytes": 223838
+      },
+      {
+        "name": "BM_Body_1950ChevyPanelVan_b.color",
+        "mime": "image/jpeg",
+        "bytes": 82783
+      }
+    ],
+    "glb": {
+      "tris": 59985,
+      "verts": 45331,
+      "materials": [
+        {
+          "name": "BM_Body_1950ChevyPanelVan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Fiberglass",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Bolts",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Lexan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_LexanBlack",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_1950ChevyPanelVan_Lens_R",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Body_1950ChevyPanelVan_Lens_L",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Body_1950ChevyPanelVan_Lights_R",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_1950ChevyPanelVan_Lights_L",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": false
+        }
+      ],
+      "images": [
+        {
+          "name": "BM_body_1950ChevyPanelVan_n.normal",
+          "mime": "image/jpeg",
+          "bytes": 45943
+        },
+        {
+          "name": "BM_Skin_GraveDigger36_DAnderson2021_b.color",
+          "mime": "image/jpeg",
+          "bytes": 223838
+        },
+        {
+          "name": "BM_Body_1950ChevyPanelVan_b.color",
+          "mime": "image/jpeg",
+          "bytes": 82783
+        }
+      ],
+      "bbox": {
+        "min": [
+          -0.9523,
+          -0.0,
+          -2.59
+        ],
+        "max": [
+          0.9523,
+          1.6114,
+          2.5902
+        ]
+      },
+      "bytes": 2195340,
+      "binBytes": 2163080
+    }
+  }
+}

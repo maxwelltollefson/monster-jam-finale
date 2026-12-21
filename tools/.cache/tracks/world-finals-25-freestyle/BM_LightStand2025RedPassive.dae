@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="utf-8"?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <asset>
+    <contributor>
+      <author>Blender User</author>
+      <authoring_tool>Blender 4.2.2 LTS commit date:2024-09-23, commit time:12:18, hash:c03d7d98a413</authoring_tool>
+    </contributor>
+    <created>2026-08-16T21:01:36</created>
+    <modified>2026-08-16T21:01:36</modified>
+    <unit name="meter" meter="1"/>
+    <up_axis>Z_UP</up_axis>
+  </asset>
+  <library_effects>
+    <effect id="BM_MJDragLights-effect">
+      <profile_COMMON>
+        <newparam sid="BM_MJDragLights_png_001-surface">
+          <surface type="2D">
+            <init_from>BM_MJDragLights_png_001</init_from>
+          </surface>
+        </newparam>
+        <newparam sid="BM_MJDragLights_png_001-sampler">
+          <sampler2D>
+            <source>BM_MJDragLights_png_001-surface</source>
+          </sampler2D>
+        </newparam>
+        <technique sid="common">
+          <lambert>
+            <emission>
+              <color sid="emission">0 0 0 1</color>
+            </emission>
+            <diffuse>
+              <texture texture="BM_MJDragLights_png_001-sampler" texcoord="amber1_R_009-mesh-map-0"/>
+            </diffuse>
+            <index_of_refraction>
+              <float sid="ior">1.5</float>
+            </index_of_refraction>
+          </lambert>
+        </technique>
+      </profile_COMMON>
+    </effect>
+  </library_effects>
+  <library_images>
+    <image id="BM_MJDragLights_png_001" name="BM_MJDragLights_png_001">
+      <init_from>/C:/Users/user/Pictures/BM_MJDragLights.png</init_from>
+    </image>
+  </library_images>
+  <library_materials>
+    <material id="BM_MJDragLights-material" name="BM_MJDragLights">
+      <instance_effect url="#BM_MJDragLights-effect"/>
+    </material>
+  </library_materials>
+  <library_geometries>
+    <geometry id="amber1_R_005-mesh" name="amber1_R.005">
+      <mesh>
+        <source id="amber1_R_005-mesh-positions">
+          <float_array id="amber1_R_005-mesh-positions-array" count="72">-80.25183 -53.32137 26.64332 -80.28455 -53.2647 26.62578 -80.30848 -53.22323 26.57789 -80.31726 -53.20804 26.51245 -80.30848 -53.22323 26.44703 -80.28455 -53.2647 26.39913 -80.25183 -53.32137 26.3816 -80.2191 -53.37804 26.39913 -80.19515 -53.41952 26.44703 -80.18639 -53.4347 26.51245 -80.19515 -53.41952 26.57789 -80.2191 -53.37804 26.62578 -80.4507 45.02017 26.64332 -80.41799 45.07684 26.62578 -80.39404 45.1183 26.57789 -80.38528 45.1335 26.51245 -80.39404 45.1183 26.44703 -80.41799 45.07684 26.39913 -80.4507 45.02017 26.3816 -80.48342 44.96349 26.39913 -80.50736 44.92201 26.44703 -80.51613 44.90683 26.51245 -80.50736 44.92201 26.57789 -80.48342 44.96349 26.62578</float_array>
+          <technique_common>
+            <accessor source="#amber1_R_005-mesh-positions-array" count="24" stride="3">
+              <param name="X" type="float"/>
+              <param name="Y" type="float"/>
+              <param name="Z" type="float"/>
+            </accessor>
+          </technique_common>
+        </source>
+        <source id="amber1_R_005-mesh-normals">
+          <float_array id="amber1_R_005-mesh-normals-array" count="6">0.866015 0.5000183 2.3204e-6 0.8660405 -0.4999738 -4.64073e-6</float_array>
+          <technique_common>
+            <accessor source="#amber1_R_005-mesh-normals-array" count="2" stride="3">
+              <param name="X" type="float"/>
+              <param name="Y" type="float"/>
+              <param name="Z" type="float"/>
+            </accessor>
+          </technique_common>
+        </source>
+        <source id="amber1_R_005-mesh-map-0">
+          <float_array id="amber1_R_005-mesh-map-0-array" count="48">0.4232656 0.6329085 0.5000002 0.6534693 0.576735 0.6329085 0.6329091 0.5767349 0.6534698 0.4999998 0.6329091 0.4232653 0.576735 0.3670917 0.5000002 0.3465304 0.4232656 0.3670917 0.3670917 0.4232653 0.346531 0.4999998 0.3670917 0.5767349 0.4232656 0.6329085 0.5000002 0.6534693 0.576735 0.6329085 0.6329091 0.5767349 0.6534698 0.4999998 0.6329091 0.4232653 0.576735 0.3670917 0.5000002 0.3465304 0.4232656 0.3670917 0.3670917 0.4232653 0.346531 0.4999998 0.3670917 0.5767349</float_array>
+          <technique_common>
+            <accessor source="#amber1_R_005-mesh-map-0-array" count="24" stride="2">
+              <param name="S" type="float"/>
+              <param name="T" type="float"/>
+            </accessor>
+          </technique_common>
+        </source>
+        <source id="amber1_R_005-mesh-colors-ColorLayer" name="ColorLayer">
+          <float_array id="amber1_R_005-mesh-colors-ColorLayer-array" count="96">1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1</float_array>
+          <technique_common>
+            <accessor source="#amber1_R_005-mesh-colors-ColorLayer-array" count="24" stride="4">
+              <param name="R" type="float"/>
+              <param name="G" type="float"/>
+              <param name="B" type="float"/>
+              <param name="A" type="float"/>
+            </accessor>
+          </technique_common>
+        </source>
+        <source id="amber1_R_005-mesh-colors-Col" name="Col">
+          <float_array id="amber1_R_005-mesh-colors-Col-array" count="96">1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1</float_array>
+          <technique_common>
+            <accessor source="#amber1_R_005-mesh-colors-Col-array" count="24" stride="4">
+              <param name="R" type="float"/>
+              <param name="G" type="float"/>
+              <param name="B" type="float"/>
+              <param name="A" type="float"/>
+            </accessor>
+          </technique_common>
+        </source>
+        <source id="amber1_R_005-mesh-colors-PSKVTXCOL_0" name="PSKVTXCOL_0">
+          <float_array id="amber1_R_005-mesh-colors-PSKVTXCOL_0-array" count="96">1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1</float_array>
+          <technique_common>
+            <accessor source="#amber1_R_005-mesh-colors-PSKVTXCOL_0-array" count="24" stride="4">
+              <param name="R" type="float"/>
+              <param name="G" type="float"/>
+              <param name="B" type="float"/>
+              <param name="A" type="float"/>
+            </accessor>
+          </technique_common>
+        </source>
+        <source id="amber1_R_005-mesh-colors-VertexColors" name="VertexColors">
+          <float_array id="amber1_R_005-mesh-colors-VertexColors-array" count="96">1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1</float_array>
+          <technique_common>
+            <accessor source="#amber1_R_005-mesh-colors-VertexColors-array" count="24" stride="4">
+              <param name="R" type="float"/>
+              <param name="G" type="float"/>
+              <param name="B" type="float"/>
+              <param name="A" type="float"/>
+            </accessor>
+          </technique_common>
+        </source>
+        <source id="amber1_R_005-mesh-colors-Colour7" name="Colour7">
+          <float_array id="amber1_R_005-mesh-colors-Colour7-array" count="96">1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1</float_array>
+          <technique_common>
+            <accessor source="#amber1_R_005-mesh-colors-Colour7-array" count="24" stride="4">
+              <param name="R" type="float"/>
+              <param name="G" type="float"/>
+              <param name="B" type="float"/>
+              <param name="A" type="float"/>
+            </accessor>
+          </technique_common>
+        </source>
+        <source id="amber1_R_005-mesh-colors-Color" name="Color">
+          <float_array id="amber1_R_005-mesh-colors-Color-array" count="96">1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1</float_array>
+          <technique_common>
+            <accessor source="#amber1_R_005-mesh-colors-Color-array" count="24" stride="4">
+              <param name="R" type="float"/>
+              <param name="G" type="float"/>
+              <param name="B" type="float"/>
+              <param name="A" type="float"/>
+            </accessor>
+          </technique_common>
+        </source>
+        <vertices id="amber1_R_005-mesh-vertices">
+          <input semantic="POSITION" source="#amber1_R_005-mesh-positions"/>
+        </vertices>
+        <polylist material="BM_MJDragLights-material" count="2">
+          <input semantic="VERTEX" source="#amber1_R_005-mesh-vertices" offset="0"/>
+          <input semantic="NORMAL" source="#amber1_R_005-mesh-normals" offset="1"/>
+          <input semantic="TEXCOORD" source="#amber1_R_005-mesh-map-0" offset="2" set="0"/>
+          <input semantic="COLOR" source="#amber1_R_005-mesh-colors-ColorLayer" offset="3" set="0"/>
+          <input semantic="COLOR" source="#amber1_R_005-mesh-colors-Col" offset="3" set="1"/>
+          <input semantic="COLOR" source="#amber1_R_005-mesh-colors-PSKVTXCOL_0" offset="3" set="2"/>
+          <input semantic="COLOR" source="#amber1_R_005-mesh-colors-VertexColors" offset="3" set="3"/>
+          <input semantic="COLOR" source="#amber1_R_005-mesh-colors-Colour7" offset="3" set="4"/>
+          <input semantic="COLOR" source="#amber1_R_005-mesh-colors-Color" offset="3" set="5"/>
+          <vcount>12 12 </vcount>
+          <p>1 0 0 0 0 0 1 1 11 0 2 2 10 0 3 3 9 0 4 4 8 0 5 5 7 0 6 6 6 0 7 7 5 0 8 8 4 0 9 9 3 0 10 10 2 0 11 11 13 1 12 12 12 1 13 13 23 1 14 14 22 1 15 15 21 1 16 16 20 1 17 17 19 1 18 18 18 1 19 19 17 1 20 20 16 1 21 21 15 1 22 22 14 1 23 23</p>
+        </polylist>
+      </mesh>
+    </geometry>
+  </library_geometries>
+  <library_visual_scenes>
+    <visual_scene id="Scene" name="Scene">
+      <node id="BM_LightStand2025RedPassive" name="BM_LightStand2025RedPassive" type="NODE">
+        <matrix sid="transform">1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</matrix>
+        <instance_geometry url="#amber1_R_005-mesh" name="BM_LightStand2025RedPassive">
+          <bind_material>
+            <technique_common>
+              <instance_material symbol="BM_MJDragLights-material" target="#BM_MJDragLights-material">
+                <bind_vertex_input semantic="amber1_R_009-mesh-map-0" input_semantic="TEXCOORD" input_set="0"/>
+              </instance_material>
+            </technique_common>
+          </bind_material>
+        </instance_geometry>
+      </node>
+    </visual_scene>
+  </library_visual_scenes>
+  <scene>
+    <instance_visual_scene url="#Scene"/>
+  </scene>
+</COLLADA>

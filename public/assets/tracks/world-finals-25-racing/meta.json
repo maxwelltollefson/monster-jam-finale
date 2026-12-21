@@ -1,0 +1,378 @@
+{
+ "id": "world-finals-25-racing",
+ "name": "World Finals 25 Racing",
+ "sourceZip": "WorldFinals25.zip",
+ "sourceLevel": "WorldFinals25Racing",
+ "importedAt": "2026-12-20T19:03:12",
+ "floorElevation": 40.0,
+ "cell": 0.5,
+ "cols": 318,
+ "rows": 155,
+ "bounds": {
+  "minX": -92.5,
+  "maxX": 66.0,
+  "minZ": -109.5,
+  "maxZ": -32.5
+ },
+ "spawn": {
+  "x": -13.5,
+  "y": 0.327,
+  "z": -71.0
+ },
+ "relief": {
+  "min": 0.0,
+  "max": 10.193
+ },
+ "terrainBlock": "levels/WorldFinals25Racing/main/MissionGroup/BaseAssets/items.level.json",
+ "squareSize": 0.125,
+ "maxHeight": 255.0,
+ "grid": {
+  "cell": 0.5,
+  "vertexBudget": 60000,
+  "cropSamples": [
+   1300,
+   2571,
+   2300,
+   2919
+  ],
+  "clamped": false
+ },
+ "counts": {
+  "props": 4,
+  "propModels": 3,
+  "vehicles": 11,
+  "decals": 339,
+  "decalTiles": 15
+ },
+ "report": {
+  "footprint": "1098 of 1290 ground-evidence points (decal nodes + vehicles + props on the floor), densest 8 m cluster",
+  "propsConverted": [
+   {
+    "model": "8packnew",
+    "tris": 24800,
+    "sizeM": [
+     3.76,
+     1.653,
+     2.156
+    ],
+    "bytes": 773632
+   },
+   {
+    "model": "metalramp_blue",
+    "tris": 2448,
+    "sizeM": [
+     1.879,
+     0.479,
+     4.556
+    ],
+    "bytes": 126872
+   },
+   {
+    "model": "metalramp_red",
+    "tris": 2448,
+    "sizeM": [
+     1.879,
+     0.479,
+     4.556
+    ],
+    "bytes": 126600
+   }
+  ],
+  "propsFailed": [],
+  "art": [
+   {
+    "shape": "/levels/worldfinals25racing/art/assets/RiceEccles/Crowd/MainEventCrowd.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/assets/Mountains/UTAH_MountainBackground.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals25racing/art/assets/BoothProps/MJTable/MJHostDesk.dae",
+    "status": "30 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals25racing/art/assets/BoothProps/MJPodium/MJPodiumStage.dae",
+    "status": "29 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals25racing/art/assets/BoothProps/FloodLight/FloodLight.dae",
+    "status": "35 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals25racing/art/assets/BoothProps/FloodLight/FloodLight.dae",
+    "status": "35 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/background/BlankMap_Backdrop.dae",
+    "status": "26 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/art/shapes/quarter_mile_display/display_period.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_3.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_9.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_7.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/art/shapes/quarter_mile_display/display_period.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_0.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_3.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_3.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_0.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_8.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_3.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_0.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/assets/RiceEccles/RiceEcclesWF25.dae",
+    "status": "skipped: too large to convert",
+    "bytes": 304714595
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/assets/RiceEccles/RiceEcclesWF25Screen.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/assets/RiceEccles/RiceEcclesWF25Dumpsters.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_9.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_4.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_7.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_1.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_5.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_5.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_0.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_0.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/art/shapes/quarter_mile_display/display_period.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/art/shapes/quarter_mile_display/display_period.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_8.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_0.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/assets/WFTrack/WF25Day1.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/WorldFinals25Racing/art/assets/WFProps/WFProps.dae",
+    "status": "parked 14.3 m under the floor (not placed)"
+   }
+  ],
+  "decals": {
+   "ok": true,
+   "error": null
+  }
+ }
+}

@@ -1,42 +1,60 @@
-"""Convert Beam-Monsters monster-truck bodies + livery skins into game-ready GLBs.
+"""Convert Beam-Monsters monster-truck bodies + livery skins into game-ready assets.
+
+Two assets out of one source tree
+---------------------------------
+The pack paints ~150 liveries onto just SEVEN body meshes, so baking a livery into a body
+GLB means shipping the same 2 MB mesh 150 times.  The pipeline splits them instead:
+
+  public/assets/models/trucks/bodies/<family>/body.glb   one shared mesh per body family
+                                                         (5.18 m, bottom y = 0, opaque,
+                                                         <= 60 k tris, <= ~3 MB, two-sided
+                                                         shell backface-culled)
+  public/assets/tex/skins/<truck id>.jpg                 1024 px JPEG livery per truck
+  public/assets/models/trucks/trucks.json                the catalog: N trucks over 7 bodies
+
+At runtime src/trucks.ts mounts the shared body and swaps the livery onto the family's skin
+material slots (`BM_Body_*`); bolts, lexan, fibreglass and the lens/lights keep the maps
+baked into the GLB.  A family whose livery paints more than one material (Scooby-Doo! paints
+the body and its tail, Zombie the body and its extras) exports one JPEG per material and the
+catalog row carries a `skinsByMaterial` map.
 
 Source: tools/bm/chassis/vehicles/BMChassisPack/Main/Common/Bodies/<Body>/
-          <Body>.dae                      (Collada, Z-up, metres)   -- 8 of the 8 bodies,
-          <Body>.cached.dts               (BeamNG v31 shape, msgpack+zstd) -- for the
-                                                                        bodies that ship
-                                                                        no .dae
-        plus the pack's .dds PBR maps.
+          <Body>.dae                      (Collada, Z-up, metres)   -- 5 of the 7 bodies
+          <Body>.cached.dts               (BeamNG v31 shape, msgpack+zstd) -- the two
+                                                                        panel vans that
+                                                                        ship no .dae
+        plus the pack's .dds PBR maps, its skin.materials*.json (authoritative preset ->
+        colour map table) and its .jbeam skin blocks (authoritative display names).
 
-The 1948 Willys Panel Van (Son-uva Digger) and the 1950 Chevy Panel Van (the modern Grave
-Digger fleet) are compiled shapes only: no .dae.  tools/dts_to_glb.py decodes them
-(msgpack + zstd -> vertices/normals/UVs/triangles/material indices) into a .npz, and this
-script builds the Blender meshes straight from that - same normalisation, materials,
-decimation, shell culling and export as the .dae route.
+Usage
+-----
+  # 1. decode every livery to a 1024 px JPEG + a pixel fingerprint (one Blender run, ~1 min)
+  blender -b -P tools/convert_trucks.py -- skins
+  # 2. publish the roster: copy the chosen liveries, dedupe, stamp, write trucks.json
+  python tools/convert_trucks.py --catalog
+  # 3. re-export a shared body (rarely needed: the seven bodies are already built)
+  python tools/dts_to_glb.py --mesh <Bodies>/<family>.cached.dts <cache>/<family>.npz
+  blender -b -P tools/convert_trucks.py -- willys
 
-    python tools/dts_to_glb.py --mesh <file.cached.dts> <cache>/<truck id>.npz
-    blender -b -P tools/convert_trucks.py -- <truck id>
-
-What it does per truck:
+What the body pass does:
   * imports the .dae (or builds the meshes from the decoded .dts)
   * throws away the imported materials and rebuilds one opaque Principled BSDF per
-    material slot, textured from the pack's *.materials.json (authoritative
-    material->map table) or, failing that, by name matching
-  * the livery ("skin") .dds replaces the base colour of the main body material
+    material slot, textured from the pack's *.materials.json or, failing that, by name
+  * the family's default livery .dds replaces the base colour of the main body material.
+    The pack ships no unpainted body map - its `BM_Body_*_b.color.dds` files are the lens
+    and lights atlases - so the default livery IS the neutral base the runtime overwrites
   * downscales every image to <= 1024 px, exports as JPEG
-  * scales the body so its longest horizontal axis is 5.18 m (17 ft), centres it in
-    X/Z and drops the bottom to y = 0
-  * decimates to <= 60000 tris and writes public/assets/models/trucks/<id>/body.glb
-
-Usage (headless Blender, one truck per process):
-  blender -b -P tools/convert_trucks.py -- dragon
-Catalog assembly (plain python, no Blender needed):
-  python tools/convert_trucks.py --catalog
+  * scales the body so its longest horizontal axis is 5.18 m (17 ft), centres it in X/Z
+    and drops the bottom to y = 0
+  * decimates to <= 60000 tris and writes bodies/<family>/body.glb
 """
+import base64
 import glob
 import hashlib
 import json
 import os
 import re
+import shutil
 import struct
 import sys
 import tempfile
@@ -53,8 +71,15 @@ ROOT = os.path.dirname(HERE)
 BODIES = os.path.join(HERE, "bm", "chassis", "vehicles", "BMChassisPack",
                       "Main", "Common", "Bodies")
 OUT_ROOT = os.path.join(ROOT, "public", "assets", "models", "trucks")
+BODY_OUT = os.path.join(OUT_ROOT, "bodies")
+SKIN_OUT = os.path.join(ROOT, "public", "assets", "tex", "skins")
+# Staging for the livery JPEGs + their fingerprints: one Blender pass writes them here and the
+# catalog pass picks the roster out of it, so changing which liveries ship never needs another
+# DDS decode (and the 4096 px DDS never lands in the repo).
+STAGE = os.environ.get("MJ_SKIN_STAGE") or os.path.join(tempfile.gettempdir(), "mj_skins")
+MANIFEST = os.path.join(STAGE, "liveries.json")
 
-# Decoded .cached.dts geometry (tools/dts_to_glb.py --mesh) is cached per truck id here.
+# Decoded .cached.dts geometry (tools/dts_to_glb.py --mesh) is cached per family id here.
 DTS_CACHE = os.environ.get("MJ_DTS_CACHE") or os.path.join(tempfile.gettempdir(), "mj_dts_cache")
 
 TARGET_LEN = 5.18          # metres, longest horizontal axis
@@ -64,125 +89,225 @@ MAX_BYTES = 6 * 1000 * 1000
 JPEG_QUALITY = 88
 
 # ---------------------------------------------------------------------------
-# Truck table.  "skin" paths are relative to BODIES so a livery that ships in a
-# different body folder can still be used.  "dae" is the mesh source when the pack
-# ships one; "dts" is the compiled Torque shape used when it does not (decoded by
-# tools/dts_to_glb.py into DTS_CACHE/<id>.npz).
-#
-# Identity audit (see the pack's own <Body>/skin.materials.json, which is the
-# authoritative skin -> body table, plus the meshes that are actually present):
+# Body families.  `id` is the family key used in URLs and in the catalog; `dts` is the
+# compiled Torque shape used when the pack ships no .dae (decoded by tools/dts_to_glb.py
+# into DTS_CACHE/<id>.npz).  `skinMats` are the material slots a livery paints - everything
+# else on the body (bolts, lexan, fibreglass, lens/lights) keeps the map baked into the GLB.
 #
 #   1948WillysPanelVan  ->  Son-uva Digger 2020/2020WR/2022/2024/2025Anaheim/2026
-#                            (no .dae - BM_Body_1948WillysPanelVan.cached.dts)
-#   1950ChevyPanelVan   ->  Grave Digger 18..45 (the modern fleet), 109 liveries
-#                            (no .dae - BM_Body_1950ChevyPanelVan.cached.dts)
-#   1951FordPanelVan    ->  Grave Digger The Legend 2011..2017 + Debut
-#                            Grave Digger Grandma (GD1, the original) 2012/2017/2025
-#                            (the only panel-van .dae shipped)
-#   2008CustomZombie    ->  Zombie
-#   2017CustomShark     ->  Megalodon
-#   2018CustomDragon    ->  Dragon / Dragon Ice
-#   2013CustomScooby    ->  Scooby-Doo! (two skins: body + tail)
-#   2008FordF150        ->  no livery at all in the pack, so it is NOT in the game any
-#                            more: a bare shell in the garage read as a broken truck
-#
-# Every truck is exported on its OWN body: Son-uva Digger on the 1948 Willys shape and
-# Grave Digger on the 1950 Chevy shape, decoded from the compiled .dts, so the livery
-# atlases register on the panel they were painted for.  Nothing here is guessed: each
-# skin is the one the pack's own skin.materials.json assigns to that truck/body.
+#   1950ChevyPanelVan   ->  Grave Digger 18..45 (the modern fleet), 111 liveries
+#   1951FordPanelVan    ->  Grave Digger The Legend 2011..2017 + Debut, Grandma 2017/2025
+#   2008CustomZombie    ->  Zombie (body + extras)
+#   2013CustomScooby    ->  Scooby-Doo! (body + tail)
+#   2017CustomShark     ->  Megalodon, 20 driver liveries
+#   2018CustomDragon    ->  Dragon / Dragon Ice / Dragon Fire
+#   2008FordF150        ->  no livery at all in the pack, so it is NOT in the game any more:
+#                           a bare shell in the garage read as a broken truck
 # ---------------------------------------------------------------------------
-TRUCKS = [
+FAMILIES = [
     {
-        "id": "sonuvadigger",
-        "name": "Son-uva Digger",
-        "driver": "Ryan Anderson",
+        "id": "willys",
         "dir": "1948WillysPanelVan",
         "dts": "BM_Body_1948WillysPanelVan.cached.dts",
         "mainMat": "BM_Body_1948WillysPanelVan",
+        "skinMats": ["BM_Body_1948WillysPanelVan"],
+        "label": "Son-uva Digger",
         "skin": "1948WillysPanelVan/BM_Skin_SonUvaDigger2024_b.color.dds",
-        "note": ("Son-uva Digger on its real body: the 1948 Willys Panel Van. The pack ships "
-                 "that body only as a compiled Torque shape (BM_Body_1948WillysPanelVan"
-                 ".cached.dts), decoded to a mesh by tools/dts_to_glb.py. Pack default skin = "
-                 "SonUvaDigger2024 (1948WillysPanelVan/main.materials.json)."),
+        "note": ("Son-uva Digger's real body: the 1948 Willys Panel Van. Ships in the pack "
+                 "only as a compiled Torque shape (BM_Body_1948WillysPanelVan.cached.dts), "
+                 "decoded by tools/dts_to_glb.py. Baked base livery = SonUvaDigger2024 "
+                 "(1948WillysPanelVan/main.materials.json); the runtime overwrites it with "
+                 "the selected truck's skin JPEG."),
     },
     {
-        "id": "gravedigger",
-        "name": "Grave Digger",
-        "driver": "Dennis Anderson",
+        "id": "chevy",
         "dir": "1950ChevyPanelVan",
         "dts": "BM_Body_1950ChevyPanelVan.cached.dts",
         "mainMat": "BM_Body_1950ChevyPanelVan",
+        "skinMats": ["BM_Body_1950ChevyPanelVan"],
+        "label": "Grave Digger",
         "skin": "1950ChevyPanelVan/BM_Skin_GraveDigger36_DAnderson2021_b.color.dds",
-        "note": ("The modern Grave Digger fleet body: the 1950 Chevy Panel Van, which the pack "
-                 "ships only as a compiled Torque shape (BM_Body_1950ChevyPanelVan.cached.dts), "
-                 "decoded by tools/dts_to_glb.py. Livery = Grave Digger #36, Dennis Anderson, "
-                 "2021 - the newest Dennis Anderson Grave Digger livery in the pack "
-                 "(skins GraveDigger18..45 all ship for this body)."),
+        "note": ("The modern Grave Digger fleet body: the 1950 Chevy Panel Van, a compiled "
+                 "Torque shape (BM_Body_1950ChevyPanelVan.cached.dts) decoded by "
+                 "tools/dts_to_glb.py. 111 liveries ship for it. Baked base livery = Grave "
+                 "Digger 36, Dennis Anderson 2021."),
     },
     {
-        "id": "gravediggerlegend",
-        "name": "Grave Digger the Legend",
-        "driver": "Adam Anderson",
+        "id": "ford",
         "dir": "1951FordPanelVan",
         "dae": "BM_Body_1951FordPanelVan.dae",
         "mainMat": "BM_Body_1951FordPanelVan",
+        "skinMats": ["BM_Body_1951FordPanelVan"],
+        "label": "Grave Digger \u2014 The Legend & Grandma",
         "skin": "1951FordPanelVan/BM_skin_GraveDiggerTheLegend2011_b.color.dds",
-        "note": ("Grave Digger the Legend (FELD, 2011-2015, driven by Adam Anderson) - a 1951 Ford "
-                 "Panel Van, so this mesh IS the truck's real body."),
+        "note": ("The 1951 Ford Panel Van (the only panel van the pack ships as a .dae): "
+                 "Grave Digger the Legend 2011-2017 and the Grave Digger Grandma trucks. "
+                 "Baked base livery = Grave Digger the Legend 2011."),
     },
     {
-        "id": "megalodon",
-        "name": "Megalodon",
-        "driver": "Multiple drivers",
+        "id": "shark",
         "dir": "2017CustomShark",
         "dae": "BM_Body_2017CustomShark.dae",
         "mainMat": "BM_Body_2017CustomShark",
+        "skinMats": ["BM_Body_2017CustomShark"],
+        "label": "Megalodon",
         "skin": "2017CustomShark/BM_Skin_2017CustomShark_Megalodon.color.dds",
-        "note": ("FELD-owned custom shark body (pack: 2017CustomShark). Megalodon is a multi-driver "
-                 "truck - the pack ships 16 driver-named Megalodon skins (Sanford, Tulachka, "
-                 "Crocker, Zimmer, Nock, Blackwell, ...), so no single driver is claimed here."),
+        "note": ("FELD's custom shark body (2017CustomShark). Megalodon is a multi-driver "
+                 "truck - the pack ships 20 driver liveries for it. Baked base livery = "
+                 "Megalodon."),
     },
     {
         "id": "dragon",
-        "name": "Dragon",
-        "driver": "Coty Saucier",
         "dir": "2018CustomDragon",
         "dae": "BM_Body_2018CustomDragon.dae",
         "mainMat": "BM_Body_2018CustomDragon",
+        "skinMats": ["BM_Body_2018CustomDragon"],
+        "label": "Dragon",
         "skin": "2018CustomDragon/BM_Skin_Dragon.color.dds",
-        "note": ("Pack skin 'Dragon' (2018CustomDragon/skin.materials.json). Dragon Ice and "
-                 "DragonFire liveries ship in the same folder."),
+        "note": ("FELD's custom dragon body (2018CustomDragon): Dragon, Dragon Ice and "
+                 "Dragon Fire liveries. Baked base livery = Dragon."),
     },
     {
         "id": "zombie",
-        "name": "Zombie",
-        "driver": "Bari Musawwir",
         "dir": "2008CustomZombie",
         "dae": "2008CustomZombie.dae",
         "mainMat": "BM_Body_2008CustomZombie",
+        # the livery paints two slots: the body and its zombie "extras"
+        "skinMats": ["BM_Body_2008CustomZombie", "BM_Body_2008CustomZombie_Extras"],
+        "label": "Zombie",
         "skin": "2008CustomZombie/BM_Skin_Zombie_b.color.dds",
-        "note": "Pack skin 'Zombie' (2008CustomZombie/skin.materials.json).",
+        "note": ("Zombie (2008CustomZombie). The livery paints two atlases - the body and "
+                 "its extras - so the catalog row carries a skinsByMaterial pair. Baked "
+                 "base livery = Zombie."),
     },
     {
-        "id": "scoobydoo",
-        "name": "Scooby-Doo!",
-        "driver": "Multiple drivers",
+        "id": "scooby",
         "dir": "2013CustomScooby",
         "dae": "2013CustomScooby.dae",
         "mainMat": "BM_Body_2013CustomScooby",
-        # This body paints TWO atlases: the dog body and its tail are separate materials with
-        # their own skin (2013CustomScooby/skin.materials.json, entry ScoobyDoo).
-        "skins": {
-            "BM_Body_2013CustomScooby": "2013CustomScooby/BM_Skin_ScoobyDoo_b.color.dds",
-            "BM_Body_2013CustomScooby_Tail": "2013CustomScooby/BM_Skin_ScoobyDoo_Tail_b.color.dds",
-        },
-        "note": ("FELD's custom Scooby-Doo! body (pack: 2013CustomScooby, skin 'ScoobyDoo' - "
-                 "2013CustomScooby/skin.materials.json). Scooby-Doo! is a multi-driver truck: "
-                 "Nicole Johnson debuted it in 2013, Bailey Shea drove it 2015-2017 and the pack "
-                 "ships 2013/2019/2022/2025 presets, none of which name a driver, so no single "
-                 "driver is claimed here."),
+        # the livery paints two slots: the dog body and its tail
+        "skinMats": ["BM_Body_2013CustomScooby", "BM_Body_2013CustomScooby_Tail"],
+        "label": "Scooby-Doo!",
+        "skin": "2013CustomScooby/BM_Skin_ScoobyDoo_b.color.dds",
+        "note": ("FELD's custom Scooby-Doo! body (2013CustomScooby). The livery paints two "
+                 "atlases - the dog body and its tail - so the catalog row carries a "
+                 "skinsByMaterial pair. Baked base livery = ScoobyDoo."),
     },
 ]
+FAMILY_BY_ID = {f["id"]: f for f in FAMILIES}
+
+# ---------------------------------------------------------------------------
+# Roster: the liveries that become trucks.
+#
+# One row per truck.  `key` is the pack's own globalSkin id (the key discover_liveries()
+# produces); the name/driver/year come off the pack's jbeam skin label, which the pack writes
+# as "<Truck> (<year> <initial>.<Surname>)" - so a livery that names its driver is credited to
+# that driver, and a livery that does not keeps an empty driver field instead of inventing
+# one.  `id` is the catalog id (also the skin JPEG's filename) and is what localStorage
+# stores; the seven ids that shipped before the body/skin split are kept unchanged so an
+# existing save keeps loading the same truck.
+# ---------------------------------------------------------------------------
+ROSTER = [
+    # The pack paints ~150 liveries onto SEVEN body meshes; this roster is curated for LOOKS, not
+    # for catalogue size: one truck per distinct body, plus the liveries that are clearly a
+    # different paint job (year spans, colour editions, driver-era repaints).  Near-duplicate
+    # year swaps are skipped - publish_skins() drops them by pixel fingerprint anyway.
+    # (2008FordF150 ships a .dae with no livery at all in the pack, so it stays out: a bare
+    # shell in the garage reads as a broken truck.)
+
+    # ---------------------------------------------------------------- Son-uva Digger
+    {"id": "sonuvadigger", "key": "SonUvaDigger2024", "year": 2024,
+     "name": "Son-uva Digger", "driver": "Ryan Anderson",
+     "note": "The pack's current Son-uva Digger livery (2024) on the 1948 Willys Panel Van - "
+             "the game's default truck, and the livery baked into the shared Willys body."},
+    {"id": "sud-2026", "key": "SonUvaDigger2026", "year": 2026,
+     "name": "Son-uva Digger (2026)", "driver": "Ryan Anderson"},
+    {"id": "sud-2020-wr", "key": "SonUvaDigger2020WR", "year": 2020,
+     "name": "Son-uva Digger (2020 World Record)", "driver": "Ryan Anderson"},
+
+    # ------------------------------------------------------------------- Grave Digger
+    {"id": "gravedigger", "key": "GraveDigger36_DAnderson2021", "year": 2021,
+     "name": "Grave Digger 36", "driver": "Dennis Anderson",
+     "note": "Grave Digger 36, Dennis Anderson 2021 - the pack's base Grave Digger livery, "
+             "and the livery baked into the shared Chevy body."},
+    {"id": "gd42-aanderson-2026", "key": "GraveDigger42_AAnderson2026", "year": 2026,
+     "name": "Grave Digger 42 (2026)", "driver": "Adam Anderson",
+     "note": "The newest Grave Digger paint in the pack (2026, Adam Anderson) - a full repaint "
+             "of the modern scheme, not a year swap of the base livery."},
+    {"id": "gd29-chrome-2016", "key": "GraveDigger29_2016", "year": 2016,
+     "name": "Grave Digger 29 (SEMA Chrome 2016)", "driver": "",
+     "note": "The one-off SEMA Chrome paint job: bare metal instead of green."},
+    {"id": "gd20-2012-green", "key": "GraveDigger20_2012Green", "year": 2012,
+     "name": "Grave Digger 20 (2012 Green)", "driver": "",
+     "note": "The 2012 green-era scheme, before the modern Grave Digger paint."},
+    {"id": "gd41-kanderson-pink", "key": "GraveDigger41_KAndersonPink", "year": 2022,
+     "name": "Grave Digger 41 (Pink)", "driver": "K. Anderson",
+     "note": "The pink breast-cancer-awareness paint from Krysten Anderson's Grave Digger."},
+
+    # ------------------------------------------------- Grave Digger Legend and Grandma
+    {"id": "gravediggerlegend", "key": "GraveDiggerTheLegend2011", "year": 2011,
+     "name": "Grave Digger the Legend", "driver": "Adam Anderson",
+     "note": "Grave Digger the Legend (FELD, 2011-2015) on the 1951 Ford Panel Van - this "
+             "mesh IS the truck's real body. 2011 livery, baked into the shared Ford body."},
+    {"id": "legend-2017", "key": "GraveDiggerTheLegend2017", "year": 2017,
+     "name": "Grave Digger the Legend (2017)", "driver": "Adam Anderson"},
+    {"id": "gd-grandma-2025", "key": "GraveDiggerGrandma2025", "year": 2025,
+     "name": "Grave Digger Grandma (2025)", "driver": "K. Anderson",
+     "note": "The Grandma paint scheme - a Grave Digger classic, on the Ford body."},
+
+    # ---------------------------------------------------------------------- Megalodon
+    {"id": "megalodon", "key": "Megalodon", "year": 0,
+     "name": "Megalodon", "driver": "",
+     "note": "FELD's custom shark body. Megalodon is a multi-driver truck, so the base "
+             "livery claims no driver. Baked into the shared shark body."},
+    {"id": "megalodon-sanford-2022", "key": "MegalodonSanford", "year": 2022,
+     "name": "Megalodon (2022)", "driver": "A. Sanford"},
+    {"id": "megalodon-neon-2023", "key": "MegalodonNeon", "year": 2023,
+     "name": "Megalodon (2023 Neon)", "driver": "",
+     "note": "The neon edition of the shark paint."},
+    {"id": "megalodon-fire", "key": "MegalodonFire", "year": 0,
+     "name": "Megalodon (Fire)", "driver": "",
+     "note": "The fire edition of the shark paint."},
+
+    # ------------------------------------------------------------------------- Dragon
+    {"id": "dragon", "key": "Dragon", "year": 0,
+     "name": "Dragon", "driver": "",
+     "note": "The pack's Dragon livery (2018CustomDragon), baked into the shared dragon "
+             "body."},
+    {"id": "dragon-fire", "key": "DragonFire", "year": 0,
+     "name": "Dragon Fire", "driver": ""},
+    {"id": "dragon-ice", "key": "DragonIce", "year": 0,
+     "name": "Dragon Ice", "driver": ""},
+
+    # ------------------------------------------------------------------------- Zombie
+    {"id": "zombie", "key": "Zombie", "year": 0,
+     "name": "Zombie", "driver": "Bari Musawwir",
+     "note": "Zombie: the livery paints two atlases (the body and its extras), so the "
+             "catalog row carries a skinsByMaterial pair."},
+
+    # --------------------------------------------------------------------- Scooby-Doo!
+    {"id": "scoobydoo", "key": "ScoobyDoo", "year": 0,
+     "name": "Scooby-Doo!", "driver": "",
+     "note": "FELD's custom Scooby-Doo! body. Multi-driver truck (Nicole Johnson debuted it "
+             "in 2013, Bailey Shea drove 2015-2017) and the pack's skin names no driver, so "
+             "none is claimed. The livery paints the dog body and its tail - two atlases, "
+             "two JPEGs, one skinsByMaterial pair."},
+]
+
+# Near-duplicate detection.  Liveries are compared on a 256x256 RGB box-average (4 px blocks of
+# the 1024 px sheet we ship), so "identical" means identical as rendered.  A 256 grid is the
+# finest that still fits a manifest: it is needed because a driver's name repainted on the door
+# is only ~0.15 % of the sheet (measured: Grave Digger 38 M.Cody 2026 vs 42 A.Anderson 2026
+# differ in 1 439 of 1 048 576 pixels), which a 32 or 96 grid averages away completely.
+# The test is two-part: the painted bytes must be the same (pxSha over the grid) or the grids may
+# differ in at most DUP_CELL_MAX cells (0.012 %) with a negligible mean.  Both numbers are
+# printed for every drop and for the closest pair that survives, so the threshold is a
+# measurement rather than a guess.
+FP_SIZE = 256
+DUP_CELL_TOL = 0.06          # a cell "differs" above this (15/255 per channel)
+DUP_CELL_MAX = 8             # cells that may still differ and it is the same paint
+DUP_MEAN_ABS = 0.0015        # ...and the mean |channel difference| has to be this small too
+
 
 # ---------------------------------------------------------------------------
 # helpers
@@ -195,7 +320,7 @@ def load_json_tolerant(path):
     """BeamNG's *.materials.json is JSON-with-comments and trailing commas."""
     txt = open(path, encoding="utf-8", errors="replace").read()
     txt = re.sub(r"/\*.*?\*/", "", txt, flags=re.S)
-    txt = re.sub(r"//.*", "", txt)
+    txt = re.sub(r"//[^\n]*", "", txt)
     txt = re.sub(r",(\s*[}\]])", r"\1", txt)
     return json.loads(txt)
 
@@ -256,6 +381,171 @@ def find_colour_by_name(matname, colour_files, suffix=r"\.color\.dds$"):
     return best if best_score >= 8 else None
 
 
+def sha1_file(path, n=None):
+    h = hashlib.sha1()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()[:n] if n else h.hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# Livery discovery — the pack's own tables, nothing guessed
+# ---------------------------------------------------------------------------
+def jbeam_skin_names(bodydir):
+    """globalSkin -> the pack's display name for that livery.
+
+    Every livery is a `"BM_Skin_X": { "information": { "name": "…" }, "globalSkin": "X",
+    "slotType": "skin_<Body>" }` block, and that `name` is the label the pack's own menu
+    shows ("Grave Digger 42 (2026 A.Anderson)", "Megalodon (2022 A.Sanford)"), so it is used
+    verbatim rather than parsed out of a filename.
+    """
+    out = {}
+    for jf in sorted(glob.glob(os.path.join(bodydir, "*.jbeam"))):
+        txt = open(jf, encoding="utf-8", errors="replace").read()
+        for m in re.finditer(r'"([A-Za-z0-9_.\-]+)"\s*:\s*\{', txt):
+            key = m.group(1)
+            i = m.end() - 1
+            depth, end = 0, None
+            for j in range(i, min(len(txt), i + 60000)):
+                c = txt[j]
+                if c == "{":
+                    depth += 1
+                elif c == "}":
+                    depth -= 1
+                    if depth == 0:
+                        end = j
+                        break
+            if end is None:
+                continue
+            blk = txt[i:end + 1]
+            nm = re.search(r'"name"\s*:\s*"([^"]*)"', blk)
+            gs = re.search(r'"globalSkin"\s*:\s*"([^"]*)"', blk)
+            slot = re.search(r'"slotType"\s*:\s*"([^"]*)"', blk)
+            if not (nm and gs and slot):
+                continue
+            if not slot.group(1).lower().startswith("skin_"):
+                continue
+            out[gs.group(1)] = {"name": nm.group(1), "jbeamKey": key, "slot": slot.group(1)}
+    return out
+
+
+def skin_presets(bodydir):
+    """preset -> {material: colour-map basename} from the pack's skin.materials*.json."""
+    presets = {}
+    for jf in sorted(glob.glob(os.path.join(bodydir, "*.json"))):
+        base = os.path.basename(jf).lower()
+        if "materials" not in base or base.startswith("main"):
+            continue
+        try:
+            data = load_json_tolerant(jf)
+        except Exception:
+            continue
+        if not isinstance(data, dict):
+            continue
+        for key, val in data.items():
+            if not isinstance(val, dict) or ".skin_" not in key:
+                continue
+            mat = key.split(".")[0]
+            preset = key.split(".")[-1]
+            stage = (val.get("Stages") or [{}])[0] or {}
+            ref = stage.get("baseColorMap")
+            if not ref:
+                continue
+            presets.setdefault(preset, {})[mat] = os.path.basename(str(ref).replace("\\", "/"))
+    return presets
+
+
+def derive_name(preset):
+    """Fallback display name from a preset id ("GraveDigger39_CSaucier2024")."""
+    m = re.match(r"^([A-Za-z]+?)(\d+)_(.*)$", preset)
+    if m:
+        return "%s %s (%s)" % (m.group(1), m.group(2), m.group(3))
+    return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", preset)
+
+
+def discover_liveries():
+    """Every livery the pack ships, one entry per distinct set of colour maps.
+
+    Returns {globalSkin key: {key, family, dir, name, presets, origin, materials}} where
+    `materials` maps a body material slot to its colour-map .dds (relative to BODIES).
+    Two sources, both the pack's own: the skin presets in skin.materials*.json (its
+    authoritative material -> colour map table), and livery art on disk that no preset
+    registers (the Dragon Fire art ships with a jbeam block but no preset).
+    """
+    out = {}
+    for fam in FAMILIES:
+        bodydir = os.path.join(BODIES, fam["dir"])
+        if not os.path.isdir(bodydir):
+            continue
+        skin_mats = set(fam["skinMats"])
+        names = jbeam_skin_names(bodydir)
+        presets = skin_presets(bodydir)
+        on_disk = set(os.listdir(bodydir))
+        # BeamNG is case-insensitive: a preset can name "BM_Skin_X_b.color.dds" while the file
+        # on disk is "BM_skin_X_b.color.dds".  Resolve every reference to the real spelling.
+        by_lower = {f.lower(): f for f in on_disk}
+
+        by_sig = {}
+        for preset, mats in presets.items():
+            sel = {}
+            for m, f in mats.items():
+                if m not in skin_mats:
+                    continue
+                real = by_lower.get(f.lower())
+                if real:
+                    sel[m] = real
+            if not sel:
+                continue
+            sig = tuple(sorted(sel.values()))
+            rec = by_sig.setdefault(sig, {"materials": sel, "presets": []})
+            rec["presets"].append(preset)
+
+        for sig, rec in by_sig.items():
+            sel = rec["materials"]
+            if any(f not in on_disk for f in sel.values()):
+                continue
+            key, name = None, None
+            for preset in rec["presets"]:
+                if preset in names and name is None:
+                    name, key = names[preset]["name"], preset
+            if key is None:
+                key = rec["presets"][0]
+                name = derive_name(key)
+            out.setdefault(key, {
+                "key": key, "family": fam["id"], "dir": fam["dir"], "name": name,
+                "presets": list(rec["presets"]), "origin": "preset",
+                "materials": {m: "%s/%s" % (fam["dir"], f) for m, f in sel.items()},
+            })
+
+        # livery art on disk that no preset registers
+        used = set()
+        for rec in out.values():
+            if rec["dir"] == fam["dir"]:
+                used.update(os.path.basename(v) for v in rec["materials"].values())
+        for f in sorted(on_disk):
+            low = f.lower()
+            if not (low.endswith("_b.color.dds") or low.endswith(".color.dds")):
+                continue
+            if f in used or re.match(r"^bm_body_", low):
+                continue            # the body's own base / lens / lights colour maps
+            stem = re.sub(r"\.color\.dds$", "", f, flags=re.I)
+            stem = re.sub(r"^bm_skin_", "", stem, flags=re.I)
+            cand = None
+            for g in names:
+                if stem == g or stem.endswith("_" + g) or stem.endswith(g):
+                    if cand is None or len(g) > len(cand):
+                        cand = g
+            if cand is None or cand in out:
+                continue
+            out[cand] = {
+                "key": cand, "family": fam["id"], "dir": fam["dir"],
+                "name": names[cand]["name"], "presets": [], "origin": "art",
+                "materials": {fam["mainMat"]: "%s/%s" % (fam["dir"], f)},
+            }
+    return out
+
+
 # ---------------------------------------------------------------------------
 # GLB inspection (used for verification, works without Blender)
 # ---------------------------------------------------------------------------
@@ -312,18 +602,18 @@ def glb_report(path):
 
 
 # ---------------------------------------------------------------------------
-# Blender side
+# Blender side — body export
 # ---------------------------------------------------------------------------
-def rebuild_materials(truck, bodydir, skin_path, report):
+def rebuild_materials(family, bodydir, skin_path, report):
     table, factors = material_tables(bodydir)
-    # material name -> absolute path of the livery atlas painted onto it.  Most trucks ship one
-    # skin for the main body material; a custom body can ship several (Scooby-Doo! paints the
-    # dog body and its tail from two atlases).
+    # material name -> absolute path of the livery atlas painted onto it.  Most families ship
+    # one skin for the main body material; a custom body can ship several (Scooby-Doo! paints
+    # the dog body and its tail from two atlases).
     skins = {}
-    for mat, rel in (truck.get("skins") or {}).items():
+    for mat, rel in (family.get("skins") or {}).items():
         skins[mat] = os.path.join(BODIES, rel)
     if skin_path:
-        skins.setdefault(truck["mainMat"], skin_path)
+        skins.setdefault(family["mainMat"], skin_path)
     files = {f.lower(): f for f in os.listdir(bodydir)}
     colour_files = [f for f in os.listdir(bodydir)
                     if f.lower().endswith(".color.dds") or re.search(r"_b\.color\.dds$", f, re.I)]
@@ -654,7 +944,7 @@ def cull_double_shells(objects, report):
     return pairs
 
 
-def build_dts_meshes(truck, report):
+def build_dts_meshes(family, report):
     """Build the Blender meshes straight from the decoded .cached.dts (see module docstring).
 
     The .npz holds, per TSShape object: positions, per-vertex normals, UVs, triangle indices
@@ -669,10 +959,11 @@ def build_dts_meshes(truck, report):
     an un-flipped V puts every panel on the wrong atlas island (see dts_to_glb.FLIP_TVERT_V).
     """
     import numpy as np
-    npz = os.path.join(DTS_CACHE, truck["id"] + ".npz")
+    npz = os.path.join(DTS_CACHE, family["id"] + ".npz")
     if not os.path.isfile(npz):
         raise SystemExit("missing %s\n  run: python tools/dts_to_glb.py --mesh "
-                         "tools/bm/.../Bodies/%s/%s %s" % (npz, truck["dir"], truck["dts"], npz))
+                         "tools/bm/.../Bodies/%s/%s %s" %
+                         (npz, family["dir"], family["dts"], npz))
     z = np.load(npz, allow_pickle=False)
     meta = json.loads(str(z["meta"]))
     report["dts"] = {"file": meta["file"], "objects": len(meta["meshes"]),
@@ -748,36 +1039,29 @@ def tri_count(meshes):
     return sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in meshes)
 
 
-def convert(truck_id):
-    truck = next((t for t in TRUCKS if t["id"] == truck_id), None)
-    if truck is None:
-        raise SystemExit("unknown truck id %r (have: %s)" %
-                         (truck_id, ", ".join(t["id"] for t in TRUCKS)))
-    bodydir = os.path.join(BODIES, truck["dir"])
-    dts_source = truck.get("dts")
-    dae = None if dts_source else os.path.join(bodydir, truck["dae"])
+def convert(family_id):
+    """Export one shared body GLB: public/assets/models/trucks/bodies/<family>/body.glb."""
+    fam = FAMILY_BY_ID.get(family_id)
+    if fam is None:
+        raise SystemExit("unknown body family %r (have: %s)" %
+                         (family_id, ", ".join(f["id"] for f in FAMILIES)))
+    bodydir = os.path.join(BODIES, fam["dir"])
+    dts_source = fam.get("dts")
+    dae = None if dts_source else os.path.join(bodydir, fam["dae"])
     if dae and not os.path.isfile(dae):
         raise SystemExit("missing dae " + dae)
     if dts_source and not os.path.isfile(os.path.join(bodydir, dts_source)):
         raise SystemExit("missing dts " + os.path.join(bodydir, dts_source))
     skin_path = None
-    if truck.get("skin"):
-        skin_path = os.path.join(BODIES, truck["skin"])
+    if fam.get("skin"):
+        skin_path = os.path.join(BODIES, fam["skin"])
         if not os.path.isfile(skin_path):
             raise SystemExit("missing skin " + skin_path)
-    skin_paths = []
-    for mat, rel in (truck.get("skins") or {}).items():
-        p = os.path.join(BODIES, rel)
-        if not os.path.isfile(p):
-            raise SystemExit("missing skin for %s: %s" % (mat, p))
-        skin_paths.append(p)
-    if skin_path:
-        skin_paths.append(skin_path)
 
-    report = {"id": truck["id"], "materials": [], "notes": []}
+    report = {"family": fam["id"], "materials": [], "notes": []}
     bpy.ops.wm.read_factory_settings(use_empty=True)
     if dts_source:
-        meshes = build_dts_meshes(truck, report)
+        meshes = build_dts_meshes(fam, report)
     else:
         bpy.ops.wm.collada_import(filepath=dae)
         scene = bpy.context.scene
@@ -788,7 +1072,7 @@ def convert(truck_id):
     report["meshes"] = len(meshes)
     report["tris_raw"] = tri_count(meshes)
 
-    rebuild_materials(truck, bodydir, skin_path, report)
+    rebuild_materials(fam, bodydir, skin_path, report)
 
     # ---- normalise orientation / scale / placement --------------------------
     bake_world_transforms(meshes)
@@ -863,7 +1147,7 @@ def convert(truck_id):
         report["images"].append({"name": im.name, "src": [w, h], "out": list(im.size)})
 
     # ---- export -------------------------------------------------------------
-    out = os.path.join(OUT_ROOT, truck["id"], "body.glb")
+    out = os.path.join(BODY_OUT, fam["id"], "body.glb")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     want = dict(
         filepath=out, export_format="GLB", export_apply=True, export_yup=True,
@@ -886,89 +1170,346 @@ def convert(truck_id):
     report["over_budget"] = {"bytes": glb["bytes"] > MAX_BYTES, "tris": glb["tris"] > MAX_TRIS}
 
     meta = {
-        "id": truck["id"],
-        "name": truck["name"],
-        "driver": truck["driver"],
-        "body": "assets/models/trucks/%s/body.glb" % truck["id"],
-        # the livery actually painted into the GLB (None when the pack ships none for this body)
-        "skin": os.path.basename(skin_path) if skin_path else
-                ([os.path.basename(p) for p in skin_paths] or None),
-        # provenance, straight from the source tree: which mesh and which livery folder
-        "bodySource": "%s/%s" % (truck["dir"], truck.get("dts") or truck.get("dae")),
-        "skinSource": truck.get("skin") if truck.get("skin") else
-                      ({m: r for m, r in (truck.get("skins") or {}).items()} or None),
-        "skins": truck.get("skins") or None,
+        "family": fam["id"],
+        "label": fam["label"],
+        "body": "assets/models/trucks/bodies/%s/body.glb" % fam["id"],
+        # the livery baked into the shared body: the family's default, overwritten at runtime
+        "baseSkin": os.path.basename(skin_path) if skin_path else None,
+        "skinMats": fam["skinMats"],
+        "bodySource": "%s/%s" % (fam["dir"], fam.get("dts") or fam.get("dae")),
         "lengthM": round(max(glb["bbox"]["max"][0] - glb["bbox"]["min"][0],
                              glb["bbox"]["max"][2] - glb["bbox"]["min"][2]), 3),
         "tris": glb["tris"],
         "bytes": glb["bytes"],
+        "note": fam.get("note"),
     }
-    if meta["skins"] is None:
-        del meta["skins"]
-    if truck.get("note"):
-        meta["note"] = truck["note"]
-    with open(os.path.join(OUT_ROOT, truck["id"], "meta.json"), "w", encoding="utf-8") as fh:
-        json.dump({"catalog": meta, "report": report}, fh, indent=2)
-    # Re-stamp the catalog in the same breath as the export: the catalog carries the content
-    # hash of every body.glb (`body.glb?v=<sha1>`), which is what makes a re-exported body a
-    # brand-new URL instead of a stale cache hit. Exporting without this step would leave the
-    # old stamp pointing at new bytes, so it is not left to the caller to remember.
-    build_catalog()
-    print("MJTRUCK " + json.dumps({"catalog": meta, "tris": glb["tris"],
-                                   "bytes": glb["bytes"], "bblend": report["blend"],
-                                   "bbox": glb["bbox"], "images": glb["images"],
-                                   "size_scaled": report["size_scaled"],
-                                   "materials": report["materials"],
-                                   "notes": report["notes"]}))
+    with open(os.path.join(BODY_OUT, fam["id"], "meta.json"), "w", encoding="utf-8") as fh:
+        json.dump({"body": meta, "report": report}, fh, indent=2)
+    # Re-stamp the catalog in the same breath as the export: every row carries the content hash
+    # of the body it points at (`body.glb?v=<sha1>`), which is what makes a re-exported body a
+    # brand-new URL instead of a stale cache hit.
+    build_catalog(soft=True)
+    print("MJBODY " + json.dumps({"meta": meta, "tris": glb["tris"], "bytes": glb["bytes"],
+                                  "blend": report["blend"], "bbox": glb["bbox"],
+                                  "materials": report["materials"], "notes": report["notes"]}))
     return meta
 
 
-def body_rev(path, n=10):
-    """Short content hash of an exported body.glb — the cache-bust stamp in its URL.
+# ---------------------------------------------------------------------------
+# Blender side — livery export
+# ---------------------------------------------------------------------------
+def _pixels(im):
+    """An image's RGBA rows as a numpy array (h, w, channels)."""
+    import numpy as np
+    w, h = im.size
+    ch = im.channels
+    arr = np.empty(w * h * ch, dtype=np.float32)
+    im.pixels.foreach_get(arr)
+    return arr.reshape(h, w, ch)
 
-    The GLBs live at a fixed path, so an installed PWA that cached `body.glb` from an older
-    build would keep drawing the old truck: re-exporting changes the bytes but not the URL.
-    Every catalog row therefore carries `body?v=<hash>` so a changed asset is a NEW URL.
+
+def _fingerprint(rgb, n=FP_SIZE):
+    """n x n RGB box-average of an image -> uint8 array (the duplicate comparison key).
+
+    Crops to the largest whole multiple of n (at most n-1 px) and block-averages, so the work
+    is a single reshape instead of n*n slices.  Only roster liveries are fingerprinted: the grid
+    is 196 KB per livery, which is fine in the (temporary) staging manifest and pointless for
+    the ~90 liveries that never ship.
     """
-    h = hashlib.sha1()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()[:n]
+    import numpy as np
+    h, w, _ = rgb.shape
+    ch, cw = (h // n) * n, (w // n) * n
+    crop = rgb[:ch, :cw]
+    out = crop.reshape(n, ch // n, n, cw // n, 3).mean(axis=(1, 3))
+    return np.clip(out * 255.0 + 0.5, 0, 255).astype(np.uint8)
 
 
-def build_catalog():
-    entries = []
-    for truck in TRUCKS:
-        mp = os.path.join(OUT_ROOT, truck["id"], "meta.json")
-        if not os.path.isfile(mp):
-            print("MISSING %s (no meta.json)" % truck["id"])
+def export_liveries():
+    """Decode every livery's colour maps to 1024 px JPEGs in STAGE + a fingerprint manifest.
+
+    One Blender run for the whole pack: each candidate livery is loaded once, scaled to the
+    shipping size, fingerprinted (32x32 RGB box-average + a hash of that) and written as JPEG.
+    The catalog pass picks the roster out of STAGE, so changing which liveries ship never needs
+    another 4096 px DDS decode.
+    """
+    import numpy as np
+    os.makedirs(STAGE, exist_ok=True)
+    roster_keys = set(s["key"] for s in ROSTER)
+    livers = discover_liveries()
+    print("[skins] %d candidate liveries in the pack" % len(livers))
+    manifest = {"texSize": TEX_SIZE, "families": {}, "liveries": {}}
+    for fam in FAMILIES:
+        manifest["families"][fam["id"]] = {"label": fam["label"],
+                                           "mainMat": fam["mainMat"],
+                                           "skinMats": fam["skinMats"]}
+    done = 0
+    for key in sorted(livers):
+        rec = livers[key]
+        fam = FAMILY_BY_ID[rec["family"]]
+        entry = {"key": key, "family": rec["family"], "name": rec["name"],
+                 "presets": rec["presets"], "origin": rec["origin"], "materials": {}}
+        for mat in sorted(rec["materials"]):
+            rel = rec["materials"][mat]
+            im = bpy.data.images.load(os.path.join(BODIES, rel), check_existing=False)
+            im.colorspace_settings.name = "sRGB"
+            w, h = im.size
+            if max(w, h) > TEX_SIZE:
+                f = TEX_SIZE / float(max(w, h))
+                im.scale(max(1, int(round(w * f))), max(1, int(round(h * f))))
+            rgb = _pixels(im)[:, :, :3]
+            size_after = list(im.size)
+            out = os.path.join(STAGE, "%s__%s__%s.jpg" % (rec["family"], key, mat))
+            im.filepath_raw = out
+            im.file_format = "JPEG"
+            im.save()
+            bpy.data.images.remove(im)
+            info = {"src": os.path.basename(rel), "jpg": os.path.basename(out),
+                    "bytes": os.path.getsize(out), "size": size_after}
+            if key in roster_keys:              # fingerprint only what can ship
+                fp = _fingerprint(rgb)
+                info["pxSha"] = hashlib.sha1(np.ascontiguousarray(fp).tobytes()).hexdigest()
+                info["fp"] = base64.b64encode(fp.tobytes()).decode("ascii")
+            entry["materials"][mat] = info
+        main = entry["materials"].get(fam["mainMat"]) or next(iter(entry["materials"].values()))
+        entry["pxSha"] = main.get("pxSha")
+        manifest["liveries"][key] = entry
+        done += 1
+        if done % 15 == 0:
+            print("[skins] %d/%d" % (done, len(livers)))
+    with open(MANIFEST, "w", encoding="utf-8") as fh:
+        json.dump(manifest, fh)
+    n_jpg = sum(len(e["materials"]) for e in manifest["liveries"].values())
+    tot = sum(m["bytes"] for e in manifest["liveries"].values() for m in e["materials"].values())
+    print("[skins] wrote %d liveries / %d JPEGs, %.1f MB total, avg %.0f KB -> %s" %
+          (len(manifest["liveries"]), n_jpg, tot / 1e6, tot / max(1, n_jpg) / 1e3, STAGE))
+    return manifest
+
+
+# ---------------------------------------------------------------------------
+# Catalog pass (plain python)
+# ---------------------------------------------------------------------------
+def load_manifest():
+    if not os.path.isfile(MANIFEST):
+        return None
+    with open(MANIFEST, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def fp_distance(a, b):
+    """Compare two fingerprints -> (mean |diff| per channel, cells that differ noticeably)."""
+    try:
+        import numpy as np
+        x = np.frombuffer(a, dtype=np.uint8).astype(np.int16)
+        y = np.frombuffer(b, dtype=np.uint8).astype(np.int16)
+        if x.size != y.size:
+            return 1.0, 1 << 30
+        d = np.abs(x - y).reshape(-1, 3)
+        per_cell = d.max(axis=1)
+        return float(d.mean()) / 255.0, int((per_cell > DUP_CELL_TOL * 255.0).sum())
+    except ImportError:                     # no numpy: coarse but still correct at the extremes
+        if len(a) != len(b):
+            return 1.0, 1 << 30
+        tot, over, n = 0.0, 0, len(a) // 3
+        for i in range(n):
+            d0 = abs(a[i * 3] - b[i * 3])
+            d1 = abs(a[i * 3 + 1] - b[i * 3 + 1])
+            d2 = abs(a[i * 3 + 2] - b[i * 3 + 2])
+            tot += d0 + d1 + d2
+            if max(d0, d1, d2) > DUP_CELL_TOL * 255.0:
+                over += 1
+        return tot / (n * 3) / 255.0, over
+
+
+def skin_mat_suffix(fam_id, mat):
+    """'BM_Body_2013CustomScooby_Tail' -> 'tail' (the suffix for the extra-material JPEG)."""
+    main = FAMILY_BY_ID[fam_id]["mainMat"]
+    if mat == main:
+        return None
+    tail = mat[len(main):].lstrip("_") if mat.startswith(main) else mat
+    return re.sub(r"[^a-z0-9]+", "-", tail.lower()).strip("-") or "extra"
+
+
+def _main_fp(rec):
+    """The fingerprint of a livery's main body material (what the dedupe compares)."""
+    m = rec["materials"].get(FAMILY_BY_ID[rec["family"]]["mainMat"])
+    if m is None:
+        m = next(iter(rec["materials"].values()))
+    return base64.b64decode(m["fp"])
+
+
+def publish_skins(manifest):
+    """Copy the roster's liveries out of STAGE into public/assets/tex/skins/, deduped.
+
+    Identical paint is dropped (pixel fingerprint + a hash of the decoded pixels), never
+    silently: every drop is reported with the distance that triggered it.
+    """
+    os.makedirs(SKIN_OUT, exist_ok=True)
+    livers = manifest["liveries"]
+    rows, kept, dropped, missing = [], [], [], []
+    closest = None                      # the nearest pair that BOTH survive (the dedupe margin)
+    for spec in ROSTER:
+        rec = livers.get(spec["key"])
+        if rec is None:
+            missing.append(spec["key"])
             continue
-        cat = json.load(open(mp, encoding="utf-8"))["catalog"]
-        glb = os.path.join(OUT_ROOT, truck["id"], "body.glb")
-        if os.path.isfile(glb):
-            rev = body_rev(glb)
-            cat["bodyPath"] = cat["body"]
-            cat["hash"] = rev
-            cat["body"] = "%s?v=%s" % (cat["body"], rev)
-            cat["bytes"] = os.path.getsize(glb)
-        entries.append(cat)
+        fps = _main_fp(rec)
+        dup_of, best, best_id = None, (1.0, 1 << 30), None
+        for other_id, other_fp, other_sha in kept:
+            mean, cells = fp_distance(fps, other_fp)
+            if mean < best[0]:
+                best, best_id = (mean, cells), other_id
+            if rec["pxSha"] == other_sha or (cells <= DUP_CELL_MAX and mean <= DUP_MEAN_ABS):
+                dup_of = other_id
+                break
+        if dup_of is not None:
+            dropped.append({"id": spec["id"], "duplicateOf": dup_of,
+                            "meanAbs": round(best[0], 6), "diffCells": best[1],
+                            "pxSha": rec["pxSha"][:10]})
+            continue
+        if best_id is not None and (closest is None or best[1] < closest["diffCells"]):
+            closest = {"id": spec["id"], "closestTo": best_id,
+                       "meanAbs": round(best[0], 6), "diffCells": best[1]}
+        kept.append((spec["id"], fps, rec["pxSha"]))
+
+        skins_by_mat, bytes_by_mat = {}, {}
+        for mat, info in rec["materials"].items():
+            suffix = skin_mat_suffix(rec["family"], mat)
+            name = spec["id"] + (("." + suffix) if suffix else "") + ".jpg"
+            src = os.path.join(STAGE, info["jpg"])
+            dst = os.path.join(SKIN_OUT, name)
+            if os.path.isfile(src):
+                shutil.copyfile(src, dst)
+            if not os.path.isfile(dst):
+                missing.append("%s (%s)" % (spec["id"], mat))
+                continue
+            skins_by_mat[mat] = "assets/tex/skins/%s?v=%s" % (name, sha1_file(dst, 10))
+            bytes_by_mat[mat] = os.path.getsize(dst)
+        rows.append({"spec": spec, "livery": rec, "skinsByMaterial": skins_by_mat,
+                     "bytesByMat": bytes_by_mat})
+    report = {"dropped": dropped, "missing": missing, "candidates": len(livers),
+              "rosterSize": len(ROSTER), "closestKeptPair": closest}
+    return rows, report
+
+
+def build_catalog(soft=False):
+    """Write public/assets/models/trucks/trucks.json from the roster + the exported assets."""
+    manifest = load_manifest()
+    if manifest is None:
+        msg = ("[catalog] no livery manifest at %s - run: blender -b -P "
+               "tools/convert_trucks.py -- skins" % MANIFEST)
+        if soft:
+            print(msg)
+            return None
+        raise SystemExit(msg)
+
+    rows, report = publish_skins(manifest)
+    entries, skipped = [], []
+    for row in rows:
+        spec, rec = row["spec"], row["livery"]
+        fam = FAMILY_BY_ID[rec["family"]]
+        glb = os.path.join(BODY_OUT, fam["id"], "body.glb")
+        meta_path = os.path.join(BODY_OUT, fam["id"], "meta.json")
+        if not os.path.isfile(glb):
+            skipped.append({"id": spec["id"], "why": "missing body %s" % glb})
+            continue
+        body_path = "assets/models/trucks/bodies/%s/body.glb" % fam["id"]
+        rev = sha1_file(glb, 10)
+        body_url = "%s?v=%s" % (body_path, rev)
+        glb_meta = {}
+        if os.path.isfile(meta_path):
+            glb_meta = json.load(open(meta_path, encoding="utf-8")).get("body", {})
+        skins = row["skinsByMaterial"]
+        main_url = skins.get(fam["mainMat"]) or next(iter(skins.values()), "")
+        main_mat = fam["mainMat"] if fam["mainMat"] in rec["materials"] \
+            else next(iter(rec["materials"]))
+        ent = {
+            "id": spec["id"],
+            "name": spec["name"],
+            "driver": spec.get("driver", ""),
+            "family": fam["id"],
+            "familyName": fam["label"],
+            "body": body_url,
+            "bodyUrl": body_url,
+            "bodyPath": body_path,
+            "hash": rev,
+            "skin": os.path.basename(rec["materials"][main_mat]["src"]),
+            "skinId": rec["key"],
+            "skinMapUrl": main_url,
+            "skinsByMaterial": skins,
+            "lengthM": glb_meta.get("lengthM", TARGET_LEN),
+            "tris": glb_meta.get("tris", 0),
+            "bytes": os.path.getsize(glb),
+            "skinBytes": sum(row["bytesByMat"].values()),
+        }
+        if spec.get("year"):
+            ent["year"] = int(spec["year"])
+        if rec.get("presets") and rec["presets"][0] != rec["key"]:
+            ent["preset"] = rec["presets"][0]
+        if spec.get("note"):
+            ent["note"] = spec["note"]
+        entries.append(ent)
+
     path = os.path.join(OUT_ROOT, "trucks.json")
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(entries, fh, indent=2)
         fh.write("\n")
-    print(json.dumps(entries, indent=2))
+
+    # prune skins no truck references any more
+    used = set()
+    for e in entries:
+        for url in e["skinsByMaterial"].values():
+            used.add(os.path.basename(url.split("?")[0]))
+    for f in sorted(os.listdir(SKIN_OUT)):
+        if f not in used:
+            os.remove(os.path.join(SKIN_OUT, f))
+
+    fams = {}
+    for e in entries:
+        fams[e["family"]] = fams.get(e["family"], 0) + 1
+    body_bytes = {}
+    for fid in sorted(fams):
+        p = os.path.join(BODY_OUT, fid, "body.glb")
+        body_bytes[fid] = os.path.getsize(p) if os.path.isfile(p) else 0
+    skin_total = sum(e["skinBytes"] for e in entries)
+    n_jpg = len(used)
+    summary = {
+        "catalog": path,
+        "trucks": len(entries),
+        "families": fams,
+        "sharedBodies": body_bytes,
+        "bodyBytesTotal": sum(body_bytes.values()),
+        "skinFiles": n_jpg,
+        "skinBytesTotal": skin_total,
+        "skinAvgBytes": int(skin_total / max(1, n_jpg)),
+        "candidatesInPack": report["candidates"],
+        "droppedDuplicates": report["dropped"],
+        "closestKeptPair": report["closestKeptPair"],
+        "missing": report["missing"],
+        "skipped": skipped,
+        "ids": [e["id"] for e in entries],
+    }
+    print(json.dumps(summary, indent=2))
     return entries
 
 
 if __name__ == "__main__":
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
     if not argv:
-        raise SystemExit("usage: blender -b -P tools/convert_trucks.py -- <id>|catalog")
-    if argv[0] in ("catalog", "--catalog"):
+        raise SystemExit("usage: blender -b -P tools/convert_trucks.py -- "
+                         "skins | catalog | <body family> | ids | bodies | liveries")
+    cmd = argv[0]
+    if cmd in ("catalog", "--catalog"):
         build_catalog()
-    elif argv[0] == "ids":
-        print("\n".join(t["id"] for t in TRUCKS))
+    elif cmd == "skins":
+        export_liveries()
+    elif cmd == "ids":
+        print("\n".join(s["id"] for s in ROSTER))
+    elif cmd == "bodies":
+        print("\n".join(f["id"] for f in FAMILIES))
+    elif cmd == "liveries":
+        for k, v in sorted(discover_liveries().items()):
+            print("%-12s %-42s %-46s %s" % (v["family"], k, v["name"],
+                                            sorted(v["materials"].values())))
     else:
-        for tid in argv:
-            convert(tid)
+        for fid in argv:
+            convert(fid)

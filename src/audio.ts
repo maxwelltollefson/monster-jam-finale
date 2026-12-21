@@ -12,6 +12,13 @@
  * available) with an AudioWorklet combustion-pulse synth layered on top when `audioWorklet`
  * exists (it does not over plain http:// on an iPhone — that is a secure-context API).
  *
+ * Exhaust pops / crackle: on the worklet path the pops are generated INSIDE the worklet
+ * (event-driven: throttle stab, lift-off overrun clusters, rev-limiter cut, idle misfires,
+ * high-rpm throttle changes; each one a 5-15 ms resonant burst + click through a short bowl
+ * slap) and land on the same engine bus, so they get this file's stadium convolver for free.
+ * The one-shot crackle voices below are the native-path equivalent and stay off under the
+ * worklet so the two never double-voice.
+ *
  * Public API is unchanged: start(), resume(), update(rpm, throttle, speedMph, running),
  * impact(strength, kind), scrub(amount), bottomOut(), cheer(amount, dur).
  */
@@ -45,8 +52,10 @@ export interface AudioDebug extends UnlockDebug {
   engine: string;
   worklet: string;
   oneShots: number;
-  /** Overrun crackle pops fired since boot. */
+  /** Overrun crackle pops fired since boot (native path one-shots). */
   crackle: number;
+  /** Pop/misfire counters posted by the worklet thread (-1 = native path, no worklet). */
+  workletPops: number;
   built: boolean;
 }
 
@@ -174,9 +183,11 @@ export class EngineAudio {
   private crackleNextAt = 0;
   private crackleCount = 0;
   /** Throttle on the previous frame — a lift-off from load arms the overrun crackle. */
-  private prevThr = 0;
+  private prevThr = -1;
   /** ctx.currentTime until which the overrun crackle is armed. */
   private overrunUntil = 0;
+  /** ctx.currentTime of the next allowed throttle-stab bark (native path). */
+  private stabNextAt = 0;
 
   constructor(spec: EngineSpec = V8_CROSS) {
     this.engineSpec = spec;
@@ -266,7 +277,9 @@ export class EngineAudio {
     this.conv = ctx.createConvolver();
     this.conv.buffer = makeStadiumImpulse(ctx);
     this.verbIn = ctx.createGain();
-    this.verbIn.gain.value = 0.3;
+    // 0.34 send: the exhaust crackle (worklet pops) is short and dry on its own, so the bowl
+    // tail is what makes it read as inside the stadium rather than on top of the mix
+    this.verbIn.gain.value = 0.34;
     this.engBus = ctx.createGain();
     this.engBus.gain.value = 1;
     // dry to the master, plus a reverb send into the generated stadium impulse
@@ -494,9 +507,17 @@ export class EngineAudio {
     // ---- crowd ----
     this.crowdGain.gain.setTargetAtTime(0.04 + Math.min(0.05, sp * 0.002), t, 0.4);
 
-    // ---- overrun crackle: unburnt fuel lighting off in a hot exhaust when the throttle snaps
-    // shut at speed. A lift-off from load at rpm arms it for ~1.6 s; pops are gated on the audio
-    // clock (never per frame) and share the one-shot budget with impacts. ----
+    // ---- exhaust pops on the native path: the same EVENT model the worklet's own pop layer
+    // uses (it owns this whenever the worklet is live), so the two backends sound alike. ----
+    // throttle stab: the accelerator pump squirts and the pipes bark 1-3 times
+    if (!this.workletActive && this.prevThr >= 0 && thr - this.prevThr > 0.25 && r > 900
+      && t >= this.stabNextAt) {
+      this.stabNextAt = t + 0.18;
+      this.stabBurst(t, r);
+    }
+    // overrun crackle: unburnt fuel lighting off in a hot exhaust when the throttle snaps shut
+    // at speed. A lift-off from load at rpm arms it for ~1.6 s; pops are gated on the audio
+    // clock (never per frame) and share the one-shot budget with impacts.
     if (this.prevThr > 0.25 && thr < 0.12 && r > 2200) this.overrunUntil = t + 1.6;
     if (t < this.overrunUntil && thr < 0.2 && r > 1800) this.maybeCrackle(t, r);
     this.prevThr = thr;
@@ -532,32 +553,31 @@ export class EngineAudio {
   }
 
   /**
-   * One overrun pop — a narrow, very short noise burst (the "crack"), brighter at higher rpm.
-   * Allocates nodes only when a pop actually fires, never on the frames in between.
+   * One exhaust pop voice: a narrow, very short noise burst (the "crack") plus a broadband
+   * click, brighter at higher rpm and brighter again with `bright`. Allocates nodes only when a
+   * pop actually fires, never on the frames in between. `level` scales the pop, `bright` (0..1)
+   * pushes the band up (stabs and the limiter bark higher than an idle misfire).
    */
-  private maybeCrackle(t: number, r: number): void {
-    if (t < this.crackleNextAt) return;
-    const rn = clamp01(r / REDLINE_RPM);
-    // 45–140 ms apart, tightening as the revs climb
-    this.crackleNextAt = t + 0.045 + Math.random() * (0.095 - 0.06 * rn);
+  private cracklePop(t: number, r: number, level = 1, bright = 0): void {
     if (!this.allowOneShot()) return;
     const ctx = this.unlock.ctx!;
+    const rn = clamp01(r / REDLINE_RPM);
     const s = 0.35 + 0.65 * rn;
     const b = 0.6 + Math.random() * 0.8;
 
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuf;
-    src.playbackRate.value = 0.7 + Math.random() * 0.8;
+    src.playbackRate.value = 0.7 + Math.random() * 0.8 + bright * 0.5;
 
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.value = clamp(1100 + 1500 * rn + Math.random() * 700, 400, 5200);
-    bp.Q.value = 5.5 + Math.random() * 5;                 // narrow: a crack, not a hiss
+    bp.frequency.value = clamp(900 + 1300 * rn + bright * 1500 + Math.random() * 700, 400, 5200);
+    bp.Q.value = 4.5 + Math.random() * 5;                 // narrow: a crack, not a hiss
 
-    const dur = 0.018 + Math.random() * 0.026;
+    const dur = 0.014 + Math.random() * 0.022;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(0.075 * s * b, t + 0.002);   // 2 ms attack
+    g.gain.linearRampToValueAtTime(0.085 * s * b * level, t + 0.0015);   // 1.5 ms attack
     g.gain.exponentialRampToValueAtTime(0.0006, t + dur);
 
     src.connect(bp); bp.connect(g); g.connect(this.engBus);
@@ -565,6 +585,33 @@ export class EngineAudio {
     src.stop(t + dur + 0.02);
     this.dispose(src, bp, g);
     this.crackleCount++;
+  }
+
+  /**
+   * One overrun pop: irregular gaps (exponential-ish, 30-120 ms) that tighten as the revs climb,
+   * so the crackle reads as a hot pipe lighting charge after charge instead of a metronome.
+   */
+  private maybeCrackle(t: number, r: number): void {
+    if (t < this.crackleNextAt) return;
+    const rn = clamp01(r / REDLINE_RPM);
+    // -ln(u) gives an exponential inter-arrival time: gaps from ~25 ms to ~130 ms
+    const u = 0.08 + Math.random() * 0.92;
+    const gap = (-Math.log(u)) * (0.028 + 0.055 * (1 - rn));
+    this.crackleNextAt = t + gap;
+    this.cracklePop(t, r);
+  }
+
+  /**
+   * Throttle stab: the accelerator pump squirts extra fuel and the pipes bark 1-3 times, spaced
+   * irregularly (16-56 ms) — the same event the worklet's pop layer fires on its own clock.
+   */
+  private stabBurst(t: number, r: number): void {
+    const n = r > 4200 ? 3 : 2;
+    let at = t + 0.004 + Math.random() * 0.012;
+    for (let i = 0; i < n; i++) {
+      this.cracklePop(at, r, 1.1 + 0.35 * Math.random(), 0.4);
+      at += 0.016 + Math.random() * 0.040;
+    }
   }
 
   // ------------------------------------------------------------------ one-shots ---
@@ -745,6 +792,9 @@ export class EngineAudio {
       worklet: this.workletReason,
       oneShots: this.oneShotCount,
       crackle: this.crackleCount,
+      workletPops: this.voice && this.voice.kind === 'worklet'
+        ? ((this.voice as WorkletEngine).stats?.pop ?? 0)
+        : -1,
       built: this.built,
     };
   }
@@ -766,6 +816,10 @@ export class EngineAudio {
       scrub: (a?: number) => this.scrub(a),
       bottomOut: () => this.bottomOut(),
       cheer: (a?: number, d?: number) => this.cheer(a, d),
+      /** Duck the exhaust crackle (0..1) — only meaningful on the worklet backend. */
+      popGain: (v: number) => {
+        if (this.voice && this.voice.kind === 'worklet') (this.voice as WorkletEngine).setPopGain(v);
+      },
     };
   }
 }
