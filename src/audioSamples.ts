@@ -91,7 +91,7 @@ export class SampleBank {
   /** Log of each band's refRpm, for the crossfade. */
   private logRef: number[];
 
-  constructor(ctx: AudioContext, dest: AudioNode, bands: SampleBandSpec[], buffers: AudioBuffer[]) {
+  constructor(ctx: BaseAudioContext, dest: AudioNode, bands: SampleBandSpec[], buffers: AudioBuffer[]) {
     this.bands = bands;
     this.weight = bands.map(() => 0);
     this.rate = bands.map(() => 1);
@@ -120,7 +120,7 @@ export class SampleBank {
    */
   update(rpm: number, throttle: number, load: number): void {
     if (this.disposed) return;
-    const ctx = this.srcs[0].context as AudioContext;
+    const ctx = this.srcs[0].context as BaseAudioContext;
     const t = ctx.currentTime;
     const r = rpm > 1 ? rpm : 1;
     const thr = throttle < 0 ? 0 : throttle > 1 ? 1 : throttle;
@@ -208,7 +208,7 @@ export interface SampleBankLoad {
   decoded: number;
 }
 
-function decodeBuffer(ctx: AudioContext, data: ArrayBuffer): Promise<AudioBuffer> {
+function decodeBuffer(ctx: BaseAudioContext, data: ArrayBuffer): Promise<AudioBuffer> {
   return new Promise((resolve, reject) => {
     let settled = false;
     const ok = (b: AudioBuffer) => { if (!settled) { settled = true; resolve(b); } };
@@ -231,7 +231,7 @@ function decodeBuffer(ctx: AudioContext, data: ArrayBuffer): Promise<AudioBuffer
  * @param baseUrl directory holding bank.json and the band WAVs (default `audio/samples/`)
  */
 export async function loadSampleBank(
-  ctx: AudioContext,
+  ctx: BaseAudioContext,
   dest: AudioNode,
   baseUrl?: string,
   onProgress?: (loaded: number, total: number) => void,

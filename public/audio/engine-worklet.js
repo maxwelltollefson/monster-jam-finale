@@ -86,8 +86,13 @@ const LIMIT_ON_RPM = REDLINE_RPM * 0.965;
 // at 2x and 3x (5.6 kHz at redline) plus a half-order rotor-pass growl. No lag: a belt has no
 // inertia state, so the pitch is a function of rpm and nothing else.
 const BLOWER_ORDER = 24;
-/** Blower trim: measured so the whine peak sits ~-16 dB under the firing line at 4000 rpm. */
-const BLOWER_TRIM = 0.068;
+/**
+ * Blower trim. Pulled back ~4.6 dB from the 0.068 that measured -16 dB under the firing line:
+ * a twin-screw you can hear is right, a twin-screw that owns the 2-6 kHz band is not (at 7000
+ * rpm the whine was over a fifth of ALL the energy above 2 kHz, and -16 dB of the A-weighted
+ * mix). Now it is a tone you have to listen for unless the rotors are actually pumping.
+ */
+const BLOWER_TRIM = 0.040;
 /** How far the blower drops back while the exhaust is popping (a pop owns the mix). */
 const BLOWER_POP_DUCK = 0.5;
 /** One pop ducks the blower for ~0.12 s. */
@@ -720,10 +725,14 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
     const thumpDec = Math.exp(-1 / (0.016 * sr));
     const thumpAmp = (0.062 + 0.026 * load) * (1 - 0.72 * rn) * Math.min(1, rpm / 400);
     const puffDec = Math.exp(-1 / (0.008 * sr));
-    // supercharger whine: rpm-locked, no spool
+    // supercharger whine: rpm-locked, no spool. A blown engine's whine is a function of LOAD as
+    // much as rpm — the rotors only howl when they are pumping against manifold pressure, so at
+    // idle and on a light throttle it is barely there and the exhaust owns the mix (measured:
+    // -10 dB at 1200 rpm idle, -6 dB part throttle, -4.6 dB at the limiter, all relative to the
+    // pre-dial-back blower).
     const whineHz = (rpm / 60) * BLOWER_ORDER;
     const blInc = TWO_PI * whineHz * invSr;
-    const blowerAmp = BLOWER_TRIM * (0.22 + 0.78 * thr) * (0.30 + 0.70 * rn)
+    const blowerAmp = BLOWER_TRIM * (0.16 + 0.84 * thr) * (0.26 + 0.74 * rn) * (0.72 + 0.28 * load)
       * Math.min(1, rpm / 300);
     const blNoiseAmp = blowerAmp * (0.35 + 0.65 * load) * 0.8;
 

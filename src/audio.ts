@@ -22,7 +22,21 @@
  * worklet so the two never double-voice.
  *
  * Public API is unchanged: start(), resume(), update(rpm, throttle, speedMph, running),
- * impact(strength, kind), scrub(amount), bottomOut(), cheer(amount, dur).
+ * impact(strength, kind), scrub(amount), bottomOut(), cheer(amount, dur). Added: setCameraMode().
+ *
+ * CAMERA MODES (research + measured numbers in public/audio/NOTES.md)
+ * ------------------------------------------------------------------
+ * The engine is mixed through one of two insert chains, crossfaded over 120 ms when the camera
+ * moves, so the mix matches the shot:
+ *   exterior (chase / free / trackside) — the stadium: a high-shelf lift on the crackle, a 37 ms
+ *     early-reflection tap off the far stand, and a 0.46 send into the generated bowl convolver.
+ *   interior (onboard, in the cab) — dry and loud: the convolver drops to 0.05, the cabin's own
+ *     absorptive low-pass (6.6 kHz) plus a +5 dB standing-wave peak at 118 Hz, the engine +4 dB
+ *     over the exterior level, the crackle trimmed into a duller thump, and a mechanical layer
+ *     that only exists in there (valvetrain clatter, induction growl, driveline mesh, tyre
+ *     rumble).
+ * The mode is read from `__MJ.state().camMode` and polled at 4 Hz inside update() — main.ts
+ * already calls update() every frame, so this file needs no render-loop hook at all.
  */
 
 import { AudioUnlock, UnlockDebug } from './audioIOS';
@@ -74,6 +88,11 @@ export interface AudioDebug extends UnlockDebug {
   sampleRates: number[];
   /** Trim applied to the synthesiser's exhaust body while the bank is live (1 = none). */
   bodyTrim: number;
+  /** Which camera mix is live ('exterior' | 'interior') and the mode it came from. */
+  cameraMix: string;
+  cameraMode: string;
+  /** Interior mechanical-layer bus gain at the last update (0 = exterior, nothing audible). */
+  mechGain: number;
   built: boolean;
 }
 
@@ -90,6 +109,108 @@ const ONESHOT_WINDOW_MS = 200;
  * limiter bounce are NOT behind this trim.
  */
 const SAMPLE_BODY_TRIM = 0.70;
+
+/**
+ * Engine-mix gain. It was 0.9; the player asked for the engine a little louder. 1.16 is +2.2 dB
+ * on the whole engine bus — synth, recordings, blower and crackle all ride this node, so the
+ * balance inside the engine does not move, it all just gets louder (measured: idle
+ * -29.5 → -27.0 dBFS RMS).
+ */
+const ENGINE_MIX_BASE = 1.16;
+/** Overall output gain (unchanged). Peak headroom is reported by the offline renders. */
+const MASTER_GAIN = 0.85;
+/**
+ * Master soft-knee. The mix now peaks over 1.0 at the limiter in the loudest state (the onboard
+ * engine is +4 dB and sits on a +5 dB cabin resonance), and the worklet's own soft knee only
+ * bounds the worklet's output — the recording bank, the stems, the reverb and the camera gains
+ * are all summed after it. One WaveShaperNode on the master rounds anything above the knee
+ * towards `ceiling`; below the knee it is a straight wire, so the balance is untouched.
+ * `prescale` is folded into MASTER_GAIN and cancelled in the curve, because a WaveShaperNode
+ * clamps its input to +-1 and the mix reaches ~1.6 before the master gain.
+ */
+const SOFT_KNEE = { prescale: 0.5, knee: 0.62, ceiling: 0.97 };
+/** Samples in the soft-knee curve (odd, so 0 lands exactly on a grid point). */
+const KNEE_N = 2049;
+
+function makeSoftKneeCurve(knee: number, ceiling: number, n = KNEE_N) {
+  const c = new Float32Array(n);
+  const span = ceiling - knee;
+  for (let i = 0; i < n; i++) {
+    // the curve is indexed over the WaveShaper's [-1,1] input; prescale is undone here (x2)
+    const z = ((i / (n - 1)) * 2 - 1) * (1 / SOFT_KNEE.prescale);
+    const a = Math.abs(z);
+    if (a <= knee) { c[i] = z; continue; }
+    const y = knee + span * Math.tanh((a - knee) / span);
+    c[i] = z < 0 ? -y : y;
+  }
+  return c;
+}
+/** Crossfade between the two camera mixes. Long enough to swallow the chain swap, short enough
+ *  that the switch still lands with the cut. */
+export const CAM_XFADE = 0.12;
+/** How often the camera mode is polled out of `__MJ.state()` (state() allocates, so not per frame). */
+const CAM_POLL_S = 0.25;
+
+// ------------------------------------------------------------------ camera mixes ---
+
+/** Which physical mix a camera mode is heard through. `free` is a trackside camera. */
+export type CameraMixKind = 'exterior' | 'interior';
+
+/** Map a game camera mode ('chase' | 'onboard' | 'free' | anything) onto a mix. */
+export function cameraMixOf(mode: string | null | undefined): CameraMixKind {
+  return mode === 'onboard' ? 'interior' : 'exterior';
+}
+
+export interface CameraMixSpec {
+  /** Engine-branch crossfade gain (0 = this branch is muted). */
+  engine: number;
+  /** Exterior: high-shelf lift over the crackle / top end. */
+  shelfHz: number;
+  shelfDb: number;
+  /** Exterior: early-reflection (Haas) tap — the slap off the far stand. */
+  reflMs: number;
+  reflGain: number;
+  /** Send into the stadium convolver (shared by the whole engBus, so this is the room level). */
+  verbSend: number;
+  /** Interior: cabin absorptive low-pass (the cabin's own high-frequency dissipation). */
+  cabinLpHz: number;
+  cabinLpQ: number;
+  /** Interior: cabin standing-wave resonance (body boom). */
+  cabinResHz: number;
+  cabinResQ: number;
+  cabinResDb: number;
+  /** Interior: mechanical-layer bus gain (valvetrain / induction / driveline / tyres). */
+  mech: number;
+  /** Worklet pop-crackle trim: an open pipe cracks, a caged engine thumps. */
+  popTrim: number;
+}
+
+/**
+ * The two mixes. Levels are relative to the engine mix (ENGINE_MIX_BASE), so the +4 dB interior
+ * engine lift is `engine` here: 1.50 / 0.94 = +4.1 dB.
+ */
+export const CAM_MIX: Record<CameraMixKind, CameraMixSpec> = {
+  exterior: {
+    engine: 0.94,
+    shelfHz: 2400, shelfDb: 3.6,
+    reflMs: 37, reflGain: 0.26,
+    verbSend: 0.46,
+    cabinLpHz: 20000, cabinLpQ: 0.7,
+    cabinResHz: 118, cabinResQ: 1.1, cabinResDb: 0,
+    mech: 0,
+    popTrim: 1,
+  },
+  interior: {
+    engine: 1.50,
+    shelfHz: 2400, shelfDb: 0,
+    reflMs: 37, reflGain: 0,
+    verbSend: 0.05,
+    cabinLpHz: 6600, cabinLpQ: 0.8,
+    cabinResHz: 118, cabinResQ: 1.1, cabinResDb: 5,
+    mech: 1,
+    popTrim: 0.55,
+  },
+};
 
 // ------------------------------------------------------------------ node counter ---
 // Dev-only instrumentation so "how many audio nodes did we create" is measurable from the page
@@ -116,7 +237,8 @@ function installNodeCounter(ctx: any, counter: Counter): void {
 
 // ------------------------------------------------------------------ stadium impulse ---
 
-function makeStadiumImpulse(ctx: BaseAudioContext, seconds = 1.25, decay = 4.2): AudioBuffer {
+/** Exported for the offline verification harness (it renders the exact shipped room). */
+export function makeStadiumImpulse(ctx: BaseAudioContext, seconds = 1.7, decay = 2.7): AudioBuffer {
   const sr = ctx.sampleRate;
   const len = Math.max(64, Math.floor(sr * seconds));
   const buf = ctx.createBuffer(2, len, sr);
@@ -168,10 +290,43 @@ export class EngineAudio {
   private engineSpec: EngineSpec;
   private counter: Counter = { nodes: 0 };
   private master!: GainNode;
+  /** Master soft-knee waveshaper (see SOFT_KNEE): the output ceiling, 0.97. */
+  private knee!: WaveShaperNode;
   private engBus!: GainNode;
   private engMix!: GainNode;
   private verbIn!: GainNode;
   private conv!: ConvolverNode;
+
+  // ---- camera-mode insert chains (see CAM_MIX) ----
+  private camExtIn!: GainNode;
+  private camShelf!: BiquadFilterNode;
+  private camRefl!: DelayNode;
+  private camReflGain!: GainNode;
+  private camOnbIn!: GainNode;
+  private camCabinLp!: BiquadFilterNode;
+  private camCabinRes!: BiquadFilterNode;
+  /** Interior-only mechanical layer bus (valvetrain / induction / driveline / tyres). */
+  private camMech!: GainNode;
+  /** Mix currently applied, and the last camera mode seen by the poll. */
+  private camKind: CameraMixKind = 'exterior';
+  private camModeSeen = 'chase';
+  private camApplied = false;
+  private camPollAt = 0;
+  /** App-level crackle trim (the debug API's popGain()); the camera mix multiplies into it. */
+  private popUserTrim = 1;
+  // ---- cabin mechanical voices (worklet path only; see buildCabinStems) ----
+  private cabinBuilt = false;
+  private stemsRetired = false;
+  private valveGain!: GainNode;
+  private valveBp!: BiquadFilterNode;
+  private valveLfo!: OscillatorNode;
+  private valveLfoDepth!: GainNode;
+  private indGain!: GainNode;
+  private indBp!: BiquadFilterNode;
+  private intakeSrc!: AudioBufferSourceNode;
+  private raspSrc!: AudioBufferSourceNode;
+  /** The context the graph lives on (the live one, or an offline one for verification). */
+  private graphCtx: BaseAudioContext | null = null;
 
   private voice: EngineVoice | null = null;
   private workletReason = 'not attempted';
@@ -282,7 +437,7 @@ export class EngineAudio {
    * blower, the pops and the limiter bounce, the recordings add the body.
    */
   private trySamples(): void {
-    const ctx = this.unlock.ctx;
+    const ctx = this.graphCtx ?? this.unlock.ctx;
     if (!ctx || !this.engMix) return;
     this.sampleReason = 'loading';
     // Into the engine MIX, not the bus: on the native path (iPhone over plain http) the rev
@@ -303,13 +458,17 @@ export class EngineAudio {
         // Native path (iPhone over plain http): there is no bodyGain param, so the two noise
         // stems the bank replaces are retired outright — disconnected, not merely muted. On
         // that path the bank's 10 nodes are paid for by freeing these 6 (2 noise sources,
-        // 2 bandpasses, 2 gains), so the mobile graph grows by 4 nodes, not 10.
+        // 2 bandpasses, 2 gains), so the mobile graph grows by 4 nodes, not 10. The cabin layer
+        // loses its intake / rasp taps on that path as a result (see NOTES.md: the cabin layer
+        // there is the driveline + tyre-rumble taps and the cabin EQ).
         const t = ctx.currentTime;
         this.intakeGain.gain.setTargetAtTime(0, t, 0.05);
         this.raspGain.gain.setTargetAtTime(0, t, 0.05);
         this.raspSuppressed = true;
         try { this.intakeGain.disconnect(); } catch { /* ignore */ }
         try { this.raspGain.disconnect(); } catch { /* ignore */ }
+        try { this.intakeSrc.stop(); } catch { /* ignore */ }
+        try { this.raspSrc.stop(); } catch { /* ignore */ }
         this.retiredNodes += 6;
       }
       this.publishDebug();
@@ -321,31 +480,14 @@ export class EngineAudio {
 
   /** Load the combustion-pulse worklet; keep the native engine if anything goes wrong. */
   private tryWorklet(): void {
-    const ctx = this.unlock.ctx;
+    const ctx = this.graphCtx ?? this.unlock.ctx;
     if (!ctx) return;
     this.workletReason = 'loading';
     void loadEngineWorklet(ctx).then((res) => {
       this.workletReason = res.reason;
       if (!res.node || !this.engMix) return;
       try {
-        this.counter.nodes++;
-        const wl = new WorkletEngine(ctx, this.engMix, res.node);
-        // The native engine is retired so the two never double-voice. Its nodes are freed, so
-        // they stop counting against the live-node budget (they still count as creations).
-        if (this.voice) {
-          if (this.voice.kind === 'native') this.retiredNodes += (this.voice as NativeEngine).nodes.length;
-          this.voice.dispose();
-        }
-        this.voice = wl;
-        this.workletActive = true;
-        // The worklet renders its own intake / exhaust rasp / blower stems.
-        const t = ctx.currentTime;
-        this.intakeGain.gain.setTargetAtTime(0, t, 0.02);
-        this.raspGain.gain.setTargetAtTime(0, t, 0.02);
-        this.blowerGain.gain.setTargetAtTime(0, t, 0.02);
-        // the recording bank may have finished loading before the worklet did (both are async);
-        // if so its trim has to be applied to the voice that just took over
-        if (this.sampleBank) wl.setBodyGain(this.bodyTrim);
+        this.takeOverWithWorklet(ctx, res.node);
         this.publishDebug();
       } catch (e) {
         this.workletReason = 'node failed: ' + ((e as any)?.message || e);
@@ -353,25 +495,135 @@ export class EngineAudio {
     });
   }
 
+  /**
+   * Hand the engine over to the worklet: retire the native engine's nodes (so the two never
+   * double-voice), free the stems the worklet renders itself, build the cabin layer, re-apply the
+   * recording-bank body trim and the camera mix to the voice that just took over.
+   */
+  private takeOverWithWorklet(ctx: BaseAudioContext, node: AudioWorkletNode): void {
+    // the worklet node is built by hand (not by a counted ctx factory), so count it here — the
+    // offline harness goes through this same line, which keeps its node count honest
+    this.counter.nodes++;
+    const wl = new WorkletEngine(ctx, this.engMix, node);
+    if (this.voice) {
+      if (this.voice.kind === 'native') this.retiredNodes += (this.voice as NativeEngine).nodes.length;
+      this.voice.dispose();
+    }
+    this.voice = wl;
+    this.workletActive = true;
+    this.retireWorkletPathStems(ctx);
+    this.buildCabinStems(ctx);
+    // the recording bank may have finished loading before the worklet did (both are async);
+    // if so its trim has to be applied to the voice that just took over
+    if (this.sampleBank) wl.setBodyGain(this.bodyTrim);
+    this.applyCamera(this.camKind, ctx.currentTime, 0);
+  }
+
+  /**
+   * The intake / exhaust-rasp / blower stems are stock-node stand-ins for what the worklet
+   * renders itself. Once the worklet is live they are dead weight: their gains are pinned to
+   * zero for ever, so stop the sources, drop the connections and take them OFF the live-node
+   * count (10 nodes: 2 noise sources, 2 bandpasses, 2 gains, 2 blower oscillators, the blower
+   * partial gain and the blower gain). That is what pays for the camera chains + cabin layer.
+   */
+  private retireWorkletPathStems(ctx: BaseAudioContext): void {
+    if (this.stemsRetired) return;
+    this.stemsRetired = true;
+    const t = ctx.currentTime;
+    for (const g of [this.intakeGain, this.raspGain, this.blowerGain]) {
+      try { g.gain.setTargetAtTime(0, t, 0.02); } catch { /* ignore */ }
+    }
+    const dead: AudioNode[] = [this.intakeGain, this.intakeBp, this.raspGain, this.raspBp,
+      this.blowerGain, this.blowerG2, this.blowerOsc, this.blowerOsc2];
+    for (const n of dead) { try { n.disconnect(); } catch { /* ignore */ } }
+    try { this.intakeSrc.stop(); } catch { /* ignore */ }
+    try { this.raspSrc.stop(); } catch { /* ignore */ }
+    try { this.blowerOsc.stop(); } catch { /* ignore */ }
+    try { this.blowerOsc2.stop(); } catch { /* ignore */ }
+    this.retiredNodes += 10;
+  }
+
+  /**
+   * The interior-only mechanical layer, built once on the worklet path.
+   *
+   * A cab is not just a quieter stadium: you hear the ENGINE's machinery rather than its
+   * exhaust note — valvetrain / timing-chain clatter, the induction honk of the airbox, the
+   * gearbox and driveline mesh, and the tyres grinding at the dirt through the floor. The
+   * first two are new voices here; the driveline and tyre layers are taps on stems the graph
+   * already has (transGain, rumbleGain — no extra nodes).
+   */
+  private buildCabinStems(ctx: BaseAudioContext): void {
+    if (this.cabinBuilt) return;
+    this.cabinBuilt = true;
+    const noise = (rate: number, off: number): AudioBufferSourceNode => {
+      const s = ctx.createBufferSource();
+      s.buffer = this.noiseBuf;
+      s.loop = true;
+      s.playbackRate.value = rate;
+      try { s.start(ctx.currentTime, off); } catch { /* ignore */ }
+      return s;
+    };
+    // ---- valvetrain / timing-chain clatter: a bright noise band that rides the crank rate and
+    // is pulsed AT crank rate by an LFO, so it reads as mechanical ticking rather than hiss ----
+    this.valveBp = ctx.createBiquadFilter();
+    this.valveBp.type = 'bandpass';
+    this.valveBp.frequency.value = 1900;
+    this.valveBp.Q.value = 1.1;
+    this.valveGain = ctx.createGain();
+    this.valveGain.gain.value = 0;
+    noise(1.6, 0.42).connect(this.valveBp);
+    this.valveBp.connect(this.valveGain);
+    this.valveGain.connect(this.camMech);
+    this.valveLfo = ctx.createOscillator();
+    this.valveLfo.type = 'sine';
+    this.valveLfo.frequency.value = 20;
+    this.valveLfoDepth = ctx.createGain();
+    this.valveLfoDepth.gain.value = 0;
+    this.valveLfo.connect(this.valveLfoDepth);
+    this.valveLfoDepth.connect(this.valveGain.gain);
+    try { this.valveLfo.start(); } catch { /* ignore */ }
+    // ---- induction growl: the airbox / throttle-body honk of the engine bay, throttle-gated ----
+    this.indBp = ctx.createBiquadFilter();
+    this.indBp.type = 'bandpass';
+    this.indBp.frequency.value = 170;
+    this.indBp.Q.value = 1.15;
+    this.indGain = ctx.createGain();
+    this.indGain.gain.value = 0;
+    noise(0.9, 1.05).connect(this.indBp);
+    this.indBp.connect(this.indGain);
+    this.indGain.connect(this.camMech);
+  }
+
   // ------------------------------------------------------------------ graph ---
 
   /** Build the whole persistent graph on the freshly unlocked context. */
-  private buildGraph(ctx: AudioContext): void {
+  private buildGraph(ctx: BaseAudioContext): void {
     if (this.built) return;
     this.built = true;
+    this.graphCtx = ctx;
     installNodeCounter(ctx as any, this.counter);
 
     this.master = ctx.createGain();
-    this.master.gain.value = 0.85;
-    this.master.connect(ctx.destination);
+    // MASTER_GAIN with the soft-knee prescale folded in: the shaper below clamps its input to
+    // +-1, so the mix has to reach it scaled down by SOFT_KNEE.prescale (the curve undoes it).
+    this.master.gain.value = MASTER_GAIN * SOFT_KNEE.prescale;
+    this.knee = ctx.createWaveShaper();
+    this.knee.curve = makeSoftKneeCurve(SOFT_KNEE.knee, SOFT_KNEE.ceiling);
+    this.knee.oversample = '2x';
+    this.master.connect(this.knee);
+    this.knee.connect(ctx.destination);
 
     // ---- stadium: generated impulse, sent from the bus ----
+    // 1.7 s at exp(-2.7 t): a covered arena's tail. Measured on the shipped coefficients a 150 ms
+    // burst takes 0.6 s to fall 30 dB trackside vs 0.16 s in the cab (was 0.37 s at the older
+    // 1.25 s / -4.2 impulse — the bowl read as a small club rather than a stadium).
     this.conv = ctx.createConvolver();
     this.conv.buffer = makeStadiumImpulse(ctx);
     this.verbIn = ctx.createGain();
-    // 0.34 send: the exhaust crackle (worklet pops) is short and dry on its own, so the bowl
-    // tail is what makes it read as inside the stadium rather than on top of the mix
-    this.verbIn.gain.value = 0.34;
+    // 0.34 send was the old flat level; the camera mix owns it now: 0.46 trackside (the bowl
+    // tail is what makes the crackle read as inside the stadium rather than on top of the mix),
+    // 0.05 in the cab (you are inside the engine, not inside the room).
+    this.verbIn.gain.value = CAM_MIX.exterior.verbSend;
     this.engBus = ctx.createGain();
     this.engBus.gain.value = 1;
     // dry to the master, plus a reverb send into the generated stadium impulse
@@ -380,16 +632,67 @@ export class EngineAudio {
     this.verbIn.connect(this.conv);
     this.conv.connect(this.master);
 
+    // ---- camera-mode insert chains: two parallel branches off the engine mix ----
+    // Built once and never rebuilt: a camera change is a gain ramp on camExtIn / camOnbIn (plus
+    // the room send), so there is no click and no allocation mid-drive.
+    //   exterior: engMix -> camExtIn -> camShelf(+3.6 dB above 2.4 kHz) -> engBus
+    //                                          \-> camRefl(37 ms) -> camReflGain(0.26) -> engBus
+    //   interior: engMix -> camOnbIn(+4 dB) -> camCabinLp(6.6 kHz) -> camCabinRes(+5 dB @118 Hz)
+    //                                                                      -> engBus
+    //             camMech (cabin machinery) -> camOnbIn
+    this.camExtIn = ctx.createGain();
+    this.camExtIn.gain.value = 0;
+    this.camShelf = ctx.createBiquadFilter();
+    this.camShelf.type = 'highshelf';
+    this.camShelf.frequency.value = CAM_MIX.exterior.shelfHz;
+    this.camShelf.gain.value = CAM_MIX.exterior.shelfDb;
+    this.camRefl = ctx.createDelay(0.25);
+    this.camRefl.delayTime.value = CAM_MIX.exterior.reflMs / 1000;
+    this.camReflGain = ctx.createGain();
+    this.camReflGain.gain.value = 0;
+    this.camOnbIn = ctx.createGain();
+    this.camOnbIn.gain.value = 0;
+    this.camCabinLp = ctx.createBiquadFilter();
+    this.camCabinLp.type = 'lowpass';
+    this.camCabinLp.frequency.value = CAM_MIX.interior.cabinLpHz;
+    this.camCabinLp.Q.value = CAM_MIX.interior.cabinLpQ;
+    this.camCabinRes = ctx.createBiquadFilter();
+    this.camCabinRes.type = 'peaking';
+    this.camCabinRes.frequency.value = CAM_MIX.interior.cabinResHz;
+    this.camCabinRes.Q.value = CAM_MIX.interior.cabinResQ;
+    this.camCabinRes.gain.value = CAM_MIX.interior.cabinResDb;
+    this.camMech = ctx.createGain();
+    this.camMech.gain.value = 0;
+    this.camExtIn.connect(this.camShelf);
+    this.camShelf.connect(this.engBus);
+    this.camShelf.connect(this.camRefl);
+    this.camRefl.connect(this.camReflGain);
+    this.camReflGain.connect(this.engBus);
+    this.camOnbIn.connect(this.camCabinLp);
+    this.camCabinLp.connect(this.camCabinRes);
+    this.camCabinRes.connect(this.engBus);
+    this.camMech.connect(this.camOnbIn);
+
     // ---- engine mix (the load stage everything engine-side lands on) ----
     this.engMix = ctx.createGain();
-    this.engMix.gain.value = 0.9;
-    this.engMix.connect(this.engBus);
+    this.engMix.gain.value = ENGINE_MIX_BASE;
+    this.engMix.connect(this.camExtIn);
+    this.engMix.connect(this.camOnbIn);
 
     // ---- noise source buffer (shared by every noise stem and one-shot) ----
+    // Seeded, not Math.random(): the bed is the same loop in every session, which is what makes
+    // an offline A/B render difference the thing under test instead of the noise floor.
     const len = Math.floor(ctx.sampleRate * 2);
     this.noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
     const nd = this.noiseBuf.getChannelData(0);
-    for (let i = 0; i < len; i++) nd[i] = Math.random() * 2 - 1;
+    let nseed = 0x1f123bb5;
+    const nrnd = (): number => {
+      nseed ^= nseed << 13; nseed >>>= 0;
+      nseed ^= nseed >>> 17;
+      nseed ^= nseed << 5; nseed >>>= 0;
+      return nseed / 2147483648 - 1;
+    };
+    for (let i = 0; i < len; i++) nd[i] = nrnd();
 
     // ---- engine: firing-order wavetable banks (stock nodes, always available) ----
     this.voice = new NativeEngine(ctx, this.engMix, this.engineSpec);
@@ -431,9 +734,12 @@ export class EngineAudio {
     this.intakeBp.Q.value = 0.85;
     this.intakeGain = ctx.createGain();
     this.intakeGain.gain.value = 0;
-    noiseSrc(1.0, 0.0).connect(this.intakeBp);
+    this.intakeSrc = noiseSrc(1.0, 0.0);
+    this.intakeSrc.connect(this.intakeBp);
     this.intakeBp.connect(this.intakeGain);
     this.intakeGain.connect(this.engMix);
+    // ...and the cabin bus: in the cab the induction honk is one of the main engine noises
+    this.intakeGain.connect(this.camMech);
 
     // ---- exhaust rasp: narrow band around 3.4x the firing frequency ----
     this.raspBp = ctx.createBiquadFilter();
@@ -442,9 +748,11 @@ export class EngineAudio {
     this.raspBp.Q.value = 1.7;
     this.raspGain = ctx.createGain();
     this.raspGain.gain.value = 0;
-    noiseSrc(1.2, 0.7).connect(this.raspBp);
+    this.raspSrc = noiseSrc(1.2, 0.7);
+    this.raspSrc.connect(this.raspBp);
     this.raspBp.connect(this.raspGain);
     this.raspGain.connect(this.engMix);
+    this.raspGain.connect(this.camMech);
 
     // ---- supercharger: belt-driven mesh whine, rpm-locked (no spool, no lag) ----
     // Fundamental = rpm/60 * BLOWER_ORDER (see audioEngine.ts) plus a gear-mesh 2nd partial.
@@ -478,6 +786,8 @@ export class EngineAudio {
     this.transOsc.connect(transLp);
     transLp.connect(this.transGain);
     this.transGain.connect(this.engBus);
+    // gear-mesh whine through the floor: a cabin-only tap (no extra nodes)
+    this.transGain.connect(this.camMech);
     this.transOsc.start();
 
     // ---- tyres on the deformable dirt ----
@@ -490,6 +800,8 @@ export class EngineAudio {
     noiseSrc(0.8, 1.1).connect(this.rumbleLp);
     this.rumbleLp.connect(this.rumbleGain);
     this.rumbleGain.connect(this.engBus);
+    // tyres grinding at the dirt through the floor pan: cabin-only tap
+    this.rumbleGain.connect(this.camMech);
 
     // ---- wind: air time and speed ----
     this.windBp = ctx.createBiquadFilter();
@@ -513,8 +825,84 @@ export class EngineAudio {
     this.crowdFilter.connect(this.crowdGain);
     this.crowdGain.connect(this.engBus);
 
+    // the camera mix the graph starts in (exterior: chase is the default camera)
+    this.applyCamera(this.camKind, ctx.currentTime, 0);
+
     this.graphNodes = this.counter.nodes;
     this.publishDebug();
+  }
+
+  // ------------------------------------------------------------------ camera modes ---
+
+  /**
+   * Choose the mix for a camera mode ('chase' | 'onboard' | 'free'). Idempotent and cheap, so
+   * the 4 Hz poll in update() can call it every time. The switch is a gain ramp (CAM_XFADE), not
+   * a rebuild: nothing is allocated and nothing clicks.
+   *
+   * Callers: `update()` polls `__MJ.state().camMode` (4 Hz) — main.ts needs no hook. A caller
+   * that wants it instant (a test, a settings screen) can call this directly.
+   */
+  setCameraMode(mode: string, rampSec: number = CAM_XFADE): void {
+    this.camModeSeen = String(mode || 'chase');
+    const kind = cameraMixOf(this.camModeSeen);
+    if (kind === this.camKind && this.camApplied) return;
+    this.camKind = kind;
+    const ctx = this.graphCtx;
+    if (!ctx || !this.built) return;
+    this.applyCamera(kind, ctx.currentTime, Math.max(0, rampSec));
+  }
+
+  /** Which mix is live ('exterior' | 'interior'), and the camera mode it came from. */
+  camera(): { mix: CameraMixKind; mode: string } {
+    return { mix: this.camKind, mode: this.camModeSeen };
+  }
+
+  /**
+   * Apply a mix: the crossfade ramps the branch gains and the room send, and moves the per-mode
+   * EQ shapes. `ramp` is the crossfade length in seconds (0 = instant, e.g. at graph build).
+   * setCameraMode() filters the no-op calls, so this only runs on a real change.
+   */
+  private applyCamera(kind: CameraMixKind, t: number, ramp: number): void {
+    if (!this.built) return;
+    const p = CAM_MIX[kind];
+    const ext = kind === 'exterior';
+    const dur = Math.max(0, ramp);
+    this.camApplied = true;
+    // the crossfade itself (linear: the two branches carry the same source, so an equal-power
+    // fade would bump +3 dB through the middle)
+    this.rampTo(this.camExtIn.gain, ext ? p.engine : 0, t, dur);
+    this.rampTo(this.camOnbIn.gain, ext ? 0 : p.engine, t, dur);
+    this.rampTo(this.camMech.gain, ext ? 0 : p.mech, t, dur);
+    this.rampTo(this.camReflGain.gain, ext ? p.reflGain : 0, t, dur);
+    this.rampTo(this.verbIn.gain, p.verbSend, t, dur);
+    // the per-mode EQ shapes
+    const tc = dur > 0 ? Math.max(0.02, dur / 3) : 0;
+    const shape = (param: AudioParam, v: number): void => {
+      if (!Number.isFinite(v)) return;
+      if (tc > 0) param.setTargetAtTime(v, t, tc);
+      else param.setValueAtTime(v, t);
+    };
+    shape(this.camShelf.frequency, p.shelfHz);
+    shape(this.camShelf.gain, p.shelfDb);
+    shape(this.camRefl.delayTime, Math.max(0.001, p.reflMs / 1000));
+    shape(this.camCabinLp.frequency, p.cabinLpHz);
+    shape(this.camCabinLp.Q, p.cabinLpQ);
+    shape(this.camCabinRes.frequency, p.cabinResHz);
+    shape(this.camCabinRes.Q, p.cabinResQ);
+    shape(this.camCabinRes.gain, p.cabinResDb);
+    // the worklet's own crackle layer: an open pipe cracks, a caged engine thumps
+    if (this.voice && this.voice.kind === 'worklet') {
+      const trim = p.popTrim * this.popUserTrim;
+      (this.voice as WorkletEngine).setPopGain(trim, dur > 0 ? t : undefined, Math.max(0.03, dur / 2));
+    }
+  }
+
+  /** Linear ramp to `v`, holding whatever the parameter is doing right now. */
+  private rampTo(param: AudioParam, v: number, t: number, dur: number): void {
+    if (!Number.isFinite(v)) return;
+    try { (param as any).cancelAndHoldAtTime?.(t); } catch { /* older engines: ramp from the last event */ }
+    if (dur <= 0) param.setValueAtTime(v, t);
+    else param.linearRampToValueAtTime(v, t + dur);
   }
 
   // ------------------------------------------------------------------ per frame ---
@@ -528,7 +916,7 @@ export class EngineAudio {
    * @param extra optional telemetry (gear / wheel contact / slip) — the 4-argument call still works
    */
   update(rpm: number, throttle: number, speedMps: number, running: boolean, extra?: EngineExtra): void {
-    const ctx = this.unlock.ctx;
+    const ctx = this.graphCtx ?? this.unlock.ctx;
     if (!this.built || !ctx) return;
     const t = ctx.currentTime;
     const r = rpm > 1 ? rpm : 1;
@@ -537,6 +925,22 @@ export class EngineAudio {
     const rn = clamp01(r / REDLINE_RPM);
     const load = running ? 0.34 + 0.66 * thr : 0.25;
     this.lastRpm = r;
+
+    // ---- camera mode: polled, not pushed ------------------------------------------------
+    // main.ts already calls update() every frame and already publishes `camMode` on
+    // `__MJ.state()`, so the audio needs no render-loop hook: read it four times a second
+    // (`state()` allocates, so not every frame) and crossfade the mix if it moved.
+    if (t >= this.camPollAt) {
+      this.camPollAt = t + CAM_POLL_S;
+      try {
+        const w = typeof window === 'undefined' ? null : (window as any);
+        const mj = w ? w.__MJ : null;
+        if (mj && typeof mj.state === 'function') {
+          const m = mj.state()?.camMode;
+          if (typeof m === 'string' && m !== this.camModeSeen) this.setCameraMode(m);
+        }
+      } catch { /* not booted yet, or a probe is mid-teardown */ }
+    }
 
     // ---- engine ----
     if (this.voice) this.voice.update(r, thr, load);
@@ -548,7 +952,7 @@ export class EngineAudio {
     // ---- rev limiter (native path only; the worklet bounces on its own audio clock) ----
     if (!this.workletActive) {
       const limiting = r > REDLINE_RPM * 0.965;
-      const base = 0.9;
+      const base = ENGINE_MIX_BASE;
       // gain swings ±0.38 around 0.74*base at 5 Hz: a smooth dip-and-recover, no edges
       this.engMix.gain.setTargetAtTime(limiting ? base * 0.82 : base, t, 0.05);
       this.limitDepth.gain.setTargetAtTime(limiting ? base * 0.38 : 0, t, 0.05);
@@ -566,11 +970,28 @@ export class EngineAudio {
       this.raspBp.frequency.setTargetAtTime(clamp((r / 15) * 3.4, 180, 6200), t, 0.06);
       // supercharger: rpm-locked gear-mesh whine (rpm/60*BLOWER_ORDER) + 2nd partial. No spool:
       // a belt-driven blower is a function of rpm, so the pitch moves with the engine with no
-      // lag — hence a short time constant, not a slow spool ramp.
+      // lag — hence a short time constant, not a slow spool ramp. Dialled back with the worklet's
+      // blower (about -6 dB at 4000 rpm) and load-dependent, so it is a tone you hear when the
+      // rotors are pumping, not a permanent whistle over the exhaust.
       const whineHz = clamp(blowerHz(r), 120, 9000);
       this.blowerOsc.frequency.setTargetAtTime(whineHz, t, 0.02);
       this.blowerOsc2.frequency.setTargetAtTime(clamp(whineHz * 2, 240, 12000), t, 0.02);
-      this.blowerGain.gain.setTargetAtTime(0.006 + 0.04 * (0.3 + 0.7 * thr) * rn, t, 0.05);
+      this.blowerGain.gain.setTargetAtTime(
+        0.002 + 0.022 * (0.16 + 0.84 * thr) * (0.26 + 0.74 * rn) * (0.72 + 0.28 * load), t, 0.05);
+    }
+
+    // ---- cabin mechanical layer (interior only: camMech crossfades it in) ----------------
+    // Valvetrain clatter that rides the crank rate and is pulsed at crank rate, plus the
+    // throttle-gated induction honk. Both are on the cabin bus, so in the exterior mix they are
+    // multiplied by camMech = 0 and cost nothing audible.
+    if (this.cabinBuilt) {
+      const vb = 0.008 + 0.075 * (0.25 + 0.75 * rn) * (0.5 + 0.5 * load);
+      this.valveGain.gain.setTargetAtTime(vb, t, 0.09);
+      this.valveLfoDepth.gain.setTargetAtTime(vb * 0.45, t, 0.09);
+      this.valveLfo.frequency.setTargetAtTime(clamp(r / 60, 8, 130), t, 0.09);
+      this.valveBp.frequency.setTargetAtTime(1900 + 1900 * rn, t, 0.09);
+      this.indGain.gain.setTargetAtTime(0.02 + 0.13 * thr * (0.3 + 0.7 * rn), t, 0.07);
+      this.indBp.frequency.setTargetAtTime(150 + 420 * rn, t, 0.09);
     }
 
     // ---- transmission whine: gear-mesh tone, drops a step on every upshift ----
@@ -880,6 +1301,71 @@ export class EngineAudio {
     };
   }
 
+  // ------------------------------------------------------------------ verification ---
+
+  /**
+   * VERIFICATION ONLY — never called by the game. Build the whole persistent graph (camera
+   * chains, cabin layer, bowl convolver, worklet, recording bank exactly as the live path wires
+   * them) on an `OfflineAudioContext`, so the shipped mix can be rendered and measured
+   * headlessly. The harness drives `update()` at suspend points, so the per-frame automation is
+   * the real code too. Returns a short status string for the debug overlay.
+   *
+   * @param ctx an OfflineAudioContext (anything with the BaseAudioContext factory methods works)
+   * @param opts `worklet: false` forces the native path (iPhone over plain http); `samples:
+   *             false` leaves the recording bank out
+   */
+  async prepareOffline(
+    ctx: OfflineAudioContext,
+    opts: { worklet?: boolean; samples?: boolean; workletUrl?: string } = {},
+  ): Promise<string> {
+    this.buildGraph(ctx);
+    let why = '';
+    if (opts.worklet !== false) {
+      const res = await loadEngineWorklet(ctx, opts.workletUrl);
+      this.workletReason = res.reason;
+      if (res.node && this.engMix) {
+        try { this.takeOverWithWorklet(ctx, res.node); } catch (e) {
+          this.workletReason = 'node failed: ' + ((e as any)?.message || e);
+        }
+      }
+      why += 'worklet:' + res.reason;
+    } else {
+      this.workletReason = 'skipped by harness (native path)';
+      why += 'worklet:skipped';
+    }
+    if (opts.samples !== false) {
+      this.sampleReason = 'loading';
+      const res = await loadSampleBank(ctx, this.engMix);
+      this.sampleReason = res.reason;
+      if (res.bank) {
+        this.sampleBank = res.bank;
+        this.sampleNodes = res.bank.nodes.length;
+        this.bodyTrim = SAMPLE_BODY_TRIM;
+        if (this.voice && this.voice.kind === 'worklet') {
+          (this.voice as WorkletEngine).setBodyGain(SAMPLE_BODY_TRIM);
+        } else {
+          // native path, same retire as trySamples()
+          const t = ctx.currentTime;
+          this.intakeGain.gain.setTargetAtTime(0, t, 0.05);
+          this.raspGain.gain.setTargetAtTime(0, t, 0.05);
+          this.raspSuppressed = true;
+          try { this.intakeGain.disconnect(); } catch { /* ignore */ }
+          try { this.raspGain.disconnect(); } catch { /* ignore */ }
+          try { this.intakeSrc.stop(); } catch { /* ignore */ }
+          try { this.raspSrc.stop(); } catch { /* ignore */ }
+          this.retiredNodes += 6;
+        }
+      }
+      why += ' samples:' + res.reason;
+    } else {
+      this.sampleReason = 'skipped by harness';
+      why += ' samples:skipped';
+    }
+    this.applyCamera(this.camKind, ctx.currentTime, 0);
+    this.publishDebug();
+    return why;
+  }
+
   // ------------------------------------------------------------------ debug ---
 
   debug(): AudioDebug {
@@ -901,6 +1387,9 @@ export class EngineAudio {
       sampleWeight: this.sampleBank ? this.sampleBank.debug().weight : [],
       sampleRates: this.sampleBank ? this.sampleBank.debug().rate : [],
       bodyTrim: this.bodyTrim,
+      cameraMix: this.camKind,
+      cameraMode: this.camModeSeen,
+      mechGain: this.camMech ? this.camMech.gain.value : 0,
       built: this.built,
     };
   }
@@ -924,8 +1413,18 @@ export class EngineAudio {
       cheer: (a?: number, d?: number) => this.cheer(a, d),
       /** Duck the exhaust crackle (0..1) — only meaningful on the worklet backend. */
       popGain: (v: number) => {
-        if (this.voice && this.voice.kind === 'worklet') (this.voice as WorkletEngine).setPopGain(v);
+        this.popUserTrim = clamp01(v);
+        if (this.voice && this.voice.kind === 'worklet') {
+          (this.voice as WorkletEngine).setPopGain(this.popUserTrim * CAM_MIX[this.camKind].popTrim);
+        }
       },
+      /** Camera mix: which one is live, and the mode it came from. */
+      camera: () => this.camera(),
+      /** Switch the camera mix by hand (the game's own mode is polled from __MJ.state().camMode). */
+      setCameraMode: (m: string, ramp?: number) => this.setCameraMode(m, ramp === undefined ? CAM_XFADE : ramp),
+      /** Verification only: build this graph on an OfflineAudioContext (see prepareOffline). */
+      offline: (ctx: OfflineAudioContext, o?: { worklet?: boolean; samples?: boolean; workletUrl?: string }) =>
+        this.prepareOffline(ctx, o),
     };
   }
 }

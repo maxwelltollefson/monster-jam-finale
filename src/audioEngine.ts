@@ -260,7 +260,7 @@ export class NativeEngine implements EngineVoice {
   private level = 1;
   private disposed = false;
 
-  constructor(ctx: AudioContext, dest: AudioNode, spec: EngineSpec = V8_CROSS) {
+  constructor(ctx: BaseAudioContext, dest: AudioNode, spec: EngineSpec = V8_CROSS) {
     const { waveA, waveB } = makeBankWaves(ctx, spec);
 
     this.gA = ctx.createGain(); this.gA.gain.value = 0.55;
@@ -334,7 +334,7 @@ export class NativeEngine implements EngineVoice {
 
   update(rpm: number, throttle: number, load: number): void {
     if (this.disposed) return;
-    const t = (this.oscA.context as AudioContext).currentTime;
+    const t = (this.oscA.context as BaseAudioContext).currentTime;
     const r = rpm > 1 ? rpm : 1;
     const cyc = r / 120;                                  // 720° cycles per second
     const thr = throttle < 0 ? 0 : throttle > 1 ? 1 : throttle;
@@ -354,7 +354,7 @@ export class NativeEngine implements EngineVoice {
 
   mute(on: boolean): void {
     if (this.disposed) return;
-    const t = (this.oscA.context as AudioContext).currentTime;
+    const t = (this.oscA.context as BaseAudioContext).currentTime;
     this.gA.gain.setTargetAtTime(on ? 0 : 0.55, t, 0.03);
     this.gB.gain.setTargetAtTime(on ? 0 : 0.45, t, 0.03);
   }
@@ -387,7 +387,7 @@ export class WorkletEngine implements EngineVoice {
   /** Latest event counters posted by the worklet thread (pops / misfires so far). */
   stats: { pop: number; misfire: number; limitPop: number; stabPop: number; overrunPop: number; misfirePop: number; leanPop: number } | null = null;
 
-  constructor(ctx: AudioContext, dest: AudioNode, node: AudioWorkletNode) {
+  constructor(ctx: BaseAudioContext, dest: AudioNode, node: AudioWorkletNode) {
     this.node = node;
     this.pRpm = node.parameters.get('rpm') ?? null;
     this.pThr = node.parameters.get('throttle') ?? null;
@@ -417,13 +417,16 @@ export class WorkletEngine implements EngineVoice {
   /**
    /** Pop/crackle layer trim, 0..1 (1 = on). The pop layer is inside the worklet, so this
     *  is the only handle the page needs: duck the crackle under a menu or a scoring sting
-    *  without touching the engine note itself.
+    *  without touching the engine note itself. `t` / `tc` give an optional ramp, so a camera
+    *  switch can fade the crackle into a duller cabin thump instead of stepping it.
     */
-   setPopGain(v: number): void {
+    setPopGain(v: number, t?: number, tc = 0.04): void {
      if (this.disposed) return;
      this.popLevel = v < 0 ? 0 : v > 1 ? 1 : v;
-     if (this.pPop) this.pPop.value = this.popLevel;
-   }
+     if (!this.pPop) return;
+     if (t === undefined) this.pPop.value = this.popLevel;
+     else this.pPop.setTargetAtTime(this.popLevel, t, tc);
+    }
 
    /**
     * Synthesised-exhaust-body trim, 0..1 (1 = full). The page turns this down while the
@@ -472,14 +475,14 @@ export interface WorkletLoad {
  * compiled-module cache per URL), so the query string is what makes an updated engine actually
  * reach a returning player. Dev is `no-cache`, production is not.
  */
-export const WORKLET_REV = 5;
+export const WORKLET_REV = 6;
 
 /**
  * Load the pulse-synth worklet. Never throws and never rejects: any failure (no
  * `audioWorklet` — iOS over plain http — 404, Safari refusing the module, CSP) returns
  * `{ node: null }` and the caller stays on the native engine.
  */
-export async function loadEngineWorklet(ctx: AudioContext, url?: string): Promise<WorkletLoad> {
+export async function loadEngineWorklet(ctx: BaseAudioContext, url?: string): Promise<WorkletLoad> {
   const aw: any = (ctx as any).audioWorklet;
   if (!aw || typeof aw.addModule !== 'function') {
     return { available: false, reason: 'audioWorklet unavailable (insecure context)', node: null };

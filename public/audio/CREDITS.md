@@ -7,7 +7,8 @@
 | `engine-worklet.js` | AudioWorklet firing-order combustion-pulse engine — blown, cammed big-block: race-cam idle chop + misfires, event-driven exhaust pops/crackle, rpm-tracking header formants, soft bouncing fuel-cut rev limiter (mono, mixed by the page) | MIT (this project) |
 | `samples/band-*.wav` | five looping rpm-band cuts of **real** big-block / monster-truck / supercharged V8 exhaust, 1.5–1.7 s each, mono 16-bit 44.1 kHz, 708 KB total | **CC0 1.0** (source recordings, see the table below) |
 | `samples/bank.json` | the bank manifest: per-band `refRpm` (the rpm that band plays at playbackRate 1.0) + the measured loop/spectral stats the bake produced | MIT (this project) |
-| `CREDITS.md` | this file | — |
+| `CREDITS.md` | this file — provenance, licences, design notes | — |
+| `NOTES.md` | research pass + camera-mix design + every measured number from the supercharger / engine-level / camera-mode pass | MIT (this project) |
 
 The engine note is a **hybrid**: the synth above is the pitch reference, and the five band WAVs
 are the body/texture layer. Everything else in the game is synthesised at runtime. The bank is
@@ -163,16 +164,19 @@ The bank costs **10 nodes** (5 `AudioBufferSourceNode`s + 5 `GainNode`s — the 
 level is folded into the crossfade gains, so there is no bus node). Measured in the live page
 (`window.__AUDIO__.debug()`):
 
-| | nodes created | live in the graph |
+| path | live nodes | how measured |
 |---|---|---|
-| desktop / worklet path, no bank | 44 | 33 |
-| desktop / worklet path + bank | 54 | **43** |
-| iPhone / native path + bank | 52 | **46** |
+| desktop / worklet + bank (what the player's desktop runs) | **50** | live page, `__AUDIO__.debug().liveNodes` |
+| desktop / worklet, no bank (bank failed to load) | 39 | offline harness, `worklet: ok samples: skipped` |
+| iPhone / native + bank (plain http over LAN) | **54** | offline harness, `worklet: skipped samples: ok` |
+| worst case: native, no worklet and no bank | 50 | offline harness, both skipped — still plays, no NaN |
 
-"Created" counts every node the page has ever made; "live" subtracts the ones retired — the
-11-node native engine the worklet replaces, and on the native path the 6-node intake/rasp noise
-stems the recordings replace (they are disconnected, not merely muted). Both paths stay under 50
-live nodes.
+"Live" is every node the context has made minus the ones retired: the 11-node native engine the
+worklet replaces, and on the worklet path the 10-node intake / exhaust-rasp / blower stem block
+(the worklet renders those itself, so the sources are stopped and the connections dropped). Both
+paths stay under 55. The camera-mode pass added the two insert chains (7 nodes), the cabin bus
+(1), the cabin voices (8) and the master soft-knee (1) = +17, and paid for them with those 10
+retired stems plus the 6 the bank already retired. Full accounting in `NOTES.md` §4.3.
 
 ## `engine-worklet.js` — firing-order combustion-pulse engine
 
@@ -216,10 +220,26 @@ belt-driven blown, so the whine is a pure function of crankshaft rpm:
 (4-lobe twin-screw rotors, 2 rotors = 8 mesh events per rotor revolution, overdriven 3.0x off the
 crank — 7.5" crank pulley : 2.5" blower pulley). That is 480 Hz at the 1200 rpm idle, 1600 Hz at
 4000, 2800 Hz at 7000, with gear-mesh partials at 2x (5.6 kHz at redline) and 3x, a half-order
-rotor-pass growl and a narrow noise band riding the mesh frequency for the mechanical edge. It
-is mixed low: measured -16 dB under the firing line at 4000 rpm. A throttle stab arms a short
-belt "chirp" (the 3rd partial jumps for ~30 ms) — an amplitude emphasis, not a pitch ramp, so
-the pitch itself always follows rpm on the same sample.
+rotor-pass growl and a narrow noise band riding the mesh frequency for the mechanical edge.
+
+**Level (dialled back ~4-8 dB, load-dependent).** `BLOWER_TRIM` was 0.068, measuring -16 dB under
+the firing line at 4000 rpm — but since the mesh frequency is exactly **6 x the firing
+frequency** at every rpm it also sat on a firing harmonic, and in loudness terms it was only
+-16 dB under the *whole A-weighted mix* at 4000-7000 rpm (over a fifth of everything above 2 kHz).
+It is now 0.040 with a **load** term, because a roots/twin-screw only howls while it is pumping
+against manifold pressure (the same low-load gear-whine behaviour a crank gear train shows):
+
+    blowerAmp = 0.040 * (0.16 + 0.84 thr) * (0.26 + 0.74 rn) * (0.72 + 0.28 load) * min(1, rpm/300)
+
+Measured by rendering with and without the blower and differencing (the band ratio is useless —
+see `NOTES.md` §1.1): the blower is now **-10.3 dB** at the 1200 rpm idle (5 % throttle),
+**-6.4 dB** at 4000 rpm / 15 % throttle, **-4.7 dB** at 4000 / 50 %, **-3.5 dB** at 5500 / 80 %
+and **-4.0 dB** at the 7000 rpm limiter, all relative to the pre-change blower. Share of total
+engine energy 0.34 % -> 0.03 % at idle, 1.47 % -> 0.58 % at redline. `WORKLET_REV` is now 6 so the
+new curve cache-busts past a returning player's (and the PWA's) copy of the old worklet.
+
+A throttle stab arms a short belt "chirp" (the 3rd partial jumps for ~30 ms) — an amplitude
+emphasis, not a pitch ramp, so the pitch itself always follows rpm on the same sample.
 
 ## Exhaust pops / crackle: events, not a metronome
 
@@ -237,9 +257,11 @@ big ones. Pops are fired by EVENTS, never on a fixed rate:
 | high-rpm, part-to-full throttle | sparse lean pops, ~1/s at the limiter | 5-35 ms |
 
 Inter-arrival times come from a seeded RNG (`0x51ed270b`) so a render is bit-identical every
-run. Pops land on the engine bus, so they get the page's stadium convolver (0.34 send) plus a
+run. Pops land on the engine bus, so they get the page's stadium convolver plus a
 short in-worklet 27/53 ms slap; a pop ducks the blower 50 % for ~0.12 s so the crackle owns the
-mix. The worklet's `popGain` param trims the whole layer (0 = off) without changing the engine
+mix. The convolver send is now per camera (`NOTES.md` §3): 0.46 trackside, 0.05 in the cab, and
+the worklet's `popGain` is trimmed to 0.55 in the cab so the crackle arrives as a duller thump.
+The worklet's `popGain` param trims the whole layer (0 = off) without changing the engine
 note — the headless harness renders the pop layer ALONE as `render(popGain=1) - render(popGain=0)`.
 
 Measured (48 kHz offline render, 3.3 s windows): idle 1.5 pops/s, 4000 rpm part throttle
@@ -275,13 +297,56 @@ The limit is a fuel cut on the audio clock, not amplitude chopping:
 
 Around the engine (`src/audio.ts`): intake roar, exhaust rasp band, supercharger whine, per-gear
 transmission whine, dirt/tyre rumble (speed + wheel slip + contact), air-time wind, crowd bed,
-generated stadium impulse response (convolver at a 0.34 engine send, so the crackle lands in the
-bowl), landing/crush impacts (dirt or metal), tyre scrub and chassis bottom-out. On the **native
-path** (`NativeEngine`, i.e. an iPhone over plain `http://<lan-ip>:8777`) the same event model is
-built from one-shot nodes on the audio clock — a throttle-stab bark (1-3 cracks) and an overrun
-crackle whose exponential-ish gaps (25-130 ms) tighten with rpm, armed by lifting off above
-2200 rpm. The stadium reverb impulse is generated in code (decaying noise + early reflection
-taps); nothing is sampled.
+generated stadium impulse response (1.7 s bowl, exponential -2.7/s, discrete early taps at
+31-103 ms, sent per camera — 0.46 trackside / 0.05 in the cab), landing/crush impacts (dirt or
+metal), tyre scrub and chassis bottom-out. On the **native path** (`NativeEngine`, i.e. an iPhone
+over plain `http://<lan-ip>:8777`) the same event model is built from one-shot nodes on the audio
+clock — a throttle-stab bark (1-3 cracks) and an overrun crackle whose exponential-ish gaps
+(25-130 ms) tighten with rpm, armed by lifting off above 2200 rpm. The stadium reverb impulse is
+generated in code (decaying noise + early reflection taps); nothing is sampled.
+
+## Camera mixes: exterior vs onboard (third-person / in-car)
+
+The engine is mixed through one of two insert chains off `engMix`, crossfaded over 120 ms when the
+camera moves — the mode is read from `__MJ.state().camMode` at 4 Hz inside `audio.update()`, so
+`main.ts` needs no hook. `CAM_MIX` in `src/audio.ts` is the single table:
+
+| | exterior (`chase` / `free`, trackside) | interior (`onboard`, in the cab) |
+|---|---|---|
+| engine level | x0.94 | **x1.50 (+4.1 dB)** |
+| room send into the bowl convolver | **0.46** | 0.05 |
+| top end | high shelf +3.6 dB @ 2.4 kHz | cabin low-pass 6.6 kHz (Q 0.8) |
+| body | — | +5 dB standing-wave peak @ 118 Hz, Q 1.1 |
+| early reflection | 37 ms tap at 0.26 (the slap off the far stand) | off |
+| crackle (`popGain`) | 1.0 | 0.55 (duller, more mechanical) |
+| machinery | — | valvetrain clatter (LFO at crank rate), induction honk, driveline mesh + tyre rumble taps |
+
+Measured (shipped graph, offline): interior is +4.2 / +5.1 / +3.7 dB over exterior at idle / mid /
+redline; the exterior tail is 3x longer (-30 dB at 0.52 s vs 0.16 s) and 15 dB louder 250 ms after
+a burst; the crossfade adds no click (max sample step inside the fade 0.075 vs 0.072 for the
+signal's own peaks); max peak anywhere 0.959 with a 0.97 master soft-knee ceiling; interior
+mechanical layer sits -15.7 to -18.5 dB under the cab mix. Full tables, method and the research
+behind each choice: `NOTES.md`.
+
+## Prior art and research references (this pass)
+
+- Doerfler & Wyse, *Physics-Informed Neural Engine Sound Modeling with Differentiable Pulse-Train
+  Synthesis* — <https://arxiv.org/html/2603.09391v1> — pulse train + resonator exhaust, DCFO.
+- Doerfler & Wyse, *Analysis-Driven Procedural Generation of an Engine Sound Dataset* —
+  <https://arxiv.org/html/2603.07584v2> — engine orders (integer **and half** orders) + noise.
+- Audiokinetic / Wwise, *Engine Sound Modeling: From Sampling to Granular Synthesis in Wwise* —
+  <https://www.audiokinetic.com/en/blog/engine-sound-modeling-from-sampling-to-granular-synthesis-in-wwise/>
+  — the sample-loop vs granular routes (this project uses the sample route: 5 rpm bands,
+  equal-power crossfades).
+- Axces Acoustics, *Exhaust Silencers Explained* —
+  <https://axces.com/knowledge/exhaust-silencer-types-explained> — absorptive (HF) vs reactive
+  (LF resonance) silencing, which is the model for the cabin EQ.
+- Gear Solutions, *Optimizing Gear Macro and Microgeometry To Minimize Whine* —
+  <https://gearsolutions.com/features/optimizing-gear-macro-and-microgeometry-to-minimize-whine-and-maximize-robustness-for-a-diesel-engine-application/>
+  — gear whine is worst at low rpm and low load (why the blower whine is now load-dependent).
+- No code or audio was taken from any of these; they are read-only references for the design, and
+  the two MIT projects already credited above (`engine-sound-synth`, `engine-sim`) remain the only
+  implementations this audio is modelled on.
 
 ## iOS / Safari notes (why the audio was silent on iPhone)
 
