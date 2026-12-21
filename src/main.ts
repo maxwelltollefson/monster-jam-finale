@@ -109,6 +109,15 @@ let frameMsEma = 16.7;
 /** Wall clock spent in the physics loop last frame (ms) and the budget it was allowed. */
 let framePhysicsMs = 0;
 let frameBudgetMs = PHYSICS_BUDGET_MIN_MS;
+/**
+ * Smoothed wall-clock cost of ONE 1/120 s step (ms). Measured on the 4x-throttled phone proxies:
+ * 1.2 ms in a quiet frame, 4-6 ms inside a heavy one, because the CPU throttle is per task and
+ * the step shares the frame with everything else. The catch-up budget below is derived from it
+ * so a frame can always pay for the steps it actually owes — a fixed cap (12 ms) bound on
+ * ordinary 25 ms frames and cost 4-5 % of sim time (sim rate 0.95: the "everything feels slow on
+ * the phone" symptom), which is the one thing that must never move.
+ */
+let stepMsEma = 0;
 
 /** Chase-camera tuning. */
 const CAM_DIST = 12.4;
@@ -730,11 +739,20 @@ vec3 mjFinite3( vec3 c ) {
     frozen: 0,
     tiny: [] as THREE.Object3D[],      // sub-pixel truck parts: hidden on the low presets
     smallCasters: [] as THREE.Object3D[], // small truck casters: no shadow on the low presets
+    cageCasters: [] as THREE.Object3D[],  // chassis cage/shocks: no shadow on the low presets
+    wrecks: [] as any[],                  // crush-wreck records: distance-culled on the low presets
+    /** The castShadow each budgeted mesh was BUILT with, so a step back up restores it exactly
+     *  (the lists above are re-collected after the wrecks attach, and a mesh already switched
+     *  off by a preset would otherwise never be collected again). */
+    authoredCast: new Map<any, boolean>(),
     tinyVisible: true,
     smallCasting: true,
+    cageCasting: true,
   };
   /** Full-rate dust only on the high preset (half-rate on the phone presets: see frame body). */
   let dustFullRate = true;
+  /** Wreck draw distance (m) for the live preset; 0 = never cull (the desktop look). */
+  let wreckCull = 0;
   /**
    * Freeze every static object in the scene and (re)collect the truck's detail budget.
    * Safe to call more than once: the arena loads its props and wreck models asynchronously, so
@@ -752,8 +770,9 @@ vec3 mjFinite3( vec3 c ) {
       for (const r of (raceRef ? raceRef.dynamicRoots : [])) dynamic.add(r);
       const cars: any = (arena as any).cars;
       const wreckList: any[] = cars && Array.isArray(cars.list) ? cars.list : [];
+      sceneOpt.wrecks.length = 0;
       for (const c of wreckList) {
-        if (c && c.group) dynamic.add(c.group);
+        if (c && c.group) { dynamic.add(c.group); sceneOpt.wrecks.push(c); }
         if (c && c.blob) dynamic.add(c.blob);
       }
       const isDynamic = (o: any): boolean => {
@@ -786,10 +805,25 @@ vec3 mjFinite3( vec3 c ) {
         if (!(r > 0)) return;
         if (r < 0.07) {
           if (!structural.test(String(o.name || ''))) sceneOpt.tiny.push(o);
-        } else if (r < 0.30 && o.castShadow === true) {
-          sceneOpt.smallCasters.push(o);
+        } else if (r < 0.30) {
+          if (!sceneOpt.authoredCast.has(o)) sceneOpt.authoredCast.set(o, o.castShadow === true);
+          if (sceneOpt.authoredCast.get(o) === true) sceneOpt.smallCasters.push(o);
         }
       });
+      // the chassis detail (src/chassisDetail.ts): the tube frame, the bypass shocks, the 4-links
+      // and the steering rams sit INSIDE the body shell, so their shadow lands inside the body's
+      // own shadow and is invisible — but it is ~5 depth-pass draws and tens of thousands of
+      // triangles. The phone presets stop them casting; they are still drawn in the colour pass,
+      // so the truck looks exactly the same.
+      sceneOpt.cageCasters.length = 0;
+      const cage = truck.root.getObjectByName('chassisDetail');
+      if (cage) {
+        cage.traverse((o: any) => {
+          if (!o.isMesh) return;
+          if (!sceneOpt.authoredCast.has(o)) sceneOpt.authoredCast.set(o, o.castShadow === true);
+          if (sceneOpt.authoredCast.get(o) === true) sceneOpt.cageCasters.push(o);
+        });
+      }
     } catch (e) {
       console.warn('[perf] static-scene freeze skipped', e);
     }
@@ -800,6 +834,7 @@ vec3 mjFinite3( vec3 c ) {
   function applyDetailBudget(): void {
     const low = quality.preset.name !== 'high';
     dustFullRate = !low;
+    wreckCull = quality.propCull;
     // sub-pixel parts: only the phone/weak presets drop them
     if (sceneOpt.tinyVisible !== !low) {
       sceneOpt.tinyVisible = !low;
@@ -809,10 +844,23 @@ vec3 mjFinite3( vec3 c ) {
     if (sceneOpt.smallCasting !== !low) {
       sceneOpt.smallCasting = !low;
       for (let i = 0; i < sceneOpt.smallCasters.length; i++) {
-        (sceneOpt.smallCasters[i] as any).castShadow = !low;
+        const o: any = sceneOpt.smallCasters[i];
+        o.castShadow = low ? false : sceneOpt.authoredCast.get(o) !== false;
       }
       quality.forceShadowUpdate();
     }
+    // chassis cage / shocks: their shadow is inside the body's own, so the low presets drop them
+    // from the depth pass only — the colour pass still draws every tube.
+    if (sceneOpt.cageCasting !== !low) {
+      sceneOpt.cageCasting = !low;
+      for (let i = 0; i < sceneOpt.cageCasters.length; i++) {
+        const o: any = sceneOpt.cageCasters[i];
+        o.castShadow = low ? false : sceneOpt.authoredCast.get(o) !== false;
+      }
+      quality.forceShadowUpdate();
+    }
+    // terrain mesh LOD (index stride; the Jolt height field is untouched — see ruts.ts setLod)
+    try { arena.dirt.setLod(quality.terrainLod); } catch { /* keep the authored mesh */ }
   }
   quality.setPresetListener(applyDetailBudget);
   applyDetailBudget();
@@ -829,6 +877,10 @@ vec3 mjFinite3( vec3 c ) {
   // velocities and the handling are untouched, and no energy is added. See the header of
   // wheelGuard.ts for the measurements behind it.
   alignDirtMeshToHeightField(arena.dirt);
+  // the alignment pass rewrites the terrain INDEX buffer, so the preset's mesh LOD is re-applied
+  // on top of it (force = re-capture the aligned index as the full-resolution reference). The
+  // Jolt height-field collider is built from the same heights and is never touched here.
+  try { arena.dirt.setLod(quality.terrainLod, true); } catch { /* keep the authored mesh */ }
   const wheelGuard = createWheelGuard(truck, arena.dirt);
   const fireworks = new Fireworks(scene);
   const replay = new Replay(16, 120);
@@ -878,6 +930,7 @@ vec3 mjFinite3( vec3 c ) {
     scene, ctx, mats, arena, track,
     trackId: track?.id ?? selectedTrackId(),
     player: truck, game,
+    camera,
     groundY: (x: number, z: number) => terrainYAt(x, z),
     placePlayer: (x: number, z: number, headingDeg: number) => resetTruckTo(x, z, headingDeg),
     exitToMenu: () => {
@@ -908,6 +961,7 @@ vec3 mjFinite3( vec3 c ) {
   const freeCam = { pos: new THREE.Vector3(8, 4, -18), look: new THREE.Vector3(0, 2, -14) };
   const steerModes: SteerMode[] = ['FWD', '4WS', 'CRAB'];
   let steerModeIdx = 0;
+  let rearSteerQuick = false;   // A/D held → temporary 4WS
 
   inputs.onAction((a) => {
     if (a === 'camera') { camMode = camMode === 'chase' ? 'onboard' : 'chase'; }
@@ -1211,6 +1265,48 @@ vec3 mjFinite3( vec3 c ) {
   ]);
   progress(92, 'warming up the lights…');
 
+  // ---------- shader warm-up (the first-use compile stall) ----------
+  // three compiles a material's program the first time it is DRAWN, and that compile blocks the
+  // frame it lands on. Measured on the phone proxy at 4x CPU throttle: the first frame that
+  // draws a new material costs 60-400 ms, and the same stall fires again when the crush wrecks
+  // attach after the first frame (fresh programs) — that is the "the game hitches when it
+  // starts" report. Both are avoidable: `renderer.compile(scene, camera)` builds every program
+  // for the current scene/camera graph up front, and one throwaway render then uploads the
+  // textures and fills the depth pass. All of it happens behind the boot splash, and the frame
+  // loop starts from a state where every program it is about to use already exists.
+  const warmUp = { ms: 0, programs: 0, passes: 0 };
+  /**
+   * `blocking` = the boot path (the splash is up, nothing is on screen): renderer.compile() +
+   * one render through the normal funnel, so every program, every texture upload, the shadow
+   * map and the post chain exist before the first frame the player sees.
+   *
+   * `async` = mid-play (the wrecks attach after the first frame): `compileAsync` links through
+   * KHR_parallel_shader_compile without blocking the main thread — the synchronous compile of
+   * those ~38 programs measured 435 ms unthrottled (1.5-2 s at 4x CPU throttle) and landed on a
+   * gameplay frame. Then ONE render to bind what is left.
+   */
+  function warmUpShaders(why: string, blocking = true): void {
+    try {
+      const t0 = performance.now();
+      if (blocking) {
+        renderer.compile(scene, camera);
+        render();                       // texture uploads + the depth pass, same funnel as the loop
+        warmUp.passes++;
+      } else {
+        const ca: any = (renderer as any).compileAsync;
+        if (typeof ca !== 'function') return;
+        void ca.call(renderer, scene, camera).then(() => { render(); warmUp.passes++; }).catch(() => undefined);
+        return;
+      }
+      warmUp.programs = renderer.info.programs ? renderer.info.programs.length : 0;
+      warmUp.ms += performance.now() - t0;
+      console.info(`[warmup] ${why}: ${warmUp.programs} programs ready in ${Math.round(performance.now() - t0)} ms`);
+    } catch (e) {
+      console.warn('[warmup] shader precompile skipped', e);
+    }
+  }
+  warmUpShaders('boot');
+
   // ---------- run clock is owned by the Game object ----------
   let acc = 0;
   let lastTime = performance.now();
@@ -1232,6 +1328,17 @@ vec3 mjFinite3( vec3 c ) {
   const _bp = new THREE.Vector3();
   const _wp = new THREE.Vector3();
 
+  /**
+   * The one snapshot object. snapshot() runs once per physics STEP (2-4x a frame), and it used to
+   * allocate a fresh object plus a closure for `contact.some(...)` every time — ~10 short-lived
+   * objects per frame, which is exactly the kind of garbage that lands a major GC on the worst
+   * frame of a run. Every field is written in place now; the only reader (`afterStep`) consumes
+   * it immediately, so nothing can hold a stale copy.
+   */
+  const snapOut: TruckSnapshot = {
+    x: 0, y: 0, z: 0, upY: 1, pitch: 0, yawRate: 0, speedMph: 0, yVel: 0,
+    contact: [false, false, false, false], wheelTravelIn: [0, 0, 0, 0], grounded: false, angSpeed: 0,
+  } as any;
   function snapshot(): TruckSnapshot {
     const tel = truck.telemetry();
     const bp = truck.body.GetPosition();
@@ -1241,20 +1348,21 @@ vec3 mjFinite3( vec3 c ) {
     _fwd.set(0, 0, 1).applyQuaternion(_q);
     const av = truck.body.GetAngularVelocity();
     const lv = truck.body.GetLinearVelocity();
-    return {
-      x: bp.GetX(), y: bp.GetY(), z: bp.GetZ(),
-      upY: _up.y,
-      pitch: Math.asin(Math.max(-1, Math.min(1, _fwd.y))),
-      yawRate: av.GetX() * _up.x + av.GetY() * _up.y + av.GetZ() * _up.z,
-      speedMph: tel.speedMph,
-      yVel: lv.GetY(),
-      contact: tel.contact,
-      wheelTravelIn: tel.suspIn,
-      grounded: tel.contact.some((c: boolean) => c),
-      // |angular velocity| in rad/s: the rollover rule uses it to tell a dead-rested truck apart
-      // from one that is still rocking / tumbling (a slow tumble is not "finished")
-      angSpeed: Math.hypot(av.GetX(), av.GetY(), av.GetZ()),
-    };
+    const o = snapOut as any;
+    o.x = bp.GetX(); o.y = bp.GetY(); o.z = bp.GetZ();
+    o.upY = _up.y;
+    o.pitch = Math.asin(Math.max(-1, Math.min(1, _fwd.y)));
+    o.yawRate = av.GetX() * _up.x + av.GetY() * _up.y + av.GetZ() * _up.z;
+    o.speedMph = tel.speedMph;
+    o.yVel = lv.GetY();
+    o.contact = tel.contact;
+    o.wheelTravelIn = tel.suspIn;
+    const c = tel.contact;
+    o.grounded = !!(c && (c[0] || c[1] || c[2] || c[3]));
+    // |angular velocity| in rad/s: the rollover rule uses it to tell a dead-rested truck apart
+    // from one that is still rocking / tumbling (a slow tumble is not "finished")
+    o.angSpeed = Math.hypot(av.GetX(), av.GetY(), av.GetZ());
+    return o;
   }
 
   // ---------- driver assist: rocking, launch ramp, air pitch ----------
@@ -1553,6 +1661,14 @@ vec3 mjFinite3( vec3 c ) {
     const speedMps = tel.speedMph * 0.44704;
     // signed: inputs.ts compares this against the reverse input (>0.8 m/s rolling forward → brake)
     inputs.lastSpeed = tel.fwdMps ?? speedMps;
+    // Quick-turn rear steer (A/D held): drop into 4WS while held, restore the R-selected mode
+    // the moment it is released. Only the physics-side steer mode changes.
+    if ((inp.rearSteer ?? 0) !== 0) {
+      if (!rearSteerQuick) { rearSteerQuick = true; truck.setSteerMode('4WS'); }
+    } else if (rearSteerQuick) {
+      rearSteerQuick = false;
+      truck.setSteerMode(steerModes[steerModeIdx]);
+    }
     if (game.phase === 'running') {
       // the assist only reshapes the drive values; inputs stays untouched for HUD and audio
       truck.drive(assistedForward(dt, inp, tel, speedMps), inp.right, inp.brake, inp.handbrake);
@@ -1661,6 +1777,9 @@ vec3 mjFinite3( vec3 c ) {
   /** Everything that reads the freshly stepped world: dirt ruts, crush cars, run rules. */
   function afterStep(dt: number) {
     underTerrainSafety();
+    // NOTE: this telemetry() must stay a POST-step reading — the crush trigger and the rut
+    // stamps below are driven by the contact/speed state the step just produced, so it may not
+    // be replaced by the pre-step sample stepPhysics() already holds.
     const tel = truck.telemetry();
     const speedMps = tel.speedMph * 0.44704;
     const bp = truck.body.GetPosition();
@@ -2078,8 +2197,18 @@ vec3 mjFinite3( vec3 c ) {
     // steps per frame, and a step costs 0.13 ms unthrottled).
     frameMsEma += (dt * 1000 - frameMsEma) * 0.1;
     const frameMsNow = Math.max(frameMsEma, dt * 1000);
-    const budgetMs = Math.max(PHYSICS_BUDGET_MIN_MS,
-      Math.min(PHYSICS_BUDGET_MAX_MS, frameMsNow * PHYSICS_BUDGET_SHARE));
+    // ...and it may never exceed the preset's ceiling, but it must always cover what THIS frame
+    // owes: `ceil(dt / FIXED_DT)` steps at the measured cost per step. Measured at 4x CPU
+    // throttle on the phone proxies, one step costs 1.2-6 ms, so a 25-30 ms frame owes 3-4 steps
+    // = up to 12 ms: a fixed 12 ms cap stopped those frames after 2 steps and threw the third
+    // one's 8.3 ms of sim away (sim rate 0.88-0.95, the "slow motion" phone report). The debt
+    // repayment beyond one extra step is what stays capped, so a stall can never spiral.
+    const owedSteps = Math.min(MAX_STEPS_PER_FRAME, Math.ceil(dt / FIXED_DT) + 1);
+    const owedMs = stepMsEma > 0 ? owedSteps * stepMsEma * 1.25 : 0;
+    const budgetMs = Math.min(PHYSICS_BUDGET_MAX_MS, Math.max(
+      quality.physicsBudgetMs,
+      owedMs,
+      Math.min(PHYSICS_BUDGET_MAX_MS, frameMsNow * PHYSICS_BUDGET_SHARE)));
 
     acc += dt;
     if (acc > MAX_ACC) {
@@ -2102,6 +2231,7 @@ vec3 mjFinite3( vec3 c ) {
     }
     frameSteps = steps;
     framePhysicsMs = performance.now() - budgetStart;
+    if (steps > 0) stepMsEma += (framePhysicsMs / steps - stepMsEma) * 0.2;
     frameBudgetMs = budgetMs;
     if (steps > frameStepsMax) frameStepsMax = steps;
     // No debt: the accumulator never carries a whole step into the next frame. Time that did
@@ -2133,6 +2263,26 @@ vec3 mjFinite3( vec3 c ) {
     // never land between two sub-steps of the same frame, and the decision is made from a
     // completed frame interval. `noteMotion` tells the manager whether anything that casts a
     // shadow moved this frame (a parked truck or the menu keeps the depth map it already has).
+    // ---- wreck draw distance (phone presets) -----------------------------------------
+    // Fourteen crush wrecks are 8 draws each (one per GLB material) in the colour pass and 8
+    // more in the depth pass: 175 of the 252 draw calls measured at the menu camera. A wreck
+    // 70-85 m from the camera is a couple of pixels behind the fence, so the phone presets stop
+    // drawing it beyond that (the desktop preset keeps propCull 0 = everything, always).
+    if (wreckCull > 0) {
+      const cx = camera.position.x, cz = camera.position.z;
+      const lim = wreckCull * wreckCull;
+      const list = sceneOpt.wrecks;
+      for (let i = 0; i < list.length; i++) {
+        const c = list[i];
+        const g = c.group;
+        if (!g) continue;
+        const gp = g.position;
+        const dx = gp.x - cx, dz = gp.z - cz;
+        const vis = dx * dx + dz * dz <= lim;
+        if (g.visible !== vis) g.visible = vis;
+        if (c.blob && c.blob.visible !== vis) c.blob.visible = vis;
+      }
+    }
     quality.noteMotion(worldCastsMoved());
     quality.update(dt);
     if (!hudDue(now)) {
@@ -2327,6 +2477,13 @@ vec3 mjFinite3( vec3 c ) {
     get safetySnaps() { return safetySnaps; },
     /** The wheel guard (src/wheelGuard.ts): its lift and counters, for the headless checks. */
     wheelGuard,
+    /** Shader warm-up bookkeeping (boot cost vs first-use compile stalls). */
+    warmUp() { return { ...warmUp }; },
+    /** Renderer program/texture census — what the warm-up actually built. */
+    programs() {
+      const i: any = renderer.info;
+      return { programs: i.programs ? i.programs.length : 0, textures: i.memory.textures, geometries: i.memory.geometries };
+    },
     state() {
       const t = truck.telemetry();
       const p = truck.root.position;
@@ -2533,6 +2690,10 @@ vec3 mjFinite3( vec3 c ) {
       if (wrecks.length || cookies.length) {
         refreshSceneOpt();
         applyDetailBudget();
+        // the wrecks bring their own GLB materials, i.e. programs that have never been compiled:
+        // compile + draw them once here (the menu is up, nothing is on the critical path) so
+        // the first frame that sees a wreck does not pay for the compile
+        warmUpShaders('wrecks', false);
         console.info('[boot] wrecks attached', {
           wrecks: wrecks.length, cookies: cookies.length, models: models.length, atMs: bootElapsed(),
         });

@@ -7,6 +7,8 @@ export interface DriveInput {
   right: number;     // -1..1  (positive = steer right)
   brake: number;     // 0..1
   handbrake: number; // 0..1
+  /** A/D = quick-turn rear steer (4WS while held). -1 left, +1 right, 0 released. */
+  rearSteer?: number;
 }
 
 const STEER_RATE = 5.2;      // how fast the steering input builds (keyboard/touch)
@@ -170,8 +172,15 @@ export class Inputs {
     // ---- target steering ----
     const k = this.keys;
     let steerTarget = 0;
-    if (k.has('a') || k.has('arrowleft')) steerTarget -= 1;
-    if (k.has('d') || k.has('arrowright')) steerTarget += 1;
+    // Desktop layout: LEFT/RIGHT ARROWS steer the front axle; A/D are the quick-turn REAR steer —
+    // hold A or D and the truck drops into 4WS (rear counter-steers) for as long as it is held,
+    // then snaps back to the mode R last selected. R still cycles the steer modes.
+    if (k.has('arrowleft')) steerTarget -= 1;
+    if (k.has('arrowright')) steerTarget += 1;
+    if (k.has('a')) steerTarget -= 1;
+    if (k.has('d')) steerTarget += 1;
+    if (steerTarget > 1) steerTarget = 1; else if (steerTarget < -1) steerTarget = -1;
+    const rearSteer = (k.has('d') ? 1 : 0) - (k.has('a') ? 1 : 0);
     if (this.touchSteerActive) steerTarget = this.steerPad;
 
     // ---- target throttle / brake ----
@@ -244,11 +253,13 @@ export class Inputs {
 
     this.prevHandbrake = hb;
     this.lastThrottle = this.throttle;
-    return { forward: this.throttle, right: this.steer, brake: this.brakeVal, handbrake: lockNow ? 1 : hb };
+    this.lastRearSteer = rearSteer;
+    return { forward: this.throttle, right: this.steer, brake: this.brakeVal, handbrake: lockNow ? 1 : hb, rearSteer };
   }
 
   lastSpeed = 0;
   lastThrottle = 0;
+  private lastRearSteer = 0;
   /** Seconds the reverse lock window has been running while the truck rolls forward. */
   private reverseLockT = 0;
   /** performance.now() when the current lock window started (0 = not locking). */
