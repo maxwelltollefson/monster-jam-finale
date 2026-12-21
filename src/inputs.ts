@@ -51,7 +51,7 @@ const THROTTLE_RATE = 3.4;
 /** Rolling-forward speed (m/s) above which holding reverse counts as "throw it into reverse". */
 const REVERSE_ENGAGE_SPEED = 0.8;
 /** Seconds of full lock (brakes + handbrake) before reverse is engaged while still rolling. */
-const REVERSE_LOCK_TIME = 0.22;
+const REVERSE_LOCK_TIME = 1.10;   // user: the throw into reverse should take ~1-1.5 s, 0.22 s was too fast
 /** Throttle ramp rate while throwing the truck into reverse (THROTTLE_RATE 3.4 = 0.29 s). */
 const REVERSE_ENGAGE_RATE = 9.0;
 
