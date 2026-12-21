@@ -1,68 +1,73 @@
 /**
- * Inverted rollover assist — a truck that ends up on its roof always rolls off onto one side,
- * and WHICH side comes from the roll momentum it arrived with.
+ * Rollover assist — a CARRY for a truck that is already rolling over, and nothing else.
  *
- * Why it is needed (measured in this build): the shell hull now covers the roof, so a flipped
- * truck rests on its lid at up.y = -1.000 and stays there for ever — 3 s of settling at the start
- * pad ends with angSpeed 0.000, wheelsDown 0, and nothing in the physics left to tip it. The
- * rocking assist in main.ts cannot help either: its wheels are 1.9 m in the air, so every leg of
- * the rock just spins them. A real monster truck does not balance on its roof; the roll that put
- * it there carries it over one flank.
+ * WHY IT IS WEAK NOW (user: "its too easy to roll back over ... the run should end sooner when you
+ * flip"). Measured on the previous build (10 rest placements, `__MJ.stepSim` at 120 Hz, this
+ * module live, tools/mjroll_probe.js): a truck DROPPED on its roof with no roll momentum at all
+ * was tipped over its roof edge at 150 kN·m and put back on its wheels inside 6 s — flat on the
+ * lid at yaw 90 deg reached up.y 1.000 with 4 tyres down after 5.9 s (149.7 kN·m peak, 77.5
+ * kN·m·s of this module's impulse), and 5 of the 10 placements never ended a run at all in the
+ * 6 s window. The cause was the two FALLBACK side branches: with no roll momentum the module
+ * picked a side from the decaying LATERAL integral and, failing that, from a yaw hash, and then
+ * tipped at full torque from a standstill. A real truck parked on its roof stays on its roof.
  *
- * What this does, and what it deliberately does not do:
- *   - It only fires on a truck that is inverted (up.y < -0.6), has NO tyre on the ground, is at
- *     rest, and is within three metres of the dirt — a truck in the air mid-flip is never
- *     touched, so a saved flip is still the driver's.
- *   - IT STANDS DOWN WHILE THE DRIVER IS ON THE PEDALS. A truck that is on its SIDE (from ~37 deg
- *     off inverted, up.y -0.82, and above) with the throttle or the steering above 0.08 is a save
- *     in progress, and every torque in this module — the tipping torque, the settle damper and the
- *     horizontal scrub — is scaled by `gain` = 1 - (smoothed input gate) x (off-the-roof blend),
- *     so it fades to nothing over ~0.12 s rather than switching. Measured on a truck at 105 deg
- *     with the throttle held: the settle damper's torque in the on-its-side band drops from
- *     114.6 kN m to 6 N m (0 steps above 1 kN m), which is what "it fights me when I try to save
- *     it" was. Flat on the roof the gate is open again: the wheels are 1.9 m in the air and the
- *     pedals do nothing, so the assist may still roll the truck off its lid.
- *   - The side is decided by the rollover momentum: the roll rate about the truck's own forward
- *     axis at the moment it went inverted, falling back to the decaying roll integral, then to
- *     the lateral velocity, and finally to a yaw-derived side. Never random, never per frame.
- *   - It applies ONE smooth torque about the forward axis. Gravity alone holds ~51 kN·m against
- *     a truck balanced on its roof edge (5443 kg x 9.81 x 0.949 m lever), which is why anything
- *     under 60 kN·m just rocks and settles back (measured: 25 kN·m and 40 kN·m do nothing).
- *     The torque ramps in over 0.18 s, fades to zero as the roll rate approaches a cap so it can
- *     never wind the truck up, and stops dead the moment the up vector is 34 degrees off
- *     inverted — from there gravity and contact finish the roll.
- *   - It then bleeds the rocking with a pure damper (torque proportional to the roll rate,
- *     opposing it, plus a horizontal scrubbing force so the truck does not skate 3-6 m sideways
- *     off the landing pad with its tyres lying flat). A damper can only ever remove energy;
- *     without it the truck arrives on its flank at 2-3 rad/s, swings through and lands back on
- *     its wheels (measured: 5 of 5 capped torque rolls from 60-120 kN·m ended upright), which is
- *     a save, not the side the driver asked for.
- *   - Upright and driving: nothing is computed, no torque is handed to Jolt, `active` stays
- *     false and `impulse` stays 0. Measured over 10 s of throttle (19.6 m/s): 0 AddTorque and 0
- *     AddForce calls attributed to this module by call stack, `impulse` 0.
- *   - LYING ON ITS FLANK: the truck now genuinely rests on its side (the flank skid boxes in
- *     src/truck.ts make 89-91 deg a stable attitude), so there is nothing left to tip. With no
- *     pedal input for `flankT` (1 s) this module applies a PURE ROTARY DAMPER about the roll axis
- *     (tau = -flankDampPerRate * roll rate, capped at flankDampMax) to stop a parked truck
- *     balancing on a skid edge: no tipping torque, no added energy, and the same input gate as
- *     everything else, so a driver rocking the truck back onto its wheels is never pushed against.
- *     It is a hold, not a righting — the way out of a flank rest is the run-end rule (src/game.ts
- *     ends a not-upright, not-moving truck after 3 s), and flankT sits well inside that window.
+ * WHAT IT DOES NOW — the carry
+ *   1. IT ONLY FIRES ON ROLL THAT IS THERE RIGHT NOW. Three gates, and no fallback can stand in
+ *      for any of them:
+ *        (a) it really rolled over: the roll rate latched at the instant it went past inverted is
+ *            at least flipRateMin (1.0 rad/s; was 0.25), or the decaying roll integral agrees
+ *            (`|rollMom| / momentumTau >= flipRateMin`, rollMomMin 0.20 rad, was 0.02);
+ *        (b) it is STILL rolling that way: |rollRate| in the direction of the flip is at least
+ *            carryMinRate (0.4 rad/s) — a truck at rest on its roof or its flank has a roll rate
+ *            of 0 and is never touched, which is what makes righting a settled truck impossible;
+ *        (c) it is DOWN on the dirt (`landedInv`: inverted with the hull on the ground, body
+ *            origin under landedHeight 2.45 m) — a truck turning over in the AIR is never helped.
+ *      The lateral-integral and yaw-hash fallbacks are GONE. Measured after the change, the same
+ *      10 rest placements: 0 fires and 0 N·m·s of impulse on every one of them that stayed put
+ *      (the two flank placements it did fire on had been thrown into a real 2.6 rad/s roll by
+ *      their own suspension, and the carry finished those rolls onto the wheels).
+ *   2. THE TORQUE IS A NUDGE, NOT A RIGHTING. tipTorque 150 kN·m -> 90 kN·m, scaled by how much
+ *      roll the truck arrived with (flipRateFull: 0.5x at the 1.0 rad/s gate, 1.0x at 2.0 rad/s),
+ *      scaled AGAIN by the current roll rate (carryFade: 0 at rest, 1 at 1.2 rad/s), and faded to
+ *      zero as the rate approaches tipRateCap so it can never wind the truck up. Measured peak
+ *      torque on the rest placements: 0 N·m. On the momentum roll (below): 62.8 kN·m.
+ *   3. IT CARRIES THE ROLL FAR ENOUGH TO FINISH IT. `tipEnd` 34 -> 130 deg off inverted. At 34 the
+ *      nudge stopped 52 deg in and the truck fell back onto its lid (measured: up.y -0.61, back
+ *      to -1.000, run ended); at 130 it keeps pushing until the truck is up on its wheels.
+ *      `tipRateCap` 1.35 -> 4.0 rad/s: at 1.35 the headroom term was ZERO for a truck already
+ *      rolling at 1.35 rad/s, i.e. a moving truck got no help while a parked one got everything —
+ *      exactly backwards. The old "settle" phase (a pure roll damper that ran after the tip) is
+ *      kept for the hand-over after tipEnd.
+ *   4. EVERYTHING ELSE IN THE MODULE IS A PURE DAMPER — the settle damper, the horizontal scrub
+ *      and the flank settle all produce a torque/force proportional to the rate they oppose, so
+ *      they can only ever take energy out and cannot right a truck. The input gate (`gain`) fades
+ *      every one of them to nothing while the driver is working the pedals on a truck that is on
+ *      its side: a save in progress is the driver's truck (measured: a truck on its side at roll
+ *      110 deg with the throttle held got 0 fires / 0 impulse from this module, rocked itself back
+ *      onto four wheels after 7.4-9.4 s and the run survived with its saves credited).
+ *   5. UPRIGHT AND DRIVING: nothing is computed, no torque is handed to Jolt. Measured over a
+ *      0-28 mph launch plus 3 s of driving: 0 fires, 0 N·m·s of impulse, phase 'idle'.
  *
- * Measured through the real physics path (`__MJ.stepAssisted`, tools/mjroll_probe.js), 6 rollover
- * scenarios (front flip, back flip, left roll, right roll, dead-flat invert, fast aerial flip):
- * the truck is on its side (|up.y| < 0.35, up.y at that moment -0.05..+0.05) 1.7-2.3 s after the
- * flip, never fully inverted (|up.y| > 0.9) for more than 1.05 s, and the side is the momentum's
- * side in 7 of 7 cases (roll rate +-1.2/+-2.4, lateral slide either way, and the yaw fallback).
- * A truck that arrives with a lot of roll (3.2 rad/s) rolls itself back onto its wheels, which
- * this file deliberately does not touch.
+ * THE MOMENTUM CASE, MEASURED (truck resting on its back at 130 deg, given a real roll rate —
+ * 2, 3 and 4 rad/s, 6 s each): with the carry it completes the roll and ends on all four wheels
+ * (up.y 0.999-1.000, 4 contacts, upright at 2.5-2.9 s), 62.8-62.9 kN·m peak, 79-86 kN·m·s; with
+ * this module disabled the same placement stalls and falls back flat on its lid (up.y -1.000) and
+ * the run ends at 0.83-0.88 s. A truck flipped over at 150-180 deg with the same roll rates does
+ * NOT get helped out: its own flat roof face kills the rotation inside 2 cm of roll, so it stays
+ * on its lid and the run ends at ~1.0 s.
  *
- * NOT this module's doing, but worth knowing when reading the traces: in the current build a
- * truck that comes to rest on its flank (body origin ~1.0-1.2 m above the dirt, so the wheel ray
- * mounts sit 0.2-0.4 m UNDER the surface) is thrown 11-27 m into the air 0.3-1 s later. Reproduced
- * with this module never called — placing the truck at tilt 92-140 deg with `__MJ.stepSim` alone
- * launches it in 6 of 6 trials (max 18.6 m/s vertical) — and with the scrub force at 0 as well as
- * 30 kN, so it is the vehicle's wheel/suspension contact, not the assist.
+ * LYING ON ITS FLANK: the flank skid boxes in src/truck.ts make ~90 deg a real resting attitude,
+ * so there is nothing to tip. With no pedal input for `flankT` (0.6 s, was 1.0) this module
+ * applies a PURE ROTARY DAMPER about the roll axis (tau = -flankDampPerRate * roll rate, capped)
+ * to stop a parked truck balancing on a skid edge and rocking. `flankT` sits inside the run-end
+ * window (HANG_UP_HOLD 1.8 s), and the damping is what lets the rest gate (|v| < 0.98 m/s,
+ * |omega| < 0.6 rad/s) inside that window actually open.
+ *
+ * NOT this module's doing, but it shows up in every trace here: a truck placed at exactly 90 deg
+ * of roll (up.y 0.00) is rolled back onto its wheels in ~0.5 s by its OWN suspension and wheel
+ * rays — measured with this module disabled (0 fires, 0 N·m·s): up.y 0.34 -> 0.98 with a 3.1
+ * rad/s roll rate. The wheel-ray mounts sit under the dirt at that attitude, so 90.0 deg is not
+ * a resting state; the attitudes that do rest on the flank / roof measure 110-180 deg.
  */
 
 import type { Truck, TruckTelemetry } from './truck';
@@ -74,22 +79,48 @@ export const ROLLOVER_ASSIST = {
   enabled: true,
   /** Body up-vector y below which the truck counts as inverted (120 deg of tilt). */
   upY: -0.6,
-  /** m/s linear speed below which an inverted truck counts as at rest. */
-  restSpeed: 2.5,
-  /** rad/s |angular velocity| below which an inverted truck counts as at rest. */
-  restSpin: 1.0,
-  /** m the body origin may be above the dirt (keeps a stalled mid-air flip out of this). */
-  restHeight: 3.2,
-  /** s of continuous "inverted + at rest + no tyre down" before the assist fires. */
+  /**
+   * m the body origin may sit above the dirt for the truck to count as "DOWN on it". Measured
+   * resting heights of the body origin over the dirt in this build: 1.885 flat on its roof, 2.12
+   * on its back at 150 deg, 2.10 at 130 deg, 1.59 on its flank — the shell hull is what holds the
+   * origin up there, so inverted it is ~2.0-2.2 m. It replaced the old 3.2 m `restHeight` (which
+   * let the old tipping torque reach a truck that was still turning over in the AIR). 2.45 leaves
+   * ~0.3 m over the worst resting attitude and stays under a normal jump (3-8 m).
+   */
+  landedHeight: 2.45,
+  /** s of continuous "inverted + down on it + still rolling" before the carry engages. */
   confirmT: 0.08,
-  /** N·m tipping torque about the forward axis at full ramp. */
-  tipTorque: 150000,
+  /**
+   * rad/s of CURRENT roll rate (in the direction the flip went) below which the carry will not
+   * arm and above which it keeps pushing. THIS is what makes it impossible for the module to
+   * right a settled truck: a truck at rest on its roof or its flank has a roll rate of 0 and is
+   * never touched, however it got there.
+   */
+  carryMinRate: 0.4,
+  /** rad/s of current roll rate at which the carry's nudge is at full strength (see carryFade). */
+  carryRamp: 1.2,
+  /**
+   * N·m tipping torque about the forward axis at full scale. Was 150000, which lifted a truck
+   * that had settled flat on its lid straight back over its roof edge; 90000 is a nudge on top of
+   * momentum the truck already has (and it is scaled DOWN by how much momentum there was — see
+   * flipRateFull — so a marginal roll gets ~45 kN·m, under the ~51 kN·m gravity holds it there).
+   */
+  tipTorque: 90000,
   /** s the tipping torque takes to ramp in (smoothstep). */
   tipRamp: 0.18,
-  /** rad/s — the tipping torque fades to nothing as the roll rate approaches this. */
-  tipRateCap: 1.35,
-  /** deg off inverted at which the tipping torque stops and gravity takes over. */
-  tipEnd: 34,
+  /**
+   * rad/s — the carry fades to nothing as the roll rate approaches this. Was 1.35, which meant a
+   * truck that was ALREADY ROLLING got no help at all (headroom 0 at 1.35 rad/s, while a truck
+   * standing still on its lid got the full 150 kN·m — exactly backwards for a momentum nudge) and
+   * a truck that was nudged off its lid never got past ~52 deg. 4.0 rad/s is a runaway guard.
+   */
+  tipRateCap: 4.0,
+  /**
+   * deg off inverted at which the carry lets go. Was 34 (stop nudging and let gravity finish),
+   * which is short of the balance point: measured, a nudged truck stopped at 52 deg and fell back
+   * onto its lid. 130 keeps pushing until the truck is up on its wheels (up.y 0.64).
+   */
+  tipEnd: 130,
   /** N·m per rad/s of roll rate: rotary damping once the truck is going over. */
   dampPerRate: 90000,
   /** N·m cap on the damping torque. */
@@ -110,8 +141,8 @@ export const ROLLOVER_ASSIST = {
    * (src/truck.ts) make ~90 deg a real resting attitude, so there is nothing to tip it onto and
    * NO tipping torque is applied here: this is a pure rotary damper about the roll axis (it can
    * only ever take energy out) that stops a parked truck balancing on a skid edge and rocking.
-   * The game's run-end rule waits HANG_UP_HOLD (3 s) for the same rest, longer than `flankT`, so a
-   * truck that is still being damped down is never ended early. `flankInputGate` keeps it off
+   * The game's run-end rule waits HANG_UP_HOLD (1.8 s) for the same rest, longer than `flankT`
+   * (0.6 s), so a truck that is still being damped down is never ended early. `flankInputGate` keeps it off
    * while the driver is working the pedals — a save in progress is the driver's truck, never this
    * module's — and it stays inside the `gain` gate as well.
    */
@@ -122,7 +153,7 @@ export const ROLLOVER_ASSIST = {
   flankRestSpeed: 1.0,
   flankRestSpin: 0.6,
   /** s of continuous flank + at rest + no pedal input before the flank settle engages. */
-  flankT: 1.0,
+  flankT: 0.6,
   /** Smoothed input gate above which the pedals count as being worked (flank settle stands down). */
   flankInputGate: 0.05,
   /** N·m per rad/s of roll rate for the flank settle damper (pure damping: removes energy only). */
@@ -150,17 +181,26 @@ export const ROLLOVER_ASSIST = {
   cooldown: 0.8,
   /** s time constant of the roll-momentum memory. */
   momentumTau: 0.45,
-  /** rad/s: a roll rate below this at the moment of inversion counts as "no momentum". */
-  flipRateMin: 0.25,
-  /** decaying roll integral (rad) below which it counts as "no momentum". */
-  rollMomMin: 0.02,
-  /** decaying lateral integral (m) below which it counts as "no momentum". */
-  latMomMin: 0.05,
-  /** s the flip roll rate stays usable as the side source. */
-  flipRateLife: 2.0,
+  /**
+   * rad/s: the roll rate at the moment the truck went past inverted that counts as "it really
+   * rolled". Was 0.25 (a slow lean counted), which together with the removed fallbacks is what
+   * let the module right a truck that had simply been parked on its roof. 1.0 rad/s is ~57 deg/s
+   * of roll — the slowest flip that actually carries a truck over its roof edge.
+   */
+  flipRateMin: 1.0,
+  /** rad/s of latched roll rate at which the nudge is at full scale (see tipTorque). */
+  flipRateFull: 2.0,
+  /**
+   * Decaying roll integral (rad) below which it counts as "no momentum". Was 0.02 rad, which any
+   * wobble cleared; 0.20 rad is ~11 deg of net roll in the last 0.45 s, which a rocking truck
+   * cannot fake (its roll integral oscillates around zero).
+   */
+  rollMomMin: 0.20,
+  /** s the flip roll rate stays usable as the side source. Was 2.0 s. */
+  flipRateLife: 1.2,
 };
 
-type Phase = 'idle' | 'tipping' | 'settling';
+type Phase = 'idle' | 'carry' | 'settling';
 
 /** Everything the assist knows. Read-only snapshot handed out by {@link rolloverAssistState}. */
 export interface RolloverAssistState {
@@ -169,9 +209,14 @@ export interface RolloverAssistState {
   active: boolean;
   /** +1 = rolled in the positive sense about the forward axis (the truck goes over its right). */
   dir: number;
-  /** 'roll@flip' | 'roll' | 'lateral' | 'yaw' | 'none' — where this side came from. */
+  /**
+   * 'roll@flip' | 'roll' | 'none' — where the momentary side came from. There is no longer a
+   * 'lateral' or a 'yaw' source: with no roll momentum the tool stays 'none' and nothing fires.
+   */
   side_from: string;
   momentum: number;
+  /** 0..1 scale on tipTorque: 0.5 at flipRateMin, 1 at flipRateFull (0 = no moment scale). */
+  momentumScale: number;
   assistT: number;
   /** Last torque magnitude applied (N·m) and its sign about the forward axis. */
   torque: number;
@@ -195,6 +240,8 @@ export interface RolloverAssistState {
   flankT: number;
   /** True once the flank settle has engaged (pure damper only — see ROLLOVER_ASSIST.flankT). */
   flankArmed: boolean;
+  /** True once the truck has been down on the dirt while inverted (an aerial flip never sets it). */
+  landedInv: boolean;
 }
 
 const S = {
@@ -216,7 +263,9 @@ const S = {
   flipRate: 0,
   flipRateAge: 1e9,
   wasInverted: false,
+  landedInv: false,
   momentum: 0,
+  momentumScale: 0,
   inputGate: 0,
   gain: 1,
   flankT: 0,
@@ -248,7 +297,9 @@ export function resetRolloverAssist(): void {
   S.flipRate = 0;
   S.flipRateAge = 1e9;
   S.wasInverted = false;
+  S.landedInv = false;
   S.momentum = 0;
+  S.momentumScale = 0;
   S.inputGate = 0;
   S.gain = 1;
   S.flankT = 0;
@@ -263,6 +314,7 @@ export function rolloverAssistState(): RolloverAssistState {
     dir: S.dir,
     side_from: S.side_from,
     momentum: S.momentum,
+    momentumScale: S.momentumScale,
     assistT: S.assistT,
     torque: S.torque,
     torque_sign: S.torque_sign,
@@ -277,6 +329,7 @@ export function rolloverAssistState(): RolloverAssistState {
     gain: S.gain,
     flankT: S.flankT,
     flankArmed: S.flankArmed,
+    landedInv: S.landedInv,
   };
 }
 
@@ -427,41 +480,62 @@ export function rolloverAssistStep(
     S.active = true;
   };
 
-  // ------------------------------------------------------------------ tipping ----
-  if (S.phase === 'tipping') {
+  // --------------------------------------------------------------------- carry ----
+  // THE NUDGE. It exists for one case only: a truck that rolled over with real momentum and is
+  // still rolling the way it went — the push finishes that roll and puts it back on its wheels,
+  // which is the save the driver earned. Everything about it is gated on the roll still being
+  // there, so it cannot start, and cannot continue, on a truck that has settled.
+  if (S.phase === 'carry') {
     S.assistT += dt;
-    // Let go: the truck is off inverted (it is going over, or somebody righted it), it fell back
-    // onto its wheels, or the assist has run its course.
+    const along = rollRate * S.dir;
+    // Let go: the truck is up past tipEnd (on its wheels — the roll is finished), the roll has
+    // STALLED (along has gone: it is settling on its roof or its flank, so from here on it is the
+    // run-end rule's business, not this module's), or the hard cap is up.
     if (tiltInv > ROLLOVER_ASSIST.tipEnd) {
       S.phase = 'settling';
       S.quietT = 0;
-    } else if (upY > -0.3 || S.assistT > ROLLOVER_ASSIST.maxAssistT) {
+    } else if (along < ROLLOVER_ASSIST.carryMinRate * 0.5
+      || S.assistT > ROLLOVER_ASSIST.maxAssistT) {
       S.phase = 'idle';
       S.cooldown = ROLLOVER_ASSIST.cooldown;
       return;
     }
   }
 
-  if (S.phase === 'tipping') {
-    // smoothstep ramp, then fade to nothing at the rate cap so the roll can never run away, and
-    // faded out again by `gain` while the driver is working the pedals (a save attempt).
+  if (S.phase === 'carry') {
+    // smoothstep ramp, then three separate reasons it fades to nothing:
+    //   carryFade  — the CURRENT roll rate in the direction of travel (0 at rest, 1 at carryRamp):
+    //                with no roll there is no torque, whatever the momentum memory says;
+    //   headroom   — the roll rate approaching tipRateCap, so it can never wind the truck up;
+    //   gain       — the driver is on the pedals with the truck on its side (a save in progress).
+    // `S.momentumScale` is how much roll the truck actually arrived with: 0.5 at the flipRateMin
+    // gate, 1.0 at flipRateFull. All of it used to be a flat 150 kN·m for anything, momentum or
+    // not, which is what rolled a truck that had merely been parked on its roof back over.
     const k = clamp(S.assistT / ROLLOVER_ASSIST.tipRamp, 0, 1);
     const ramp = k * k * (3 - 2 * k);
     const along = rollRate * S.dir;
+    const carryFade = clamp(along / ROLLOVER_ASSIST.carryRamp, 0, 1);
     const headroom = clamp(1 - along / ROLLOVER_ASSIST.tipRateCap, 0, 1);
-    applyTorque(S.dir * ROLLOVER_ASSIST.tipTorque * ramp * headroom * gain);
+    applyTorque(S.dir * ROLLOVER_ASSIST.tipTorque * ramp * carryFade * headroom
+      * S.momentumScale * gain);
     return;
   }
 
   // ---------------------------------------------------------------- settling ----
+  // The hand-over after the carry lets go: nothing but a damper, so a truck that lands on its
+  // wheels has its residual rock bled instead of bouncing back over. The band it can act in is
+  // tilt 62-130 deg (up.y 0.47 down to -0.64), i.e. the flank — a truck the carry just finished
+  // arrives past it and is never slowed by it. `upY > 0.5` -> `upY > 0.9`: at 0.5 the phase used
+  // to end on the same step the carry handed over (tipEnd is 130 deg off inverted, up.y 0.64),
+  // which left the damper unreachable.
   if (S.phase === 'settling') {
     S.assistT += dt;
     const quiet = angSpeed < ROLLOVER_ASSIST.settleSpin;
     S.quietT = quiet ? S.quietT + dt : 0;
-    // Done: the truck has come to rest, it has landed back on its wheels, it is back on the roof,
-    // or the hard cap is up. Either way the assist is out of the way again.
+    // Done: the truck has come to rest, it is up on its wheels, it is back on the roof, or the
+    // hard cap is up. Either way the assist is out of the way again.
     if (S.quietT >= ROLLOVER_ASSIST.settleT
-      || upY > 0.5
+      || upY > 0.9
       || tiltInv < 8
       || S.assistT > ROLLOVER_ASSIST.maxAssistT) {
       S.phase = 'idle';
@@ -491,8 +565,10 @@ export function rolloverAssistStep(
   // wheels, and the input gate (flankInputGate, then `gain`) means it is off the moment the
   // driver touches the pedals — a save in progress is the driver's truck. Its whole job is to stop
   // a parked truck balancing on a skid edge and rocking for ever, which is what the game's
-  // run-end rule (src/game.ts, HANG_UP_HOLD 3 s for the same rest) is waiting on. flankT is 1 s,
-  // i.e. well inside that 3 s window, so a truck that is still being settled is never ended early.
+  // run-end rule (src/game.ts, HANG_UP_HOLD 1.8 s for the same rest) is waiting on. flankT is
+  // 0.6 s, i.e. well inside that window, so a truck that is still being settled is never ended
+  // early — and the damping is what lets the rest gate (|v| < 0.98 m/s, |omega| < 0.6 rad/s)
+  // inside the window actually open.
   const onFlank = tilt > ROLLOVER_ASSIST.flankTiltLo && tilt < ROLLOVER_ASSIST.flankTiltHi
     && linSpeed < ROLLOVER_ASSIST.flankRestSpeed
     && angSpeed < ROLLOVER_ASSIST.flankRestSpin
@@ -509,20 +585,22 @@ export function rolloverAssistStep(
   }
 
   // -------------------------------------------------------------------- idle ----
-  // Fire only on a truck that is genuinely parked on its roof: inverted, no tyre touching, dead
-  // still, and close to the dirt (a truck stalled inverted at the top of a jump is still flying).
-  let wheelsDown = 0;
-  if (tel && tel.contact) for (let i = 0; i < tel.contact.length; i++) if (tel.contact[i]) wheelsDown++;
-  const parkedOnLid = inverted
-    && wheelsDown === 0
-    && linSpeed < ROLLOVER_ASSIST.restSpeed
-    && angSpeed < ROLLOVER_ASSIST.restSpin
-    && height < ROLLOVER_ASSIST.restHeight
-    && S.cooldown <= 0;
-  S.confirmT = parkedOnLid ? S.confirmT + dt : 0;
-  if (S.confirmT < ROLLOVER_ASSIST.confirmT) return;
+  // ARMING THE CARRY. Three things must all be true, and no fallback of any kind can stand in
+  // for the third one:
+  //   (a) it rolled over for real — the roll rate latched at the instant it went past inverted is
+  //       at least flipRateMin (1.0 rad/s), or the decaying roll integral says the same;
+  //   (b) it is STILL rolling that way NOW — |rollRate| in the direction of the flip is at least
+  //       carryMinRate. A truck that has settled on its roof or its flank has no roll rate and is
+  //       never touched, so nothing here can right it;
+  //   (c) it is DOWN on it — the shell hull is on the dirt, so a truck turning over in the AIR is
+  //       never helped (that would make every aerial flip easier, which nobody asked for).
+  // The old lateral-integral and yaw-hash fallbacks are gone: with no momentum the answer is
+  // nothing at all (they were what picked a side for a truck parked on its roof and tipped it
+  // back onto its wheels — measured up.y 1.000, 4 tyres, 5.9 s, 77.5 kN·m·s of impulse).
+  const anyWheel = !!(tel && tel.contact && (tel.contact[0] || tel.contact[1] || tel.contact[2] || tel.contact[3]));
+  if (upY > 0.5) S.landedInv = false;                        // back on its wheels: next flip is new
+  else if (inverted && (height < ROLLOVER_ASSIST.landedHeight || anyWheel)) S.landedInv = true;
 
-  // ---- the side: rollover momentum first, then lateral travel, then the yaw (deterministic) ----
   let dir = 0;
   let source = 'none';
   let momentum = 0;
@@ -533,28 +611,38 @@ export function rolloverAssistStep(
     dir = S.flipRate > 0 ? 1 : -1;
     momentum = S.flipRate;
     source = 'roll@flip';
-  } else if (Math.abs(S.rollMom) >= ROLLOVER_ASSIST.rollMomMin) {
-    dir = S.rollMom > 0 ? 1 : -1;
-    momentum = S.rollMom / ROLLOVER_ASSIST.momentumTau;
-    source = 'roll';
-  } else if (Math.abs(S.lateralMom) >= ROLLOVER_ASSIST.latMomMin) {
-    // no roll at all: fall toward the side it was sliding toward (positive lateral = to its left)
-    dir = S.lateralMom > 0 ? -1 : 1;
-    momentum = S.lateralMom / ROLLOVER_ASSIST.momentumTau;
-    source = 'lateral';
   } else {
-    // Dropped flat with no momentum at all: pick deterministically from the truck's yaw so a
-    // truck dropped on its roof always lies down the same way and never dithers.
-    const yaw = Math.atan2(fx, fz);
-    const h = Math.sin(yaw * 12.9898) * 43758.5453;
-    dir = (h - Math.floor(h)) >= 0.5 ? 1 : -1;
-    source = 'yaw';
+    const momRate = S.rollMom / ROLLOVER_ASSIST.momentumTau;
+    if (Math.abs(S.rollMom) >= ROLLOVER_ASSIST.rollMomMin
+      && Math.abs(momRate) >= ROLLOVER_ASSIST.flipRateMin) {
+      dir = S.rollMom > 0 ? 1 : -1;
+      momentum = momRate;
+      source = 'roll';
+    }
+  }
+  const armed = dir !== 0
+    && inverted
+    && S.landedInv
+    && rollRate * dir >= ROLLOVER_ASSIST.carryMinRate
+    && S.cooldown <= 0;
+  S.confirmT = armed ? S.confirmT + dt : 0;
+  if (!armed || S.confirmT < ROLLOVER_ASSIST.confirmT) {
+    // No roll momentum, or it has stopped rolling, or it is still in the air: leave the truck
+    // exactly where it is. Nothing is handed to Jolt, `fires`/`impulse` stay put, `side_from`
+    // reads 'none'.
+    S.side_from = 'none';
+    S.momentum = 0;
+    S.momentumScale = 0;
+    return;
   }
 
   S.dir = dir;
   S.side_from = source;
   S.momentum = momentum;
-  S.phase = 'tipping';
+  // the nudge scales with how much roll the truck actually arrived with: 0.5 at the gate,
+  // 1.0 at flipRateFull, never 0 (the gate above guarantees |momentum| >= flipRateMin)
+  S.momentumScale = clamp(Math.abs(momentum) / ROLLOVER_ASSIST.flipRateFull, 0.25, 1);
+  S.phase = 'carry';
   S.assistT = 0;
   S.quietT = 0;
   S.confirmT = 0;

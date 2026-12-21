@@ -61,17 +61,37 @@ export interface TruckSnapshot {
 //   wheelie at 80 deg  -> upY 0.17, still driving     -> never counts (speed / rocking)
 //   two-wheel save     -> upY 0.17..0.5, moving       -> never counts
 //   brief roof touch   -> upY ~ -1 but moving/rocking -> never counts
-//   rocking back over  -> the clock resets every time the truck moves; upright again = save
-//   rested on the lid  -> upY < -0.5, 0 tyres, still  -> ends at 1.4 s: 'truck resting on its roof'
-//   on its flank, dead -> upY < 0.35, at rest         -> ends at 3 s:  'truck tipped on its side'
+//   rocking back over  -> upright on all four tyres clears the clocks; that is the save
+//   rested on the lid  -> upY < -0.5, 0 tyres, still  -> ends at 0.8 s: 'truck resting on its roof'
+//   on its flank, dead -> upY < 0.35, at rest         -> ends at 1.8 s: 'truck tipped on its side'
+//
+// THE CLOCKS ARE CLEARED ONLY BY ALL FOUR TYRES. The two dwell clocks used to be zeroed by any
+// step that was not "at rest": a truck rocking on its flank (upY ~ 0.0, one or two tyres
+// flickering in contact, |v| crossing the rest threshold now and then) reset hangT every couple
+// of seconds and the run NEVER ended — measured on a truck placed on its flank at roll 110 deg:
+// 4 s on its side, hangT peaking at 1.8 s and back to 0 every time it moved, no end. So the
+// clocks now HOLD while the truck is anything else and are cleared only by UPRIGHT_RESET_HOLD of
+// continuous "upY >= UPRIGHT_RESET_UP_Y AND all four tyres in contact": a partial contact (2-3
+// wheels), a truck leaning on a skid rail and a transient upY bounce cannot restart the
+// countdown, while getting it back on all fours still does. Accumulation itself is unchanged
+// (the truck must still be at rest to add time), so a truck that is still tumbling through the
+// air never runs its clock down mid-flight.
 /** Past this up-vector y the truck is past the point of no return for a wheelie or a save. */
 export const ROLLOVER_UP_Y = -0.5;
 /** Speed (mph) under which a truck on its lid counts as "stopped". */
 export const ROLLOVER_SPEED = 2.5;
 /** Angular speed (rad/s) under which it counts as "not rocking". */
 export const ROLLOVER_SPIN = 0.8;
-/** Seconds it must stay inverted + wheel-less + stopped before the run is called. */
-export const ROLLOVER_HOLD = 1.4;
+/**
+ * Seconds it must stay inverted + wheel-less + stopped before the run is called. Was 1.4 s: the
+ * user wants the flip-to-run-end over sooner ("less time until the run ends when you flip over"),
+ * and src/rolloverAssist.ts no longer rolls a truck off its lid, so a truck that lands on its roof
+ * now actually stays there and ends here instead of being righted. Measured, truck placed flat on
+ * its lid: run ends 0.833 s later (was 1.4 s and, with the old assist rolling it back over, often
+ * never inside a 6 s window). 0.8 s is still long enough for a truck that only touches its roof on
+ * the way through to bounce off it.
+ */
+export const ROLLOVER_HOLD = 0.8;
 /** A truck at most this upright (more than ~69.5 deg of tilt) counts as "not upright". */
 export const HANG_UP_UP_Y = 0.35;
 /**
@@ -85,13 +105,30 @@ export const HANG_UP_SPIN = 0.6;
 /**
  * Seconds a tipped truck has to stay dead still (upY + |v| + |omega|, NO tyre-count term) before
  * the run is called. Longer than the rollover assist's flank settle (ROLLOVER_ASSIST.flankT), so
- * a truck that is still being rocked / settled is never ended early.
+ * a truck that is still being rocked / settled is never ended early. Was 3.0 s — the same
+ * "less time until the run ends when you flip over" trim as ROLLOVER_HOLD, and now safe to
+ * shorten because the clock is no longer restarted by the wobble itself (see the reset gate in
+ * `update()`).
  */
-export const HANG_UP_HOLD = 3.0;
+export const HANG_UP_HOLD = 1.8;
 /** upY under which the truck counts as "upside down" for `stats.flipTime`. */
 const FLIP_UP_Y = 0.30;
 /** upY above which the truck is upright enough for a clean finish at the flag. */
 const UPRIGHT_AT_FLAG = 0.7;
+/**
+ * THE RESET GATE: upY at or above which a truck counts as "back up on all four tyres" — the ONLY
+ * thing that clears the two flip clocks (with all four tyres in contact as well, and held for
+ * UPRIGHT_RESET_HOLD). 0.75 is ~41 deg of tilt: past anything a truck can be leaning at and
+ * still be described as upright on its wheels, and far above the 0.35 hang-up gate, so the
+ * accumulation gates and the reset gate can never both be open on the same step.
+ */
+export const UPRIGHT_RESET_UP_Y = 0.75;
+/**
+ * Seconds the truck must stay up on all four tyres before the flip clocks are cleared. 0.2 s of
+ * debounce so a single-frame 4-contact flicker in the middle of a wobble cannot clear them; a
+ * real save (landed on its wheels, driving away) clears them in a fifth of a second.
+ */
+export const UPRIGHT_RESET_HOLD = 0.2;
 
 export interface RunResult {
   driver: string;
@@ -220,6 +257,7 @@ export class Game {
     this.rollover.hangT = 0;
     this.rollover.scareT = 0;
     this.rollover.recoverT = 0;
+    this.rollover.uprightT = 0;
     this.rollover.reason = '';
     this.rollover.detail = '';
   }
@@ -265,9 +303,9 @@ export class Game {
     // (2) down and stuck — NOT UPRIGHT (upY < 0.35) and NOT MOVING (|v|, |omega|), held for
     //     HANG_UP_HOLD, whatever the tyres report. (2) is geometry-based on purpose: a truck
     //     resting on its flank reports 1-2 tyre contacts, so a tyre-count test cannot see it.
-    // A high wheelie, a two-wheel save, a roof touch the driver can rock out of, and a truck that
-    // comes back upright inside the window all keep the clock running: every one of them moves, so
-    // the window resets, and the save itself is credited by the tracker (it sees the tilt history).
+    // A high wheelie, a two-wheel save and a roof touch the driver can rock out of never count:
+    // they move, so the clocks do not advance. A save ITSELF is credited by the tracker (it sees
+    // the tilt history) and it is what clears the clocks — see the reset gate below.
     const upY = this.lastUpY;
     const speed = this.lastSpeed;
     const spin = Number.isFinite(snap.angSpeed) ? Math.abs(snap.angSpeed as number) : 0;
@@ -275,7 +313,22 @@ export class Game {
     if (snap.contact) for (const c of snap.contact) if (c) wheelsDown++;
     if (upY < FLIP_UP_Y) s.flipTime += dt;
 
-    // (1) resting on the roof: pointed down, no tyre on anything, stationary, not rocking
+    // (0) THE RESET GATE — the ONLY thing that clears the two flip clocks: back up on ALL FOUR
+    //     tyres (every wheel in contact AND a healthy up vector) held for UPRIGHT_RESET_HOLD.
+    //     Nothing else clears them. A partial contact (2-3 tyres), a truck propped on a skid
+    //     rail, a rocking side-to-side wobble and a transient upY bounce all leave the clocks
+    //     exactly where they are, so the countdown carries on from where it stopped the moment
+    //     the truck is at rest again instead of restarting from zero — that was the loop that
+    //     kept a truck on its side alive for ever (the run never ended).
+    const onAllFour = wheelsDown === 4 && upY >= UPRIGHT_RESET_UP_Y;
+    this.rollover.uprightT = onAllFour ? this.rollover.uprightT + dt : 0;
+    if (this.rollover.uprightT >= UPRIGHT_RESET_HOLD) {
+      this.rollover.invertedT = 0;
+      this.rollover.hangT = 0;
+    }
+
+    // (1) resting on the roof: pointed down, no tyre on anything, stationary, not rocking.
+    //     No `else { invertedT = 0 }` any more: only the all-four-tyres gate above clears it.
     const onLid = upY < ROLLOVER_UP_Y && wheelsDown === 0 && speed < ROLLOVER_SPEED && spin < ROLLOVER_SPIN;
     if (onLid) {
       this.rollover.invertedT += dt;
@@ -283,29 +336,25 @@ export class Game {
         this.endRun('rollover', 'truck resting on its roof');
         return;
       }
-    } else {
-      this.rollover.invertedT = 0;
     }
 
     // (2) down and stuck: NOT upright and NOT moving — attitude and body motion only, deliberately
     //     NO tyre-count term. A truck resting on its flank reports 1-2 tyre contacts (the skid
     //     rails carry it), which is exactly what the old `wheelsDown <= 1` test could not see.
-    //     Nothing else changes: if the truck is still rocking (|omega| >= 0.6 rad/s) or sliding
-    //     (|v| >= 0.98 m/s) or comes back upright (upY >= 0.35) the window resets to zero and the
-    //     run goes on — that is the save.
+    //     If the truck is still rocking (|omega| >= 0.6 rad/s) or sliding (|v| >= 0.98 m/s) the
+    //     clock simply stops advancing and HOLDS — it is not zeroed; getting back up on all four
+    //     tyres inside the window zeroes it (the reset gate above), which is the save.
     const hungUp = upY < HANG_UP_UP_Y && speed < HANG_UP_SPEED && spin < HANG_UP_SPIN;
     if (hungUp) {
       this.rollover.hangT += dt;
       if (this.rollover.hangT >= HANG_UP_HOLD) {
         // Name the attitude that actually ended it: a lid-down truck whose wheel count kept the
-        // 1.4 s lid clock from firing (a tyre skimming while it lies there) reads as the roof.
+        // 0.8 s lid clock from firing (a tyre skimming while it lies there) reads as the roof.
         this.endRun('rollover', upY < ROLLOVER_UP_Y
           ? 'truck resting on its roof'
           : 'truck tipped on its side');
         return;
       }
-    } else {
-      this.rollover.hangT = 0;
     }
 
     // (3) scare clock: how long the truck has been past 90 deg on its way over. Kept here for the
@@ -328,8 +377,15 @@ export class Game {
    * Live rollover bookkeeping — how long the truck has been resting on its lid / hung up, and how
    * long the current scare has lasted. Read by the HUD banner and the scripted checks
    * (`__MJ.state().rollover`), written only here.
+   *
+   * `uprightT` is the reset gate's own clock: seconds the truck has been back up on all four
+   * tyres (4 contacts + upY >= UPRIGHT_RESET_UP_Y). The two dwell clocks are cleared only when
+   * it passes UPRIGHT_RESET_HOLD.
    */
-  readonly rollover = { invertedT: 0, hangT: 0, scareT: 0, recoverT: 0, reason: '' as EndReason | '', detail: '' };
+  readonly rollover = {
+    invertedT: 0, hangT: 0, scareT: 0, recoverT: 0, uprightT: 0,
+    reason: '' as EndReason | '', detail: '',
+  };
 
   /**
    * Called when crushable obstacles get flattened further. The obstacle TYPE is resolved from
