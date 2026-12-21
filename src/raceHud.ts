@@ -51,6 +51,11 @@ export interface RaceHudView {
   winner: 'player' | 'ai' | null;
   finished: boolean;
   aiSpeedMph: number;
+  /** "Where do I go": the next gate's name, its distance along the lane (m) and its bearing
+   *  relative to the camera's forward, in degrees (positive = to the driver's right). */
+  hintLabel: string;
+  hintDistM: number;
+  hintRelDeg: number;
 }
 
 export interface BracketTruckView {
@@ -161,6 +166,18 @@ body.mj-racing #title, body.mj-racing #chassis, body.mj-racing #scoreBadge { dis
   border-left: 2px solid rgba(255,255,255,.75); }
 #${HUD_ID} .rhFoot { display: flex; justify-content: space-between; margin-top: 4px; font-size: 8px;
   letter-spacing: 1.8px; text-transform: uppercase; opacity: .5; }
+/* direction hint: the next gate's name, distance and a glyph pointing at it relative to the
+   camera's heading (rotated from JS, so it turns as the truck turns) */
+#${HUD_ID} .rhHint { display: none; align-items: center; gap: 7px; margin-top: 6px;
+  padding: 3px 9px 3px 7px; border-radius: 9px; background: rgba(255,186,32,.16);
+  border: 1px solid rgba(255,186,32,.46); }
+#${HUD_ID} .rhHint.on { display: flex; }
+#${HUD_ID} .rhArrow { flex: 0 0 auto; width: 17px; height: 17px; transform-origin: 50% 50%;
+  transition: transform .12s linear; }
+#${HUD_ID} .rhArrow svg { display: block; width: 17px; height: 17px; }
+#${HUD_ID} .rhHintTxt { flex: 1 1 auto; min-width: 0; font-size: 10.5px; font-weight: 900;
+  letter-spacing: 1.5px; color: #ffe27a; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; }
 
 /* ---------- GO! + banner ---------- */
 #${GO_ID} { position: fixed; left: 50%; top: 40%; transform: translate(-50%,-50%) scale(.9);
@@ -281,6 +298,12 @@ body.mj-racing #title, body.mj-racing #chassis, body.mj-racing #scoreBadge { dis
   #${HUD_ID} { top: calc(90px + var(--safe-t, 0px)); padding: 5px 9px 6px;
     left: calc(214px + var(--safe-l, 0px)); right: calc(140px + var(--safe-r, 0px)); }
   #${HUD_ID} .rhTime { font-size: 16px; }
+  /* the percentage line goes: the direction hint that replaced it is what a racing driver
+     reads, and it has to fit the ~100 px band between the clock and the pedals */
+  #${HUD_ID} .rhFoot { display: none; }
+  #${HUD_ID} .rhHint { margin-top: 5px; padding: 2px 8px 2px 6px; }
+  #${HUD_ID} .rhHintTxt { font-size: 10px; }
+  #${HUD_ID} .rhArrow, #${HUD_ID} .rhArrow svg { width: 15px; height: 15px; }
 }
 `;
 
@@ -300,6 +323,12 @@ function el<K extends keyof HTMLElementTagNameMap>(
   if (text !== undefined) n.textContent = text;
   return n;
 }
+
+/** The direction hint's arrow: a navigation glyph, rotated from JS to point at the next gate. */
+const ARROW_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true">
+  <path d="M12 2.2 20.6 21.4 12 16.8 3.4 21.4z" fill="#ffc21a" stroke="#1a1408"
+        stroke-width="1.4" stroke-linejoin="round"/>
+</svg>`;
 
 const TROPHY_SVG = `<svg viewBox="0 0 64 64" aria-hidden="true">
   <defs><linearGradient id="mjTrophyG" x1="0" y1="0" x2="0" y2="1">
@@ -355,7 +384,13 @@ export function createRaceHud(hooks: RaceHudHooks): RaceHudApi {
   const footL = el('span', undefined, 'YOU');
   const footR = el('span', undefined, 'FINISH');
   foot.append(footL, footR);
-  hud.append(top, rows, bar, foot);
+  // ---- direction hint: arrow glyph + "NEXT: FINISH 40 m" ----
+  const hint = el('div', 'rhHint');
+  const hintArrow = el('span', 'rhArrow');
+  hintArrow.innerHTML = ARROW_SVG;
+  const hintTxt = el('span', 'rhHintTxt', '');
+  hint.append(hintArrow, hintTxt);
+  hud.append(top, rows, bar, foot, hint);
   document.body.appendChild(hud);
 
   // ---------- GO! + banner ----------
@@ -524,6 +559,16 @@ export function createRaceHud(hooks: RaceHudHooks): RaceHudApi {
     fill.style.width = pf.toFixed(1) + '%';
     footL.textContent = `YOU ${Math.round(v.playerFrac * 100)}%`;
     footR.textContent = `OPP ${Math.round(v.aiFrac * 100)}%`;
+
+    // ---- direction hint: "NEXT: FINISH 40 m" + the arrow turned to the gate's bearing ----
+    const hasHint = live && !!v.hintLabel;
+    hint.classList.toggle('on', hasHint);
+    if (hasHint) {
+      const d = Math.max(0, Math.round(v.hintDistM));
+      hintTxt.textContent = `NEXT: ${v.hintLabel} ${d} m`;
+      const deg = Number.isFinite(v.hintRelDeg) ? v.hintRelDeg : 0;
+      hintArrow.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+    }
 
     // GO! flash (the tree's green, shown big for ~1.5 s)
     const goOn = v.goFlash > 0 && v.phase === 'racing';

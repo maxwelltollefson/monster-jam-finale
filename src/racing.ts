@@ -37,6 +37,7 @@ import {
 import { Game } from './game';
 import { AiDriver, Path2, buildPath, unrollPath, pointAt, projectOnPath, wrapPi } from './aiDriver';
 import { createRaceHud, RaceHudApi, BracketView, RaceHudView, BracketTruckView } from './raceHud';
+import { createRaceGuidance, RaceGuidanceApi, GuidancePlane } from './raceGuidance';
 import {
   TruckDef, loadTruckCatalog, FALLBACK_TRUCKS, getSelectedTruckId, skinTargets,
   applyTruckSkin, loadTruckBodyInstance, disposeTruckBody,
@@ -670,6 +671,8 @@ export interface RaceHooks {
   trackId: string;
   player: Truck;
   game: Game;
+  /** The live camera — the HUD's direction hint is taken relative to where it is looking. */
+  camera?: THREE.Camera | null;
   /** Ground height (the dirt) under a world point. */
   groundY: (x: number, z: number) => number;
   /** main.ts's resetTruck path, aimed at a grid slot. */
@@ -733,6 +736,12 @@ export class Race {
   };
 
   private hud: RaceHudApi;
+  /** The on-track guidance (gates, lane ribbon, floating chevrons, next-gate beacon). */
+  private guide: RaceGuidanceApi;
+  /** True while the guidance is on screen (race mode only: never freestyle / practice). */
+  private guideOn = false;
+  /** performance.now() of the last guidance frame, so the update gets a real dt. */
+  private guideNow = 0;
   private ai: Truck | null = null;
   private aiDriver: AiDriver | null = null;
   private aiGuard: any = null;
@@ -748,6 +757,8 @@ export class Race {
   private _q = new THREE.Quaternion();
   private _v = new THREE.Vector3();
   private _v2 = new THREE.Vector3();
+  /** Own scratch for the HUD's direction hint (poseOf() reuses _v/_v2). */
+  private _v3 = new THREE.Vector3();
   /** The AI truck's pose, sampled once per fixed step (preStep) and reused by postStep. */
   private aiPoseNow: { x: number; z: number; yaw: number; speed: number; upY: number; grounded: boolean } | null = null;
   private hudT = 0;
@@ -758,6 +769,9 @@ export class Race {
       onExit: () => { this.exit(); },
       onRematch: () => { void this.startBracket({ fresh: true }); },
     });
+    // Guidance: nothing is built here (freestyle allocates not one vertex). `buildGuidance()`
+    // runs when a bracket starts, and the group stays hidden until a heat is live.
+    this.guide = createRaceGuidance({ scene: this.h.scene, groundY: this.h.groundY });
   }
 
   // ------------------------------------------------------------------ public API ---
@@ -796,6 +810,7 @@ export class Race {
       return { ok: false, layout: null, error: String(e) };
     }
     this.lanes = buildLaneRuns(this.layout);
+    this.buildGuidance();
     this.catalog = await this.loadCatalog();
     const distance = Math.max(10, this.layout.lapLength * Math.max(1, this.layout.laps));
     const saved = opts.fresh ? null : loadBracket(trackId, distance);
@@ -820,6 +835,8 @@ export class Race {
     this.active = false;
     this.phase = 'idle';
     this.parkAi();
+    this.guide.setVisible(false);
+    this.guideOn = false;
     this.hud.setVisible(false);
     this.hud.showBracket(null);
     this.h.game.raceMode = false;
@@ -902,6 +919,9 @@ export class Race {
     this.h.game.beginEvent(['You'], false);
     this.hud.setVisible(true);
     this.hud.showBracket(null);
+    // the guidance comes up with the lights, so the player can read the lane while they wait
+    this.guideNow = 0;
+    this.syncGuidance();
     this.h.onHeatStart?.();
   }
 
@@ -1089,6 +1109,8 @@ export class Race {
   /** AFTER the step (and after afterStep's reads): clock, progress, finish, HUD. */
   postStep(dt: number): void {
     if (!this.active || !this.lanes.length) return;
+    // the on-track guidance lives exactly as long as a heat is on the line / running
+    this.syncGuidance();
     const player = this.h.player;
     const ai = this.ai;
     // ---- the GO: the Game's countdown machine flips to 'running' ----
@@ -1141,8 +1163,109 @@ export class Race {
     }
   }
 
+  /**
+   * Build the on-track guidance for the layout that was just resolved: the start/finish gate
+   * panels, the player's lane ribbon, the floating chevrons and the next-gate beacon. A few
+   * hundred vertices, built once per bracket, visual only — nothing here has a collider, so
+   * the truck drives straight through the gate. Hidden until a heat is live.
+   */
+  private buildGuidance(): void {
+    const lane0 = this.lanes[0];
+    const layout = this.layout;
+    if (!lane0 || !layout) return;
+    const lane1 = this.lanes[Math.min(1, this.lanes.length - 1)];
+    const fin = lane0.finish;
+    // Which way does the truck actually arrive at the line? A layout's shared finishLine
+    // carries its own heading, and on World Finals 25 that heading (270 deg) points the panel's
+    // face AWAY from the lane's approach — the player would read FINISH in a mirror. The lane's
+    // own last 8 m settle it: if the chord into the finish opposes the plane's normal, flip the
+    // plane (the line is the same, the left/right and the text just come out the right way round).
+    let fnx = fin.nx, fnz = fin.nz, ftx = fin.tx, ftz = fin.tz;
+    {
+      const endP = pointAt(lane0.path, lane0.length);
+      const prevP = pointAt(lane0.path, Math.max(0, lane0.length - 8));
+      const ax = endP.x - prevP.x, az = endP.z - prevP.z;
+      if (ax * fnx + az * fnz < 0) { fnx = -fnx; fnz = -fnz; ftx = -ftx; ftz = -ftz; }
+    }
+    const finish: GuidancePlane = {
+      x: fin.px, z: fin.pz, nx: fnx, nz: fnz, tx: ftx, tz: ftz,
+      half: Math.max(4, fin.half),
+    };
+    // how far apart the two lanes' finish points are, measured ALONG the finish line: the
+    // panel is sized to cover both lanes plus a margin, never just the player's lane
+    let laneSpan = 0;
+    if (lane1 && lane1 !== lane0) {
+      const dx = lane1.def.finish[0] - lane0.def.finish[0];
+      const dz = lane1.def.finish[1] - lane0.def.finish[1];
+      laneSpan = Math.abs(dx * finish.tx + dz * finish.tz);
+    }
+    // the start line as a plane (heading 0 = +Z, 90 = +X, the engine's yaw convention)
+    let start: GuidancePlane | null = null;
+    const sl = layout.startLine;
+    if (sl && sl.width > 0) {
+      const h = (sl.headingDeg * Math.PI) / 180;
+      let nx = Math.sin(h), nz = Math.cos(h);
+      // ...same orientation guard as the finish line: face the lane's own direction of travel
+      const p0 = pointAt(lane0.path, 0.5);
+      const p1 = pointAt(lane0.path, 6);
+      if ((p1.x - p0.x) * nx + (p1.z - p0.z) * nz < 0) { nx = -nx; nz = -nz; }
+      start = {
+        x: (sl.a[0] + sl.b[0]) / 2, z: (sl.a[1] + sl.b[1]) / 2,
+        nx, nz, tx: -nz, tz: nx, half: Math.max(4, sl.width / 2),
+      };
+    }
+    // a closed lap is one whose last waypoint lands back on the first (the same test
+    // buildLaneRuns makes) — the chevron lookahead wraps on ONE lap, not on the whole race
+    const wps = lane0.def.waypoints;
+    const firstW = wps[0], lastW = wps[wps.length - 1];
+    const gap = Math.hypot(firstW[0] - lastW[0], firstW[1] - lastW[1]);
+    const closed = gap < Math.max(6, lane0.lapLength * 0.08);
+    this.guide.build({
+      lanes: [{
+        path: lane0.path, length: lane0.length, lapLength: lane0.lapLength,
+        laps: lane0.laps, closed,
+        checkpoints: lane0.checkpoints.map((c) => ({
+          s: c.s, x: c.plane.px, z: c.plane.pz,
+          nx: c.plane.nx, nz: c.plane.nz, tx: c.plane.tx, tz: c.plane.tz,
+        })),
+      }],
+      finish, start, laneSpan,
+    });
+    this.guideNow = 0;
+    this.syncGuidance();
+  }
+
+  /** What the guidance built and what it costs (draw calls / tris) — `__RACE.guidance()`. */
+  guidanceStats() {
+    return this.guide.stats();
+  }
+
+  /** The gate the player is driving for right now (tests + `__RACE.guidance()`). */
+  nextGateNow() {
+    return this.guide.nextGate(this.runners[0].s);
+  }
+
+  /** The guidance is on screen only while a heat is on the line or running. */
+  private syncGuidance(): void {
+    const on = this.live;
+    if (on === this.guideOn) return;
+    this.guideOn = on;
+    this.guide.setVisible(on);
+    if (on) this.guideNow = 0;
+  }
+
+  /** Once per rendered frame: animate the guidance. Skipped entirely when it is hidden. */
+  private updateGuidance(): void {
+    if (!this.guideOn) return;
+    const now = performance.now();
+    const dt = this.guideNow ? (now - this.guideNow) / 1000 : 0.016;
+    this.guideNow = now;
+    this.guide.update(dt, this.runners[0].s);
+  }
+
   /** Once per rendered frame: interpolate + update the AI truck's wheels. */
   syncVisual(alpha: number): void {
+    this.updateGuidance();
     const ai = this.ai;
     if (!ai || !ai.root.visible) return;
     applyInterpolatedTransform(ai, alpha);
@@ -1547,8 +1670,31 @@ export class Race {
       gapS = -Math.max(0.1, this.elapsed - this.aiTime);
     }
     const names = this.h.game.drivers;
+    // ---- the direction hint: the next gate, how far along the lane it is, and which way it
+    //      lies relative to where the camera is looking (positive = to the driver's right) ----
+    const gate = this.guide.nextGate(pr.s);
+    let hintRelDeg = 0;
+    const cam = this.h.camera;
+    if (cam) {
+      cam.getWorldDirection(this._v3);
+      const fl = Math.hypot(this._v3.x, this._v3.z);
+      if (fl > 1e-4) {
+        const fx = this._v3.x / fl, fz = this._v3.z / fl;
+        const dx = gate.x - cam.position.x, dz = gate.z - cam.position.z;
+        const dl = Math.hypot(dx, dz);
+        if (dl > 1e-3) {
+          const dot = (dx * fx + dz * fz) / dl;
+          // the camera's right in the XZ plane is (-fz, fx): forward x up
+          const cross = (dx * -fz + dz * fx) / dl;
+          hintRelDeg = (Math.atan2(cross, dot) * 180) / Math.PI;
+        }
+      }
+    }
     return {
       active: this.active,
+      hintLabel: gate.label,
+      hintDistM: gate.aheadM,
+      hintRelDeg,
       phase: this.phase,
       countdown: this.h.game.phase === 'countdown' ? this.h.game.countdown : 0,
       goFlash: this.goFlash,
@@ -1700,6 +1846,8 @@ export interface RaceApi {
   rematch(): Promise<any>;
   clear(): void;
   layout(): any;
+  /** The on-track guidance: what it built, how many draw calls it costs, and the next gate. */
+  guidance(): any;
 }
 
 /** Wire the `__RACE` debug handle (main.ts calls this once at boot). */
@@ -1776,6 +1924,9 @@ export function installRaceHandle(race: Race, helpers: {
     async rematch() { await race.startBracket({ fresh: true }); return race.state(); },
     clear() { clearBracket(); return true; },
     layout() { return race.layout; },
+    guidance() {
+      return { ...race.guidanceStats(), next: race.nextGateNow(), view: race.view() };
+    },
   };
   return api;
 }
