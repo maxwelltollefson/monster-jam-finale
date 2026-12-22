@@ -754,6 +754,8 @@ export class Race {
   netPeerTime: number | null = null;
   /** The other device's progress along its lane (0..1), fed from its pose stream. */
   netPeerFrac = 0;
+  /** The peer's arc distance along lane 1 (m) — the projection hint for the next pose. */
+  netPeerS = 0;
   /** True once this heat's result has been reported to netplay (one report per round). */
   private netReported = false;
   /** netplay calls this with the local finish time, or null for a DNF / timeout. */
@@ -1432,8 +1434,12 @@ export class Race {
   mapPeerToLane1(x: number, z: number): { x: number; z: number } | null {
     const lane = this.lanes[1] ?? this.lanes[0];
     if (!lane) return null;
-    const s = projectOnPath(lane.path, x, z, lane.length / 2, lane.length + 10).s;
+    const s = projectOnPath(lane.path, x, z, this.netPeerS || lane.length / 2, lane.length + 10).s;
     const p = pointAt(lane.path, Math.max(0, Math.min(lane.length, s)));
+    // ...and the peer's progress feeds the racing HUD's progress bar / gap (one projector, twice
+    // the use: the ghost's slot on lane 1 IS the peer's distance down the course)
+    this.netPeerS = s;
+    this.netPeerFrac = lane.length > 0 ? clamp(s / lane.length, 0, 1) : 0;
     return { x: p.x, z: p.z };
   }
 

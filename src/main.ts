@@ -1370,7 +1370,14 @@ vec3 mjFinite3( vec3 c ) {
     hidePlayer(false);
     requestViewportSync('round-start');
     const res = await race.startNetHeat({ round, peerName, startAt: startAtLocal });
-    if (!res.ok) console.warn('[net] could not start the race round', res.error);
+    if (!res.ok) { console.warn('[net] could not start the race round', res.error); return; }
+    // a track without a racing.json (allegiant2026, atlanta-2009-racing, …) races the DERIVED
+    // sprint down the track's long axis — say so rather than pretending it is the real course
+    const lay = race.layout as any;
+    if (lay && lay.method !== 'authored') {
+      netplay.ui.toast('no racing layout on this track — derived sprint', '');
+      console.info(`[net] racing the derived sprint (${lay.method}, ${Math.round(lay.lapLength)} m)`);
+    }
   }
 
   const netplay = createNetplay({
