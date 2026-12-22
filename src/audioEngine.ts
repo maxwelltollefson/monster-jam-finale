@@ -35,6 +35,8 @@
  * here is an independent implementation of that model.
  */
 
+import { TRUCK } from './truck';
+
 export interface EngineSpec {
   /** Cylinder numbers in firing order. */
   order: number[];
@@ -339,7 +341,7 @@ export class NativeEngine implements EngineVoice {
     const cyc = r / 120;                                  // 720° cycles per second
     const thr = throttle < 0 ? 0 : throttle > 1 ? 1 : throttle;
     const ld = load < 0 ? 0 : load > 1 ? 1 : load;
-    const rn = Math.min(1, r / 7000);
+    const rn = Math.min(1, r / TRUCK.maxRPM);
     const tc = 0.035;
     this.oscA.frequency.setTargetAtTime(cyc, t, tc);
     this.oscB.frequency.setTargetAtTime(cyc * 1.0015, t, tc); // tiny detune = width
@@ -475,7 +477,7 @@ export interface WorkletLoad {
  * compiled-module cache per URL), so the query string is what makes an updated engine actually
  * reach a returning player. Dev is `no-cache`, production is not.
  */
-export const WORKLET_REV = 7;
+export const WORKLET_REV = 8;
 
 /**
  * Load the pulse-synth worklet. Never throws and never rejects: any failure (no

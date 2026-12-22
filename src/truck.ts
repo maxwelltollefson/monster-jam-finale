@@ -72,9 +72,19 @@ export const TRUCK = {
   // at 1.97 / 1.99 s while 0-45 keeps falling (3.53 -> 3.25 -> 3.25 s) and the 5 s speed climbs
   // 55.6 -> 58.5 -> 61.1 mph. A traction limiter was built and measured out (see the note at the
   // bottom of the ENGINE block); the next lever for the launch is GRIP_SCALE, not the crank.
-  fMaxTorque: 1500,      // N·m (~1106 lb-ft at the crank; the 5:1 hub reduction is in diffRatio)
+  //
+  // 1500 -> 1600 N·m AND THE REDLINE 7000 -> 7600 ("make the engine a real 540ci blown methanol
+  // monster-truck engine: ~1,180 lb-ft and ~1,500 hp"): 1600 N·m = 1180 lb-ft at the crank, and
+  // the curve now holds peak torque to 6000 rpm instead of sagging from 5200, so the POWER is
+  // 1,348 hp at 6000 / 1,424 at 6500 / 1,494 at 7000 / 1,500 at 7500 (hp = lb-ft x rpm / 5252).
+  // The old curve peaked at 1,179 hp because it sagged to 0.80 by the limiter — 1,500 hp at
+  // 7,000 rpm needs 1,520 N·m THERE, i.e. a curve that is still 0.95 of peak at 7,000.
+  // Real reference: the blown methanol 540s in Monster Jam are quoted at ~1,500 hp; Bigfoot 18's
+  // is dyno'd at 1,580 hp @ 8,500 rpm and 1,250 lb-ft @ 4,200 rpm. 1,500 hp flat 7,000-7,500 with
+  // 1,180 lb-ft is that engine.
+  fMaxTorque: 1600,      // N·m (1180 lb-ft at the crank; the axle x hub reduction is in diffRatio)
   idleRPM: 1200,
-  maxRPM: 7000,
+  maxRPM: 7600,          // rpm — the limiter. Peak power 7,500 (curve below), fuel-cut bounce ~5 Hz
   // TWO GEARS — A POWERGLIDE. Real Monster Jam trucks run a 2-speed Powerglide (1.8x low, 1.00
   // direct, no third), not a 3-speed: "there should only be 2 gears in the transmission since
   // real monster trucks use power glide transmissions". It was [2.46, 1.46, 1.0]; the 1.46 was
@@ -99,9 +109,40 @@ export const TRUCK = {
   // REVERSE STILL MATCHES FORWARD: reverse is 1.82, the same ratio as 1st, exactly as it was 2.46
   // when 1st was 2.46 ("the reverse should be the same speed as forward" — measured 0-20 mph
   // 1.35 s reverse against 1.32-1.35 s forward). Jolt's transmission asks for the ratio unsigned
-  // (see the push site), so this stays a positive magnitude.
+  // (see the push site), so this stays a positive magnitude. A big-block Powerglide's reverse IS
+  // its low gear (1.82), so this is the real ratio too, not a parity fudge.
   reverseRatio: 1.82,
-  diffRatio: 21.7,       // 4.34 final drive x 5.0 planetary hubs (was 18.65 = 3.73 x 5.0)
+  // FINAL DRIVE, 1:1 WITH A REAL MONSTER TRUCK: 6.20 axle x 3.52 planetary hubs = 21.82:1.
+  // The published numbers, in order of how concrete they are:
+  //   * Edmunds' teardown of Grave Digger: "drive reduction between the custom-built transfer
+  //     case ... and the wheels is in the neighborhood of 21.8:1. Low axle ratios (in the
+  //     neighborhood of 6:1) accomplish most of the job. The rest is up to the planetary gear
+  //     assemblies at the end of each axle housing ... they further reduce the drive by 3.52:1"
+  //     — 6.20 x 3.52 = 21.82 (they also quote the front axle a shade taller, 6.14 vs 6.20, to
+  //     keep the two ends from fighting; one diff ratio here, 6.20).
+  //   * MotorTrend's Monster Jam tour piece: two-speed Powerglide into a quick-change transfer
+  //     drop box, Clark planetary axles with Ford 9-inch third members, "a gear reduction of
+  //     24:1". Bigfoot 18 (MotorTrend's anatomy): ZF APL-B765 axles, 2.37:1 centre diff x 6.4:1
+  //     planetary = 16.192:1 final with its drop box — a 20,000 lb exhibition truck, not a
+  //     Monster Jam racer.
+  //   * The transfer/reverser behind the Powerglide is 1:1 (it is there to drop the driveline and
+  //     flip rotation, and the quick-change sets are 1:1 unless a team gears for a short track),
+  //     so transmission x axle x hub is the whole chain.
+  // IT WAS 21.7 = 4.34 x 5.00: that total was already at the real 21.8, but neither factor was a
+  // real ratio — 4.34 is not an axle gearset anybody sells and no monster-truck hub is 5.00:1.
+  // The total is now the published pair, which costs nothing: 21.82 against 21.7 is 0.55 %.
+  //
+  // THE ARITHMETIC (66 in tyre, circumference pi x 66 = 207.35 in = 5.2666 m, r = 0.8382 m):
+  //   rpm = mph x final x gear x 336 / 66 in  ->  1st (1.82): 202.4 rpm/mph, 2nd (1.00): 111.2
+  //   and at the 7600 rpm limiter:  2nd = 68.4 mph,  1st = 37.6 mph
+  //   20 mph = 2,224 rpm (2nd) / 4,048 rpm (1st)      30 mph = 3,336 / 6,072
+  //   40 mph = 4,448 (2nd)      50 mph = 5,560      60 mph = 6,672
+  // i.e. 2nd's limiter road speed is 68.4 mph — the ~70 mph a Monster Jam truck is quoted at,
+  // and the 24:1 of MotorTrend's Clark-axle trucks only reaches 62.2 mph at 7,600 (it needs the
+  // 8,500 rpm those big blocks turn to see 70). Rejected on that arithmetic: 24.0 (top 62.2 mph,
+  // 9 % less top end for a truck whose engine now makes peak power at 7,500), 22.8 = 4.56 x 5.0
+  // and 16.192 (92 mph — Bigfoot's exhibition gearing, not a racing truck's).
+  diffRatio: 21.82,      // 6.20 axle x 3.52 Clark planetary hubs (was 21.7 = 4.34 x 5.00)
   bodyWidth: 1.60,       // fibreglass shell is narrower than the track so tires clear it
   bodyBottom: 1.80,      // rocker height above ground
   roofHeight: 3.20,
@@ -174,8 +215,8 @@ let prevPedal = 0;
 //   at the top to hold it back. They are now divided by TRUCK.maxRPM.
 //
 //   rev limiter: a fuel cut (LIMITER_CUT) in drive(), not just Jolt's hard rpm clamp — the engine
-//   bounces off 7000 rpm instead of sitting pinned on it, which is also what the audio's limiter
-//   and any rpm-driven effect wants to see.
+//   bounces off TRUCK.maxRPM (7600) instead of sitting pinned on it, which is also what the
+//   audio's limiter and any rpm-driven effect wants to see.
 //
 //   A LAUNCH TRACTION LIMITER WAS BUILT AND MEASURED OUT — don't rebuild it without new numbers.
 //   With 1500 N·m the crank can put 82 kN of thrust through 1st gear against ~41 kN of grip, so a
@@ -301,10 +342,16 @@ const CONVERTER_RISE = 12;
 // C0 is not a free number: it is fixed by the FLASH STALL, which is the one converter spec a
 // racer quotes. At SR = 0, WOT, the equilibrium is T_engine(stall) = C0 w_stall^2, so
 // CONVERTER_CAPACITY = T_engine(CONVERTER_STALL_RPM) / w_stall^2 and the stall speed is the knob.
-// (3400 rpm behind 1500 N m => C0 = 0.01184 N m s^2 = K 88 rpm/sqrt(N m) = 75 rpm/sqrt(lb ft), the
+// (3400 rpm behind 1600 N·m => C0 = 0.01263 N m s^2 = K 85 rpm/sqrt(N m) = 99 rpm/sqrt(lb ft), the
 // capacity factor of a real loose 10 in unit behind a big block: a small-block street converter is
 // ~110-130 rpm/sqrt(lb ft), and a monster truck's high-torque engine is what puts the stall up at
-// 3400 with that capacity.)
+// 3400 with that capacity. It self-derives — the 1500 N·m tune was 0.01184 = K 88 rpm/sqrt(N m) —
+// because TORQUE_CURVE is still 1.00 at the 3400 stall rpm, so the equilibrium stays exactly at
+// the stall the constant names.)
+// THE STALL ITSELF STAYS 3400: Bigfoot 18 runs a Neal Chance converter with a 3,500 rpm stall
+// behind its 1,580 hp blown big block, i.e. the 3,400-3,800 band; 3400 keeps 1st gear's flash
+// under the 37.6 mph limiter road speed and (measured before the 1600 N·m tune) 3500 was equal to
+// it inside the noise.
 //
 // WHAT THE MODEL MEASURED, flat lane, 120 Hz, WOT stabbed in 2nd after braking to the speed
 // (rpm at 0.2 / 0.5 / 1.0 s; the BEFORE column is the same probe with the clutch locked):
@@ -361,10 +408,10 @@ const SHIFT_DOWN_RPM = 3000;
  * only at walking pace. Reverse keeps the old 3000 rpm rule (see drive()).
  */
 const DOWN_2_1_MPH = 20.0;              // mph — 2nd -> 1st (player: switch to first gear under 20 mph).
-                                        // The upshift is UP_1_2_MPH 32, so there is a 12 mph hysteresis band.
+                                        // The upshift is UP_1_2_MPH 35, so there is a 15 mph hysteresis band.
 const DOWN_1_N_MPH = 3.0;               // mph — 1st -> neutral: basically stopped
 /**
- * THE UP SHIFT IS WRITTEN IN ROAD SPEED TOO (32 mph, 1 -> 2).
+ * THE UP SHIFT IS WRITTEN IN ROAD SPEED TOO (35 mph, 1 -> 2).
  *
  * Jolt's box shifts up when `engineRpm > mShiftUpRPM` (5400) and the throttle is down, and it will
  * not shift while a tyre is slipping. That was the whole schedule when the crank was bolted to the
@@ -376,8 +423,20 @@ const DOWN_1_N_MPH = 3.0;               // mph — 1st -> neutral: basically sto
  * shift and its 0.13 s of dead time landing inside the 0-28 window.
  * Same fix as the down shift: rewrite mShiftUpRPM from the road speed every step, so Jolt's test
  * means "the truck is (not) past UP_1_2_MPH" and the shift point is the one that was tuned.
+ *
+ * 32 -> 35 MPH WITH THE 7,600 REDLINE AND THE 21.82 FINAL DRIVE (the same shift the tune is now):
+ * 1st gear is 202.4 rpm per mph, so 32 mph is 6,477 rpm — only 85 % of a redline the engine now
+ * makes its PEAK POWER at (1,494 hp at 7,000, 1,500 at 7,500). Real trucks wring a Powerglide out
+ * to 7,500-8,000 rpm before the 1 -> 2 change; 35 mph is 7,084 rpm of wheel speed (93 %) and
+ * 36 mph is 7,286 (96 %), with 1st's limiter road speed at 37.6 mph and 2nd's at 68.4 mph.
+ * 35 leaves 2.6 mph of road-speed headroom to the limiter in 1st. Measured (flat lane, 120 Hz,
+ * 5 launches, dead stop): the change lands at 34.9-35.2 mph with the crank at 7,300-7,500 (the
+ * flash is above the wheel speed), then 2nd catches at ~4,800-5,300 rpm and pulls.
+ * CHECKED — 1st gear in the 20-32 mph band is NOT parked on the limiter: the crank flashes
+ * 5,870-7,600 rpm through it and clips the limiter 3 times per launch (a 0.10 s fuel cut each,
+ * the same bounce the converter gives a wheelspin launch), i.e. it saws between ~6,100 and 7,600.
  */
-const UP_1_2_MPH = 32;                  // mph — 1st -> 2nd, the powerband change
+const UP_1_2_MPH = 35;                  // mph — 1st -> 2nd (7,084 rpm in 1st; peak power is 7,500)
 /** mShiftUpRPM values the schedule writes (below every rpm = shift allowed, above = blocked). */
 const UP_ALLOW_RPM = -1;
 const UP_BLOCK_RPM = 1e6;
@@ -403,13 +462,24 @@ const CLUTCH_RELEASE_TIME = 0.06;       // s for the clutch to come back in afte
  * BLOWN 540, NOT A TURBO MOTOR. The old curve was 0.90 at 900 rpm and did not reach 1.00 until
  * 2200 (0.86 at zero), i.e. a 29 % hole under the powerband; a roots-blown big block makes its
  * torque almost flat from just off idle. Now: 0.945 at the 1200 rpm idle, 0.95 by 1820 rpm (0.26
- * of maxRPM), 1.00 flat from 2800 to 5200 (0.40-0.74), then 0.90 at 6000 and 0.80 at the 7000
+ * of maxRPM), 1.00 flat from 2800 to 6000, then 0.95 at 7000, 0.89 at 7500 and 0.86 at the 7600
  * limiter so the redline is still a soft ceiling. X is rpm / mMaxRPM — Jolt clamps anything past
  * the end of the curve, and the numbers are rpm here only because the loop divides by maxRPM.
+ *
+ * THE TOP END IS WHERE THIS CURVE CHANGED: it used to fall to 0.90 at 5200 and 0.80 at the 7000
+ * limiter, which capped the engine at 1,179 hp however much torque it made. A 540ci blown methanol
+ * Monster Jam engine is ~1,500 hp, and hp = lb-ft x rpm / 5252 says 1,500 hp at 7,000 rpm needs
+ * 1,121 lb-ft THERE — 0.95 of the 1,180 lb-ft peak. With 1600 N·m (1,180 lb-ft) and this curve:
+ *   rpm    1200  1700  2200  2700  3200  3700  4200  4700  5200  5700  6200  6700  7200  7500  7600
+ *   lb-ft  1115  1120  1135  1173  1180  1180  1180  1180  1180  1180  1168  1139  1093  1050  1015
+ *   hp      255   363   475   603   719   831   944  1056  1168  1281  1379  1453  1498  1500  1469
+ * i.e. 1,494 hp at 7,000 and 1,500 hp at 7,500 — a flat 1,500 hp plateau from 7,000 to the 7,600
+ * limiter, and 1,348 hp at 6,000. The curve reaches the limiter at 0.86 rather than 0.80 so the
+ * limiter still bites (the fuel cut, not a torque cliff, is the ceiling).
  */
 const TORQUE_CURVE: [number, number][] = [
-  [0, 0.90], [1200, 0.945], [1820, 0.95], [2100, 0.955], [2800, 1.00], [5200, 1.00],
-  [6000, 0.90], [7000, 0.80],
+  [0, 0.90], [1200, 0.945], [1820, 0.95], [2100, 0.955], [2800, 1.00], [6000, 1.00],
+  [7000, 0.95], [7500, 0.89], [7600, 0.86],
 ];
 
 /**
@@ -431,8 +501,9 @@ function torqueFraction(rpm: number): number {
 
 /**
  * N m per (rad/s)^2 — the pump's capacity, DERIVED from the flash stall (see above):
- * T_p(SR 0) = C0 w^2 = the engine's own torque at the stall rpm. With the 1500 N m tune and the
- * blown-540 curve (1.00 through 2800-5200) that is 1500 / (355.9 rad/s)^2 = 0.01184.
+ * T_p(SR 0) = C0 w^2 = the engine's own torque at the stall rpm. With the 1600 N·m tune and the
+ * blown-540 curve (1.00 through 2800-6000, so still 1.00 at the 3400 rpm stall) that is
+ * 1600 / (355.9 rad/s)^2 = 0.01263 — it self-derives, no new constant to remember.
  */
 const CONVERTER_CAPACITY = (() => {
   const w = CONVERTER_STALL_RPM * Math.PI / 30;
@@ -512,7 +583,7 @@ export const DEFAULT_TUNING: TruckTuning = {
   tirePressureFront: 8,
   tirePressureRear: 8,
   engineTorqueScale: 1,
-  finalDrive: TRUCK.diffRatio,                   // 18.65
+  finalDrive: TRUCK.diffRatio,                   // 21.82
   cgOffset: -0.28,                               // 1.282 m CG height, 1.06 g static rollover threshold
   massScale: 1,
 };
@@ -2314,8 +2385,8 @@ export function createTruck(
   tq.Clear();
   // X is rpm / mMaxRPM (0..1), Y is the fraction of mMaxTorque. Blown-540 curve (see TORQUE_CURVE):
   // nearly full torque just off idle (0.945 at the 1200 rpm idle, 0.95 by 1820), flat 1.00 from
-  // 2800 to 5200, then falling to 0.90 at 6000 and 0.80 at the 7000 rpm redline so the limiter is
-  // a soft ceiling rather than a cliff.
+  // 2800 to 6000, then 0.95 at 7000 / 0.89 at 7500 / 0.86 at the 7600 rpm redline so the limiter is
+  // a soft ceiling rather than a cliff — 1,500 hp at 7,500 rpm (0.89 x 1600 N m = 1050 lb-ft).
   for (const [rpm, y] of TORQUE_CURVE) tq.AddPoint(rpm / TRUCK.maxRPM, y);
 
   ctrl.mTransmission.mMode = Jolt.ETransmissionMode_Auto;
@@ -2337,8 +2408,9 @@ export function createTruck(
   // rpm against 4103 rpm at the wheels in the old 0.44 s window, 6300 / 3800 on the 0.24 s one,
   // and with the 0.07 s switch the free-rev is ~1000 rpm so a launch still touches the limiter
   // only once, exactly as it did before.
-  // Gear ratios and diffRatio are untouched, so 7000 rpm in 3rd is still 7000/18.65 = 375 wheel
-  // rpm = 32.9 m/s = 73.7 mph, and cruise at 30 mph is still ~4160 rpm in 2nd.
+  // THE GEARING IS THE REAL ONE NOW (see TRUCK.gearRatios / diffRatio): Powerglide 1.82 / 1.00,
+  // 6.20 axle x 3.52 planetary hubs = 21.82:1, 66 in tyres. 7,600 rpm in 2nd = 68.4 mph, in 1st
+  // = 37.6 mph; cruise at 30 mph is 3,336 rpm in 2nd, 6,072 in 1st.
   ctrl.mTransmission.mShiftUpRPM = SHIFT_UP_RPM;
   ctrl.mTransmission.mShiftDownRPM = SHIFT_DOWN_RPM;
   ctrl.mTransmission.mSwitchTime = GEAR_SWITCH_TIME;

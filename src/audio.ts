@@ -187,7 +187,7 @@ export interface AudioDebug extends UnlockDebug {
   built: boolean;
 }
 
-const REDLINE_RPM = 7000;
+const REDLINE_RPM = TRUCK.maxRPM;
 /** Rev-limiter bounce rate on the native path (the worklet has its own, LIM_HZ in its LIM_*). */
 const LIMITER_HZ = 5;
 const MAX_ONESHOTS_PER_WINDOW = 8;

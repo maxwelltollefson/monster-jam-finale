@@ -123,7 +123,7 @@ export const FALLBACK_TUNING: TruckTuning = {
   tirePressureFront: 8,
   tirePressureRear: 8,
   engineTorqueScale: 1,
-  finalDrive: 21.7,
+  finalDrive: 21.82,
   cgOffset: -0.14,
   massScale: 1,
 };

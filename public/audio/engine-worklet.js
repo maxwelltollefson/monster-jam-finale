@@ -71,8 +71,8 @@ const BANK_A = [1, 3, 5, 7];
 
 /** Hard ceiling on simultaneously decaying firing pulses. */
 const MAX_VOICES = 16;
-/** Rev limiter starts cutting fuel here (the truck's Jolt engine redlines at 7000). */
-const REDLINE_RPM = 7000;
+/** Rev limiter starts cutting fuel here (matches TRUCK.maxRPM in src/truck.ts). */
+const REDLINE_RPM = 7600;
 /** Fuel cut engages just under redline, exactly where the old hard chop started. */
 const LIMIT_ON_RPM = REDLINE_RPM * 0.965;
 

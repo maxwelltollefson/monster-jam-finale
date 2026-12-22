@@ -113,13 +113,15 @@ export const DAMAGE = {
   },
 
   // ---------------------------------------------------------------- engine ----
-  // Over-rev: every limiter hit (the fuel cut that bounces the rpm off 7000) adds wear, and
-  // sitting above 6450 rpm at full throttle adds heat as well.
+  // Over-rev: every limiter hit (the fuel cut that bounces the rpm off 7600) adds wear, and
+  // sitting above 7000 rpm at full throttle adds heat as well.
   engine: {
     hitWear: 0.0014,      // per limiter hit  => 7 hits + 1 s of over-rev per 2 s of pinned throttle
                           // in the air = 0.0060/s, so 167 s of it fails the engine (measured; was
                           // 0.0166/s = 61 s before the retune)
-    revRpm: 6450,         // sustained over-rev starts here (just under the 7000 redline)
+    revRpm: 7000,         // sustained over-rev starts here (the SAME 0.92 of the redline it was:
+                          // 6450 of 7000 before the engine went to a 7600 rpm limiter, 0.921 x
+                          // 7600 = 7000 — so the wear model did not move, only the rpm it names)
     loadThr: 0.90,        // ...at this pedal (only a genuinely pinned throttle cooks it)
     overrevRate: 0.0022,  // wear per second of sustained over-rev (was 0.0043)
     fxLo: 0.34,           // wear where the misfire starts

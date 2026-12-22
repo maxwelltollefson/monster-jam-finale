@@ -30,6 +30,8 @@
  * and the caller keeps the pure synthesiser — the game never loses its engine note.
  */
 
+import { TRUCK } from './truck';
+
 export interface SampleBandSpec {
   /** Band label (also the file stem: `band-<name>.wav`). */
   name: string;
@@ -158,7 +160,7 @@ export class SampleBank {
     // sub-200 Hz leakage raised the noise floor around an 80 Hz firing line and halved the
     // firing-line dominance). It opens up with revs and load, where the recording is what makes
     // the note sound like a real engine instead of a synth.
-    const rn = Math.min(1, r / 7000);
+    const rn = Math.min(1, r / TRUCK.maxRPM);
     const want = this.muted ? 0 : this.trim * BANK_LEVEL * (0.16 + 0.44 * ld + 0.36 * rn);
 
     for (let i = 0; i < n; i++) {
