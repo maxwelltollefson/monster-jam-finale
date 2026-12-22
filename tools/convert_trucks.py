@@ -46,7 +46,14 @@ What the body pass does:
     and lights atlases - so the default livery IS the neutral base the runtime overwrites
   * downscales every image to <= 1024 px, exports as JPEG
   * scales the body so its longest horizontal axis is 5.18 m (17 ft), centres it in X/Z
-    and drops the bottom to y = 0
+    and drops the ROCKER (its sill, which the pack authors PACK_ROCKER_Z above the ground)
+    to y = 0 - that is where the runtime pins the body datum (TRUCK.bodyBottom, and both
+    src/trucks.ts normaliseBody and src/garage.ts normalizeInto re-base the body on its
+    lowest vertex).  A source whose lowest geometry is not the sill names it: `dropParts`
+    leaves whole parts out (the Spider-Man body's wheel-hub discs), `trimBelow` deletes
+    loose islands under a source height (the JCB's step ladder, which the pack hangs off
+    its chassis).  Both existed and both lifted the shell off the chassis - 1.327 m for
+    Spider-Man, 0.304 m for the JCB
   * decimates to <= 60000 tris and writes bodies/<family>/body.glb
 """
 import base64
@@ -88,6 +95,17 @@ TEX_SIZE = 1024            # max image edge after downscale
 MAX_TRIS = 60000
 MAX_BYTES = 6 * 1000 * 1000
 JPEG_QUALITY = 88
+
+# The height of the body's rocker (sill) above the ground in the pack's own vehicle frame.
+# Every body in BMChassisPack is authored Z-up with z = 0 on the ground, so the rocker lands
+# at the same height in every source model: 1.807 m in the Spider-Man DTS, 1.826 m in the
+# 1951 Ford Panel Van DAE, 1.784 m in the 2017 Shark DAE.  That is why the runtime pins the
+# body datum at TRUCK.bodyBottom = 1.80 m (src/heroModel.ts): dropping the body's rocker on
+# y = 0 puts it back on the chassis.
+# Nothing below does arithmetic with it: the export drops the body's own LOWEST VERTEX, which
+# is the rocker for every family whose source has nothing hanging under the sill.  The two that
+# did are fixed at the source instead - see dropParts / trimBelow in FAMILIES.
+PACK_ROCKER_Z = 1.80
 
 # ---------------------------------------------------------------------------
 # Body families.  `id` is the family key used in URLs and in the catalog; `dts` is the
@@ -233,6 +251,15 @@ FAMILIES = [
         "skinMats": ["BM_Body_2024CustomBackhoe"],
         "label": "JCB Digatron",
         "skin": "2024CustomBackhoe/BM_Skin_JCBDigatron_2025_b.color.dds",
+        # The bodyside ships the truck's tread-plate step ladder - two 0.30 x 0.54 m pads and
+        # their rail, at |x| 0.88..1.18 - hanging at source z 1.276..1.336, 0.30 m UNDER the cab
+        # sill (1.576) with no geometry at all in the gap: the pack hangs it off the chassis,
+        # which the game builds itself.  The export anchors on the lowest vertex and both
+        # src/trucks.ts normaliseBody and src/garage.ts normalizeInto re-base on the bounding
+        # box, so the ladder was the anchor and the whole shell rode 0.300 m x the 1.014 export
+        # scale = 0.304 m above the datum (sill 0.710 m above it against 0.410 for every other
+        # truck).  Trim it and the sill becomes the anchor, exactly like the other 24 families.
+        "trimBelow": 1.55,
         "note": ("The 2024 Custom Backhoe - JCB Digatron's construction-machine body (loader "
                  "arms and bucket over a cab). Ships as a .dae. The livery also paints a second "
                  "slot (BM_Body_2024CustomBackhoe_Glass) which is not swapped at runtime, so the "
@@ -439,6 +466,15 @@ FAMILIES = [
         "skinMats": ["BM_body_2023CustomSpider"],
         "label": "Spider-Man",
         "skin": "2023CustomSpider/BM_Skin_SpiderMan2023.dds",
+        # The DTS carries its own wheel decoration on top of the body: four
+        # BM_Wheel_SpiderInsert hub discs (thin 0.6 m rings at |x| 1.63, z 0.56..1.18).  The game
+        # draws wheels from convert_wheels.py and its wheelbase (3.05 m) does not match the
+        # pack's (3.93 m), so the discs are not body shell - and left in they reached z 0.561,
+        # 1.246 m under the shell's floor (1.807 m).  The export drops the LOWEST VERTEX onto
+        # the datum, so that 1.246 m became the shell sitting 1.327 m (x the 1.065 export
+        # scale) above the chassis: measured in the garage, shell floor 1.737 m root-space
+        # against 0.410 for every other body.
+        "dropParts": ["BM_Wheel_SpiderInsert"],
         # The pack's SpiderMan2023 preset points BM_Body_2023CustomSpider at the body's OWN BASE
         # MAP (BM_body_2023CustomSpider_b.color.dds - a flat light-grey sheet with no paint on
         # it), so discovering this truck through the preset shipped an unpainted white shell.
@@ -1471,6 +1507,57 @@ def weld_exact_duplicates(meshes, report):
     return merged
 
 
+def trim_below(meshes, z, report):
+    """Delete every loose island that hangs under `z` (source frame, Z-up metres).
+
+    The export drops the LOWEST VERTEX onto the body datum, and both the runtime
+    (src/trucks.ts normaliseBody) and the garage (src/garage.ts normalizeInto) re-base on the
+    bounding box bottom, so geometry hanging under the body's rocker (its sill) lifts the whole
+    shell by that much.  This is for the bodies that ship a part mounted on the pack's CHASSIS
+    rather than on the shell: the JCB's tread-plate step ladder (two pads and their rail) hangs
+    from z 1.276 to the sill at 1.576 with nothing at all in the gap, and it was the ladder,
+    not the sill, that the export anchored on.  Whole islands only, so a part welded to the
+    shell is never cut in half - and no island is left dangling below the line.
+    """
+    import bmesh
+    dropped = 0
+    parts = 0
+    for o in meshes:
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        bm.verts.ensure_lookup_table()
+        seen = set()
+        kill = []
+        for v in bm.verts:
+            if v.index in seen:
+                continue
+            stack = [v]
+            comp = []
+            seen.add(v.index)
+            while stack:
+                cur = stack.pop()
+                comp.append(cur)
+                for e in cur.link_edges:
+                    other = e.other_vert(cur)
+                    if other.index not in seen:
+                        seen.add(other.index)
+                        stack.append(other)
+            if min(c.co.z for c in comp) < z:
+                kill.extend(comp)
+        if kill:
+            bmesh.ops.delete(bm, geom=kill, context='VERTS')
+            bm.to_mesh(o.data)
+            o.data.update()
+            dropped += len(kill)
+            parts += 1
+        bm.free()
+    if dropped:
+        report["notes"].append("trimmed %d vertices (whole islands reaching below z %.3f m) from "
+                               "%d part(s) so the rocker is the lowest geometry" %
+                               (dropped, z, parts))
+    return dropped
+
+
 def convert(family_id):
     """Export one shared body GLB: public/assets/models/trucks/bodies/<family>/body.glb."""
     fam = FAMILY_BY_ID.get(family_id)
@@ -1504,11 +1591,34 @@ def convert(family_id):
     report["meshes"] = len(meshes)
     report["tris_raw"] = tri_count(meshes)
 
+    # ---- drop parts that are not body shell ---------------------------------
+    # Some source bodies ship geometry that is not the painted shell (the 2023 Custom Spider
+    # carries four BM_Wheel_SpiderInsert hub discs).  Left in, a part that reaches below the
+    # rocker drags the bounding box down with it, and since the placement below drops the
+    # lowest vertex onto the datum that lifts the whole shell off the chassis.
+    drops = fam.get("dropParts") or []
+    if drops:
+        kept = []
+        for o in meshes:
+            if any(o.name.startswith(pat) for pat in drops):
+                report["notes"].append("%s dropped: not body shell" % o.name)
+                bpy.data.objects.remove(o, do_unlink=True)
+            else:
+                kept.append(o)
+        meshes = kept
+        report["meshes"] = len(meshes)
+        report["tris_raw"] = tri_count(meshes)
+
     rebuild_materials(fam, bodydir, skin_path, report)
 
     # ---- normalise orientation / scale / placement --------------------------
     bake_world_transforms(meshes)
     bpy.context.view_layer.update()
+    trim = fam.get("trimBelow")
+    if trim is not None:
+        trim_below(meshes, float(trim), report)
+        report["tris"] = tri_count(meshes)
+        bpy.context.view_layer.update()
     mn, mx = bbox_of(meshes)
     size = [mx[i] - mn[i] for i in range(3)]
     report["size_raw"] = [round(v, 4) for v in size]

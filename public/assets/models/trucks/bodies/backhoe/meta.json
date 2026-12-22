@@ -9,8 +9,8 @@
     ],
     "bodySource": "2024CustomBackhoe/2024CustomBackhoe.dae",
     "lengthM": 5.18,
-    "tris": 29576,
-    "bytes": 1714792,
+    "tris": 28468,
+    "bytes": 1644760,
     "note": "The 2024 Custom Backhoe - JCB Digatron's construction-machine body (loader arms and bucket over a cab). Ships as a .dae. The livery also paints a second slot (BM_Body_2024CustomBackhoe_Glass) which is not swapped at runtime, so the glass keeps the JCBDigatron_Glass_2024 map baked into the GLB."
   },
   "report": {
@@ -32,21 +32,23 @@
         "mode": "glass"
       }
     ],
-    "notes": [],
+    "notes": [
+      "trimmed 1500 vertices (whole islands reaching below z 1.550 m) from 2 part(s) so the rocker is the lowest geometry"
+    ],
     "meshes": 11,
     "tris_raw": 29576,
+    "tris": 28468,
     "size_raw": [
       2.5237,
       5.1101,
-      2.1889
+      1.8793
     ],
     "size_scaled": [
       2.5582,
       5.18,
-      2.2188
+      1.905
     ],
     "scale": 1.013669,
-    "tris": 29576,
     "shell_culled": [],
     "images": [
       {
@@ -73,8 +75,8 @@
       }
     ],
     "glb": {
-      "tris": 29576,
-      "verts": 40361,
+      "tris": 28468,
+      "verts": 38380,
       "materials": [
         {
           "name": "BM_Body_2024CustomBackhoe",
@@ -118,14 +120,14 @@
         ],
         "max": [
           1.2791,
-          2.2188,
+          1.905,
           2.59
         ]
       },
-      "bytes": 1714792,
-      "binBytes": 1703916
+      "bytes": 1644760,
+      "binBytes": 1633876
     },
-    "bytes": 1714792,
+    "bytes": 1644760,
     "blend": [],
     "over_budget": {
       "bytes": false,
