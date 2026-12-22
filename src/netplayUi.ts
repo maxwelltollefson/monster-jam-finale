@@ -99,7 +99,7 @@ function css(): string {
    sits on the truck the way a centred panel would */
 #${WATCH_ID} { position: fixed; inset: 0; z-index: 24; pointer-events: none;
   display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 6px;
-  padding: calc(8px + var(--safe-t)) calc(8px + var(--safe-r)) calc(10px + var(--safe-b)) calc(8px + var(--safe-l)); }
+  padding: calc(8px + var(--safe-t)) calc(8px + var(--safe-r)) calc(54px + var(--safe-b)) calc(8px + var(--safe-l)); }
 #${WATCH_ID}.hidden { display: none; }
 #${WATCH_ID} .wEnd { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 /* the watcher's own truck is parked: nothing of the driving HUD applies to it */

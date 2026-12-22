@@ -523,11 +523,11 @@ export class NetSession {
   // ---------------------------------------------------------------- lifecycle ---
 
   /** HOST: open a room with a fresh code and start advertising it. */
-  host(code = randomCode()): string {
+  host(code = randomCode(), keepId = ''): string {
     this.close(true);
     this.role = 'host';
     this.code = normCode(code);
-    this.myId = 'h' + Math.random().toString(36).slice(2, 8);
+    this.myId = keepId || ('h' + Math.random().toString(36).slice(2, 8));
     // a device that never typed a driver name still needs a name the OTHER screen can label it
     // with — HOST / GUEST, so the two devices are never both called "YOU"
     this.myName = this.h.myName() || 'HOST';
@@ -541,13 +541,13 @@ export class NetSession {
   }
 
   /** GUEST: join the room `code` (dialling the same topic). */
-  join(code: string): boolean {
+  join(code: string, keepId = ''): boolean {
     const c = normCode(code);
     if (c.length < CODE_LEN) return false;
     this.close(true);
     this.role = 'guest';
     this.code = c;
-    this.myId = 'g' + Math.random().toString(36).slice(2, 8);
+    this.myId = keepId || ('g' + Math.random().toString(36).slice(2, 8));
     this.myName = this.h.myName() || 'GUEST';
     this.openLink();
     this.state = 'joining';
@@ -680,8 +680,10 @@ export class NetSession {
   private onJoin(env: Envelope, role: NetRole): void {
     if (this.role !== 'host' || role !== 'guest') return;
     this.joinsSeen++;
-    if (this.peerId && this.peerId !== env.f) {
-      // another device is trying the same code: tell it the room is taken
+    if (this.peerId && this.peerId !== env.f && !this.peerLost) {
+      // a second device trying the same code: tell it the room is taken. (A peer that went
+      // silent has given its seat up, and a guest that reloaded keeps its own id, so neither of
+      // those is turned away.)
       this.send({ t: 'busy' }, 1);
       return;
     }
@@ -1324,7 +1326,7 @@ export class NetSession {
 /** The key the pairing is remembered under, so a reload (or a tab restore) rejoins the room. */
 export const SESSION_KEY = 'mj-net-session-v1';
 
-interface SavedSession { role: NetRole; code: string; mode: NetMode }
+interface SavedSession { role: NetRole; code: string; mode: NetMode; id?: string }
 
 function saveSession(s: SavedSession | null): void {
   try {
@@ -1339,7 +1341,7 @@ function loadSession(): SavedSession | null {
     if (!raw) return null;
     const o = JSON.parse(raw) as SavedSession;
     if (!o || (o.role !== 'host' && o.role !== 'guest') || !o.code) return null;
-    return { role: o.role, code: normCode(o.code), mode: o.mode === 'race' ? 'race' : 'freestyle' };
+    return { role: o.role, code: normCode(o.code), mode: o.mode === 'race' ? 'race' : 'freestyle', id: String(o.id || '') };
   } catch { return null; }
 }
 
@@ -1410,7 +1412,8 @@ export function createNetplay(hooks: NetplayHooks): NetplayApi {
         && session.trackId !== hooks.track().id && now - trackSwitchAt > 4000
         && (session.phase === 'lobby')) {
         trackSwitchAt = now;
-        saveSession({ role: 'guest', code: session.code, mode: session.mode });
+        // the id rides along: after the reload the host must recognise this as the SAME guest
+        saveSession({ role: 'guest', code: session.code, mode: session.mode, id: session.myId });
         hooks.switchTrack(session.trackId);
         return;
       }
@@ -1446,8 +1449,8 @@ export function createNetplay(hooks: NetplayHooks): NetplayApi {
     resume(): boolean {
       const saved = loadSession();
       if (!saved) return false;
-      if (saved.role === 'host') session.host(saved.code);
-      else session.join(saved.code);
+      if (saved.role === 'host') session.host(saved.code, saved.id || '');
+      else session.join(saved.code, saved.id || '');
       if (saved.role === 'host') session.mode = saved.mode;
       session.open = true;
       ui.render();
