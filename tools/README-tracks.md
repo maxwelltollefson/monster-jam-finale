@@ -159,11 +159,16 @@ zip is 500-800 MB. What a track brings is its dirt, its paint, its ramps, its pr
 | `atlanta-2009-racing` | Atlanta 2009 Racing | 279 × 184 @ 0.5 m | 3.8 m | 32 | 28 | 183 |
 | `atlanta-25-freestyle` | Atlanta 2025 Freestyle | 598 × 71 @ 0.78 m | 2.7 m | 4 | 8 | 641 |
 | `las-vegas-fs-mania` | Las Vegas Freestyle Mania | 352 × 138 @ 0.75 m | 9.5 m | 444 | 0 | 880 |
+| `mj-detroit-2022-freestyle` | MJ Detroit 2022 Freestyle | 297 × 172 @ 0.5 m | 4.8 m | 0 | 2 | 627 |
+| `mj-detroit-2022-racing` | MJ Detroit 2022 Racing | 297 × 172 @ 0.5 m | 4.8 m | 0 | 2 | 512 |
 
-`allegiant2026` is the baked track the game shipped with (`--adopt-legacy`); the other eight were
+`allegiant2026` is the baked track the game shipped with (`--adopt-legacy`); the other ten were
 imported from the zips in Downloads. `WorldFinals25.zip`, `Allegiant2026Fall.zip` and
 `Atlanta2009.zip` each hold two levels, so each gives two tracks — the Racing layouts are two-lane
-courses built from the same stadium.
+courses built from the same stadium. `MJ_Detroit_2022.zip` also holds two levels (`...F` /
+`...R`) but NEITHER has a `DragTriggersL/R` group (no `startTrig`/`finishTrig` anywhere), so no
+`racing.json` can be derived and both rows are freestyle arenas; authoring a race route for the R
+layout would mean `tools/build_race_lanes.py`.
 
 ### Levels that trip the importer (all fixed generically, re-run `--auto` to reproduce)
 
@@ -191,6 +196,26 @@ courses built from the same stadium.
   (measured: block bottom vs terrain under it, median −0.13 m) — so the group name is only
   organisation, not visibility, and the blocks are placed like any other prop. Honour the flag,
   never the folder name.
+- **A level name that ends in a lone layout letter** (`MJ_Detroit_2022F` + `...R`). `TOKEN_RE` had
+  no alternative for a short CAPS token that is not followed by lowercase, so the trailing letter
+  was dropped and BOTH levels kebabed to `detroit-2022` — the second import silently overwrote the
+  first and left one track on disk holding the other level's data. Now the token survives
+  (`mj-detroit-2022-f`) and `layout_initials()` expands a lone `F`/`R` into
+  `Freestyle`/`Racing` for the id and the display name when the same zip ships the sibling layout
+  (`mj-detroit-2022-freestyle` / "MJ Detroit 2022 Freestyle"). `import_zip` also refuses to run
+  when two levels of one zip resolve to the same id, instead of overwriting.
+- **Wrecks parked in a group other than `SpawnedVehicles`.** Detroit has no `SpawnedVehicles`
+  group at all: its two `CookiesCrushCars` sit in `Daes`, beside the prop stash. `parse_level.py`
+  now reads the other groups ONLY when `SpawnedVehicles` is absent, so Atlanta 2009's 29 spare cars
+  in `busstack` / `racingcars` stay ignored and every other track's `vehicles.json` is unchanged.
+  `cookiescrushcars` is in `WRECK_JBEAMS` (it is the Cookies crush-car pack the game already
+  ships) — without that the arena skips those placements as hero trucks.
+- **A prop mesh that is really a parts stash.** `BMJ_Props.dae` (23,132 tris, 121.7 × 3.4 × 60.8 m)
+  is rejected as level art, which is right: measured per material, only the `8Pack_Tires` stack is
+  inside the field (x 8.4..9.6, z −26.3..−22.3), the pipes run 42 m past the east edge and the
+  trench boxes / both BF ramps sit 8–16 m outside the cropped field, floating 1.2–3.7 m above the
+  dirt (authored at the placement origin's height). Detroit therefore places 0 props and its course
+  is the sculpted dirt plus 627 painted DecalRoads.
 
 ## Tooling it reuses
 

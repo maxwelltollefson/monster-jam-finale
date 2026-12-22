@@ -98,7 +98,10 @@ YAW_CONVENTION = (
 )
 
 # Vehicles: what is a wreck (crush car) and what is a hero truck we must not duplicate.
-WRECK_JBEAMS = {"simple_traffic"}
+# `cookiescrushcars` is the Cookies crush-car pack the game already ships (COOKIE_POOL in
+# src/crush.ts): MJ_Detroit_2022F parks two of them as wrecks, and a jBeam that is not in this set
+# is treated as a driveable hero truck and skipped by the arena.
+WRECK_JBEAMS = {"simple_traffic", "cookiescrushcars"}
 HERO_HINTS = ("monster", "grave_digger", "bigfoot", "max_d", "megalodon", "son_uva",
               "mt_", "meg", "crt_", "monsterjam", "monster_jam")
 
@@ -428,46 +431,59 @@ def parse_level(zip_path, level, floor_override=None):
         decal_group_counts[g] = n
 
     # ---- vehicles -----------------------------------------------------------------------
+    # `SpawnedVehicles` is where a level keeps the layout it wants driven and wrecked. A level
+    # that ships NO such group keeps its vehicles wherever the author parked them
+    # (MJ_Detroit_2022F puts its two CookiesCrushCars in `Daes`, beside the prop stash), so only
+    # then are the other groups read. A level WITH SpawnedVehicles is read exactly as before:
+    # Atlanta 2009 also parks 29 spare cars in `busstack` / `racingcars` that are not wrecks.
+    if items.get("SpawnedVehicles"):
+        veh_groups = [("SpawnedVehicles", items["SpawnedVehicles"])]
+    else:
+        veh_groups = [(g, items[g]) for g in sorted(items)
+                      if any(x.get("class") == "BeamNGVehicle" for x in items[g])]
     vehicles, veh_points = [], []
-    for i, o in enumerate(items.get("SpawnedVehicles", [])):
-        if o.get("class") != "BeamNGVehicle":
-            continue
-        jbeam = o.get("jBeam") or ""
-        yaw, fwd, why = yaw_from_matrix(o.get("rotationMatrix"))
-        pos3 = to_three(o.get("position"), floor)
-        col = o.get("color") or []
-        rgb = [round(min(1.0, max(0.0, float(c))), 4) for c in col[:3]] if len(col) >= 3 else None
-        srgb = None
-        if rgb:
-            srgb = [round(min(1.0, max(0.0, (c * 12.92) if c <= 0.0031308
-                                            else 1.055 * (c ** (1 / 2.4)) - 0.055)), 4)
-                    for c in rgb]
-        hero, hero_why = classify_vehicle(jbeam, o.get("name") or "")
-        e = {
-            "pos": [r4(v) for v in pos3],
-            "yawDeg": None if yaw is None else r2(yaw),
-            "model": jbeam,
-            "color": rgb,
-            "idx": len(vehicles),
-            "name": o.get("name") or "",
-            "hero": hero,
-            "variant": vehicle_variant(o.get("partConfig") or ""),
-            "palette": [[round(min(1.0, max(0.0, float(c))), 4) for c in p[:3]]
-                        for p in (o.get("colorPalette0"), o.get("colorPalette1"))
-                        if isinstance(p, (list, tuple)) and len(p) >= 3],
-        }
-        if srgb:
-            e["colorSrgb"] = srgb
-        if len(col) >= 4:
-            e["colorRaw"] = [r4(c) for c in col[:4]]              # BeamNG keeps a 4th "paint amount"
-        if fwd is not None:
-            e["forward"] = [r4(v) for v in fwd]
-        if why:
-            e["yawNote"] = why
-        if hero:
-            e["heroReason"] = hero_why
-        vehicles.append(e)
-        veh_points.append(pos3)
+    for grp, objs in veh_groups:
+        for o in objs:
+            if o.get("class") != "BeamNGVehicle":
+                continue
+            jbeam = o.get("jBeam") or ""
+            yaw, fwd, why = yaw_from_matrix(o.get("rotationMatrix"))
+            pos3 = to_three(o.get("position"), floor)
+            col = o.get("color") or []
+            rgb = [round(min(1.0, max(0.0, float(c))), 4) for c in col[:3]] if len(col) >= 3 else None
+            srgb = None
+            if rgb:
+                srgb = [round(min(1.0, max(0.0, (c * 12.92) if c <= 0.0031308
+                                                else 1.055 * (c ** (1 / 2.4)) - 0.055)), 4)
+                        for c in rgb]
+            hero, hero_why = classify_vehicle(jbeam, o.get("name") or "")
+            e = {
+                "pos": [r4(v) for v in pos3],
+                "yawDeg": None if yaw is None else r2(yaw),
+                "model": jbeam,
+                "color": rgb,
+                "idx": len(vehicles),
+                "name": o.get("name") or "",
+                "hero": hero,
+                "variant": vehicle_variant(o.get("partConfig") or ""),
+                "palette": [[round(min(1.0, max(0.0, float(c))), 4) for c in p[:3]]
+                            for p in (o.get("colorPalette0"), o.get("colorPalette1"))
+                            if isinstance(p, (list, tuple)) and len(p) >= 3],
+            }
+            if grp != "SpawnedVehicles":       # only written when the group is not the usual one
+                e["group"] = grp
+            if srgb:
+                e["colorSrgb"] = srgb
+            if len(col) >= 4:
+                e["colorRaw"] = [r4(c) for c in col[:4]]              # BeamNG keeps a 4th "paint amount"
+            if fwd is not None:
+                e["forward"] = [r4(v) for v in fwd]
+            if why:
+                e["yawNote"] = why
+            if hero:
+                e["heroReason"] = hero_why
+            vehicles.append(e)
+            veh_points.append(pos3)
 
     by_model = {}
     for v in vehicles:

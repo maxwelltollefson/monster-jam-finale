@@ -1,0 +1,112 @@
+{
+ "id": "mj-detroit-2022-racing",
+ "name": "MJ Detroit 2022 Racing",
+ "sourceZip": "MJ_Detroit_2022.zip",
+ "sourceLevel": "MJ_Detroit_2022R",
+ "importedAt": "2026-12-22T05:23:01",
+ "floorElevation": 40.0,
+ "cell": 0.5,
+ "cols": 297,
+ "rows": 172,
+ "bounds": {
+  "minX": -71.0,
+  "maxX": 77.0,
+  "minZ": -43.5,
+  "maxZ": 42.0
+ },
+ "spawn": {
+  "x": 9.5,
+  "y": 2.051,
+  "z": 6.0
+ },
+ "relief": {
+  "min": 0.0,
+  "max": 4.794
+ },
+ "terrainBlock": "levels/MJ_Detroit_2022R/main/MissionGroup/BaseAssets/items.level.json",
+ "squareSize": 0.125,
+ "maxHeight": 255.0,
+ "stadium": {
+  "cx": 3.0,
+  "cz": -0.75,
+  "a": 76.5,
+  "b": 45.25,
+  "n": 16,
+  "margin": 2.5,
+  "kind": "superellipse",
+  "generatedBy": "tools/import_track.py",
+  "note": "the arena builds this track's stadium from this block (src/stadium.ts): a superellipse that encloses the dirt footprint, with `margin` metres of apron between the dirt edge and the inner barrier."
+ },
+ "grid": {
+  "cell": 0.5,
+  "vertexBudget": 60000,
+  "cropSamples": [
+   1472,
+   2659,
+   1704,
+   2391
+  ],
+  "clamped": false
+ },
+ "counts": {
+  "props": 0,
+  "propModels": 0,
+  "vehicles": 2,
+  "decals": 512,
+  "decalTiles": 13
+ },
+ "report": {
+  "footprint": "1809 of 1874 ground-evidence points (decal nodes + vehicles + props on the floor), densest 8 m cluster",
+  "propsConverted": [
+   {
+    "model": "blankmap_backdrop",
+    "tris": 14100,
+    "sizeM": [
+     4776.013,
+     71.155,
+     4776.012
+    ],
+    "bytes": 402052
+   },
+   {
+    "model": "bmj_props",
+    "tris": 23132,
+    "sizeM": [
+     121.671,
+     3.387,
+     60.825
+    ],
+    "bytes": 854340
+   }
+  ],
+  "propsFailed": [],
+  "art": [
+   {
+    "shape": "/levels/mj_detroit_2022r/art/assets/Track Starter222.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/mj_detroit_2022r/art/assets/Col/Det_COL.dae",
+    "status": "skipped: too large to convert",
+    "bytes": 53466996
+   },
+   {
+    "shape": "/levels/MJ_Detroit_2022R/art/assets/Detroit_26/Detroit_26.dae",
+    "status": "skipped: too large to convert",
+    "bytes": 96853642
+   },
+   {
+    "shape": "blankmap_backdrop",
+    "status": "level art (14100 tris, [4776.013, 71.155, 4776.012] m) - converted, not placed"
+   },
+   {
+    "shape": "bmj_props",
+    "status": "level art (23132 tris, [121.671, 3.387, 60.825] m) - converted, not placed"
+   }
+  ],
+  "decals": {
+   "ok": true,
+   "error": null
+  }
+ }
+}

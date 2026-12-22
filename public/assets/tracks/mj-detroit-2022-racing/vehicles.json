@@ -1,0 +1,163 @@
+{
+ "frame": "beamng_xyz_zup -> three_xyz_yup: (x, z, -y)",
+ "floorElevation": 40.0,
+ "floorSource": "cli --floor",
+ "yawConvention": "Torque rotationMatrix is row-major; row0 = world image of local +X (the long axis of the MJTrackPropPack meshes). yawDeg = degrees(atan2(row0.y, row0.x)) in BeamNG XY, which equals three.js rotation.y under the (x, z, -y) mapping (positive yaw turns +X toward BeamNG +Y = three -Z). Missing/identity matrix -> 0.",
+ "source": {
+  "zip": "MJ_Detroit_2022.zip",
+  "level": "MJ_Detroit_2022R",
+  "groupPrefix": "levels/MJ_Detroit_2022R/main/MissionGroup/"
+ },
+ "count": 2,
+ "byModel": {
+  "CookiesCrushCars": 2
+ },
+ "heroCount": 0,
+ "vehicles": [
+  {
+   "pos": [
+    -24.8289,
+    2.7975,
+    -1.9238
+   ],
+   "yawDeg": -179.39,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.4745,
+    0.4745,
+    0.4745
+   ],
+   "idx": 0,
+   "name": "clone",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "group": "Daes",
+   "colorSrgb": [
+    0.7183,
+    0.7183,
+    0.7183
+   ],
+   "colorRaw": [
+    0.4745,
+    0.4745,
+    0.4745,
+    1.0
+   ],
+   "forward": [
+    -0.9999,
+    -0.0106,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    -22.5832,
+    2.5137,
+    -1.9464
+   ],
+   "yawDeg": -179.39,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.475,
+    0.475,
+    0.475
+   ],
+   "idx": 1,
+   "name": "clone1",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "group": "Daes",
+   "colorSrgb": [
+    0.7186,
+    0.7186,
+    0.7186
+   ],
+   "colorRaw": [
+    0.475,
+    0.475,
+    0.475,
+    1.2
+   ],
+   "forward": [
+    -0.9999,
+    -0.0106,
+    0.0
+   ]
+  }
+ ],
+ "bbox": {
+  "min": [
+   -24.8289,
+   2.5137,
+   -1.9464
+  ],
+  "max": [
+   -22.5832,
+   2.7975,
+   -1.9238
+  ],
+  "size": [
+   2.2458,
+   0.2838,
+   0.0226
+  ],
+  "center": [
+   -23.706,
+   2.6556,
+   -1.9351
+  ]
+ },
+ "bboxPropsAndVehicles": {
+  "min": [
+   -24.8289,
+   2.5137,
+   -1.9464
+  ],
+  "max": [
+   -22.5832,
+   2.7975,
+   -1.9238
+  ],
+  "size": [
+   2.2458,
+   0.2838,
+   0.0226
+  ],
+  "center": [
+   -23.706,
+   2.6556,
+   -1.9351
+  ]
+ },
+ "bboxProps": null,
+ "notes": [
+  "'pos' is the authored BeamNG origin with the 40.0000 m floor elevation subtracted, so y is height above the dirt plane and NOT necessarily 0 (cars sit up to ~1.1 m above it on the banks). The converted crush-car GLBs have their base at y = 0, so use y = 0 (or sample the terrain) if the base is already at ground level.",
+  "'color' is the authored BeamNG paint (linear RGB, 0..1 clamped); 'colorSrgb' is the sRGB-encoded equivalent for direct use as a three.js material color.",
+  "'hero' marks non-wreck vehicles; skip those when instancing crush cars. Nothing in this level is tagged hero (all 4 are simple_traffic, MonsterTruckAssets is empty).",
+  "'idx' is the 0-based order in SpawnedVehicles/items.level.json."
+ ]
+}

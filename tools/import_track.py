@@ -110,7 +110,14 @@ except Exception:
     pass
 
 TER_RE = re.compile(r"^levels/([^/]+)/([^/]+)\.ter$", re.I)
-TOKEN_RE = re.compile(r"[A-Z]+(?=[A-Z][a-z]|\d)|[A-Z]?[a-z]+|\d+")
+# Tokens of a level name. The last alternative is what keeps a short CAPS token that is not
+# followed by lowercase - `MJ_Detroit_2022F` -> MJ, Detroit, 2022, F. Without it the trailing
+# letter was dropped, so `MJ_Detroit_2022F` and `MJ_Detroit_2022R` both kebabed to `detroit-2022`
+# and the second import silently overwrote the first (one track on disk instead of two).
+TOKEN_RE = re.compile(r"[A-Z]+(?=[A-Z][a-z]|\d)|[A-Z]?[a-z]+|\d+|[A-Z]+(?![a-z])")
+# A level name ending in a lone layout letter, when the same zip ships the sibling layout:
+# BeamNG's Monster Jam levels name the freestyle and racing layouts of one stadium `...F`/`...R`.
+LAYOUT_INITIALS = {"F": "Freestyle", "R": "Racing"}
 # glTF export maps Blender (x, y, z) -> (x, z, -y); the same proper rotation takes a BeamNG
 # matrix to three.js: three = M * beamng with M = [[1,0,0],[0,0,1],[0,-1,0]].
 M_FRAME = ((1.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, -1.0, 0.0))
@@ -127,6 +134,29 @@ def pretty(name: str) -> str:
     # ('Atlanta2009freestyle') reads as a title ('Atlanta 2009 Freestyle') while 'Glendale WF
     # Custom Skills' keeps its 'WF' - the player reads this name in the picker and the HUD
     return " ".join(t[:1].upper() + t[1:] for t in TOKEN_RE.findall(name)) or name
+
+
+def layout_initials(level_names) -> dict:
+    """{level: (id, name)} for level names that end in a lone layout letter, sibling present.
+
+    `MJ_Detroit_2022F` + `MJ_Detroit_2022R` are the freestyle and racing layouts of one stadium:
+    the trailing letter is the LAYOUT, not part of the name, and it is only read as one when the
+    same zip ships the other layout (so a level legitimately called `...X` keeps its letter).
+    Expanding it into the id and the display name gives `mj-detroit-2022-freestyle`
+    / 'MJ Detroit 2022 Freestyle' instead of two levels that both kebabed to `detroit-2022`
+    (the second import silently overwrote the first) and a picker name of 'MJ Detroit 2022 F'.
+    """
+    names = list(level_names)
+    out = {}
+    for lvl in names:
+        if len(lvl) < 2 or lvl[-1] not in LAYOUT_INITIALS:
+            continue
+        base, letter = lvl[:-1], lvl[-1]
+        if not any(base + o in names for o in LAYOUT_INITIALS if o != letter):
+            continue
+        word = LAYOUT_INITIALS[letter]
+        out[lvl] = ("%s-%s" % (kebab(base), word.lower()), "%s %s" % (pretty(base), word))
+    return out
 
 
 def r(v, n=4):
@@ -2654,16 +2684,35 @@ def import_zip(zip_path: str, levels: list | None = None, track_id: str | None =
         raise SystemExit("--name names ONE track, but this import covers %d levels (%s) - the "
                          "display name of each comes from its level name"
                          % (len(picking), ", ".join(picking) or "none"))
-    for lvl, ter in found:
-        if levels and lvl not in levels:
-            continue
+    named = layout_initials([l for l, _ in found])
+
+    def id_of(lvl):
         tid = track_id
         if tid and multi:
             tid = "%s-%s" % (track_id, kebab(lvl))
-        # a single-level zip named after the level drops the trailing event word -> shorter id
-        if not tid:
-            tid = kebab(lvl)
-        out.append(import_level(zip_path, lvl, ter, tid, do_props, do_decals, force, name))
+        return tid or (named.get(lvl, (None, None))[0] or kebab(lvl))
+
+    # Two levels of one zip that resolve to ONE id would mean the second import overwrites the
+    # first - that is exactly what happened to MJ_Detroit_2022F/R before the layout letter was
+    # kept (both kebabed to `detroit-2022`, one track left on disk, nothing said). Refuse instead.
+    clash = {}
+    for lvl, _ter in found:
+        if levels and lvl not in levels:
+            continue
+        clash.setdefault(id_of(lvl), []).append(lvl)
+    clash = {k: v for k, v in clash.items() if len(v) > 1}
+    if clash:
+        raise SystemExit(
+            "import_track: %s has %d levels that resolve to the SAME track id: %s - the second "
+            "import would silently overwrite the first. Import them one at a time with --levels "
+            "and an explicit --track-id."
+            % (os.path.basename(zip_path), len(clash),
+               "; ".join("%s <- %s" % (k, ", ".join(v)) for k, v in sorted(clash.items()))))
+    for lvl, ter in found:
+        if levels and lvl not in levels:
+            continue
+        out.append(import_level(zip_path, lvl, ter, id_of(lvl), do_props, do_decals, force,
+                                name or named.get(lvl, (None, None))[1]))
     return out
 
 
@@ -2711,7 +2760,9 @@ def auto_import(do_props: bool = True, do_decals: bool = True, force: bool = Fal
             skipped += 1
             continue
         pending = [(l, t) for l, t in found
-                   if (fn, l) not in have_levels and (fn, kebab(l)) not in have]
+                   if (fn, l) not in have_levels
+                   and (fn, (layout_initials([x for x, _ in found]).get(l, (None, None))[0]
+                             or kebab(l))) not in have]
         if not pending and not force:
             log("  %-40s already imported (%d level%s)"
                 % (fn, len(found), "" if len(found) == 1 else "s"))

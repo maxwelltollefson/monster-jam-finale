@@ -125,5 +125,31 @@
   },
   "source": "LasVegasFSMania.zip",
   "level": "VegasFSMania"
+ },
+ {
+  "id": "mj-detroit-2022-freestyle",
+  "name": "MJ Detroit 2022 Freestyle",
+  "date": "2026-12-22",
+  "bounds": {
+   "minX": -71.0,
+   "maxX": 77.0,
+   "minZ": -43.5,
+   "maxZ": 42.0
+  },
+  "source": "MJ_Detroit_2022.zip",
+  "level": "MJ_Detroit_2022F"
+ },
+ {
+  "id": "mj-detroit-2022-racing",
+  "name": "MJ Detroit 2022 Racing",
+  "date": "2026-12-22",
+  "bounds": {
+   "minX": -71.0,
+   "maxX": 77.0,
+   "minZ": -43.5,
+   "maxZ": 42.0
+  },
+  "source": "MJ_Detroit_2022.zip",
+  "level": "MJ_Detroit_2022R"
  }
 ]
