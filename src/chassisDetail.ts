@@ -704,8 +704,30 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
   const axleParts: THREE.BufferGeometry[] = [];
   const DARK: [number, number, number] = [0.16, 0.17, 0.19];
   const BRIGHT: [number, number, number] = [0.85, 0.87, 0.90];
-  const HALF_BEAM = HALF_TRACK - 0.5;                                      // 0.859 m each way
-  axleParts.push(paint(yCyl(-HALF_BEAM, HALF_BEAM, 0.075, 0.075, 12), ...DARK).rotateZ(Math.PI / 2));
+  // THE BEAM RUNS ALL THE WAY TO THE HUB CENTRE PLANE — THE MIDDLE OF EACH TYRE. It used to
+  // stop at HALF_TRACK - 0.5 m, which drew the tube out to the tyre's inner sidewall only:
+  // measured 50.0 cm short of the wheel centre on all four corners in every pose. The gap was
+  // filled by nothing but the wheel batch's own planetary hub, which STEERS WITH THE WHEEL, so
+  // at full lock its inboard face swung 24 cm off the axle's line and the tube ended in mid-air
+  // — the "axle is not in the middle of the tyre" read. The last half metre is now part of the
+  // axle itself: a knuckle collar at the tyre's inner edge (where a solid axle's kingpin really
+  // sits), a spindle sleeve that plugs into the rim, and an end flange whose outer face lies on
+  // the centre plane, so the axle visibly terminates in the middle of the tyre. update()
+  // stretches the instance's own +X by the live hub span (the hub-to-hub distance grows up to
+  // 6 cm when the axle rolls off level), which keeps that true in every pose; the beam must
+  // still never steer — only the knuckles do.
+  const HALF_BEAM = HALF_TRACK;                                            // 1.3589 m each way
+  const BEAM_R = 0.075;
+  const KNUCKLE_X = 0.86;                                                  // kingpin station
+  axleParts.push(paint(yCyl(-HALF_BEAM + 0.02, HALF_BEAM - 0.02, BEAM_R, BEAM_R, 12), ...DARK).rotateZ(Math.PI / 2));
+  for (const s of [1, -1]) {
+    // knuckle: a fat collar on the tyre's inner sidewall, the pivot the steering turns about
+    axleParts.push(paint(cylAt(new THREE.Vector3(s * (KNUCKLE_X - 0.06), 0, 0), new THREE.Vector3(s * (KNUCKLE_X + 0.07), 0, 0), 0.098, 0.098, 12), ...DARK));
+    // spindle sleeve: continues the beam into the rim (open ends, buried in the collar/flange)
+    axleParts.push(paint(cylAt(new THREE.Vector3(s * (KNUCKLE_X + 0.04), 0, 0), new THREE.Vector3(s * (HALF_BEAM - 0.03), 0, 0), 0.062, 0.054, 10, true), ...BRIGHT));
+    // end flange on the hub centre plane: the axle's visible end is dead centre in the tyre
+    axleParts.push(paint(cylAt(new THREE.Vector3(s * (HALF_BEAM - 0.03), 0, 0), new THREE.Vector3(s * HALF_BEAM, 0, 0), 0.088, 0.082, 12), ...DARK));
+  }
   // centre housing (diff pumpkin) — a lathe about X
   const diff = latheAt([
     [0.075, 0.0], [0.13, 0.03], [0.175, 0.09], [0.185, 0.15],
@@ -788,11 +810,16 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
   // a berm, 15-20 cm on a moderate one).
   //
   // Steering never turns the tube, the diff or the pinion: on a solid axle only the knuckles
-  // pivot about the kingpins, and here the hub carriers are the wheel batch's 12-lug Rockwell
-  // spindles — one instance per hub, already steered by Jolt with each wheel's OWN angle (L and
-  // R independently, which is what a snapped tie rod's wander is). So nothing below rotates the
-  // housing with the steering wheel; the steering LINKAGE is aimed from those same per-wheel
-  // angles, and the driveshaft stays on the diff whatever the wheels are doing.
+  // pivot about the kingpins, and here the knuckles are the AXLE'S OWN: the beam runs out to
+  // the hub centre plane with a collar at the kingpin station (KNUCKLE_X, the tyre's inner
+  // edge) and a spindle sleeve into the rim, all of it inside the one rigid instance, so it
+  // cannot steer however hard the wheel is turned. The wheel batch's 12-lug Rockwell planetary
+  // hub still rides each hub and still steers with its wheel — that is the wheel's own hub, not
+  // the axle, and the axle no longer depends on it to reach the tyre: at full lock the hub's
+  // inboard face swings 24 cm off the axle's line, and the tube used to end short of the wheel
+  // there, in mid-air. So nothing below rotates the housing with the steering wheel; the
+  // steering LINKAGE is aimed from those same per-wheel angles, and the driveshaft stays on the
+  // diff whatever the wheels are doing.
 
   /** Rest planes of the four hubs — the numbers the wheels are built on. */
   const HUB_X = HALF_TRACK;              // 1.3589 m
@@ -918,6 +945,8 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
   /** Each axle's live frame: origin (hub midpoint) and the basis that puts +X on hub-to-hub. */
   const axOrigin = [new THREE.Vector3(), new THREE.Vector3()];
   const axQuat = [new THREE.Quaternion(), new THREE.Quaternion()];
+  /** Each axle's live +X stretch: the hub span over the rest span the beam is authored at. */
+  const axScale = [1, 1];
   /** Live steer angle per corner (radians, + = left), from the wheels themselves. */
   const steerRad = [0, 0, 0, 0];
   /** Tie rod ends, body space (index 0 = the +X front knuckle, 1 = the -X one). */
@@ -955,7 +984,7 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
 
   /** A mount on an axle: axle-space point -> body space, through the live instance frame. */
   const axlePoint = (end: number, lx: number, ly: number, lz: number, out: THREE.Vector3): THREE.Vector3 =>
-    out.set(lx, ly, lz).applyQuaternion(axQuat[end]).add(axOrigin[end]);
+    out.set(lx * axScale[end], ly, lz).applyQuaternion(axQuat[end]).add(axOrigin[end]);
 
   const update = (tel: ChassisTelemetry, _dt = 0, steer = 0): void => {
     // 1. live suspension length per corner, clamped to the truck's own limits
@@ -1013,7 +1042,14 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
       _yA.normalize();
       _zA.crossVectors(_xA, _yA);
       axQuat[end].setFromRotationMatrix(_basis.makeBasis(_xA, _yA, _zA));
-      setInstance(instAxle, end, axOrigin[end], axQuat[end], 1, 1, 1);
+      // The beam is authored to END on the hub centre planes at the rest track. The hubs are
+      // where the wheels are actually drawn, and their span grows with articulation (up to
+      // 6 cm at a full split), so the instance's own +X is stretched by the ratio — the tube's
+      // outer ends then sit EXACTLY on both hub centres, i.e. dead centre in each tyre, in every
+      // pose. Everything authored in axle space scales with it (see axlePoint), so no mount on
+      // the housing comes off it.
+      axScale[end] = l > 1e-5 ? (l * 0.5) / HUB_X : 1;
+      setInstance(instAxle, end, axOrigin[end], axQuat[end], axScale[end], 1, 1);
     }
 
     // 4. shocks: the body aims down from its fixed top eye to the clevis on the tube (which now
@@ -1042,7 +1078,7 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
     for (let i = 0; i < 2; i++) {
       const d = steerRad[i];
       tieEnd[i].set(
-        CORNER_SIDE[i] * TIE_X - TIE_ARM * Math.sin(d),
+        CORNER_SIDE[i] * TIE_X * axScale[0] - TIE_ARM * Math.sin(d),
         TIE_Y,
         TIE_Z + TIE_ARM * (1 - Math.cos(d)),
       );
