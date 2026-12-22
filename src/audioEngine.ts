@@ -475,7 +475,7 @@ export interface WorkletLoad {
  * compiled-module cache per URL), so the query string is what makes an updated engine actually
  * reach a returning player. Dev is `no-cache`, production is not.
  */
-export const WORKLET_REV = 6;
+export const WORKLET_REV = 7;
 
 /**
  * Load the pulse-synth worklet. Never throws and never rejects: any failure (no

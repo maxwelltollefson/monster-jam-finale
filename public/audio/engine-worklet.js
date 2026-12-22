@@ -829,16 +829,11 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
         if (phase < nextP) break;
         if (fuelOn) {
           if (misfireProb > 0 && this.misfRng.unit() < misfireProb) {
-            // the charge does not light: a weak cough, then the unburnt fuel lights in the
-            // header a few tens of ms later as a soft pop
+            // the charge does not light: just a weak cough. NO exhaust pop here — the misfire pop
+            // read as someone hitting a PVC pipe with a flip-flop at idle (player feedback), so the
+            // idle keeps its rev-up / rev-down hunt (WOBBLE_HZ_A/B) and nothing else.
             stats.misfire++;
             this.fire(ev, cyc, thr, pulseLevel * 0.16, decayTau, chopSpread);
-            if (popCd < 0 && this.misfRng.unit() < 0.78) {
-              popKind = POP_MISFIRE;
-              popAmp = 0.55 + 0.5 * this.misfRng.unit();
-              clusterLeft = 0;
-              popCd = Math.ceil((0.010 + this.misfRng.unit() * 0.035) * sr);
-            }
           } else {
             this.fire(ev, cyc, thr, pulseLevel, decayTau, chopSpread);
           }
