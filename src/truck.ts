@@ -208,7 +208,7 @@ const ENGINE_OVERRUN = 1.25;            // 1/s — closed-throttle spin-down wit
 //
 // A loose converter is the opposite: the crank DECOUPLES. Three numbers do that here —
 //
-//   CONVERTER_STALL_RPM: the rpm the crank falls to while the wheels are still turning faster
+//   CONVERTER_LIFT_RPM: the rpm the crank falls to while the wheels are still turning faster
 //   than that. This is the stall speed of the converter, and it is why the engine can drop below
 //   the wheel-derived rpm (which is exactly what the user is asking for: 40 mph in 3rd is 3681
 //   wheel rpm, and lifting must take the crank to ~2500 anyway). Below the stall the converter is
@@ -240,7 +240,7 @@ const ENGINE_OVERRUN = 1.25;            // 1/s — closed-throttle spin-down wit
 //   torque to the SLOWER wheel, and in a slide that put the whole 10 kN m of engine braking on one
 //   wheel: a yaw moment that spun the truck on a lift ("when I slow down my rear wheels just lose
 //   all traction and I rotate like crazy"). The magnitude is the same, the yaw moment is zero.
-const CONVERTER_STALL_RPM = 2500;       // rpm — the converter's stall speed (coupled below it)
+const CONVERTER_LIFT_RPM = 2500;        // rpm — closed-throttle: the rpm the crank falls to on a LIFT
 const CONVERTER_DECAY = 7.5;            // 1/s — closed-throttle spin-down toward the stall
 const CONVERTER_DRAG_TORQUE = 500;      // N m at the crank — cap on the closed-throttle slip torque
 const CONVERTER_DRAG_WHEEL = 10000;     // N m at the wheels — the gearing may not multiply past this
@@ -252,6 +252,94 @@ const CONVERTER_DRAG_WHEEL = 10000;     // N m at the wheels — the gearing may
 const CONVERTER_COAST_TORQUE = 5;
 /** 1/s — how fast the wheels drag the crank back UP to the wheel rpm below the stall. */
 const CONVERTER_RISE = 12;
+
+// ================================================== THE CONVERTER, ON THROTTLE ==================
+// Everything above is the OFF-throttle half (a lift: the crank spins down and the wheels feel the
+// slip drag). This block is the other half — the one the driver actually feels: a real monster-jam
+// torque converter under power.
+//
+// THE COMPLAINT: "the torque converter I don't think is loose enough. In second gear when I am
+// going slow it bogs down and only reaches like 2k rpm. The torque converter on a monster truck is
+// much looser so that I can still work just fine in second gear at lower speeds."
+// Measured BEFORE, 2nd gear (1.00) in the flat lane, WOT stabbed after braking to the speed:
+//   road mph   6    10    15    20    25    30    40    50
+//   rpm @0.2s 1495 1820 2206 2597 3105 4103 4993 5859
+//   rpm @1.0s 2343 2701 3101 3672 4044 4691 5595 6350
+// i.e. the crank is BOLTED to the wheels (Jolt's mClutchStrength 55 N m per rad/s of slip), so at
+// 10 mph the engine is dragged to 1 820 rpm and at 15 mph to 2 206 rpm — the exact bog reported.
+//
+// WHAT A MONSTER-JAM CONVERTER IS. These trucks run a 10-11 in aftermarket unit behind a blown
+// 540/572 big block; the stall (flash stall) of the loose units they race is 3 000-4 000 rpm, some
+// 4 500. Three curves define one, and the industry-standard names are used here:
+//
+//   SPEED RATIO   SR = turbine rpm / impeller rpm     0 at stall, 1 at coupling
+//   TORQUE RATIO  TR = turbine torque / pump torque   ~2.0 at stall, 1.0 at the coupling point
+//   CAPACITY      K (rpm per sqrt(torque)), i.e. the pump absorbs T_p = (w_p / K)^2 = C(SR) w_p^2
+//                 K is at its minimum at stall and dives as SR -> the coupling point (where the
+//                 fluid stops transmitting and the unit is hydraulically locked).
+//
+// The two halves that matter for feel: (1) the pump only ABSORBS torque, it does not decide the
+// crank speed — the crank speed is the equilibrium between the engine's own torque curve and the
+// pump's absorption, which is why a floored throttle flashes to the stall speed and holds there
+// while the truck pulls (the faster it goes the less slip, so SR rises and the revs climb into
+// coupling); (2) the turbine gets TR x the pump's torque, which is FREE torque off the stator —
+// that multiplication, not the stall alone, is what makes a loose converter launch a 5.4 t truck.
+//
+// THE MODEL (bounded, per step, no allocation; the crank's ODE is integrated here and written into
+// Jolt with SetCurrentRPM, and the TURBINE torque is fed to the wheels through Jolt's own clutch by
+// setting mClutchStrength to the fluid's secant coefficient — so Jolt still does the implicit
+// solve against the wheels, and the LSD/diff/contact path is untouched):
+//
+//   g(SR)  = 1 - SR^4                   capacity fraction: 1 at stall -> 0 at SR 1 (coupling)
+//   T_p    = C0 * w_p^2 * g(SR)         N m absorbed by the pump  (w_p in rad/s)
+//   TR     = 1 + (TR0 - 1)(1 - SR/SRc)^1.35    SRc = 0.90 = the coupling point
+//   T_t    = TR * T_p                   N m into the gearbox (= the wheels' torque, x gearing)
+//   I d(w_p)/dt = T_engine(w_p, throttle) - T_p       (I = ENGINE_INERTIA 0.90 kg m^2)
+//   mClutchStrength = TR * C0 * w_p * (1 + SR^2)(1 + SR)   -- the SAME law, differentiated: T_t
+//   == strength * (w_p - w_t) exactly, so the wheels see T_t and there is no singularity at SR = 1.
+//
+// C0 is not a free number: it is fixed by the FLASH STALL, which is the one converter spec a
+// racer quotes. At SR = 0, WOT, the equilibrium is T_engine(stall) = C0 w_stall^2, so
+// CONVERTER_CAPACITY = T_engine(CONVERTER_STALL_RPM) / w_stall^2 and the stall speed is the knob.
+// (3400 rpm behind 1500 N m => C0 = 0.01184 N m s^2 = K 88 rpm/sqrt(N m) = 75 rpm/sqrt(lb ft), the
+// capacity factor of a real loose 10 in unit behind a big block: a small-block street converter is
+// ~110-130 rpm/sqrt(lb ft), and a monster truck's high-torque engine is what puts the stall up at
+// 3400 with that capacity.)
+//
+// WHAT THE MODEL MEASURED, flat lane, 120 Hz, WOT stabbed in 2nd after braking to the speed
+// (rpm at 0.2 / 0.5 / 1.0 s; the BEFORE column is the same probe with the clutch locked):
+//   road mph      6        10       15       20       25       30       40       50
+//   BEFORE   1495/1633/2343   1820/2075/2701   2206/2562/3101   2597/2863/3672
+//            3105/3454/4044   4103/4481/4691   4993/5374/5595   5859/6228/6350
+//   AFTER    2936/3434/4162   2984/3555/4025   3109/3725/4111   3287/3964/4557
+//            3742/4331/4813   4429/4939/5321   5373/5818/6034   6146/6564/6745
+// i.e. the crank flashes to the 3400 stall and holds it while the truck is slow, then climbs into
+// coupling: at 50 mph the crank is 6745 against 6146 of wheel rpm (9 % slip), and the 10 mph ->
+// 30 mph pull in 2nd went 1.93 -> 1.60 s. Part throttle flashes lower, as it must (measured at
+// 10 mph in 2nd: 30 % of pedal -> ~1980 rpm, 60 % -> 2710, 80 % -> 3160, where BEFORE those were
+// 1360 / 1460 / 1660 — locked to the wheels).
+//
+// WHAT IT DOES AT THE EDGES:
+//   * the turbine OVERRUNNING the pump (a wheelspin that has outrun the engine, a coast with the
+//     throttle still down, an upshift) is the SR > 1 branch of g(SR) — see the drive() note: the
+//     fluid then drags the crank UP and puts a negative torque into the box (engine braking
+//     through the converter), and both are bounded by the fluid's capacity at that speed;
+//   * neutral has no turbine, so the branch is skipped: the turbine free-spins with the pump, the
+//     converter carries almost nothing and the crank is Jolt's to free-rev into the limiter;
+//   * the limiter is unchanged (a fuel cut) and the crank's spin-down during one is its own
+//     pumping loss (ENGINE_OVERRUN, the same rate the neutral path uses) plus the pump: measured
+//     5.6 cuts a second and 7000 -> 6162 -> 7000 in the air (6.4 / 7000-6748 with the clutch).
+const CONVERTER_STALL_RPM = 3400;       // rpm — flash stall at FULL throttle (SR = 0, equilibrium)
+const CONVERTER_TR0 = 2.0;              // torque ratio at stall (turbine / pump) — 1.8-2.5 is the band
+const CONVERTER_COUPLE = 0.90;          // SR where the stator stops multiplying: TR = 1 above it
+const CONVERTER_TR_EXP = 1.35;          // shape of the TR fall (2.0 / 1.73 / 1.46 / 1.23 @ SR 0/.2/.4/.6)
+/** rpm <-> rad/s (exactly 30/pi and pi/30: no allocation, constant folded). */
+const RAD_PER_RPM = Math.PI / 30;
+const RPM_PER_RAD_PER_S = 30 / Math.PI;
+/** N m per rad/s. Jolt's clutch is 55 and the fluid's own secant coefficient is 22-32, so this is
+ *  only a guard rail (a NaN or a divide-by-zero can never reach the transmission). */
+const CONVERTER_CLUTCH_MAX = 400;
+
 /** mShiftDownRPM: the auto box's REVERSE downshift point, in rpm at the crank. Named here because
  *  the loose converter has to rewrite it every step — see the shift-threshold note in drive(). */
 const SHIFT_DOWN_RPM = 3000;
@@ -274,6 +362,26 @@ const SHIFT_DOWN_RPM = 3000;
  */
 const DOWN_2_1_MPH = 5.5;               // mph — 2nd -> 1st: walking pace, or a standing start
 const DOWN_1_N_MPH = 3.0;               // mph — 1st -> neutral: basically stopped
+/**
+ * THE UP SHIFT IS WRITTEN IN ROAD SPEED TOO (32 mph, 1 -> 2).
+ *
+ * Jolt's box shifts up when `engineRpm > mShiftUpRPM` (5400) and the throttle is down, and it will
+ * not shift while a tyre is slipping. That was the whole schedule when the crank was bolted to the
+ * wheels — 1st reached 5400 rpm at 26.8 mph and the tyres were still spinning, so the change landed
+ * where the truck hooked up, at 32 mph / 6500 rpm ("the powerband, limiter not parked on").
+ * WITH THE CONVERTER THE ENGINE RPM IS THE FLASH, NOT THE ROAD SPEED: WOT in 1st now crosses 5400
+ * rpm at ~20 mph and the box shifted there (measured 1->2 at 20.3 / 21.4 / 25.1 mph before this
+ * rule against 32.1-32.2 after it, the baseline's 27.9-31.7) — straight off the powerband, with the
+ * shift and its 0.13 s of dead time landing inside the 0-28 window.
+ * Same fix as the down shift: rewrite mShiftUpRPM from the road speed every step, so Jolt's test
+ * means "the truck is (not) past UP_1_2_MPH" and the shift point is the one that was tuned.
+ */
+const UP_1_2_MPH = 32;                  // mph — 1st -> 2nd, the powerband change
+/** mShiftUpRPM values the schedule writes (below every rpm = shift allowed, above = blocked). */
+const UP_ALLOW_RPM = -1;
+const UP_BLOCK_RPM = 1e6;
+/** The box's own up shift point, kept for neutral / reverse (nothing to shift up into either way). */
+const SHIFT_UP_RPM = 5400;
 /** mShiftDownRPM values the schedule above writes (above/below every possible engine rpm). */
 const DOWN_ALLOW_RPM = 1e6;
 const DOWN_BLOCK_RPM = -1;
@@ -302,6 +410,33 @@ const TORQUE_CURVE: [number, number][] = [
   [0, 0.90], [1200, 0.945], [1820, 0.95], [2100, 0.955], [2800, 1.00], [5200, 1.00],
   [6000, 0.90], [7000, 0.80],
 ];
+
+/**
+ * Torque fraction of mMaxTorque at an rpm — the SAME curve Jolt's VehicleEngine reads
+ * (`mNormalizedTorque` is evaluated at rpm/mMaxRPM), so the crank's ODE and the engine agree.
+ * Piecewise linear over TORQUE_CURVE's 8 points: O(1), no allocation.
+ */
+function torqueFraction(rpm: number): number {
+  const c = TORQUE_CURVE;
+  if (rpm <= c[0][0]) return c[0][1];
+  for (let i = 1; i < c.length; i++) {
+    if (rpm <= c[i][0]) {
+      const r0 = c[i - 1][0], v0 = c[i - 1][1], r1 = c[i][0], v1 = c[i][1];
+      return v0 + (v1 - v0) * ((rpm - r0) / (r1 - r0));
+    }
+  }
+  return c[c.length - 1][1];
+}
+
+/**
+ * N m per (rad/s)^2 — the pump's capacity, DERIVED from the flash stall (see above):
+ * T_p(SR 0) = C0 w^2 = the engine's own torque at the stall rpm. With the 1500 N m tune and the
+ * blown-540 curve (1.00 through 2800-5200) that is 1500 / (355.9 rad/s)^2 = 0.01184.
+ */
+const CONVERTER_CAPACITY = (() => {
+  const w = CONVERTER_STALL_RPM * Math.PI / 30;
+  return (TRUCK.fMaxTorque * torqueFraction(CONVERTER_STALL_RPM)) / (w * w);
+})();
 
 // ----------------------------------------------------------------- tuning ----
 //
@@ -1095,6 +1230,12 @@ export interface TruckTelemetry {
   speedMph: number;
   /** Signed speed along the truck's forward axis (m/s): negative while reversing. */
   fwdMps: number;
+  /**
+   * THE CRANK (IMPELLER) SPEED, rpm — the converter model's own state, which drive() writes into
+   * Jolt's VehicleEngine every step. It is the number the audio's pitch, the HUD and src/damage.ts
+   * read, so it is the honest crank speed rather than Jolt's copy of it (that lags by one step of
+   * Jolt's own engine integration). See the ON-THROTTLE converter block at the top of the file.
+   */
   rpm: number;
   gear: number;
   suspIn: number[];
@@ -2197,7 +2338,7 @@ export function createTruck(
   // only once, exactly as it did before.
   // Gear ratios and diffRatio are untouched, so 7000 rpm in 3rd is still 7000/18.65 = 375 wheel
   // rpm = 32.9 m/s = 73.7 mph, and cruise at 30 mph is still ~4160 rpm in 2nd.
-  ctrl.mTransmission.mShiftUpRPM = 5400;
+  ctrl.mTransmission.mShiftUpRPM = SHIFT_UP_RPM;
   ctrl.mTransmission.mShiftDownRPM = SHIFT_DOWN_RPM;
   ctrl.mTransmission.mSwitchTime = GEAR_SWITCH_TIME;
   ctrl.mTransmission.mClutchReleaseTime = CLUTCH_RELEASE_TIME;
@@ -2298,12 +2439,25 @@ export function createTruck(
    *  at the top of the file): drive() softens it while the pedal is released, applyDamageLevers()
    *  pushes it, and it is CLUTCH_STRENGTH whenever the driver is on the throttle. */
   let converterClutch = CLUTCH_STRENGTH;
+  /**
+   * THE IMPELLER (crank) SPEED — the converter model's own state, rpm (see the ON-THROTTLE block
+   * at the top of this file). With the pedal down the crank is NOT Jolt's: this file integrates
+   * `I dw/dt = T_engine - T_pump` and writes the result into Jolt every step (SetCurrentRPM), so
+   * the crank is free to flash to the converter's stall while the wheels are still slow. Every
+   * other branch (a lift, the limiter's overrun, a stall, neutral) writes its own decay with
+   * SetCurrentRPM as it always did, and drive() reads the written value back at the end, so this
+   * is the crank speed in every state. telemetry() reports IT rather than Jolt's engine value,
+   * which lags by one step of Jolt's own integration.
+   */
+  let impellerRpm = TRUCK.idleRPM;
   /** Engine-braking force for this step (N) — one equal share at every contact patch. */
   let coastDrag = 0;
   /** Reused Jolt Vec3 for that force (a WASM object per step is far too costly). */
   const coastDragVec = new Jolt.Vec3(0, 0, 0);
   /** Last mShiftDownRPM pushed into Jolt (the loose converter rewrites the shift point per step). */
   let shiftDownSet = SHIFT_DOWN_RPM;
+  /** Last mShiftUpRPM pushed into Jolt (the up shift is a ROAD-SPEED rule now — see UP_1_2_MPH). */
+  let shiftUpSet = SHIFT_UP_RPM;
   /** True while the crank is decoupled from the wheels (latched on a lift, cleared on re-coupling). */
   let converterOpen = false;
 
@@ -3065,7 +3219,12 @@ export function createTruck(
       // nailed to 7000 rpm for whole gears. Real limiters cut fuel: the revs drop and bounce back,
       // ~5 Hz (10 cut events a second at the 0.10 s cut below). Watch: with the clutch locked the
       // whole driveline surges, in neutral the crank just falls and catches.
-      const rpm = engine.GetCurrentRPM();
+      //
+      // THE CRANK SPEED IS THE CONVERTER MODEL'S (see impellerRpm and the ON-THROTTLE block at the
+      // top of the file): the pedal-down branch below integrates it and writes it into Jolt, every
+      // other branch writes its own decay, and the read-back at the end of drive() keeps this in
+      // step — so `rpm` here IS the crank, not Jolt's one-step-stale copy of it.
+      const rpm = impellerRpm;
       if (limiterCut > 0) {
         limiterCut = Math.max(0, limiterCut - SUSP_STEP_DT);
         if (cmd > 0) cmd = 0;
@@ -3122,7 +3281,7 @@ export function createTruck(
           // still falls to 2500, which is the whole point of a loose converter), the wheels' own rpm
           // under it (down there the converter is coupled, so the driveline owns the crank again),
           // and never under the idle floor. In neutral there are no wheels at all: straight to idle.
-          const coupling = gearRatio > 0.02 ? Math.min(CONVERTER_STALL_RPM, hubRpm) : 0;
+          const coupling = gearRatio > 0.02 ? Math.min(CONVERTER_LIFT_RPM, hubRpm) : 0;
           const target = Math.max(TRUCK.idleRPM, coupling);
           // The slip torque the converter drags the crank — and through the gearbox the wheels —
           // with: CONVERTER_DRAG_TORQUE at the crank, and never more than CONVERTER_DRAG_WHEEL at
@@ -3172,6 +3331,83 @@ export function createTruck(
             const next = target + (rpm - target) * Math.exp(-CONVERTER_RISE * SUSP_STEP_DT);
             if (Number.isFinite(next)) engine.SetCurrentRPM(next);
           }
+        } else if (gearRatio > 0.02) {
+          // ======================================================================================
+          // THE CONVERTER, ON THROTTLE — the crank is decoupled from the turbine and the fluid
+          // multiplies torque (see the ON-THROTTLE block at the top of the file: equations,
+          // constants and the measured before/after).
+          // ======================================================================================
+          // w_p is the IMPELLER (crank) and w_t the TURBINE (= the gearbox input, which is the
+          // wheels through this gear and the final drive — hubRpm, the same number Jolt's own
+          // clutch is slipping on). SR = 0 at stall, 1 when the fluid is locked.
+          const wp = impellerRpm * RAD_PER_RPM;
+          const wt = hubRpm * RAD_PER_RPM;
+          let sr = wp > 1 ? wt / wp : 0;
+          if (sr < 0) sr = 0;
+          const sr2 = sr * sr;
+          // CAPACITY FRACTION g(SR), bounded both ways:
+          //   SR <= 1  g = 1 - SR^4      the pump ABSORBS: C0 w^2 at stall, 0 at coupling
+          //   SR >  1  g = max(-1, -4 (SR - 1))   the TURBINE drives the pump (a wheelspin that has
+          //            outrun the engine, or a coast with the throttle down). The linear tail is the
+          //            viscous coupling through the same secant (dg/dSR = -4 at SR = 1, so the law is
+          //            C1 continuous); the -1 floor is the fluid's capacity in the other direction —
+          //            a real pump cavitates rather than transmit more than its capacity, and without
+          //            a floor the 4th-power fit would extrapolate to 80 kN m of drag.
+          // This is what stops a WOT launch blowing the tyres away: the turbine CANNOT outrun the
+          // pump, because the moment it tries the fluid brakes it (measured: with the SR clamp at
+          // 1.02 the burnout ran the tyres to 51 mph of tread speed at 7 mph of road speed, the
+          // crank sat on the rev limiter and 0-28 went 1.68 -> 2.16 s; with the linear tail the
+          // turbine is dragged back to the crank and the launch is the tuned one).
+          // WHAT IS LEFT AT A STANDING START, measured on the same lane: the tyres still light up
+          // (0.2 s slip 0.84, 1st gear's 39.5:1 turns TR x T_p into 3x the grip), which is a
+          // burnout the limiter then cuts into 4 times a launch (limiterHits 7 against 2-3 with
+          // the clutch): 0-28 1.88 against 1.65, 0-45 3.79-3.87 against 3.59-3.62, 5 s 55.1-55.3
+          // against 55.5. Suppressing the cut (a probe only) puts the same launch at 1.65-1.67 and
+          // 3.53-3.54 with 5 s at 57.2 mph, i.e. the converter itself is FASTER than the clutch and
+          // the whole delta is the limiter's 0.10 s fuel cut during the wheelspin.
+          const capG = sr <= 1 ? 1 - sr2 * sr2 : Math.max(-1, -4 * (sr - 1));
+          // N m the pump takes out of the crank at this speed and slip (negative = it drives it).
+          const pumpTorque = CONVERTER_CAPACITY * wp * wp * capG;
+          // Torque ratio: TR0 at stall, 1.0 from the coupling point up.
+          const u = sr < CONVERTER_COUPLE ? 1 - sr / CONVERTER_COUPLE : 0;
+          const tr = 1 + (CONVERTER_TR0 - 1) * (u > 0 ? Math.pow(u, CONVERTER_TR_EXP) : 0);
+          // The crank's own ODE: I dw/dt = T_engine(rpm, throttle) - T_pump. The engine side is
+          // the same torque Jolt's engine is about to make (mMaxTorque is the tuned + damaged
+          // value, the curve is TORQUE_CURVE, the throttle is `cmd` = the pedal with the limiter
+          // cut and a misfire already taken out), so nothing is double-counted: Jolt's own engine
+          // update is overwritten below, and the wheels get the TURBINE torque instead.
+          // |cmd| because the pedal is -1 in reverse (the box flips the direction, not the pedal).
+          const thr = Math.abs(cmd);
+          const effTorque = TRUCK.fMaxTorque * tuning.engineTorqueScale
+            * Math.max(0, Math.min(1, damage.power));
+          let te = thr * effTorque * torqueFraction(impellerRpm);
+          // A FUEL CUT (the rev limiter) has no load on the crank to pull it down any more: with the
+          // converter decoupled, the only thing spinning the engine down is its own pumping loss —
+          // the same ENGINE_OVERRUN the neutral/overrun path uses. Without it the crank parks just
+          // under the redline and the limiter chatters at the cut period instead of bouncing.
+          if (thr < IDLE_BRAKE_PEDAL) te -= ENGINE_OVERRUN * ENGINE_INERTIA * wp;
+          let nextRpm = impellerRpm + (te - pumpTorque) * RPM_PER_RAD_PER_S * SUSP_STEP_DT / ENGINE_INERTIA;
+          if (!(nextRpm > 0)) nextRpm = TRUCK.idleRPM;
+          if (nextRpm < TRUCK.idleRPM) nextRpm = TRUCK.idleRPM;
+          else if (nextRpm > TRUCK.maxRPM) nextRpm = TRUCK.maxRPM;
+          engine.SetCurrentRPM(nextRpm);
+          impellerRpm = nextRpm;
+          // ...and the TURBINE torque into the box. Jolt's clutch is torque = strength x slip, so
+          // setting the strength to the fluid's own secant coefficient — T_t = strength x
+          // (w_p - w_t) exactly, differentiated from the same law above:
+          //   SR <= 1 : TR C0 w_p (1 + SR^2)(1 + SR)    (N m per rad/s; 2 C0 w_p at stall, 4 C0 w_p
+          //                                              at coupling, i.e. 8-32 N m/rad/s here)
+          //   SR >  1 : TR 4 C0 w_p                     (the same secant AT SR = 1: T_t = TR T_p)
+          // — puts TR x T_p on the wheels and hands the implicit solve with the tyres, the LSDs
+          // and the contact patches back to Jolt, unchanged. THE CRANK'S REACTION IS OURS, not
+          // Jolt's: the static torque it would subtract is T_t (up to 2x too much at stall), which
+          // is why the crank is written above instead of being left to the clutch.
+          const strength = sr <= 1
+            ? tr * CONVERTER_CAPACITY * wp * (1 + sr2) * (1 + sr)
+            : tr * 4 * CONVERTER_CAPACITY * wp;
+          converterClutch = Number.isFinite(strength)
+            ? Math.min(CONVERTER_CLUTCH_MAX, Math.max(0, strength))
+            : CLUTCH_STRENGTH;
         }
 
         // ---- engine overrun (spin-down with the driveline open) ----
@@ -3200,6 +3436,13 @@ export function createTruck(
         }
       }
 
+      // ---- keep the model's crank state in step with what was actually written ----
+      // SetCurrentRPM is a plain setter, so this is exactly the number the engine will run on this
+      // step: the converter's own integration when the pedal is down, the decay / rise / stall
+      // write when it is not, and Jolt's own free-revving value in neutral (where nothing is
+      // written and the engine is Jolt's to spin up). One read, no branches.
+      impellerRpm = engine.GetCurrentRPM();
+
       // ---- the auto box's DOWN SHIFT SCHEDULE, written in road speed (see DOWN_*_MPH) ----
       // Jolt's box compares mShiftDownRPM against the ENGINE rpm, and with the converter open that
       // rpm is the stall speed — so left alone the box downshifts the instant the driver lifts and
@@ -3226,7 +3469,7 @@ export function createTruck(
           : true;                       // reverse: the old rule below decides
         if (gearNow < 0) {
           downSet = converterOpen && gearRatio > 0.02
-            ? Math.max(600, engine.GetCurrentRPM() + (SHIFT_DOWN_RPM - roadRpm))
+            ? Math.max(600, rpm + (SHIFT_DOWN_RPM - roadRpm))
             : SHIFT_DOWN_RPM;
         } else {
           downSet = allowed ? DOWN_ALLOW_RPM : DOWN_BLOCK_RPM;
@@ -3237,6 +3480,20 @@ export function createTruck(
       if (transmission && downSet !== shiftDownSet) {
         transmission.mShiftDownRPM = downSet;
         shiftDownSet = downSet;
+      }
+
+      // ---- the UP SHIFT SCHEDULE, written in road speed for the same reason (see UP_1_2_MPH) ----
+      // The flash rpm is no longer the road speed, so Jolt's `rpm > mShiftUpRPM` test has to be
+      // turned back into a road-speed one: allow it past UP_1_2_MPH, block it under. Reverse and
+      // neutral keep the box's own 5400 (there is nothing to shift up into either way). Jolt's
+      // own "not while a tyre is slipping" gate is untouched — the box still waits for the tyres.
+      const roadMphUp = roadMps * 2.2369363;
+      let upSet: number;
+      if (gearNow > 0) upSet = gearNow === 1 && roadMphUp >= UP_1_2_MPH ? UP_ALLOW_RPM : UP_BLOCK_RPM;
+      else upSet = SHIFT_UP_RPM;
+      if (transmission && upSet !== shiftUpSet) {
+        transmission.mShiftUpRPM = upSet;
+        shiftUpSet = upSet;
       }
 
       // ---- the idle FLOOR is the real lever for a sagging / stalled engine ----
@@ -3353,7 +3610,6 @@ export function createTruck(
     telemetry(): TruckTelemetry {
       const v = body.GetLinearVelocity();
       const speed = Math.hypot(v.GetX(), v.GetY(), v.GetZ());
-      const eng = controller.GetEngine();
       const trans = controller.GetTransmission();
       // signed speed along the body's +Z (forward) axis — reverse must read negative so the
       // brake-vs-reverse logic in inputs.ts does not brake a reversing truck
@@ -3391,7 +3647,7 @@ export function createTruck(
       return {
         speedMph: speed * 2.23694,
         fwdMps,
-        rpm: eng.GetCurrentRPM(),
+        rpm: impellerRpm,
         gear: trans.GetCurrentGear(),
         suspIn, contact, airTime: 0, wheelSlip: slip, surfaceMask, slipMax,
       };
