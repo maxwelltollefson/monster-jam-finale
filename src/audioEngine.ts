@@ -480,6 +480,26 @@ export interface WorkletLoad {
 export const WORKLET_REV = 8;
 
 /**
+ * A second voice node built from the engine module the page already loaded (netplay: the peer's
+ * truck in a race, see EngineAudio.setPeer). `loadEngineWorklet` is the one that fetches the
+ * module; once it has been added, another `mjm-engine` node costs nothing to construct and the
+ * module is never re-fetched. Returns null when the worklet backend is unavailable (iOS over plain
+ * http — the caller falls back to a second NativeEngine).
+ */
+export function makeEngineWorkletNode(ctx: BaseAudioContext): AudioWorkletNode | null {
+  try {
+    if (!(ctx as any).audioWorklet) return null;
+    return new AudioWorkletNode(ctx, 'mjm-engine', {
+      numberOfInputs: 0,
+      numberOfOutputs: 1,
+      outputChannelCount: [1],
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Load the pulse-synth worklet. Never throws and never rejects: any failure (no
  * `audioWorklet` — iOS over plain http — 404, Safari refusing the module, CSP) returns
  * `{ node: null }` and the caller stays on the native engine.

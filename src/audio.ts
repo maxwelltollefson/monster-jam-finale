@@ -57,7 +57,7 @@
 
 import { AudioUnlock, UnlockDebug } from './audioIOS';
 import {
-  NativeEngine, WorkletEngine, loadEngineWorklet, V8_CROSS, blowerHz,
+  NativeEngine, WorkletEngine, loadEngineWorklet, makeEngineWorkletNode, V8_CROSS, blowerHz,
   EngineVoice, EngineSpec,
 } from './audioEngine';
 import { SampleBank, loadSampleBank } from './audioSamples';
@@ -117,6 +117,9 @@ export interface AudioDebug extends UnlockDebug {
   graphNodes: number;
   /** Which engine backend is driving: 'native' | 'worklet' | 'none'. */
   engine: string;
+  /** The rpm the engine was last DRIVEN at — the number update() was handed (multiplayer: the
+   *  peer's streamed rpm while watching its run). */
+  engineRpm: number;
   worklet: string;
   oneShots: number;
   /** Overrun crackle pops fired since boot (native path one-shots). */
@@ -181,6 +184,13 @@ export interface AudioDebug extends UnlockDebug {
   worldBakeMs: number;
   /** Persistent nodes in the live graph: the built graph plus the lazily added beds/spray. */
   persistentNodes: number;
+  /** Peer engine voice (netplay, PROTO_VER 3): backend ('none' | 'worklet' | 'native'). */
+  peerEngine: string;
+  /** The peer voice's position-attenuated gain (0..1) and the rpm it is being driven at. */
+  peerGainLevel: number;
+  peerRpm: number;
+  /** Persistent nodes the peer voice is holding (0 when no net race is on). */
+  peerNodes: number;
   /** World buffers baked so far, and their names. */
   worldBuffers: number;
   worldBufferNames: string[];
@@ -499,6 +509,25 @@ export class EngineAudio {
   private dmgSputter = 0;
   /** Backfire pops fired since boot (the damage model's bangs). */
   private backfireCount = 0;
+
+  // ---- peer engine voice: the OTHER device's truck in a net race (netplay PROTO_VER 3) -------
+  /** Second engine voice, attenuated by the ghost's distance to the camera. Lazily built. */
+  private peerVoice: EngineVoice | null = null;
+  private peerGain: GainNode | null = null;
+  private peerKind: 'none' | 'worklet' | 'native' = 'none';
+  /** Persistent nodes the peer voice is holding (3 worklet / 12 native), for the node budget. */
+  private peerNodes = 0;
+  private peerRpm = 0;
+  private peerG = 0;
+  /** ctx.currentTime the peer voice first went silent (0 = it is audible / not built). */
+  private peerSilentSince = 0;
+
+  // ---- one-shot counters the net stream carries (main.ts reads them at 15 Hz) ----------------
+  private landCount = 0;
+  private bottomOutCount = 0;
+  private lastImpactS = 0;
+  /** Reused by eventCounts() so the 15 Hz pose hook allocates nothing. */
+  private ecOut = { impact: 0, bottomOut: 0, crush: 0, backfire: 0, landS: 0, grind: 0, sputter: 0 };
 
   // ---- world layer: crowd, PA, tyre surface, suspension (buffers from src/audioWorld.ts) ----
   /** Baked AudioBuffers, keyed by recipe name. Baked lazily on FIRST USE, never at boot. */
@@ -1061,6 +1090,132 @@ export class EngineAudio {
   isMuted(): boolean { return this.muted; }
 
   toggleMute(): boolean { this.setMuted(!this.muted); return this.muted; }
+
+  // ------------------------------------------------------------------ peer engine voice ---
+
+  /**
+   * The PEER's truck as a second engine voice (netplay, PROTO_VER 3).
+   *
+   * How a multiplayer watcher hears the other device, in two pieces:
+   *
+   *   - Freestyle WATCH: our own truck is parked out of the world, so `update()` is simply called
+   *     with the PEER's streamed rpm/throttle/speed (main.ts) — the peer's engine IS the engine,
+   *     through the same voice, the same sample bank, the same rev limiter, the same camera mix.
+   *     Nothing is built here and nothing is double-voiced.
+   *   - Net RACE: both trucks are running, so the local truck keeps the main engine and the peer
+   *     gets THIS voice, sitting beside it at a level set by how close its truck is to the camera.
+   *
+   * `gain` is that position attenuation (0..1). 0 fades the voice out and, once it has been silent
+   * for two seconds, frees it again (a disconnected AudioWorkletNode is not pulled by the audio
+   * thread, so a peer that leaves costs nothing). Cost while it IS live: the worklet path adds a
+   * second `mjm-engine` node + its out gain + the position gain = 3 nodes, the native path (iOS
+   * over plain http) a second NativeEngine = 12. Routing is peer -> peerGain -> engBus directly,
+   * deliberately NOT through engMix/camExtIn: the local engine's camera mix, rev-limiter bounce
+   * and damage levers belong to the local truck alone, while the peer still shares the stadium
+   * reverb send, the master mute and the soft-knee ceiling.
+   */
+  setPeer(rpm: number, throttle: number, gain: number): void {
+    const ctx = this.graphCtx ?? this.unlock.ctx;
+    if (!this.built || !ctx || !this.engBus) return;
+    const t = ctx.currentTime;
+    const g = clamp01(gain || 0);
+    if (!(g > 0.0005)) {
+      if (this.peerGain) {
+        try { this.peerGain.gain.setTargetAtTime(0, t, 0.12); } catch { this.peerGain.gain.value = 0; }
+      }
+      this.peerG = 0;
+      if (this.peerVoice) {
+        if (!this.peerSilentSince) this.peerSilentSince = t;
+        else if (t - this.peerSilentSince > 2) this.clearPeer();
+      }
+      return;
+    }
+    this.peerSilentSince = 0;
+    if (!this.peerVoice) this.buildPeerVoice(ctx);
+    if (!this.peerVoice || !this.peerGain) return;
+    const r = rpm > 1 ? rpm : 1;
+    const thr = clamp01(throttle || 0);
+    this.peerVoice.update(r, thr, 0.34 + 0.66 * thr);
+    this.peerRpm = r;
+    this.peerG = g;
+    try { this.peerGain.gain.setTargetAtTime(g, t, 0.08); } catch { this.peerGain.gain.value = g; }
+  }
+
+  /** Free the peer voice (the match ended, or the peer has been silent for two seconds). */
+  clearPeer(): void {
+    if (this.peerVoice) { try { this.peerVoice.dispose(); } catch { /* ignore */ } }
+    if (this.peerGain) { try { this.peerGain.disconnect(); } catch { /* ignore */ } }
+    this.peerVoice = null;
+    this.peerGain = null;
+    this.peerKind = 'none';
+    this.retiredNodes += this.peerNodes;      // so liveNodes stays honest about what is running
+    this.peerNodes = 0;
+    this.peerRpm = 0;
+    this.peerG = 0;
+    this.peerSilentSince = 0;
+  }
+
+  /**
+   * Build the peer voice on the SAME backend the local engine is using, so the two trucks sound
+   * like two of the same thing: a second `mjm-engine` worklet node when the worklet is live (the
+   * module is already loaded — no re-fetch), otherwise a second NativeEngine.
+   */
+  private buildPeerVoice(ctx: BaseAudioContext): void {
+    try {
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      g.connect(this.engBus);
+      this.peerGain = g;
+      if (this.workletActive) {
+        const node = makeEngineWorkletNode(ctx);
+        if (node) {
+          this.counter.nodes++;               // built by hand: count it like takeOverWithWorklet does
+          const wl = new WorkletEngine(ctx, g, node);
+          // the same synth-body trim the local voice carries (its real-recording bank cannot be
+          // duplicated cheaply), so the two trucks are the same recipe and the distant one is not
+          // hotter than the near one
+          wl.setBodyGain(this.bodyTrim);
+          this.peerVoice = wl;
+          this.peerKind = 'worklet';
+          this.peerNodes = 3;                 // the worklet node + its out gain + the position gain
+          return;
+        }
+      }
+      const nv = new NativeEngine(ctx, g, this.engineSpec);
+      this.peerVoice = nv;
+      this.peerKind = 'native';
+      this.peerNodes = nv.nodes.length + 1;
+    } catch (e) {
+      console.warn('[audio] could not build the peer engine voice', e);
+      this.clearPeer();
+    }
+  }
+
+  /**
+   * The one-shot counters + damage levers the net stream carries (netplay PROTO_VER 3).
+   *
+   * main.ts reads this at 15 Hz inside its pose hook and puts the numbers on the wire; the other
+   * device turns the counter DELTAS into its own `impact` / `bottomOut` / `crush` / `backfire`
+   * calls. Counted here so there is one place that knows what actually sounded: `impact` is the
+   * landing thump, `bottomOut` the chassis stop, `crush` the sheet metal, `backfire` the damage
+   * model's bangs. Fills one reused object — nothing is allocated.
+   */
+  eventCounts(): { impact: number; bottomOut: number; crush: number; backfire: number; landS: number; grind: number; sputter: number } {
+    const o = this.ecOut;
+    o.impact = this.landCount;
+    o.bottomOut = this.bottomOutCount;
+    o.crush = this.crushes;
+    o.backfire = this.backfireCount;
+    o.landS = this.lastImpactS;
+    o.grind = this.dmgGrind;
+    o.sputter = this.dmgSputter;
+    return o;
+  }
+
+  /** The peer voice as it stands (diagnostics / `__AUDIO__.debug()`). */
+  peer(): { kind: string; gain: number; rpm: number; nodes: number } {
+    return { kind: this.peerKind, gain: this.peerG, rpm: this.peerRpm, nodes: this.peerVoice ? this.peerNodes : 0 };
+  }
 
   /** Which mix is live ('exterior' | 'interior'), and the camera mode it came from. */
   camera(): { mix: CameraMixKind; mode: string } {
@@ -1899,7 +2054,9 @@ export class EngineAudio {
    */
   bottomOut(strength = 1): void {
     const ctx = this.graphCtx;
-    if (!ctx || !this.built || !this.allowWorldShot()) return;
+    if (!ctx || !this.built) return;
+    this.bottomOutCount++;              // counted for the net stream, before the local rate gate
+    if (!this.allowWorldShot()) return;
     const s = clamp(strength, 0.2, 1);
     const variant = Math.random() < 0.5 ? 'clunk0' : 'clunk1';
     this.worldVoice(variant, 0.20 + 0.20 * s, 0, 0.94 + Math.random() * 0.12);
@@ -1931,6 +2088,10 @@ export class EngineAudio {
    *             (tighter body thud, bright high-Q clang, short ringing panel overtone)
    */
   impact(strength: number, kind: ImpactKind = 'dirt'): void {
+    // counted for the net stream (netplay PROTO_VER 3) BEFORE the local one-shot budget: the
+    // other device should hear this landing even if our own budget is full this frame
+    this.landCount++;
+    this.lastImpactS = Math.min(1, Math.max(0.15, Number.isFinite(strength) ? strength : 0.5));
     if (!this.allowOneShot()) return;
     const ctx = this.unlock.ctx!;
     const t = ctx.currentTime;
@@ -2113,6 +2274,45 @@ export class EngineAudio {
 
   // ------------------------------------------------------------------ debug ---
 
+  /**
+   * Verification only: the RMS level at the master bus in dBFS over `ms` milliseconds.
+   *
+   * Taps `master` with one AnalyserNode (through a zero-gain sink so the browser actually pulls
+   * it) and disconnects it again: nothing is created unless this is called, and no signal is
+   * added to or taken from the mix. Used by the headless checks to prove a multiplayer watcher
+   * really has a non-zero engine level, and that mute really silences everything.
+   */
+  measureMaster(ms = 400): Promise<number> {
+    const ctx = this.graphCtx;
+    if (!ctx || !this.master) return Promise.resolve(Number.NEGATIVE_INFINITY);
+    const an = ctx.createAnalyser();
+    an.fftSize = 2048;
+    an.smoothingTimeConstant = 0;
+    const sink = ctx.createGain();
+    sink.gain.value = 0;
+    this.master.connect(an);
+    an.connect(sink);
+    sink.connect(ctx.destination);
+    const buf = new Float32Array(an.fftSize);
+    const t0 = ctx.currentTime;
+    let sum = 0, n = 0;
+    return new Promise((resolve) => {
+      const step = (): void => {
+        an.getFloatTimeDomainData(buf);
+        for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+        n += buf.length;
+        if (ctx.currentTime - t0 < ms / 1000) { setTimeout(step, 25); return; }
+        try { this.master.disconnect(an); } catch { /* ignore */ }
+        try { an.disconnect(sink); } catch { /* ignore */ }
+        try { sink.disconnect(); } catch { /* ignore */ }
+        this.counter.nodes -= 2;                // both were transient taps: keep node counts honest
+        const rms = n > 0 ? Math.sqrt(sum / n) : 0;
+        resolve(rms > 0 ? 20 * Math.log10(rms) : Number.NEGATIVE_INFINITY);
+      };
+      step();
+    });
+  }
+
   debug(): AudioDebug {
     return {
       ...this.unlock.debug(),
@@ -2120,6 +2320,7 @@ export class EngineAudio {
       liveNodes: this.counter.nodes - this.retiredNodes,
       graphNodes: this.graphNodes,
       engine: this.voice ? this.voice.kind : 'none',
+      engineRpm: this.lastRpm,
       worklet: this.workletReason,
       oneShots: this.oneShotCount,
       crackle: this.crackleCount,
@@ -2158,7 +2359,12 @@ export class EngineAudio {
       crushesChained: this.crushChain,
       runLive: this.runLive,
       worldBakeMs: this.worldBakeMs,
-      persistentNodes: this.graphNodes + (this.bedBuilt ? 4 : 0) + (this.spraySrc ? 2 : 0),
+      persistentNodes: this.graphNodes + (this.bedBuilt ? 4 : 0) + (this.spraySrc ? 2 : 0)
+        + (this.peerVoice ? this.peerNodes : 0),
+      peerEngine: this.peerKind,
+      peerGainLevel: this.peerG,
+      peerRpm: this.peerRpm,
+      peerNodes: this.peerVoice ? this.peerNodes : 0,
       worldBuffers: Object.keys(this.worldBuf).length,
       worldBufferNames: Object.keys(this.worldBuf),
       built: this.built,
@@ -2201,6 +2407,14 @@ export class EngineAudio {
       },
       /** Camera mix: which one is live, and the mode it came from. */
       camera: () => this.camera(),
+      /** Peer engine voice (netplay): drive it by hand and read what it is doing. */
+      setPeer: (rpm: number, thr: number, gain: number) => this.setPeer(rpm, thr, gain),
+      clearPeer: () => this.clearPeer(),
+      peer: () => this.peer(),
+      /** The one-shot counters the net stream carries (PROTO_VER 3). */
+      eventCounts: () => this.eventCounts(),
+      /** Verification only: RMS level at the master in dBFS over `ms`. */
+      measure: (ms?: number) => this.measureMaster(ms === undefined ? 400 : ms),
       /** Switch the camera mix by hand (the game's own mode is polled from __MJ.state().camMode). */
       setCameraMode: (m: string, ramp?: number) => this.setCameraMode(m, ramp === undefined ? CAM_XFADE : ramp),
       /** Verification only: build this graph on an OfflineAudioContext (see prepareOffline). */

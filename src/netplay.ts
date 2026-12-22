@@ -24,7 +24,11 @@
  *
  * WHAT IT CARRIES (nothing that needs authoritative physics):
  *   - 15 Hz truck pose (position + quaternion), interpolated with a ~120 ms playout buffer —
- *     a remote GHOST truck, never physics.
+ *     a remote GHOST truck, never physics. Since protocol 2 it also carries the per-wheel block
+ *     (suspension, steer, wheel spin) and since protocol 3 the ENGINE block (rpm, throttle, gear,
+ *     damage, and one-shot counters), so the other device can HEAR this truck: the watcher's
+ *     engine note is the runner's engine and the runner's landings/crushes/backfires are replayed
+ *     as local one-shots (see PeerAudioV and main.ts's audio block).
  *   - freestyle: live score + move toasts, then the finished /30 scorecard.
  *   - race: a wall-clock start time (NTP-style offset from ping/pong), each side's own finish
  *     time, the host's authoritative round result.
@@ -34,7 +38,7 @@
  * the guest joins with the code. Freestyle is turn-based and the HOST runs first.
  */
 import * as THREE from 'three';
-import type { Truck } from './truck';
+import { TRUCK, type Truck } from './truck';
 import { createNetUi, NetUiApi, NetUiHooks } from './netplayUi';
 
 // ------------------------------------------------------------------ code + consts ---
@@ -56,12 +60,16 @@ export const TOPIC_ROOT = 'mjnet/v1';
  *   2 = the pose also carries the per-wheel block: suspension travel, live steer angle and wheel
  *       angular velocity (so its tyres spin, its wheels steer and its suspension and axles move),
  *       and the handshake carries the peer's truck id (so the ghost wears the truck it picked)
+ *   3 = the pose also carries the ENGINE block: rpm, throttle, gear, the two damage levels and
+ *       four one-shot event counters (landings / bottom-outs / crushes / backfires), so the other
+ *       device can HEAR this truck — the watcher's engine note is the runner's engine and the
+ *       runner's landings, crushes and backfires are replayed as local one-shots
  *
  * A peer that speaks anything else is REPORTED (NetSession.protoMismatch, a toast, the lobby
  * status line) instead of half-syncing: an old build keeps working for position, but the wheels
- * stay still and both screens say why.
+ * stay still and its engine cannot be heard, and both screens say why.
  */
-export const PROTO_VER = 2;
+export const PROTO_VER = 3;
 
 // ---- the per-wheel block that rides the pose (16 small ints, see NetSession.sendPose) --------
 // 15 Hz JSON over a public broker, so every number is a quantised small int:
@@ -74,6 +82,23 @@ const STEER_QSCALE = 3;
 const STEER_QBIAS = 128;
 const OMEGA_QSCALE = 2;
 const OMEGA_QMAX = 250;
+
+// ---- the engine/audio block that rides the pose (9 small ints, see NetSession.sendPose) -------
+// What the receiver needs to HEAR the peer's truck, quantised the same way as the wheel block:
+//   rpm          rev/min / 32, 0..255    (32 rpm a step over 0..8160 — the limiter is 7600)
+//   throttle     0..255
+//   gear         gear + 1, 0..3          (0 reverse, 1 neutral, 2 first, 3 second)
+//   damage       grind * 15 << 4 | sputter * 15   (one byte: the two audio damage levers)
+//   counters     landings / bottom-outs / crushes / backfires, mod 256 — the receiver fires the
+//                matching local one-shot on a counter DELTA, + the last landing's strength
+const RPM_QSTEP = 32;
+const THR_QSCALE = 255;
+const DMG_QSCALE = 15;
+const LAND_QSCALE = 255;
+/** Newest a pose stream may be before the peer's engine counts as gone (ms). */
+const PEER_AUDIO_STALE_MS = 1200;
+/** A counter delta bigger than this in one frame is a stall/reset, not a burst of events. */
+const CNT_MAX_STEP = 3;
 const TAU = Math.PI * 2;
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
@@ -93,7 +118,7 @@ export const RACE_LEAD_MS = 4200;
 const HANDSHAKE_TYPES = ['host', 'join', 'welcome', 'ack', 'ready', 'hb', 'tid'];
 /** Said out loud when the other device is an older build (see NetSession.notePeer). */
 const OLD_BUILD_HINT =
-  'the other device is on an older build: its truck will not spin its wheels or move its suspension. Update both devices.';
+  'the other device is on an older build: its truck will not spin its wheels, move its suspension or be heard. Update both devices.';
 /**
  * Time constant (s) of the first-order follow the ghost's wheel rates run at. The peer's packets
  * are 67 ms apart; integrating the streamed angular velocity in between is what keeps the ghost's
@@ -325,6 +350,14 @@ export interface PoseSample {
   omega: number[];      // wheel angular velocity, rad/s
   mode: number;         // 0 FWD / 1 4WS / 2 CRAB
   flags: number;        // bit 0 handbrake, bits 1..4 wheel lost
+  // ---- the engine/audio block (PROTO_VER 3) ----
+  rpm: number;          // engine rpm
+  thr: number;          // throttle 0..1
+  gear: number;         // -1 reverse, 0 neutral, 1..2
+  grind: number;        // 0..1 gear-mesh whine (damage)
+  sputter: number;      // 0..1 misfire (damage)
+  cnt: number[];        // [landings, bottom-outs, crushes, backfires], mod 256
+  landS: number;        // strength of the last landing, 0..1
 }
 
 /** Where an interpolated sample is written (reused every frame: no allocation). */
@@ -334,6 +367,10 @@ export interface PoseOut {
   v: number;
   suspM: number[]; steer: number[]; omega: number[];
   mode: number; flags: number;
+  // ---- the engine/audio block: filled by the buffer going IN, by the local truck going OUT ----
+  rpm: number; thr: number; gear: number; grind: number; sputter: number;
+  cnt: number[];        // [landings, bottom-outs, crushes, backfires], mod 256
+  landS: number;
   // ---- filled by the LOCAL truck going out (never by the buffer) ----
   handbrake: number;
   wheelLost: number;
@@ -393,6 +430,7 @@ export class PoseBuffer {
       out.x = a.x; out.y = a.y; out.z = a.z;
       out.qx = a.qx; out.qy = a.qy; out.qz = a.qz; out.qw = a.qw; out.v = a.v;
       copyWheels(a, out);
+      copyEngine(a, out);
       return true;
     }
     const last = this.buf[n - 1];
@@ -400,6 +438,7 @@ export class PoseBuffer {
       out.x = last.x; out.y = last.y; out.z = last.z;
       out.qx = last.qx; out.qy = last.qy; out.qz = last.qz; out.qw = last.qw; out.v = last.v;
       copyWheels(last, out);
+      copyEngine(last, out);
       this.holds++;
       return true;
     }
@@ -427,6 +466,17 @@ export class PoseBuffer {
     const src = u < 0.5 ? a : b;
     out.mode = src.mode;
     out.flags = src.flags;
+    // the engine note follows the same play-out clock as the body: rpm and throttle interpolate
+    // between the two packets that bracket it (a 15 Hz stepped rpm reads as a chattering engine),
+    // while gear, damage and the event counters are discrete — they come from the nearer packet
+    out.rpm = a.rpm + (b.rpm - a.rpm) * u;
+    out.thr = a.thr + (b.thr - a.thr) * u;
+    out.gear = src.gear;
+    out.grind = src.grind;
+    out.sputter = src.sputter;
+    out.landS = src.landS;
+    const ca = a.cnt, cb = b.cnt, co = out.cnt;
+    for (let k = 0; k < 4; k++) co[k] = (src === a ? ca : cb)[k];
     return true;
   }
 }
@@ -438,6 +488,13 @@ function copyWheels(s: PoseSample, out: PoseOut): void {
   out.flags = s.flags;
 }
 
+/** Whole engine block from one sample (the hold / single-sample paths). */
+function copyEngine(s: PoseSample, out: PoseOut): void {
+  out.rpm = s.rpm; out.thr = s.thr; out.gear = s.gear;
+  out.grind = s.grind; out.sputter = s.sputter; out.landS = s.landS;
+  for (let k = 0; k < 4; k++) out.cnt[k] = s.cnt[k];
+}
+
 // ============================================================ session types ===
 
 export type NetRole = 'host' | 'guest';
@@ -446,7 +503,56 @@ export type NetState = 'closed' | 'hosting' | 'joining' | 'paired';
 export type MatchPhase = 'lobby' | 'fs-run' | 'fs-watch' | 'fs-done' | 'race' | 'race-round' | 'race-over';
 export type RoundWinner = 'host' | 'guest' | 'draw';
 
-export interface MoveV { n: string; p: number; }
+export interface MoveV {
+  /** Display name (the watch strip toast). */
+  n: string;
+  /** Points the judges credited. */
+  p: number;
+  /** Judges' family (flip / air / save / obstacle / finish / style) — what the crowd reacts to. */
+  f?: string;
+  /** Judges' move id (e.g. 'backflip', 'big_save') — the bigger reactions key off this. */
+  i?: string;
+  /** Air-move tier (>= 1.3 is monster air). */
+  tr?: number;
+}
+
+/**
+ * What the PEER's truck sounds like right now (PROTO_VER 3).
+ *
+ * Filled once per rendered frame by `tick()` from the same play-out buffer the ghost is drawn
+ * from, and read by main.ts's audio block. Everything here is the peer's own streamed state — no
+ * physics is invented: main.ts feeds it to `audio.update()` (watching) or to the peer engine voice
+ * `audio.setPeer()` (racing), and turns the counter deltas into the matching local one-shots.
+ */
+export interface PeerAudioV {
+  /** True while there is a peer truck to hear (watching their run / racing against them). */
+  on: boolean;
+  /** True = their engine IS the engine you hear: a freestyle watch, where our truck is parked. */
+  takeover: boolean;
+  rpm: number;
+  throttle: number;
+  speedMps: number;
+  gear: number;
+  grind: number;
+  sputter: number;
+  /** Run-telemetry shaped (audio.update's optional `extra`), filled from the wheel block. */
+  extra: {
+    gear: number;
+    suspIn: number[];
+    slipMax: number;
+  };
+  /** One-shots to fire this frame (counter deltas, clamped early — 0 when nothing is new). */
+  land: number; landS: number; bottomOut: number; crush: number; backfire: number;
+  /** Running totals of those events since the watch / heat began — none dropped, none doubled. */
+  totals: { land: number; bottomOut: number; crush: number; backfire: number };
+  /** Their credited moves this run, in the shape `audio.setRun()` reads (by length, per index). */
+  run: { moves: Array<{ id: string; family: string; pts: number; tier?: number; name?: string }> };
+  /** Seconds left on their run clock (freestyle watch), for the PA's time-up call. */
+  clockLeft: number;
+  /** One frame: the watched run just ended — main.ts hands the crowd its end-of-run reaction. */
+  runEnded: boolean;
+  endReason: string;
+}
 
 export interface FsResultV {
   total: number;
@@ -606,6 +712,8 @@ export class NetSession {
   posesIn = 0;
   /** Poses received with no `w` block (a v1 peer): the wheels cannot be driven from those. */
   posesWithoutWheels = 0;
+  /** Poses received with no `e` block (a v2 peer): its engine cannot be heard. */
+  posesWithoutEngine = 0;
   lastPoseSentAt = 0;
   lastScoreSentAt = 0;
   peerLastSeen = 0;
@@ -613,6 +721,24 @@ export class NetSession {
   private lastMovesN = 0;
 
   readonly poses = new PoseBuffer();
+  /**
+   * The PEER's truck as sound (PROTO_VER 3): filled in applyGhost() every frame from the same
+   * play-out sample the ghost is drawn from, read by main.ts's audio block. Reused object.
+   */
+  readonly peerAudio: PeerAudioV = {
+    on: false, takeover: false, rpm: 0, throttle: 0, speedMps: 0, gear: 0,
+    grind: 0, sputter: 0, extra: { gear: 1, suspIn: [0, 0, 0, 0], slipMax: 0 },
+    land: 0, landS: 0, bottomOut: 0, crush: 0, backfire: 0,
+    totals: { land: 0, bottomOut: 0, crush: 0, backfire: 0 },
+    run: { moves: [] }, clockLeft: 0, runEnded: false, endReason: '',
+  };
+  /** The peer's credited moves THIS turn, in order — what the crowd reacts to while watching. */
+  private peerMoveStats: Array<{ id: string; family: string; pts: number; tier?: number; name?: string }> = [];
+  /** The peer's one-shot counters as last reported (the delta is what fires a local one-shot). */
+  private peerCnt = [-1, -1, -1, -1];
+  /** Set for one frame when a watched run ends, so the crowd gets its end-of-run reaction. */
+  private peerEnded = false;
+  private peerEndReason = '';
   private link: MqttLink | null = null;
   private seq = 0;
   private seen = new Set<string>();
@@ -702,6 +828,7 @@ export class NetSession {
     this.protoWarned = false;
     this.protoHintShown = false;
     this.resetGhostWheels();
+    this.resetPeerAudio();
     if (!silent) this.changed();
   }
 
@@ -765,7 +892,7 @@ export class NetSession {
         const msg = this.protoPeerVer === 0
           ? OLD_BUILD_HINT
           : `version mismatch: this build is v${PROTO_VER}, the other device is v${this.protoPeerVer}. ` +
-            `Wheels and suspension will not sync — update both devices.`;
+            `Wheels, suspension and engine sound will not sync — update both devices.`;
         this.protoHintShown = true;
         this.hint(msg);
         this.h.toast?.(msg, 'lose');
@@ -1044,6 +1171,7 @@ export class NetSession {
   private poseOut: PoseOut = {
     x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, v: 0,
     suspM: [0, 0, 0, 0], steer: [0, 0, 0, 0], omega: [0, 0, 0, 0], mode: 0, flags: 0,
+    rpm: 0, thr: 0, gear: 0, grind: 0, sputter: 0, cnt: [0, 0, 0, 0], landS: 0,
     handbrake: 0, wheelLost: 0, steerMode: 0,
   };
   /**
@@ -1051,6 +1179,8 @@ export class NetSession {
    * and only publishes the resulting text.
    */
   private wBlock: number[] = [0, 0, 0, 0, 128, 128, 128, 128, 0, 0, 0, 0, 0, 0];
+  /** The `e` block (PROTO_VER 3), reused the same way. */
+  private eBlock: number[] = [0, 0, 1, 0, 0, 0, 0, 0, 0];
 
   /**
    * Stream one pose at 15 Hz.
@@ -1067,6 +1197,20 @@ export class NetSession {
    * That is ~55 bytes of the ~200-byte message: the ghost's tyres spin, its wheels steer (rear
    * ones too, in 4WS/CRAB) and its suspension and axles move, from 15 Hz samples interpolated and
    * extrapolated on the receiving side.
+   *
+   * `e` is the ENGINE block added in protocol 3, 9 small ints (~30 bytes) — everything the other
+   * device needs to HEAR this truck:
+   *
+   *   e[0]      rpm / 32                                        -> 0..255, 32 rpm a step
+   *   e[1]      throttle * 255                                  -> 0..255
+   *   e[2]      gear + 1                                        -> 0 reverse, 1 N, 2 first, 3 second
+   *   e[3]      grind * 15 << 4 | sputter * 15                  -> the two damage audio levers
+   *   e[4]      landings (mod 256)      e[5]  last landing strength * 255
+   *   e[6]      bottom-outs (mod 256)   e[7]  crushes (mod 256)     e[8]  backfires (mod 256)
+   *
+   * The counters are what make the peer's hits audible on the other device: the receiver keeps
+   * the last value and fires the matching local one-shot (impact / bottomOut / crush / backfire)
+   * on a delta, so an event can never be missed twice and a dropped packet costs nothing.
    */
   private sendPose(): void {
     if (!this.h.poseOut) return;
@@ -1082,6 +1226,16 @@ export class NetSession {
     }
     w[12] = qByte(o.steerMode);
     w[13] = qByte((o.handbrake > 0.5 ? 1 : 0) | ((o.wheelLost & 15) << 1));
+    const e = this.eBlock;
+    e[0] = qByte(o.rpm / RPM_QSTEP);
+    e[1] = qByte((o.thr > 0 ? o.thr : 0) * THR_QSCALE);
+    e[2] = qByte(o.gear + 1);
+    e[3] = qByte((qByte((o.grind > 0 ? o.grind : 0) * DMG_QSCALE) << 4) | qByte((o.sputter > 0 ? o.sputter : 0) * DMG_QSCALE));
+    e[4] = o.cnt[0] & 255;
+    e[5] = qByte((o.landS > 0 ? o.landS : 0) * LAND_QSCALE);
+    e[6] = o.cnt[1] & 255;
+    e[7] = o.cnt[2] & 255;
+    e[8] = o.cnt[3] & 255;
     this.send({
       t: 'pose',
       p: [
@@ -1092,13 +1246,16 @@ export class NetSession {
       v: Math.round(o.v * 10) / 10,
       c: Math.round(this.h.runClock() * 100) / 100,
       w,
+      e,
     });
   }
 
   private emitNewMoves(moves: MoveV[]): void {
     if (moves.length <= this.lastMovesN) return;
     for (let i = this.lastMovesN; i < moves.length; i++) {
-      this.send({ t: 'fs/ev', n: moves[i].n, p: moves[i].p });
+      const m = moves[i];
+      // f / i / tr ride along so the watcher's crowd can react to the move the way the judges did
+      this.send({ t: 'fs/ev', n: m.n, p: m.p, f: m.f, i: m.i, tr: m.tr });
     }
     this.lastMovesN = moves.length;
   }
@@ -1126,12 +1283,33 @@ export class NetSession {
       flags = Number(w[13]) | 0;
     }
     if (!w) this.posesWithoutWheels++;
+    // the engine block (PROTO_VER 3): a v2 peer sends none, so its engine stays silent and
+    // notePeer() has already said why
+    const e = Array.isArray(env.e) ? env.e : null;
+    let rpm = 0, thr = 0, gear = 0, grind = 0, sputter = 0, landS = 0;
+    const cnt = [0, 0, 0, 0];
+    if (e && e.length >= 9) {
+      rpm = (Number(e[0]) || 0) * RPM_QSTEP;
+      thr = (Number(e[1]) || 0) / THR_QSCALE;
+      gear = (Number(e[2]) || 0) - 1;
+      const dmg = Number(e[3]) | 0;
+      grind = (dmg >> 4) / DMG_QSCALE;
+      sputter = (dmg & 15) / DMG_QSCALE;
+      cnt[0] = Number(e[4]) & 255;
+      landS = (Number(e[5]) || 0) / LAND_QSCALE;
+      cnt[1] = Number(e[6]) & 255;
+      cnt[2] = Number(e[7]) & 255;
+      cnt[3] = Number(e[8]) & 255;
+    } else {
+      this.posesWithoutEngine++;
+    }
     this.poses.push({
       t: now,
       x: +p[0], y: +p[1], z: +p[2],
       qx: +p[3], qy: +p[4], qz: +p[5], qw: +p[6],
       v: Number(env.v) || 0,
       suspM, steer, omega, mode, flags,
+      rpm, thr, gear, grind, sputter, cnt, landS,
     });
     if (this.phase === 'fs-watch') {
       this.watch.clock = Number(env.c) || 0;
@@ -1151,8 +1329,22 @@ export class NetSession {
     const n = String(env.n || '').slice(0, 28);
     const p = Number(env.p) || 0;
     if (!n) return;
-    this.watch.moves.push({ n, p });
+    // the judges' family / id / tier ride with the name: the watcher's crowd reacts to the move
+    // the way the scoring did (a backflip is an air horn, a crush chain is a PA call)
+    const f = String(env.f || '').slice(0, 16);
+    const i = String(env.i || '').slice(0, 24);
+    const tr = Number(env.tr) || 0;
+    const rec: MoveV = { n, p };
+    if (f) rec.f = f;
+    if (i) rec.i = i;
+    if (tr) rec.tr = tr;
+    this.watch.moves.push(rec);
     if (this.watch.moves.length > 14) this.watch.moves.shift();
+    // the audio cursor needs the WHOLE log (audio.setRun reads it by index), so it keeps its own
+    // uncapped list, reset with the turn
+    if (this.peerMoveStats.length < 400) {
+      this.peerMoveStats.push({ id: i || n, family: f || 'style', pts: p, tier: tr, name: n });
+    }
     this.watch.lastMoveAt = performance.now();
     this.changed();
   }
@@ -1207,12 +1399,98 @@ export class NetSession {
     this.ghostPose.wheelLost = (out.flags >> 1) & 15;
     this.ghostHandbrake = (out.flags & 1) === 1;
     try { ghost.ghostWheels(this.ghostPose); } catch { /* cosmetic only */ }
+    this.ghostSampleAt = now;
     return true;
+  }
+
+  /** Last frame the ghost was actually posed from the play-out buffer (ms). */
+  private ghostSampleAt = 0;
+
+  /**
+   * The peer's truck as SOUND, once per rendered frame (main.ts reads this in its audio block).
+   *
+   * Everything is taken from the SAME play-out sample the ghost is drawn from, so the engine note
+   * is on the same clock as the truck you can see: rpm and throttle are interpolated between the
+   * two packets that bracket the play-out time, the damage levers and gear are the nearer packet's,
+   * and the four one-shot counters are read as DELTAS — a landing on the other device becomes one
+   * `impact` here, a bottom-out one `bottomOut`, a crushed car one `crush`, a backfire one
+   * `backfire`. A dropped packet costs nothing (the counters are absolute, not edges) and the
+   * play-out buffer already absorbs the jitter, so the hit lands in step with the drawn truck.
+   *
+   * Nothing here allocates: the exported `peerAudio` object and its arrays are reused.
+   */
+  updatePeerAudio(now: number): void {
+    const pa = this.peerAudio;
+    // one-frame fields are cleared every frame — main.ts reads them exactly once
+    pa.land = 0; pa.bottomOut = 0; pa.crush = 0; pa.backfire = 0;
+    const ended = this.peerEnded, why = this.peerEndReason;
+    this.peerEnded = false;
+    pa.runEnded = ended;
+    pa.endReason = ended ? why : '';
+    const watching = this.phase === 'fs-watch';
+    const racing = this.phase === 'race' || this.phase === 'race-round';
+    const age = this.poses.newestAge(now);
+    const live = (watching || racing) && this.poses.hasData
+      && this.ghostSampleAt > 0 && now - this.ghostSampleAt < 250
+      && age < PEER_AUDIO_STALE_MS
+      && !(this.peerLost && age > 2000);
+    if (!live) {
+      // no stream (or the peer is gone): the audio fades the peer voice out on its own
+      pa.on = false; pa.takeover = false;
+      for (let k = 0; k < 4; k++) this.peerCnt[k] = -1;
+      return;
+    }
+    const o = this.ghostOut;
+    pa.on = true;
+    pa.takeover = watching;
+    pa.rpm = o.rpm;
+    pa.throttle = o.thr;
+    pa.speedMps = o.v > 0 ? o.v * 0.44704 : 0;
+    pa.gear = o.gear;
+    pa.grind = o.grind;
+    pa.sputter = o.sputter;
+
+    // ---- the world layer's inputs, derived from the same sample ----
+    // suspension travel in inches for the clunk/knock detectors, and the tyre slip ratio the way
+    // the game computes it (|omega * R - v| / max(3, |v|), worst wheel) from the streamed wheel
+    // rate and road speed — no new numbers on the wire for either.
+    const ex = pa.extra;
+    ex.gear = Math.max(-1, Math.round(o.gear));
+    for (let i = 0; i < 4; i++) ex.suspIn[i] = o.suspM[i] / 0.0254;
+    let slip = 0;
+    const v = pa.speedMps;
+    for (let i = 0; i < 4; i++) {
+      const s = Math.abs(o.omega[i] * TRUCK.wheelRadius - v) / Math.max(3, Math.abs(v));
+      if (s > slip) slip = s;
+    }
+    ex.slipMax = slip > 1 ? 1 : slip;
+
+    // ---- their hits, as counter deltas (the first frame only latches) ----
+    const c = o.cnt;
+    if (this.peerCnt[0] < 0) {
+      for (let k = 0; k < 4; k++) this.peerCnt[k] = c[k];
+    } else {
+      for (let k = 0; k < 4; k++) {
+        const d = (c[k] - this.peerCnt[k]) & 255;
+        this.peerCnt[k] = c[k];
+        const n = d > CNT_MAX_STEP ? CNT_MAX_STEP : d;
+        if (n <= 0) continue;
+        if (k === 0) { pa.land = n; pa.landS = o.landS; pa.totals.land += n; }
+        else if (k === 1) { pa.bottomOut = n; pa.totals.bottomOut += n; }
+        else if (k === 2) { pa.crush = n; pa.totals.crush += n; }
+        else { pa.backfire = n; pa.totals.backfire += n; }
+      }
+    }
+
+    // ---- the crowd: their credited moves (audio.setRun reads the list by index) + the clock ----
+    pa.run.moves = this.peerMoveStats;
+    pa.clockLeft = watching ? Math.max(0, this.watch.clockMax - this.watch.clock) : 0;
   }
 
   private ghostOut: PoseOut = {
     x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, v: 0,
     suspM: [0, 0, 0, 0], steer: [0, 0, 0, 0], omega: [0, 0, 0, 0], mode: 0, flags: 0,
+    rpm: 0, thr: 0, gear: 0, grind: 0, sputter: 0, cnt: [0, 0, 0, 0], landS: 0,
     handbrake: 0, wheelLost: 0, steerMode: 0,
   };
   /** Spin angles (rad, wrapped) and the followed rate the ghost's wheels are drawn at. */
@@ -1295,6 +1573,7 @@ export class NetSession {
     this.myFinish = undefined; this.peerFinish = undefined;
     this.lastMovesN = 0;
     this.poses.clear();
+    this.resetPeerAudio();
     if (this.graceTimer) { clearTimeout(this.graceTimer); this.graceTimer = null; }
   }
 
@@ -1315,6 +1594,7 @@ export class NetSession {
     this.phase = 'fs-watch';
     this.poses.clear();
     this.resetGhostWheels();
+    this.resetPeerAudio();
     this.watch.peer = this.peerName || 'PEER';
     this.watch.total = 0; this.watch.qualified = false; this.watch.clock = 0; this.watch.speedMph = 0;
     this.watch.moves = [];
@@ -1324,7 +1604,32 @@ export class NetSession {
   }
 
   private endWatch(): void {
-    if (this.phase === 'fs-watch') { this.h.watchEnd(); }
+    // the watched run is over: the crowd gets its end-of-run reaction (the runner's own result is
+    // what says whether the clock ran out or the truck went over — 'clock' is the default). This
+    // is called BEFORE the phase moves on, so `phase === 'fs-watch'` is the test for "we were
+    // watching", and the flag is read by updatePeerAudio() on the next frame.
+    if (this.phase === 'fs-watch') {
+      const peerRes = this.role === 'guest' ? this.fsHost : this.fsGuest;
+      this.peerEnded = true;
+      this.peerEndReason = String(peerRes?.reason || 'clock');
+    }
+    this.h.watchEnd();
+  }
+
+  /** Clear the peer's audio state (a new watch / a new heat starts from silence, no stale hits). */
+  private resetPeerAudio(): void {
+    this.peerMoveStats.length = 0;
+    for (let k = 0; k < 4; k++) this.peerCnt[k] = -1;
+    this.peerEnded = false;
+    this.peerEndReason = '';
+    const pa = this.peerAudio;
+    pa.on = false; pa.takeover = false;
+    pa.land = 0; pa.landS = 0; pa.bottomOut = 0; pa.crush = 0; pa.backfire = 0;
+    pa.totals.land = 0; pa.totals.bottomOut = 0; pa.totals.crush = 0; pa.totals.backfire = 0;
+    pa.rpm = 0; pa.throttle = 0; pa.speedMps = 0; pa.gear = 0;
+    pa.grind = 0; pa.sputter = 0; pa.clockLeft = 0;
+    pa.runEnded = false; pa.endReason = '';
+    pa.run.moves = this.peerMoveStats;
   }
 
   /** The local run finished (main.ts calls this from its run-end hook). */
@@ -1370,7 +1675,7 @@ export class NetSession {
     this.turn = next;
     if (next === this.role) {
       // my turn: stop watching, run
-      if (this.phase === 'fs-watch') { this.h.watchEnd(); this.ghostHide(); }
+      if (this.phase === 'fs-watch') { this.endWatch(); this.ghostHide(); }
       this.phase = 'fs-run';
       this.turnStartLocal = performance.now();
       this.lastMovesN = 0;
@@ -1413,9 +1718,9 @@ export class NetSession {
     this.fsWinner = this.fsHost.total === this.fsGuest.total ? 'draw'
       : this.fsHost.total > this.fsGuest.total ? 'host' : 'guest';
     if (this.phase !== 'fs-done') {
+      this.endWatch();              // still fs-watch here, so the run-end reaction is marked
       this.phase = 'fs-done';
       this.turn = null;
-      this.h.watchEnd();
       this.ghostHide();
       this.open = true;              // the result card is the overlay: bring it up
       this.changed();
@@ -1434,6 +1739,7 @@ export class NetSession {
     this.raceOver = null;
     this.poses.clear();
     this.resetGhostWheels();
+    this.resetPeerAudio();
     const now = performance.now();
     // the lights are held so both devices GO at the same wall clock: host now + lead
     const startAtLocal = now + RACE_LEAD_MS;
@@ -1457,6 +1763,7 @@ export class NetSession {
     this.myFinish = undefined; this.peerFinish = undefined;
     this.poses.clear();
     this.resetGhostWheels();
+    this.resetPeerAudio();
     const hostMs = Number(env.startAt) || (Date.now() + RACE_LEAD_MS);
     const local = this.hostToLocal(hostMs);
     // convert host Date.now() scale into performance.now() scale
@@ -1632,7 +1939,7 @@ export class NetSession {
     if (this.state === 'joining') return `looking for ${displayCode(this.code)}…`;
     if (this.peerLost) return `${this.peerName || 'PEER'} disconnected`;
     if (this.protoMismatch) {
-      return `connected · ${this.peerName || 'PEER'} · VERSION MISMATCH (v${this.protoPeerVer || 1} vs v${PROTO_VER}): wheels and suspension will not sync`;
+      return `connected · ${this.peerName || 'PEER'} · VERSION MISMATCH (v${this.protoPeerVer || 1} vs v${PROTO_VER}): wheels, suspension and engine sound will not sync`;
     }
     return `connected · ${this.peerName || 'PEER'}`;
   }
@@ -1675,6 +1982,12 @@ export interface NetplayApi {
   close(): void;
   /** Per rendered frame: beacons, heartbeats, pose out, ghost in. */
   tick(now: number): void;
+  /**
+   * The peer's truck as sound for this frame (PROTO_VER 3): rpm / throttle / road speed / gear /
+   * damage and the one-shot counter deltas, all from the same play-out sample the ghost is drawn
+   * from. main.ts reads it once per frame in its audio block; the object is reused, never copied.
+   */
+  audio(): PeerAudioV;
   /** Did the ghost move this frame (the shadow map asks)? */
   castsMoved(): boolean;
   /** The ghost's speed (mph) for the camera's FOV while watching, or undefined. */
@@ -1738,7 +2051,13 @@ export function createNetplay(hooks: NetplayHooks): NetplayApi {
         return;
       }
       session.applyGhost(now);
+      // the peer's truck as sound: filled from the sample applyGhost just took, so the engine note
+      // and the one-shot counters are on the same play-out clock as the ghost that is drawn
+      session.updatePeerAudio(now);
       ui.tick();
+    },
+    audio(): PeerAudioV {
+      return session.peerAudio;
     },
     castsMoved(): boolean {
       const ghost = hooks.ghostTruck();
@@ -1779,6 +2098,7 @@ export function createNetplay(hooks: NetplayHooks): NetplayApi {
     truckChanged(id?: string): void { session.localTruckChanged(id); },
     view(): NetView { return session.view(); },
     stats() {
+      const pa = session.peerAudio;
       return {
         state: session.state, role: session.role, code: session.code, peer: session.peerName,
         linkUp: session.linkUp, brokersUp: session.brokersUp, rttMs: session.rttMs, rttMin: session.rttMin,
@@ -1791,6 +2111,18 @@ export function createNetplay(hooks: NetplayHooks): NetplayApi {
         proto: PROTO_VER, protoPeer: session.protoPeerVer, protoMismatch: session.protoMismatch,
         myTruckId: session.localTruckId, peerTruckId: session.peerTruckId,
         posesWithoutWheels: session.posesWithoutWheels,
+        posesWithoutEngine: session.posesWithoutEngine,
+        // PROTO_VER 3: what the peer's truck sounds like right now, and what has been replayed
+        peerAudio: {
+          on: pa.on, takeover: pa.takeover,
+          rpm: Math.round(pa.rpm), throttle: +pa.throttle.toFixed(2),
+          speedMps: +pa.speedMps.toFixed(2), gear: pa.gear,
+          grind: +pa.grind.toFixed(2), sputter: +pa.sputter.toFixed(2),
+          slipMax: +pa.extra.slipMax.toFixed(2), moves: pa.run.moves.length,
+          clockLeft: +pa.clockLeft.toFixed(1),
+          land: pa.land, bottomOut: pa.bottomOut, crush: pa.crush, backfire: pa.backfire,
+          totals: { ...pa.totals },
+        },
         ghostWheels: session.ghostWheelStats(),
       };
     },

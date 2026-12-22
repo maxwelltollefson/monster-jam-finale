@@ -1283,7 +1283,7 @@ vec3 mjFinite3( vec3 c ) {
         clockUsed: game.lastResult.stats.clockUsed,
         qualified: game.lastResult.judgement.qualified,
         noScore: game.lastResult.judgement.noScore || '',
-        moves: game.lastResult.judgement.moves.map((m) => ({ n: m.name, p: m.pts })),
+        moves: game.lastResult.judgement.moves.map((m) => ({ n: m.name, p: m.pts, f: m.family, i: m.id, tr: m.tier })),
       })) ui.showScorecard(game.lastResult, game.currentIdx >= game.drivers.length - 1, game.practice);
     }
   };
@@ -1447,8 +1447,9 @@ vec3 mjFinite3( vec3 c ) {
     switchTrack: (id: string) => { try { selectTrack(id); } catch { /* the reload wins */ } },
     liveRun: () => {
       const s = game.stats;
-      const moves: { n: string; p: number }[] = [];
-      for (const m of s.moves) moves.push({ n: m.name, p: m.pts });
+      // f / i / tr ride along so the watcher's crowd can react to the move the way the judges did
+      const moves: { n: string; p: number; f?: string; i?: string; tr?: number }[] = [];
+      for (const m of s.moves) moves.push({ n: m.name, p: m.pts, f: m.family, i: m.id, tr: m.tier });
       const qualified = game.phase !== 'menu' && s.clockUsed >= QUALIFY_TIME;
       let total = 0;
       if (qualified) {
@@ -1461,12 +1462,24 @@ vec3 mjFinite3( vec3 c ) {
       const p = truck.currPos, q = truck.currQuat;
       out.x = p.x; out.y = p.y; out.z = p.z;
       out.qx = q.x; out.qy = q.y; out.qz = q.z; out.qw = q.w;
-      out.v = truck.telemetry().speedMph;
+      const tel = truck.telemetry();          // one read for the speed AND the engine block
+      out.v = tel.speedMph;
       // MULTIPLAYER: the per-wheel block the peer's ghost is posed from — suspension travel,
       // live steer angle and wheel spin rate (15 Hz, no allocation). Without it the ghost's
       // tyres stand still and its suspension never moves.
       truck.netWheelOut(out);
       out.steerMode = truck.steerMode === '4WS' ? 1 : truck.steerMode === 'CRAB' ? 2 : 0;
+      // MULTIPLAYER: the engine block (PROTO_VER 3) — what the other device needs to HEAR this
+      // truck: its rpm and throttle (so a watcher's engine note is ours), its gear and damage
+      // levers, and the one-shot counters whose deltas fire the matching sound over there.
+      out.rpm = tel.rpm;
+      out.thr = game.phase === 'running' ? inputs.lastThrottle : 0;
+      out.gear = tel.gear;
+      const ec = audio.eventCounts();          // reused object, nothing allocated
+      out.grind = ec.grind; out.sputter = ec.sputter;
+      out.landS = ec.landS;
+      out.cnt[0] = ec.impact; out.cnt[1] = ec.bottomOut;
+      out.cnt[2] = ec.crush; out.cnt[3] = ec.backfire;
     },
     truckId: () => getSelectedTruckId(),
     ghostBody: (id: string) => { void race.applyGhostBody(id); },
@@ -1497,6 +1510,18 @@ vec3 mjFinite3( vec3 c ) {
     const b = document.getElementById('multiBtn');
     if (b) b.addEventListener('click', () => { netplay.open(); });
   }
+
+  // ---- MULTIPLAYER audio: how loud the peer's truck is beside your own (net race) ----
+  // The peer's engine is a second voice whose level is set by the ghost's distance from the
+  // camera: 1 at 0 m, 0.5 at 18 m, 0.24 at 40 m, 0.09 at 80 m (inverse 1.5-power rolloff), and
+  // the whole voice sits PEER_VOICE_TRIM (about -5 dB) under your own truck so two trucks are
+  // never as loud as one-and-a-bit. `peerAtten` is the last attenuation used, so the peer's
+  // one-shots (their landings, crushes) scale with the same number.
+  const PEER_AUDIO_D0 = 18;
+  const PEER_VOICE_TRIM = 0.55;
+  let peerAtten = 0;
+  /** Distance (m) from the camera to the peer's ghost the attenuation was computed from. */
+  let peerDist = 0;
 
   let camMode: 'chase' | 'onboard' | 'free' = 'chase';
   /** Landscape-and-touch flag for the chase rig, recomputed ONLY on a viewport change (a
@@ -2504,10 +2529,15 @@ vec3 mjFinite3( vec3 c ) {
     if (tDmg > 0) perf.mark('damage', performance.now() - tDmg);
     {
       const dmg = damageModel.effects;
-      // backfires are one-shots on the audio clock (the model re-decides every step)
-      if (dmg.backfire > 0) audio.backfire(dmg.backfire, damageSnap.rpm);
-      // the gear whine / misfire mix follows the wear, not the other way round
-      audio.setDamage(dmg.grind, dmg.sputter);
+      // MULTIPLAYER: while this device is WATCHING the other truck, the engine on the audio bus
+      // is the peer's — our parked truck must not inject its own backfires or damage levers into
+      // it (main.ts's audio block sets the peer's damage levels instead).
+      if (!netplay.isWatching()) {
+        // backfires are one-shots on the audio clock (the model re-decides every step)
+        if (dmg.backfire > 0) audio.backfire(dmg.backfire, damageSnap.rpm);
+        // the gear whine / misfire mix follows the wear, not the other way round
+        audio.setDamage(dmg.grind, dmg.sputter);
+      }
     }
     game.update(dt, snap, resetTruck);
     // RACE: the heat clock, lane progress, finish plane and the racing HUD. Runs for every fixed
@@ -3049,10 +3079,61 @@ vec3 mjFinite3( vec3 c ) {
       perf.markHud(performance.now() - tHud0);
     }
     const tAudio = perf.sectionsOn ? performance.now() : 0;
-    audio.update(tel.rpm, game.phase === 'running' ? inputs.lastThrottle : 0, tel.speedMph * 0.44704, game.phase === 'running', tel);
-    // The crowd and the PA react to the SAME telemetry the judges score on: the move log, the
-    // clock and how the run ended. One call, reads by reference, allocates nothing.
-    audio.setRun(game.phase, game.stats, game.timer, game.rollover.reason);
+    // ---- MULTIPLAYER audio: the PEER's truck (src/netplay.ts, PROTO_VER 3) --------------------
+    // `pa` is the peer's streamed state for this frame — rpm, throttle, road speed, gear, the
+    // damage levers and the deltas of its one-shot counters — taken from the SAME play-out sample
+    // the ghost is drawn from, so what you hear is in step with the truck you can see.
+    const pa = netplay.audio();
+    const paWatch = pa.on && pa.takeover;
+    if (paWatch) {
+      // WATCHING THEIR FREESTYLE RUN: our own truck is parked out of the world, so the engine you
+      // hear IS theirs. The whole local engine — voice (worklet or native), recording bank, rev
+      // limiter, exhaust pops, camera mix and the tyre/suspension world layer — is driven from
+      // their streamed state. Nothing is double-voiced and no node is added.
+      audio.update(pa.rpm, pa.throttle, pa.speedMps, true, pa.extra);
+      audio.setDamage(pa.grind, pa.sputter);
+      // the crowd and the PA react to THEIR credited moves and THEIR run clock
+      audio.setRun('running', pa.run, pa.clockLeft, '');
+    } else {
+      audio.update(tel.rpm, game.phase === 'running' ? inputs.lastThrottle : 0, tel.speedMph * 0.44704, game.phase === 'running', tel);
+      // NET RACE: our own engine keeps the mix and the peer is a second voice beside it, placed
+      // by the ghost's distance from the camera (closer = louder, on top of 1/r-ish rolloff).
+      let att = 0;
+      if (pa.on) {
+        const ghost = race.ensureGhost();
+        if (ghost && ghost.root.visible) {
+          const gp = ghost.root.position;
+          const dx = gp.x - camera.position.x, dy = gp.y - camera.position.y, dz = gp.z - camera.position.z;
+          const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+          peerDist = d;
+          att = 1 / (1 + Math.pow(d / PEER_AUDIO_D0, 1.5));
+        }
+      }
+      peerAtten = att;
+      audio.setPeer(pa.on ? pa.rpm : 0, pa.throttle, PEER_VOICE_TRIM * att);
+      if (pa.runEnded) {
+        // the watched run just ended (their clock ran out, or their truck went over): the crowd
+        // gets the same end-of-run reaction it would give our own run
+        audio.setRun('ended', pa.run, 0, pa.endReason);
+      } else {
+        // The crowd and the PA react to the SAME telemetry the judges score on: the move log, the
+        // clock and how the run ended. One call, reads by reference, allocates nothing.
+        audio.setRun(game.phase, game.stats, game.timer, game.rollover.reason);
+      }
+    }
+    // ---- the peer's hits, replayed as our own one-shots -------------------------------------
+    // A counter delta on their side is a landing / bottom-out / crushed car / backfire here. In a
+    // watch the camera IS on their truck, so full strength; in a race they are scaled by how far
+    // away their truck is (and the truck's own one-shot budget still rate-limits the lot).
+    if (pa.on) {
+      const k = paWatch ? 1 : (0.35 + 0.65 * peerAtten) * (peerAtten > 0.02 ? 1 : 0);
+      if (k > 0) {
+        if (pa.land > 0) audio.impact(Math.min(1, Math.max(0.2, pa.landS)) * k);
+        if (pa.bottomOut > 0) audio.bottomOut(Math.min(1, 0.45 + 0.55 * k));
+        if (pa.crush > 0) audio.crush(pa.crush);
+        if (pa.backfire > 0) audio.backfire(pa.backfire, pa.rpm);
+      }
+    }
     if (tAudio > 0) perf.mark('audio', performance.now() - tAudio);
 
     sanitizeCamera();
@@ -3377,6 +3458,14 @@ vec3 mjFinite3( vec3 c ) {
       }
     },
     nextDriver() { resetTruck(); game.nextDriver(); if (game.phase === 'countdown') game.countdown = 0.02; },
+    /**
+     * MULTIPLAYER audio as the last frame computed it: how loud the peer's truck is beside our
+     * own engine (`att` 0..1 from its distance to the camera, `gain` the number handed to
+     * audio.setPeer) and that distance in metres. Verification probe for the net race mix.
+     */
+    netAudio() {
+      return { att: peerAtten, gain: PEER_VOICE_TRIM * peerAtten, dist: peerDist };
+    },
     endRunNow(reason: 'clock' | 'rollover' = 'clock', detail = '') { game.endRun(reason, detail); },
     /** The live rollover rule: thresholds + where the clocks are (scripted checks read this). */
     runRule() {
