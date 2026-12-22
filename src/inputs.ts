@@ -13,7 +13,18 @@ export interface DriveInput {
 
 const STEER_RATE = 5.2;      // how fast the steering input builds (keyboard/touch)
 const STEER_RETURN = 6.5;
-const THROTTLE_RATE = 3.4;
+// ------------------------------------------------------------ throttle ramp ----
+// Two rates, not one. The pedal used to be a single exponential (3.4/s, a 0.29 s time constant) in
+// BOTH directions — which is why a lift took ~1.15 s to reach the deadzone where truck.ts's loose
+// converter takes over (|pedal| < IDLE_BRAKE_PEDAL 0.02: measured 0.70 of the pedal still commanded
+// 0.1 s after the key came up and 0.25 at 0.4 s, so the crank was still being DRIVEN for half a
+// second after the driver let go). The driver asked for "a little bit more instant ... rev up
+// quicker and rev down quicker": the tip-in ramp went up 35 % and the release got its own, faster
+// rate, so the pedal arrives sooner going in and gets out of the engine's way coming off.
+// Reverse from a standstill still uses THROTTLE_RATE (rising), so reverse keeps matching forward.
+const THROTTLE_RATE = 4.6;
+/** 1/s: the pedal's fall rate (a lift is handed back to the engine faster than a press builds). */
+const THROTTLE_RELEASE_RATE = 8.0;
 
 // ------------------------------------------------------------------ reverse ----
 // "The reverse should happen almost immediately. Keep the momentum but basically lock the wheels up
@@ -240,9 +251,12 @@ export class Inputs {
     const rate = Math.abs(steerTarget) > Math.abs(this.steer) ? STEER_RATE : STEER_RETURN;
     this.steer += (steerTarget - this.steer) * Math.min(1, dt * rate);
     if (Math.abs(this.steer) < 0.002) this.steer = 0;
-    // The throw-into-reverse ramp is faster than the pedal's (0.11 s vs 0.29 s); reverse from a
-    // standstill (reverseLockT = 0) keeps the stock rate, so that launch is unchanged.
-    const throttleRate = throwReverse ? REVERSE_ENGAGE_RATE : THROTTLE_RATE;
+    // The throw-into-reverse ramp is faster than the pedal's (0.11 s); reverse from a standstill
+    // (reverseLockT = 0) keeps the stock rising rate, so that launch is unchanged. Falling uses
+    // THROTTLE_RELEASE_RATE: a lift hands the pedal back to the engine faster than a press builds
+    // it (see the throttle ramp block at the top of this file).
+    const rising = Math.abs(forward) > Math.abs(this.throttle);
+    const throttleRate = throwReverse ? REVERSE_ENGAGE_RATE : rising ? THROTTLE_RATE : THROTTLE_RELEASE_RATE;
     this.throttle += (forward - this.throttle) * Math.min(1, dt * throttleRate);
     this.brakeVal += (Math.max(brake, hb) - this.brakeVal) * Math.min(1, dt * 8);
     if (lockNow) {

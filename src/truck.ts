@@ -115,8 +115,11 @@ const IDLE_BRAKE_PEDAL = 0.02;
 // 0.03 s) — with a 0.22 kg m^2 crank that is what put the engine on the limiter the instant the
 // pedal was touched. 10 keeps the pedal ahead of inputs.ts's smoothing (~2.5x faster) without
 // being a step; the crank's own inertia (ENGINE_INERTIA) now does the rest. Set to 0 for the
-// stock (laggy) pedal.
-const THROTTLE_LEAD = 3;
+// stock (laggy) pedal. 3 -> 5 with the inputs.ts ramp (THROTTLE_RATE 3.4 -> 4.6, THROTTLE_RELEASE
+// 8.0): the driver asked for "a little bit more instant ... rev up quicker and rev down quicker".
+// 5 leads a stabbed pedal by ~0.14 (3 led by ~0.09) without ever reaching cmd = 1 on a part-throttle
+// press, which is what the old 10/25 did.
+const THROTTLE_LEAD = 5;
 /** Last pedal value drive() saw, for the lead above. One driven truck, one value. */
 let prevPedal = 0;
 
@@ -193,10 +196,16 @@ const ENGINE_OVERRUN = 1.25;            // 1/s — closed-throttle spin-down wit
 //   under the idle floor.
 //
 //   CONVERTER_DECAY: the 1/s rate the crank spins down at toward that target once the pedal is
-//   released (5/s -> 7000 to 2500 in 0.62 s, 3600 to 2600 in 0.3 s). This is a property of the
-//   crank's own inertia and pumping losses, NOT of the driveline: it is written straight into
-//   Jolt's rpm every step (SetCurrentRPM) instead of coming out of the clutch, because a clutch
-//   strong enough to hold the rpm at the wheels cannot also let it fall.
+//   released (5/s -> 7000 to 2500 in 0.62 s; NOW 7.5/s -> 0.43 s, because the driver asked for it
+//   "a little bit more instant ... rev down quicker" after the release ramp in inputs.ts had already
+//   taken 0.55 s out of the live lift: free-rev airborne 6691 -> 2520 in 0.43 s against 0.58 s, lift
+//   at 46 mph 4751 -> 3584/2950/2537 at 0.1/0.2/0.4 s against 3878/3266/2666, and the live lift from
+//   1st-gear redline reaching 2900 rpm in 0.78 s against 1.32 s). 9/s was measured as the strong end
+//   — 0.4 s after a live lift the crank was at 4683 rpm against 6456 at 7.5/s — and rejected as more
+//   than "a little bit". This is a property of the crank's own inertia and pumping losses, NOT of
+//   the driveline: it is written straight into Jolt's rpm every step (SetCurrentRPM) instead of
+//   coming out of the clutch, because a clutch strong enough to hold the rpm at the wheels cannot
+//   also let it fall.
 //
 //   CONVERTER_DRAG_TORQUE: the cap on the slip torque the converter drags the crank (and through
 //   it the wheels) with, N m at the crank. With the throttle shut the coupling is softened to
@@ -211,7 +220,7 @@ const ENGINE_OVERRUN = 1.25;            // 1/s — closed-throttle spin-down wit
 //   Un-capped, the same slip at the locked 55 N m/rads would put 118 kN m on the wheels in 3rd and
 //   lock them instantly: that is the MANUAL-BOX model, and it is not this truck.
 const CONVERTER_STALL_RPM = 2500;       // rpm — the converter's stall speed (coupled below it)
-const CONVERTER_DECAY = 5.0;            // 1/s — closed-throttle spin-down toward the stall
+const CONVERTER_DECAY = 7.5;            // 1/s — closed-throttle spin-down toward the stall
 const CONVERTER_DRAG_TORQUE = 500;      // N m at the crank — cap on the closed-throttle slip torque
 const CONVERTER_DRAG_WHEEL = 10000;     // N m at the wheels — the gearing may not multiply past this
 /** mShiftDownRPM: the auto box's downshift point, in rpm at the crank. Named here because the
