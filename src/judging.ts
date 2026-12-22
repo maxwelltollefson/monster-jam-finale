@@ -909,7 +909,12 @@ export interface JudgeProfile {
   n: number;
   persona: string;
   blurb: string;
-  /** Global strictness — a hard judge discounts everything a little. */
+  /**
+   * The judge's voice — how their card reads against the criteria as scored. 1.00 is "the run
+   * the criteria describe is the run they saw"; below 1 is a harder seat, above 1 a kinder one.
+   * It is NOT a global discount on the sport: a judge whose strictness caps them below a 10 can
+   * never award the run the sport says it was worth, and the card would be lying.
+   */
   strict: number;
   /** Relative weight of each criterion; the six sum to exactly 10 (the judge's scale). */
   weights: Record<CriterionKey, number>;
@@ -923,13 +928,22 @@ export interface JudgeProfile {
  * Three fixed judges. Real Monster Jam runs 3-5; the three here are a purist (harsh, technical),
  * a balanced seat-of-the-pants judge and a showman (generous, crowd-driven) — so the three cards
  * differ in a way that is stable across reloads and explainable on the scorecard.
+ *
+ * Strictness is centred on the criteria, not on the sport: THE BALANCED scores the run exactly
+ * as the six criteria describe it, the purist docks it a point or so across the card and leans
+ * on difficulty, the showman adds one and leans on the finish. That keeps the three voices about
+ * a point apart on a great run (9.1 / 9.7 / 9.9 on the audit's win-worthy run) while letting ANY
+ * of them award the 10 a genuinely perfect freestyle deserves. The old 0.90 / 0.955 / 1.01 put a
+ * hard ceiling of 9.25 / 9.79 / 10.00 on the three cards, so even a flawless run could not total
+ * 29 — the purist's card was mathematically incapable of the score he was meant to be able to
+ * give, and that alone cost every good run a point and a half.
  */
 export const JUDGES: JudgeProfile[] = [
   {
     n: 1,
     persona: 'THE PURIST',
     blurb: 'harsh on sloppy time, wants hard tricks',
-    strict: 0.90,
+    strict: 0.965,
     weights: { air: 2.3, variety: 1.5, difficulty: 2.6, track: 1.0, saves: 1.1, finish: 1.5 },
     taste: { air: 0.98, variety: 1.0, difficulty: 1.06, track: 0.98, saves: 1.0, finish: 0.96 },
     slop: 1.25,
@@ -938,7 +952,7 @@ export const JUDGES: JudgeProfile[] = [
     n: 2,
     persona: 'THE BALANCED',
     blurb: 'straight down the guidelines',
-    strict: 0.955,
+    strict: 1.0,
     weights: { air: 2.1, variety: 1.7, difficulty: 2.1, track: 1.2, saves: 1.0, finish: 1.9 },
     taste: { air: 1.0, variety: 1.0, difficulty: 1.0, track: 1.0, saves: 1.0, finish: 1.0 },
     slop: 1.0,
@@ -947,7 +961,7 @@ export const JUDGES: JudgeProfile[] = [
     n: 3,
     persona: 'THE SHOWMAN',
     blurb: 'scores the crowd, loves the finish',
-    strict: 1.01,
+    strict: 1.03,
     weights: { air: 1.8, variety: 1.9, difficulty: 1.5, track: 1.3, saves: 1.3, finish: 2.2 },
     taste: { air: 1.05, variety: 1.04, difficulty: 0.96, track: 1.02, saves: 1.04, finish: 1.08 },
     slop: 0.8,
@@ -959,13 +973,44 @@ const FAN_CARD: JudgeProfile = {
   n: 0,
   persona: 'THE FANS',
   blurb: 'the crowd vote',
-  strict: 1.02,
+  strict: 1.04,
   weights: { air: 2.3, variety: 1.6, difficulty: 1.7, track: 1.1, saves: 1.2, finish: 2.1 },
   taste: { air: 1.03, variety: 0.98, difficulty: 0.97, track: 0.99, saves: 1.02, finish: 1.06 },
   slop: 0.85,
 };
 
 export interface CriterionScore { key: CriterionKey; label: string; raw: number; }
+
+/**
+ * The BARS — the value of each physical measure that earns a criterion its full 1.0.
+ *
+ * These are the response curve. They were retuned against what THIS track and THIS tracker
+ * actually produce (a recorded 2:00 drive peaks at 3.5 m of air, 1.6 s of hang time, 851 m
+ * travelled, 26 move points on its best single trick), because the old bars were fantasy
+ * numbers no run could reach: 5.0 m of rise, 2.3 s of hang, 55 points on one move (only a
+ * first-time backflip), 2.5 rotations, 18 of the 40 catalogue moves, 40 finish points inside
+ * ten seconds, 700 m of travel. Every one of those sat above the ceiling of a real winning
+ * freestyle, so a genuinely great run could only ever score ~0.6-0.8 of every criterion — and
+ * then the judge's strictness multiplied that down again. Result: a 2:00 run with 51 moves,
+ * 14 saves and 19 crushed cars scored 21.8/30.
+ *
+ * The bars are the 1.0 mark, not the bar for a good score: a run at half a bar still gets
+ * half the criterion, and the sport's top end (a win-worthy freestyle) now reaches the top.
+ */
+export const BARS = {
+  // AIR
+  airRise: 4.2, airHang: 2.2, airTotal: 26, airMoves: 8,
+  // VARIETY
+  famCount: 6, moveIds: 14, combos: 4,
+  // DIFFICULTY — the tier-weighted work, the tricks actually unlocked, the hardest one, rotations
+  diffPts: 900, distinctTier: 420, bestMove: 50, flips: 2,
+  // USE OF TRACK
+  airSpeed: 16, distance: 600,
+  // SAVES
+  saves: 2, bigSaves: 2, twoWheel: 2.5, hitSpeed: 15,
+  // FINISH — the last ten seconds, the speed carried through them
+  finishPts: 42, tailSpeed: 13,
+} as const;
 
 /** The physics -> criteria step. Every term is clamped to 0..1 and every term is observable. */
 export function scoreCriteria(s: RunStats, eventTime = EVENT_TIME): {
@@ -985,24 +1030,38 @@ export function scoreCriteria(s: RunStats, eventTime = EVENT_TIME): {
 
   // ---- AIR: how much air, how long, how far ----
   const air = clamp01(
-    0.32 * clamp01(s.maxRise / 5.0) +
-    0.26 * clamp01(s.maxAir / 2.3) +
-    0.20 * clamp01(s.airTotal / 22) +
-    0.22 * clamp01(airMoves / 8),
+    0.36 * clamp01(s.maxRise / BARS.airRise) +
+    0.30 * clamp01(s.maxAir / BARS.airHang) +
+    0.16 * clamp01(s.airTotal / BARS.airTotal) +
+    0.18 * clamp01(airMoves / BARS.airMoves),
   );
 
   // ---- VARIETY: different tricks, not more of one ----
   const variety = clamp01(
-    0.50 * clamp01(famCount / 7) +
-    0.30 * clamp01(ids / 18) +
-    0.20 * clamp01((s.combos || 0) / 3),
+    0.46 * clamp01(famCount / BARS.famCount) +
+    0.32 * clamp01(ids / BARS.moveIds) +
+    0.22 * clamp01((s.combos || 0) / BARS.combos),
   );
 
   // ---- DIFFICULTY: the tier-weighted points, the best single move, the rotations ----
+  // `distinctTier` is the level of the tricks this run actually UNLOCKED — the best award for
+  // each move id, weighted by its difficulty tier, summed over the ids. Volume cannot fake it:
+  // sixty repeated jump-and-crush cycles score 49, a thirteen-move run that touches more of the
+  // sheet scores 85, and a win-worthy run with the flips, the bus and the trench in it scores
+  // 895. The old term summed every award (decay included), so farming one trick all run long
+  // was "harder" than a varied one.
+  const byId = new Map<string, MoveRecord>();
+  for (const m of moves) {
+    const prev = byId.get(m.id);
+    if (!prev || m.pts > prev.pts) byId.set(m.id, m);
+  }
+  let distinctTier = 0;
+  for (const m of byId.values()) distinctTier += m.pts * m.tier;
   const difficulty = clamp01(
-    0.50 * clamp01(s.difficultyPts / 420) +
-    0.25 * clamp01(s.bestMovePts / 55) +
-    0.25 * clamp01(flips / 2.5),
+    0.30 * clamp01(s.difficultyPts / BARS.diffPts) +
+    0.30 * clamp01(distinctTier / BARS.distinctTier) +
+    0.14 * clamp01(s.bestMovePts / BARS.bestMove) +
+    0.26 * clamp01(flips / BARS.flips),
   );
 
   // ---- USE OF TRACK: quadrants, floor cells, obstacle types, speed carried ----
@@ -1011,37 +1070,40 @@ export function scoreCriteria(s: RunStats, eventTime = EVENT_TIME): {
     0.28 * clamp01(quads / 4) +
     0.18 * clamp01(cells / 9) +
     0.18 * clamp01(kinds / 5) +
-    0.14 * clamp01(meanAirSpeed / 18) +
-    0.12 * clamp01(s.distance / 700) +
+    0.14 * clamp01(meanAirSpeed / BARS.airSpeed) +
+    0.12 * clamp01(s.distance / BARS.distance) +
     0.10 * clamp01((s.timeMoving || 0) / clock),
   );
 
   // ---- SAVES: recoveries, big ones, two-wheel time, speed through the crushes ----
   const saves = clamp01(
-    0.44 * clamp01((s.saves || 0) / 3) +
-    0.24 * clamp01((s.bigSaves || 0) / 2) +
-    0.16 * clamp01((s.twoWheelTime || 0) / 3) +
-    0.16 * clamp01(meanHitSpeed / 20),
+    0.44 * clamp01((s.saves || 0) / BARS.saves) +
+    0.24 * clamp01((s.bigSaves || 0) / BARS.bigSaves) +
+    0.16 * clamp01((s.twoWheelTime || 0) / BARS.twoWheel) +
+    0.16 * clamp01(meanHitSpeed / BARS.hitSpeed),
   );
 
   // ---- FINISH: the last ten seconds, the full clock, a clean stop ----
   const finish = clamp01(
-    0.36 * clamp01(s.finishPts / 40) +
-    0.22 * clamp01(s.clockUsed / eventTime) +
-    0.18 * (s.endUpright ? 1 : 0) +
-    0.14 * clamp01(tailSpeed / 14) +
-    0.10 * clamp01((s.combos || 0) / 3),
+    0.32 * clamp01(s.finishPts / BARS.finishPts) +
+    0.20 * clamp01(s.clockUsed / eventTime) +
+    0.16 * (s.endUpright ? 1 : 0) +
+    0.16 * clamp01(tailSpeed / BARS.tailSpeed) +
+    0.16 * clamp01((s.combos || 0) / BARS.combos),
   );
 
   // ---- cleanliness: dead time, time on the lid, and a rollover end are all deductions ----
+  // The upside-down term counts 8 s of it as a full deduction: a deliberate backflip puts the
+  // truck past 60 deg for a second or two and must not read as sloppy time (it used to take the
+  // whole deduction at 2 s, so the best runs in the game paid for their own flips).
   const deadFrac = clamp01(s.deadTime / clock);
-  const clean = clamp01(1 - 0.35 * deadFrac - 0.06 * clamp01(s.flipTime / 2) - (s.endUpright ? 0 : 0.08));
+  const clean = clamp01(1 - 0.35 * deadFrac - 0.05 * clamp01(s.flipTime / 8) - (s.endUpright ? 0 : 0.08));
 
   const pct = (v: number) => `${Math.round(v * 100)}%`;
   const detail: Record<CriterionKey, string> = {
     air: `best air ${s.maxRise.toFixed(1)} m · ${s.maxAir.toFixed(1)} s hang · ${s.airTotal.toFixed(1)} s total · ${airMoves} air moves → ${pct(air)}`,
-    variety: `${famCount}/7 move families · ${ids} different moves · ${s.combos} combos → ${pct(variety)}`,
-    difficulty: `${Math.round(s.difficultyPts)} difficulty pts · best move ${Math.round(s.bestMovePts)} · ${flips} rotation${flips === 1 ? '' : 's'} → ${pct(difficulty)}`,
+    variety: `${famCount}/${VARIETY_FAMILIES.length} move families · ${ids} different moves · ${s.combos} combos → ${pct(variety)}`,
+    difficulty: `${Math.round(s.difficultyPts)} difficulty pts · ${Math.round(distinctTier)} from ${byId.size} different trick${byId.size === 1 ? '' : 's'} · best move ${Math.round(s.bestMovePts)} · ${flips} rotation${flips === 1 ? '' : 's'} → ${pct(difficulty)}`,
     track: `${quads}/4 quadrants · ${cells}/9 floor cells · ${kinds}/5 obstacle types · ${Math.round(s.distance)} m · ${meanAirSpeed.toFixed(0)} mph in the air → ${pct(track)}`,
     saves: `${s.saves} save${s.saves === 1 ? '' : 's'} (${s.bigSaves} past 90 deg) · ${s.twoWheelTime.toFixed(1)} s on two tyres · ${meanHitSpeed.toFixed(0)} mph through the obstacles → ${pct(saves)}`,
     finish: `${Math.round(s.finishPts)} pts in the last ${FINISH_WINDOW} s · ${s.clockUsed.toFixed(0)} s of ${eventTime} used · ${s.endUpright ? 'upright at the flag' : 'ended off its wheels'} → ${pct(finish)}`,
@@ -1258,6 +1320,7 @@ export function judgingRule() {
   return {
     eventTime: EVENT_TIME, qualifyTime: QUALIFY_TIME, finishWindow: FINISH_WINDOW,
     thresholds: TH,
+    bars: BARS,
     criteria: CRITERIA.map((c) => ({ key: c.key, label: c.label, blurb: c.blurb })),
     judges: JUDGES.map((p) => ({ n: p.n, persona: p.persona, blurb: p.blurb, strict: p.strict, weights: p.weights, taste: p.taste, slop: p.slop })),
     fan: { strict: FAN_CARD.strict, weights: FAN_CARD.weights },
