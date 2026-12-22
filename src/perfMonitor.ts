@@ -34,6 +34,35 @@ export interface PerfSeries {
   last: number;
 }
 
+/**
+ * The named sub-sections of the frame BODY. `bodyMs` is everything outside render() and physics;
+ * these split it up so a regression can be attributed to the feature that caused it instead of
+ * being hunted by disabling features one at a time. Every name is optional: a section that is
+ * never marked reports 0. See `PerfMonitor.mark()`.
+ */
+export const PERF_SECTIONS = [
+  'stepPre',      // stepPhysics before the Jolt step: inputs + telemetry + drive + assists
+  'jolt',         // ctx.jolt.Step() — the physics solver itself (not ours to change)
+  'afterStep',    // the whole post-step block (dirt stamps, crush, damage, rules) — sum of its parts
+  'damage',       // src/damage.ts step (7 subsystems)
+  'dirt',         // arena.dirt.stamp (the 4 tyre rut stamps per step)
+  'crush',        // arena.cars.update (wreck pooling / crush triggers)
+  'probe',        // physicsProbe.sample
+  'race',         // src/racing.ts preStep/postStep/syncVisual
+  'wheels',       // truck.updateWheels() incl. chassisDetail.update (axle rig, shocks, 4-links)
+  'wheelGuard',   // src/wheelGuard.ts per-frame lift
+  'dust',         // src/dust.ts pool update
+  'camera',       // updateCamera
+  'audio',        // audio.update + audio.setRun (the audio graph, world beds, crowd, PA)
+  'netplay',      // netplay.tick (multiplayer pose out / ghost in / beacons)
+  'scenery',      // wreck draw-distance cull + shadow-motion probe
+  'syncWheels',   // hub instance matrices + AI/ghost visual sync
+] as const;
+
+/** name -> slot in the section accumulator (built once, so a mark() is a table lookup). */
+const SECTION_INDEX: Record<string, number> = {};
+for (let i = 0; i < PERF_SECTIONS.length; i++) SECTION_INDEX[PERF_SECTIONS[i]] = i;
+
 export interface PerfSnapshot {
   /** Frames recorded since boot / since the last reset(). */
   frames: number;
@@ -76,6 +105,8 @@ export interface PerfSnapshot {
     longFrames: number; worstMs: number; firstFrameMs: number;
     hitches: Array<Record<string, any>>;
   };
+  /** Per-section p50s of the frame body (see PERF_SECTIONS). Anything unmarked reads 0. */
+  sections: Record<string, PerfSeries>;
   /** How the GPU time is being sampled. */
   gpuProbe: boolean;
   gpuEvery: number;
@@ -178,12 +209,24 @@ export class PerfMonitor {
   private gpuArmed = false;
   private gpuFrame = 0;
   _gpuEvery = 0;
+  /**
+   * Master switch for the section marks. OFF by default: measured on the 4x-throttled iPhone
+   * proxy, the ~14 `performance.now()` calls per frame cost 0.9-1.1 ms of frame body (body
+   * 6.5 ms with the marks on vs 5.6 ms off, physics 5.7 vs 4.8 — `performance.now()` is not the
+   * 50 ns it looks like under CDP CPU throttling). Attribution runs switch it on with
+   * `window.__PERF.sectionsOn = true`; nothing in the shipped frame pays for it.
+   */
+  sectionsOn = false;
   private extra?: () => Record<string, any>;
 
   /** Per-frame scratch (no allocation in the loop). */
   private tBody = 0;
   private tPhysics = 0;
   private tHud = 0;
+
+  /** Named frame-body sections: one accumulator + one series each (see PERF_SECTIONS). */
+  private secAcc: Float64Array;
+  private secSeries: Record<string, Series> = {};
 
   /**
    * Context for the worst frames: a hitch is only actionable if you know what the frame was
@@ -201,6 +244,8 @@ export class PerfMonitor {
     // One reset per frame, by us: the composer's final quad would otherwise wipe the counters
     // that the interesting passes (shadow map, scene, bloom mips, SMAA) just filled in.
     try { this.renderer.info.autoReset = false; } catch { /* ignore */ }
+    this.secAcc = new Float64Array(PERF_SECTIONS.length);
+    for (let i = 0; i < PERF_SECTIONS.length; i++) this.secSeries[PERF_SECTIONS[i]] = new Series(RING);
   }
 
   // ------------------------------------------------------------------ knob
@@ -218,6 +263,7 @@ export class PerfMonitor {
     this.tBody = now();
     this.tPhysics = 0;
     this.tHud = 0;
+    this.secAcc.fill(0);
     this.gpuArmed = this._gpuEvery > 0 && (this.gpuFrame++ % this._gpuEvery) === 0;
   }
 
@@ -229,6 +275,17 @@ export class PerfMonitor {
   /** HUD wall clock for this frame (ms). Adds up if called more than once. */
   markHud(ms: number): void {
     this.tHud += ms;
+  }
+
+  /**
+   * Add wall clock (ms) to one of the named frame-body sections (see PERF_SECTIONS). Called any
+   * number of times per frame, from anywhere inside the frame body — the accumulator is a typed
+   * array slot, so this is a lookup plus an add and allocates nothing.
+   */
+  mark(name: string, ms: number): void {
+    const i = SECTION_INDEX[name];
+    if (i === undefined || !(ms > 0)) return;
+    this.secAcc[i] += ms;
   }
 
   /** Call after render() returned. `gpuMs` comes from the gl.finish() probe when armed. */
@@ -246,6 +303,9 @@ export class PerfMonitor {
     this.renderS.push(renderMs);
     this.hudS.push(this.tHud);
     this.stepsS.push(steps);
+    for (let i = 0; i < PERF_SECTIONS.length; i++) {
+      this.secSeries[PERF_SECTIONS[i]].push(this.secAcc[i]);
+    }
 
     const info: any = this.renderer.info || {};
     const r = info.render || {};
@@ -305,6 +365,8 @@ export class PerfMonitor {
     this.hudS.clear(); this.gpuS.clear();
     this.callsS.clear(); this.trisS.clear(); this.pointsS.clear();
     this.stepsS.clear();
+    for (let i = 0; i < PERF_SECTIONS.length; i++) this.secSeries[PERF_SECTIONS[i]].clear();
+    this.secAcc.fill(0);
     this.hitchRing.length = 0;
   }
 
@@ -346,10 +408,20 @@ export class PerfMonitor {
         firstFrameMs: round2(this.firstFrameMs),
         hitches: this.hitchRing.slice(),
       },
+      sections: this.sectionStats(),
       gpuProbe: this._gpuEvery > 0,
       gpuEvery: this._gpuEvery,
       extra: this.extra ? safeExtra(this.extra) : {},
     };
+  }
+
+  /** Per-section series stats, keyed by PERF_SECTIONS name. */
+  sectionStats(): Record<string, PerfSeries> {
+    const out: Record<string, PerfSeries> = {};
+    for (let i = 0; i < PERF_SECTIONS.length; i++) {
+      out[PERF_SECTIONS[i]] = this.secSeries[PERF_SECTIONS[i]].stats();
+    }
+    return out;
   }
 
   /** One-line summary for a console check. */

@@ -86,12 +86,21 @@ const MAX_STEPS_PER_FRAME = 32;
 // throttle next to a loaded machine one step cost 4.3 ms, so a 60 ms budget could only buy 14
 // steps = 117 ms of sim per 156 ms frame — sim rate 0.75 and the play feels slow-motion, which
 // is the phone report. 120 ms lets a 240 ms frame pay for its own 29 steps.
-const PHYSICS_BUDGET_SHARE = 0.5;
+// (pass 6) the old `frameMsNow * PHYSICS_BUDGET_SHARE` term is gone: on a frame that was already
+// late it asked for MORE catch-up, which is the spiral. What bounds a frame now is the step count
+// (`QualityPreset.maxStepsPerFrame`, 4 on the phones) plus this budget, and the steps a frame cannot
+// afford are CARRIED into the next one (`CARRY_STEPS`) instead of being thrown away.
 const PHYSICS_BUDGET_MIN_MS = 4;
 const PHYSICS_BUDGET_MAX_MS = 120;
 /** Most unsimulated time the accumulator will ever carry (s). Beyond this we drop time on
  *  purpose instead of falling further behind. */
 const MAX_ACC = 0.25;
+/** Fixed steps of unaffordable sim a frame may hand to the next one (see stepFrame).
+ *  12 = 100 ms. Measured: 3 steps dropped 0.40 s in a 40 s 4x run (sim 0.990) and 6 steps still
+ *  dropped 3.6 s at 6x (sim 0.909) — every drop was the carry clamp firing after a 150-190 ms
+ *  stall, not MAX_ACC. 12 steps lets the debt be repaid over the next three or four frames, each
+ *  still capped at 4 steps, so the bound on one frame is unchanged. */
+const CARRY_STEPS = 12;
 /** Longest frame delta we will believe (s) — a tab switch or breakpoint must not teleport time. */
 const MAX_FRAME_DT = 0.5;
 
@@ -1459,6 +1468,12 @@ vec3 mjFinite3( vec3 c ) {
   }
 
   let camMode: 'chase' | 'onboard' | 'free' = 'chase';
+  /** Landscape-and-touch flag for the chase rig, recomputed ONLY on a viewport change (a
+   *  per-frame `window.innerWidth` read is a layout flush — see updateCamera). */
+  let wideViewCached = false;
+  function refreshWideView(): void {
+    wideViewCached = window.innerWidth > window.innerHeight && document.body.classList.contains('mj-touch');
+  }
   const freeCam = { pos: new THREE.Vector3(8, 4, -18), look: new THREE.Vector3(0, 2, -14) };
   const steerModes: SteerMode[] = ['FWD', '4WS', 'CRAB'];
   let steerModeIdx = 0;
@@ -1911,8 +1926,10 @@ vec3 mjFinite3( vec3 c ) {
     x: 0, y: 0, z: 0, upY: 1, pitch: 0, yawRate: 0, speedMph: 0, yVel: 0,
     contact: [false, false, false, false], wheelTravelIn: [0, 0, 0, 0], grounded: false, angSpeed: 0,
   } as any;
-  function snapshot(): TruckSnapshot {
-    const tel = truck.telemetry();
+  function snapshot(telIn?: TruckTelemetry): TruckSnapshot {
+    // afterStep() has already read this step's telemetry; re-reading it here cost three more
+    // arrays + an object per step (2 steps a frame on a phone). The caller passes it in.
+    const tel = telIn ?? truck.telemetry();
     const bp = truck.body.GetPosition();
     const bq = truck.body.GetRotation();
     _q.set(bq.GetX(), bq.GetY(), bq.GetZ(), bq.GetW());
@@ -2227,6 +2244,7 @@ vec3 mjFinite3( vec3 c ) {
   }
 
   function stepPhysics(dt: number) {
+    const tStep = perf.sectionsOn ? performance.now() : 0;
     latchPrevTransform(truck);
     const inp = inputs.sample(dt);
     const tel = truck.telemetry();
@@ -2255,11 +2273,18 @@ vec3 mjFinite3( vec3 c ) {
     // RACE: the AI truck is driven into the SAME step as the player's (one Jolt world, one
     // fixed-step loop, real collisions between the two trucks).
     race.preStep(dt);
+    const tJolt = perf.sectionsOn ? performance.now() : 0;
+    if (tStep > 0) perf.mark('stepPre', tJolt - tStep);
     ctx.jolt.Step(dt, 1);
+    if (tJolt > 0) perf.mark('jolt', performance.now() - tJolt);
     readBodyTransform(truck);
     simClock += dt;
     physicsSteps++;
+    // PERF: attribute the post-step block (dirt stamps, crush, damage, rules) separately from
+    // the Jolt step itself — `physicsMs` still covers both.
+    const tAfter = perf.sectionsOn ? performance.now() : 0;
     afterStep(dt);
+    if (tAfter > 0) perf.mark('afterStep', performance.now() - tAfter);
   }
 
   // ---------- under-terrain safety net ----------
@@ -2355,6 +2380,7 @@ vec3 mjFinite3( vec3 c ) {
     // stamps below are driven by the contact/speed state the step just produced, so it may not
     // be replaced by the pre-step sample stepPhysics() already holds.
     const tel = truck.telemetry();
+    lastStepTel = tel;
     const speedMps = tel.speedMph * 0.44704;
     const bp = truck.body.GetPosition();
     _bp.set(bp.GetX(), bp.GetY(), bp.GetZ());
@@ -2366,6 +2392,7 @@ vec3 mjFinite3( vec3 c ) {
     const vzT = lv.GetZ();
     let puffs = 0;
     // tire stamps: wheel x/z comes from the body transform + the fixed hub offsets
+    const tDirt = perf.sectionsOn ? performance.now() : 0;
     for (let i = 0; i < 4; i++) {
       if (!tel.contact[i]) continue;
       const sx = i % 2 === 0 ? 1 : -1;
@@ -2393,12 +2420,13 @@ vec3 mjFinite3( vec3 c ) {
       );
     }
     const crushEvents = arena.cars.update(dt, _bp, speedMps);
+    if (tDirt > 0) perf.mark('dirt', performance.now() - tDirt);
     if (crushEvents > 0) {
       game.noteObstacles(crushEvents);
       audio.crush(crushEvents);          // the crunch of the sheet metal under the tyres
     }
 
-    const snap = snapshot();
+    const snap = snapshot(tel);
     // landing thump
     if (prevAirborne && snap.grounded) {
       const s = Math.min(1, Math.abs(prevYVel) / 11);
@@ -2428,7 +2456,9 @@ vec3 mjFinite3( vec3 c ) {
     prevYVel = snap.yVel;
 
     replay.push(_bp.x, _bp.y, _bp.z, _q.x, _q.y, _q.z, _q.w);
+    const tProbe = perf.sectionsOn ? performance.now() : 0;
     const ps = probe.sample(dt, snap, tel);
+    if (tProbe > 0) perf.mark('probe', performance.now() - tProbe);
     // ---- mechanical wear & failure (src/damage.ts) ----
     // One call per fixed step, from the POST-step state: the shock speeds and the wheel contacts
     // the step just produced, the rpm it ended on, and the throttle/steer the driver asked for.
@@ -2438,7 +2468,9 @@ vec3 mjFinite3( vec3 c ) {
     // The A/D hold-to-engage quick turn owns the physics steer mode while it is held; the model
     // must not read that as the player slamming the 4WS button (it used to wear the tie rods).
     damageSnap.quickTurn = rearSteerQuick;
+    const tDmg = perf.sectionsOn ? performance.now() : 0;
     damageModel.step(damageSnap);
+    if (tDmg > 0) perf.mark('damage', performance.now() - tDmg);
     {
       const dmg = damageModel.effects;
       // backfires are one-shots on the audio clock (the model re-decides every step)
@@ -2562,7 +2594,12 @@ vec3 mjFinite3( vec3 c ) {
     // every desktop window, which is also landscape — gets the same geometry scaled either way;
     // the truck stays comfortably in frame at both ends.
     // Touch only: a desktop window is landscape too and its framing was tuned as-is.
-    const wideView = window.innerWidth > window.innerHeight && document.body.classList.contains('mj-touch');
+    // The landscape-and-touch test used to be read with `window.innerWidth` on EVERY frame: that
+    // is a layout read, and by the time the camera runs the HUD has usually just written to the
+    // DOM, so the frame paid for a style/layout flush in the middle of the render path (measured
+    // updateCamera 0.26-0.72 ms/frame at 4x CPU throttle, most of it that flush). The answer only
+    // changes when the viewport does, so it is computed in syncViewport() and cached here.
+    const wideView = wideViewCached;
     const dist = CAM_DIST * (wideView ? 0.86 : 1);
     const height = CAM_HEIGHT * (wideView ? 0.90 : 1);
     tmpV.copy(p).addScaledVector(tmpF, -dist);
@@ -2759,6 +2796,8 @@ vec3 mjFinite3( vec3 c ) {
 
   /** Frames since boot (parity drives the half-rate dust update). */
   let frameId = 0;
+  /** The telemetry the last fixed step produced — reused by the frame body (see stepFrame). */
+  let lastStepTel: TruckTelemetry | null = null;
 
   // ---------- draw-call pass: the four hubs, instanced (src/truckMerge.ts) ----------
   // truck.ts mounts the same Firestone wheel GLB on all four hubs as independent clones: 8
@@ -2787,6 +2826,35 @@ vec3 mjFinite3( vec3 c ) {
       try { refreshSceneOpt(); applyDetailBudget(); } catch { /* cosmetic only */ }
     }
     wheelBatch.update();
+  }
+
+  // ---------- the second truck (AI opponent / multiplayer ghost) gets the same wheel batch ------
+  // src/racing.ts builds a SECOND full truck with its own four unbatched hubs: 8 wheel materials
+  // x 4 hubs = 32 draws in the colour pass and 32 in the depth pass, i.e. one wheel's worth of
+  // geometry under four transforms — the exact cost batchWheels() removed from the player's truck
+  // in the first pass. Measured with a ghost placed in view on the desktop `high` preset: a
+  // visible ghost costs +96 draw calls / +579 k triangles, two thirds of a phone frame's entire
+  // draw-call budget (docs/PERF-pass6.md §5). Same retry-once-per-half-second pattern as the
+  // player's, because the converted wheel GLB replaces the procedural tyre asynchronously.
+  let aiBatchTruck: any = null;
+  let aiBatch: WheelBatch | null = null;
+  let aiBatchProbe = -30;
+  function syncAiBatch(): void {
+    let root: any = null;
+    try { root = race.aiTruck ? race.aiTruck.root : null; } catch { root = null; }
+    if (!root) return;
+    if (aiBatchTruck !== root) {                  // a new truck: drop the old batch and re-probe
+      aiBatchTruck = root;
+      aiBatch = null;
+      aiBatchProbe = frameId - 31;
+    }
+    if (!aiBatch) {
+      if (frameId - aiBatchProbe < 30) return;
+      aiBatchProbe = frameId;
+      try { aiBatch = batchWheels(root); } catch { aiBatchProbe = 1e9; return; }
+      if (!aiBatch) return;
+    }
+    aiBatch.update();
   }
 
   function stepFrame() {
@@ -2819,12 +2887,18 @@ vec3 mjFinite3( vec3 c ) {
     // = up to 12 ms: a fixed 12 ms cap stopped those frames after 2 steps and threw the third
     // one's 8.3 ms of sim away (sim rate 0.88-0.95, the "slow motion" phone report). The debt
     // repayment beyond one extra step is what stays capped, so a stall can never spiral.
-    const owedSteps = Math.min(MAX_STEPS_PER_FRAME, Math.ceil(dt / FIXED_DT) + 1);
+    // ...and (pass 6) a hard step cap per frame, because the debt spiral is a step-count loop and
+    // not a millisecond one: a frame that arrived 40 ms late was handed a 6-step (19 ms) budget,
+    // left 19 ms later than it arrived, and the next frame owed more steps again — the proxy
+    // measured hitch records of 33-58 ms carrying 4-7 steps each. The old `frameMsNow * 0.5` share
+    // term is exactly what handed the late frame that budget, so it is gone: the budget is the
+    // preset's own ceiling (a phone frame owes 2 steps = 5 ms at 4x throttle, which fits) and the
+    // step cap bounds what a stall can drag behind it. A frame that cannot afford its debt drops
+    // the excess into `droppedTime` instead of queueing it.
+    const stepCap = Math.min(MAX_STEPS_PER_FRAME, quality.maxStepsPerFrame);
+    const owedSteps = Math.min(stepCap, Math.ceil(dt / FIXED_DT) + 1);
     const owedMs = stepMsEma > 0 ? owedSteps * stepMsEma * 1.25 : 0;
-    const budgetMs = Math.min(PHYSICS_BUDGET_MAX_MS, Math.max(
-      quality.physicsBudgetMs,
-      owedMs,
-      Math.min(PHYSICS_BUDGET_MAX_MS, frameMsNow * PHYSICS_BUDGET_SHARE)));
+    const budgetMs = Math.min(PHYSICS_BUDGET_MAX_MS, Math.max(quality.physicsBudgetMs, owedMs));
 
     acc += dt;
     if (acc > MAX_ACC) {
@@ -2834,7 +2908,7 @@ vec3 mjFinite3( vec3 c ) {
     }
     const budgetStart = performance.now();
     let steps = 0;
-    while (acc >= FIXED_DT && steps < MAX_STEPS_PER_FRAME) {
+    while (acc >= FIXED_DT && steps < stepCap) {
       stepPhysics(FIXED_DT);
       acc -= FIXED_DT;
       steps++;
@@ -2850,12 +2924,17 @@ vec3 mjFinite3( vec3 c ) {
     if (steps > 0) stepMsEma += (framePhysicsMs / steps - stepMsEma) * 0.2;
     frameBudgetMs = budgetMs;
     if (steps > frameStepsMax) frameStepsMax = steps;
-    // No debt: the accumulator never carries a whole step into the next frame. Time that did
-    // not fit in this frame's budget is dropped and counted, so the sim can fall behind by at
-    // most what one frame could not afford — it can never spiral.
-    if (acc >= FIXED_DT) {
-      const drop = Math.floor(acc / FIXED_DT) * FIXED_DT;
-      acc -= drop;
+    // Debt: carry what this frame could not afford into the next one, but never more than
+    // CARRY_STEPS of it. The old rule threw the WHOLE remainder away ("no debt"), which is what
+    // made the step cap above cost sim rate: at 4x CPU throttle a 35 ms frame owes 4.2 steps and
+    // the cap lets it run 4, so 1.7 ms of sim was discarded and a 40 s run finished at 0.987.
+    // Carrying up to CARRY_STEPS lets the next frames repay it at the same cap — the average demand
+    // is 2.08 steps per frame against a cap of 4, so it always catches up — while the cap still
+    // bounds what any single frame can spend. Anything beyond that is dropped and counted.
+    const carryMax = CARRY_STEPS * FIXED_DT;
+    if (acc > carryMax) {
+      const drop = acc - carryMax;
+      acc = carryMax;
       droppedTime += drop;
     }
 
@@ -2863,18 +2942,37 @@ vec3 mjFinite3( vec3 c ) {
     // the visual truck may lag the body by one sub-step, it can never be extrapolated past it.
     const alpha = acc <= 0 ? 0 : (acc >= FIXED_DT ? 1 : acc / FIXED_DT);
     applyInterpolatedTransform(truck, alpha);
+    const tWheels = perf.sectionsOn ? performance.now() : 0;
     truck.updateWheels();
+    if (tWheels > 0) perf.mark('wheels', performance.now() - tWheels);
+    const tSync = perf.sectionsOn ? performance.now() : 0;
     syncWheelBatch();             // hub instance matrices from the transforms just written
     race.syncVisual(alpha);       // RACE: the AI truck's interpolated transform + wheels
+    syncAiBatch();                // ...and the AI/ghost truck's batched hubs, same transforms
+    const tNet = perf.sectionsOn ? performance.now() : 0;
+    if (tSync > 0) perf.mark('syncWheels', tNet - tSync);
     netplay.tick(now);            // MULTIPLAYER: pose out, ghost in, beacons, watch HUD
+    if (tNet > 0) perf.mark('netplay', performance.now() - tNet);
     arena.dirt.flush();
+    const tGuard = perf.sectionsOn ? performance.now() : 0;
     wheelGuard.update(dt);        // no drawn tyre or shell corner below the dirt (rendering only)
-    const tel = truck.telemetry(); // ONE telemetry read per frame (updateCamera used to take a 2nd)
+    if (tGuard > 0) perf.mark('wheelGuard', performance.now() - tGuard);
+    // The frame body reads the POST-step telemetry the last fixed step produced instead of taking
+    // another truck.telemetry() (3 arrays + an object every call — a 2-step phone frame used to
+    // make 7 of those reads: stepPhysics, afterStep and snapshot() per step plus this one; it is 4
+    // now). Same numbers: the visual frame is drawn from the last step's state.
+    const tel = lastStepTel ?? truck.telemetry();
+    const tCam = perf.sectionsOn ? performance.now() : 0;
     updateCamera(dt, tel, netplay.followSpeed());
+    if (tCam > 0) perf.mark('camera', performance.now() - tCam);
     fireworks.update(dt);
     // dust is 1,400 point sprites updated on the CPU: half rate on the phone presets (the puffs
     // live 1-2 s, so a 30 Hz update is indistinguishable from 60 Hz and costs half the JS)
-    if (dustFullRate || (frameId & 1) === 0) dust.update(dt, camera);
+    if (dustFullRate || (frameId & 1) === 0) {
+      const tDust = perf.sectionsOn ? performance.now() : 0;
+      dust.update(dt, camera);
+      if (tDust > 0) perf.mark('dust', performance.now() - tDust);
+    }
     // Quality runs AFTER this frame's fixed physics steps are all done and BEFORE the render, so
     // a ladder step (which reallocates the shadow map and the composer's render targets) can
     // never land between two sub-steps of the same frame, and the decision is made from a
@@ -2900,8 +2998,10 @@ vec3 mjFinite3( vec3 c ) {
         if (c.blob && c.blob.visible !== vis) c.blob.visible = vis;
       }
     }
+    const tScen = perf.sectionsOn ? performance.now() : 0;
     quality.noteMotion(worldCastsMoved());
     quality.update(dt);
+    if (tScen > 0) perf.mark('scenery', performance.now() - tScen);
     if (!hudDue(now)) {
       updateRunBanner();          // self-gated on a text change, so it stays per-frame
     } else {
@@ -2917,10 +3017,12 @@ vec3 mjFinite3( vec3 c ) {
       updateRunBanner();
       perf.markHud(performance.now() - tHud0);
     }
+    const tAudio = perf.sectionsOn ? performance.now() : 0;
     audio.update(tel.rpm, game.phase === 'running' ? inputs.lastThrottle : 0, tel.speedMph * 0.44704, game.phase === 'running', tel);
     // The crowd and the PA react to the SAME telemetry the judges score on: the move log, the
     // clock and how the run ended. One call, reads by reference, allocates nothing.
     audio.setRun(game.phase, game.stats, game.timer, game.rollover.reason);
+    if (tAudio > 0) perf.mark('audio', performance.now() - tAudio);
 
     sanitizeCamera();
     const tRender = performance.now();
@@ -2961,6 +3063,7 @@ vec3 mjFinite3( vec3 c ) {
     const m = measureViewport();
     vpSrc = m.src;
     vpPasses++;
+    refreshWideView();
     if (m.w !== vpW || m.h !== vpH) {
       vpW = m.w; vpH = m.h;
       renderer.setSize(m.w, m.h, false);

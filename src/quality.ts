@@ -104,6 +104,33 @@ export interface QualityPreset {
    * a couple of pixels behind the fence, while being 8 draw calls.
    */
   propCull: number;
+  /**
+   * Steady frame time (ms) above which the dynamic-resolution scaler may start dropping.
+   *
+   * It is per preset because what a drop BUYS is per device class: the phone frame is
+   * draw-call bound (docs/PERF-pass5.md §3: `render()` CPU flat from 1.32 to 2.96 Mpx), so a
+   * drop costs sharpness and returns ~0 ms — measured again in pass 6 by pinning the scale
+   * (`__MJ.quality.setScalePin`): 1.0 -> 0.55 (36 % of the pixels) moved frame p50 by +0.3 ms
+   * (worse, within noise) and `render()` by +1.1 ms on a busier view. So the phone scaler is only
+   * allowed to move when the frame is genuinely broken (`dropMs` 30 = missing every other vsync,
+   * where the preset LADDER takes over at 33 ms anyway), instead of hunting 2.5 -> 1.25 on a run
+   * whose median frame is 17.6 ms. The desktop preset keeps the authored 22 ms line.
+   */
+  dropMs: number;
+  /**
+   * Most fixed physics steps ONE frame may run, whatever the catch-up budget says.
+   *
+   * The catch-up loop is a positive feedback loop on a device that is behind: a frame that
+   * arrives 30 ms late owes 4 steps, those 4 steps cost ~10 ms at 4x CPU throttle, so the frame
+   * leaves 10 ms later than it arrived and the next one owes 5 — measured on the iPhone proxy as
+   * hitch records of 33-58 ms carrying 4-7 steps each (docs/PERF-pass6.md §3). The budget above
+   * (`physicsBudgetMs`, `owedSteps`) bounds the TIME; this bounds the STEP COUNT, which is what
+   * actually makes the debt spiral. `high` keeps 32 (a desktop never runs more than 3); the phone
+   * presets get 4, which covers any frame up to 33 ms — i.e. every frame a phone in good standing
+   * ever produces — and lets a genuinely stalled frame give up the excess instead of dragging
+   * three more steps behind it.
+   */
+  maxStepsPerFrame: number;
 }
 
 export interface QualityTargets {
@@ -168,6 +195,9 @@ const HIGH: QualityPreset = {
   physicsBudgetMs: 120,
   terrainLod: 1,
   propCull: 0,
+  // a desktop frame owes 2 steps and never sees the cap; keeps the authored catch-up intact
+  maxStepsPerFrame: 32,
+  dropMs: 22,
 };
 
 /**
@@ -240,7 +270,14 @@ const BALANCED: QualityPreset = {
   crowdFraction: 0.22,
   anisotropy: 8,
   dynamicResolution: true,
-  minScale: 0.5,
+  /**
+   * 0.5 -> 0.6 (pass 6). The scaler's floor is a FLOOR ON HOW FAR THE PICTURE MAY POP: at 2.5 cap
+   * the old 0.5 let a phone land on dpr 1.25, i.e. a quarter of the pixels it started with, and
+   * the frame it bought back was worth ~0 ms (the phone frame is submission-bound: docs/
+   * PERF-pass5.md §3 swept 1.32 -> 2.96 Mpx with `render()` flat at 5.8-6.1 ms). 0.6 floors the
+   * phone at dpr 1.5 = 585 x 1266, still 2.25x the pixels of the pre-pass-4 1.0 default.
+   */
+  minScale: 0.6,
   maxScale: 1,
   // ---- shadow-pass levers: see the block comment above for the measurements ----
   dustFraction: 0.5,
@@ -248,9 +285,25 @@ const BALANCED: QualityPreset = {
   shadowFar: 0.85,
   shadowFollow: true,
   shadowEvery: 4,
+  /** 12 ms. Raising it to 16 (tried in pass 6 to lift the 6x-throttled sim rate) made the FRAME
+   *  worse — 37 ms p50 and sim 0.822 against 29.8 / 0.914 at 12 — because the extra steps pushed
+   *  the next frame over: the budget was never the limit, the scene cost was. Kept at 12. */
   physicsBudgetMs: 12,
   terrainLod: 1,
+  /** 85 m. Tried at 68 in pass 6 to claw back the six new crush cars' draw calls — measured a
+   *  NO-OP on every shipped track: at the Allegiant spawn chase camera all 20 wrecks are already
+   *  inside 68 m (nearest 8, furthest 46), Detroit has 2 (34 m / 36 m) and Las Vegas none, so the
+   *  radius never binds. The wreck cost at the start of a run is the two or three in frustum, not
+   *  the far ones; the cull stays at the pass-5 value. */
   propCull: 85,
+  // The phone frame is submission-bound, not fill-bound: a resolution drop buys ~0 ms here (see
+  // the field comment). Only a frame that is missing every other vsync may start the walk down.
+  dropMs: 30,
+  // 4 steps = 33 ms of sim per frame. Measured on the 4x proxy (docs/PERF-pass6.md §3): a cap of
+  // 3 bounds the cascade harder but drops 1.4 s of sim in a 40 s run (sim rate 0.964, because a
+  // 30 ms frame owes 3.6 steps); 4 holds sim rate ~0.99 while still cutting the 4-7 step trains
+  // the old uncapped share produced down to 4.
+  maxStepsPerFrame: 4,
 };
 
 /** Weak Android / ?q=performance: no post at all, 1x pixels, a quarter of the crowd, 512 shadows. */
@@ -275,6 +328,10 @@ const PERFORMANCE: QualityPreset = {
   physicsBudgetMs: 10,
   terrainLod: 2,
   propCull: 70,
+  // 4, like `balanced`: at 3 a 6x-throttled proxy could only advance 25 ms of sim per 30 ms frame
+  // and finished a 40 s run at sim rate 0.75 (measured); 4 lets the carried debt be repaid.
+  maxStepsPerFrame: 4,
+  dropMs: 22,
 };
 
 /** Exported read-only table; pickPreset() returns copies so callers cannot mutate it. */
@@ -305,20 +362,63 @@ const ANISO_NEAREST_MIP_MIN = 1005;         // THREE.NearestMipmapLinearFilter
 
 const DROP_MS = 22;        // smoothed frame time above this = we are missing frames
 const RAISE_MS = 14;       // smoothed frame time below this = clear headroom
-const DROP_HOLD = 0.35;    // s of sustained slowness before dropping
+/**
+ * The scaler's SECOND, slower average. `emaMs` (alpha 0.12, ~8 frames) is what the drop verdict
+ * used to run on alone, and at 60 Hz it is a hair-trigger: on the iPhone proxy a run whose MEDIAN
+ * frame was 17.6 ms with a 29 ms p95 crossed 22 ms for a third of a second and lost two thirds of
+ * its resolution (2.5 -> 1.25 in 1.8 s, the "quality jumps"). `slowMs` (alpha 0.03, ~33 frames =
+ * 0.6 s) has to be over the line AS WELL, so a burst has to genuinely last before anything moves.
+ * The pixels it protects are worth ~0 ms on a submission-bound frame (docs/PERF-pass6.md §4), so
+ * the scaler only moves for a device whose STEADY frame time is over budget.
+ */
+const SLOW_ALPHA = 0.03;
+const DROP_HOLD = 1.2;     // s of sustained slowness before dropping (was 0.35)
 const RAISE_HOLD = 1.5;    // s of sustained headroom before raising
-const PROBE_HOLD = 4.0;    // s pinned to the display cadence before probing upward
+const PROBE_HOLD = 6.0;    // s pinned to the display cadence before probing upward (was 4: the
+                           // probe is the other half of the "quality jumps" — it climbed back into
+                           // the same overload that had just dropped it, over and over)
 const MAX_PROBE_HOLD = 60; // s — backoff ceiling after a failed probe (was 30: bounded to one
                            // resolution step per minute even in the worst case, so the probe that
                            // climbs back never turns into a visible periodic re-size)
 const DROP_STEP = 0.1;
 const DROP_STEP_BAD = 0.15; // per-step drop while the average is under 30 fps
-const DROP_STEP_MAX = 0.3;  // ceiling on the proportional drop (a 2.0 -> 1.0 fall in ~4 steps)
+/**
+ * Ceiling on a single drop. Was 0.3: a phone that missed a few frames went 1.0 -> 0.7 -> 0.5 in two
+ * frames, which is the pop the player sees. One change is now at most 3 grid points (0.15), and
+ * two changes can never land closer together than SCALE_MIN_DWELL — a device that really cannot
+ * hold the resolution walks down over ~9 s instead of snapping there, and stops the moment its
+ * steady frame time comes back under the line.
+ */
+const DROP_STEP_MAX = 0.15;
 const DROP_BAD_MS = 33;
 const RAISE_STEP = 0.1;
 const SCALE_GRID = 0.05;
 const DROP_COOLDOWN = 0.35;
 const RAISE_COOLDOWN = 0.8;
+/**
+ * s — minimum time between ANY two scaler changes (down or up). With DROP_STEP_MAX 0.15 a 2.5x
+ * phone that is genuinely over budget lands on its floor over ~9 s of steady slowness instead of
+ * 1.8 s of pops; a device that is only briefly slow does not move at all.
+ */
+const SCALE_MIN_DWELL = 3.0;
+/**
+ * "Does resolution even matter on this device?" — the scaler has to PROVE it before it hunts.
+ *
+ * The first drop is a probe: DROP_PROBE_STEP (2 grid points, dpr 2.5 -> 2.25) — small enough to
+ * be invisible. After the dwell the scaler compares the steady frame time against the one it had
+ * before the drop. Unless the drop bought at least DROP_PAYOFF of it, resolution is NOT the lever
+ * (the frame is submission-bound, not fill-bound) so the pixels are handed back and the scaler
+ * stops trying while the device stays over the line (the verdict is only forgiven once the frame
+ * comes back under it).
+ *
+ * Why: on the iPhone proxy the phone frame is draw-call bound — `render()` CPU is flat from 1.32
+ * to 2.96 Mpx (docs/PERF-pass5.md §3) — so every drop cost the player sharpness and bought no
+ * frames, and the scaler kept walking to its floor (measured: 2.5 -> 1.25 in two pops over 1.8 s
+ * on a run whose MEDIAN frame was 17.6 ms). On a genuinely fill-bound device the probe pays and
+ * the scaler behaves as before.
+ */
+const DROP_PROBE_STEP = 0.1;
+const DROP_PAYOFF = 0.04;       // 4 % of the steady frame time, or the drop was not worth it
 const EMA_ALPHA = 0.12;        // ~8-frame running average (was 0.08 = ~12)
 const WARMUP = 1.2;        // s skipped after a preset change (shader/texture hitches)
 const CAPPED_TOL = 1.03;   // "within 3% of the display cadence" = locked, no dropped frames
@@ -552,6 +652,8 @@ export class QualityManager {
 
   // --- adaptive state -----------------------------------------------------
   private emaMs = 16.7;
+  /** Second, slower average (SLOW_ALPHA): the drop verdict needs BOTH over DROP_MS. */
+  private slowMs = 16.7;
   private vsyncMs = 16.7;
   private slowTime = 0;
   private fastTime = 0;
@@ -562,6 +664,14 @@ export class QualityManager {
   private clock = 0;
   private lastRaiseClock = -1e9;
   private frames = 0;
+  /** How many times the dynamic-resolution scaler has moved the scale since boot (0 = stable). */
+  private scaleChanges = 0;
+  /** Drop-probe state machine: idle -> probing -> paid | futile (see DROP_PROBE_STEP). */
+  private dropState: 'idle' | 'probing' | 'paid' | 'futile' = 'idle';
+  private dropProbeMs = 0;      // the steady frame time the probe drop started from
+  private dropProbeFrom = 0;    // the scale it started from (handed back when it does not pay)
+  /** Clock (s) of the last dynamic-resolution change — the scaler's own dwell timer. */
+  private scaleChangedAt = -1e9;
 
   // --- preset ladder state (the fps monitor) -------------------------------
   /** Accumulated s the frame time has stayed above LADDER_DROP_MS / below LADDER_UP_MS. */
@@ -663,6 +773,13 @@ export class QualityManager {
     this.cooldown = 0.5;
     this.warmup = WARMUP;
     this.probeHold = PROBE_HOLD;
+    // the slow average restarts from the fast one: a preset change WARMUP-skips the next second,
+    // and carrying the pre-change average across it would decide the new tier from the old one's
+    // frame time.
+    this.slowMs = this.emaMs;
+    this.scaleChangedAt = this.clock;
+    this.dropState = 'idle';
+    this.dropProbeMs = 0;
     this.ladderSlow = 0;
     this.ladderFast = 0;
 
@@ -1350,8 +1467,11 @@ export class QualityManager {
       return;
     }
 
-    if (this.frames === 1) this.emaMs = ms;
-    else this.emaMs += (ms - this.emaMs) * EMA_ALPHA;
+    if (this.frames === 1) { this.emaMs = ms; this.slowMs = ms; }
+    else {
+      this.emaMs += (ms - this.emaMs) * EMA_ALPHA;
+      this.slowMs += (ms - this.slowMs) * SLOW_ALPHA;
+    }
 
     // estimate the display cadence from the fastest intervals we see
     if (this.frames === 1) this.vsyncMs = ms;
@@ -1376,8 +1496,17 @@ export class QualityManager {
     }
 
     const locked = this.emaMs <= this.vsyncMs * CAPPED_TOL;   // no missed frames at the refresh cap
+    // The line itself is per preset (see QualityPreset.dropMs): 22 ms on the desktop presets,
+    // 30 ms on the phone, whose frame is draw-call bound and gains nothing from fewer pixels.
+    const dropMs = Math.max(DROP_MS, num(p.dropMs, DROP_MS));
+    // A drop needs BOTH averages over the line (see SLOW_ALPHA): `emaMs` alone crosses 22 ms in a
+    // one-second burst on a phone whose median frame is 17.6 ms.
+    const slowNow = this.emaMs > dropMs && this.slowMs > dropMs;
+    // ...and the mirror for the probe: only climb when the steady average has real headroom, not
+    // merely when the last few frames were quick.
+    const quietNow = this.slowMs < dropMs;
 
-    if (this.emaMs > DROP_MS) {
+    if (slowNow) {
       this.slowTime += dt;
       this.fastTime = Math.max(0, this.fastTime - dt);
       this.pinnedTime = 0;
@@ -1403,23 +1532,72 @@ export class QualityManager {
       this.fastTime = Math.max(0, this.fastTime - dt * 0.5);
     }
 
-    if (this.slowTime >= DROP_HOLD) {
-      // Proportional drop: the further past the line, the bigger the step. The phone preset now
-      // ships a 2.0 pixel-ratio cap (4x the pixels), so a device that cannot hold it has to be
-      // able to come back down in about a second rather than stepping 0.1 at a time for five
-      // while the player watches the stutter. 22 ms -> 0.11, 30 ms -> 0.28, 33 ms+ -> 0.30.
-      const over = this.emaMs / DROP_MS;                 // 1.0 = exactly on the line
+    // Minimum dwell: nothing moves inside SCALE_MIN_DWELL of the last change. A scaler that can
+    // change twice in two seconds IS the "quality jumps" — a 3 s gap costs a genuinely slow device
+    // nothing (it walks to its floor in ~9 s) and stops a borderline one from hunting.
+    const dwelled = this.clock - this.scaleChangedAt >= SCALE_MIN_DWELL;
+
+    if (dwelled && this.slowTime >= DROP_HOLD) {
+      // ---- does resolution even matter here? (see DROP_PROBE_STEP) ----
+      if (this.dropState === 'probing') {
+        const gain = this.dropProbeMs > 0 ? 1 - this.slowMs / this.dropProbeMs : 0;
+        // A drop "pays" only if it both bought real frame time AND put the steady frame back
+        // under the line. The second half is what makes the test robust on a noisy host: a
+        // CPU-bound device at 37 ms stays at 37 ms whatever the pixel count, so it can never
+        // pass, and it is handed its pixels back instead of walking to a 0.45 scale floor
+        // (measured at 6x CPU throttle: 2.5 -> 0.45 in five pops, frame time unchanged).
+        const paid = gain >= DROP_PAYOFF && this.slowMs < dropMs;
+        if (!paid) {
+          // the probe drop bought nothing: hand the pixels back and stop hunting
+          this.dropState = 'futile';
+          const back = this.dropProbeFrom;
+          this.dropProbeMs = 0;
+          this.slowTime = 0;
+          if (back > this.targetScale) this.setScale(back, RAISE_COOLDOWN, true);
+          return;
+        }
+        this.dropState = 'paid';
+      }
+      if (this.dropState === 'futile') {
+        // A futile verdict is sticky while the device stays over the line. Retrying whenever the
+        // frame is still slow is what made the scaler FLAP: at 6x CPU throttle the probe was not
+        // paid, the pixels were handed back... and 3 s later the frame was still over the line, so
+        // it probed again — 12-13 scale changes in a 40 s run. It is only forgiven once the device
+        // has actually come back under the line (something changed: a lighter scene, a cooler
+        // phone), so the second probe happens in a state the first one never saw.
+        if (this.slowMs < dropMs) { this.dropState = 'idle'; }
+        else { this.slowTime = 0; return; }
+      }
+      if (this.dropState === 'idle') {
+        // first drop = a two-grid-point probe, invisible on a 2.5x phone
+        this.dropState = 'probing';
+        this.dropProbeMs = this.slowMs;
+        this.dropProbeFrom = this.targetScale;
+        this.setScale(this.targetScale - DROP_PROBE_STEP, DROP_COOLDOWN, false);
+        return;
+      }
+      // ...and once a drop has proven it pays, the bigger proportional step (never more than
+      // DROP_STEP_MAX, so the picture steps down instead of popping).
+      const over = this.emaMs / dropMs;                  // 1.0 = exactly on the line
       let step = DROP_STEP * (1 + (over - 1) * 5);
       if (this.emaMs > DROP_BAD_MS) step = Math.max(step, DROP_STEP_BAD);
       step = clamp(step, DROP_STEP, DROP_STEP_MAX);
       this.setScale(this.targetScale - step, DROP_COOLDOWN, false);
       return;
     }
-    if (this.fastTime >= RAISE_HOLD) {
+    if (dwelled && this.fastTime >= RAISE_HOLD && quietNow) {
       this.setScale(this.targetScale + RAISE_STEP, RAISE_COOLDOWN, true);
       return;
     }
-    if (locked && this.pinnedTime >= this.probeHold) {
+    // The probe does NOT require `locked` any more. `vsyncMs` is estimated from the fastest
+    // intervals the page ever sees, and under a CPU throttle (or any jittery frame) that estimate
+    // sits BELOW the real cadence — 12.4-13.3 ms on a 17.3 ms host, measured — so `emaMs <=
+    // vsyncMs * 1.03` was never true on a 60 Hz phone and the probe path was dead code: a phone
+    // that had been knocked down a step could never climb back for the rest of the session.
+    // What the probe actually needs to know is that the frame is not over budget, which is
+    // exactly `quietNow`; a probe that turns out to be wrong is paid for by probeHold doubling
+    // (see setScale) and by the dwell above, so the climb still cannot flap.
+    if (dwelled && quietNow && this.pinnedTime >= this.probeHold) {
       // Probe upward only if there is somewhere to go: at maxScale the call would be a no-op and
       // pinnedTime would never re-arm (see setScale), so re-arm it here instead.
       const hi = Math.max(num(p.minScale, 0.5), num(p.maxScale, 1));
@@ -1531,6 +1709,7 @@ export class QualityManager {
 
   /** Move the render scale onto the quantised grid, clamp it, and push it to the GPU. */
   private setScale(next: number, cooldown: number, raise: boolean): void {
+    if (this.scalePin !== null) return;            // pinned by a probe: the scaler may not move it
     const p = this.preset;
     const lo = Math.min(num(p.minScale, 0.5), num(p.maxScale, 1));
     const hi = Math.max(num(p.minScale, 0.5), num(p.maxScale, 1));
@@ -1558,6 +1737,8 @@ export class QualityManager {
     }
 
     this.targetScale = s;
+    this.scaleChanges++;
+    this.scaleChangedAt = this.clock;
     try { this.applyScale(); } catch { /* never let quality scaling break the frame */ }
   }
 
@@ -1565,6 +1746,23 @@ export class QualityManager {
   resync(): void {
     try { this.applyScale(true); } catch { /* ignore */ }
   }
+
+  /**
+   * Pin or unpin the dynamic-resolution scale (probe hook — `__MJ.quality.setScalePin(1)` holds
+   * the full pixel ratio for an A/B of what the resolution actually costs; `null` hands it back
+   * to the scaler). Does not touch the ladder.
+   */
+  setScalePin(scale: number | null): number {
+    this.scalePin = scale === null ? null : clamp(num(scale, 1), 0.05, 2);
+    if (this.scalePin !== null) {
+      this.targetScale = this.scalePin;
+      try { this.applyScale(true); } catch { /* ignore */ }
+    } else {
+      this.scaleChangedAt = this.clock;      // dwell restarts so the scaler cannot pounce
+    }
+    return this.scale;
+  }
+  private scalePin: number | null = null;
 
   get scale(): number {
     return this.appliedScale > 0 ? this.appliedScale : this.targetScale;
@@ -1597,6 +1795,22 @@ export class QualityManager {
   get physicsBudgetMs(): number {
     const v = num(this.preset.physicsBudgetMs, 120);
     return Math.max(1, Math.min(500, v));
+  }
+
+  /** Most fixed steps one frame may run on this preset (the catch-up spiral guard). */
+  get maxStepsPerFrame(): number {
+    const v = Math.floor(num(this.preset.maxStepsPerFrame, 32));
+    return Math.max(1, Math.min(500, v));
+  }
+
+  /**
+   * The display cadence the scaler measured (ms) — the frame the loop should aim at. Used by
+   * main.ts to cap the physics catch-up at "what is left of one vsync", so a late frame repays
+   * one extra step instead of a burst.
+   */
+  get frameTargetMs(): number {
+    const v = this.vsyncMs > 0 ? this.vsyncMs : 16.7;
+    return Math.max(6, Math.min(40, v));
   }
 
   /** Terrain mesh index stride for this preset (1 = full, 2 = half resolution mesh). */
@@ -1643,6 +1857,23 @@ export class QualityManager {
       /** Probe-visible proof that a preset step allocates nothing (see docs/PERF-pass5.md). */
       anisotropyWrites: this.anisoWrites,
       shadowPool: this.shadowPoolSizes(),
+      /** The dynamic-resolution scaler's own decision state (why it moved, or did not). */
+      emaMs: Math.round(this.emaMs * 100) / 100,
+      slowMs: Math.round(this.slowMs * 100) / 100,
+      vsyncMs: Math.round(this.vsyncMs * 100) / 100,
+      scalePin: this.scalePin,
+      /** 'futile' = a probe drop bought <4 % of frame time, so the scaler stopped hunting. */
+      dropState: this.dropState,
+      dropMs: this.preset.dropMs,
+      minScale: this.preset.minScale,
+      maxStepsPerFrame: this.maxStepsPerFrame,
+      scaleChanges: this.scaleChanges,
+      scaleChangedAt: Math.round(this.scaleChangedAt * 100) / 100,
+      slowTime: Math.round(this.slowTime * 100) / 100,
+      fastTime: Math.round(this.fastTime * 100) / 100,
+      pinnedTime: Math.round(this.pinnedTime * 100) / 100,
+      probeHold: Math.round(this.probeHold * 100) / 100,
+      cooldown: Math.round(this.cooldown * 100) / 100,
     };
   }
 
