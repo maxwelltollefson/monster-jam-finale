@@ -5,9 +5,10 @@ import { createArena } from './arena';
 import type { Arena } from './arena';
 import {
   DEFAULT_TRACK_ID, clearTrackFailure, loadTrackDef, readTrackFailure, rememberTrackFailure,
-  selectedTrackId, setSelectedTrackId, trackDisplayName,
+  selectedTrackId, selectTrack, setSelectedTrackId, trackDisplayName,
 } from './tracks';
 import { initTrackPicker, TRACKS_HANDLE } from './trackPicker';
+import { createNetplay } from './netplay';
 import { loadCarModels } from './crush';
 import {
   createTruck, TRUCK, Truck, TruckTelemetry, SteerMode, readBodyTransform, applyInterpolatedTransform, latchPrevTransform,
@@ -15,7 +16,7 @@ import {
 } from './truck';
 import { Inputs, DriveInput } from './inputs';
 import {
-  Game, TruckSnapshot,
+  Game, TruckSnapshot, judgeRun, QUALIFY_TIME,
   ROLLOVER_UP_Y, ROLLOVER_SPEED, ROLLOVER_SPIN, ROLLOVER_HOLD,
   HANG_UP_UP_Y, HANG_UP_SPEED, HANG_UP_SPIN, HANG_UP_HOLD,
 } from './game';
@@ -1218,7 +1219,19 @@ vec3 mjFinite3( vec3 c ) {
       for (let i = 0; i < 4; i++) {
         setTimeout(() => fireworks.burst(-14 + i * 10, 26 + Math.random() * 8, -6 + Math.random() * 12, cols[i % cols.length], 240, 17), i * 320);
       }
-      ui.showScorecard(game.lastResult, game.currentIdx >= game.drivers.length - 1, game.practice);
+      // MULTIPLAYER freestyle: the run belongs to the net match — no local scorecard, the score
+      // goes to the other device and the turn swaps (see src/netplay.ts).
+      if (!netplay.onLocalRunEnd({
+        total: game.lastResult.judgement.total,
+        cards: (game.lastResult.judgement.cards || []).map((c) => ({ name: c.persona, score: c.score })),
+        driver: game.lastResult.driver,
+        reason: game.lastResult.reason,
+        detail: game.lastResult.detail || '',
+        clockUsed: game.lastResult.stats.clockUsed,
+        qualified: game.lastResult.judgement.qualified,
+        noScore: game.lastResult.judgement.noScore || '',
+        moves: game.lastResult.judgement.moves.map((m) => ({ n: m.name, p: m.pts })),
+      })) ui.showScorecard(game.lastResult, game.currentIdx >= game.drivers.length - 1, game.practice);
     }
   };
   ui.showMenu(true);
@@ -1260,6 +1273,162 @@ vec3 mjFinite3( vec3 c ) {
     onHeatStart: () => { ui.showMenu(false); requestViewportSync('round-start'); },
   });
   raceRef = race;
+
+  // ---------- MULTIPLAYER (src/netplay.ts): two devices, one 4-character pairing code ----------
+  // The transport is a public MQTT-over-WSS broker (no backend of ours, no keys); what crosses
+  // the wire is a 15 Hz ghost pose, the live score, the finished scorecard and the race times —
+  // never physics. Everything the net layer needs from the game goes through this hook object,
+  // and the four calls back into the loop are tick() (per frame), the ghost pose (netplay owns
+  // the second truck while a net match is on), onLocalRunEnd and onLocalRaceFinish.
+
+  /** The driver name in the menu's first field — the name this device answers to. */
+  function playerName(): string {
+    const inp = document.querySelector<HTMLInputElement>('input.name');
+    const v = (inp?.value || '').trim();
+    return v ? v.slice(0, 14).toUpperCase() : 'YOU';
+  }
+
+  /** True while the local truck is parked out of the world so this device can watch. */
+  let playerHidden = false;
+  /** The object the chase camera follows (null = the player's own truck). */
+  let camFollow: THREE.Object3D | null = null;
+
+  /**
+   * Park / unpark the LOCAL truck. The watcher's truck must not be drivable and must not sit in
+   * the middle of the run being watched: the body goes to y -600, inactive, and the root is
+   * hidden. `underTerrainSafety()` skips a parked truck (at y -600 it would otherwise read as
+   * "fell out of the world" and drag the truck back to the start line every step).
+   */
+  function hidePlayer(on: boolean): void {
+    if (on === playerHidden) return;
+    const Jolt = ctx.Jolt, bi = ctx.bodyInterface;
+    const id = truck.body.GetID();
+    try {
+      if (on) {
+        truck.root.visible = false;
+        const pos = new Jolt.RVec3(0, -600, 0);
+        const q = Jolt.Quat.prototype.sIdentity();
+        if (bi.SetPositionAndRotation) bi.SetPositionAndRotation(id, pos, q, Jolt.EActivation_Activate);
+        else { bi.SetPosition(id, pos, Jolt.EActivation_Activate); bi.SetRotation(id, q, Jolt.EActivation_Activate); }
+        truck.body.SetLinearVelocity(new Jolt.Vec3(0, 0, 0));
+        truck.body.SetAngularVelocity(new Jolt.Vec3(0, 0, 0));
+        if (typeof truck.body.SetGravityFactor === 'function') truck.body.SetGravityFactor(0);
+        if (typeof truck.body.SetIsActive === 'function') truck.body.SetIsActive(false);
+        playerHidden = true;
+        syncVisualToBody();
+        return;
+      }
+      if (typeof truck.body.SetGravityFactor === 'function') truck.body.SetGravityFactor(1);
+      if (typeof truck.body.SetIsActive === 'function') truck.body.SetIsActive(true);
+      else if (bi.ActivateBody) bi.ActivateBody(id);
+      truck.root.visible = true;
+      playerHidden = false;
+      resetTruck();
+      syncVisualToBody();
+    } catch (e) {
+      console.warn('[net] could not park the local truck', e);
+      playerHidden = on;
+    }
+  }
+
+  /** Start this device's own judged 2:00 freestyle run (the net freestyle turn). */
+  function netRunStart(): void {
+    audio.start();
+    audio.resume();
+    ui.showMenu(false);
+    netplay.close();
+    requestViewportSync('round-start');
+    hidePlayer(false);
+    camFollow = null;
+    resetTruck();
+    game.beginEvent([playerName()], false);
+  }
+
+  /** Watch the other device drive: park our truck, follow the ghost with the camera. */
+  function netWatchBegin(peerName: string): void {
+    ui.showMenu(false);
+    netplay.close();
+    hidePlayer(true);
+    const ghost = race.ensureGhost();
+    camFollow = ghost ? ghost.root : null;
+    requestViewportSync('net-watch');
+    console.info(`[net] watching ${peerName}`);
+  }
+
+  function netWatchEnd(): void {
+    camFollow = null;
+    hidePlayer(false);
+    race.releaseGhost();
+  }
+
+  /** Start one net race round on lane 0, lights held until `startAtLocal`. */
+  async function netRaceRound(round: number, startAtLocal: number, peerName: string): Promise<void> {
+    audio.start();
+    audio.resume();
+    ui.showMenu(false);
+    netplay.close();
+    hidePlayer(false);
+    requestViewportSync('round-start');
+    const res = await race.startNetHeat({ round, peerName, startAt: startAtLocal });
+    if (!res.ok) console.warn('[net] could not start the race round', res.error);
+  }
+
+  const netplay = createNetplay({
+    myName: () => {
+      // the menu's driver field, or '' so netplay labels an anonymous device HOST / GUEST
+      const inp = document.querySelector<HTMLInputElement>('input.name');
+      const v = (inp?.value || '').trim().toUpperCase();
+      return v === 'YOU' ? '' : v;
+    },
+    track: () => {
+      const id = track?.id ?? selectedTrackId();
+      return { id, name: trackDisplayName(track, id) };
+    },
+    switchTrack: (id: string) => { try { selectTrack(id); } catch { /* the reload wins */ } },
+    liveRun: () => {
+      const s = game.stats;
+      const moves: { n: string; p: number }[] = [];
+      for (const m of s.moves) moves.push({ n: m.name, p: m.pts });
+      const qualified = game.phase !== 'menu' && s.clockUsed >= QUALIFY_TIME;
+      let total = 0;
+      if (qualified) {
+        try { total = judgeRun(playerName(), s, game.timer, 'clock').total; } catch { total = 0; }
+      }
+      return { phase: game.phase, clockUsed: s.clockUsed, total, qualified, moves, speedMph: truck.telemetry().speedMph };
+    },
+    runClock: () => (game.phase === 'running' ? game.stats.clockUsed : 0),
+    poseOut: (out) => {
+      const p = truck.currPos, q = truck.currQuat;
+      out.x = p.x; out.y = p.y; out.z = p.z;
+      out.qx = q.x; out.qy = q.y; out.qz = q.z; out.qw = q.w;
+      out.v = truck.telemetry().speedMph;
+    },
+    localRunStart: () => { netRunStart(); },
+    localRunAbort: () => { game.phase = 'menu'; resetTruck(); },
+    watchBegin: (peerName: string) => { netWatchBegin(peerName); },
+    watchEnd: () => { netWatchEnd(); },
+    localRaceRound: (round: number, startAt: number, peerName: string) => { void netRaceRound(round, startAt, peerName); },
+    localRaceStop: () => {
+      race.stopNetHeat();
+      resetTruck();
+      requestViewportSync('net-race-end');
+    },
+    ghostTruck: () => race.ensureGhost(),
+    ghostMap: (x: number, z: number) => race.mapPeerToLane1(x, z),
+    onGhostHide: () => { race.releaseGhost(); },
+    toast: (text: string, kind?: string) => { try { netplay.ui.toast(text, kind || ''); } catch { /* ignore */ } },
+    closeOtherOverlays: () => {
+      try { TRACKS_HANDLE.close(); } catch { /* ignore */ }
+      try { (window as any).__GARAGE?.close?.(); } catch { /* ignore */ }
+      garageOpen = false;
+    },
+  });
+  race.onNetFinish = (time: number | null) => { netplay.onLocalRaceFinish(time); };
+  { // the menu's MULTIPLAYER button opens the lobby
+    const b = document.getElementById('multiBtn');
+    if (b) b.addEventListener('click', () => { netplay.open(); });
+  }
+
   let camMode: 'chase' | 'onboard' | 'free' = 'chase';
   const freeCam = { pos: new THREE.Vector3(8, 4, -18), look: new THREE.Vector3(0, 2, -14) };
   const steerModes: SteerMode[] = ['FWD', '4WS', 'CRAB'];
@@ -2098,6 +2267,8 @@ vec3 mjFinite3( vec3 c ) {
   const SAFETY_INVERTED_LIFT = 0.95;
 
   function underTerrainSafety(): void {
+    // MULTIPLAYER: a parked watcher's truck sits at y -600 on purpose — not a fall-through.
+    if (playerHidden) return;
     const bp = truck.body.GetPosition();
     const x = bp.GetX(), y = bp.GetY(), z = bp.GetZ();
     const ground = terrainYAt(x, z);
@@ -2305,7 +2476,7 @@ vec3 mjFinite3( vec3 c ) {
     if (Math.abs(camera.fov - camFov) > 0.01) { camera.fov = camFov; camera.updateProjectionMatrix(); }
   }
 
-  function updateCamera(dt: number, tel?: TruckTelemetry) {
+  function updateCamera(dt: number, tel?: TruckTelemetry, speedHint?: number) {
     // A non-finite truck transform (a physics blow-up, an uncaught NaN upstream) must not reach
     // the lens: hold the last good pose and let sanitizeCamera()/resetTruck() clean up.
     if (!finiteVec(truck.root.position) || !finiteQuat(truck.root.quaternion)) {
@@ -2314,7 +2485,11 @@ vec3 mjFinite3( vec3 c ) {
       camera.lookAt(camLook);
       return;
     }
-    if (game.phase === 'menu') {
+    // MULTIPLAYER: while this device WATCHES the other one drive, the lens follows the ghost
+    // truck instead of our own (which is parked out of the world). Same chase rig, same easing.
+    const follow = camFollow && finiteVec(camFollow.position) && finiteQuat(camFollow.quaternion)
+      ? camFollow : truck.root;
+    if (game.phase === 'menu' && !camFollow) {
       // slow beauty orbit behind the event menu
       menuAngle += dt * 0.16;
       const p = truck.root.position;
@@ -2323,18 +2498,18 @@ vec3 mjFinite3( vec3 c ) {
       relaxFov(dt);
       return;
     }
-    if (camMode === 'free') {
+    if (camMode === 'free' && !camFollow) {
       camera.position.copy(freeCam.pos);
       camera.lookAt(freeCam.look);
       return;
     }
-    const p = truck.root.position;
-    tmpF.set(0, 0, 1).applyQuaternion(truck.root.quaternion);
+    const p = follow.position;
+    tmpF.set(0, 0, 1).applyQuaternion(follow.quaternion);
     tmpF.y = 0;
     if (tmpF.lengthSq() < 1e-4) tmpF.set(0, 0, 1);
     tmpF.normalize();
 
-    if (camMode === 'onboard') {
+    if (camMode === 'onboard' && !camFollow) {
       // Driver's eye line: AT THE WINDSCREEN, above the dash and below the headliner (the shell
       // spans local y 0.41-1.90). The old eye (0, 1.58, 0.50) sat mid-cab, so the truck's own
       // roof/pillars/shell covered 60-70 % of the picture whatever the FOV — the lens looked
@@ -2362,8 +2537,8 @@ vec3 mjFinite3( vec3 c ) {
     camera.position.copy(camPos);
     camera.lookAt(camLook);
 
-    // speed widens the lens: 58 deg at rest, ~67 flat out
-    const speedMph = (tel ?? truck.telemetry()).speedMph;
+    // speed widens the lens: 58 deg at rest, ~67 flat out (watching: the ghost's speed)
+    const speedMph = speedHint ?? (tel ?? truck.telemetry()).speedMph;
     const targetFov = CAM_FOV_BASE + Math.min(CAM_FOV_SPEED_CAP, Math.max(0, speedMph)) * CAM_FOV_SPEED_GAIN;
     camFov += (targetFov - camFov) * (1 - Math.exp(-dt * 3.0));
     if (Math.abs(camera.fov - camFov) > 0.01) { camera.fov = camFov; camera.updateProjectionMatrix(); }
@@ -2526,6 +2701,8 @@ vec3 mjFinite3( vec3 c ) {
     // RACE: the AI truck casts a shadow too — a parked player must not freeze the depth map
     // while the opponent is still driving.
     if (race.castsMoved()) moved = true;
+    // MULTIPLAYER: the remote ghost truck (netplay positions it, not the race AI).
+    if (netplay.castsMoved()) moved = true;
     // wrecks move AND deform (crush) while the truck may be sitting still on top of one
     const cars: any = (arena as any).cars;
     const list: any[] = cars && Array.isArray(cars.list) ? cars.list : NO_WRECKS;
@@ -2650,10 +2827,11 @@ vec3 mjFinite3( vec3 c ) {
     truck.updateWheels();
     syncWheelBatch();             // hub instance matrices from the transforms just written
     race.syncVisual(alpha);       // RACE: the AI truck's interpolated transform + wheels
+    netplay.tick(now);            // MULTIPLAYER: pose out, ghost in, beacons, watch HUD
     arena.dirt.flush();
     wheelGuard.update(dt);        // no drawn tyre or shell corner below the dirt (rendering only)
     const tel = truck.telemetry(); // ONE telemetry read per frame (updateCamera used to take a 2nd)
-    updateCamera(dt, tel);
+    updateCamera(dt, tel, netplay.followSpeed());
     fireworks.update(dt);
     // dust is 1,400 point sprites updated on the CPU: half rate on the phone presets (the puffs
     // live 1-2 s, so a 30 Hz update is indistinguishable from 60 Hz and costs half the JS)
@@ -2830,6 +3008,8 @@ vec3 mjFinite3( vec3 c ) {
     boot() { return { ...bootState(), watchdog: bootGuard()?.state ?? null }; },
     /** RACE mode (src/racing.ts): the live race, its HUD (src/raceHud.ts) and the bracket. */
     race,
+    /** MULTIPLAYER (src/netplay.ts): the session, the lobby UI and the ghost. */
+    net: netplay,
     /** Wheel guard factory for the AI truck (src/racing.ts asks for one when it builds it). */
     createAiWheelGuard(t: any) { return createWheelGuard(t, arena.dirt); },
     /** Frame-cost instrumentation (also on window.__PERF): frame p50/p95, CPU split, counters. */
@@ -2936,6 +3116,7 @@ vec3 mjFinite3( vec3 c ) {
       for (let i = 0; i < n; i++) stepPhysics(FIXED_DT);
       applyInterpolatedTransform(truck, 1);
       truck.updateWheels();
+      netplay.tick(performance.now());
       wheelGuard.update(FIXED_DT);
       return this.state();
     },
@@ -2953,6 +3134,7 @@ vec3 mjFinite3( vec3 c ) {
       applyInterpolatedTransform(truck, 1);
       truck.updateWheels();
       race.syncVisual(1);
+      netplay.tick(performance.now());
       wheelGuard.update(FIXED_DT);
       return this.state();
     },
@@ -3075,6 +3257,33 @@ vec3 mjFinite3( vec3 c ) {
     groundY: (x: number, z: number) => terrainYAt(x, z),
   });
 
+  // MULTIPLAYER handle for the two-device checks: `window.__NET`. Everything the lobby buttons do
+  // is reachable here, so a scripted test drives exactly the same code the thumb does.
+  (window as any).__NET = {
+    api: netplay,
+    session: netplay.session,
+    open() { netplay.open(); return netplay.view(); },
+    close() { netplay.close(); return netplay.view(); },
+    host(code?: string) { netplay.session.host(code); netplay.open(); return netplay.view(); },
+    join(code: string) { const ok = netplay.session.join(code); netplay.open(); return { ok, view: netplay.view() }; },
+    setMode(m: 'freestyle' | 'race') { netplay.session.setMode(m); return netplay.view(); },
+    start() { netplay.session.startMatch(); return netplay.view(); },
+    next() { const ok = netplay.session.nextRound(); return { ok, view: netplay.view() }; },
+    rematch() { netplay.session.rematch(); return netplay.view(); },
+    leave() { netplay.session.leave(); return netplay.view(); },
+    view() { return netplay.view(); },
+    stats() { return netplay.stats(); },
+    tick() { netplay.tick(performance.now()); return netplay.stats(); },
+    resume() { const ok = netplay.resume(); return { ok, view: netplay.view() }; },
+    /** End the local run right now (scripted freestyle tests: a full 2:00 run is not needed). */
+    endRun(seconds = 0) {
+      const g: any = game;
+      if (seconds > 0) g.stats.clockUsed = seconds;
+      g.endRun('clock', 'time up');
+      return netplay.view();
+    },
+  };
+
   // PWA service worker (needs HTTPS or localhost; LAN http dev stays offline-free)
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('[sw]', e));
@@ -3136,6 +3345,10 @@ vec3 mjFinite3( vec3 c ) {
       console.warn('[boot] deferred scene attach incomplete — the field plays without it', e);
     }
   }
+
+  // MULTIPLAYER: a pairing saved in sessionStorage means this page load was a track switch (the
+  // guest following the host onto its track) or a tab restore — rejoin the same room.
+  try { netplay.resume(); } catch (e) { console.warn('[net] could not resume the room', e); }
 
   frame();
   // The splash is down and the menu is live: from here on nothing is on the critical path, so the

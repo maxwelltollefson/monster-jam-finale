@@ -1,0 +1,1471 @@
+/**
+ * src/netplay.ts — two-device multiplayer with a short pairing code and NO backend of ours.
+ *
+ * TRANSPORT
+ *   A static GitHub Pages PWA cannot host a server, so the two devices meet on a PUBLIC MQTT
+ *   broker spoken straight over a WebSocket (`wss://…/mqtt`, MQTT 3.1.1 packets built here —
+ *   roughly 120 lines, zero npm dependencies, no keys, no account). The pairing code IS the
+ *   topic: everything for one match goes through `mjnet/v1/<CODE>/m`, so two devices that type
+ *   the same code are in the same room and nothing else on the broker can see the room without
+ *   knowing the code.
+ *
+ *   Chosen after measuring the alternatives from this project's own machine:
+ *     - PeerJS / WebRTC DataChannel: needs an npm dependency plus the free `0.peerjs.com`
+ *       signalling broker, and a phone on carrier-grade NAT usually has to fall back to a TURN
+ *       relay anyway (the free relays have no TURN). More moving parts, more ways to fail.
+ *     - trystero (public BitTorrent trackers + Nostr relays): same WebRTC NAT problem, and the
+ *       public trackers are rate-limited/blocked on several networks.
+ *     - public MQTT-over-WSS relay: no dependency, no NAT problem (both peers dial out to the
+ *       broker), TLS, works from a static HTTPS page on iPhone Safari and on desktop, and the
+ *       round trip measured 104 ms (broker.emqx.io) / 132 ms (broker.hivemq.com) from here.
+ *   Both brokers are dialled at the same time ("dual-homed"): every message is published on
+ *   every broker that is up and duplicates are dropped by (sender, seq), so one broker going
+ *   down (or a corporate firewall blocking one host) does not kill the match.
+ *
+ * WHAT IT CARRIES (nothing that needs authoritative physics):
+ *   - 15 Hz truck pose (position + quaternion), interpolated with a ~120 ms playout buffer —
+ *     a remote GHOST truck, never physics.
+ *   - freestyle: live score + move toasts, then the finished /30 scorecard.
+ *   - race: a wall-clock start time (NTP-style offset from ping/pong), each side's own finish
+ *     time, the host's authoritative round result.
+ *   - heartbeat every 400 ms: 3 s of silence = "peer disconnected", surfaced in the UI.
+ *
+ * ROLES: the host owns the room (it names the track and the mode and decides every race round);
+ * the guest joins with the code. Freestyle is turn-based and the HOST runs first.
+ */
+import * as THREE from 'three';
+import type { Truck } from './truck';
+import { createNetUi, NetUiApi, NetUiHooks } from './netplayUi';
+
+// ------------------------------------------------------------------ code + consts ---
+
+/** Pairing-code alphabet: no I/O/0/1, so a code read out loud cannot be misheard. */
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export const CODE_LEN = 4;
+export const CODE_PREFIX = 'MJ-';
+/** Public brokers, dialled together. Order only decides which is reported first. */
+export const BROKERS = [
+  'wss://broker.emqx.io:8084/mqtt',
+  'wss://broker.hivemq.com:8884/mqtt',
+];
+export const TOPIC_ROOT = 'mjnet/v1';
+/** Play-out buffer for the remote ghost (ms): one pose interval (67 ms) of headroom + jitter. */
+export const GHOST_DELAY_MS = 120;
+/** Pose stream rate (Hz). */
+export const POSE_HZ = 15;
+/** Heartbeat interval and the silence that counts as a dead peer (ms). */
+export const HB_MS = 400;
+export const PEER_TIMEOUT_MS = 3000;
+/** Seconds the race lights are held back so both devices GO on the same wall clock. */
+export const RACE_LEAD_MS = 4200;
+
+export function randomCode(n = CODE_LEN): string {
+  let s = '';
+  for (let i = 0; i < n; i++) s += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+  return s;
+}
+
+/** Uppercase, drop anything that is not in the alphabet, cap at CODE_LEN. */
+export function normCode(raw: string): string {
+  let out = '';
+  for (const ch of String(raw || '').toUpperCase()) {
+    if (out.length >= CODE_LEN) break;
+    if (CODE_ALPHABET.indexOf(ch) >= 0) out += ch;
+  }
+  return out;
+}
+
+export function displayCode(code: string): string {
+  return CODE_PREFIX + normCode(code);
+}
+
+// ============================================================ MQTT 3.1.1 over WSS ===
+
+const TE = new TextEncoder();
+const TD = new TextDecoder();
+
+function encLen(n: number): number[] {
+  const out: number[] = [];
+  let v = n;
+  do { let d = v % 128; v = Math.floor(v / 128); if (v > 0) d |= 128; out.push(d); } while (v > 0);
+  return out;
+}
+
+function utfField(s: string): number[] {
+  const b = TE.encode(s);
+  return [b.length >> 8, b.length & 255, ...b];
+}
+
+function packet(type: number, flags: number, body: number[]): Uint8Array {
+  return new Uint8Array([(type << 4) | flags, ...encLen(body.length), ...body]);
+}
+
+function connectPkt(clientId: string): Uint8Array {
+  // protocol 'MQTT' level 4, clean session, keepalive 50 s
+  return packet(1, 0, [...utfField('MQTT'), 4, 0x02, 0, 50, ...utfField(clientId)]);
+}
+
+function subscribePkt(pid: number, topic: string): Uint8Array {
+  return packet(8, 2, [pid >> 8, pid & 255, ...utfField(topic), 0]);
+}
+
+function sendBytes(ws: WebSocket, data: Uint8Array): void {
+  // the DOM lib types `send` against ArrayBufferView<ArrayBuffer>; the packets here are plain
+  // Uint8Arrays over an ArrayBuffer, so the cast is a type-level no-op.
+  ws.send(data as unknown as ArrayBuffer);
+}
+
+function publishPkt(topic: string, payload: string): Uint8Array {
+  const p = TE.encode(payload);
+  const body = [...utfField(topic), ...p];
+  return packet(3, 0, body);
+}
+
+/** Payload text of an incoming PUBLISH packet (QoS 0 only — what we subscribe at). */
+function parsePublish(buf: Uint8Array): string | null {
+  if ((buf[0] >> 4) !== 3) return null;
+  let i = 1;
+  let mult = 1;
+  let rem = 0;
+  for (let k = 0; k < 4; k++) {
+    const b = buf[i++];
+    if (b === undefined) return null;
+    rem += (b & 127) * mult;
+    mult *= 128;
+    if (!(b & 128)) break;
+  }
+  if (i + 2 > buf.length) return null;
+  const tl = (buf[i] << 8) | buf[i + 1];
+  const qos = (buf[0] >> 1) & 3;
+  const start = i + 2 + tl + (qos > 0 ? 2 : 0);
+  if (start > buf.length) return null;
+  return TD.decode(buf.subarray(start, start + rem - tl - (qos > 0 ? 2 : 0) + 0 > buf.length ? buf.length : start + rem - tl));
+}
+
+interface Conn {
+  url: string;
+  ws: WebSocket | null;
+  up: boolean;
+  tries: number;
+  timer: any;
+}
+
+export interface MqttOptions {
+  brokers: string[];
+  topic: string;
+  clientId: string;
+  onMessage: (payload: string) => void;
+  onState?: () => void;
+}
+
+/**
+ * One MQTT session per broker, all publishing/receiving the same topic. Connection state is the
+ * OR of the sockets: the link is "up" as soon as ONE broker has accepted the subscribe.
+ */
+export class MqttLink {
+  private conns: Conn[] = [];
+  private pingTimer: any = null;
+  private stopped = true;
+  upCount = 0;
+  msgsOut = 0;
+  msgsIn = 0;
+  lastError = '';
+
+  constructor(private o: MqttOptions) {}
+
+  start(): void {
+    if (!this.stopped) return;
+    this.stopped = false;
+    for (const url of this.o.brokers) {
+      const c: Conn = { url, ws: null, up: false, tries: 0, timer: 0 };
+      this.conns.push(c);
+      this.open(c);
+    }
+    this.pingTimer = setInterval(() => this.ping(), 20000);
+  }
+
+  stop(): void {
+    this.stopped = true;
+    if (this.pingTimer) { clearInterval(this.pingTimer); this.pingTimer = null; }
+    for (const c of this.conns) {
+      if (c.timer) clearTimeout(c.timer);
+      try { c.ws?.close(); } catch { /* already gone */ }
+      c.ws = null;
+      c.up = false;
+    }
+    this.conns = [];
+    this.upCount = 0;
+  }
+
+  get up(): boolean { return this.upCount > 0; }
+
+  publish(payload: string): number {
+    if (!this.up) return 0;
+    const data = publishPkt(this.o.topic, payload);
+    let n = 0;
+    for (const c of this.conns) {
+      if (!c.up || !c.ws || c.ws.readyState !== 1) continue;
+      try { sendBytes(c.ws, data); n++; } catch { /* socket died mid-send */ }
+    }
+    if (n) this.msgsOut++;
+    return n;
+  }
+
+  private ping(): void {
+    for (const c of this.conns) {
+      if (c.up && c.ws && c.ws.readyState === 1) {
+        try { sendBytes(c.ws, Uint8Array.from([0xc0, 0x00])); } catch { /* ignore */ }
+      }
+    }
+  }
+
+  private open(c: Conn): void {
+    if (this.stopped) return;
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(c.url, 'mqtt');
+    } catch (e) {
+      this.lastError = String(e);
+      this.retry(c);
+      return;
+    }
+    c.ws = ws;
+    ws.binaryType = 'arraybuffer';
+    ws.onopen = () => {
+      try { sendBytes(ws, connectPkt(this.o.clientId)); } catch { /* ignore */ }
+    };
+    ws.onmessage = (ev) => {
+      const buf = ev.data instanceof ArrayBuffer ? new Uint8Array(ev.data) : null;
+      if (!buf || !buf.length) return;
+      const type = buf[0] >> 4;
+      if (type === 2) {                                  // CONNACK -> subscribe
+        try { sendBytes(ws, subscribePkt(1, this.o.topic)); } catch { /* ignore */ }
+      } else if (type === 9) {                           // SUBACK -> this broker is live
+        if (!c.up) { c.up = true; c.tries = 0; this.recount(); }
+      } else if (type === 3) {                           // PUBLISH
+        const text = parsePublish(buf);
+        if (text) { this.msgsIn++; this.o.onMessage(text); }
+      }
+    };
+    ws.onerror = () => { /* onclose follows */ };
+    ws.onclose = () => {
+      if (c.ws !== ws) return;
+      c.ws = null;
+      if (c.up) { c.up = false; this.recount(); }
+      this.retry(c);
+    };
+  }
+
+  private retry(c: Conn): void {
+    if (this.stopped) return;
+    c.tries++;
+    const wait = Math.min(8000, 1200 * c.tries);
+    if (c.timer) clearTimeout(c.timer);
+    c.timer = setTimeout(() => { c.timer = 0; this.open(c); }, wait);
+  }
+
+  private recount(): void {
+    this.upCount = this.conns.filter((c) => c.up).length;
+    try { this.o.onState?.(); } catch { /* never break the link */ }
+  }
+}
+
+// ============================================================ ghost interpolation ===
+
+export interface PoseSample {
+  t: number;            // local receive time (ms, performance.now() based)
+  x: number; y: number; z: number;
+  qx: number; qy: number; qz: number; qw: number;
+  v: number;            // speed (mph) as reported by the sender
+}
+
+const _qa = new THREE.Quaternion();
+const _qb = new THREE.Quaternion();
+
+/**
+ * A small playout buffer for remote poses: snapshots arrive at ~15 Hz and jittered by the
+ * network, and the ghost is drawn `delay` ms BEHIND the newest sample, interpolating between
+ * the two that bracket that time. No extrapolation — a ghost that invents motion for a flipping
+ * truck is worse than a ghost that holds still for 60 ms.
+ */
+export class PoseBuffer {
+  private buf: PoseSample[] = [];
+  behind = 0;          // ms the sampled time is behind the newest sample (diagnostics)
+  holds = 0;           // frames where the buffer had to hold the newest sample
+  samples = 0;
+  /** Arrival jitter, EMA of |(t - prevT) - 1000/POSE_HZ| (ms) — drives the play-out delay. */
+  jitter = 40;
+  /** The play-out delay actually in use (ms): one pose interval + 2.2 jitter, 100..400. */
+  get delay(): number { return Math.max(GHOST_DELAY_MS, Math.min(400, Math.round(1000 / POSE_HZ + 2.2 * this.jitter))); }
+
+  push(s: PoseSample): void {
+    const last = this.buf[this.buf.length - 1];
+    if (last) {
+      const dt = s.t - last.t;
+      if (dt <= 0) return;                      // duplicate / out of order (two brokers)
+      // a gap bigger than 400 ms is a stall, not jitter: do not let it inflate the buffer
+      if (dt < 400) this.jitter += (Math.abs(dt - 1000 / POSE_HZ) - this.jitter) * 0.12;
+    }
+    this.buf.push(s);
+    this.samples++;
+    if (this.buf.length > 40) this.buf.splice(0, this.buf.length - 40);
+  }
+
+  clear(): void { this.buf.length = 0; }
+
+  /** Age (ms) of the newest sample at `now`. */
+  newestAge(now: number): number {
+    const last = this.buf[this.buf.length - 1];
+    return last ? now - last.t : Infinity;
+  }
+
+  get hasData(): boolean { return this.buf.length > 0; }
+
+  /** Interpolated pose at `now - delay`, or null when the buffer is empty. */
+  sample(now: number, delay: number, out: { x: number; y: number; z: number; qx: number; qy: number; qz: number; qw: number; v: number }): boolean {
+    const n = this.buf.length;
+    if (n === 0) return false;
+    const at = now - delay;
+    this.behind = now - (this.buf[n - 1].t);
+    if (n === 1 || at <= this.buf[0].t) {
+      const a = this.buf[0];
+      out.x = a.x; out.y = a.y; out.z = a.z;
+      out.qx = a.qx; out.qy = a.qy; out.qz = a.qz; out.qw = a.qw; out.v = a.v;
+      return true;
+    }
+    const last = this.buf[n - 1];
+    if (at >= last.t) {
+      out.x = last.x; out.y = last.y; out.z = last.z;
+      out.qx = last.qx; out.qy = last.qy; out.qz = last.qz; out.qw = last.qw; out.v = last.v;
+      this.holds++;
+      return true;
+    }
+    // find the bracketing pair (the buffer is short: a reverse scan is cheaper than a search)
+    let i = n - 2;
+    while (i > 0 && this.buf[i].t > at) i--;
+    const a = this.buf[i], b = this.buf[i + 1];
+    const span = Math.max(1e-3, b.t - a.t);
+    const u = Math.max(0, Math.min(1, (at - a.t) / span));
+    out.x = a.x + (b.x - a.x) * u;
+    out.y = a.y + (b.y - a.y) * u;
+    out.z = a.z + (b.z - a.z) * u;
+    _qa.set(a.qx, a.qy, a.qz, a.qw);
+    _qb.set(b.qx, b.qy, b.qz, b.qw);
+    _qa.slerp(_qb, u);
+    out.qx = _qa.x; out.qy = _qa.y; out.qz = _qa.z; out.qw = _qa.w;
+    out.v = a.v + (b.v - a.v) * u;
+    return true;
+  }
+}
+
+// ============================================================ session types ===
+
+export type NetRole = 'host' | 'guest';
+export type NetMode = 'freestyle' | 'race';
+export type NetState = 'closed' | 'hosting' | 'joining' | 'paired';
+export type MatchPhase = 'lobby' | 'fs-run' | 'fs-watch' | 'fs-done' | 'race' | 'race-round' | 'race-over';
+export type RoundWinner = 'host' | 'guest' | 'draw';
+
+export interface MoveV { n: string; p: number; }
+
+export interface FsResultV {
+  total: number;
+  cards: { name: string; score: number }[];
+  driver: string;
+  reason: string;
+  detail: string;
+  clockUsed: number;
+  qualified: boolean;
+  noScore: string;
+  moves: MoveV[];
+  /** Did the other device's own wall clock agree with the reported run time? */
+  clockOk: boolean;
+}
+
+export interface RaceRoundV {
+  round: number;
+  winner: RoundWinner;
+  hostTime: number | null;
+  guestTime: number | null;
+}
+
+export interface NetView {
+  open: boolean;
+  state: NetState;
+  code: string;
+  role: NetRole | null;
+  myName: string;
+  peerName: string;
+  linkUp: boolean;
+  brokersUp: number;
+  rttMs: number;
+  mode: NetMode;
+  trackId: string;
+  trackName: string;
+  status: string;
+  hint: string;
+  peerLost: boolean;
+  canStart: boolean;
+  canRematch: boolean;
+  phase: MatchPhase;
+  turn: NetRole | null;                  // whose freestyle run it is
+  round: number;
+  wins: { host: number; guest: number };
+  watch: {
+    peer: string; total: number; qualified: boolean; clock: number;
+    speedMph: number; moves: MoveV[]; clockMax: number;
+  } | null;
+  fs: { host: FsResultV | null; guest: FsResultV | null; winner: RoundWinner | null } | null;
+  raceRound: RaceRoundV | null;
+  raceOver: { winner: RoundWinner; wins: { host: number; guest: number } } | null;
+}
+
+/** What the net layer needs from the game (implemented in main.ts). */
+export interface NetHooks {
+  myName(): string;
+  track(): { id: string; name: string };
+  switchTrack(id: string): void;
+  /** The local truck's live run numbers (freestyle judging while running). */
+  liveRun(): { phase: string; clockUsed: number; total: number; qualified: boolean; moves: MoveV[]; speedMph: number };
+  /** Fill `out` with the local truck's body transform + speed (the pose that gets streamed). */
+  poseOut(out: { x: number; y: number; z: number; qx: number; qy: number; qz: number; qw: number; v: number }): void;
+  /** Seconds on the local run clock (0 outside a run). Cheap: read at 15 Hz. */
+  runClock(): number;
+  /** Start the local 2:00 judged freestyle run now. */
+  localRunStart(): void;
+  localRunAbort(): void;
+  /** Park/hide the local truck and point the camera at the ghost (watching the peer). */
+  watchBegin(peerName: string): void;
+  watchEnd(): void;
+  /** Start one race heat on lane 0, with the 3-2-1 held until `startAtLocal` (perf.now ms). */
+  localRaceRound(round: number, startAtLocal: number, peerName: string): void;
+  localRaceStop(): void;
+  /** The second truck, as the remote ghost. */
+  ghostTruck(): Truck | null;
+  /** Where the ghost should be DRAWN for a peer position in race mode (its own lane). */
+  ghostMap(x: number, z: number): { x: number; z: number } | null;
+  onGhostHide(): void;
+  toast(text: string, kind?: 'info' | 'win' | 'lose'): void;
+}
+
+interface Envelope {
+  f: string;            // sender id (role + random)
+  q: number;            // seq
+  t: string;            // message type
+  [k: string]: any;
+}
+
+// ============================================================ the session ===
+
+export class NetSession {
+  state: NetState = 'closed';
+  role: NetRole | null = null;
+  code = '';
+  myId = '';
+  myName = '';
+  peerId = '';
+  peerName = '';
+  mode: NetMode = 'freestyle';
+  trackId = '';
+  trackName = '';
+  phase: MatchPhase = 'lobby';
+  peerLost = false;
+  rttMs = 0;
+  open = false;                 // lobby overlay visible (UI owns the actual element)
+
+  // freestyle
+  turn: NetRole | null = null;
+  fsHost: FsResultV | null = null;
+  fsGuest: FsResultV | null = null;
+  fsWinner: RoundWinner | null = null;
+  watch = { peer: '', total: 0, qualified: false, clock: 0, speedMph: 0, moves: [] as MoveV[], clockMax: 120, lastMoveAt: 0 };
+  turnStartLocal = 0;
+  turnStartedByMe = false;
+
+  // race
+  round = 0;
+  wins = { host: 0, guest: 0 };
+  raceRound: RaceRoundV | null = null;
+  raceOver: { winner: RoundWinner; wins: { host: number; guest: number } } | null = null;
+  startAtLocal = 0;
+  myFinish: number | null | undefined = undefined;      // undefined = not reported yet
+  peerFinish: number | null | undefined = undefined;
+  private graceTimer: any = null;
+
+  // diagnostics
+  sent = 0;
+  got = 0;
+  posesOut = 0;
+  posesIn = 0;
+  lastPoseSentAt = 0;
+  lastScoreSentAt = 0;
+  peerLastSeen = 0;
+  joinsSeen = 0;
+  private lastMovesN = 0;
+
+  readonly poses = new PoseBuffer();
+  private link: MqttLink | null = null;
+  private seq = 0;
+  private seen = new Set<string>();
+  private seenOrder: string[] = [];
+  private timers: any[] = [];
+  private pending: { at: number; text: string }[] = [];
+  private beaconAt = 0;
+  private hbAt = 0;
+  private pingAt = 0;
+  private offsetEst = 0;          // hostClock - localClock (ms)
+  private offsetRtt = Infinity;
+  private hostNowSkew = 0;
+  onChange: (() => void) | null = null;
+
+  constructor(private h: NetHooks) {}
+
+  // ---------------------------------------------------------------- lifecycle ---
+
+  /** HOST: open a room with a fresh code and start advertising it. */
+  host(code = randomCode()): string {
+    this.close(true);
+    this.role = 'host';
+    this.code = normCode(code);
+    this.myId = 'h' + Math.random().toString(36).slice(2, 8);
+    // a device that never typed a driver name still needs a name the OTHER screen can label it
+    // with — HOST / GUEST, so the two devices are never both called "YOU"
+    this.myName = this.h.myName() || 'HOST';
+    const t = this.h.track();
+    this.trackId = t.id; this.trackName = t.name;
+    this.openLink();
+    this.state = 'hosting';
+    this.beaconAt = 0;
+    this.changed();
+    return this.code;
+  }
+
+  /** GUEST: join the room `code` (dialling the same topic). */
+  join(code: string): boolean {
+    const c = normCode(code);
+    if (c.length < CODE_LEN) return false;
+    this.close(true);
+    this.role = 'guest';
+    this.code = c;
+    this.myId = 'g' + Math.random().toString(36).slice(2, 8);
+    this.myName = this.h.myName() || 'GUEST';
+    this.openLink();
+    this.state = 'joining';
+    this.beaconAt = 0;
+    this.changed();
+    return true;
+  }
+
+  /** Leave the room entirely (publishes a bye so the other side is not left hanging). */
+  leave(): void {
+    if (this.state !== 'closed') this.send({ t: 'bye', name: this.myName }, 3);
+    this.close(true);
+    this.phase = 'lobby';
+    this.turn = null;
+    this.peerLost = false;
+    this.changed();
+  }
+
+  private close(silent = false): void {
+    for (const tm of this.timers) clearTimeout(tm);
+    this.timers = [];
+    if (this.graceTimer) { clearTimeout(this.graceTimer); this.graceTimer = null; }
+    if (this.link) { this.link.stop(); this.link = null; }
+    this.pending = [];
+    this.poses.clear();
+    this.seen.clear(); this.seenOrder = [];
+    this.state = 'closed';
+    this.peerId = ''; this.peerName = '';
+    this.rttMs = 0; this.offsetEst = 0; this.offsetRtt = Infinity;
+    this.mode = 'freestyle';
+    this.fsHost = null; this.fsGuest = null; this.fsWinner = null;
+    this.watch = { peer: '', total: 0, qualified: false, clock: 0, speedMph: 0, moves: [], clockMax: 120, lastMoveAt: 0 };
+    this.round = 0; this.wins = { host: 0, guest: 0 };
+    this.raceRound = null; this.raceOver = null;
+    this.myFinish = undefined; this.peerFinish = undefined;
+    this.startAtLocal = 0;
+    this.peerLastSeen = 0;
+    if (!silent) this.changed();
+  }
+
+  private openLink(): void {
+    const link = new MqttLink({
+      brokers: BROKERS,
+      topic: `${TOPIC_ROOT}/${this.code}/m`,
+      clientId: 'mj' + Math.random().toString(36).slice(2, 10),
+      onMessage: (text) => this.onText(text),
+      onState: () => this.changed(),
+    });
+    this.link = link;
+    link.start();
+  }
+
+  get linkUp(): boolean { return !!this.link && this.link.up; }
+  get brokersUp(): number { return this.link ? this.link.upCount : 0; }
+  /** Best (lowest) client-to-client round trip seen — the clock-sync sample. */
+  get rttMin(): number { return Number.isFinite(this.offsetRtt) ? Math.round(this.offsetRtt) : 0; }
+
+  private changed(): void { try { this.onChange?.(); } catch { /* UI must never break net */ } }
+
+  // ---------------------------------------------------------------- messaging ---
+
+  private send(msg: { t: string; [k: string]: any }, repeat = 1): void {
+    if (!this.link) return;
+    const env: Envelope = { f: this.myId, q: ++this.seq, ...msg };
+    const text = JSON.stringify(env);
+    this.sent++;
+    if (repeat <= 1) { this.link.publish(text); return; }
+    // reliability without QoS: publish now, then again (idempotent, deduped on receipt)
+    this.link.publish(text);
+    for (let i = 1; i < repeat; i++) {
+      const tm = setTimeout(() => { this.link?.publish(text); }, 130 * i);
+      this.timers.push(tm);
+    }
+  }
+
+  /** Outgoing payload (test/measurement hook). */
+  rawSend(msg: { t: string; [k: string]: any }): void { this.send(msg, 1); }
+
+  private onText(text: string): void {
+    let env: Envelope;
+    try { env = JSON.parse(text) as Envelope; } catch { return; }
+    if (!env || typeof env.t !== 'string' || !env.f) return;
+    if (env.f === this.myId) return;                       // the broker echoes our own publishes
+    const key = env.f + ':' + env.q;
+    if (this.seen.has(key)) return;                        // duplicate from the second broker
+    this.seen.add(key); this.seenOrder.push(key);
+    if (this.seenOrder.length > 400) { this.seen.delete(this.seenOrder.shift() as string); }
+    this.got++;
+    this.peerLastSeen = performance.now();
+    if (this.peerLost) { this.peerLost = false; this.hint(`reconnected`); }
+
+    const role = env.f[0] === 'h' ? 'host' : 'guest';
+    switch (env.t) {
+      case 'host':    this.onHostBeacon(env, role); break;
+      case 'join':    this.onJoin(env, role); break;
+      case 'welcome': this.onWelcome(env, role); break;
+      case 'ack':     this.onAck(env, role); break;
+      case 'ready':   this.onReady(env, role); break;
+      case 'busy':    this.onBusy(); break;
+      case 'hb':      break;
+      case 'ping':    this.send({ t: 'pong', t0: env.t0, t1: Date.now() }); break;
+      case 'pong':    this.onPong(env); break;
+      case 'bye':     this.onBye(role); break;
+      case 'pose':    this.onPose(env); break;
+      case 'fs/score': this.onScore(env); break;
+      case 'fs/ev':   this.onMove(env); break;
+      case 'fs/begin': this.onFsBegin(env, role); break;
+      case 'fs/turn': this.onFsTurn(env, role); break;
+      case 'fs/result': this.onFsResult(env, role); break;
+      case 'rc/round': this.onRaceRound(env, role); break;
+      case 'rc/finish': this.onRaceFinish(env, role); break;
+      case 'rc/result': this.onRaceResult(env, role); break;
+      case 'rc/over': this.onRaceOver(env, role); break;
+      case 'rc/rematch': this.onRematchReq(); break;
+      default: break;
+    }
+    this.changed();
+  }
+
+  // ---------------------------------------------------------------- pairing ---
+
+  private onHostBeacon(env: Envelope, role: NetRole): void {
+    if (this.role !== 'guest' || role !== 'host') return;
+    if (this.state === 'paired' && this.peerId && this.peerId !== env.f) return;
+    // keep asking to join until the host welcomes us
+    if (this.state === 'joining') this.send({ t: 'join', name: this.myName }, 1);
+    this.joinsSeen++;
+  }
+
+  private onJoin(env: Envelope, role: NetRole): void {
+    if (this.role !== 'host' || role !== 'guest') return;
+    this.joinsSeen++;
+    if (this.peerId && this.peerId !== env.f) {
+      // another device is trying the same code: tell it the room is taken
+      this.send({ t: 'busy' }, 1);
+      return;
+    }
+    this.peerId = env.f;
+    this.peerName = String(env.name || 'BROTHER').slice(0, 14).toUpperCase();
+    if (this.state !== 'paired') {
+      this.state = 'paired';
+      this.peerLost = false;
+      this.h.toast?.(`${this.peerName} joined`, 'info');
+    }
+    this.sendWelcome();
+    this.changed();
+  }
+
+  private sendWelcome(): void {
+    const t = this.h.track();
+    this.trackId = t.id; this.trackName = t.name;
+    this.send({ t: 'welcome', name: this.myName, mode: this.mode, trackId: this.trackId, trackName: this.trackName }, 2);
+  }
+
+  private onWelcome(env: Envelope, role: NetRole): void {
+    if (this.role !== 'guest' || role !== 'host') return;
+    if (this.peerId && this.peerId !== env.f) return;
+    this.peerId = env.f;
+    this.peerName = String(env.name || 'HOST').slice(0, 14).toUpperCase();
+    this.mode = env.mode === 'race' ? 'race' : 'freestyle';
+    this.trackId = String(env.trackId || '');
+    this.trackName = String(env.trackName || '');
+    if (this.state !== 'paired') {
+      this.state = 'paired';
+      this.peerLost = false;
+      this.send({ t: 'ack', name: this.myName }, 2);
+      this.h.toast?.(`joined ${this.peerName}`, 'info');
+    }
+    this.changed();
+  }
+
+  private onAck(env: Envelope, _role: NetRole): void {
+    if (this.role !== 'host') return;
+    if (!this.peerId) this.peerId = env.f;
+    if (this.peerId !== env.f) return;
+    this.peerName = String(env.name || this.peerName || 'BROTHER').slice(0, 14).toUpperCase();
+    this.send({ t: 'ready', mode: this.mode, trackId: this.trackId, trackName: this.trackName }, 1);
+  }
+
+  private onReady(env: Envelope, role: NetRole): void {
+    if (this.role !== 'guest' || role !== 'host') return;
+    this.mode = env.mode === 'race' ? 'race' : 'freestyle';
+    this.trackId = String(env.trackId || this.trackId);
+    this.trackName = String(env.trackName || this.trackName);
+  }
+
+  private onBusy(): void {
+    if (this.role !== 'guest') return;
+    this.hint('that room already has two trucks');
+    this.close(true);
+    this.state = 'closed';
+    this.open = true;
+    this.changed();
+  }
+
+  private onBye(role: NetRole): void {
+    if (role === this.role) return;
+    this.peerLost = true;
+    this.open = true;                 // surface it: "peer left the match"
+    this.peerName = this.peerName || 'PEER';
+    this.hint(`${this.peerName} left the match`);
+    this.endWatch();
+    this.changed();
+  }
+
+  private hint(s: string): void { this.hintText = s; }
+  hintText = '';
+
+  // ---------------------------------------------------------------- clock sync ---
+
+  private onPong(env: Envelope): void {
+    const now = Date.now();
+    const t0 = Number(env.t0) || 0;
+    const t1 = Number(env.t1) || 0;
+    const rtt = Math.max(0, now - t0);
+    this.rttMs = Math.round(rtt);
+    if (rtt <= this.offsetRtt + 4) {
+      this.offsetRtt = rtt;
+      this.offsetEst = t1 - (t0 + rtt / 2);      // hostClock - localClock
+    }
+  }
+
+  /** Convert a host wall-clock stamp into this device's Date.now() scale. */
+  hostToLocal(hostMs: number): number { return hostMs - this.offsetEst; }
+  localToHost(localMs: number): number { return localMs + this.offsetEst; }
+
+  // ---------------------------------------------------------------- per-frame ---
+
+  /**
+   * Called once per rendered frame. Drives beacons, heartbeats, the pose stream (15 Hz), the
+   * score tick (2 Hz) and the ghost interpolation. Allocation-free.
+   */
+  tick(now: number, dt: number): void {
+    // ---- queued critical repeats ----
+    if (this.pending.length) {
+      for (let i = this.pending.length - 1; i >= 0; i--) {
+        if (this.pending[i].at <= now) { this.link?.publish(this.pending[i].text); this.pending.splice(i, 1); }
+      }
+    }
+    if (this.state === 'closed') return;
+    if (!this.linkUp) { this.changed(); return; }
+
+    // ---- pairing beacons ----
+    if (now >= this.beaconAt) {
+      this.beaconAt = now + 700;
+      if (this.role === 'host') {
+        const t = this.h.track();
+        this.trackId = t.id; this.trackName = t.name;
+        this.send({ t: 'host', name: this.myName, mode: this.mode, trackId: this.trackId, trackName: this.trackName, ver: 1 });
+      } else if (this.role === 'guest' && this.state === 'joining') {
+        this.send({ t: 'join', name: this.myName });
+      } else if (this.role === 'guest' && this.state === 'paired') {
+        // keep the host's view of us fresh (and recover from a lost ack)
+        this.send({ t: 'ack', name: this.myName });
+      }
+    }
+
+    if (this.state !== 'paired') return;
+
+    // ---- heartbeat + dead-peer detection ----
+    if (now >= this.hbAt) {
+      this.hbAt = now + HB_MS;
+      this.send({ t: 'hb' });
+      if (this.peerLastSeen && now - this.peerLastSeen > PEER_TIMEOUT_MS && !this.peerLost) {
+        this.peerLost = true;
+        this.open = true;
+        this.hint(`${this.peerName} disconnected`);
+        this.endWatch();
+        this.changed();
+      }
+    }
+    // ---- RTT / clock offset ----
+    if (now >= this.pingAt) {
+      this.pingAt = now + 1500;
+      this.send({ t: 'ping', t0: Date.now() });
+    }
+
+    // ---- outgoing pose (only while I am the one driving) ----
+    if (this.amDriving()) {
+      if (now - this.lastPoseSentAt >= 1000 / POSE_HZ) {
+        this.lastPoseSentAt = now;
+        this.sendPose();
+      }
+    }
+    // ---- outgoing live score (freestyle runner, 2 Hz) ----
+    if (this.amRunningFreestyle() && now - this.lastScoreSentAt >= 450) {
+      this.lastScoreSentAt = now;
+      const live = this.h.liveRun();
+      this.send({ t: 'fs/score', sc: Math.round(live.total * 10) / 10, q: live.qualified ? 1 : 0, c: Math.round(live.clockUsed * 10) / 10 });
+      this.emitNewMoves(live.moves);
+    }
+  }
+
+  /** Am I the runner (freestyle) / a racer right now — i.e. should I stream my pose? */
+  private amDriving(): boolean {
+    if (this.peerLost) return false;
+    if (this.phase === 'fs-run') return this.turn === this.role;
+    if (this.phase === 'race') return true;
+    return false;
+  }
+
+  private amRunningFreestyle(): boolean {
+    if (this.phase !== 'fs-run' || this.turn !== this.role || this.peerLost) return false;
+    return this.h.liveRun().phase === 'running';
+  }
+
+  /** Pose of the LOCAL truck, straight from the Jolt body (what the renderer interpolates). */
+  private poseOut = { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, v: 0 };
+  private sendPose(): void {
+    if (!this.h.poseOut) return;
+    this.h.poseOut(this.poseOut);
+    if (!Number.isFinite(this.poseOut.x)) return;
+    this.posesOut++;
+    this.send({
+      t: 'pose',
+      p: [
+        Math.round(this.poseOut.x * 1000) / 1000, Math.round(this.poseOut.y * 1000) / 1000, Math.round(this.poseOut.z * 1000) / 1000,
+        Math.round(this.poseOut.qx * 1000) / 1000, Math.round(this.poseOut.qy * 1000) / 1000,
+        Math.round(this.poseOut.qz * 1000) / 1000, Math.round(this.poseOut.qw * 1000) / 1000,
+      ],
+      v: Math.round(this.poseOut.v * 10) / 10,
+      c: Math.round(this.h.runClock() * 100) / 100,
+    });
+  }
+
+  private emitNewMoves(moves: MoveV[]): void {
+    if (moves.length <= this.lastMovesN) return;
+    for (let i = this.lastMovesN; i < moves.length; i++) {
+      this.send({ t: 'fs/ev', n: moves[i].n, p: moves[i].p });
+    }
+    this.lastMovesN = moves.length;
+  }
+
+  private onPose(env: Envelope): void {
+    const p = env.p;
+    if (!Array.isArray(p) || p.length < 7) return;
+    if (this.phase !== 'fs-watch' && this.phase !== 'race' && this.phase !== 'race-round') return;
+    // the pose belongs to whoever is driving: in freestyle that is the OTHER role, in a race the peer
+    if (this.phase === 'fs-watch' && (env.f[0] === 'h' ? 'host' : 'guest') === this.role) return;
+    this.posesIn++;
+    const now = performance.now();
+    this.poses.push({
+      t: now,
+      x: +p[0], y: +p[1], z: +p[2],
+      qx: +p[3], qy: +p[4], qz: +p[5], qw: +p[6],
+      v: Number(env.v) || 0,
+    });
+    if (this.phase === 'fs-watch') {
+      this.watch.clock = Number(env.c) || 0;
+      this.watch.speedMph = Number(env.v) || 0;
+    }
+  }
+
+  private onScore(env: Envelope): void {
+    if (this.phase !== 'fs-watch') return;
+    this.watch.total = Number(env.sc) || 0;
+    this.watch.qualified = !!env.q;
+    this.watch.clock = Number(env.c) || this.watch.clock;
+  }
+
+  private onMove(env: Envelope): void {
+    if (this.phase !== 'fs-watch') return;
+    const n = String(env.n || '').slice(0, 28);
+    const p = Number(env.p) || 0;
+    if (!n) return;
+    this.watch.moves.push({ n, p });
+    if (this.watch.moves.length > 14) this.watch.moves.shift();
+    this.watch.lastMoveAt = performance.now();
+    this.changed();
+  }
+
+  /** Apply the interpolated remote pose to the ghost truck (once per rendered frame). */
+  applyGhost(now: number): boolean {
+    const ghost = this.h.ghostTruck();
+    if (!ghost) return false;
+    if (this.phase !== 'fs-watch' && this.phase !== 'race' && this.phase !== 'race-round') return false;
+    if (this.peerLost && this.poses.newestAge(now) > 5000) return false;
+    if (!this.poses.hasData) return false;
+    const ok = this.poses.sample(now, this.poses.delay, this.ghostOut);
+    if (!ok) return false;
+    let gx = this.ghostOut.x, gz = this.ghostOut.z;
+    if (this.phase !== 'fs-watch') {
+      const mapped = this.h.ghostMap(gx, gz);
+      if (mapped) { gx = mapped.x; gz = mapped.z; }
+    }
+    ghost.root.position.set(gx, this.ghostOut.y, gz);
+    ghost.root.quaternion.set(this.ghostOut.qx, this.ghostOut.qy, this.ghostOut.qz, this.ghostOut.qw);
+    ghost.root.visible = true;
+    try { ghost.updateWheels(); } catch { /* cosmetic only */ }
+    return true;
+  }
+
+  private ghostOut = { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, v: 0 };
+
+  /** Speed (mph) of the ghost, for the camera's FOV while watching. */
+  get ghostSpeedMph(): number { return this.ghostOut.v; }
+  get ghostActive(): boolean {
+    return (this.phase === 'fs-watch' || this.phase === 'race' || this.phase === 'race-round') && this.poses.hasData;
+  }
+
+  // ---------------------------------------------------------------- mode / start ---
+
+  /** HOST: choose the mode (and re-announce it so the guest switches with us). */
+  setMode(mode: NetMode): void {
+    if (this.role !== 'host') return;
+    this.mode = mode;
+    if (this.state === 'paired') this.send({ t: 'ready', mode: this.mode, trackId: this.trackId, trackName: this.trackName }, 2);
+    this.changed();
+  }
+
+  startAt: number = 0;   // scheduled start of the next round (local perf.now ms)
+
+  /** HOST: begin the match (freestyle: the host runs first). */
+  startMatch(): boolean {
+    if (this.role !== 'host' || this.state !== 'paired' || this.peerLost) return false;
+    if (this.phase !== 'lobby' && this.phase !== 'fs-done' && this.phase !== 'race-over' && this.phase !== 'race-round') return false;
+    this.resetMatch();
+    if (this.mode === 'freestyle') {
+      this.phase = 'fs-run';
+      this.turn = 'host';
+      this.turnStartLocal = performance.now();
+      this.turnStartedByMe = true;
+      this.send({ t: 'fs/begin', turn: 'host', mode: 'freestyle' }, 3);
+      this.h.localRunStart();
+    } else {
+      this.startRaceRound(1);
+    }
+    this.changed();
+    return true;
+  }
+
+  private resetMatch(): void {
+    this.fsHost = null; this.fsGuest = null; this.fsWinner = null;
+    this.watch = { peer: '', total: 0, qualified: false, clock: 0, speedMph: 0, moves: [], clockMax: 120, lastMoveAt: 0 };
+    this.round = 0; this.wins = { host: 0, guest: 0 };
+    this.raceRound = null; this.raceOver = null;
+    this.myFinish = undefined; this.peerFinish = undefined;
+    this.lastMovesN = 0;
+    this.poses.clear();
+    if (this.graceTimer) { clearTimeout(this.graceTimer); this.graceTimer = null; }
+  }
+
+  // ---------------------------------------------------------------- freestyle ---
+
+  private onFsBegin(env: Envelope, role: NetRole): void {
+    if (role === this.role) return;
+    if (this.role !== 'guest') return;
+    this.resetMatch();
+    this.phase = 'fs-run';
+    this.turn = env.turn === 'guest' ? 'guest' : 'host';
+    this.turnStartLocal = performance.now();
+    this.beginWatching();          // the host runs first: the guest watches
+  }
+
+  private beginWatching(): void {
+    if (this.turn === this.role) return;
+    this.phase = 'fs-watch';
+    this.poses.clear();
+    this.watch.peer = this.peerName || 'PEER';
+    this.watch.total = 0; this.watch.qualified = false; this.watch.clock = 0; this.watch.speedMph = 0;
+    this.watch.moves = [];
+    this.watch.lastMoveAt = 0;
+    this.turnStartLocal = this.turnStartLocal || performance.now();
+    this.h.watchBegin(this.peerName || 'PEER');
+  }
+
+  private endWatch(): void {
+    if (this.phase === 'fs-watch') { this.h.watchEnd(); }
+  }
+
+  /** The local run finished (main.ts calls this from its run-end hook). */
+  onLocalRunEnd(result: {
+    total: number; cards: { name: string; score: number }[]; driver: string;
+    reason: string; detail: string; clockUsed: number; qualified: boolean;
+    noScore: string; moves: MoveV[];
+  }): boolean {
+    if (this.phase !== 'fs-run' || this.turn !== this.role) return false;
+    const rec: FsResultV = { ...result, clockOk: true };
+    this.storeResult(this.role as NetRole, rec);
+    this.send({ t: 'fs/result', ...rec }, 3);
+    if (this.peerLost) {
+      // the other device is gone: the run still counts locally, there is simply no turn to pass
+      // (and no reason to park our truck and "watch" a peer that is not there)
+      this.turn = null;
+      this.phase = 'fs-done';
+      this.open = true;
+      this.changed();
+      return true;
+    }
+    // A freestyle match is ONE run each: the turn passes to the other device only while it has
+    // not run yet. (Sending fs/turn after the second run put the first device into a second run.)
+    const other: NetRole = this.role === 'host' ? 'guest' : 'host';
+    const otherDone = !!(other === 'host' ? this.fsHost : this.fsGuest);
+    if (!otherDone) {
+      this.turn = other;
+      this.send({ t: 'fs/turn', turn: other }, 3);
+      this.beginWatching();
+    } else {
+      this.turn = null;
+      this.ghostHide();
+    }
+    this.maybeFinishFs();
+    this.changed();
+    return true;
+  }
+
+  private onFsTurn(env: Envelope, role: NetRole): void {
+    if (role === this.role) return;
+    if (this.phase === 'fs-done' || (this.fsHost && this.fsGuest)) return;   // the match is decided
+    const next: NetRole = env.turn === 'guest' ? 'guest' : 'host';
+    this.turn = next;
+    if (next === this.role) {
+      // my turn: stop watching, run
+      if (this.phase === 'fs-watch') { this.h.watchEnd(); this.ghostHide(); }
+      this.phase = 'fs-run';
+      this.turnStartLocal = performance.now();
+      this.lastMovesN = 0;
+      if (!this.turnStartedByMe) { this.turnStartedByMe = true; this.h.localRunStart(); }
+    } else {
+      this.beginWatching();
+    }
+    this.changed();
+  }
+
+  private onFsResult(env: Envelope, role: NetRole): void {
+    if (role === this.role) return;
+    const rec: FsResultV = {
+      total: Number(env.total) || 0,
+      cards: Array.isArray(env.cards) ? env.cards : [],
+      driver: String(env.driver || this.peerName || 'PEER'),
+      reason: String(env.reason || 'clock'),
+      detail: String(env.detail || ''),
+      clockUsed: Number(env.clockUsed) || 0,
+      qualified: !!env.qualified,
+      noScore: String(env.noScore || ''),
+      moves: Array.isArray(env.moves) ? env.moves : [],
+      // did the run take at least as long as it claims? (turn started when this device saw
+      // fs/turn for the peer, +3 s countdown, so a run may not report more time than elapsed)
+      clockOk: true,
+    };
+    const wall = (performance.now() - this.turnStartLocal) / 1000 - 3.0;
+    rec.clockOk = rec.clockUsed <= Math.max(1.5, wall + 2.0);
+    this.storeResult(role, rec);
+    this.maybeFinishFs();
+    this.changed();
+  }
+
+  private storeResult(role: NetRole, rec: FsResultV): void {
+    if (role === 'host') this.fsHost = rec; else this.fsGuest = rec;
+  }
+
+  private maybeFinishFs(): void {
+    if (!this.fsHost || !this.fsGuest) return;
+    this.fsWinner = this.fsHost.total === this.fsGuest.total ? 'draw'
+      : this.fsHost.total > this.fsGuest.total ? 'host' : 'guest';
+    if (this.phase !== 'fs-done') {
+      this.phase = 'fs-done';
+      this.turn = null;
+      this.h.watchEnd();
+      this.ghostHide();
+      this.open = true;              // the result card is the overlay: bring it up
+      this.changed();
+    }
+  }
+
+  private ghostHide(): void { try { this.h.onGhostHide(); } catch { /* cosmetic */ } }
+
+  // ---------------------------------------------------------------- race ---
+
+  private startRaceRound(round: number): void {
+    this.round = round;
+    this.raceRound = null;
+    this.myFinish = undefined;
+    this.peerFinish = undefined;
+    this.raceOver = null;
+    this.poses.clear();
+    const now = performance.now();
+    // the lights are held so both devices GO at the same wall clock: host now + lead
+    const startAtLocal = now + RACE_LEAD_MS;
+    this.startAtLocal = startAtLocal;
+    this.phase = 'race';
+    // the host announces the start in ITS clock; the guest converts with the measured offset
+    if (this.role === 'host') {
+      this.send({ t: 'rc/round', round, startAt: Date.now() + RACE_LEAD_MS, mode: 'race' }, 3);
+    }
+    this.h.localRaceRound(round, startAtLocal, this.peerName || 'PEER');
+    this.changed();
+  }
+
+  private onRaceRound(env: Envelope, role: NetRole): void {
+    if (role !== 'host' || this.role !== 'guest') return;
+    this.resetMatchKeepMode();
+    this.round = Math.max(1, Math.round(Number(env.round) || 1));
+    this.phase = 'race';
+    this.raceRound = null;
+    this.raceOver = null;
+    this.myFinish = undefined; this.peerFinish = undefined;
+    this.poses.clear();
+    const hostMs = Number(env.startAt) || (Date.now() + RACE_LEAD_MS);
+    const local = this.hostToLocal(hostMs);
+    // convert host Date.now() scale into performance.now() scale
+    const startAtLocal = performance.now() + (local - Date.now());
+    this.startAtLocal = startAtLocal;
+    this.h.localRaceRound(this.round, startAtLocal, this.peerName || 'PEER');
+    this.changed();
+  }
+
+  private resetMatchKeepMode(): void {
+    const mode = this.mode;
+    this.fsHost = null; this.fsGuest = null; this.fsWinner = null;
+    this.mode = mode;
+    if (this.graceTimer) { clearTimeout(this.graceTimer); this.graceTimer = null; }
+  }
+
+  /** main.ts calls this when the local truck crosses the finish line (null = DNF/timeout). */
+  onLocalRaceFinish(time: number | null): void {
+    if (this.phase !== 'race') return;
+    if (this.myFinish !== undefined) return;
+    this.myFinish = time;
+    this.send({ t: 'rc/finish', round: this.round, time }, 3);
+    this.decideRoundIfHost();
+    this.changed();
+  }
+
+  private onRaceFinish(env: Envelope, role: NetRole): void {
+    if (role === this.role) return;
+    if (Math.round(Number(env.round) || 0) !== this.round) return;
+    this.peerFinish = env.time === null || env.time === undefined ? null : Number(env.time);
+    if (this.role === 'host') this.decideRoundIfHost();
+  }
+
+  private decideRoundIfHost(): void {
+    if (this.role !== 'host' || this.phase !== 'race') return;
+    if (this.myFinish === undefined) return;
+    if (this.peerFinish === undefined) {
+      // the peer has not reported yet: give it a grace window, then call it a DNF
+      if (!this.graceTimer) {
+        this.graceTimer = setTimeout(() => {
+          this.graceTimer = null;
+          if (this.peerFinish === undefined) this.peerFinish = null;
+          this.decideRoundIfHost();
+          this.changed();
+        }, 22000);
+      }
+      return;
+    }
+    if (this.graceTimer) { clearTimeout(this.graceTimer); this.graceTimer = null; }
+    const a = this.myFinish, b = this.peerFinish;
+    let winner: RoundWinner;
+    if (a === null && b === null) winner = 'draw';
+    else if (a === null) winner = 'guest';
+    else if (b === null) winner = 'host';
+    else if (a === b) winner = 'draw';
+    else winner = a < b ? 'host' : 'guest';
+    const rec: RaceRoundV = { round: this.round, winner, hostTime: a, guestTime: b };
+    this.applyRound(rec);
+    this.send({ t: 'rc/result', ...rec }, 3);
+    this.afterRound(rec);
+    this.changed();
+  }
+
+  private onRaceResult(env: Envelope, role: NetRole): void {
+    if (role !== 'host' || this.role !== 'guest') return;
+    const rec: RaceRoundV = {
+      round: Math.round(Number(env.round) || this.round),
+      winner: (env.winner === 'host' || env.winner === 'guest') ? env.winner : 'draw',
+      hostTime: env.hostTime === null || env.hostTime === undefined ? null : Number(env.hostTime),
+      guestTime: env.guestTime === null || env.guestTime === undefined ? null : Number(env.guestTime),
+    };
+    this.applyRound(rec);
+    this.afterRound(rec);
+    this.changed();
+  }
+
+  private applyRound(rec: RaceRoundV): void {
+    this.raceRound = rec;
+    this.phase = 'race-round';
+    this.open = true;                 // the round result card is the overlay
+    if (rec.winner === 'host') this.wins.host++;
+    else if (rec.winner === 'guest') this.wins.guest++;
+    else { /* draw: no point either way, the round is replayed */ }
+    this.h.localRaceStop();
+  }
+
+  private afterRound(rec: RaceRoundV): void {
+    if (this.wins.host >= 2 || this.wins.guest >= 2) {
+      this.raceOver = { winner: this.wins.host >= 2 ? 'host' : 'guest', wins: { ...this.wins } };
+      this.phase = 'race-over';
+      this.open = true;
+      if (this.role === 'host') this.send({ t: 'rc/over', winner: this.raceOver.winner, wins: this.wins }, 3);
+    }
+  }
+
+  private onRaceOver(env: Envelope, role: NetRole): void {
+    if (role !== 'host' || this.role === 'host') return;
+    const w: RoundWinner = env.winner === 'guest' ? 'guest' : 'host';
+    this.wins = { host: Number(env.wins?.host) || 0, guest: Number(env.wins?.guest) || 0 };
+    this.raceOver = { winner: w, wins: { ...this.wins } };
+    this.phase = 'race-over';
+    this.h.localRaceStop();
+  }
+
+  /** Host: run the next round (called by the round-result card's NEXT ROUND button). */
+  nextRound(): boolean {
+    if (this.role !== 'host' || this.phase !== 'race-round' || this.raceOver) return false;
+    const w = this.raceRound;
+    // a draw replays the same round number
+    const next = w && w.winner === 'draw' ? this.round : this.round + 1;
+    this.startRaceRound(next);
+    return true;
+  }
+
+  /** Either side: ask for a rematch (the host starts it; a host press starts it directly). */
+  rematch(): void {
+    if (this.role === 'host') { this.startMatch(); return; }
+    this.send({ t: 'rc/rematch' }, 2);
+    this.hint('asked the host for a rematch');
+    this.changed();
+  }
+
+  private onRematchReq(): void {
+    if (this.role !== 'host') return;
+    if (this.phase === 'race-over' || this.phase === 'fs-done' || this.phase === 'lobby') this.startMatch();
+  }
+
+  // ---------------------------------------------------------------- view ---
+
+  view(): NetView {
+    const status = this.statusText();
+    return {
+      open: this.open,
+      state: this.state,
+      code: this.code,
+      role: this.role,
+      myName: this.myName || this.h.myName(),
+      peerName: this.peerName,
+      linkUp: this.linkUp,
+      brokersUp: this.brokersUp,
+      rttMs: this.rttMs,
+      mode: this.mode,
+      trackId: this.trackId,
+      trackName: this.trackName,
+      status,
+      hint: this.hintText,
+      peerLost: this.peerLost,
+      canStart: this.role === 'host' && this.state === 'paired' && !this.peerLost
+        && (this.phase === 'lobby' || this.phase === 'fs-done' || this.phase === 'race-over' || this.phase === 'race-round'),
+      canRematch: this.state === 'paired' && !this.peerLost && (this.phase === 'fs-done' || this.phase === 'race-over'),
+      phase: this.phase,
+      turn: this.turn,
+      round: this.round,
+      wins: { ...this.wins },
+      watch: this.phase === 'fs-watch' ? {
+        peer: this.watch.peer, total: this.watch.total, qualified: this.watch.qualified,
+        clock: this.watch.clock, speedMph: this.watch.speedMph,
+        moves: this.watch.moves.slice(), clockMax: this.watch.clockMax,
+      } : null,
+      fs: (this.fsHost || this.fsGuest) ? { host: this.fsHost, guest: this.fsGuest, winner: this.fsWinner } : null,
+      raceRound: this.raceRound,
+      raceOver: this.raceOver,
+    };
+  }
+
+  private statusText(): string {
+    if (this.state === 'closed') return 'not in a room';
+    if (!this.linkUp) return 'connecting…';
+    if (this.state === 'hosting') return 'waiting for your brother to join';
+    if (this.state === 'joining') return `looking for ${displayCode(this.code)}…`;
+    if (this.peerLost) return `${this.peerName || 'PEER'} disconnected`;
+    return `connected · ${this.peerName || 'PEER'}`;
+  }
+}
+
+/** The key the pairing is remembered under, so a reload (or a tab restore) rejoins the room. */
+export const SESSION_KEY = 'mj-net-session-v1';
+
+interface SavedSession { role: NetRole; code: string; mode: NetMode }
+
+function saveSession(s: SavedSession | null): void {
+  try {
+    if (!s) sessionStorage.removeItem(SESSION_KEY);
+    else sessionStorage.setItem(SESSION_KEY, JSON.stringify(s));
+  } catch { /* private mode */ }
+}
+
+function loadSession(): SavedSession | null {
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const o = JSON.parse(raw) as SavedSession;
+    if (!o || (o.role !== 'host' && o.role !== 'guest') || !o.code) return null;
+    return { role: o.role, code: normCode(o.code), mode: o.mode === 'race' ? 'race' : 'freestyle' };
+  } catch { return null; }
+}
+
+// ============================================================ controller ===
+
+export interface NetplayHooks extends NetHooks {
+  /** The garage / track picker are fixed overlays too: the lobby closes them. */
+  closeOtherOverlays(): void;
+}
+
+export interface NetplayApi {
+  session: NetSession;
+  ui: NetUiApi;
+  /** Open the lobby (from the menu's MULTIPLAYER button). */
+  open(): void;
+  close(): void;
+  /** Per rendered frame: beacons, heartbeats, pose out, ghost in. */
+  tick(now: number): void;
+  /** Did the ghost move this frame (the shadow map asks)? */
+  castsMoved(): boolean;
+  /** The ghost's speed (mph) for the camera's FOV while watching, or undefined. */
+  followSpeed(): number | undefined;
+  /** True while the local device is the one being watched (own truck parked). */
+  isWatching(): boolean;
+  /** True while a net run / net race is live (main must not show the normal scorecard). */
+  isRunning(): boolean;
+  /** main.ts's run-end hook: returns true when netplay consumed the result. */
+  onLocalRunEnd(result: {
+    total: number; cards: { name: string; score: number }[]; driver: string;
+    reason: string; detail: string; clockUsed: number; qualified: boolean;
+    noScore: string; moves: MoveV[];
+  }): boolean;
+  /** main.ts's race finish hook. */
+  onLocalRaceFinish(time: number | null): void;
+  /** Rejoin the room saved in sessionStorage (a reload / a track switch). */
+  resume(): boolean;
+  view(): NetView;
+  /** Diagnostics for `__NET` and the headless checks. */
+  stats(): any;
+}
+
+export function createNetplay(hooks: NetplayHooks): NetplayApi {
+  const session = new NetSession(hooks);
+  const ui: NetUiApi = createNetUi(session, {
+    closeOtherOverlays: () => { try { hooks.closeOtherOverlays(); } catch { /* ignore */ } },
+  } as NetUiHooks);
+  session.onChange = () => { ui.render(); };
+
+  let ghostMark = { x: NaN, y: NaN, z: NaN, qx: NaN, qy: NaN, qz: NaN, qw: NaN };
+  let trackSwitchAt = 0;
+
+  const api: NetplayApi = {
+    session,
+    ui,
+    open() {
+      session.open = true;
+      try { hooks.closeOtherOverlays(); } catch { /* ignore */ }
+      ui.render();
+    },
+    close() {
+      session.open = false;
+      ui.render();
+    },
+    tick(now: number) {
+      session.tick(now, 0);
+      // a guest follows the host's track: switch (which reloads) and remember the room
+      if (session.role === 'guest' && session.state === 'paired' && session.trackId
+        && session.trackId !== hooks.track().id && now - trackSwitchAt > 4000
+        && (session.phase === 'lobby')) {
+        trackSwitchAt = now;
+        saveSession({ role: 'guest', code: session.code, mode: session.mode });
+        hooks.switchTrack(session.trackId);
+        return;
+      }
+      session.applyGhost(now);
+      ui.tick();
+    },
+    castsMoved(): boolean {
+      const ghost = hooks.ghostTruck();
+      if (!ghost || !ghost.root.visible || !session.ghostActive) return false;
+      const p = ghost.root.position, q = ghost.root.quaternion;
+      const m = ghostMark;
+      if (Math.abs(p.x - m.x) < 0.01 && Math.abs(p.y - m.y) < 0.01 && Math.abs(p.z - m.z) < 0.01
+        && Math.abs(q.x - m.qx) < 0.002 && Math.abs(q.y - m.qy) < 0.002
+        && Math.abs(q.z - m.qz) < 0.002 && Math.abs(q.w - m.qw) < 0.002) return false;
+      m.x = p.x; m.y = p.y; m.z = p.z;
+      m.qx = q.x; m.qy = q.y; m.qz = q.z; m.qw = q.w;
+      return true;
+    },
+    followSpeed(): number | undefined {
+      return session.ghostActive ? session.ghostSpeedMph : undefined;
+    },
+    isWatching(): boolean { return session.phase === 'fs-watch'; },
+    isRunning(): boolean {
+      return session.phase === 'fs-run' || session.phase === 'race' || session.phase === 'fs-watch';
+    },
+    onLocalRunEnd(result): boolean {
+      if (session.phase !== 'fs-run' || session.turn !== session.role) return false;
+      return session.onLocalRunEnd(result);
+    },
+    onLocalRaceFinish(time: number | null): void {
+      session.onLocalRaceFinish(time);
+    },
+    resume(): boolean {
+      const saved = loadSession();
+      if (!saved) return false;
+      if (saved.role === 'host') session.host(saved.code);
+      else session.join(saved.code);
+      if (saved.role === 'host') session.mode = saved.mode;
+      session.open = true;
+      ui.render();
+      return true;
+    },
+    view(): NetView { return session.view(); },
+    stats() {
+      return {
+        state: session.state, role: session.role, code: session.code, peer: session.peerName,
+        linkUp: session.linkUp, brokersUp: session.brokersUp, rttMs: session.rttMs, rttMin: session.rttMin,
+        ghostDelay: session.poses.delay, ghostJitter: Math.round(session.poses.jitter),
+        sent: session.sent, got: session.got, posesOut: session.posesOut, posesIn: session.posesIn,
+        poseHold: session.poses.holds, ghostSamples: session.poses.samples, ghostBehind: Math.round(session.poses.behind),
+        peerLost: session.peerLost, phase: session.phase, mode: session.mode, round: session.round,
+        wins: { ...session.wins }, trackId: session.trackId, trackName: session.trackName,
+        watch: session.watch.total, ghostActive: session.ghostActive, offsetMs: Math.round(session.hostToLocal(0)),
+      };
+    },
+  };
+  return api;
+}

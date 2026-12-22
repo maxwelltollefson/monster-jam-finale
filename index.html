@@ -261,13 +261,22 @@
     border-color: rgba(255,212,0,.72); }
   #garageBtn:active { transform: translateY(1px); }
 
+  /* ---------- menu: multiplayer entry (src/netplayUi.ts owns the lobby itself) ---------- */
+  #multiBtn { display: block; width: 100%; margin: 2px 0 4px; padding: 12px 14px; border-radius: 12px;
+    border: 1px solid rgba(0,194,255,.45); background: linear-gradient(90deg, rgba(0,194,255,.16), rgba(123,44,255,.10));
+    color: #9be8ff; font: inherit; font-size: 12px; font-weight: 800; letter-spacing: 3px; text-transform: uppercase;
+    cursor: pointer; transition: background .18s, border-color .18s, transform .14s; }
+  #multiBtn:hover { background: linear-gradient(90deg, rgba(0,194,255,.28), rgba(123,44,255,.18));
+    border-color: rgba(0,194,255,.8); }
+  #multiBtn:active { transform: translateY(1px); }
+
   /* phone: every menu control gets a 44 px hit area, and the name fields go to 16 px so iOS
      does not zoom the page when one is focused.  #mj-track-btn is the track picker's own floating
      button (src/trackPicker.ts): it pins itself to the TOP of the screen now (out of the pedal
      zone) and sets its own 44 px min-height, so this sheet only has to keep the menu controls in
      line with it. */
   @media (max-width: 860px) {
-    .pill, .cta, #garageBtn, .name, #mj-track-btn { min-height: 44px; }
+    .pill, .cta, #garageBtn, #multiBtn, .name, #mj-track-btn { min-height: 44px; }
     .name { font-size: 16px; }
   }
 
@@ -844,6 +853,7 @@
       <input class="name" placeholder="Driver 4" maxlength="14" />
     </div>
     <button id="garageBtn">GARAGE</button>
+    <button id="multiBtn">MULTIPLAYER · PAIRING CODE</button>
     <button id="startBtn" class="cta">START FREESTYLE</button>
     <div class="lb">
       <div class="lbTitle">LEADERBOARD</div>

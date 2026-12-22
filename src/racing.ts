@@ -741,6 +741,26 @@ export class Race {
   heatLabel = '';
   roundName = '';
   goFlash = 0;
+  // ---- NET RACE (src/netplay.ts): two humans, the second truck is a remote GHOST ----
+  /** True while a net-play race round is on: no bracket, no AI driver, no simulated paces. */
+  netMode = false;
+  /** Round number of the current net match (1..3). */
+  netRound = 0;
+  /** performance.now() ms at which the 3-2-1 lights may start running (both devices agree). */
+  netStartAt = 0;
+  /** The other device's name (the racing HUD prints it where the AI's name goes). */
+  netPeerName = '';
+  /** The other device's finish time for this round (null = DNF / not reported). */
+  netPeerTime: number | null = null;
+  /** The other device's progress along its lane (0..1), fed from its pose stream. */
+  netPeerFrac = 0;
+  /** True once this heat's result has been reported to netplay (one report per round). */
+  private netReported = false;
+  /** netplay calls this with the local finish time, or null for a DNF / timeout. */
+  onNetFinish: ((time: number | null) => void) | null = null;
+  /** True when netplay owns the second truck's transform (the ghost is not ours to interpolate). */
+  private externalGhost = false;
+
   /** Diagnostics for the headless checks. */
   diag = {
     steps: 0,
@@ -844,6 +864,9 @@ export class Race {
       this.bracket = newBracket(trackId, this.trackName(), this.layout, this.catalog, playerDef);
       saveBracket(this.bracket);
     }
+    // a solo bracket owns the second truck again (a net match may have left it as the ghost)
+    this.netMode = false;
+    this.externalGhost = false;
     this.active = true;
     this.h.game.raceMode = true;
     this.ensureAi();
@@ -855,6 +878,9 @@ export class Race {
   exit(): void {
     this.active = false;
     this.phase = 'idle';
+    this.netMode = false;
+    this.externalGhost = false;
+    this.netStartAt = 0;
     this.parkAi();
     this.guide.setVisible(false);
     this.guideOn = false;
@@ -1101,6 +1127,9 @@ export class Race {
     const ai = this.ai;
     if (!ai) return;
     this.diag.steps++;
+    // NET RACE: the second truck is another device's truck, drawn from its pose stream — nothing
+    // here drives or simulates it (netplay writes its root transform once per frame).
+    if (this.netMode) { ai.drive(0, 0, 1, 1); return; }
     if (!this.live) { ai.drive(0, 0, 1, 1); return; }
     latchPrevTransform(ai);
     if (this.phase === 'grid') {
@@ -1130,6 +1159,7 @@ export class Race {
   /** AFTER the step (and after afterStep's reads): clock, progress, finish, HUD. */
   postStep(dt: number): void {
     if (!this.active || !this.lanes.length) return;
+    if (this.netMode) { this.netPostStep(dt); return; }
     // the on-track guidance lives exactly as long as a heat is on the line / running
     this.syncGuidance();
     const player = this.h.player;
@@ -1285,6 +1315,8 @@ export class Race {
   /** Once per rendered frame: interpolate + update the AI truck's wheels. */
   syncVisual(alpha: number): void {
     this.updateGuidance();
+    // NET RACE / net freestyle: the second truck is the remote ghost and netplay positions it.
+    if (this.externalGhost) return;
     const ai = this.ai;
     if (!ai || !ai.root.visible) return;
     applyInterpolatedTransform(ai, alpha);
@@ -1296,6 +1328,7 @@ export class Race {
 
   /** Did anything that casts a shadow move? (main.ts's shadow-map reuse asks.) */
   castsMoved(): boolean {
+    if (this.externalGhost) return false;      // netplay answers for the ghost's shadow
     const ai = this.ai;
     if (!ai || !ai.root.visible) return false;
     const p = ai.root.position, q = ai.root.quaternion;
@@ -1308,7 +1341,161 @@ export class Race {
     return true;
   }
 
+  // ------------------------------------------------------------------ net race ---
+  // NET RACE (src/netplay.ts): BOTH trucks are human, on their own device, on the same track.
+  // This side drives lane 0 exactly like a bracket heat (same grid, same guidance, same finish
+  // plane), the other device's truck is a GHOST drawn on lane 1 — no collision, no AI, no bracket.
+  // The host decides every round; this class only reports its own finish time.
+
+  /** Start (or restart) one net round: grid on lane 0, lights held until `startAt` (perf.now). */
+  async startNetHeat(opts: { round: number; peerName: string; startAt?: number }): Promise<{ ok: boolean; error?: string }> {
+    const trackId = this.h.trackId;
+    try {
+      this.layout = await resolveRacingLayout(trackId, this.h.track);
+    } catch (e) {
+      return { ok: false, error: String(e) };
+    }
+    this.lanes = buildLaneRuns(this.layout);
+    this.buildGuidance();
+    this.bracket = null;
+    this.active = true;
+    this.netMode = true;
+    this.netRound = Math.max(1, Math.round(opts.round) || 1);
+    this.netPeerName = opts.peerName || 'PEER';
+    this.netPeerTime = null;
+    this.netPeerFrac = 0;
+    this.netReported = false;
+    this.netStartAt = opts.startAt ?? 0;
+    this.roundName = 'NET RACE';
+    this.heatLabel = `ROUND ${this.netRound} · BEST OF 3`;
+    this.playerTime = null;
+    this.aiTime = null;
+    this.winner = null;
+    this.elapsed = 0;
+    this.endT = 0;
+    this.goFlash = 0;
+    this.bracketShown = true;          // never pop the bracket overlay in a net match
+    this.aiInvertedT = 0;
+    this.runners = [
+      newRunner(0, this.lanes[0].checkpoints.length),
+      newRunner(1, this.lanes[Math.min(1, this.lanes.length - 1)].checkpoints.length),
+    ];
+    this.ensureAi();
+    this.parkAi();                     // the second truck is the ghost: no physics, no AI driver
+    this.externalGhost = true;
+    const lane0 = this.lanes[0];
+    this.h.placePlayer(lane0.start.x, lane0.start.z, lane0.start.headingDeg);
+    this.runners[0].px = lane0.start.x;
+    this.runners[0].pz = lane0.start.z;
+    this.phase = 'grid';
+    this.h.game.raceMode = true;
+    this.h.game.beginEvent(['You'], false);
+    this.hud.setVisible(true);
+    this.hud.showBracket(null);
+    this.guideNow = 0;
+    this.syncGuidance();
+    this.h.onHeatStart?.();
+    return { ok: true };
+  }
+
+  /** Leave the net race (park the ghost, drop the race HUD, give freestyle the game back). */
+  stopNetHeat(): void {
+    if (!this.netMode) return;
+    this.netMode = false;
+    this.externalGhost = false;
+    this.netStartAt = 0;
+    this.active = false;
+    this.phase = 'idle';
+    this.parkAi();
+    this.guide.setVisible(false);
+    this.guideOn = false;
+    this.hud.setVisible(false);
+    this.hud.showBracket(null);
+    if (this.h.game.phase === 'countdown' || this.h.game.phase === 'running') this.h.game.phase = 'menu';
+    this.h.game.raceMode = false;
+  }
+
+  /** The second truck, for netplay's ghost (built lazily the first time it is asked for). */
+  ensureGhost(): Truck | null {
+    this.ensureAi();
+    this.externalGhost = true;
+    return this.ai;
+  }
+
+  /** Stop being the ghost's owner (netplay is done with it): back to a normal parked AI truck. */
+  releaseGhost(): void {
+    this.externalGhost = false;
+    this.parkAi();
+  }
+
+  /** Where a remote truck at (x,z) should be DRAWN: its slot on lane 1 (projected by arc length). */
+  mapPeerToLane1(x: number, z: number): { x: number; z: number } | null {
+    const lane = this.lanes[1] ?? this.lanes[0];
+    if (!lane) return null;
+    const s = projectOnPath(lane.path, x, z, lane.length / 2, lane.length + 10).s;
+    const p = pointAt(lane.path, Math.max(0, Math.min(lane.length, s)));
+    return { x: p.x, z: p.z };
+  }
+
+  /** The other device's progress along lane 1 (0..1) — the racing HUD's progress bar. */
+  setNetPeerProgress(frac: number, time: number | null): void {
+    this.netPeerFrac = clamp(Number(frac) || 0, 0, 1);
+    if (time !== null && time !== undefined) { this.netPeerTime = time; this.aiTime = time; }
+  }
+
+  /**
+   * The per-step net branch: the SAME lane maths as a bracket heat for lane 0 (progress,
+   * checkpoints, the finish plane), the lights held until the agreed wall-clock start, and a
+   * single report of this device's finish time to netplay.
+   */
+  private netPostStep(dt: number): void {
+    this.syncGuidance();
+    if (this.phase === 'grid') {
+      // Hold the countdown until the agreed start so both devices GO at the same instant. The
+      // Game's own countdown machine keeps ticking inside game.update(); putting it back to 3.0
+      // every step is what holds the lights.
+      if (this.netStartAt > 0 && performance.now() < this.netStartAt) {
+        this.h.game.countdown = 3.0;
+        if (this.h.game.phase === 'running') this.h.game.phase = 'countdown';
+      }
+      if (this.h.game.phase === 'running') {
+        this.phase = 'racing';
+        this.elapsed = 0;
+        this.goFlash = 1.6;
+      } else {
+        this.syncRunner(0, false, dt);
+      }
+    }
+    if (this.goFlash > 0) this.goFlash = Math.max(0, this.goFlash - dt);
+    if (this.phase === 'racing') {
+      this.elapsed += dt;
+      this.syncRunner(0, true, dt);
+      if (!this.netReported) {
+        if (this.playerTime !== null) {
+          this.netReported = true;
+          this.phase = 'done';
+          this.endT = 0;
+          this.winner = null;
+          this.hud.banner(`FINISH — ${this.playerTime.toFixed(2)} s`, 'info');
+          this.onNetFinish?.(this.playerTime);
+        } else if (this.elapsed >= HEAT_TIMEOUT) {
+          this.netReported = true;
+          this.phase = 'done';
+          this.endT = 0;
+          this.hud.banner('NO TIME — DNF', 'lose');
+          this.onNetFinish?.(null);
+        }
+      }
+    }
+    this.hudT += dt;
+    if (this.hudT >= 1 / 12) {
+      this.hudT = 0;
+      this.hud.update(this.view());
+    }
+  }
+
   // ------------------------------------------------------------------ internals ---
+
 
   private trackName(): string {
     return this.h.track?.name || this.h.trackId;
@@ -1331,11 +1518,13 @@ export class Race {
   /** Build the second truck (once) and hand heroModel's singleton back to the player. */
   private ensureAi(): void {
     if (this.ai) return;
-    const lane = this.lanes[Math.min(1, this.lanes.length - 1)];
-    const gy = this.h.groundY(lane.start.x, lane.start.z);
-    const spawn = { x: lane.start.x, y: gy, z: lane.start.z };
+    // net freestyle builds the ghost before any race layout exists, so the lane may be absent
+    const lane = this.lanes.length ? this.lanes[Math.min(1, this.lanes.length - 1)] : null;
+    const spawn = lane
+      ? { x: lane.start.x, y: this.h.groundY(lane.start.x, lane.start.z), z: lane.start.z }
+      : undefined;
     try {
-      this.ai = createTruck(this.h.scene, this.h.ctx, this.h.mats, undefined, { spawn });
+      this.ai = createTruck(this.h.scene, this.h.ctx, this.h.mats, undefined, spawn ? { spawn } : undefined);
     } catch (e) {
       console.warn('[race] could not build the AI truck — the heat will be a solo run', e);
       return;
@@ -1721,13 +1910,16 @@ export class Race {
       heatLabel: this.heatLabel,
       trackName: this.trackName(),
       playerName: 'YOU',
-      playerTruck: b?.trucks[b.playerSlot]?.name ?? (names[0] ?? 'You'),
-      oppName,
+      playerTruck: this.netMode
+        ? (names[0] ?? 'You')
+        : (b?.trucks[b.playerSlot]?.name ?? (names[0] ?? 'You')),
+      // NET RACE: the opponent is the other device, not a bracket truck
+      oppName: this.netMode ? (this.netPeerName || 'PEER') : oppName,
       elapsed: this.elapsed,
       playerTime: this.playerTime,
-      aiTime: this.aiTime,
+      aiTime: this.netMode ? this.netPeerTime : this.aiTime,
       playerFrac: l0 ? clamp(pr.s / l0.length, 0, 1) : 0,
-      aiFrac: l1 ? clamp(ar.s / l1.length, 0, 1) : 0,
+      aiFrac: this.netMode ? this.netPeerFrac : (l1 ? clamp(ar.s / l1.length, 0, 1) : 0),
       playerLap: pr.laps, aiLap: ar.laps,
       laps: l0 ? l0.laps : 1,
       lapLength: l0 ? l0.lapLength : 0,
@@ -1761,6 +1953,11 @@ export class Race {
         checkpoints: l.checkpoints.length,
       })),
       round: this.roundName, heat: this.heatLabel,
+      net: this.netMode ? {
+        round: this.netRound, peerName: this.netPeerName, peerTime: this.netPeerTime,
+        peerFrac: +this.netPeerFrac.toFixed(3), reported: this.netReported,
+        startAt: this.netStartAt, ghostOwnedExternally: this.externalGhost,
+      } : null,
       elapsed: +this.elapsed.toFixed(3),
       playerTime: this.playerTime, aiTime: this.aiTime, winner: this.winner,
       player: {
