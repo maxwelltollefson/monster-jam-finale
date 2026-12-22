@@ -75,13 +75,33 @@ export const TRUCK = {
   fMaxTorque: 1500,      // N·m (~1106 lb-ft at the crank; the 5:1 hub reduction is in diffRatio)
   idleRPM: 1200,
   maxRPM: 7000,
-  gearRatios: [2.46, 1.46, 1.0],
-  // REVERSE IS AS FAST AS FORWARD: the reverse gear is the same 2.46:1 as first. It was 2.18, which
-  // is 11 % less torque multiplication and made reverse read as a crawl next to the forward gears
-  // ("the reverse should be the same speed as forward"). Jolt's transmission asks for the ratio
-  // unsigned (see the push site), so this stays a positive magnitude.
-  reverseRatio: 2.46,
-  diffRatio: 18.65,      // 3.73 final drive x 5.0 planetary hubs
+  // TWO GEARS — A POWERGLIDE. Real Monster Jam trucks run a 2-speed Powerglide (1.8x low, 1.00
+  // direct, no third), not a 3-speed: "there should only be 2 gears in the transmission since
+  // real monster trucks use power glide transmissions". It was [2.46, 1.46, 1.0]; the 1.46 was
+  // doing the work between 25 and 41 mph, so the low gear and the final drive are re-picked
+  // together with it gone: 1st is 1.82 (a Powerglide low gear) and the diff goes 18.65 -> 21.7
+  // (4.34 x the same 5.0 planetary hubs). 1.00 in 2nd is the SAME top gear the truck has always
+  // had (the old 3rd), so the top gear's ratio is untouched — the diff carries the lost 1.46.
+  // Measured on the flat lane (x -34, z +20 -> -50, clear of props) heading -Z, 120 Hz, live input
+  // path, 4 launches (the 3-speed numbers are the same harness on the same lane):
+  //   0-28 mph  1.91-1.96 s   (3-speed 1.98-2.06: the 1->2 shift and its 0.13 s of dead time no
+  //                            longer fall inside the 0-28 window — the shift is now at 32 mph)
+  //   0-45 mph  3.68-3.73 s   (3-speed 3.56-3.60: 33-45 mph is done at 21.7:1 instead of 27.2:1)
+  //   5 s       54.7-55.0 mph, top 61.7 mph (rev limiter bound: 2nd's limiter road speed is 63.3)
+  //   1->2      31.9-33.0 mph (Jolt will not shift up while a tyre is slipping, and 1st spins the
+  //                            tyres to the limiter, so the change lands where the truck catches
+  //                            the wheels: 32 mph, 6500 rpm — the powerband, limiter not parked on)
+  //   reverse   0-20 mph 1.35 s (forward 0-20 live 1.32-1.35 s: parity kept)
+  // WHY NOT 0-45 = 3.55 s: with 2nd = 1.00 the 33-45 mph band can only be sped up by a shorter
+  // diff, and the diff is what sets the top speed (limiter road speed 1374/diff mph). diff 22.0
+  // gives 0-45 3.62-3.68 s but the top drops to 60.1-60.9 mph; 21.7 buys both.
+  gearRatios: [1.82, 1.0],
+  // REVERSE STILL MATCHES FORWARD: reverse is 1.82, the same ratio as 1st, exactly as it was 2.46
+  // when 1st was 2.46 ("the reverse should be the same speed as forward" — measured 0-20 mph
+  // 1.35 s reverse against 1.32-1.35 s forward). Jolt's transmission asks for the ratio unsigned
+  // (see the push site), so this stays a positive magnitude.
+  reverseRatio: 1.82,
+  diffRatio: 21.7,       // 4.34 final drive x 5.0 planetary hubs (was 18.65 = 3.73 x 5.0)
   bodyWidth: 1.60,       // fibreglass shell is narrower than the track so tires clear it
   bodyBottom: 1.80,      // rocker height above ground
   roofHeight: 3.20,
@@ -208,24 +228,55 @@ const ENGINE_OVERRUN = 1.25;            // 1/s — closed-throttle spin-down wit
 //   also let it fall.
 //
 //   CONVERTER_DRAG_TORQUE: the cap on the slip torque the converter drags the crank (and through
-//   it the wheels) with, N m at the crank. With the throttle shut the coupling is softened to
-//   whatever keeps that torque at the cap (mClutchStrength = cap / slip, never more than 55), so
-//   the engine braking a lift gives is REAL converter drag multiplied by the gearing. 500 N m is a
-//   big block's closed-throttle pumping loss plus the converter's own drag, and through the box it
-//   is 2.0 m/s² in 3rd and 5.0 in 1st on the 5443 kg truck — which is why CONVERTER_DRAG_WHEEL is
-//   there: 45.88:1 in 1st turns a sane crank torque into 23 kN m at the wheels, so the drag is also
-//   capped wheel-side and every gear lands at the same ~0.21 g of engine braking (about a third of
-//   the 0.60 g the brakes give, and 1st gear cannot become a brake). Measured after: lifting at
-//   40 mph sheds 40 -> 30 mph in 2.1 s against 3.1 s before, 40 -> 20 in 3.9 s against ~7.7 s.
-//   Un-capped, the same slip at the locked 55 N m/rads would put 118 kN m on the wheels in 3rd and
-//   lock them instantly: that is the MANUAL-BOX model, and it is not this truck.
+//   it the wheels) with, N m at the crank. 500 N m is a big block's closed-throttle pumping loss
+//   plus the converter's own drag, and through the box it is 2.0 m/s² in 3rd and 5.0 in 1st on the
+//   5443 kg truck — which is why CONVERTER_DRAG_WHEEL is there: 45.88:1 in 1st turns a sane crank
+//   torque into 23 kN m at the wheels, so the drag is also capped wheel-side and every gear lands
+//   at the same ~0.21 g of engine braking (about a third of the 0.60 g the brakes give, and 1st
+//   gear cannot become a brake). Measured: lifting at 40 mph sheds 40 -> 30 mph in 2.1 s against
+//   3.1 s before, 40 -> 20 in 3.9 s against ~7.7 s.
+//   THE DRAG IS A FORCE AT THE FOUR CONTACT PATCHES NOW, NOT CLUTCH TORQUE — see the long note in
+//   drive(). Routed through the clutch it went through Jolt's limited slip, which sends clutch
+//   torque to the SLOWER wheel, and in a slide that put the whole 10 kN m of engine braking on one
+//   wheel: a yaw moment that spun the truck on a lift ("when I slow down my rear wheels just lose
+//   all traction and I rotate like crazy"). The magnitude is the same, the yaw moment is zero.
 const CONVERTER_STALL_RPM = 2500;       // rpm — the converter's stall speed (coupled below it)
 const CONVERTER_DECAY = 7.5;            // 1/s — closed-throttle spin-down toward the stall
 const CONVERTER_DRAG_TORQUE = 500;      // N m at the crank — cap on the closed-throttle slip torque
 const CONVERTER_DRAG_WHEEL = 10000;     // N m at the wheels — the gearing may not multiply past this
-/** mShiftDownRPM: the auto box's downshift point, in rpm at the crank. Named here because the
- *  loose converter has to rewrite it every step — see the shift-threshold note in drive(). */
+/** N m — the most torque the clutch may pass while the pedal is up. The engine braking is a body
+ *  force at the contact patches now (see the drive() note), so the box must transmit ~nothing —
+ *  and it has to be a TORQUE cap, not a clutch-strength cap: at a 40 mph coast the crank and the
+ *  hubs differ by 120 rad/s, so even 3 N m/rad/s of clutch strength pushes 360 N m into the crank
+ *  and parks the rpm 330 rpm above the stall (measured: the lift hung at 2 830 rpm for 0.5 s). */
+const CONVERTER_COAST_TORQUE = 5;
+/** 1/s — how fast the wheels drag the crank back UP to the wheel rpm below the stall. */
+const CONVERTER_RISE = 12;
+/** mShiftDownRPM: the auto box's REVERSE downshift point, in rpm at the crank. Named here because
+ *  the loose converter has to rewrite it every step — see the shift-threshold note in drive(). */
 const SHIFT_DOWN_RPM = 3000;
+/**
+ * THE FORWARD DOWN SHIFT SCHEDULE IS WRITTEN IN ROAD SPEED, NOT RPM.
+ *
+ * Jolt's box downshifts when `engineRpm < mShiftDownRPM` (VehicleTransmission::Update) and only
+ * ever to 1st while the pedal is down — to neutral when it is not. With a 2-speed Powerglide that
+ * rpm rule is useless for deciding when 1st is wanted: in 2nd (1.00) 3000 rpm is 31 mph, and
+ * 1st-to-neutral at 3000 rpm is 17 mph. So drive() rewrites mShiftDownRPM every step from the
+ * ROAD speed instead — the same per-step rewrite the loose converter already needed:
+ *   allow the downshift  -> mShiftDownRPM above any rpm
+ *   forbid it            -> mShiftDownRPM below any rpm
+ * which makes the box's test mean exactly "the truck is (not) below X mph".
+ *
+ * "make it so that it doesn't go into first gear unless you are basically almost stopped": 1st is
+ * for a standing start and a crawl only. 2->1 happens under DOWN_2_1_MPH, and the box only frees
+ * the driveline (1->N) under DOWN_1_N_MPH, so the truck drives around in 2nd and drops to 1st
+ * only at walking pace. Reverse keeps the old 3000 rpm rule (see drive()).
+ */
+const DOWN_2_1_MPH = 5.5;               // mph — 2nd -> 1st: walking pace, or a standing start
+const DOWN_1_N_MPH = 3.0;               // mph — 1st -> neutral: basically stopped
+/** mShiftDownRPM values the schedule above writes (above/below every possible engine rpm). */
+const DOWN_ALLOW_RPM = 1e6;
+const DOWN_BLOCK_RPM = -1;
 const LIMITER_CUT_TIME = 0.10;          // s of fuel cut at the limiter (~5 Hz bounce)
 const LIMITER_HYSTERESIS = 40;          // rpm below mMaxRPM the limiter re-arms at
 const CLUTCH_STRENGTH = 55;             // N m per rad/s of clutch slip at full engagement
@@ -434,6 +485,11 @@ export function sanitizeTuning(t: Partial<TruckTuning>): TruckTuning {
 const FRICTION_LONGITUDINAL_ORIGINAL: [number, number][] = [
   [0.00, 1.25], [0.06, 1.45], [0.15, 1.40], [0.50, 1.12], [1.20, 1.05],
 ];
+/**
+ * LATERAL FRICTION vs slip angle (degrees) — the base curve (GRIP_SCALE / GRIP_LAT_SCALE and
+ * gripScale(psi) decide what actually lands on the tyres). The 5 deg peak is the grip limit; the
+ * 15/35 deg tail is what a sliding tyre still gives.
+ */
 const FRICTION_LATERAL_ORIGINAL: [number, number][] = [
   [0.0, 1.05], [5.0, 1.26], [15.0, 1.12], [35.0, 0.92],
 ];
@@ -463,7 +519,6 @@ const GRIP_SCALE = 0.42;
 // Lateral grip is deliberately a bit lower than longitudinal: the truck should slide through a corner
 // rather than trip over its own inside wheels (user: 'if I turn I flip over, it needs to slide a little').
 const GRIP_LAT_SCALE = 0.70;
-
 /** Tire pressure the two curves above were tuned at. */
 const TIRE_REFERENCE_PSI = 8;
 
@@ -513,6 +568,47 @@ export function steerSpeedScale(speedMps: number): number {
   const t = Math.min(1, (speedMps - STEER_FULL_LOCK_SPEED) / (STEER_FADE_SPEED - STEER_FULL_LOCK_SPEED));
   return 1 - (1 - STEER_MIN_SCALE) * t;
 }
+
+// ---------------------------------------------------------- yaw stability ----
+//
+// THE ANTI-SPIN RULE: the truck may not rotate faster than its tyres can hold.
+//
+// "When I get down to a certain speed it's like my rear wheels just loose all traction and I rotate
+// like crazy. It just feels a little bit unnatural." Measured on the flat lane (lift at N mph, steer
+// 0.4-0.9 s then straight, 120 Hz): stable straight ahead, stable with the steering held — and then
+// the yaw rate ACCELERATED with the wheels straight (0.43 -> 0.8 -> 1.15 -> 1.58 -> 2.07 rad/s)
+// at 30 / 35 / 40 / 45 mph, body slip angle to 85 deg. The band is 30-45 mph and it is not a gear
+// change: the same thing happens on the 3-speed box.
+//
+// WHY, in measured numbers: the yaw inertia about the vertical is only 6 800 kg m^2 (a 20 kN m
+// torque about the body's up axis gives 2.94 rad/s^2), so 11 kN m of yaw moment is enough to spin
+// the truck. With yaw rate r and body slip angle beta the rear axle's slip angle is beta + r*b/v
+// and the front's beta - r*a/v (a = b = the 1.52 m half-wheelbase), so at r = 1.5 rad/s, beta = 23
+// deg, v = 14 m/s the front is at 14 deg and the rear at 32 deg. BOTH are past the 5 deg friction
+// peak, and the rear is deeper into the falling tail of the curve — plus a coast moves the load off
+// it (0.2 g of engine braking = 4.5 kN off a 26.7 kN axle). Front and rear then make nearly the
+// same side force, their moments about the CG cancel, and nothing damps the rotation: the truck
+// spins. With the throttle ON the load transfer goes the other way and the same manoeuvre is
+// stable — which is exactly the driver's report ("with the gas on the body is pretty neutral...
+// the problem is when I slow down").
+//
+// The cure that keeps the rollover margin: DON'T MOVE THE GRIP, GOVERN THE ROTATION. The yaw rate
+// the driver is asking for is the kinematic one, r = v tan(delta) / wheelbase, and it can never
+// exceed what the tyres can hold, mu g / v. When the truck yaws faster than that the extra
+// rotation is a slide, not a turn, and a torque about the body's up axis takes it back out.
+// 26 kN m per rad/s of excess, capped at 45 kN m (measured against the 6 800 kg m^2 yaw inertia:
+// 3.8 rad/s^2 of correction at full strength). 14 kN m was measured too and was not enough at
+// 40-45 mph (slip angle still 29-42 deg).
+//   - below 6 m/s (13 mph) there is no assist at all: donuts, pivots and the garage are untouched
+//   - it fades in to full strength by 12 m/s (27 mph)
+//   - it needs 2+ wheels on the ground and an upright body, so nothing acts in the air or on a flank
+//   - it never adds or removes lateral force, so the skidpad's roll angle is unchanged
+const YAW_STAB_K = 26000;        // N·m per rad/s of excess yaw rate
+const YAW_STAB_MAX = 45000;      // N·m cap
+const YAW_STAB_V0 = 6;           // m/s — no assist below this
+const YAW_STAB_V1 = 12;          // m/s — full strength from here
+/** Lateral μ the tyres can hold: sqrt(peak lateral curve x the body friction) = 0.61 g. */
+const YAW_STAB_MU = 0.61;
 
 // ------------------------------------------------------------- gas shocks ----
 //
@@ -2114,6 +2210,11 @@ export function createTruck(
   front.mDifferentialRatio = tuning.finalDrive;
   // Limited slip 1.5 -> 1.3: the diff locks (sends the torque to the wheel that still has grip)
   // at a smaller left/right speed difference, which is what a lifted wheel needs.
+  // NOTE for anyone chasing a spin: Jolt redirects LSD torque to the SLOWER wheel (alpha = 1 at a
+  // 1.3 speed ratio), so the closed-throttle converter drag used to land on ONE wheel. The drag is
+  // a body force at the contact patches now (see the CONVERTER_COAST_TORQUE note in drive()), so
+  // this stays the traction setting it was tuned to be. Raising it to 4.0 was measured: it fixes
+  // nothing the yaw stability does not fix better and it lifts the full-lock roll.
   front.mLeftRightSplit = 0.5; front.mLimitedSlipRatio = 1.3; front.mEngineTorqueRatio = 0.5;
   ctrl.mDifferentials.push_back(front);
   const rear = new Jolt.VehicleDifferentialSettings();
@@ -2197,6 +2298,10 @@ export function createTruck(
    *  at the top of the file): drive() softens it while the pedal is released, applyDamageLevers()
    *  pushes it, and it is CLUTCH_STRENGTH whenever the driver is on the throttle. */
   let converterClutch = CLUTCH_STRENGTH;
+  /** Engine-braking force for this step (N) — one equal share at every contact patch. */
+  let coastDrag = 0;
+  /** Reused Jolt Vec3 for that force (a WASM object per step is far too costly). */
+  const coastDragVec = new Jolt.Vec3(0, 0, 0);
   /** Last mShiftDownRPM pushed into Jolt (the loose converter rewrites the shift point per step). */
   let shiftDownSet = SHIFT_DOWN_RPM;
   /** True while the crank is decoupled from the wheels (latched on a lift, cleared on re-coupling). */
@@ -2320,6 +2425,43 @@ export function createTruck(
   /** Reused body frame for the fallen-wheel drag (no per-step allocation). */
   const bodyPos = new THREE.Vector3();
   const bodyQuat = new THREE.Quaternion();
+
+  /** Reused Jolt Vec3 for the yaw-stability torque. */
+  const yawStabVec = new Jolt.Vec3(0, 0, 0);
+  /**
+   * Yaw stability (see the YAW_STAB block): when the truck yaws faster than the tyres could hold,
+   * a torque about its own up axis takes the excess back out. Nothing is applied below 6 m/s, in
+   * the air, or with the body on its side.
+   */
+  function applyYawStability(): void {
+    let n = 0;
+    for (let i = 0; i < 4; i++) if (constraint.GetWheel(i).HasContact()) n++;
+    if (n < 2) return;
+    const bq = body.GetRotation();
+    const qx = bq.GetX(), qy = bq.GetY(), qz = bq.GetZ(), qw = bq.GetW();
+    // the body's up axis in world space
+    const ux = 2 * (qx * qy + qw * qz);
+    const uy = 1 - 2 * (qx * qx + qz * qz);
+    const uz = 2 * (qy * qz - qw * qx);
+    if (uy < 0.5) return;                       // on its side / upside down: not this module's job
+    const lv = body.GetLinearVelocity();
+    const v = Math.hypot(lv.GetX(), lv.GetZ());
+    if (v < YAW_STAB_V0) return;
+    const blend = Math.min(1, (v - YAW_STAB_V0) / (YAW_STAB_V1 - YAW_STAB_V0));
+    const av = body.GetAngularVelocity();
+    const yawRate = av.GetX() * ux + av.GetY() * uy + av.GetZ() * uz;
+    // what the driver asked for: the kinematic yaw rate of the front wheels, capped at what the
+    // tyres can hold — a real turn never needs more than mu g / v, so anything above it is a slide
+    const delta = constraint.GetWheel(WHEEL_FL).GetSteerAngle();
+    const rKin = v * Math.tan(delta) / TRUCK.wheelbase;
+    const rGrip = YAW_STAB_MU * 9.81 / v;
+    const rTarget = Math.max(-rGrip, Math.min(rGrip, rKin));
+    const err = yawRate - rTarget;
+    if (Math.abs(err) < 0.04) return;
+    const tq = -Math.max(-YAW_STAB_MAX, Math.min(YAW_STAB_MAX, err * YAW_STAB_K)) * blend;
+    yawStabVec.Set(ux * tq, uy * tq, uz * tq);
+    body.AddTorque(yawStabVec);
+  }
 
   /** Centre of the gas trick: secant stiffness + digressive, side-specific damping. */
   function updateSuspension(): void {
@@ -2891,6 +3033,7 @@ export function createTruck(
       truck.lastInput.handbrake = handbrake;
       // Gas shocks first: the spring and damper for THIS step's travel, written before the step.
       updateSuspension();
+      coastDrag = 0;                 // re-armed below when the pedal is up and the box is in gear
 
       // Pedal deadzone. inputs.ts smooths the pedal exponentially, so a released pedal decays
       // towards 0 without ever reaching it (0.02 after 1.2 s, 0.006 after 2 s). Jolt's auto box
@@ -2988,22 +3131,45 @@ export function createTruck(
           // in 1st gear to lock a wheel. NEUTRAL HAS NO COUPLING: with the box out of gear the hubs
           // are not connected to the crank at all, so there is no slip torque to take and no drag
           // to take out of the write (with one, the idle parked at 1930 rpm instead of 1200).
-          let dragRpm = 0;
+          //
+          // THE DRAG IS APPLIED AS A FORCE AT THE FOUR CONTACT PATCHES, NOT THROUGH THE CLUTCH.
+          // It used to go through the clutch and the differentials, and Jolt's limited slip
+          // (VehicleDifferentialSettings::CalculateTorqueRatio) redirects clutch torque to the
+          // SLOWER wheel with alpha = min((omega_max/omega_min - 1)/(mLimitedSlipRatio - 1), 1) —
+          // alpha = 1, i.e. ALL of it, as soon as the two wheels differ by 30 %, which any yaw
+          // does. Positive drive torque landing on the slow wheel is fine (it speeds it back up:
+          // the same manoeuvre with the throttle held does not spin). The converter drag has the
+          // sign reversed: it lands entirely on the slow wheel, slows it further, and one wheel
+          // braking at 10 kN·m on one side of the truck IS a yaw moment. Measured (lift at 35 mph,
+          // steer 0.4-0.9 s then straight, clean lane, 120 Hz): the rear-left hub ran 21.9 -> 18.4
+          // -> 14.8 -> 7.1 -> 4.2 rad/s while the right stayed at 15-18, and the yaw rate went
+          // 0.03 -> 0.64 -> 1.10 -> 1.28 rad/s with the wheels STRAIGHT — a spin. As a force of
+          // F/4 at each contact patch (all four equal, so the yaw moment is zero by symmetry) the
+          // same engine braking is 0.2 g of drag and no yaw moment at all.
+          // The clutch is left almost free while coasting (CONVERTER_COAST_TORQUE) so nothing else
+          // flows through the LSDs either, and the crank is written to follow the wheels (below).
+          let coastDragForce = 0;
           if (gearRatio > 0.02) {
             const slipRad = (hubRpm - rpm) * (2 * Math.PI) / 60;
             const gearing = Math.max(1e-3, gearRatio * tuning.finalDrive);
             const dragCap = Math.min(CONVERTER_DRAG_TORQUE, CONVERTER_DRAG_WHEEL / gearing);
-            const dragTorque = Math.sign(slipRad) * Math.min(dragCap, CLUTCH_STRENGTH * Math.abs(slipRad));
-            converterClutch = Math.min(CLUTCH_STRENGTH, dragCap / Math.max(1, Math.abs(slipRad)));
-            dragRpm = (dragTorque / ENGINE_INERTIA) * SUSP_STEP_DT * (60 / (2 * Math.PI));
+            const dragTorque = Math.min(dragCap, CLUTCH_STRENGTH * Math.abs(slipRad));
+            converterClutch = Math.min(CLUTCH_STRENGTH, CONVERTER_COAST_TORQUE / Math.max(1, Math.abs(slipRad)));
+            coastDragForce = dragTorque * gearing / tireRadius(tuning.tirePressureRear);
           }
+          coastDrag = coastDragForce;
           if (rpm > target) {
             // Written straight into Jolt's rpm: a clutch strong enough to hold the crank at the
             // wheel speed cannot also let it fall, and the crank's own inertia is what spins it
-            // down here (5/s: 7000 -> 2500 in 0.62 s, 3600 -> 2600 in 0.30 s). The rpm the drag is
-            // about to add over this step is taken back out of the write, otherwise the crank parks
-            // dragTorque/I/CONVERTER_DECAY (~1060 rpm at 500 N m) ABOVE the stall instead of on it.
-            const next = Math.max(target, target + (rpm - target) * Math.exp(-CONVERTER_DECAY * SUSP_STEP_DT) - dragRpm);
+            // down here (7.5/s: 7000 -> 2500 in 0.43 s). The drag is a body force now, so it no
+            // longer pulls the crank down and there is nothing to take back out of the write.
+            const next = Math.max(target, target + (rpm - target) * Math.exp(-CONVERTER_DECAY * SUSP_STEP_DT));
+            if (Number.isFinite(next)) engine.SetCurrentRPM(next);
+          } else if (rpm < target - 30) {
+            // below the stall the WHEELS own the crank (the converter is coupled): it is written
+            // back up at the wheel rpm. This used to be the drag clutch's job, and it cannot be
+            // any more — the drag no longer runs through the box.
+            const next = target + (rpm - target) * Math.exp(-CONVERTER_RISE * SUSP_STEP_DT);
             if (Number.isFinite(next)) engine.SetCurrentRPM(next);
           }
         }
@@ -3034,26 +3200,41 @@ export function createTruck(
         }
       }
 
-      // ---- the auto box's downshift point follows the WHEELS while the crank is decoupled ----
+      // ---- the auto box's DOWN SHIFT SCHEDULE, written in road speed (see DOWN_*_MPH) ----
       // Jolt's box compares mShiftDownRPM against the ENGINE rpm, and with the converter open that
       // rpm is the stall speed — so left alone the box downshifts the instant the driver lifts and
       // walks down the gears (measured: holding the crank at 2600 rpm while coasting at 40 mph in
-      // 3rd put the box in 1st and then in NEUTRAL inside 0.25 s). Shifting the threshold by the gap
-      // between the crank and the wheels makes "rpm <= threshold" mean "the wheels are below the
-      // shift point in this gear", which is what the box really wants to know: it then holds 3rd
-      // down to 31.6 mph and 2nd down to 21.8 mph exactly as it always did. While the crank is
-      // coupled the gap is ~0 and the threshold is the plain 3000 rpm it has always been.
-      // It only applies while the crank really is UNDER the wheels: once the pedal is back and the
-      // crank is driving again (rpm >= 0.9 x the hubs) the threshold is the stock 3000 rpm, or a
-      // launch would ask the box to drop out of 1st (measured while it did: 0-28 2.00 -> 2.07 s and
-      // the 1-2 shift 21.7 -> 27.0 mph).
+      // 3rd put the box in 1st and then in NEUTRAL inside 0.25 s). That is why the threshold is
+      // rewritten every step: the box's test then means exactly "the truck is (not) below X mph",
+      // which is what the driver is asking for now that the box has only two gears —
+      //   2 -> 1  under DOWN_2_1_MPH (5.5 mph): 1st is for a standing start and a crawl only
+      //   1 -> N  under DOWN_1_N_MPH (3.0 mph): the driveline is only freed at a standstill
+      // (it used to be an rpm schedule: 2->1 at 21.8 mph and 1->N at 12.5 mph, so the truck
+      // dropped into 1st every time it slowed down and sat there screaming at 12 mph).
+      // REVERSE is untouched: it keeps the old 3000 rpm / road-rpm rule, which is what makes a
+      // reverse throw behave exactly as it always has.
       if (lifted) converterOpen = true;
       else if (gearRatio < 0.02 || rpm >= 0.9 * hubRpm) converterOpen = false;
-      let downSet = SHIFT_DOWN_RPM;
-      if (converterOpen && gearRatio > 0.02 && transmission) {
-        downSet = Math.max(600, engine.GetCurrentRPM() + (SHIFT_DOWN_RPM - roadRpm));
+      const gearNow = transmission ? transmission.GetCurrentGear() : 1;
+      let downSet: number;
+      if (gearNow !== 0) {
+        // |v| in mph down the road (the tyres slip ~20 % in 1st while coasting in this model, so
+        // the body speed is the honest one to schedule a gear change on)
+        const roadMph = roadMps * 2.2369363;
+        const allowed = gearNow > 0
+          ? (gearNow >= 2 ? roadMph < DOWN_2_1_MPH : roadMph < DOWN_1_N_MPH)
+          : true;                       // reverse: the old rule below decides
+        if (gearNow < 0) {
+          downSet = converterOpen && gearRatio > 0.02
+            ? Math.max(600, engine.GetCurrentRPM() + (SHIFT_DOWN_RPM - roadRpm))
+            : SHIFT_DOWN_RPM;
+        } else {
+          downSet = allowed ? DOWN_ALLOW_RPM : DOWN_BLOCK_RPM;
+        }
+      } else {
+        downSet = DOWN_ALLOW_RPM;       // neutral: nothing to protect, let 1st come back in
       }
-      if (transmission && Math.abs(downSet - shiftDownSet) > 5) {
+      if (transmission && downSet !== shiftDownSet) {
         transmission.mShiftDownRPM = downSet;
         shiftDownSet = downSet;
       }
@@ -3090,7 +3271,29 @@ export function createTruck(
       // by different amounts. `right` itself is consumed by updateSteering().
       applyDamageLevers();
       updateSteering(right);
+      applyYawStability();
       controller.SetDriverInput(cmd, 1, brake, handbrake);
+
+      // ---- engine braking: one EQUAL force at every contact patch (see the converter note) ----
+      // Zero yaw moment by symmetry, and the wheels are not braked individually — a single wheel
+      // braking at 10 kN m on one side of the truck is what used to swap the tail out on a lift.
+      if (coastDrag > 20) {
+        const bv = body.GetLinearVelocity();
+        const vx = bv.GetX(), vz = bv.GetZ();
+        const sp = Math.hypot(vx, vz);
+        if (sp > 0.4) {
+          let n = 0;
+          for (let i = 0; i < 4; i++) if (constraint.GetWheel(i).HasContact()) n++;
+          if (n > 0) {
+            const f = coastDrag / n;
+            coastDragVec.Set((-vx / sp) * f, 0, (-vz / sp) * f);
+            for (let i = 0; i < 4; i++) {
+              const w = constraint.GetWheel(i);
+              if (w.HasContact()) body.AddForce(coastDragVec, w.GetContactPosition());
+            }
+          }
+        }
+      }
     },
 
     updateWheels() {

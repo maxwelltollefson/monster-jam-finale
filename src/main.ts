@@ -190,9 +190,30 @@ const ROCK_FREE_DIST = 1.5;          // m of ground covered since the rock start
 const ROCK_HOLDOFF = 0.4;            // s of quiet after a successful escape
 const ROCK_CUE = 'ROCKING';          // banner text (shares #msg with the replay banner)
 
-/** Air pitch control: the wheels' torque reaction that a raycast vehicle never sees. */
-const AIR_PITCH_TORQUE = 11500;      // N·m at full driver input (body inertia about X is ~8.8k kg·m²)
-const AIR_PITCH_RATE_CAP = 1.2;      // rad/s — the assist will not push the pitch rate past this
+/**
+ * Air pitch control: the wheels' torque reaction that a raycast vehicle never sees.
+ *
+ * A raycast vehicle applies thrust at the contact patch and gives the chassis NO axle reaction
+ * torque, and off the ground it gives no pitch authority at all — which is why the truck would
+ * not rotate in the air. Measured on the Allegiant miniflip ramp (the arena's backflip kicker,
+ * 20.07 / 29.32, 1.80 m crest), full throttle at 120 Hz:
+ *   approach 45 mph: pitch on the way up 89 deg, pitch rate at the lip 1.5 rad/s, air 2.7 s
+ *   approach 30 mph: pitch 42 deg, rate 1.5 rad/s, air 1.0 s
+ *   assist torque applied in the air: 0 N·m for the whole flight (the rate is already over the
+ *   1.2 rad/s cap, so the fade closed the valve completely)
+ *   a full backflip needs 2*pi in the air: 6.3 rad / 2.7 s = 2.3 rad/s, i.e. 4-6 rad/s of pitch
+ *   rate as a real truck does it. 1.2 rad/s could never get there whatever the air time.
+ * The body's pitch inertia measured 6 100 kg·m² (20 kN·m about its own X for one 1/120 s step
+ * gave 0.0273 rad/s), so the numbers below are:
+ *   AIR_PITCH_TORQUE 22 kN·m -> 3.6 rad/s² : the rate goes 1.5 -> 4.0 rad/s in 0.7 s
+ *   AIR_PITCH_RATE_CAP 4.0 rad/s (229 deg/s, the low end of a real backflip's 4-6 rad/s)
+ * which rotates 360 deg in a 1.8 s flight and 490 deg in 2.6 s — so it takes a fast run at the
+ * ramp (a short run-up gives 1.0 s of air = 200 deg and lands on the wheels: no flip). Between
+ * the ramp, the cap and the fade the assist cannot tumble the truck on its own; brake/reverse
+ * gives the same authority the other way, so the driver stops the rotation to land it.
+ */
+const AIR_PITCH_TORQUE = 22000;      // N·m at full driver input (pitch inertia measured 6.1k kg·m²)
+const AIR_PITCH_RATE_CAP = 4.0;      // rad/s — the assist fades to nothing as the rate reaches this
 const AIR_PITCH_DEADZONE = 0.05;     // input below this does nothing
 
 /** Standing-start throttle ramp so the tires hook up instead of instantly spinning. */

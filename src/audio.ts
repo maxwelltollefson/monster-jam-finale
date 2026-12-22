@@ -62,6 +62,7 @@ import {
 } from './audioEngine';
 import { SampleBank, loadSampleBank } from './audioSamples';
 import { WORLD_RECIPES, crowdRate, WorldBank } from './audioWorld';
+import { TRUCK } from './truck';
 
 /** Flavour for impact(): loose dirt thud (default) or a metallic chassis clang. */
 export type ImpactKind = 'dirt' | 'metal';
@@ -1210,8 +1211,13 @@ export class EngineAudio {
     }
 
     // ---- transmission whine: gear-mesh tone, drops a step on every upshift ----
+    // The ratio comes from the truck's own gearbox (a 2-speed Powerglide now), not from a
+    // gear-index table in here: the old `gear === 2 ? 1.46 : gear === 3 ? 1.0 : 2.46` was a third
+    // gear that no longer exists, and gear 2 would have read 1.46 instead of 1.00.
     const gear = extra?.gear ?? 1;
-    const ratio = gear === 2 ? 1.46 : gear === 3 ? 1.0 : 2.46;
+    const ratio = gear > 0
+      ? TRUCK.gearRatios[Math.min(gear, TRUCK.gearRatios.length) - 1] ?? 1.0
+      : gear < 0 ? TRUCK.reverseRatio : 1.0;
     // mechanical damage (src/damage.ts): a worn ring & pinion or a slipping transmission is a
     // loud mesh whine with a growl under it — raise the mesh tone and drop its pitch. Both
     // audio backends run this node, so the grind is audible with or without the worklet.
