@@ -2393,7 +2393,10 @@ vec3 mjFinite3( vec3 c ) {
       );
     }
     const crushEvents = arena.cars.update(dt, _bp, speedMps);
-    if (crushEvents > 0) game.noteObstacles(crushEvents);
+    if (crushEvents > 0) {
+      game.noteObstacles(crushEvents);
+      audio.crush(crushEvents);          // the crunch of the sheet metal under the tyres
+    }
 
     const snap = snapshot();
     // landing thump
@@ -2908,6 +2911,9 @@ vec3 mjFinite3( vec3 c ) {
       perf.markHud(performance.now() - tHud0);
     }
     audio.update(tel.rpm, game.phase === 'running' ? inputs.lastThrottle : 0, tel.speedMph * 0.44704, game.phase === 'running', tel);
+    // The crowd and the PA react to the SAME telemetry the judges score on: the move log, the
+    // clock and how the run ended. One call, reads by reference, allocates nothing.
+    audio.setRun(game.phase, game.stats, game.timer, game.rollover.reason);
 
     sanitizeCamera();
     const tRender = performance.now();

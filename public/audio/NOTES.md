@@ -272,3 +272,244 @@ Two traps worth knowing if this is ever re-run:
 2. **A hidden tab freezes `requestAnimationFrame`.** `audio.update()` only runs from the frame
    loop, so the camera poll cannot be observed live without `Page.bringToFront` — the poll looked
    broken for exactly this reason while the page sat in the background.
+
+---
+
+# The world layer: tyres by surface, suspension, a reactive crowd, and the PA
+
+`src/audioWorld.ts` (new) + `src/audio.ts` + two small hooks in `src/truck.ts` and `src/main.ts`.
+Everything here is measured — the numbers below come from offline renders of the **shipped** graph
+(OfflineAudioContext + `prepareOffline()`, driven at 60 Hz suspend points) and from live
+`__AUDIO__.debug()` reads in the running game.
+
+## 0. The shape of the change
+
+| | before | after |
+| --- | --- | --- |
+| live graph nodes (worklet path) | 50 | **55** (+5: scrub hiss 2, murmur bed 2, swell bed 2, spray loop 2, old 3-node crowd removed) |
+| transient nodes per reaction | 4 (filter chain) | **2** (one buffer source + one gain, disposed) |
+| surfaces the tyres know about | none | dirt / hard collider / wreck metal, per wheel, 2 bits |
+| crowd | one gain, one band | murmur bed + voices bed + 4 baked reactions (gasp, roar, roarBig, ohhh) |
+| suspension | one 88 Hz thud + 2.5 kHz ping | clunk (2 variants) + rebound rattle (2 variants) + knock + creak |
+| PA | none | air horn, long air horn, stadium horn, ding-dong chime, bell, mic squelch |
+
+The single design decision that pays for all of it: **every sound is baked into one mono
+AudioBuffer, including its envelope, formant glide and internal chorus** (`src/audioWorld.ts`).
+A reaction is then a `BufferSource + Gain` — the same shape the exhaust pops already use — so
+overlapping reactions sum instead of fighting over one AudioParam (the "no pumping" requirement)
+and the graph grows by 5 nodes instead of ~30.
+
+## 1. Tyre scrub and spray, keyed by surface
+
+Per-wheel surface is read once per `telemetry()` call from data Jolt already has
+(`src/truck.ts`, `surfaceOfWheel`): the wheel's contact body id, its motion type, and its shape
+subtype. `0` = the height field (the dirt), `1` = any other static collider (a concrete pad, a
+prop, a ramp sheet), `2` = a free body — a crush wreck. Packed 2 bits per wheel into one number
+(`TruckTelemetry.surfaceMask`) so the per-frame telemetry adds **no garbage**: the per-wheel arrays
+are already the only allocations there.
+
+Two traps this walked into, both measured live:
+
+- **`GetContactBodyID()` is not valid when `HasContact()` is false.** It returns index 8388607
+  (`0x7fffff`, Jolt's invalid id) whose shape subtype reads 0 (Sphere). Only classify contacting
+  wheels, or every airborne frame reads as "hard".
+- **Jolt's own slip getters are dead in this binding.** `mLongitudinalSlip` / `mLateralSlip` read
+  0.00 through a full-throttle launch (measured at 5 mph, 6 mph, 23 mph). A scrub/roar layer keyed
+  off `TruckTelemetry.wheelSlip` would have been **silent in the game**. `slipMax` is now computed
+  the way `damageSnapshot` already does (`|omega*R - v| / max(3, |v|)`, plus a lateral scrub
+  ratio) as one scalar, and the audio keys off that. Measured live on a standing launch:
+  `slipMax` 4.1 -> 6.0, `hissGain` 0.146 at 1821 Hz, `sprayGain` 0.116 at playbackRate 1.6.
+
+The layer is one noise source fanned into three bands (rumble, surface hiss, and a baked spray
+loop whose `playbackRate` follows road speed so the grain rate follows the tyre). The hiss band
+**morphs** with the wheel surface weights instead of switching, so a wheel rolling from dirt onto
+a wreck and off again does not click:
+
+| state (engine muted) | hiss centre | hiss gain | spray | RMS | centroid |
+| --- | --- | --- | --- | --- | --- |
+| creep, 1 m/s, dirt | 1185 Hz | 0.040 | 0 | -43.1 dBFS | 1859 Hz |
+| rolling, 12 m/s, dirt | 1150 Hz | 0.143 | 0 | -32.1 dBFS | 1948 Hz |
+| wheelspin, dirt | 1850 Hz | 0.383 | 0.312 | **-25.0 dBFS** | 2734 Hz |
+| wheelspin, hard collider | 3400 Hz | 0.501 | 0 | -23.4 dBFS | 3711 Hz |
+| wheelspin, wreck metal | 2550 Hz | 0.603 | 0 | -22.0 dBFS | 3042 Hz |
+
+Against the engine (idle -25.5, rolling 4000 rpm -19.3, wheelspin -14.0 dBFS) that puts rolling
+hiss ~13 dB under the truck and a wheelspin roar ~11 dB under it — audible in a band
+(1-4 kHz, 72 % of the hiss energy) where the engine has almost nothing (its energy is 200-500 Hz).
+The spray exists only on loose dirt (`surfW[0]`) and only with slip, which is why a truck that
+hooks up pays nothing for it (2 nodes, built on the first slip, not at boot).
+
+**Crush crunch**: `main.ts` already had the crush count from `arena.cars.update()` for the judges;
+it now also calls `audio.crush(n)`. One baked grain-train crunch per event ("sheet metal folding":
+four resonators 260 / 640 / 1500 / 2900 Hz plus the weight thump), 58 % of its energy under 200 Hz
+and 16 % in 1-2 kHz, peak 0.31 solo. Crushes inside 1.6 s accumulate a **chain counter** — a chain
+of 2+ is what earns the PA horn.
+
+## 2. Suspension: bottom-out clunks, knocks, creaks
+
+The bottom stop is `TRUCK.suspMin` = 0.20 m = **7.874 in**, full droop 40.16 in; `suspIn[]` is
+already in inches, so the audio reads travel and its derivative straight off the telemetry with no
+new physics query (dt comes from the audio clock, clamped to 200 ms).
+
+Measured live to set the thresholds rather than guessing them:
+
+| state | compression velocity | suspension length |
+| --- | --- | --- |
+| at rest | 1.7 in/s | 21.7 in |
+| driving over a crush car | up to 113 in/s | - |
+| 12 m free drop onto the pad | peak **1074 in/s**, 20+ frames above 95 in/s | **5.86 in** (2.0 in PAST the stop) |
+
+So: **45 in/s at the stop** (within 1.8 in of it) is a bottom-out; **150 in/s** mid-travel is a
+harsh compression. A truck landing flat on all four stops fires ONE clunk — a global 0.11 s gate
+staggers the rest into a double hit instead of a four-times-louder bang — and the knock never fires
+within 0.25 s of a bottom-out (it is the same hit).
+
+Baked voices: `clunk0/1` (92 Hz thud + a stiff 470-530 Hz wooden knuckle + a 1.1 kHz pad clack +
+three high-Q frame partials), `rattle0/1` (5-7 metallic ticks 35-160 ms after the hit: the shocks
+topping out), `knock` (dull, no ring), `creak` (stick-slip band 520-860 Hz chopped at 42 Hz).
+Solo peaks: clunk 0.34, knock 0.11, creak 0.15 — a knock sits 10 dB under a clunk by design.
+The creak is triggered from `impact()` above strength 0.42 and scheduled 0.18-0.32 s later, so the
+frame groans as the load comes off, not as it goes on.
+
+## 3. The crowd
+
+Two looping beds (murmur: 7 incoherent noise bands through gliding resonators, 190-1250 Hz, no top
+end — a distant crowd has nothing above 4 kHz; voices: the same when it is interested, 240-3100 Hz)
+plus four baked one-shot reactions.
+
+- **murmur bed alone** (rolling, no moves): -29.7 dBFS with `murmurGain` 0.051, centroid 1920 Hz
+  including the tyre layer; the bed itself is ~-38.6 dBFS effective — a quiet wash 19 dB under the
+  engine.
+- **air time**: the swell layer comes up and the murmur bed rises with the hang time
+  (`murmurGain` 0.051 -> 0.100, `swellGain` 0 -> 0.074; the two beds together go -29.7 -> -31.4
+  dBFS in the harness, where the tyre layer is also in the mix).
+- **gasp** 0.26-0.38 on a save, **roar** 0.13-0.34, **roarBig** 0.34-0.52 on a flip / big landing /
+  crush chain, **ohhh** 0.42 on a rollover.
+
+Events are keyed to the **judges' own move log** (`setRun(phase, stats, timer, rolloverReason)`,
+called once a frame from `main.ts`): the log is read by LENGTH and new entries are dispatched by
+family — `flip` -> air horn (+ long horn for a double) + roarBig, `air` tier >= 1.3 -> stadium horn
++ roar, lower air -> bell + roar, `save` -> gasp (+ air horn for a `big_save`), `obstacle` ->
+roar, 2+ chained -> horn, `finish` -> chime + roar. Nothing is invented: a reaction can only fire
+for a move the judges actually credited. The room also lifts a little for every credited move.
+
+Envelopes are slow by construction: 4 `setTargetAtTime` calls a frame (murmur 0.42 s, swell 0.30 s,
+murmur playbackRate 0.6 s) and the boost decays over ~3 s, so the bed never pumps.
+**Gated on `runLive` (phase === 'running')**: measured in the menu — `crowdEvents 0, paCalls 0,
+murmurGain 0`; over a countdown — silence until the green. The beds are baked and wired on the
+first COUNTDOWN frame (the murmur buffer is the most expensive bake, 31 ms, and the countdown is
+three seconds of the truck standing still).
+
+Rollover vs clock: `game.rollover.reason` is the EndReason — literally `'clock'` or `'rollover'` —
+so the test has to be a match, not a truthiness check. `!!reason` is true for `'clock'` too and
+handed the time-up a deflated "ohhh" (caught live: `paCalls` did not move on a clock end). Now
+`/roll|roof|side|lid|flank/i`: rollover -> ohhh and no PA; clock -> roarBig + chime. Verified live
+on both.
+
+## 4. The announcer: **rejected**, and the PA set that replaced it
+
+The brief allowed a formant-synth voice if it sounded good and asked for an honest measurement if
+it did not. It did not. The prototype (Node, `scratch/announcer_proto.ts`) is the best version this
+project can synthesise with the tools it has: a jittered glottal pulse train through four
+time-varying formant resonators (F1-F4 with real bandwidths), formant targets interpolated across
+every phoneme boundary (coarticulation), hand-placed plosive and fricative bursts for
+"BACK FLIP", 3.2 Hz syllable rhythm. Measured against the PA stingers on the same metrics:
+
+| sound | energy in 2-8 kHz ("consonant") | envelope peak rate | formant peaks (loud frame) | vowel-frame formants |
+| --- | --- | --- | --- | --- |
+| formant announcer | **61.6 %** | 3.2 Hz | 3527 / 305 / 3363 / 2871 Hz | 727/586/1172 then 398/1289/258 |
+| air horn | 4.3 % | 1.9 Hz | 387 / 762 / 1148 / 1523 Hz | - |
+| stadium horn | 1.3 % | 1.1 Hz | 258 / 387 / 516 / 645 Hz | - |
+| PA chime | 6.4 % | 1.2 Hz | 879 / 1172 / 1770 / 2660 Hz | - |
+| PA squelch | 6.3 % | 9.7 Hz | 563 / 668 / 762 / 867 Hz | - |
+
+Read the announcer row: the rhythm is right (3.2 Hz is speech), the first vowel lands on its target
+(F1 727 / F2 1172 Hz ≈ an "ah"), and **62 % of its energy is noise the source does not control**
+because every consonant is a broadband burst through a resonator. That is the acoustic signature of
+a talk-box buzz, not speech: no voicing quality, formants that only hold for one segment, and every
+word would need its own hand-authored formant track ("TIME'S UP", "TWO-WHEEL SAVE", "CLEAN
+FINISH"...). The decisive point is the mix: the truck sits at -14 to -19 dBFS, so an announcer has
+to be **intelligible over a blown big-block**, and a 4-resonator buzz is not. A bad robot voice is
+worse than a great horn, so the voice was dropped and the PA is a stinger set:
+
+- **air horn** (`airhorn` 0.66 s, `airhornLong` 1.15 s) — three detuned trumpets, 14 harmonics each,
+  odd-heavy like a square wave, flare resonance at 1.25 kHz, pitch sagging 4.5 % as tank pressure
+  drops. Peaks 381/771/1162/1553/1934 Hz, 55 % of energy 200-500 Hz.
+- **stadium horn** — 130 Hz brass stack (38 partials), a one-pole low-pass that opens through the
+  note (420 -> 2500 Hz), 1.5 s. 54 % under 200 Hz, 14 % 500-1k.
+- **PA chime** — the arena ding-dong, two inharmonic bell notes (1175 -> 880 Hz), peaks
+  879/1172/1768/2373 Hz.
+- **bell** — one bright ping for small moves.
+- **squelch** — mic key-up click, a 70 ms band-limited squawk and a key-down thud: it is what makes
+  the horns read as *the announcer's desk* rather than a random beep (it plays 20 ms before a call).
+
+PA calls are spaced by 1.35 s and priority-ordered (a double backflip may interrupt a bell, a bell
+never interrupts a horn). All of it lands on `engBus`, so it goes through the generated stadium
+impulse for free and is muffled with everything else in the onboard mix.
+
+## 5. Verification numbers
+
+Offline renders of the shipped graph: peak, RMS, clipped samples (>= 0.97) and spectrum.
+**Nothing clips anywhere; the master knee ceiling is 0.97 and the worst peak is 0.9687.**
+
+| scenario | peak | RMS | clips | notes |
+| --- | --- | --- | --- | --- |
+| engine only, idle | 0.3335 | -25.5 dBFS | 0 | unchanged baseline |
+| engine only, 4000 rpm rolling | 0.5665 | -19.3 dBFS | 0 | unchanged baseline |
+| stress: WOT wheelspin + double backflip + crush chain + big save + impact + backfire + scrub, **engine only** | 0.9049 | -14.5 dBFS | 0 | pre-world baseline, same inputs |
+| the same **with the world layer** | **0.9567** | -13.5 dBFS | 0 | +0.05 peak, +1.0 dB RMS |
+| onboard camera, world on | 0.9687 | -9.6 dBFS | 0 | rides the knee |
+| onboard camera, **engine only** | 0.9681 | -10.3 dBFS | 0 | proves the interior peak is the engine's, not the new layer's |
+| everything muted | 0.0098 | -75.9 dBFS | 0 | the 20 ms mute ramp only |
+| damage: grind 0.85 / sputter 0.75 / 3+2 backfires | 0.6271 | -17.9 dBFS | 0 | damage audio unchanged |
+| onboard vs chase, world on | 0.858 / 0.607 | -12.9 / -18.1 dBFS | 0 | interior +5.2 dB, mech 1 vs 0 |
+| menu (phase 'menu') | - | - | 0 | `crowdEvents 0, paCalls 0, murmurGain 0` |
+
+**CPU**: `audio.update()` 0.031 ms and `audio.setRun()` 0.0008 ms per frame on this host (600-call
+loop, live graph, worklet + sample bank + world layer live) — 0.2 % of a 16.7 ms frame.
+**Node count**: 55 persistent in the worklet path (was 50) = 59 on the native/iPhone path (was 54);
+`debug().persistentNodes` reports the live total including the lazily built beds.
+**Bake cost**: 123-141 ms for all 14 buffers if every sound is used, spread across the run as each
+sound first plays; worst single buffer `murmur` 31 ms (at the countdown), `horn` 17 ms, `chime` 16 ms,
+`airhorn` 11 ms, everything else <= 14 ms. All baked at 20 kHz (`crowdRate`), which is transparent
+for this material (max partial 6 kHz) and halves the cost.
+
+Live checks in the running game (0 console errors throughout): boot -> gesture unlock ->
+`state: 'running'`, graph built, engine worklet + sample bank ok; a run's countdown silent, the
+green light brings the murmur up; a launch from rest shows `slipMax` 6.0 with hiss and spray;
+driving over the wreck row gives `crushes 2, chained 2, crowdEvents 2`; a 12 m drop fires clunk +
+rattle + knock + creak; clock end -> roar + chime, rollover end -> ohhh and no PA; camera switches
+`interior`/`exterior` with `mechGain` 1/0; the mute button still silences everything and persists.
+
+## 6. What to listen for
+
+1. Roll onto the dirt and the tyres hiss; brake and it stays. Crawl and it is a soft scrub, not
+   silence.
+2. Stand on the throttle from a stop: the rear tyres break into a **roar with a granular spray**
+   that speeds up with the wheels, then thins out as they hook up.
+3. Drive over a wreck: the hiss tightens and brightens (metal), and the **crunch** lands with the
+   crush. Two wrecks inside a second and a half -> the stadium horn calls the chain.
+4. Land flat from a jump: a hard **clunk**, then a metallic **rattle** as the shocks top out. Land
+   from a big air and the frame **creaks** a beat later.
+5. Take a hard landing that does not bottom out: a dull **knock**, clearly smaller than a clunk.
+6. In the air: the crowd rises under the engine (two layers — murmur + voices).
+7. Credit a big air: the stadium horn. A backflip: air horn, then a long one for a double.
+8. Two-wheel save: the crowd **gasp** first, then the noise.
+9. Land on the lid: the crowd **deflates** and no horn. Run the clock out: chime, roar, nothing
+   deflated.
+10. Menu and countdown: silence from the crowd and the PA.
+11. Onboard camera: the tyres go dull and loud, the crowd and the PA go distant and small.
+
+## 7. Re-running the measurements
+
+The verification harness was a static page at `public/audio/harness.html` (deleted after the pass so
+nothing test-shaped ships in the bundle). To rebuild it: a page with `<base href="/">`, no Vite HMR
+client, that
+`await import('/src/audio.ts?t=' + Date.now())`, builds `new EngineAudio()` per scenario,
+`prepareOffline(ctx, { worklet, samples })` on an `OfflineAudioContext`, drives
+`update()` + `setRun()` at `ctx.suspend()` points every 1/60 s, renders, and reports peak / RMS /
+clip count / octave bands. Two things it needs that are easy to miss: an `engineOff` mode
+(`E.engMix.disconnect()`) because the world layer is 10-20 dB under the engine and cannot be
+measured in the full mix, and scenarios with the engine muted for every individual sound. The
+batching trick matters too — a `js()` evaluation times out at 5 s, so fire a batch into
+`window.__RES` and poll.

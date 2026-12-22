@@ -922,6 +922,25 @@ export interface TruckTelemetry {
   contact: boolean[];
   airTime: number;
   wheelSlip: number[];
+  /**
+   * What each contacting wheel is rolling on, 2 bits per wheel (shift 0/2/4/6):
+   *   0 = the dirt height field (the terrain collider),
+   *   1 = a hard collider that is not the dirt (concrete pad, prop, ramp sheet),
+   *   2 = a free body — a crush wreck's sheet metal.
+   * Packed into one number so this stays allocation-free per frame. Audio only (the tyre layers in
+   * src/audio.ts morph their band with it); nothing in the physics reads it.
+   */
+  surfaceMask: number;
+  /**
+   * The largest tyre slip ratio this frame: max over the contacting wheels of
+   * |omega*R - forward speed| / max(3, |forward speed|) — the same number the damage model uses
+   * (see damageSnapshot) — plus the sideways scrub ratio |lateral speed| / max(4, speed).
+   *
+   * It exists because `wheelSlip` above reads Jolt's mLongitudinalSlip / mLateralSlip, which this
+   * binding never writes (measured: 0.00 through a full-throttle launch at 23 mph). A scalar, so
+   * unlike the per-wheel arrays it adds no garbage per frame. Audio only.
+   */
+  slipMax: number;
 }
 
 export interface Truck {
@@ -2436,6 +2455,25 @@ export function createTruck(
   let appliedCg = tuning.cgOffset;
   let cgLive = true;
 
+  /**
+   * What a contacting wheel is standing on (see `TruckTelemetry.surfaceMask`): the terrain height
+   * field (0), a hard static collider that is not the dirt — a concrete pad, a prop, a ramp sheet
+   * (1), or a free body, i.e. a crush wreck's sheet metal (2). Two Jolt reads per contacting wheel
+   * per telemetry() call, and it is the ONLY place the truck asks the physics what is under the
+   * tyres: the audio's tyre layers morph their band with it, nothing in the physics reads it.
+   */
+  const surfaceOfWheel = (w: any): number => {
+    let id: any = null;
+    try { id = w.GetContactBodyID(); } catch { return 0; }
+    if (!id) return 0;
+    try {
+      if (bodyInterface.GetMotionType(id) === Jolt.EMotionType_Dynamic) return 2;
+      const shape = bodyInterface.GetShape(id);
+      if (shape && shape.GetSubType() === Jolt.EShapeSubType_HeightField) return 0;
+      return 1;
+    } catch { return 0; }
+  };
+
   const truck: Truck = {
     root, body, constraint, controller,
     prevPos: new THREE.Vector3(), currPos: new THREE.Vector3(),
@@ -2797,14 +2835,17 @@ export function createTruck(
         wheelWorlds[i].copy(wheelGroups[i].position).applyQuaternion(root.quaternion).add(root.position);
       }
 
-      // axle tubes follow the average wheel position of each end
+      // axle tubes follow the average wheel position of each end (the legacy primitives: hidden
+      // since src/chassisDetail.ts draws the real axles, but they stay correct and cost nothing)
       pAxleF.copy(wheelGroups[0].position).add(wheelGroups[1].position).multiplyScalar(0.5);
       pAxleR.copy(wheelGroups[2].position).add(wheelGroups[3].position).multiplyScalar(0.5);
       for (let end = 0; end < 2; end++) {
         const a = wheelGroups[end * 2], b = wheelGroups[end * 2 + 1];
         const c = end === 0 ? pAxleF : pAxleR;
         axles[end].position.copy(c);
-        axles[end].rotation.z = Math.atan2(b.position.y - a.position.y, TRUCK.track);
+        // `a` is the +X hub, so the tube's +X end rises when a.y > b.y: atan2(b - a) was the
+        // same roll with the sign the wrong way round, which pushed both ends off their hubs
+        axles[end].rotation.z = Math.atan2(a.position.y - b.position.y, TRUCK.track);
       }
       // coilover springs: frame rail -> wheel hub, stretched to live length
       for (let i = 0; i < 4; i++) {
@@ -2835,8 +2876,20 @@ export function createTruck(
 
       // detailed chassis (src/chassisDetail.ts): the shock shafts, bypass shocks, axles, 4-links
       // and steering rams follow the same live numbers the physics is running on
-      for (let i = 0; i < 4; i++) chassisTel.suspIn[i] = constraint.GetWheel(i).GetSuspensionLength() / 0.0254;
-      chassisDetail.update(chassisTel, 1 / 60, constraint.GetWheel(WHEEL_FL).GetSteerAngle());
+      for (let i = 0; i < 4; i++) {
+        const w = constraint.GetWheel(i);
+        chassisTel.suspIn[i] = w.GetSuspensionLength() / 0.0254;
+        // each wheel's OWN steer angle: the fronts differ when a tie rod has snapped (the wander
+        // src/damage.ts adds), the rears carry the 4WS / CRAB offset
+        chassisTel.steer[i] = w.GetSteerAngle();
+        // A wheel that has come off is THROWN OUTBOARD above: its hub group is no longer the
+        // place the axle attaches, so hand over `undefined` and let the detail rebuild that hub
+        // from the collapsed travel instead of dragging the tube out after the loose tyre.
+        chassisTel.hub[i] = damage.wheelLost[i] ? undefined : wheelGroups[i].position;
+      }
+      // a bent 4-link skews the rear HOUSING itself (both rear wheels toe with it)
+      chassisTel.linkSteer = damage.linkSteer;
+      chassisDetail.update(chassisTel, 1 / 60, chassisTel.steer[WHEEL_FL]);
     },
 
     telemetry(): TruckTelemetry {
@@ -2844,30 +2897,45 @@ export function createTruck(
       const speed = Math.hypot(v.GetX(), v.GetY(), v.GetZ());
       const eng = controller.GetEngine();
       const trans = controller.GetTransmission();
+      // signed speed along the body's +Z (forward) axis — reverse must read negative so the
+      // brake-vs-reverse logic in inputs.ts does not brake a reversing truck
+      const q = body.GetRotation();
+      const qx = q.GetX(), qy = q.GetY(), qz = q.GetZ(), qw = q.GetW();
+      const fx = 2 * (qx * qz + qw * qy);
+      const fy = 2 * (qy * qz - qw * qx);
+      const fz = 1 - 2 * (qx * qx + qy * qy);
+      const fwdMps = v.GetX() * fx + v.GetY() * fy + v.GetZ() * fz;
+      // sideways speed (body +X): a truck sliding its flank through the dirt is scrubbing too
+      const rx = 1 - 2 * (qy * qy + qz * qz);
+      const ry = 2 * (qx * qy + qw * qz);
+      const rz = 2 * (qx * qz - qw * qy);
+      const latMps = v.GetX() * rx + v.GetY() * ry + v.GetZ() * rz;
+      const slipDenom = Math.max(3, Math.abs(fwdMps));
+      let slipMax = Math.min(4, Math.abs(latMps) / Math.max(4, speed));
       const suspIn: number[] = [];
       const contact: boolean[] = [];
       const slip: number[] = [];
+      let surfaceMask = 0;
       for (let i = 0; i < 4; i++) {
         const w = constraint.GetWheel(i);
         suspIn.push((w.GetSuspensionLength() / 0.0254));
-        contact.push(w.HasContact());
+        const touching = w.HasContact();
+        contact.push(touching);
+        // Jolt's own slip getters are dead in this binding (always 0), so the slip ratio is the
+        // one the damage model computes: tyre surface speed against road speed.
         slip.push(Math.abs(w.mLongitudinalSlip ?? 0) + Math.abs(w.mLateralSlip ?? 0));
+        if (touching) {
+          surfaceMask |= surfaceOfWheel(w) << (i * 2);
+          const sr = Math.abs((w.GetAngularVelocity() * wheelSettings[i].mRadius - fwdMps) / slipDenom);
+          if (sr > slipMax) slipMax = sr;
+        }
       }
       return {
         speedMph: speed * 2.23694,
-        fwdMps: (() => {
-          // signed speed along the body's +Z (forward) axis — reverse must read negative so the
-          // brake-vs-reverse logic in inputs.ts does not brake a reversing truck
-          const q = body.GetRotation();
-          const qx = q.GetX(), qy = q.GetY(), qz = q.GetZ(), qw = q.GetW();
-          const fx = 2 * (qx * qz + qw * qy);
-          const fy = 2 * (qy * qz - qw * qx);
-          const fz = 1 - 2 * (qx * qx + qy * qy);
-          return v.GetX() * fx + v.GetY() * fy + v.GetZ() * fz;
-        })(),
+        fwdMps,
         rpm: eng.GetCurrentRPM(),
         gear: trans.GetCurrentGear(),
-        suspIn, contact, airTime: 0, wheelSlip: slip,
+        suspIn, contact, airTime: 0, wheelSlip: slip, surfaceMask, slipMax,
       };
     },
   };
@@ -2923,7 +2991,18 @@ export function createTruck(
   });
   root.add(chassisDetail.group);
   /** Live suspension lengths handed to the detail each frame (reused, no allocation). */
-  const chassisTel = { suspIn: [0, 0, 0, 0], contact: [false, false, false, false] };
+  const chassisTel = {
+    suspIn: [0, 0, 0, 0],
+    contact: [false, false, false, false],
+    // the hub attach points ARE the transforms the wheels are drawn with, so the axles are posed
+    // in exactly the frame the tyres sit in. Rewritten in place every frame (no allocation) and
+    // left undefined for a corner whose tyre has come off — see updateWheels().
+    hub: [undefined, undefined, undefined, undefined] as (THREE.Vector3 | undefined)[],
+    /** Per-wheel steer angle, radians, + = left (FL, FR, BL, BR). */
+    steer: [0, 0, 0, 0],
+    /** Bent 4-link: the rear housing's own skew. */
+    linkSteer: 0,
+  };
   const legacyChassis = new Set<THREE.Object3D>([...springs, ...links[0], ...links[1], ...shafts, ...axles]);
   for (const c of root.children) {
     // every unnamed mesh on the root is one of the legacy chassis primitives built above

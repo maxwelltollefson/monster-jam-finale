@@ -24,6 +24,22 @@
  * Public API is unchanged: start(), resume(), update(rpm, throttle, speedMph, running),
  * impact(strength, kind), scrub(amount), bottomOut(), cheer(amount, dur). Added: setCameraMode().
  *
+ * THE WORLD LAYER (see public/audio/NOTES.md §"The world layer")
+ * ------------------------------------------------------------------
+ * The engine is only one side of the mix. The rest of the world is built from BAKED buffers
+ * (`src/audioWorld.ts`) — tyre scrub keyed by the surface under each wheel, a suspension clunk /
+ * rattle / knock / creak set, a murmur bed with reactions (gasp / roar / ohhh) and the stadium PA
+ * (air horn, horn, chime, bell, mic squelch). Because each sound carries its own envelope inside
+ * its buffer, a reaction is one BufferSource + one Gain: the persistent graph grows by 5 nodes and
+ * two overlapping reactions can never fight over one AudioParam.
+ *   - `update()` owns the continuous half (surface, scrub, spray, bottom-out, crowd beds) from the
+ *     per-frame telemetry: `surfaceMask`, `slipMax` and `suspIn` are read straight off
+ *     TruckTelemetry (src/truck.ts), so there is no new physics query and no allocation.
+ *   - `setRun(phase, stats, timer, rolloverReason)` — called once a frame by main.ts — owns the
+ *     event half: the judges' move log keys the crowd and the PA, and both are gated on
+ *     `phase === 'running'`, so the menu and the countdown are silent.
+ *   - `crush(n)` comes from main.ts's crush events; `impact()` adds the creak on heavy landings.
+ *
  * CAMERA MODES (research + measured numbers in public/audio/NOTES.md)
  * ------------------------------------------------------------------
  * The engine is mixed through one of two insert chains, crossfaded over 120 ms when the camera
@@ -45,6 +61,7 @@ import {
   EngineVoice, EngineSpec,
 } from './audioEngine';
 import { SampleBank, loadSampleBank } from './audioSamples';
+import { WORLD_RECIPES, crowdRate, WorldBank } from './audioWorld';
 
 /** Flavour for impact(): loose dirt thud (default) or a metallic chassis clang. */
 export type ImpactKind = 'dirt' | 'metal';
@@ -58,6 +75,38 @@ export interface EngineExtra {
   /** Per-wheel slip magnitude, used for the dirt rumble grain. */
   wheelSlip?: number[];
   airTime?: number;
+  /** Per-wheel suspension length in INCHES (TruckTelemetry.suspIn). Drives bottom-out/knock. */
+  suspIn?: number[];
+  /**
+   * What each wheel is rolling on, 2 bits per wheel (0 = the dirt height field, 1 = a hard
+   * collider — concrete/prop/ramp sheet, 2 = a crush wreck's sheet metal). Packed into one number
+   * so the per-frame telemetry stays allocation-free. See src/truck.ts telemetry().
+   */
+  surfaceMask?: number;
+  /**
+   * Largest tyre slip ratio this frame (TruckTelemetry.slipMax). This is the signal the tyre layer
+   * really keys off: `wheelSlip` above is Jolt's own mLongitudinalSlip, which this binding leaves
+   * at 0 — measured 0.00 through a full-throttle launch — so a slip layer built on it would never
+   * have made a sound in the game. `wheelSlip` is still read as a fallback.
+   */
+  slipMax?: number;
+}
+
+/**
+ * The run telemetry the crowd and the PA react to — the SAME numbers that drive judging, handed
+ * over by reference once a frame (main.ts: `audio.setRun(game.phase, game.stats, ...)`). Nothing
+ * here is copied: the move log is read by length and the counters are scalars.
+ */
+export interface RunTelemetry {
+  moves: Array<{ id: string; family: string; pts?: number; tier?: number; name?: string }>;
+  airTime?: number;
+  airTotal?: number;
+  saves?: number;
+  bigSaves?: number;
+  backflips?: number;
+  frontFlips?: number;
+  barrelRolls?: number;
+  obstacleHits?: number;
 }
 
 export interface AudioDebug extends UnlockDebug {
@@ -99,6 +148,41 @@ export interface AudioDebug extends UnlockDebug {
   grind: number;
   /** Misfire level the damage model last asked for (0..1). */
   sputter: number;
+  // ---- world layer (crowd / PA / tyre surface / suspension) ----
+  /** Wheel sites on each material at the last update: [dirt, hard, metal] fractions (sum 1). */
+  surface: number[];
+  /** The scrub-hiss bus gain and band centre the last update asked for. */
+  hissGain: number;
+  hissHz: number;
+  /** The loose-dirt spray loop gain and rate. */
+  sprayGain: number;
+  sprayRate: number;
+  /** Crowd bed gains (murmur, voices), the smoothed interest and the boost from big moments. */
+  murmurGain: number;
+  swellGain: number;
+  crowdInterest: number;
+  crowdBoost: number;
+  /** Seconds airborne right now, at the last update. */
+  airTime: number;
+  /** Suspension: the biggest compression velocity (in/s) and the closest approach to the stop (in). */
+  compInPerS: number;
+  nearStopIn: number;
+  /** Transient world voices fired (crowd reactions + PA + clunks + crunches), by kind. */
+  worldVoices: number;
+  crowdEvents: number;
+  paCalls: number;
+  lastPa: string;
+  crushes: number;
+  crushesChained: number;
+  /** True while a run is live: the crowd and the PA only ever sound then. */
+  runLive: boolean;
+  /** Milliseconds spent baking world buffers so far (lazy, off the boot path). */
+  worldBakeMs: number;
+  /** Persistent nodes in the live graph: the built graph plus the lazily added beds/spray. */
+  persistentNodes: number;
+  /** World buffers baked so far, and their names. */
+  worldBuffers: number;
+  worldBufferNames: string[];
   built: boolean;
 }
 
@@ -156,6 +240,27 @@ function makeSoftKneeCurve(knee: number, ceiling: number, n = KNEE_N) {
 export const CAM_XFADE = 0.12;
 /** How often the camera mode is polled out of `__MJ.state()` (state() allocates, so not per frame). */
 const CAM_POLL_S = 0.25;
+
+// ------------------------------------------------------------------ world layer ---
+
+/** The bump stop, in inches: TRUCK.suspMin (0.20 m) — what `TruckTelemetry.suspIn` counts up from. */
+const SUSP_STOP_IN = 7.874;
+/**
+ * Suspension compression velocity (in/s, read off TruckTelemetry.suspIn frame to frame) that counts
+ * as a bottom-out, and as a harsh compression that stops short of the stop.
+ *
+ * Measured live (`__MJ.truck.telemetry().suspIn`, per frame): driving over a crush car peaks at
+ * 113 in/s; a 12 m free drop onto the pad peaks at 1074 in/s with the wheels 2.0 in PAST the stop
+ * (suspIn 5.86 against the 7.874 stop) and spends 20+ frames above 95 in/s; at rest it reads
+ * 1.7 in/s. So 45 in/s AT the stop is a real bottom-out, and 150 in/s mid-travel is a genuinely
+ * harsh compression rather than just a busy landing.
+ */
+const BOTTOM_IN_S = 45;
+const KNOCK_IN_S = 150;
+/** Seconds between two PA calls of the same weight — the PA never becomes a stream of horns. */
+const PA_MIN_GAP = 1.35;
+/** Crushes inside this many seconds count as one chain (the PA calls a crush chain). */
+const CRUSH_CHAIN_S = 1.6;
 
 // ------------------------------------------------------------------ camera mixes ---
 
@@ -368,8 +473,6 @@ export class EngineAudio {
   private rumbleGain!: GainNode;
   private windBp!: BiquadFilterNode;
   private windGain!: GainNode;
-  private crowdGain!: GainNode;
-  private crowdFilter!: BiquadFilterNode;
   private limitOsc!: OscillatorNode;
   private limitDepth!: GainNode;
   private limitPitchDepth!: GainNode;
@@ -395,6 +498,68 @@ export class EngineAudio {
   private dmgSputter = 0;
   /** Backfire pops fired since boot (the damage model's bangs). */
   private backfireCount = 0;
+
+  // ---- world layer: crowd, PA, tyre surface, suspension (buffers from src/audioWorld.ts) ----
+  /** Baked AudioBuffers, keyed by recipe name. Baked lazily on FIRST USE, never at boot. */
+  private worldBuf: { [k: string]: AudioBuffer } = {};
+  /** Total ms spent baking world buffers so far (reported by debug()). */
+  private worldBakeMs = 0;
+  /** Transient world voices (crowd reactions, PA stingers, clunks, crunches) fired since boot. */
+  private worldVoices = 0;
+  /** Crowd bed: two looping buffers (murmur + voices) whose gains are the reaction envelope. */
+  private bedBuilt = false;
+  private murmurSrc!: AudioBufferSourceNode;
+  private murmurGain!: GainNode;
+  private swellSrc!: AudioBufferSourceNode;
+  private swellGain!: GainNode;
+  /** Tyre surface layer: rolling/scrub hiss + the loose-dirt spray loop. */
+  private tyreSrc!: AudioBufferSourceNode;
+  private hissBp!: BiquadFilterNode;
+  private hissGain!: GainNode;
+  private spraySrc!: AudioBufferSourceNode;
+  private sprayGain!: GainNode;
+  /** Suspension memory: last travel per wheel (inches), and per-wheel event arming clocks. */
+  private prevSusp: number[] = [-1, -1, -1, -1];
+  private prevSuspT = 0;
+  private bottomAt: number[] = [0, 0, 0, 0];
+  private knockAt: number[] = [0, 0, 0, 0];
+  private lastBottomIn = 0;
+  private lastCompIn = 0;
+  /** Global (not per-wheel) gates: one clunk per 0.11 s, one knock per 0.10 s. */
+  private hitGateAt = 0;
+  private knockGateAt = 0;
+  /** Run gating: the crowd and the PA only ever sound while a run is live. */
+  private runLive = false;
+  private runPhase = 'menu';
+  private runSeenMoves = 0;
+  private runTimer = Number.POSITIVE_INFINITY;
+  /** Seconds airborne (integrated from the wheel contact flags) and the smoothed crowd interest. */
+  private airT = 0;
+  private airPeak = 0;
+  private groundedPrev = 1;
+  private crowdInterest = 0;
+  private crowdBoost = 0;
+  private crowdTarget = 0;
+  private swellTarget = 0;
+  /** Per-surface wheel weights at the last update (dirt / hard / metal), for debug(). */
+  private surfW: [number, number, number] = [1, 0, 0];
+  /** PA / crowd accounting. */
+  private paAt = 0;
+  private paLastPriority = 0;
+  private paLastAt = 0;
+  private paCalls = 0;
+  private crowdEvents = 0;
+  private crushes = 0;
+  private crushChain = 0;
+  private crushChainAt = 0;
+  private lastPa = '';
+  /** Rate limiter for the world one-shots (separate from the engine crackle budget). */
+  private worldStamps: number[] = [];
+  private worldShots = 0;
+  /** Frame clock for the audio-side dt (the update() signature carries no dt). */
+  private lastUpdateT = 0;
+  /** TIME'S UP is called once per run. */
+  private timerCalled = false;
 
   constructor(spec: EngineSpec = V8_CROSS) {
     this.engineSpec = spec;
@@ -804,17 +969,33 @@ export class EngineAudio {
     this.transOsc.start();
 
     // ---- tyres on the deformable dirt ----
+    // One noise source feeds three bands: the low rumble of a 66-inch tyre rolling on dirt, the
+    // mid "hiss" of the tread scrubbing (whose centre and Q MORPH with the surface each wheel is
+    // actually on — dirt, a hard prop, or a wreck's sheet metal), and the spray loop below.
+    this.tyreSrc = noiseSrc(0.8, 1.1);
     this.rumbleLp = ctx.createBiquadFilter();
     this.rumbleLp.type = 'lowpass';
     this.rumbleLp.frequency.value = 190;
     this.rumbleLp.Q.value = 0.9;
     this.rumbleGain = ctx.createGain();
     this.rumbleGain.gain.value = 0;
-    noiseSrc(0.8, 1.1).connect(this.rumbleLp);
+    this.tyreSrc.connect(this.rumbleLp);
     this.rumbleLp.connect(this.rumbleGain);
     this.rumbleGain.connect(this.engBus);
     // tyres grinding at the dirt through the floor pan: cabin-only tap
     this.rumbleGain.connect(this.camMech);
+
+    // ---- surface scrub hiss (rolling creep -> wheelspin roar, brighter on hard ground) ----
+    this.hissBp = ctx.createBiquadFilter();
+    this.hissBp.type = 'bandpass';
+    this.hissBp.frequency.value = 1150;
+    this.hissBp.Q.value = 0.9;
+    this.hissGain = ctx.createGain();
+    this.hissGain.gain.value = 0;
+    this.tyreSrc.connect(this.hissBp);
+    this.hissBp.connect(this.hissGain);
+    this.hissGain.connect(this.engBus);
+    this.hissGain.connect(this.camMech);          // tread song through the floor pan
 
     // ---- wind: air time and speed ----
     this.windBp = ctx.createBiquadFilter();
@@ -827,16 +1008,10 @@ export class EngineAudio {
     this.windBp.connect(this.windGain);
     this.windGain.connect(this.engBus);
 
-    // ---- crowd bed ----
-    this.crowdFilter = ctx.createBiquadFilter();
-    this.crowdFilter.type = 'bandpass';
-    this.crowdFilter.frequency.value = 620;
-    this.crowdFilter.Q.value = 0.6;
-    this.crowdGain = ctx.createGain();
-    this.crowdGain.gain.value = 0.05;
-    noiseSrc(0.7, 1.6).connect(this.crowdFilter);
-    this.crowdFilter.connect(this.crowdGain);
-    this.crowdGain.connect(this.engBus);
+    // ---- crowd: the two looping beds (murmur + voices) are built on the first run ----
+    // (buildCrowdBed: two AudioBufferSourceNodes + two Gains. The old noise-swell crowd was 3
+    //  nodes and could only swell; this is 4 and can murmur, rise, and hand off to baked
+    //  reactions — see src/audioWorld.ts for why the reactions are buffers and not filter chains.)
 
     // the camera mix the graph starts in (exterior: chase is the default camera)
     this.applyCamera(this.camKind, ctx.currentTime, 0);
@@ -953,6 +1128,12 @@ export class EngineAudio {
     const ctx = this.graphCtx ?? this.unlock.ctx;
     if (!this.built || !ctx) return;
     const t = ctx.currentTime;
+    // Frame delta off the audio clock (no dt argument in this API, and the audio clock is the one
+    // everything else here is scheduled on). Clamped: a tab that was parked for a second must not
+    // read as one enormous suspension velocity.
+    let dt = t - this.lastUpdateT;
+    if (!(dt > 0) || dt > 0.2) dt = 1 / 60;
+    this.lastUpdateT = t;
     const r = rpm > 1 ? rpm : 1;
     const thr = clamp01(throttle || 0);
     const sp = speedMps > 0 ? speedMps : 0;
@@ -1057,23 +1238,29 @@ export class EngineAudio {
       for (let i = 0; i < contact.length; i++) if (contact[i]) c++;
       grounded = c / contact.length;
     }
-    let slip = 0;
-    const slips = extra?.wheelSlip;
-    if (slips && slips.length) {
-      for (let i = 0; i < slips.length; i++) { const v = slips[i] || 0; if (v > slip) slip = v; }
-      slip = clamp01(slip);
+    // slip: the truck's own slip ratio first (TruckTelemetry.slipMax — Jolt's slip getters are
+    // dead in this binding), the legacy per-wheel array only as a fallback
+    let slip = clamp01(extra?.slipMax || 0);
+    if (!(slip > 0)) {
+      const slips = extra?.wheelSlip;
+      if (slips && slips.length) {
+        for (let i = 0; i < slips.length; i++) { const v = slips[i] || 0; if (v > slip) slip = v; }
+        slip = clamp01(slip);
+      }
     }
     const roll = clamp01(sp / 16);
     this.rumbleGain.gain.setTargetAtTime(grounded * (0.02 + 0.09 * roll + 0.05 * slip * roll), t, 0.1);
     this.rumbleLp.frequency.setTargetAtTime(120 + 150 * roll + 220 * slip, t, 0.1);
+
+    // ---- the world layer: surface scrub, suspension, crowd (see updateWorld) ----
+    this.updateWorld(t, dt, sp, grounded, contact, slip, extra);
 
     // ---- wind: speed plus air time ----
     const air = contact && contact.length ? grounded < 0.25 : false;
     this.windGain.gain.setTargetAtTime(0.004 + 0.05 * clamp01(sp / 30) + (air ? 0.035 : 0), t, 0.25);
     this.windBp.frequency.setTargetAtTime(420 + 320 * clamp01(sp / 30) + (air ? 260 : 0), t, 0.3);
 
-    // ---- crowd ----
-    this.crowdGain.gain.setTargetAtTime(0.04 + Math.min(0.05, sp * 0.002), t, 0.4);
+    // ---- crowd: the bed gains are driven inside updateWorld above (the two looping beds) ----
 
     // ---- exhaust pops on the native path: the same EVENT model the worklet's own pop layer
     // uses (it owns this whenever the worklet is live), so the two backends sound alike. ----
@@ -1242,6 +1429,495 @@ export class EngineAudio {
     this.backfireCount += n;
   }
 
+  // ------------------------------------------------------------------ world layer ---
+
+  /**
+   * Bake (once) and cache the AudioBuffer for a world sound. Lazily, on FIRST USE: the crowd beds
+   * are baked when a run starts, a PA stinger the first time that call fires, so nothing is baked
+   * inside the unlock gesture and no single frame pays more than one buffer (measured per-buffer
+   * bake times are in `public/audio/NOTES.md`; the whole bank is ~120 ms, the worst single sound
+   * 31 ms).
+   */
+  private worldBuffer(kind: keyof WorldBank): AudioBuffer | null {
+    const ctx = this.graphCtx;
+    if (!ctx) return null;
+    const cached = this.worldBuf[kind];
+    if (cached) return cached;
+    const rate = crowdRate(ctx.sampleRate);
+    const t0 = typeof performance === 'undefined' ? 0 : performance.now();
+    const data = WORLD_RECIPES[kind](rate);
+    const buf = ctx.createBuffer(1, data.length, rate);
+    buf.getChannelData(0).set(data);
+    this.worldBuf[kind] = buf;
+    if (t0) this.worldBakeMs += performance.now() - t0;
+    return buf;
+  }
+
+  /** Build the two looping crowd beds (built once, on the first run, never at boot). */
+  private buildCrowdBed(ctx: BaseAudioContext): void {
+    if (this.bedBuilt || !this.engBus) return;
+    const murmur = this.worldBuffer('murmur');
+    const swell = this.worldBuffer('swell');
+    if (!murmur || !swell) return;
+    this.bedBuilt = true;
+    const t = ctx.currentTime;
+    this.murmurSrc = ctx.createBufferSource();
+    this.murmurSrc.buffer = murmur;
+    this.murmurSrc.loop = true;
+    this.murmurGain = ctx.createGain();
+    this.murmurGain.gain.value = 0;
+    this.murmurSrc.connect(this.murmurGain);
+    this.murmurGain.connect(this.engBus);
+    this.murmurSrc.start(t, 0);
+    this.swellSrc = ctx.createBufferSource();
+    this.swellSrc.buffer = swell;
+    this.swellSrc.loop = true;
+    this.swellGain = ctx.createGain();
+    this.swellGain.gain.value = 0;
+    this.swellSrc.connect(this.swellGain);
+    this.swellGain.connect(this.engBus);
+    this.swellSrc.start(t, murmur.duration % swell.duration);
+  }
+
+  /**
+   * The loose-dirt spray loop (the rooster tails), built on the first slip — 2 nodes, and only
+   * when a tyre actually breaks traction, so a truck that never spins pays nothing for it.
+   */
+  private ensureSpray(ctx: BaseAudioContext): void {
+    if (this.spraySrc || !this.engBus) return;
+    const spray = this.worldBuffer('spray');
+    if (!spray) return;
+    this.spraySrc = ctx.createBufferSource();
+    this.spraySrc.buffer = spray;
+    this.spraySrc.loop = true;
+    this.sprayGain = ctx.createGain();
+    this.sprayGain.gain.value = 0;
+    this.spraySrc.connect(this.sprayGain);
+    this.sprayGain.connect(this.engBus);
+    this.spraySrc.start(ctx.currentTime, 0);
+  }
+
+  /**
+   * Fire one baked world sound: ONE AudioBufferSourceNode + ONE GainNode, disposed when it ends.
+   * The envelope, the formant glide and the internal chorus are all inside the buffer, so a
+   * reaction costs two transient nodes and zero AudioParam automation — which is also why two
+   * overlapping reactions can never fight over a parameter (no pumping).
+   */
+  private worldVoice(kind: keyof WorldBank, gain: number, when = 0, rate = 1): boolean {
+    const ctx = this.graphCtx;
+    if (!ctx || !this.built || !this.engBus) return false;
+    if (!(gain > 0.0005)) return false;
+    const buf = this.worldBuffer(kind);
+    if (!buf) return false;
+    const t = ctx.currentTime + when;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = rate;
+    const g = ctx.createGain();
+    g.gain.value = gain;
+    src.connect(g);
+    g.connect(this.engBus);
+    src.start(t);
+    src.stop(t + buf.duration / Math.max(0.25, rate) + 0.04);
+    this.dispose(src, g);
+    this.worldVoices++;
+    return true;
+  }
+
+  /** World one-shot budget: 6 voices per 400 ms, separate from the engine crackle budget. */
+  private allowWorldShot(): boolean {
+    const now = typeof performance === 'undefined' ? Date.now() : performance.now();
+    const stamps = this.worldStamps;
+    while (stamps.length && now - stamps[0] > 400) stamps.shift();
+    if (stamps.length >= 6) return false;
+    stamps.push(now);
+    this.worldShots++;
+    return true;
+  }
+
+  /**
+   * Per-frame world layer, fed from the same telemetry as the engine.
+   * @param t audio clock, @param dt frame delta, @param sp speed m/s, @param grounded 0..1 contact
+   * @param contact per-wheel contact, @param slip 0..1 max slip, @param extra full telemetry
+   */
+  private updateWorld(
+    t: number, dt: number, sp: number, grounded: number,
+    contact: boolean[] | undefined, slip: number, extra: EngineExtra | undefined,
+  ): void {
+    // ---- 1. surface: what each wheel is on, as a weight per material -----------------------
+    let wDirt = 0, wHard = 0, wMetal = 0;
+    const mask = (extra?.surfaceMask ?? 0) | 0;
+    if (contact && contact.length) {
+      for (let i = 0; i < contact.length; i++) {
+        if (!contact[i]) continue;
+        const s = (mask >> (i * 2)) & 3;
+        if (s === 2) wMetal++; else if (s === 1) wHard++; else wDirt++;
+      }
+    } else {
+      wDirt = 1;
+    }
+    const wSum = wDirt + wHard + wMetal;
+    if (wSum > 0) {
+      this.surfW[0] = wDirt / wSum;
+      this.surfW[1] = wHard / wSum;
+      this.surfW[2] = wMetal / wSum;
+    }
+
+    // ---- 2. tyre scrub hiss + loose-dirt spray -------------------------------------------
+    // The hiss is the tread scrubbing the SURFACE, so the surface moves its centre and Q:
+    //   dirt   ~1.15 kHz, wide, soft   — a dull scrub
+    //   hard   ~2.70 kHz, Q 2.4        — a tighter, drier scrape (concrete / a prop's deck)
+    //   metal  ~1.85 kHz, Q 1.7        — a rougher edge (a wreck's sheet metal)
+    // The spray loop exists only on loose dirt, and only when the tyre is slipping: it is the
+    // rooster tail. Its playbackRate follows the wheels so the grain rate follows the tyre.
+    const hissFreq = 1150 * this.surfW[0] + 2700 * this.surfW[1] + 1850 * this.surfW[2];
+    const hissQ = 0.9 * this.surfW[0] + 2.4 * this.surfW[1] + 1.7 * this.surfW[2];
+    const surfTone = 0.62 * this.surfW[1] + 1.15 * this.surfW[2];      // hard/metal are louder per unit
+    const creep = clamp01(sp / 3.5);                                  // low-speed creep is audible
+    const rollHiss = clamp01(sp / 18);
+    // Levels measured with the engine muted (harness scenarios w_creep / w_roll /
+    // w_wheelspin_*): 0.008/0.020/0.115 put the whole layer 18-21 dB under the engine, i.e.
+    // inaudible. Scaled x3.2 / x2.2 / x2.8: creep -48.7 -> -38.5 dBFS, rolling -37.2 -> -30.9,
+    // wheelspin -33.9 -> -26.6 against an engine that sits at -19.5 (rolling) and -14.0 (spin).
+    const hissLevel = grounded * (
+      0.090 * creep                                          // creep
+      + 0.080 * rollHiss                                     // rolling hiss
+      + 0.420 * slip * (0.45 + 0.55 * rollHiss)              // scrub / wheelspin roar
+    ) * (1 + surfTone * 0.5);
+    if (this.hissGain) {
+      this.hissGain.gain.setTargetAtTime(hissLevel, t, 0.06);
+      this.hissBp.frequency.setTargetAtTime(clamp(hissFreq + 700 * slip, 300, 6500), t, 0.09);
+      this.hissBp.Q.setTargetAtTime(clamp(hissQ + 0.9 * slip, 0.5, 4.5), t, 0.12);
+    }
+    if (this.sprayGain) {
+      const spray = grounded * this.surfW[0] * clamp01(slip * 1.6) * (0.35 + 0.65 * rollHiss);
+      this.sprayGain.gain.setTargetAtTime(0.55 * spray, t, 0.07);
+      this.spraySrc.playbackRate.setTargetAtTime(clamp(0.55 + sp * 0.06 + slip * 0.9, 0.4, 2.6), t, 0.12);
+    } else if (slip > 0.25 && this.graphCtx) {
+      this.ensureSpray(this.graphCtx);              // first slip bakes + wires the spray loop
+    }
+
+    // ---- 3. suspension: bottom-out clunks, compression knocks -------------------------------
+    const susp = extra?.suspIn;
+    let compMax = 0;
+    let nearStop = 0;
+    if (susp && susp.length === 4 && this.prevSuspT > 0) {
+      for (let i = 0; i < 4; i++) {
+        const len = susp[i];
+        const prev = this.prevSusp[i];
+        this.prevSusp[i] = len;
+        if (!(prev > 0)) continue;
+        const vel = (len - prev) / dt;                 // inches per second
+        const comp = -vel;                             // + = compressing
+        if (comp > compMax) compMax = comp;
+        const over = len - SUSP_STOP_IN;               // inches above the bump stop
+        if (over < 1.8 && (nearStop === 0 || over < nearStop)) nearStop = over;
+        if (comp > 12 && t >= this.bottomAt[i]) {
+          if (over < 1.8 && comp > BOTTOM_IN_S) {
+            // bottomed out: the axle has reached the stop. A truck landing flat on all four
+            // stops fires ONE clunk: the gates below space the rest out by 0.11 s, which reads
+            // as a staggered double hit instead of one four-times-louder bang.
+            this.bottomAt[i] = t + 0.30;
+            if (t >= this.hitGateAt) {
+              this.hitGateAt = t + 0.11;
+              this.bottomOut(clamp(comp / 260, 0.35, 1));
+            }
+          } else if (over >= 1.8 && comp > KNOCK_IN_S) {
+            // harsh compression that stops short of the stop: a duller knock. Never on top of a
+            // bottom-out — that is the same hit, and the clunk already owns it.
+            this.knockAt[i] = t + 0.16;
+            if (t >= this.knockGateAt && t >= this.hitGateAt + 0.25) {
+              this.knockGateAt = t + 0.18;
+              this.knock(clamp(comp / 520, 0.25, 0.8));
+            }
+          }
+        }
+      }
+    } else if (susp && susp.length === 4) {
+      for (let i = 0; i < 4; i++) this.prevSusp[i] = susp[i];
+    }
+    this.prevSuspT = t;
+    this.lastCompIn = compMax;
+    this.lastBottomIn = nearStop;
+
+    // ---- 4. crowd interest: air time, speed, and recent big moments ------------------------
+    // Tracked here (from the wheel contacts) so the swell follows the truck frame by frame, then
+    // handed to the bed as a slow target — nothing is stepped at frame rate, so nothing pumps.
+    const airborne = contact && contact.length ? grounded < 0.25 : false;
+    if (airborne) {
+      this.airT += dt;
+      if (this.airT > this.airPeak) this.airPeak = this.airT;
+      this.crowdBumpNow(dt, 0.35);                    // the crowd starts to rise in the air
+    } else if (this.groundedPrev < 0.5 && airborne === false) {
+      // landing: the longer they were up, the bigger the reaction
+      if (this.airT >= 0.55 && this.runLive) {
+        const big = clamp01(this.airT / 1.8);
+        this.crowdBump(0.30 + 0.45 * big);
+        if (this.airT >= 1.15) this.crowdSay('roar', 0.16 + 0.20 * big);
+      }
+      this.airT = 0;
+      this.airPeak = 0;
+    }
+    this.groundedPrev = grounded;
+
+    // decay the boost from big moments (about 3 s), then one smoothed interest value
+    this.crowdBoost = Math.max(0, this.crowdBoost - dt * 0.32);
+    const airNorm = clamp01(this.airT / 1.5);
+    const runOn = this.runLive ? 1 : 0;
+    this.crowdTarget = runOn * clamp01(
+      0.26 + 0.30 * clamp01(sp / 22) + 0.40 * airNorm + 0.75 * this.crowdBoost,
+    );
+    this.swellTarget = runOn * clamp01(0.55 * airNorm + 0.75 * this.crowdBoost);
+    if (this.bedBuilt) {
+      // two to three setTargetAtTime calls a frame, 0.35-0.6 s time constants: a slow envelope
+      const tc = this.runLive ? 0.42 : 0.65;
+      this.murmurGain.gain.setTargetAtTime(0.120 * this.crowdTarget, t, tc);
+      this.swellGain.gain.setTargetAtTime(0.135 * this.swellTarget, t, 0.30);
+      // the murmur bed breathes a little with the truck's speed (a stadium leans in)
+      this.murmurSrc.playbackRate.setTargetAtTime(0.94 + 0.10 * clamp01(sp / 25) + 0.12 * this.crowdBoost, t, 0.6);
+    }
+  }
+
+  /** Raise the crowd's interest; `amount` 0..1, decaying over ~3 s. */
+  private crowdBump(amount: number): void {
+    this.crowdBoost = clamp01(Math.max(this.crowdBoost, amount));
+  }
+
+  /** Same, but for a sustained state (air time): creep up without ever pumping. */
+  private crowdBumpNow(dt: number, rate: number): void {
+    this.crowdBoost = clamp01(this.crowdBoost + dt * rate * 0.35);
+  }
+
+  /** Fire a crowd reaction voice, scaled and rate-limited. */
+  private crowdSay(kind: 'gasp' | 'roar' | 'roarBig' | 'ohhh', gain: number): void {
+    if (!this.runLive) return;
+    if (!this.allowWorldShot()) return;
+    this.crowdEvents++;
+    this.worldVoice(kind, gain, 0, 0.94 + Math.random() * 0.12);
+  }
+
+  /**
+   * Fire a PA / stadium stinger. `priority` (0..1) lets a big call cut a smaller one short — a
+   * backflip is never talked over by a bell — while calls of the same weight are spaced out so the
+   * PA can never turn into a stream of horns.
+   */
+  private paSay(kind: keyof WorldBank, gain: number, priority = 0.5, when = 0): boolean {
+    const ctx = this.graphCtx;
+    if (!ctx || !this.runLive) return false;
+    const t = ctx.currentTime;
+    const sinceCall = t - this.paLastAt;
+    if (t < this.paAt) {
+      // a bigger moment may interrupt a smaller one that is still ringing out
+      if (priority <= this.paLastPriority || sinceCall < 0.55) return false;
+    }
+    this.paAt = t + PA_MIN_GAP;
+    this.paLastAt = t;
+    this.paLastPriority = priority;
+    this.lastPa = kind;
+    this.paCalls++;
+    return this.worldVoice(kind, gain, when, 0.97 + Math.random() * 0.06);
+  }
+
+  // ------------------------------------------------------------------ run telemetry ---
+
+  /**
+   * Run telemetry from the game (src/game.ts) — the SAME numbers the judges score on. main.ts calls
+   * this once a frame next to `audio.update()`:
+   *
+   *   audio.setRun(game.phase, game.stats, game.timer, game.rollover.reason);
+   *
+   * It reads the move log by LENGTH (the log is the judges' own record of what happened: big airs,
+   * backflips, saves, crushes) so every reaction is keyed to a move that was actually credited, and
+   * it never copies or allocates.
+   */
+  setRun(
+    phase: string, stats: RunTelemetry | null, timer = 0, rolloverReason = '',
+  ): void {
+    const ctx = this.graphCtx ?? this.unlock.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const live = phase === 'running';
+    if (phase === 'countdown' && !this.bedBuilt && this.runPhase !== 'countdown') {
+      // Bake + wire the crowd beds on the FIRST countdown frame, not on the frame the run goes
+      // green: the murmur buffer is the most expensive bake in the bank (31 ms measured) and the
+      // countdown is three seconds of the truck standing still.
+      this.buildCrowdBed(ctx);
+    }
+    if (live && !this.runLive) {
+      // a run just went green: reset the log cursor and the reaction state
+      this.runSeenMoves = 0;
+      this.airT = 0;
+      this.airPeak = 0;
+      this.crowdBoost = 0.35;                      // the truck rolls out to a murmur that is there
+      this.crushChain = 0;
+      if (!this.bedBuilt) this.buildCrowdBed(ctx);
+    } else if (!live && this.runLive) {
+      this.onRunEnd(t, phase, rolloverReason);
+    }
+    this.runLive = live;
+    this.runPhase = phase;
+    this.runTimer = timer;
+    if (!live || !stats) return;
+
+    // ---- the move log: every credited move gets its reaction --------------------------------
+    const moves = stats.moves;
+    const n = moves ? moves.length : 0;
+    if (n < this.runSeenMoves) this.runSeenMoves = n;
+    while (this.runSeenMoves < n) {
+      const m = moves[this.runSeenMoves++];
+      if (m) this.onMove(t, m);
+    }
+
+    // ---- the clock: TIME'S UP is a PA call in its own right --------------------------------
+    if (!this.timerCalled && Number.isFinite(timer) && timer <= 0.02) {
+      this.timerCalled = true;
+      this.paSay('chime', 0.26, 0.9);
+      this.paSay('squelch', 0.10, 0.9, 0.02);
+      this.crowdBump(0.9);
+      this.crowdSay('roarBig', 0.36);
+    }
+    if (Number.isFinite(timer) && timer > 0.5) this.timerCalled = false;
+  }
+
+  /** What the move log says, turned into a crowd reaction and (sometimes) a PA call. */
+  private onMove(t: number, m: { id: string; family: string; pts?: number; tier?: number }): void {
+    if (!this.runLive) return;
+    const id = String(m.id || '');
+    const fam = String(m.family || '');
+    // every credited move lifts the room a little, scaled by what it was worth
+    this.crowdBump(clamp(0.14 + (m.pts ?? 8) / 110, 0.14, 0.55));
+
+    if (fam === 'flip') {
+      // backflips / front flips / barrel rolls: the loudest thing in the sport
+      const dbl = id.startsWith('double');
+      if (this.paSay(dbl ? 'airhornLong' : 'airhorn', dbl ? 0.46 : 0.38, dbl ? 1 : 0.85)) {
+        this.paSay('squelch', 0.11, dbl ? 1 : 0.85, -0.02);
+      }
+      this.crowdSay('roarBig', dbl ? 0.52 : 0.40);
+      this.crowdBump(dbl ? 0.95 : 0.75);
+      return;
+    }
+    if (fam === 'air') {
+      const tier = m.tier ?? 1;
+      if (tier >= 1.3) {
+        // huge / monster air
+        this.paSay('horn', 0.27, 0.7);
+        this.crowdSay('roar', 0.26);
+        this.crowdBump(0.6);
+      } else {
+        this.crowdSay('roar', 0.16);
+        if (this.paSay('bell', 0.16, 0.3)) this.crowdBump(0.25);
+      }
+      return;
+    }
+    if (fam === 'save') {
+      // a save is the crowd's gasp plus, for the big ones, the horn
+      this.crowdSay('gasp', id === 'big_save' ? 0.38 : 0.26);
+      if (id === 'big_save') {
+        if (this.paSay('airhorn', 0.32, 0.6)) this.paSay('squelch', 0.10, 0.6, -0.02);
+        this.crowdSay('roar', 0.28);
+      } else if (this.paSay('bell', 0.15, 0.25)) {
+        this.crowdSay('roar', 0.14);
+      }
+      this.crowdBump(0.5);
+      return;
+    }
+    if (fam === 'obstacle') {
+      // a crush chain (two or more wrecks inside CRUSH_CHAIN_S) is a PA moment; a single one is
+      // just the crunch from crush() plus a lift in the room
+      if (this.crushChain >= 2) {
+        if (this.paSay('horn', 0.28, 0.65)) this.paSay('squelch', 0.10, 0.65, -0.02);
+        this.crowdSay('roarBig', 0.34);
+      } else {
+        this.crowdSay('roar', 0.17);
+      }
+      return;
+    }
+    if (fam === 'finish') {
+      this.paSay('chime', 0.22, 0.8);
+      this.crowdSay('roar', 0.28);
+      this.crowdBump(0.7);
+      return;
+    }
+    // wheelie / donut / style: the crowd acknowledges, no PA (they are too frequent to announce)
+    if (this.crowdBoost > 0.45) this.crowdSay('roar', 0.13);
+  }
+
+  /**
+   * The run ended: the clock ran out, or the truck is on its lid.
+   *
+   * `game.rollover.reason` is the EndReason, i.e. literally 'clock' or 'rollover' (game.ts `endRun`),
+   * so the test has to be a MATCH, not a truthiness check — `!!reason` is true for 'clock' too and
+   * would hand a time-up its deflated "ohhh". Measured live on both ends.
+   */
+  private onRunEnd(t: number, phase: string, rolloverReason: string): void {
+    const rolled = /roll|roof|side|lid|flank|upside/i.test(String(rolloverReason || ''));
+    if (phase !== 'ended') return;
+    if (rolled) {
+      // deflated: the crowd sags, the PA says nothing
+      this.crowdSay('ohhh', 0.42);
+      this.crowdBump(0.05);
+    } else {
+      // the clock ran out: the crowd comes up and the PA chimes — unless the TIME'S UP call
+      // already chimed on the last running frame
+      this.crowdSay('roarBig', 0.40);
+      if (!this.timerCalled) this.paSay('chime', 0.24, 0.95);
+      this.crowdBump(0.8);
+    }
+  }
+
+  /**
+   * Crush events from the physics (main.ts: `arena.cars.update()` returns the wrecks crushed this
+   * step). One crunch voice per event, rate-limited, with a chain counter for the PA's "crush
+   * chain" call.
+   */
+  crush(count = 1): void {
+    const ctx = this.graphCtx;
+    if (!ctx || !this.built || !(count > 0)) return;
+    const t = ctx.currentTime;
+    this.crushes += count;
+    // chain: crushes inside CRUSH_CHAIN_S belong to the same run of destruction
+    this.crushChain = (t - this.crushChainAt < CRUSH_CHAIN_S) ? this.crushChain + count : count;
+    this.crushChainAt = t;
+    if (!this.allowWorldShot()) return;
+    this.worldVoice('crunch', clamp(0.26 + 0.10 * count, 0.26, 0.55), 0, 0.9 + Math.random() * 0.2);
+    if (this.runLive) this.crowdBump(clamp(0.30 + 0.12 * count, 0.3, 0.7));
+  }
+
+  /**
+   * Chassis bottom-out clunk: a hard wooden/metallic knock plus a secondary rattle on the rebound,
+   * both scaled by the impact. `strength` 0..1 (the suspension's compression velocity at the stop);
+   * the no-argument call is the old API and reads as a full-strength hit.
+   *
+   * Replaces the old 74-88 Hz sine + 2.5 kHz ping, which was one dull thud with no rebound.
+   */
+  bottomOut(strength = 1): void {
+    const ctx = this.graphCtx;
+    if (!ctx || !this.built || !this.allowWorldShot()) return;
+    const s = clamp(strength, 0.2, 1);
+    const variant = Math.random() < 0.5 ? 'clunk0' : 'clunk1';
+    this.worldVoice(variant, 0.20 + 0.20 * s, 0, 0.94 + Math.random() * 0.12);
+    // the rebound: the shocks top out 50-130 ms later, quieter and shorter
+    this.worldVoice(
+      Math.random() < 0.5 ? 'rattle0' : 'rattle1',
+      0.05 + 0.10 * s,
+      0.05 + Math.random() * 0.07,
+      0.95 + Math.random() * 0.15,
+    );
+  }
+
+  /** Harsh compression that does not reach the stop: a softer, duller knock. */
+  knock(strength = 0.5): void {
+    if (!this.allowWorldShot()) return;
+    this.worldVoice('knock', 0.03 + 0.09 * clamp(strength, 0, 1), 0, 0.92 + Math.random() * 0.16);
+  }
+
+  /** Chassis creak: the frame groaning as a heavy landing unloads. */
+  creak(strength = 0.5): void {
+    if (!this.allowWorldShot()) return;
+    this.worldVoice('creak', 0.05 + 0.11 * clamp(strength, 0, 1), 0, 0.9 + Math.random() * 0.2);
+  }
+
   /**
    * Landing / crash thump.
    * @param strength hit magnitude (clamped to 0.15..1 exactly as before)
@@ -1296,11 +1972,20 @@ export class EngineAudio {
       ring.start(t); ring.stop(t + 0.18);
       this.dispose(ring, rg);
     }
+
+    // ---- heavy landing: the chassis groans as the load transfers (0.2-0.35 s after the hit) ----
+    // Only the big ones: a tube frame creaks when the truck comes down hard, not when it settles.
+    if (s > 0.42) {
+      const when = 0.18 + Math.random() * 0.14;
+      this.worldVoice('creak', 0.04 + 0.10 * (s - 0.42) / 0.58, when, 0.92 + Math.random() * 0.16);
+    }
   }
 
   /**
-   * Tire scrub / skid: bandpassed noise burst in the 600–1200 Hz band with a short
-   * envelope. Call on hard lateral slip or wheelspin.
+   * Tire scrub / skid — the ONE-SHOT version of the tyre layer (the continuous scrub lives in
+   * `updateWorld`). Still the 600-1200 Hz sweep the old builds shipped, but the band now follows
+   * the surface the wheels are on: a hard deck scrapes higher and tighter, a wreck's sheet metal
+   * sits between the two, dirt is the original voice. Call on hard lateral slip or wheelspin.
    * @param amount 0..1 — scales level, burst length and pitch (clamped to 0.05..1)
    */
   scrub(amount = 0.5): void {
@@ -1308,6 +1993,9 @@ export class EngineAudio {
     const ctx = this.unlock.ctx!;
     const t = ctx.currentTime;
     const a = Math.min(1, Math.max(0.05, amount));
+    // surface mix at the moment of the scrub (0 dirt, 1 hard, 2 metal)
+    const f0 = 700 * this.surfW[0] + 2100 * this.surfW[1] + 1500 * this.surfW[2];
+    const q = 1.8 * this.surfW[0] + 3.6 * this.surfW[1] + 2.6 * this.surfW[2];
 
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuf;
@@ -1316,9 +2004,9 @@ export class EngineAudio {
 
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.Q.value = 1.8;
-    bp.frequency.setValueAtTime(600 + 200 * a, t);                  // 610–800 Hz entry
-    bp.frequency.linearRampToValueAtTime(1000 + 200 * a, t + 0.12); // sweeps to 1010–1200 Hz
+    bp.Q.value = q;
+    bp.frequency.setValueAtTime(f0 * (0.85 + 0.2 * a), t);
+    bp.frequency.linearRampToValueAtTime(f0 * (1.35 + 0.3 * a), t + 0.12);
 
     const dur = 0.12 + a * 0.16; // 0.13–0.28 s burst
     const g = ctx.createGain();
@@ -1333,57 +2021,15 @@ export class EngineAudio {
   }
 
   /**
-   * Chassis bottom-out clank: short low thud (60–90 Hz sine, ~0.12 s decay)
-   * plus a metallic knock (short high-Q bandpass noise ~2.5 kHz).
+   * Crowd roar swell (time up, big air, score reveal). The old signature is kept and still means
+   * "this loud, this long": it now plays the baked roar through the stadium reverb instead of one
+   * more band-passed noise swell on the shared crowd filter.
    */
-  bottomOut(): void {
-    if (!this.allowOneShot()) return;
-    const ctx = this.unlock.ctx!;
-    const t = ctx.currentTime;
-
-    // ---- low thud ----
-    const thud = ctx.createOscillator();
-    thud.type = 'sine';
-    const f = 74 + Math.random() * 14; // 74–88 Hz
-    thud.frequency.setValueAtTime(f, t);
-    thud.frequency.exponentialRampToValueAtTime(f * 0.7, t + 0.12);
-    const tg = ctx.createGain();
-    tg.gain.setValueAtTime(0.0001, t);
-    tg.gain.linearRampToValueAtTime(0.22, t + 0.006); // 6 ms attack
-    tg.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
-    thud.connect(tg); tg.connect(this.engBus);
-    thud.start(t); thud.stop(t + 0.14);
-    this.dispose(thud, tg);
-
-    // ---- metallic knock ----
-    const knock = ctx.createBufferSource();
-    knock.buffer = this.noiseBuf;
-    knock.playbackRate.value = 2.6;
-    const kf = ctx.createBiquadFilter();
-    kf.type = 'bandpass';
-    kf.frequency.setValueAtTime(2500 + Math.random() * 300, t); // ~2.5 kHz
-    kf.Q.value = 14; // high-Q = tight metallic ping
-    const kg = ctx.createGain();
-    kg.gain.setValueAtTime(0.09, t);
-    kg.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
-    knock.connect(kf); kf.connect(kg); kg.connect(this.engBus);
-    knock.start(t, Math.random() * 1.5, 0.09);
-    knock.stop(t + 0.1);
-    this.dispose(knock, kf, kg);
-  }
-
-  /** Crowd roar swell (time up, big air, score reveal). */
   cheer(amount = 0.07, dur = 1.6): void {
     const ctx = this.unlock.ctx;
     if (!this.built || !ctx) return;
-    const t = ctx.currentTime;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0, t);
-    g.gain.linearRampToValueAtTime(amount, t + 0.25);
-    g.gain.exponentialRampToValueAtTime(0.0005, t + dur);
-    this.crowdFilter.connect(g);
-    g.connect(this.engBus);
-    setTimeout(() => { try { this.crowdFilter.disconnect(g); g.disconnect(); } catch { /* ignore */ } }, (dur + 0.4) * 1000);
+    const g = clamp(amount * 3.4, 0.05, 0.42);
+    this.worldVoice(dur >= 2.2 ? 'roarBig' : 'roar', g, 0, 0.96 + Math.random() * 0.1);
   }
 
   /** Disconnect a one-shot voice once its source has finished, so nothing leaks. */
@@ -1486,6 +2132,29 @@ export class EngineAudio {
       backfires: this.backfireCount,
       grind: this.dmgGrind,
       sputter: this.dmgSputter,
+      surface: [this.surfW[0], this.surfW[1], this.surfW[2]],
+      hissGain: this.hissGain ? this.hissGain.gain.value : 0,
+      hissHz: this.hissBp ? this.hissBp.frequency.value : 0,
+      sprayGain: this.sprayGain ? this.sprayGain.gain.value : 0,
+      sprayRate: this.spraySrc ? this.spraySrc.playbackRate.value : 0,
+      murmurGain: this.murmurGain ? this.murmurGain.gain.value : 0,
+      swellGain: this.swellGain ? this.swellGain.gain.value : 0,
+      crowdInterest: this.crowdTarget,
+      crowdBoost: this.crowdBoost,
+      airTime: this.airT,
+      compInPerS: this.lastCompIn,
+      nearStopIn: this.lastBottomIn,
+      worldVoices: this.worldVoices,
+      crowdEvents: this.crowdEvents,
+      paCalls: this.paCalls,
+      lastPa: this.lastPa,
+      crushes: this.crushes,
+      crushesChained: this.crushChain,
+      runLive: this.runLive,
+      worldBakeMs: this.worldBakeMs,
+      persistentNodes: this.graphNodes + (this.bedBuilt ? 4 : 0) + (this.spraySrc ? 2 : 0),
+      worldBuffers: Object.keys(this.worldBuf).length,
+      worldBufferNames: Object.keys(this.worldBuf),
       built: this.built,
     };
   }
@@ -1505,8 +2174,18 @@ export class EngineAudio {
       update: (rpm: number, thr: number, sp = 0, run = true, extra?: EngineExtra) => this.update(rpm, thr, sp, run, extra),
       impact: (s: number, k?: ImpactKind) => this.impact(s, k),
       scrub: (a?: number) => this.scrub(a),
-      bottomOut: () => this.bottomOut(),
+      bottomOut: (s?: number) => this.bottomOut(s === undefined ? 1 : s),
+      knock: (s?: number) => this.knock(s),
+      creak: (s?: number) => this.creak(s),
+      crush: (n?: number) => this.crush(n ?? 1),
       cheer: (a?: number, d?: number) => this.cheer(a, d),
+      /** Run telemetry (the judges' move log + the clock): what the crowd and the PA react to. */
+      setRun: (phase: string, stats: RunTelemetry | null, timer?: number, reason?: string) =>
+        this.setRun(phase, stats, timer ?? 0, reason ?? ''),
+      /** Verification only: play one baked world sound by name (probe for its spectrum/peak). */
+      worldSay: (kind: keyof WorldBank, gain = 0.2, when = 0, rate = 1) => this.worldVoice(kind, gain, when, rate),
+      /** Verification only: build the crowd beds now (normally done when a run goes green). */
+      buildBeds: () => { if (this.graphCtx) this.buildCrowdBed(this.graphCtx); },
       /** Duck the exhaust crackle (0..1) — only meaningful on the worklet backend. */
       popGain: (v: number) => {
         this.popUserTrim = clamp01(v);
