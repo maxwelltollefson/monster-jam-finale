@@ -161,8 +161,13 @@ export class Inputs {
         this.gpPrev[i] = now;
       }
       const fwd = (rt > 0.02 ? rt : 0) - (lt > 0.02 ? lt : 0);
+      // RIGHT STICK = quick-turn rear steer, the same temporary 4WS the keyboard's A/D hold gives.
+      // Standard XInput mapping: axes[0/1] left stick, axes[2/3] right stick. Deadzone 0.18 so a
+      // resting stick never drops the truck into 4WS.
+      const rxRaw = p.axes[2] ?? 0;
+      const rear = Math.abs(rxRaw) > 0.18 ? rxRaw : 0;
       const brake = (p.buttons[0]?.pressed ? 0.0 : 0) || 0;
-      return { forward: fwd, right: steer, brake, handbrake: p.buttons[0]?.pressed ? 1 : 0 };
+      return { forward: fwd, right: steer, brake, handbrake: p.buttons[0]?.pressed ? 1 : 0, rearSteer: rear };
     }
     return null;
   }
@@ -180,7 +185,7 @@ export class Inputs {
     if (k.has('a')) steerTarget -= 1;
     if (k.has('d')) steerTarget += 1;
     if (steerTarget > 1) steerTarget = 1; else if (steerTarget < -1) steerTarget = -1;
-    const rearSteer = (k.has('d') ? 1 : 0) - (k.has('a') ? 1 : 0);
+    let rearSteer = (k.has('d') ? 1 : 0) - (k.has('a') ? 1 : 0);
     if (this.touchSteerActive) steerTarget = this.steerPad;
 
     // ---- target throttle / brake ----
@@ -198,6 +203,7 @@ export class Inputs {
       if (Math.abs(gp.right) > 0) steerTarget = gp.right;
       fwdTarget = gp.forward;
       if (gp.handbrake) hb = 1;
+      if (Math.abs(gp.rearSteer ?? 0) > 0) rearSteer = gp.rearSteer as number;   // Xbox right stick → rear steer
     }
 
     // ---- braking vs reverse (see the reverse block at the top of the file) ----
