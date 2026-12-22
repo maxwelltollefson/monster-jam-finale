@@ -830,11 +830,15 @@ interface AuthoredProp {
   /** false = visual only: no Jolt collider is built from the mesh. */
   collide: boolean;
   /**
-   * true = the level itself marks this TSStatic `hidden: true`, i.e. it is NOT part of the level's
-   * art (Glendale's 143 hidden RampPack ramp pieces, superseded by its sculpted dirt). The polish
-   * pass hides it before anything else: no draw, no collider, no shadow.
+   * true = the level itself does NOT draw this TSStatic — either it carries `hidden: true`
+   * (Glendale's 143 hidden RampPack ramp pieces) or it sits in a SimGroup the author named for
+   * the job (Las Vegas's `hidden/Blocks` + `hidden/TrenchBox` + `hidden/Dirt`, 384 placements),
+   * both superseded by the level's sculpted dirt. The polish pass hides it before anything else:
+   * no draw, no collider, no shadow.
    */
   levelHidden?: boolean;
+  /** the hide SimGroup that made it levelHidden (`hidden/Blocks`), for the counters. */
+  hiddenGroup?: string;
 }
 
 const AUTHORED_PROPS: AuthoredProp[] = [
@@ -893,10 +897,12 @@ async function readAuthoredProps(url: string, fallback: boolean): Promise<Author
       scaleVec: Array.isArray(sv) && sv.length === 3
         ? [Number(sv[0]), Number(sv[1]), Number(sv[2])] as [number, number, number] : undefined,
       collide: e.collide !== false,
-      // a placement the level marks hidden is not part of its art (Glendale's 143 leftover
-      // RampPack ramp pieces): accepted from the importer's `levelHidden` or parse_level's own
-      // `hidden`. No other track's props.json sets either, so nothing else changes.
+      // a placement the level does NOT draw is not part of its art: accepted from the importer's
+      // `levelHidden` (which covers both the TSStatic's own `hidden: true` and the hide SimGroup
+      // it was parked in) or parse_level's own `hidden`. The other tracks' props.json set
+      // neither, so nothing else changes.
       levelHidden: e.levelHidden === true || e.hidden === true,
+      hiddenGroup: typeof e.hiddenGroup === 'string' ? e.hiddenGroup : undefined,
     });
   }
   return out.length ? out : (fallback ? AUTHORED_PROPS : []);
@@ -1070,8 +1076,10 @@ export interface Arena {
     ready: boolean;
     /** Props hidden because the level's own dirt buries them completely (no draw, no collider). */
     hidden: number;
-    /** Of those, the ones the LEVEL marks `hidden: true` — not part of its art at all. */
+    /** Of those, the ones the LEVEL itself does not draw — not part of its art at all. */
     levelHidden: number;
+    /** Of those, the ones a hide SimGroup (`hidden`, `hidden/Blocks`, ...) removed. */
+    hiddenByGroup: number;
     /** Props lowered onto the dirt because they floated above it. */
     seated: number;
     /** Untextured prop materials re-dressed with a dust-toned albedo (trackPolish.ts). */
@@ -1166,7 +1174,7 @@ export function createArena(
   // The authored prop colliders (filled in `ready`, once each GLB has been placed).
   const props: Arena['props'] = {
     colliders: [], bodiesBefore: 0, bodiesAfter: 0, friction: PROP_FRICTION, ready: false,
-    hidden: 0, levelHidden: 0, seated: 0, dressed: 0, placement: [],
+    hidden: 0, levelHidden: 0, hiddenByGroup: 0, seated: 0, dressed: 0, placement: [],
   };
 
   // Under-terrain safety floor with its top at y 0: the terrain minimum is 0 and the dirt floor
@@ -1458,7 +1466,10 @@ export function createArena(
       if (dressed.materials > 0) props.dressed += dressed.materials;
       if (placed.action === 'hidden') {
         props.hidden += 1;
-        if (placed.reason === 'level-hidden') props.levelHidden += 1;
+        if (placed.reason === 'level-hidden') {
+          props.levelHidden += 1;
+          if (p.hiddenGroup) props.hiddenByGroup += 1;
+        }
         scene.remove(object);
         continue;                             // nothing visible: no collider either
       }
@@ -1477,6 +1488,7 @@ export function createArena(
       placed: placedProps.filter((x) => x.object).length,
       hidden: props.hidden,
       levelHidden: props.levelHidden,
+      hiddenByGroup: props.hiddenByGroup,
       seated: props.seated,
       dressedMaterials: props.dressed,
       bodies: addedBodies,

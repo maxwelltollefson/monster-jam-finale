@@ -61,6 +61,7 @@ import math
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import time
@@ -91,6 +92,14 @@ MAX_PROP_BYTES = 12 * 1024 * 1024    # a .dae bigger than this is level art, not
 MAX_PROP_TRIS = 25000                # a prop heavier than this is instanced 100x = too much
 PROP_MAX_SIZE = 60.0                 # metres: a bigger model is scenery, not a prop
 PROP_REACH = 8.0                     # metres a prop may stand outside the evidence footprint
+# A SimGroup whose NAME is one of these is the level author's junk bin: the props in it are the
+# ones the level does NOT draw (see group_is_hidden below).
+HIDDEN_GROUP_RE = re.compile(r"^(hidden|hidden_?components|hidden_?objects|not_?used)$", re.I)
+# Prop textures: the level's own main.materials.json names a colour map per material, and the
+# DAE has no <library_images>, so a converted prop GLB arrives flat 0.8 grey. The post-pass wires
+# that map in (see apply_level_textures); this is the longest side it is downscaled to.
+PROP_TEX_MAX = 1024                  # px: a 4096 px trench-box map is 19 MB of PNG
+PROP_TEX_CROP_MIN = 0.5              # crop an atlas tile when the mesh uses <= this share of it
 BLENDER = os.environ.get(
     "BLENDER", "C:/Program Files/Blender Foundation/Blender 4.5/blender.exe")
 IN_BLENDER = False
@@ -552,6 +561,30 @@ def shape_key(member: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", base.lower()).strip("_")
 
 
+def group_is_hidden(rel_group: str) -> bool:
+    """True when a MissionGroup path names a hide bin (`hidden`, `hidden/Blocks`, ...).
+
+    A BeamNG level marks the TSStatics it no longer draws in one of two ways, and the level's
+    own files are the only evidence for which:
+
+      * `hidden: true` on the TSStatic — Glendale WF Custom Skills flags 143 leftover RampPack
+        ramp pieces that way.
+      * a SimGroup the author NAMED for the job — Las Vegas Freestyle Mania parks 361 concrete
+        blocks (`hidden/Blocks`), 19 trench boxes (`hidden/TrenchBox`) and 11 old dirt faces
+        (`hidden/Dirt`) under `MissionGroup/hidden/`, and leaves exactly ONE trench box, both
+        8-packs, both BKT inflatables and all 61 banners in the live groups.
+
+    `isRenderEnabled` is `false` on EVERY TSStatic in these files (463 of 463 on Vegas), so it
+    cannot gate anything; the flag and the group name are the only two signals a level gives.
+    Matching is on the group NAME, not on the path, so `hidden/Blocks` counts and so would
+    `TrackProps/hidden` — a level that groups junk under a differently named folder simply gets
+    no rule fired (the other eight imported tracks name their groups '', 'Track Props',
+    'Dumpsters' and 'TrackProps', and none of them matches).
+    """
+    segs = [s.strip() for s in str(rel_group or "").split("/") if s.strip()]
+    return any(HIDDEN_GROUP_RE.match(s) for s in segs)
+
+
 def rot_to_three(rm) -> list | None:
     """BeamNG row-major rotationMatrix -> the same rotation in the three.js (x, z, -y) frame."""
     if not isinstance(rm, (list, tuple)) or len(rm) != 9:
@@ -689,6 +722,352 @@ def run_blender(jobs: list, blender: str = BLENDER) -> list:
         return [{"key": j["key"], "ok": False,
                  "error": "blender step failed (rc=%s)" % p.returncode} for j in jobs]
     return json.load(open(spec + ".out", "r", encoding="utf-8"))
+
+
+# --------------------------------------------------------------------------- prop textures
+# A converted prop arrives with the material its .dae declares, and these .dae files declare no
+# <library_images> AT ALL: every prop GLB in the imported tracks is flat 0.8 grey with
+# metallicFactor 0.5. trackPolish re-tones that per material family, but a banner with no
+# artwork is still a blank board, and 55 of them ring the course (the "panels everywhere" read).
+#
+# The level does say what each material is: a `main.materials.json` beside the shape names the
+# colour map. Las Vegas Freestyle Mania:
+#     ConcreteBlock            -> colorMap ConcreteBingBong        (same folder)
+#     DumpsterBanners          -> colorMap MJ24BannersRed          (2750x2750 sheet, 12 banners)
+#     Trench_Box_New_25_Blue   -> colorMap /levels/.../Trench_Box_Blue_b.color  (4096x4096)
+#     8Pack_Ramps / _8Pack_Tires -> 8Pack25_8Pack_Ramps_BaseColorBlue etc.
+# This post-pass reads that file, resolves the map inside the same zip, and writes it INTO the
+# GLB (baseColorTexture + sampler + the material's own alphaTest / doubleSided, metallicFactor 0
+# because BeamNG has no metalness — the 0.5 was the exporter's default). It runs after Blender,
+# so the geometry is exactly the geometry Blender produced.
+#
+# ATLAS TILES: a level packs its banners onto ONE sheet, and each banner quad samples 8-16 % of
+# it. A material whose UVs cover at most PROP_TEX_CROP_MIN of the map is cropped to the rect it
+# really samples and its UVs are re-based to 0..1, so the GLB carries its own artwork (~40 KB)
+# instead of twelve copies of the whole sheet. UVs that run OUTSIDE 0..1 (the 8-pack ramps at u
+# 1.63, the inflatable's plastic at -3.8..4.5) keep the whole map with a repeating sampler.
+#
+# Nothing here is per-track: a level with no main.materials.json beside its shapes, or a
+# material name the file does not define, is left exactly as it was (trackPolish's tint then
+# dresses it, as before), and a material that already carries a map is never touched.
+
+_PROP_TEX_SLOTS = ("baseColorMap", "colorMap", "diffuseMap", "detailMap")
+_TEX_EXT = (".png", ".jpg", ".jpeg", ".dds", ".tga", ".bmp")
+
+
+def _glb_read(path: str):
+    with open(path, "rb") as fh:
+        data = fh.read()
+    if data[:4] != b"glTF":
+        raise ValueError("not a GLB: %s" % path)
+    off, js, bin_ = 12, None, b""
+    while off + 8 <= len(data):
+        clen, ctype = struct.unpack_from("<II", data, off)
+        chunk = data[off + 8: off + 8 + clen]
+        if ctype == 0x4E4F534A:
+            js = json.loads(chunk.decode("utf-8"))
+        elif ctype == 0x004E4942:
+            bin_ = chunk
+        off += 8 + clen
+    if js is None:
+        raise ValueError("GLB has no JSON chunk: %s" % path)
+    return js, bytearray(bin_)
+
+
+def _glb_write(path: str, js: dict, bin_: bytearray) -> None:
+    jb = json.dumps(js, separators=(",", ":")).encode("utf-8")
+    jb += b" " * ((4 - len(jb) % 4) % 4)
+    body = bytes(bin_) + b"\0" * ((4 - len(bin_) % 4) % 4)
+    total = 12 + 8 + len(jb) + 8 + len(body)
+    with open(path, "wb") as fh:
+        fh.write(struct.pack("<III", 0x46546C67, 2, total))
+        fh.write(struct.pack("<II", len(jb), 0x4E4F534A))
+        fh.write(jb)
+        fh.write(struct.pack("<II", len(body), 0x004E4942))
+        fh.write(body)
+
+
+def _acc_view(js: dict, idx: int):
+    """(byte offset, stride, count) of a float accessor inside the BIN chunk."""
+    a = js["accessors"][idx]
+    bv = js["bufferViews"][a["bufferView"]]
+    off = bv.get("byteOffset", 0) + a.get("byteOffset", 0)
+    stride = bv.get("byteStride") or 8
+    return off, stride, a["count"]
+
+
+def _uv_rect(js: dict, bin_: bytearray, acc: int):
+    """(u0, v0, u1, v1) of a TEXCOORD_0 accessor."""
+    off, stride, count = _acc_view(js, acc)
+    us, vs = [], []
+    for i in range(count):
+        u, v = struct.unpack_from("<2f", bin_, off + i * stride)
+        us.append(u)
+        vs.append(v)
+    if not us:
+        return None
+    return min(us), min(vs), max(us), max(vs)
+
+
+def _uv_remap(js: dict, bin_: bytearray, acc: int, rect, box) -> None:
+    """Re-base a TEXCOORD_0 accessor from atlas UV (`rect`) onto the cropped image (`box`).
+
+    `box` is the crop rectangle in the atlas' own UV space (the sampled rect plus a small pad),
+    so the affine map `(u - box0) / (box1 - box0)` lands the sampled rect inside 0..1 and leaves
+    the pad at the image edges — the mesh samples exactly the pixels it sampled before.
+    """
+    off, stride, count = _acc_view(js, acc)
+    u0, v0, u1, v1 = box
+    du = max(1e-9, u1 - u0)
+    dv = max(1e-9, v1 - v0)
+    lo = [1e9, 1e9]
+    hi = [-1e9, -1e9]
+    for i in range(count):
+        p = off + i * stride
+        u, v = struct.unpack_from("<2f", bin_, p)
+        nu, nv = (u - u0) / du, (v - v0) / dv
+        struct.pack_into("<2f", bin_, p, nu, nv)
+        lo[0] = min(lo[0], nu)
+        lo[1] = min(lo[1], nv)
+        hi[0] = max(hi[0], nu)
+        hi[1] = max(hi[1], nv)
+    a = js["accessors"][acc]
+    if "min" in a and hi[0] >= lo[0]:
+        a["min"] = [lo[0], lo[1]]
+    if "max" in a and hi[0] >= lo[0]:
+        a["max"] = [hi[0], hi[1]]
+
+
+def level_materials(zf: zipfile.ZipFile, idx: dict, shape: str) -> dict:
+    """The level's own material definitions beside `shape`: {name: {color, alphaTest, ...}}."""
+    folder = shape.replace("\\", "/").lstrip("/").rsplit("/", 1)[0]
+    member = idx.get((folder + "/main.materials.json").lower())
+    if not member:
+        return {}
+    try:
+        doc = json.loads(zf.read(member).decode("utf-8-sig", "replace"))
+    except Exception:                                              # noqa: BLE001
+        return {}
+    if not isinstance(doc, dict):
+        return {}
+    out = {}
+    for key, defn in doc.items():
+        if not isinstance(defn, dict):
+            continue
+        stages = defn.get("Stages") or []
+        stage = stages[0] if stages and isinstance(stages[0], dict) else {}
+        raw = next((stage[k] for k in _PROP_TEX_SLOTS if stage.get(k)), None)
+        if not raw:
+            continue
+        tex = resolve_level_tex(idx, folder, raw)
+        if not tex:
+            continue
+        rec = {"color": tex, "source": str(raw)}
+        if defn.get("alphaTest"):
+            rec["alphaTest"] = True
+            rec["alphaCutoff"] = max(0.01, min(0.99, float(defn.get("alphaRef") or 128) / 255.0))
+        if defn.get("doubleSided"):
+            rec["doubleSided"] = True
+        rough = stage.get("roughnessFactor")
+        if isinstance(rough, (int, float)) and 0.0 < float(rough) <= 1.0:
+            rec["roughness"] = float(rough)
+        for name in (key, defn.get("mapTo"), defn.get("name")):
+            if name:
+                out[str(name).lower()] = rec
+    return out
+
+
+def resolve_level_tex(idx: dict, folder: str, raw: str) -> str | None:
+    """A material's colour-map reference -> the zip entry it resolves to."""
+    s = str(raw).replace("\\", "/").strip()
+    if not s:
+        return None
+    base = s.lstrip("/") if s.startswith("/") else folder.rstrip("/") + "/" + os.path.basename(s)
+    cands = [base]
+    if base.lower().endswith(_TEX_EXT):
+        stem = os.path.splitext(base)[0]
+        cands += [base + e for e in _TEX_EXT] + [stem + e for e in _TEX_EXT]
+    else:
+        cands += [base + e for e in _TEX_EXT]
+    for c in cands:
+        hit = idx.get(c.lower())
+        if hit:
+            return hit
+    # a material may name the map by stem while the file lives elsewhere in the same folder
+    stem = os.path.splitext(os.path.basename(base))[0].lower()
+    for k, n in idx.items():
+        if k.startswith(folder.lower() + "/") and os.path.splitext(os.path.basename(k))[0] == stem:
+            return n
+    return None
+
+
+def _read_level_tex(zf: zipfile.ZipFile, member: str, box=None, max_px: int = PROP_TEX_MAX):
+    """Decode a zip texture, optionally crop it (u0,v0,u1,v1 in 0..1), cap its size, encode.
+
+    Returns (bytes, mime) or None when the file cannot be decoded (the prop is then left to
+    trackPolish's tint, exactly as before this pass).
+    """
+    import io
+    from PIL import Image
+    data = zf.read(member)
+    img = None
+    try:
+        img = Image.open(io.BytesIO(data))
+        img.load()
+    except Exception:                                              # noqa: BLE001
+        img = None
+    if img is None and member.lower().endswith(".dds"):
+        try:
+            import convert_decals as CD                                  # BC1/BC2/BC3 decoder
+            img = CD.decode_dds(data)
+        except Exception:                                          # noqa: BLE001
+            img = None
+    if img is None:
+        return None
+    w, h = img.size
+    if box:
+        x0 = max(0, min(w - 1, int(round(box[0] * w))))
+        y0 = max(0, min(h - 1, int(round(box[1] * h))))
+        x1 = max(x0 + 1, min(w, int(round(box[2] * w))))
+        y1 = max(y0 + 1, min(h, int(round(box[3] * h))))
+        img = img.crop((x0, y0, x1, y1))
+    if max(img.size) > max_px:
+        f = max_px / float(max(img.size))
+        img = img.resize((max(1, int(img.size[0] * f)), max(1, int(img.size[1] * f))),
+                         Image.LANCZOS)
+    alpha = img.mode in ("RGBA", "LA", "PA") or (img.mode == "P" and "transparency" in img.info)
+    if alpha:
+        amin = img.convert("RGBA").getchannel("A").getextrema()[0]
+        alpha = amin < 250
+    buf = io.BytesIO()
+    if alpha:
+        img.convert("RGBA").save(buf, "PNG", optimize=True)
+        return buf.getvalue(), "image/png"
+    img.convert("RGB").save(buf, "JPEG", quality=88, subsampling=1)
+    return buf.getvalue(), "image/jpeg"
+
+
+def apply_level_textures(glb_path: str, mats: dict, zf: zipfile.ZipFile) -> dict:
+    """Wire the level's own colour maps into a converted prop GLB (idempotent).
+
+    `mats` is level_materials()' output for the .dae the GLB came from. Materials the level does
+    not define, and materials that already carry a baseColorTexture, are left alone.
+    """
+    js, bin_ = _glb_read(glb_path)
+    gmat = js.get("materials") or []
+    prims = [pr for m in (js.get("meshes") or []) for pr in m.get("primitives") or []]
+    out = {"wired": [], "skipped": [], "bytes": os.path.getsize(glb_path)}
+    # per-GLB material name -> its UV rect across every primitive that uses it
+    rects, accs = {}, {}
+    for pr in prims:
+        mi = pr.get("material")
+        if mi is None or mi >= len(gmat):
+            continue
+        name = str(gmat[mi].get("name") or "").lower()
+        acc = (pr.get("attributes") or {}).get("TEXCOORD_0")
+        if acc is None:
+            continue
+        accs.setdefault(name, []).append(acc)
+        r = _uv_rect(js, bin_, acc)
+        if r is None:
+            continue
+        if name in rects:
+            a, b = rects[name], r
+            rects[name] = (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
+        else:
+            rects[name] = r
+    for mi, m in enumerate(gmat):
+        name = str(m.get("name") or "").lower()
+        pbr = m.setdefault("pbrMetallicRoughness", {})
+        if pbr.get("baseColorTexture") is not None:
+            out["skipped"].append(name + " (already textured)")
+            continue
+        rec = mats.get(name)
+        if not rec:
+            out["skipped"].append(name + " (the level defines no map)")
+            continue
+        rect = rects.get(name)
+        box = None
+        crop = False
+        if rect and rect[0] >= -0.001 and rect[1] >= -0.001 and rect[2] <= 1.001 \
+                and rect[3] <= 1.001:
+            share = max(0.0, (rect[2] - rect[0]) * (rect[3] - rect[1]))
+            if share <= PROP_TEX_CROP_MIN:
+                # pad the crop by ~1 % so bilinear sampling at the tile edge cannot pull in the
+                # neighbouring tile from the shared sheet
+                padu = max(0.004, (rect[2] - rect[0]) * 0.01)
+                padv = max(0.004, (rect[3] - rect[1]) * 0.01)
+                box = (max(0.0, rect[0] - padu), max(0.0, rect[1] - padv),
+                       min(1.0, rect[2] + padu), min(1.0, rect[3] + padv))
+                crop = True
+        enc = _read_level_tex(zf, rec["color"], box)
+        if enc is None:
+            out["skipped"].append(name + " (map could not be decoded)")
+            continue
+        blob, mime = enc
+        while len(bin_) % 4:
+            bin_.append(0)
+        off = len(bin_)
+        bin_ += blob
+        js.setdefault("bufferViews", []).append(
+            {"buffer": 0, "byteOffset": off, "byteLength": len(blob)})
+        bv = len(js["bufferViews"]) - 1
+        js.setdefault("images", []).append({"mimeType": mime, "bufferView": bv})
+        img_i = len(js["images"]) - 1
+        js.setdefault("samplers", []).append({
+            "magFilter": 9729, "minFilter": 9987,
+            "wrapS": 33071 if crop else 10497, "wrapT": 33071 if crop else 10497,
+        })
+        samp_i = len(js["samplers"]) - 1
+        js.setdefault("textures", []).append({"sampler": samp_i, "source": img_i})
+        pbr["baseColorTexture"] = {"index": len(js["textures"]) - 1}
+        pbr.setdefault("baseColorFactor", [1.0, 1.0, 1.0, 1.0])
+        pbr["baseColorFactor"] = [1.0, 1.0, 1.0, 1.0]
+        pbr["metallicFactor"] = 0.0            # BeamNG has no metalness: 0.5 was the exporter's
+        pbr["roughnessFactor"] = float(rec.get("roughness") or 0.85)
+        if rec.get("alphaTest"):
+            m["alphaMode"] = "MASK"
+            m["alphaCutoff"] = round(rec["alphaCutoff"], 4)
+        if rec.get("doubleSided"):
+            m["doubleSided"] = True
+        if crop and rect:
+            for acc in accs.get(name, []):
+                _uv_remap(js, bin_, acc, rect, box)
+        out["wired"].append("%s <- %s%s" % (name, os.path.basename(rec["color"]),
+                                            " (cropped tile)" if crop else ""))
+    if out["wired"]:
+        js["buffers"][0]["byteLength"] = len(bin_) + ((4 - len(bin_) % 4) % 4)
+        _glb_write(glb_path, js, bin_)
+        out["bytes"] = os.path.getsize(glb_path)
+    return out
+
+
+def texture_track_props(track_id: str, out_dir: str, zip_path: str, shapes: dict) -> list:
+    """Re-apply the level's own material maps to an already converted track's props/*.glb.
+
+    `shapes` maps a prop model key to the level shapeName it was converted from (props.json's
+    `model` -> `shape`), which is what locates the level's main.materials.json and its textures.
+    Idempotent: a GLB that already carries baseColor textures is reported and left untouched.
+    """
+    report = []
+    with zipfile.ZipFile(zip_path) as zf:
+        idx = member_index(zf)
+        cache = {}
+        for key in sorted(shapes):
+            glb = os.path.join(out_dir, "props", key + ".glb")
+            if not os.path.exists(glb):
+                continue
+            shape = shapes[key]
+            if shape not in cache:
+                cache[shape] = level_materials(zf, idx, shape)
+            mats = cache[shape]
+            if not mats:
+                report.append({"model": key, "wired": [], "skipped": ["no level materials"]})
+                continue
+            rec = apply_level_textures(glb, mats, zf)
+            rec["model"] = key
+            report.append(rec)
+    return report
 
 
 # --------------------------------------------------------------------------- decals
@@ -1830,12 +2209,15 @@ def import_level(zip_path: str, level: str, ter_name: str, track_id: str | None,
                 raw_placements.append({
                     "key": key, "member": member, "shape": shape, "pos": pos,
                     "rm": o.get("rotationMatrix"), "scale": PL.scale_of(o), "group": g,
-                    # the level's own `hidden: true`: it does not draw this placement (Glendale's
-                    # 143 leftover RampPack ramp pieces, superseded by its sculpted dirt). Every
-                    # TSStatic in these files has isRenderEnabled:false, so `hidden` is the only
-                    # per-placement visibility flag there is. The arena hides these through
+                    # the level's own hide marks: `hidden: true` on the TSStatic (Glendale's 143
+                    # leftover RampPack ramp pieces) OR a SimGroup the author named for the job
+                    # (Las Vegas's `hidden/Blocks` + `hidden/TrenchBox` + `hidden/Dirt`, 391 of
+                    # its 463 TSStatics). Every TSStatic in these files has isRenderEnabled:false,
+                    # so those two are the only visibility signals there are — see
+                    # group_is_hidden(). The arena hides these through
                     # trackPolish.polishPropPlacement({ levelHidden }) — no draw, no collider.
-                    "levelHidden": bool(o.get("hidden", False)),
+                    "levelHidden": bool(o.get("hidden", False)) or group_is_hidden(g),
+                    "hiddenGroup": g if group_is_hidden(g) else None,
                 })
     # A level that parks a whole prop set at one spot (36 light stands at exactly the same
     # position, rotation and scale, as Allegiant 2026 Racing does) would draw a pile in the middle
@@ -1866,9 +2248,15 @@ def import_level(zip_path: str, level: str, ter_name: str, track_id: str | None,
         % (len(raw_placements), len({p_["key"] for p_ in raw_placements})))
     n_level_hidden = sum(1 for p_ in raw_placements if p_.get("levelHidden"))
     if n_level_hidden:
+        by_grp = collections.Counter(p_.get("hiddenGroup") for p_ in raw_placements
+                                     if p_.get("hiddenGroup"))
         log("  props: %d of them are marked hidden in the level (not drawn, no collider: the level's"
-            " own dirt supersedes them) — `levelHidden`, honoured by trackPolish.polishPropPlacement"
+            " own art supersedes them) — `levelHidden`, honoured by trackPolish.polishPropPlacement"
             % n_level_hidden)
+        if by_grp:
+            log("         %d by a hide SimGroup: %s"
+                % (sum(by_grp.values()),
+                   ", ".join("%s x%d" % (k, v) for k, v in by_grp.most_common())))
 
     glb_urls, glb_report = {}, []
     if do_props and raw_placements:
@@ -1897,6 +2285,33 @@ def import_level(zip_path: str, level: str, ter_name: str, track_id: str | None,
             if os.path.exists(j["out"]) and not force:
                 j["out_exists"] = True
         run = run_blender([j for j in jobs if not j.get("out_exists")])
+        # THE LEVEL'S OWN COLOUR MAPS: the .dae has no images, its sibling main.materials.json
+        # names one per material. Post-pass on the GLB Blender just wrote (see the note above
+        # apply_level_textures): baseColorTexture + sampler, banner sheets cropped to the tile
+        # each quad samples. A level whose shapes have no material file is left untouched.
+        tex_notes = []
+        shape_of_key = {p_["key"]: p_["shape"] for p_ in raw_placements}
+        with zipfile.ZipFile(zip_path) as zt:
+            tidx = member_index(zt)
+            for j in jobs:
+                if not os.path.exists(j["out"]):
+                    continue
+                matdefs = level_materials(zt, tidx, shape_of_key.get(j["key"], ""))
+                if not matdefs:
+                    continue
+                try:
+                    t = apply_level_textures(j["out"], matdefs, zt)
+                except Exception as exc:                            # noqa: BLE001
+                    art.append({"shape": j["key"],
+                                "status": "prop texture pass failed: %s" % exc})
+                    continue
+                if t["wired"]:
+                    tex_notes.append((j["key"], t["wired"], t["bytes"]))
+        if tex_notes:
+            log("  props: %d model(s) took the level's own colour maps (main.materials.json beside "
+                "the shape):" % len(tex_notes))
+            for key, wired, nbytes in sorted(tex_notes):
+                log("         %-22s %-52s %6.0f KB" % (key, ", ".join(wired)[:52], nbytes / 1024.0))
         seen = {}
         for j in jobs:
             if j.get("out_exists"):
@@ -2002,6 +2417,8 @@ def import_level(zip_path: str, level: str, ter_name: str, track_id: str | None,
             e["scaleVec"] = [r(s[0]), r(s[2]), r(s[1])]    # three order (x, y, z)
         if p_.get("levelHidden"):
             e["levelHidden"] = True                        # the level itself hides this placement
+        if p_.get("hiddenGroup"):
+            e["hiddenGroup"] = p_["hiddenGroup"]           # ... because it sits in a hide SimGroup
         if rec:
             e["tris"] = rec.get("tris")
             e["sizeM"] = rec.get("sizeM")
@@ -2022,8 +2439,10 @@ def import_level(zip_path: str, level: str, ter_name: str, track_id: str | None,
         "converted props carry a `url` (this track's props/ folder) and a `rot3` 3x3 rotation in "
         "the three.js frame plus a `scaleVec` when the level scales them non-uniformly; `collide` "
         "says whether the arena should build static colliders from the mesh; `levelHidden` means "
-        "the level itself marks that TSStatic hidden:true — it is not part of the level's art "
-        "(the level's sculpted dirt supersedes it), so it is neither drawn nor collided")
+        "the level itself does NOT draw that placement — either the TSStatic carries hidden:true "
+        "or it sits in a SimGroup the author named for the job (`hidden`, `hidden/Blocks`, ...), "
+        "and `hiddenGroup` records that path; it is not part of the level's art (the level's "
+        "sculpted dirt supersedes it), so it is neither drawn nor collided")
     with open(os.path.join(out_dir, "props.json"), "w", encoding="utf-8") as fh:
         json.dump(props_doc, fh, indent=1)
         fh.write("\n")
@@ -2320,6 +2739,55 @@ def print_index() -> None:
                r_.get("source", "")))
 
 
+def refresh_prop_textures(track_id: str | None = None) -> int:
+    """Re-run the level-materials -> prop-texture pass on tracks already on disk.
+
+    The same code path a fresh import takes (`apply_level_textures`), driven from props.json's
+    own `model` -> `shape` pairs and the track's source zip, so `python tools/import_track.py
+    --retexture` is the re-runnable repair for a track whose prop GLBs were converted before the
+    pass existed. Idempotent: a GLB that already carries its baseColor map is left alone.
+    """
+    rows = read_index()
+    ids = [track_id] if track_id else [r_["id"] for r_ in rows]
+    for tid in ids:
+        out_dir = os.path.join(TRACKS_DIR, tid)
+        pp = os.path.join(out_dir, "props.json")
+        if not os.path.exists(pp):
+            log("  %s: no props.json - skipped" % tid)
+            continue
+        props = json.load(open(pp, "r", encoding="utf-8"))
+        meta = {}
+        mp = os.path.join(out_dir, "meta.json")
+        if os.path.exists(mp):
+            meta = json.load(open(mp, "r", encoding="utf-8"))
+        shapes = {}
+        for e in props.get("props", []):
+            model = str(e.get("model") or "")
+            shape = str(e.get("shape") or "")
+            if model and shape and model not in shapes:
+                shapes[model] = shape
+        if not shapes:
+            log("  %s: no converted props with a source shape - skipped" % tid)
+            continue
+        zip_name = meta.get("sourceZip") or (props.get("source") or {}).get("zip")
+        zpath = os.path.join(DOWNLOADS, str(zip_name)) if zip_name else None
+        if not zpath or not os.path.exists(zpath):
+            log("  %s: source zip not found (%s) - skipped" % (tid, zip_name))
+            continue
+        rep = texture_track_props(tid, out_dir, zpath, shapes)
+        wired = [r_ for r_ in rep if r_.get("wired")]
+        log("  %s: %d of %d prop model(s) carry the level's own colour map"
+            % (tid, len(wired), len(rep)))
+        for r_ in rep:
+            if r_.get("wired"):
+                log("      %-22s %-64s %7.0f KB"
+                    % (r_["model"], ", ".join(r_["wired"])[:64], (r_.get("bytes") or 0) / 1024.0))
+            elif r_.get("skipped"):
+                log("      %-22s (left untextured: %s)"
+                    % (r_["model"], ", ".join(r_["skipped"])))
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
         description="Import BeamNG level zips into public/assets/tracks/<id>/.")
@@ -2327,6 +2795,9 @@ def main(argv=None) -> int:
     ap.add_argument("--auto", action="store_true",
                     help="import every level zip in %s that is not imported yet" % DOWNLOADS)
     ap.add_argument("--list", action="store_true", help="print the track index")
+    ap.add_argument("--retexture", nargs="?", const="", default=None, metavar="TRACK_ID",
+                    help="re-apply the level's own main.materials.json colour maps to the prop "
+                         "GLBs of one track (or all of them) already on disk")
     ap.add_argument("--adopt-legacy", action="store_true",
                     help="copy the baked Allegiant track into tracks/allegiant2026")
     ap.add_argument("--stadium", action="store_true",
@@ -2360,6 +2831,8 @@ def main(argv=None) -> int:
     if a.list:
         print_index()
         return 0
+    if a.retexture is not None:
+        return refresh_prop_textures(a.retexture or None)
     if a.adopt_legacy:
         adopt_legacy(a.force)
         print_index()

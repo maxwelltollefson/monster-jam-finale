@@ -8,23 +8,28 @@
  *    the COLLADA file declares, and these levels declare almost nothing: `Ramps` / `Ramp_Mat` is
  *    `<diffuseColor>0.8 0.8 0.8</diffuseColor>` with an empty `<library_images/>` (verified in
  *    GlendaleWFCustomSkills.zip: `levels/.../RampPack/RampPack/Ramp_Rampbase_Medium.dae` has no
- *    <init_from> at all, and the level's own `main.materials.json` gives `Ramp_Mat` a flat
- *    diffuseColor and no map). So the per-track GLBs carry `baseColorFactor 0.8` grey,
- *    `metallicFactor 0.5`, `roughnessFactor 0.5` and NO texture — while Allegiant's three props
- *    (miniflip / pipe / trenchbox, converted from the same pack with textures) ship real dirt and
- *    steel maps.
+ *    <init_from> at all). A 0.8-grey, half-metal, untextured slab under the arena rig (key 2.4 +
+ *    a 1.0 HDRI for everything except the dirt, which is capped at 0.16 by lighting.ts) reflects
+ *    the HDRI and blows out to white with bloom on top: the "pale / blown out" read on the
+ *    imported tracks. Measured on a straight-down view of Glendale before this pass:
+ *    centre-of-frame mean luminance 156 (Allegiant 87, World Finals 25 83), 16 % of all pixels
+ *    above 235.
  *
- *    A 0.8-grey, half-metal, untextured slab under the arena rig (key 2.4 + a 1.0 HDRI for
- *    everything except the dirt, which is capped at 0.16 by lighting.ts) reflects the HDRI and
- *    blows out to white with bloom on top: the "pale / blown out" read on the imported tracks.
- *    Measured on a straight-down view of Glendale before this pass: centre-of-frame mean
- *    luminance 156 (Allegiant 87, World Finals 25 83), 16 % of all pixels above 235.
+ *    The levels DO say what their props look like: a `main.materials.json` beside the shape names
+ *    the colour map (`DumpsterBanners` -> `MJ24BannersRed`, `Trench_Box_New_25_Blue` ->
+ *    `Trench_Box_Blue_b.color`, `ConcreteBlock` -> `ConcreteBingBong`, `_8Pack_Ramps` ->
+ *    `8Pack25_8Pack_Ramps_BaseColorBlue`). `tools/import_track.py`'s `apply_level_textures()`
+ *    wires those maps INTO the prop GLB (`baseColorTexture` + sampler + the material's own
+ *    alphaTest / doubleSided, `metallicFactor` 0; a banner sheet is cropped to the tile its quad
+ *    samples). Las Vegas Freestyle Mania is the first level to take it: 17 of 17 prop models
+ *    textured, 55 banner boards showing their real sponsor artwork instead of blank taupe.
  *
- *    `dressImportedProp()` fixes the materials in place: dust-toned diffuse albedo per material
- *    family (timber ramp bases, steel ramps, painted ramp decks, rubber tyre stacks, concrete
- *    trench shields), metalness 0 (BeamNG has no metalness — the 0.5 was the exporter's default,
- *    and it is what put the HDRI on the surface), and a matte roughness. Materials that already
- *    carry a texture map are never touched, so Allegiant and Allegiant Racing are unaffected.
+ *    `dressImportedProp()` is the FALLBACK, for a material the level defines no map for: it sets
+ *    a dust-toned albedo per material family (timber ramp bases, steel ramps, painted ramp decks,
+ *    rubber tyre stacks, concrete trench shields), metalness 0 (BeamNG has no metalness — the 0.5
+ *    was the exporter's default, and it is what put the HDRI on the surface) and a matte
+ *    roughness. Materials that already carry a texture map are never touched, so Allegiant,
+ *    Allegiant Racing and every material the level's own material file covers are unaffected.
  *
  * 2. PROP PLACEMENT. The imported `props.json` is the level's own TSStatic list, and a level
  *    keeps leftovers: Glendale lists 159 placements of which 117 sit entirely under the dirt the
@@ -35,21 +40,33 @@
  *    (nothing above the dirt), seats it (its lowest point floats above the dirt — lowered until
  *    it touches), or leaves it alone (Allegiant's props are deliberately buried up to 1.96 m).
  *
- *    THE LEVEL'S OWN `hidden: true` WINS over both of those. Glendale WF Custom Skills lists 160
- *    TSStatics: 17 are its real furniture (11 ATLTrenchBoxColorB, 4 MJPipe, 1 MetalRamp26 and the
- *    stadium shell) and 143 are RampPack ramp pieces the level author hid — `hidden: true`, with
- *    `isRenderEnabled: false` on every TSStatic in the file so that flag tells us nothing. The
- *    level's ramps are the SCULPTED DIRT (its 470 DecalRoad splines paint the yellow/blue decks
- *    and the white curbing on it), and the hidden ramp pieces are the leftover forms: stretched
- *    8-12x on one axis, poking up to 4 m out of the dirt they were replaced by, plus seven
- *    `ramp_rampbase_medium` at x 108.2 that stand 12.6 m above the east bank as 52 m slabs.
- *    Measured on the rendered meshes against terrain.json, 151 of the 159 placements showed
- *    something above the dirt — 9 140 m2 of untextured taupe panel across the whole course
- *    (the "weird walls and stuff on the ramps" report). `polishPropPlacement({ levelHidden })`
- *    hides them before anything else looks at them: no draw, no collider, no shadow — and the
- *    arena's `props.levelHidden` counter says how many. Four levels' props.json carry the flag
- *    (only Glendale's placements are hidden in the source), so Allegiant and World Finals 25 keep
- *    exactly the props they had.
+ *    THE LEVEL'S OWN HIDE MARKS WIN over both of those, and a level uses one of two. Glendale WF
+ *    Custom Skills lists 160 TSStatics with `hidden: true` on 143 of them: 17 are its real
+ *    furniture (11 ATLTrenchBoxColorB, 4 MJPipe, 1 MetalRamp26 and the stadium shell) and the
+ *    143 are RampPack ramp pieces the level author hid. The level's ramps are the SCULPTED DIRT
+ *    (its 470 DecalRoad splines paint the yellow/blue decks and the white curbing on it), and the
+ *    hidden ramp pieces are the leftover forms: stretched 8-12x on one axis, poking up to 4 m out
+ *    of the dirt they were replaced by, plus seven `ramp_rampbase_medium` at x 108.2 that stand
+ *    12.6 m above the east bank as 52 m slabs. Measured on the rendered meshes against
+ *    terrain.json, 151 of the 159 placements showed something above the dirt — 9 140 m2 of
+ *    untextured taupe panel across the whole course (the "weird walls and stuff on the ramps"
+ *    report).
+ *
+ *    Las Vegas Freestyle Mania hides them the other way: a SimGroup the author NAMED for the job.
+ *    `MissionGroup/hidden/Blocks` (361 ConcreteBlockA slabs), `/hidden/TrenchBox` (19 trench
+ *    boxes) and `/hidden/Dirt` (11 old dirt faces) hold 391 of its 463 TSStatics, while the live
+ *    groups hold exactly ONE trench box, both 8-packs, both BKT inflatables and all 61 banners.
+ *    `isRenderEnabled` is false on EVERY TSStatic in these files (463 of 463 on Vegas), so it
+ *    cannot gate anything. The importer's `group_is_hidden()` (tools/import_track.py, mirrored by
+ *    tools/polish_imported_props.py) matches a group NAME — `hidden`, `hiddencomponents`,
+ *    `hidden_objects`, `not_used` — and marks those placements `levelHidden` with the path in
+ *    `hiddenGroup`; the arena placed all 384 anyway, and they were the "flat taupe panels
+ *    everywhere" the player reported (screenshots under scratch/mj/vegas-props/).
+ *
+ *    `polishPropPlacement({ levelHidden })` hides them before anything else looks at them: no
+ *    draw, no collider, no shadow — and the arena's `props.levelHidden` counter says how many.
+ *    Nine levels' props.json carry the flag and the rule fires on two of them (Glendale 143,
+ *    Las Vegas 384), so the other seven keep exactly the props they had.
  */
 import * as THREE from 'three';
 import { TerrainGrid, terrainFootprint } from './trackTerrain';
@@ -156,9 +173,11 @@ export interface PlacementResult {
  *
  * `root` must already carry its final position / rotation / scale (its matrixWorld is read).
  *
- * `levelHidden` is the level's own `hidden: true` on the TSStatic it came from, and it comes
- * FIRST: a level hides a placement it does not draw, and those are exactly the pieces the level
- * has already superseded with its sculpted dirt (see the note above `polishPropPlacement`).
+ * `levelHidden` is the level's own hide mark on the TSStatic it came from — either
+ * `hidden: true` or the SimGroup an author parked it in (`hidden`, `hidden/Blocks`, ...) — and it
+ * comes FIRST: a level hides a placement it does not draw, and those are exactly the pieces the
+ * level has already superseded with its sculpted dirt (see the note above
+ * `polishPropPlacement`).
  */
 export function polishPropPlacement(
   root: THREE.Object3D, grid: TerrainGrid,
