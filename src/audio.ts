@@ -292,6 +292,8 @@ export class EngineAudio {
   unlock: AudioUnlock;
   built = false;
   running = false;
+  /** Master mute (the UI button). Persisted by main.ts in localStorage['mj-mute-v1']. */
+  private muted = false;
 
   private engineSpec: EngineSpec;
   private counter: Counter = { nodes: 0 };
@@ -617,7 +619,7 @@ export class EngineAudio {
     this.master = ctx.createGain();
     // MASTER_GAIN with the soft-knee prescale folded in: the shaper below clamps its input to
     // +-1, so the mix has to reach it scaled down by SOFT_KNEE.prescale (the curve undoes it).
-    this.master.gain.value = MASTER_GAIN * SOFT_KNEE.prescale;
+    this.master.gain.value = this.muted ? 0 : MASTER_GAIN * SOFT_KNEE.prescale;
     this.knee = ctx.createWaveShaper();
     this.knee.curve = makeSoftKneeCurve(SOFT_KNEE.knee, SOFT_KNEE.ceiling);
     this.knee.oversample = '2x';
@@ -862,6 +864,27 @@ export class EngineAudio {
     if (!ctx || !this.built) return;
     this.applyCamera(kind, ctx.currentTime, Math.max(0, rampSec));
   }
+
+  /**
+   * Master mute: ramps the master gain to 0 (or back) over ~60 ms so the cut never clicks.
+   * Safe to call before the graph exists — the flag is applied in buildGraph().
+   */
+  setMuted(on: boolean, rampSec = 0.06): void {
+    this.muted = !!on;
+    const ctx = this.graphCtx;
+    if (!ctx || !this.built || !this.master) return;
+    const t = ctx.currentTime;
+    const target = this.muted ? 0 : MASTER_GAIN * SOFT_KNEE.prescale;
+    const g = this.master.gain;
+    try {
+      g.cancelScheduledValues(t);
+      g.setTargetAtTime(target, t, Math.max(0.005, rampSec / 3));
+    } catch { g.value = target; }
+  }
+
+  isMuted(): boolean { return this.muted; }
+
+  toggleMute(): boolean { this.setMuted(!this.muted); return this.muted; }
 
   /** Which mix is live ('exterior' | 'interior'), and the camera mode it came from. */
   camera(): { mix: CameraMixKind; mode: string } {

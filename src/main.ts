@@ -1212,6 +1212,28 @@ vec3 mjFinite3( vec3 c ) {
     onNext: () => { requestViewportSync('overlay-close'); resetTruck(); if (!game.nextDriver()) { ui.showMenu(true); } },
     onMenu: () => { requestViewportSync('overlay-close'); resetTruck(); game.phase = 'menu'; game.stats = game.stats; ui.showMenu(true); },
   });
+
+  // ---- master mute button (top-left, desktop + touch): persisted in localStorage['mj-mute-v1'] ----
+  {
+    const mb = document.getElementById('muteBtn');
+    const paint = () => {
+      if (!mb) return;
+      const on = audio.isMuted();
+      mb.classList.toggle('muted', on);
+      mb.setAttribute('aria-pressed', on ? 'true' : 'false');
+      mb.innerHTML = on ? '&#128263;' : '&#128266;';
+    };
+    try { audio.setMuted(localStorage.getItem('mj-mute-v1') === '1', 0); } catch { /* private mode */ }
+    paint();
+    if (mb) {
+      mb.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        audio.setMuted(!audio.isMuted());
+        try { localStorage.setItem('mj-mute-v1', audio.isMuted() ? '1' : '0'); } catch { /* ignore */ }
+        paint();
+      });
+    }
+  }
   game.onChange = () => {
     if (game.phase === 'ended' && game.lastResult) {
       audio.cheer(0.085, 2.2);

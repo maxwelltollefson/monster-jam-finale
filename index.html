@@ -156,11 +156,20 @@
      free at every phone size: the pedals own the right column (GAS y 92-220, BRAKE y 242-370 at
      844x390), the steering pad and #drive own the bottom-left, the clock is top-centre and the
      title/chassis panels start at y 70/112. 46 px tall, >= 44 px target, padded by --safe-*. */
-  #camBtn { position: absolute; left: calc(14px + var(--safe-l)); top: calc(12px + var(--safe-t));
+  #camBtn { position: absolute; left: calc(68px + var(--safe-l)); top: calc(12px + var(--safe-t));
     width: 64px; height: 46px; border-radius: 12px; background: rgba(255,255,255,.1);
     border: 2px solid rgba(255,255,255,.28); display: flex; align-items: center; justify-content: center;
     gap: 4px; font-weight: 800; font-size: 12px; letter-spacing: 1px; touch-action: none; }
   #camBtn b { font-size: 15px; line-height: 1; }
+
+  /* Master mute: lives OUTSIDE #touch so it is there on desktop and on phones, top-left where
+     nothing else sits (CAM is nudged right to make room for it). 46 px, >= 44 px target. */
+  #muteBtn { position: fixed; left: calc(14px + var(--safe-l)); top: calc(12px + var(--safe-t));
+    width: 46px; height: 46px; border-radius: 12px; background: rgba(255,255,255,.1);
+    border: 2px solid rgba(255,255,255,.28); display: flex; align-items: center; justify-content: center;
+    font-size: 20px; line-height: 1; z-index: 45; touch-action: none; cursor: pointer;
+    -webkit-user-select: none; user-select: none; }
+  #muteBtn.muted { background: rgba(255,90,70,.35); border-color: rgba(255,120,100,.6); }
   #camBtn.down { background: rgba(255,180,60,.45); }
 
   /* The keyboard reminder belongs on a desktop: on a phone it sat in the middle of the play field.
@@ -928,6 +937,8 @@
   <!-- touch camera-angle toggle (chase <-> onboard): same action as the keyboard 'C' -->
   <div id="camBtn" role="button" aria-label="Change camera angle"><b>&#9673;</b>CAM</div>
 </div>
+
+<div id="muteBtn" role="button" aria-label="Mute sound" aria-pressed="false">&#128266;</div>
 
 <div id="boot">
   <div class="brand">Monster Jam</div>
