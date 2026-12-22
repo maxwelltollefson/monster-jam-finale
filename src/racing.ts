@@ -941,8 +941,11 @@ export class Race {
       newRunner(0, this.lanes[0].checkpoints.length),
       newRunner(1, this.lanes[Math.min(1, this.lanes.length - 1)].checkpoints.length),
     ];
-    this.placeOnGrid();
+    // Build the AI truck BEFORE the grid pass: ensureAi() parks it (it is born invisible and
+    // must not be a collider), and placeOnGrid() is what unparks, shows and teleports it onto
+    // lane 1 - which it can only do to a truck that already exists.
     this.ensureAi();
+    this.placeOnGrid();
     if (this.ai) {
       this.aiDriver?.reset();
       this.aiInvertedT = 0;
@@ -1419,6 +1422,8 @@ export class Race {
 
   /** The second truck, for netplay's ghost (built lazily the first time it is asked for). */
   ensureGhost(): Truck | null {
+    // ensureAi() parks the truck, so the ghost is a pose-driven visual only: netplay writes
+    // root.position / quaternion (applyGhost) and turns it visible, with no collider in the world.
     this.ensureAi();
     this.externalGhost = true;
     return this.ai;
@@ -1538,6 +1543,19 @@ export class Race {
     const ai = this.ai;
     ai.root.name = 'AI truck';
     ai.root.visible = false;
+    // A truck nobody can see must not be a collider. createTruck() leaves a live, ACTIVE dynamic
+    // body (3.72 x 2.29 x 5.18 m, ~5.4 t) standing in the arena at traffic spawn SPAWN_FALLBACK
+    // (0, -12) - the flat top of the Allegiant platform, which on an imported track is whatever
+    // the level happens to have at (0, -12). netplay.castsMoved() asks for the ghost on the first
+    // shadow pass of every boot (main.ts worldCastsMoved -> hooks.ghostTruck -> ensureGhost), so
+    // that body existed from boot in freestyle too and the player drove into an invisible wall:
+    // measured on mj-detroit-2022-freestyle the body sat at (0.1, 3.8, -12.5) on the flat dirt at
+    // the foot of the central mound's south ramp and a full-throttle run at it stopped dead at
+    // 0.0 mph and stayed there for 8 s, while the same run 8 m to the side climbed the ramp at
+    // 35 mph. parkAi() moves the body to (0, -600, 0), kills its gravity and deactivates it, so a
+    // hidden truck costs nothing and collides with nothing; placeOnGrid() (unparkAi + visible +
+    // teleport) is what puts it back in the world for a heat.
+    this.parkAi();
     this.applyTuning(ai);
     // heroModel keeps ONE truck's state (src/heroModel.ts): createTruck()'s tryHeroBody call
     // re-points it at the AI truck, which would send later garage picks to the wrong truck.
