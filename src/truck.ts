@@ -136,9 +136,10 @@ let prevPedal = 0;
 //
 //   mAngularDamping 0.30 -> 0.35. Jolt's damping is the only thing that brings the rpm down when
 //   the clutch is open, and at 0.30 the crank coasted down with a 5.8 s time constant — "takes a
-//   long time to come down". 0.35 alone would still be ~5 s, so the real spin-down comes from
-//   ENGINE_OVERRUN below (engine braking / pumping losses, which act only while the driveline is
-//   open); 0.35 is just the parasitic drag that is always there (it is ~141 N m at 7000 rpm).
+//   long time to come down". 0.35 alone would still be ~5 s, so the real spin-down comes from the
+//   LOOSE TORQUE CONVERTER block below (a driver's lift) and ENGINE_OVERRUN (engine braking /
+//   pumping losses, which act only while the driveline is open, e.g. a rev-limiter fuel cut); 0.35
+//   is just the parasitic drag that is always there (it is ~141 N m at 7000 rpm).
 //
 //   mClutchStrength 30 -> 55: the locked-clutch slip is torque/S, so 1050 N m / 55 = 19 rad/s =
 //   ~185 rpm instead of 270: the rpm tracks wheel speed to within 2-4 % under power (measured).
@@ -169,6 +170,53 @@ let prevPedal = 0;
 const ENGINE_INERTIA = 0.90;            // kg m² — crank + blower + flywheel
 const ENGINE_ANGULAR_DAMPING = 0.35;    // 1/s — parasitic drag, always on
 const ENGINE_OVERRUN = 1.25;            // 1/s — closed-throttle spin-down with the clutch open
+
+// ------------------------------------------------- loose torque converter ----
+// "the torque converter on these trucks is very loose, so it allows the engine RPM to move up and
+// down a lot more freely. when I let off the gas, the engine RPM should go down fairly quickly.
+// Right now it keeps the RPM up high and I can't slow down very fast when I let off the gas."
+//
+// Jolt's VehicleTransmission is a VISCOUS COUPLING (torque = mClutchStrength x slip, 55 N m per
+// rad/s) and nothing else, and the auto box keeps it engaged at zero throttle — so the crank is
+// bolted to the wheels the moment the driver lifts. Measured before this block: lifting at 40 mph
+// in 3rd, rpm sat at the wheel-derived 3600 and fell 4202 -> 3048 in 2.75 s ONLY because the truck
+// was still moving (2.9 mph/s of coast-down, 1.3 m/s²); free-revving at the limiter and lifting
+// dropped 6687 -> 3904 in 2.4 s (0.23/s) because the wheels were turning with it.
+//
+// A loose converter is the opposite: the crank DECOUPLES. Three numbers do that here —
+//
+//   CONVERTER_STALL_RPM: the rpm the crank falls to while the wheels are still turning faster
+//   than that. This is the stall speed of the converter, and it is why the engine can drop below
+//   the wheel-derived rpm (which is exactly what the user is asking for: 40 mph in 3rd is 3681
+//   wheel rpm, and lifting must take the crank to ~2500 anyway). Below the stall the converter is
+//   coupled again, so the target follows the wheels down (min(stall, wheel rpm)) and never goes
+//   under the idle floor.
+//
+//   CONVERTER_DECAY: the 1/s rate the crank spins down at toward that target once the pedal is
+//   released (5/s -> 7000 to 2500 in 0.62 s, 3600 to 2600 in 0.3 s). This is a property of the
+//   crank's own inertia and pumping losses, NOT of the driveline: it is written straight into
+//   Jolt's rpm every step (SetCurrentRPM) instead of coming out of the clutch, because a clutch
+//   strong enough to hold the rpm at the wheels cannot also let it fall.
+//
+//   CONVERTER_DRAG_TORQUE: the cap on the slip torque the converter drags the crank (and through
+//   it the wheels) with, N m at the crank. With the throttle shut the coupling is softened to
+//   whatever keeps that torque at the cap (mClutchStrength = cap / slip, never more than 55), so
+//   the engine braking a lift gives is REAL converter drag multiplied by the gearing. 500 N m is a
+//   big block's closed-throttle pumping loss plus the converter's own drag, and through the box it
+//   is 2.0 m/s² in 3rd and 5.0 in 1st on the 5443 kg truck — which is why CONVERTER_DRAG_WHEEL is
+//   there: 45.88:1 in 1st turns a sane crank torque into 23 kN m at the wheels, so the drag is also
+//   capped wheel-side and every gear lands at the same ~0.21 g of engine braking (about a third of
+//   the 0.60 g the brakes give, and 1st gear cannot become a brake). Measured after: lifting at
+//   40 mph sheds 40 -> 30 mph in 2.1 s against 3.1 s before, 40 -> 20 in 3.9 s against ~7.7 s.
+//   Un-capped, the same slip at the locked 55 N m/rads would put 118 kN m on the wheels in 3rd and
+//   lock them instantly: that is the MANUAL-BOX model, and it is not this truck.
+const CONVERTER_STALL_RPM = 2500;       // rpm — the converter's stall speed (coupled below it)
+const CONVERTER_DECAY = 5.0;            // 1/s — closed-throttle spin-down toward the stall
+const CONVERTER_DRAG_TORQUE = 500;      // N m at the crank — cap on the closed-throttle slip torque
+const CONVERTER_DRAG_WHEEL = 10000;     // N m at the wheels — the gearing may not multiply past this
+/** mShiftDownRPM: the auto box's downshift point, in rpm at the crank. Named here because the
+ *  loose converter has to rewrite it every step — see the shift-threshold note in drive(). */
+const SHIFT_DOWN_RPM = 3000;
 const LIMITER_CUT_TIME = 0.10;          // s of fuel cut at the limiter (~5 Hz bounce)
 const LIMITER_HYSTERESIS = 40;          // rpm below mMaxRPM the limiter re-arms at
 const CLUTCH_STRENGTH = 55;             // N m per rad/s of clutch slip at full engagement
@@ -2012,7 +2060,7 @@ export function createTruck(
   // Gear ratios and diffRatio are untouched, so 7000 rpm in 3rd is still 7000/18.65 = 375 wheel
   // rpm = 32.9 m/s = 73.7 mph, and cruise at 30 mph is still ~4160 rpm in 2nd.
   ctrl.mTransmission.mShiftUpRPM = 5400;
-  ctrl.mTransmission.mShiftDownRPM = 3000;
+  ctrl.mTransmission.mShiftDownRPM = SHIFT_DOWN_RPM;
   ctrl.mTransmission.mSwitchTime = GEAR_SWITCH_TIME;
   ctrl.mTransmission.mClutchReleaseTime = CLUTCH_RELEASE_TIME;
   ctrl.mTransmission.mSwitchLatency = 0.02;
@@ -2103,6 +2151,14 @@ export function createTruck(
   /** A fallen wheel's drag in the dirt: N per m/s of corner slip, and the cap on that force. */
   const DRAG_FORCE_K = 800;
   const DRAG_FORCE_CAP = 4000;
+  /** The converter's coupling for THIS step, N m per rad/s of slip (see the loose-converter block
+   *  at the top of the file): drive() softens it while the pedal is released, applyDamageLevers()
+   *  pushes it, and it is CLUTCH_STRENGTH whenever the driver is on the throttle. */
+  let converterClutch = CLUTCH_STRENGTH;
+  /** Last mShiftDownRPM pushed into Jolt (the loose converter rewrites the shift point per step). */
+  let shiftDownSet = SHIFT_DOWN_RPM;
+  /** True while the crank is decoupled from the wheels (latched on a lift, cleared on re-coupling). */
+  let converterOpen = false;
 
   /**
    * Push the damage levers onto the live vehicle. Writes only what changed, so a healthy truck
@@ -2117,7 +2173,8 @@ export function createTruck(
       dl.power = powerTarget;
     }
     // ---- clutch: a slipping clutch is a weaker mClutchStrength, and every shift takes longer ----
-    const clutch = CLUTCH_STRENGTH * Math.max(0.02, Math.min(1, d.clutchScale));
+    // ...and with the pedal released the converter itself is the looser of the two (converterClutch).
+    const clutch = Math.min(CLUTCH_STRENGTH * Math.max(0.02, Math.min(1, d.clutchScale)), converterClutch);
     if (Math.abs(clutch - dl.clutch) > 1e-3) {
       transmission.mClutchStrength = clutch;
       dl.clutch = clutch;
@@ -2715,6 +2772,27 @@ export function createTruck(
       }
       limiterCutActive = limiterCut > 0;
 
+      // ---- what the WHEELS dictate at the crank right now (the loose converter's other side) ----
+      // wheel rad/s -> wheel rpm -> x the gear the box is in x the final drive. This is the rpm the
+      // converter couples the crank to, and the stall-speed target and the slip drag are measured
+      // against it. The hubs are what Jolt's clutch hub itself reads (both diffs carry the same
+      // final drive), so it is the same number the viscous coupling is slipping on.
+      const gearRatio = transmission ? Math.abs(transmission.GetCurrentRatio()) : 0;
+      let hubOmega = 0;
+      for (let i = 0; i < 4; i++) hubOmega += constraint.GetWheel(i).GetAngularVelocity();
+      hubOmega = Math.abs(hubOmega) * 0.25;
+      const hubRpm = (hubOmega / (2 * Math.PI)) * 60 * gearRatio * tuning.finalDrive;
+      // ...and the same rpm off the truck's ROAD speed rather than the hubs. The two differ by the
+      // tyre slip, which is 20 % in 1st while coasting in this model (measured, before and after
+      // these changes), and the gearbox's shift decision is about ROAD speed — a slipping wheel
+      // must not drag the box into neutral early (it did: the neutral drop moved 12.6 -> 17.3 mph).
+      const vBody = body.GetLinearVelocity();
+      const roadMps = Math.hypot(vBody.GetX(), vBody.GetY(), vBody.GetZ());
+      const roadRpm = (roadMps / (2 * Math.PI * wheelSettings[WHEEL_FL].mRadius)) * 60 * gearRatio * tuning.finalDrive;
+      // The DRIVER's foot, not the limiter's fuel cut: a rev-limiter cut still has the pedal down,
+      // and it keeps the old spin-down below (that is what makes the limiter bounce at ~5 Hz).
+      const lifted = Math.abs(pedal) < IDLE_BRAKE_PEDAL;
+
       // ---- machine damage (src/damage.ts): a stalled engine and its misfires ----
       // A STALLED engine gets no fuel and the crank is held down (a stalled engine turns over on
       // the starter; src/damage.ts cranks it back after `stallMin`). A MISFIRE skips this firing
@@ -2730,6 +2808,46 @@ export function createTruck(
         if (Number.isFinite(down)) engine.SetCurrentRPM(down);
       } else {
         if (damage.misfireGate < 1) cmd *= damage.misfireGate;
+
+        // ---- LOOSE TORQUE CONVERTER (see the block at the top of this file for the numbers) ----
+        // The pedal is up, so the crank is NOT bolted to the wheels any more: it spins down on its
+        // own toward the converter's coupling rpm and the wheels feel only the slip drag.
+        converterClutch = CLUTCH_STRENGTH;
+        if (lifted) {
+          // The coupling rpm: the STALL speed while the wheels are still turning faster than it (the
+          // crank drops BELOW the wheel-derived rpm — 40 mph in 3rd is 3681 wheel rpm and the crank
+          // still falls to 2500, which is the whole point of a loose converter), the wheels' own rpm
+          // under it (down there the converter is coupled, so the driveline owns the crank again),
+          // and never under the idle floor. In neutral there are no wheels at all: straight to idle.
+          const coupling = gearRatio > 0.02 ? Math.min(CONVERTER_STALL_RPM, hubRpm) : 0;
+          const target = Math.max(TRUCK.idleRPM, coupling);
+          // The slip torque the converter drags the crank — and through the gearbox the wheels —
+          // with: CONVERTER_DRAG_TORQUE at the crank, and never more than CONVERTER_DRAG_WHEEL at
+          // the wheels however much the gear multiplies it. That drag IS the engine braking a lift
+          // gives here: real, gear-multiplied until the wheel cap levels it out, and never enough
+          // in 1st gear to lock a wheel. NEUTRAL HAS NO COUPLING: with the box out of gear the hubs
+          // are not connected to the crank at all, so there is no slip torque to take and no drag
+          // to take out of the write (with one, the idle parked at 1930 rpm instead of 1200).
+          let dragRpm = 0;
+          if (gearRatio > 0.02) {
+            const slipRad = (hubRpm - rpm) * (2 * Math.PI) / 60;
+            const gearing = Math.max(1e-3, gearRatio * tuning.finalDrive);
+            const dragCap = Math.min(CONVERTER_DRAG_TORQUE, CONVERTER_DRAG_WHEEL / gearing);
+            const dragTorque = Math.sign(slipRad) * Math.min(dragCap, CLUTCH_STRENGTH * Math.abs(slipRad));
+            converterClutch = Math.min(CLUTCH_STRENGTH, dragCap / Math.max(1, Math.abs(slipRad)));
+            dragRpm = (dragTorque / ENGINE_INERTIA) * SUSP_STEP_DT * (60 / (2 * Math.PI));
+          }
+          if (rpm > target) {
+            // Written straight into Jolt's rpm: a clutch strong enough to hold the crank at the
+            // wheel speed cannot also let it fall, and the crank's own inertia is what spins it
+            // down here (5/s: 7000 -> 2500 in 0.62 s, 3600 -> 2600 in 0.30 s). The rpm the drag is
+            // about to add over this step is taken back out of the write, otherwise the crank parks
+            // dragTorque/I/CONVERTER_DECAY (~1060 rpm at 500 N m) ABOVE the stall instead of on it.
+            const next = Math.max(target, target + (rpm - target) * Math.exp(-CONVERTER_DECAY * SUSP_STEP_DT) - dragRpm);
+            if (Number.isFinite(next)) engine.SetCurrentRPM(next);
+          }
+        }
+
         // ---- engine overrun (spin-down with the driveline open) ----
         // Jolt's only closed-throttle rpm decay is mAngularDamping (0.35/s here = a 5 s coast from the
         // limiter to idle, the "takes a long time to come down" report). A real crank also has to
@@ -2738,8 +2856,9 @@ export function createTruck(
         // shift) — with the clutch in, the driveline owns the rpm and this would fight it.
         // `cmd` (not `pedal`) so a rev-limiter fuel cut gets the same spin-down: that is what makes
         // the limiter bounce (measured 7000 -> 6150 -> 7000 at ~5 Hz in neutral) instead of parking
-        // the rpm on the clamp.
-        if (cmd < IDLE_BRAKE_PEDAL && rpm > TRUCK.idleRPM) {
+        // the rpm on the clamp. `!lifted` keeps the two spin-downs apart: the driver's lift is the
+        // converter's (above), the limiter's is this one.
+        if (!lifted && cmd < IDLE_BRAKE_PEDAL && rpm > TRUCK.idleRPM) {
           const open = !transmission || transmission.GetCurrentRatio() === 0 || transmission.GetClutchFriction() < 0.05;
           if (open) {
             const next = Math.max(TRUCK.idleRPM, rpm - ENGINE_OVERRUN * rpm * SUSP_STEP_DT);
@@ -2753,6 +2872,30 @@ export function createTruck(
           const dipped = rpm - damage.rpmDip;
           if (Number.isFinite(dipped)) engine.SetCurrentRPM(Math.max(TRUCK.idleRPM * 0.45, dipped));
         }
+      }
+
+      // ---- the auto box's downshift point follows the WHEELS while the crank is decoupled ----
+      // Jolt's box compares mShiftDownRPM against the ENGINE rpm, and with the converter open that
+      // rpm is the stall speed — so left alone the box downshifts the instant the driver lifts and
+      // walks down the gears (measured: holding the crank at 2600 rpm while coasting at 40 mph in
+      // 3rd put the box in 1st and then in NEUTRAL inside 0.25 s). Shifting the threshold by the gap
+      // between the crank and the wheels makes "rpm <= threshold" mean "the wheels are below the
+      // shift point in this gear", which is what the box really wants to know: it then holds 3rd
+      // down to 31.6 mph and 2nd down to 21.8 mph exactly as it always did. While the crank is
+      // coupled the gap is ~0 and the threshold is the plain 3000 rpm it has always been.
+      // It only applies while the crank really is UNDER the wheels: once the pedal is back and the
+      // crank is driving again (rpm >= 0.9 x the hubs) the threshold is the stock 3000 rpm, or a
+      // launch would ask the box to drop out of 1st (measured while it did: 0-28 2.00 -> 2.07 s and
+      // the 1-2 shift 21.7 -> 27.0 mph).
+      if (lifted) converterOpen = true;
+      else if (gearRatio < 0.02 || rpm >= 0.9 * hubRpm) converterOpen = false;
+      let downSet = SHIFT_DOWN_RPM;
+      if (converterOpen && gearRatio > 0.02 && transmission) {
+        downSet = Math.max(600, engine.GetCurrentRPM() + (SHIFT_DOWN_RPM - roadRpm));
+      }
+      if (transmission && Math.abs(downSet - shiftDownSet) > 5) {
+        transmission.mShiftDownRPM = downSet;
+        shiftDownSet = downSet;
       }
 
       // ---- the idle FLOOR is the real lever for a sagging / stalled engine ----
