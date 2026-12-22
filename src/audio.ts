@@ -53,6 +53,24 @@
  *     rumble).
  * The mode is read from `__MJ.state().camMode` and polled at 4 Hz inside update() — main.ts
  * already calls update() every frame, so this file needs no render-loop hook at all.
+ *
+ * PAGE LIFECYCLE (closed tab / minimised iPhone app)
+ * ------------------------------------------------------------------
+ * rAF stopping is what pauses the SIM, but an AudioContext is NOT part of the document's
+ * rendering: the engine drone and the crowd keep playing out of a hidden tab and out of a
+ * backgrounded PWA. main.ts wires the signals (`visibilitychange` hidden, `pagehide`,
+ * `beforeunload`, `freeze` — and the same events' return) to two calls in here:
+ *   `suspendForHide()` ramps the master to 0 over 60 ms and then `ctx.suspend()`s at the end of
+ *     that ramp, so the audio thread stops on a silent sample. Nothing is torn down: the graph,
+ *     the worklet module, the sample bank and the peer voice all stay, so the way back is one
+ *     resume — no rebuild, no re-fetch, no click.
+ *   `resumeForShow()` resumes the context and fades the master back to its old level. If the
+ *     browser refuses to resume without a gesture (iOS after backgrounding) the context simply
+ *     stays suspended and the next touch is armed to restart it, so the first tap after
+ *     returning restores sound instead of leaving it dead.
+ * The mute flag is never touched by any of it — a muted page comes back muted. `debug()` reports
+ * `state` (the raw context state: 'running' / 'suspended'), `pageHidden`, `masterParked`,
+ * `pageSuspends`, `pageResumes`, `pageLastEvent`, `awaitGesture` and the live `masterGain`.
  */
 
 import { AudioUnlock, UnlockDebug } from './audioIOS';
@@ -194,6 +212,20 @@ export interface AudioDebug extends UnlockDebug {
   /** World buffers baked so far, and their names. */
   worldBuffers: number;
   worldBufferNames: string[];
+  // ---- page lifecycle (the tab hidden / the iPhone app minimised) ----
+  /** True while the context is parked because the page went away (suspendForHide). */
+  pageHidden: boolean;
+  /** True while the MASTER is held at 0 by the lifecycle (never by the mute button). */
+  masterParked: boolean;
+  /** Times the lifecycle actually faded+suspended / restored the context. */
+  pageSuspends: number;
+  pageResumes: number;
+  /** The last lifecycle signal seen: the event name, or 'await-gesture: <why>'. */
+  pageLastEvent: string;
+  /** True when a resume did not take (iOS) and the next gesture is armed to retry it. */
+  awaitGesture: boolean;
+  /** The live master gain value: 0 while muted or parked, 0.425 when the mix is at level. */
+  masterGain: number;
   built: boolean;
 }
 
@@ -232,6 +264,32 @@ const MASTER_GAIN = 0.85;
 const SOFT_KNEE = { prescale: 0.5, knee: 0.62, ceiling: 0.97 };
 /** Samples in the soft-knee curve (odd, so 0 lands exactly on a grid point). */
 const KNEE_N = 2049;
+
+/**
+ * Page-lifecycle park (main.ts wires the events, this file owns the policy).
+ *
+ * rAF stops in a hidden tab, which is why the SIM stops — but an AudioContext does NOT: the
+ * engine drone, the crowd beds and the PA keep sounding out of a background desktop tab and out
+ * of a minimised iPhone PWA, because the audio thread is not part of the document's rendering.
+ * `ctx.suspend()` is the fix (it halts the audio thread and every node at once, and is exactly
+ * reversible — the graph, the worklet module and the peer voice are all kept, so nothing has to
+ * be rebuilt on the way back).
+ *
+ * The cut is faded rather than stepped: the master gain ramps to 0 over HIDE_FADE_S and the
+ * suspend is scheduled for the END of that ramp, so the audio thread is stopped on a silent
+ * sample. 60 ms is short enough that a tab switch does not read as a pause and long enough that
+ * neither side of the cut can click. The same ramp length is used to fade back in on resume.
+ */
+const HIDE_FADE_S = 0.06;
+
+/**
+ * Gesture signals that can wake a parked context back up. This is AudioUnlock's unlock set
+ * (touchend / pointerup / click / keydown) PLUS the down events: on iOS the *creation* of a
+ * context needs a full activation, but restarting one that already exists is allowed from a
+ * plain pointerdown/touchstart — so the first touch after un-minimising can bring the sound
+ * back before the finger even lifts.
+ */
+const GESTURE_WAKE_EVENTS = ['pointerdown', 'touchstart', 'touchend', 'pointerup', 'click', 'keydown'];
 
 function makeSoftKneeCurve(knee: number, ceiling: number, n = KNEE_N) {
   const c = new Float32Array(n);
@@ -410,6 +468,18 @@ export class EngineAudio {
   running = false;
   /** Master mute (the UI button). Persisted by main.ts in localStorage['mj-mute-v1']. */
   private muted = false;
+  // ---- page lifecycle (hidden tab / minimised iPhone app): see suspendForHide / resumeForShow ----
+  /** We parked the context because the page went away (and therefore owe it a resume). */
+  private pageHidden = false;
+  /** The master gain is held at 0 by the lifecycle — NOT by the mute button. */
+  private masterParked = false;
+  private pageSuspends = 0;
+  private pageResumes = 0;
+  private pageLastEvent = 'none';
+  /** A resume did not take: the next gesture is armed to retry it (iOS). */
+  private awaitGesture = false;
+  private gestureWired = false;
+  private suspendTimer: any = null;
 
   private engineSpec: EngineSpec;
   private counter: Counter = { nodes: 0 };
@@ -601,6 +671,10 @@ export class EngineAudio {
     // Document-level, capture-phase listeners. No AudioContext is created here — the listeners
     // only fire on a real gesture.
     this.unlock.install();
+    // The wake-up fallback for a resume that a gesture has to authorise (iOS): installed once,
+    // inert unless a resume is actually pending. The VISIBILITY/PAGEHIDE listeners are wired in
+    // main.ts — one owner for the page-lifecycle events.
+    this.installGestureResume();
     this.publishDebug();
   }
 
@@ -631,8 +705,210 @@ export class EngineAudio {
     return this.unlock.ctx ? this.unlock.ctx.state : 'none';
   }
 
+  // -------------------------------------------------------------- page lifecycle ---
+
+  /**
+   * THE PAGE WENT AWAY — the desktop tab was closed or switched away, or the iPhone PWA was
+   * minimised: park the audio.
+   *
+   * `ctx.suspend()` is the fix. rAF stopping is what pauses the SIM, but an AudioContext is not
+   * part of the document's rendering: its thread keeps pulling the worklet, the recording bank,
+   * the crowd beds and the PA out of a hidden tab / a backgrounded app. Suspending halts the
+   * audio thread and every node at once, and it is exactly reversible — the graph, the worklet
+   * module, the sample bank and the peer voice are all kept, so the way back is one resume().
+   *
+   * The cut is faded, not stepped: the master gain ramps to 0 over HIDE_FADE_S and the suspend
+   * happens at the END of that ramp, so the thread stops on a silent sample. The fade is
+   * AudioParam automation and therefore runs on the audio thread (it completes even in a tab the
+   * browser is throttling); the suspend itself waits for a timer, which is why a hidden tab's
+   * ~1 Hz timer clamp only delays the (already silent) audio thread.
+   *
+   * The mute flag is NOT touched: it is the user's, `masterTarget()` reads it back on resume, so
+   * a muted page comes back muted and an unmuted one comes back at its old level.
+   *
+   * @param reason which signal parked it ('visibilitychange' | 'pagehide' | 'beforeunload' | ...)
+   * @returns true when a running context was actually faded and suspended
+   */
+  suspendForHide(reason = 'hidden'): boolean {
+    this.pageLastEvent = reason;
+    if (this.pageHidden) return false;                  // already parked (pagehide right after beforeunload)
+    const ctx = this.unlock.ctx;
+    if (!ctx || ctx.state === 'closed') return false;   // never unlocked: nothing is playing
+    this.pageHidden = true;
+    if (ctx.state !== 'running') return false;          // the browser/iOS stopped it for us already
+    // 1) Fade. This is AudioParam automation, so it runs on the AUDIO thread and completes even
+    //    while JS is throttled or frozen in a hidden tab: the sound is gone within HIDE_FADE_S
+    //    no matter what the page does.
+    this.rampMaster(0, HIDE_FADE_S);
+    this.masterParked = true;
+    // 2) Then suspend, once the fade has finished — NOT before: a live `AudioContext.suspend()`
+    //    takes no time argument (only `OfflineAudioContext.suspend(when)` does, and Chrome
+    //    ignores the argument here), so it stops the thread on the spot. Measured: suspending
+    //    synchronously froze the context at the pre-fade master gain, i.e. it cut a -18.8 dBFS
+    //    engine dead mid-note — exactly the click the fade exists to avoid.
+    //    A hidden tab throttles timers to ~1 Hz, which is harmless: the audio has been silent
+    //    since the fade, and a late suspend only frees an idle audio thread.
+    this.clearSuspendTimer();
+    this.suspendTimer = setTimeout(() => {
+      this.suspendTimer = null;
+      if (!this.pageHidden) return;                     // the page came back before this fired
+      try { if ((ctx.state as string) === 'running') void ctx.suspend(); } catch { /* ignore */ }
+    }, Math.round(HIDE_FADE_S * 1000) + 15);
+    this.pageSuspends++;
+    return true;
+  }
+
+  /**
+   * THE PAGE CAME BACK — undo suspendForHide.
+   *
+   * Nothing happens when no context exists yet (the player has never tapped: there is no sound
+   * to restart, and creating a context outside a gesture is the original iOS bug).
+   *
+   * The resume is attempted without a gesture, which is all a desktop browser needs and all an
+   * iOS browser tab needs. On iOS, a PWA that was backgrounded can refuse a resume until the
+   * page is touched: that case is not an error — the context simply stays suspended, the armed
+   * gesture fallback (see installGestureResume) is set, and the first touch fades the mix back
+   * in. `restoreAfterShow` is driven by the CONTEXT going running rather than by this call, so
+   * however the context comes back (this resume, AudioUnlock's own gesture handler, a browser
+   * that re-ran it by itself) the master is un-parked and the mix returns at its old level.
+   */
+  resumeForShow(reason = 'visible'): void {
+    this.pageLastEvent = reason;
+    this.clearSuspendTimer();
+    const ctx = this.unlock.ctx;
+    if (!ctx || ctx.state === 'closed') { this.pageHidden = false; this.awaitGesture = false; return; }
+    // AudioUnlock owns the iOS re-wake recipe (a silent buffer inside the handler + resume).
+    // With a context already in hand it never creates one, so this is safe off a gesture.
+    try { this.unlock.unlock('lifecycle:' + reason, false); } catch { /* ignore */ }
+    const settled = (): void => {
+      if (ctx.state === 'running') this.restoreAfterShow(reason);
+      else this.armGestureResume('resume did not restart the context');
+    };
+    let p: any = null;
+    try { p = (ctx as any).resume?.(); } catch { p = null; }
+    if (p && typeof p.then === 'function') p.then(settled).catch(() => this.armGestureResume('resume rejected'));
+    else settled();
+  }
+
+  /**
+   * The level comes back. Called from every path that can restart the context — the resume
+   * promise, the AudioUnlock `onRunning` hook, the armed gesture — so the master can never be
+   * left parked at 0 while the graph is running. Idempotent.
+   */
+  private restoreAfterShow(reason: string): void {
+    this.clearSuspendTimer();
+    this.awaitGesture = false;
+    if (!this.masterParked && !this.pageHidden) return;
+    this.pageHidden = false;
+    this.masterParked = false;
+    this.pageResumes++;
+    if (reason) this.pageLastEvent = reason;
+    // The pill came up while the page was hidden: drop it now, without a fade (see setHintPill).
+    this.setHintPill(false, true);
+    // Fade back in over HIDE_FADE_S. Scheduled at ctx.currentTime, which was frozen while
+    // suspended, so the ramp starts exactly where the audio clock restarts: no step, no click.
+    this.rampMaster(this.masterTarget(), HIDE_FADE_S);
+  }
+
+  /** The master gain the mix belongs at: 0 while muted, the folded MASTER_GAIN otherwise. */
+  private masterTarget(): number {
+    return this.muted ? 0 : MASTER_GAIN * SOFT_KNEE.prescale;
+  }
+
+  /**
+   * Ramp the master gain to `to` over `sec` seconds from wherever it is now. Anchoring with
+   * setValueAtTime(gain.value) first matters: without it a linear ramp starts from the last
+   * SCHEDULED value, so a park/mute cut lands as a step — an audible click.
+   */
+  private rampMaster(to: number, sec: number): void {
+    const ctx = this.graphCtx;
+    if (!ctx || !this.master) return;
+    const t = ctx.currentTime;
+    const g = this.master.gain;
+    try {
+      g.cancelScheduledValues(t);
+      g.setValueAtTime(g.value, t);
+      if (sec > 0) g.linearRampToValueAtTime(to, t + sec);
+      else g.setValueAtTime(to, t);
+    } catch { try { g.value = to; } catch { /* ignore */ } }
+  }
+
+  /**
+   * The "TAP TO ENABLE SOUND" pill (src/audioIOS.ts) follows ctx.state, so parking the context
+   * brings it up — invisibly, because the page is hidden. Left alone it would then FADE OUT over
+   * the first ~160 ms of the page being visible again, on every tab switch, advertising a
+   * problem that is already being fixed. So it is cleared here the moment the context is running
+   * again; `instant` drops the CSS transition (with a style flush between the two writes, or the
+   * browser would batch them into one recalc and animate anyway) so the clear costs a frame
+   * instead of a visible fade. A resume that genuinely FAILS never reaches this, and the pill
+   * stays up on its own — that case really does want a tap (see armGestureResume).
+   */
+  private setHintPill(show: boolean, instant = false): void {
+    if (typeof document === 'undefined') return;
+    try {
+      const el = document.getElementById('audioTapHint');
+      if (!el) return;
+      if (!instant) { el.style.opacity = show ? '1' : '0'; return; }
+      el.style.transition = 'none';
+      void (el as HTMLElement).offsetWidth;            // flush: opacity change must not animate
+      el.style.opacity = show ? '1' : '0';
+      void (el as HTMLElement).offsetWidth;
+      el.style.transition = 'opacity 160ms linear';    // what audioIOS.ts set inline
+    } catch { /* the pill is decorative — never let it break the audio path */ }
+  }
+
+  /** A resume did not take: hand the wake-up to the next gesture (iOS after backgrounding). */
+  private armGestureResume(why: string): void {
+    this.awaitGesture = true;
+    this.pageLastEvent = 'await-gesture: ' + why;
+    // Sound really is off and the player really does have to tap: show the pill (it was cleared
+    // or never raised while parked).
+    this.setHintPill(true, true);
+  }
+
+  /**
+   * The last line of defence: while a resume is waiting on a gesture, the next gesture asks
+   * again. Installed once on window in the capture phase (so it runs before any app handler for
+   * the same event) and completely inert unless a resume is armed — the normal unlock path is
+   * AudioUnlock's own, and this only covers the wake-up case: the context exists, the page was
+   * backgrounded, and the browser wants a touch before it will restart it.
+   */
+  private installGestureResume(): void {
+    if (this.gestureWired || typeof window === 'undefined') return;
+    this.gestureWired = true;
+    const onGesture = (ev: Event): void => {
+      if (!this.awaitGesture) return;
+      const ctx = this.unlock.ctx;
+      if (!ctx) { this.awaitGesture = false; return; }
+      if (ctx.state === 'running') { this.restoreAfterShow('gesture:' + ev.type); return; }
+      this.pageLastEvent = 'gesture:' + ev.type;
+      // Inside a real gesture, so the full iOS recipe is legal (silent buffer + resume).
+      try { this.unlock.unlock('lifecycle-gesture', true); } catch { /* ignore */ }
+      try {
+        const p: any = (ctx as any).resume?.();
+        if (p && typeof p.then === 'function') {
+          p.then(() => { if (ctx.state === 'running') this.restoreAfterShow('gesture:' + ev.type); })
+            .catch(() => { /* stays armed for the next touch */ });
+        } else if ((ctx.state as string) === 'running') this.restoreAfterShow('gesture:' + ev.type);
+      } catch { /* stays armed for the next touch */ }
+    };
+    for (const t of GESTURE_WAKE_EVENTS) {
+      window.addEventListener(t, onGesture, { capture: true, passive: true } as AddEventListenerOptions);
+    }
+  }
+
+  private clearSuspendTimer(): void {
+    if (this.suspendTimer == null) return;
+    try { clearTimeout(this.suspendTimer); } catch { /* ignore */ }
+    this.suspendTimer = null;
+  }
+
   private onRunning(): void {
     this.running = true;
+    // The context came back — un-park the master before anything else, so a resume that did not
+    // come through resumeForShow (AudioUnlock's own gesture handler, a browser that restarted
+    // the context by itself, `__AUDIO__.resume()`) still brings the mix back to its old level.
+    if (this.masterParked || this.pageHidden) this.restoreAfterShow('running');
     if (!this.workletActive && this.workletReason === 'not attempted') this.tryWorklet();
     if (this.sampleReason === 'not attempted') this.trySamples();
   }
@@ -1078,8 +1354,12 @@ export class EngineAudio {
     this.muted = !!on;
     const ctx = this.graphCtx;
     if (!ctx || !this.built || !this.master) return;
+    // While the page is parked the lifecycle is holding the master at 0: record the flag only —
+    // it is what resumeForShow restores to — and leave the gain alone so an un-mute can never
+    // make a hidden page audible.
+    if (this.masterParked) return;
     const t = ctx.currentTime;
-    const target = this.muted ? 0 : MASTER_GAIN * SOFT_KNEE.prescale;
+    const target = this.masterTarget();
     const g = this.master.gain;
     try {
       g.cancelScheduledValues(t);
@@ -2295,13 +2575,17 @@ export class EngineAudio {
     sink.connect(ctx.destination);
     const buf = new Float32Array(an.fftSize);
     const t0 = ctx.currentTime;
+    const w0 = performance.now();
     let sum = 0, n = 0;
     return new Promise((resolve) => {
       const step = (): void => {
         an.getFloatTimeDomainData(buf);
         for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
         n += buf.length;
-        if (ctx.currentTime - t0 < ms / 1000) { setTimeout(step, 25); return; }
+        // The audio clock AND the wall clock: a suspended context's currentTime does not advance,
+        // so a page that goes hidden or backgrounded mid-measure would otherwise spin here for
+        // ever and never resolve the promise.
+        if (ctx.currentTime - t0 < ms / 1000 && performance.now() - w0 < ms + 400) { setTimeout(step, 25); return; }
         try { this.master.disconnect(an); } catch { /* ignore */ }
         try { an.disconnect(sink); } catch { /* ignore */ }
         try { sink.disconnect(); } catch { /* ignore */ }
@@ -2367,6 +2651,13 @@ export class EngineAudio {
       peerNodes: this.peerVoice ? this.peerNodes : 0,
       worldBuffers: Object.keys(this.worldBuf).length,
       worldBufferNames: Object.keys(this.worldBuf),
+      pageHidden: this.pageHidden,
+      masterParked: this.masterParked,
+      pageSuspends: this.pageSuspends,
+      pageResumes: this.pageResumes,
+      pageLastEvent: this.pageLastEvent,
+      awaitGesture: this.awaitGesture,
+      masterGain: this.master ? this.master.gain.value : 0,
       built: this.built,
     };
   }
@@ -2420,6 +2711,13 @@ export class EngineAudio {
       /** Verification only: build this graph on an OfflineAudioContext (see prepareOffline). */
       offline: (ctx: OfflineAudioContext, o?: { worklet?: boolean; samples?: boolean; workletUrl?: string }) =>
         this.prepareOffline(ctx, o),
+      /**
+       * Page lifecycle, by hand. The game's own wiring is in main.ts (visibilitychange / pagehide
+       * / beforeunload / freeze); these two are the same calls, for the dev console and for the
+       * headless checks, which cannot make a real tab hidden.
+       */
+      hide: (r?: string) => this.suspendForHide(r ?? 'debug'),
+      show: (r?: string) => this.resumeForShow(r ?? 'debug'),
     };
   }
 }

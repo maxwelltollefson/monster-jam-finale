@@ -1265,6 +1265,34 @@ vec3 mjFinite3( vec3 c ) {
       });
     }
   }
+  // ---- page lifecycle → audio: STOP THE SOUND WHEN THE PAGE GOES AWAY ----
+  // The user's report: "when I close the tab on desktop and when I minimise the app on iPhone the
+  // audio still plays". rAF stopping is what pauses the SIM, but an AudioContext is not part of
+  // the document's rendering, so the engine drone and the crowd keep going out of a backgrounded
+  // tab / a minimised PWA until the context itself is suspended. These are the signals:
+  //   visibilitychange(hidden) — the desktop tab switch AND the iPhone PWA being minimised (the
+  //                              one event that fires in both cases; iOS fires it when the app is
+  //                              hidden)
+  //   pagehide / beforeunload   — the tab being closed (`pagehide` also covers bfcache and the iOS
+  //                              app being terminated; both are wired so either order works)
+  //   freeze                    — Chrome's page freeze after a long hidden period
+  // audio.suspendForHide() fades the master over 60 ms and THEN suspends the context (nothing is
+  // torn down); audio.resumeForShow() resumes it and fades the level back — from the visible
+  // event, or from the next gesture when a browser insists on one (iOS). The mute flag is never
+  // touched, so a muted page comes back muted.
+  // Deliberately NOT window.blur: it also fires when the devtools window takes focus, which would
+  // silence a game that is still on screen. index.html needs no listener — this block is the one
+  // and only place the page lifecycle is wired.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') audio.suspendForHide('visibilitychange');
+    else audio.resumeForShow('visibilitychange');
+  });
+  window.addEventListener('pagehide', () => audio.suspendForHide('pagehide'));
+  window.addEventListener('beforeunload', () => audio.suspendForHide('beforeunload'));
+  window.addEventListener('pageshow', () => audio.resumeForShow('pageshow'));
+  document.addEventListener('freeze', () => audio.suspendForHide('freeze'));
+  document.addEventListener('resume', () => audio.resumeForShow('resume'));
+
   game.onChange = () => {
     if (game.phase === 'ended' && game.lastResult) {
       audio.cheer(0.085, 2.2);
