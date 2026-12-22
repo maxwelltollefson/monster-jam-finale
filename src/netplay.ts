@@ -49,6 +49,37 @@ export const BROKERS = [
   'wss://broker.hivemq.com:8884/mqtt',
 ];
 export const TOPIC_ROOT = 'mjnet/v1';
+/**
+ * Protocol version, sent as `pv` in every handshake message and checked on receipt.
+ *
+ *   1 = pose streams position + quaternion only (the peer truck was a sliding box of wheels)
+ *   2 = the pose also carries the per-wheel block: suspension travel, live steer angle and wheel
+ *       angular velocity (so its tyres spin, its wheels steer and its suspension and axles move),
+ *       and the handshake carries the peer's truck id (so the ghost wears the truck it picked)
+ *
+ * A peer that speaks anything else is REPORTED (NetSession.protoMismatch, a toast, the lobby
+ * status line) instead of half-syncing: an old build keeps working for position, but the wheels
+ * stay still and both screens say why.
+ */
+export const PROTO_VER = 2;
+
+// ---- the per-wheel block that rides the pose (16 small ints, see NetSession.sendPose) --------
+// 15 Hz JSON over a public broker, so every number is a quantised small int:
+//   suspension  metres, 4 mm steps over 0.19..1.21 m   (measured travel: 0.194..1.020 m)
+//   steer       degrees x 3 + 128, 1/3 deg over +-42 deg (measured full lock 29.79 deg)
+//   spin rate   rad/s x 2, clamped +-250, 0.5 rad/s over +-125 rad/s (measured 0..27 rad/s)
+const SUSP_Q0 = 0.19;
+const SUSP_QSTEP = 0.004;
+const STEER_QSCALE = 3;
+const STEER_QBIAS = 128;
+const OMEGA_QSCALE = 2;
+const OMEGA_QMAX = 250;
+const TAU = Math.PI * 2;
+const DEG2RAD = Math.PI / 180;
+const RAD2DEG = 180 / Math.PI;
+
+const qByte = (v: number): number => (!Number.isFinite(v) ? 0 : v < 0 ? 0 : v > 255 ? 255 : Math.round(v));
+const qClamp = (v: number, lim: number): number => (!Number.isFinite(v) ? 0 : v < -lim ? -lim : v > lim ? lim : Math.round(v));
 /** Play-out buffer for the remote ghost (ms): one pose interval (67 ms) of headroom + jitter. */
 export const GHOST_DELAY_MS = 120;
 /** Pose stream rate (Hz). */
@@ -58,6 +89,17 @@ export const HB_MS = 400;
 export const PEER_TIMEOUT_MS = 3000;
 /** Seconds the race lights are held back so both devices GO on the same wall clock. */
 export const RACE_LEAD_MS = 4200;
+/** The messages that carry `pv` + `tid` (protocol version and the sender's truck id). */
+const HANDSHAKE_TYPES = ['host', 'join', 'welcome', 'ack', 'ready', 'hb', 'tid'];
+/** Said out loud when the other device is an older build (see NetSession.notePeer). */
+const OLD_BUILD_HINT =
+  'the other device is on an older build: its truck will not spin its wheels or move its suspension. Update both devices.';
+/**
+ * Time constant (s) of the first-order follow the ghost's wheel rates run at. The peer's packets
+ * are 67 ms apart; integrating the streamed angular velocity in between is what keeps the ghost's
+ * tyres turning smoothly, and the lag keeps a late or reordered packet from making them jump.
+ */
+const GHOST_SPIN_LAG = 0.08;
 
 export function randomCode(n = CODE_LEN): string {
   let s = '';
@@ -277,6 +319,25 @@ export interface PoseSample {
   x: number; y: number; z: number;
   qx: number; qy: number; qz: number; qw: number;
   v: number;            // speed (mph) as reported by the sender
+  // ---- the per-wheel block (FL, FR, BL, BR) — see PROTO_VER 2 ----
+  suspM: number[];      // suspension length, metres
+  steer: number[];      // live steer angle, radians
+  omega: number[];      // wheel angular velocity, rad/s
+  mode: number;         // 0 FWD / 1 4WS / 2 CRAB
+  flags: number;        // bit 0 handbrake, bits 1..4 wheel lost
+}
+
+/** Where an interpolated sample is written (reused every frame: no allocation). */
+export interface PoseOut {
+  x: number; y: number; z: number;
+  qx: number; qy: number; qz: number; qw: number;
+  v: number;
+  suspM: number[]; steer: number[]; omega: number[];
+  mode: number; flags: number;
+  // ---- filled by the LOCAL truck going out (never by the buffer) ----
+  handbrake: number;
+  wheelLost: number;
+  steerMode: number;    // 0 FWD / 1 4WS / 2 CRAB
 }
 
 const _qa = new THREE.Quaternion();
@@ -322,7 +383,7 @@ export class PoseBuffer {
   get hasData(): boolean { return this.buf.length > 0; }
 
   /** Interpolated pose at `now - delay`, or null when the buffer is empty. */
-  sample(now: number, delay: number, out: { x: number; y: number; z: number; qx: number; qy: number; qz: number; qw: number; v: number }): boolean {
+  sample(now: number, delay: number, out: PoseOut): boolean {
     const n = this.buf.length;
     if (n === 0) return false;
     const at = now - delay;
@@ -331,12 +392,14 @@ export class PoseBuffer {
       const a = this.buf[0];
       out.x = a.x; out.y = a.y; out.z = a.z;
       out.qx = a.qx; out.qy = a.qy; out.qz = a.qz; out.qw = a.qw; out.v = a.v;
+      copyWheels(a, out);
       return true;
     }
     const last = this.buf[n - 1];
     if (at >= last.t) {
       out.x = last.x; out.y = last.y; out.z = last.z;
       out.qx = last.qx; out.qy = last.qy; out.qz = last.qz; out.qw = last.qw; out.v = last.v;
+      copyWheels(last, out);
       this.holds++;
       return true;
     }
@@ -354,8 +417,25 @@ export class PoseBuffer {
     _qa.slerp(_qb, u);
     out.qx = _qa.x; out.qy = _qa.y; out.qz = _qa.z; out.qw = _qa.w;
     out.v = a.v + (b.v - a.v) * u;
+    // the wheels interpolate exactly like the body: 15 Hz samples bracketing the play-out time,
+    // so the suspension travel and the steer angles move smoothly between packets
+    for (let k = 0; k < 4; k++) {
+      out.suspM[k] = a.suspM[k] + (b.suspM[k] - a.suspM[k]) * u;
+      out.steer[k] = a.steer[k] + (b.steer[k] - a.steer[k]) * u;
+      out.omega[k] = a.omega[k] + (b.omega[k] - a.omega[k]) * u;
+    }
+    const src = u < 0.5 ? a : b;
+    out.mode = src.mode;
+    out.flags = src.flags;
     return true;
   }
+}
+
+/** Whole wheel block from one sample (the hold / single-sample paths). */
+function copyWheels(s: PoseSample, out: PoseOut): void {
+  for (let k = 0; k < 4; k++) { out.suspM[k] = s.suspM[k]; out.steer[k] = s.steer[k]; out.omega[k] = s.omega[k]; }
+  out.mode = s.mode;
+  out.flags = s.flags;
 }
 
 // ============================================================ session types ===
@@ -405,6 +485,12 @@ export interface NetView {
   status: string;
   hint: string;
   peerLost: boolean;
+  /** The peer speaks a different protocol version (its wheels/suspension cannot sync). */
+  protoMismatch: boolean;
+  /** The truck the peer is driving (its garage pick) — what the ghost is dressed as. */
+  peerTruckId: string;
+  /** The truck this device is driving. */
+  myTruckId: string;
   canStart: boolean;
   canRematch: boolean;
   phase: MatchPhase;
@@ -427,8 +513,16 @@ export interface NetHooks {
   switchTrack(id: string): void;
   /** The local truck's live run numbers (freestyle judging while running). */
   liveRun(): { phase: string; clockUsed: number; total: number; qualified: boolean; moves: MoveV[]; speedMph: number };
-  /** Fill `out` with the local truck's body transform + speed (the pose that gets streamed). */
-  poseOut(out: { x: number; y: number; z: number; qx: number; qy: number; qz: number; qw: number; v: number }): void;
+  /**
+   * Fill `out` with the local truck's pose that gets streamed: body transform + speed AND the
+   * per-wheel block (suspension travel, steer angle, wheel spin rate) plus the steer mode.
+   * 15 Hz, no allocation — `out` is reused.
+   */
+  poseOut(out: PoseOut): void;
+  /** The truck this device is driving (the garage pick) — streamed so the peer's ghost wears it. */
+  truckId(): string;
+  /** Put the PEER's truck id on the ghost truck. Called once per change, never per packet. */
+  ghostBody(id: string): void;
   /** Seconds on the local run clock (0 outside a run). Cheap: read at 15 Hz. */
   runClock(): number;
   /** Start the local 2:00 judged freestyle run now. */
@@ -473,6 +567,19 @@ export class NetSession {
   rttMs = 0;
   open = false;                 // lobby overlay visible (UI owns the actual element)
 
+  // ---- protocol version + the two trucks (PROTO_VER 2) ----
+  /** My own truck id (the garage pick): streamed with every handshake so the ghost wears it. */
+  localTruckId = '';
+  /** The peer's truck id as it last told us — what the ghost's body is swapped to. */
+  peerTruckId = '';
+  /** True when the peer speaks a different protocol version (see notePeer). */
+  protoMismatch = false;
+  /** The version the peer reported (0 = it never sent one: an older build). */
+  protoPeerVer = 0;
+  private protoWarned = false;
+  /** True while `hintText` is the protocol warning, so it can be taken down again. */
+  private protoHintShown = false;
+
   // freestyle
   turn: NetRole | null = null;
   fsHost: FsResultV | null = null;
@@ -497,6 +604,8 @@ export class NetSession {
   got = 0;
   posesOut = 0;
   posesIn = 0;
+  /** Poses received with no `w` block (a v1 peer): the wheels cannot be driven from those. */
+  posesWithoutWheels = 0;
   lastPoseSentAt = 0;
   lastScoreSentAt = 0;
   peerLastSeen = 0;
@@ -531,6 +640,7 @@ export class NetSession {
     // a device that never typed a driver name still needs a name the OTHER screen can label it
     // with — HOST / GUEST, so the two devices are never both called "YOU"
     this.myName = this.h.myName() || 'HOST';
+    this.localTruckId = this.readTruckId();
     const t = this.h.track();
     this.trackId = t.id; this.trackName = t.name;
     this.openLink();
@@ -549,6 +659,7 @@ export class NetSession {
     this.code = c;
     this.myId = keepId || ('g' + Math.random().toString(36).slice(2, 8));
     this.myName = this.h.myName() || 'GUEST';
+    this.localTruckId = this.readTruckId();
     this.openLink();
     this.state = 'joining';
     this.beaconAt = 0;
@@ -585,6 +696,12 @@ export class NetSession {
     this.myFinish = undefined; this.peerFinish = undefined;
     this.startAtLocal = 0;
     this.peerLastSeen = 0;
+    this.peerTruckId = '';
+    this.protoMismatch = false;
+    this.protoPeerVer = 0;
+    this.protoWarned = false;
+    this.protoHintShown = false;
+    this.resetGhostWheels();
     if (!silent) this.changed();
   }
 
@@ -606,6 +723,70 @@ export class NetSession {
   get rttMin(): number { return Number.isFinite(this.offsetRtt) ? Math.round(this.offsetRtt) : 0; }
 
   private changed(): void { try { this.onChange?.(); } catch { /* UI must never break net */ } }
+
+  // ------------------------------------------------- protocol version + truck ids ---
+
+  /** The local truck id, trimmed to something safe to put on the wire. */
+  private readTruckId(): string {
+    try { return String(this.h.truckId?.() || '').trim().toLowerCase().slice(0, 32); } catch { return ''; }
+  }
+
+  /** The two fields every handshake message carries: protocol version + my truck id. */
+  private hs(): { pv: number; tid: string } {
+    return { pv: PROTO_VER, tid: this.localTruckId };
+  }
+
+  /** main.ts tells us the local garage pick changed: re-announce it at once (not per beacon). */
+  localTruckChanged(id?: string): void {
+    const next = String(id ?? this.readTruckId()).trim().toLowerCase().slice(0, 32);
+    if (next === this.localTruckId) return;
+    this.localTruckId = next;
+    if (this.state === 'paired' && !this.peerLost) this.send({ t: 'tid', ...this.hs() }, 2);
+    this.changed();
+  }
+
+  /**
+   * Every handshake message from the peer goes through here: check its protocol version and take
+   * its truck id.
+   *
+   * A peer that does not send `pv` (or sends another one) is an older build: its pose stream has
+   * no wheel block, so the ghost's tyres would sit still and its suspension would not move. That
+   * is REPORTED (protoMismatch + a toast + the lobby status line) rather than left to look like a
+   * physics bug — the match itself keeps working, positions still interpolate.
+   */
+  private notePeer(env: Envelope, role: NetRole): void {
+    if (role === this.role) return;                 // another device claiming my role: ignore
+    const pv = Number(env.pv);
+    this.protoPeerVer = Number.isFinite(pv) ? pv : 0;
+    if (this.protoPeerVer !== PROTO_VER) {
+      this.protoMismatch = true;
+      if (!this.protoWarned) {
+        this.protoWarned = true;
+        const msg = this.protoPeerVer === 0
+          ? OLD_BUILD_HINT
+          : `version mismatch: this build is v${PROTO_VER}, the other device is v${this.protoPeerVer}. ` +
+            `Wheels and suspension will not sync — update both devices.`;
+        this.protoHintShown = true;
+        this.hint(msg);
+        this.h.toast?.(msg, 'lose');
+      }
+    } else if (this.protoMismatch) {
+      // the peer is back on our protocol (or was only mis-heard once): take the warning down
+      this.protoMismatch = false;
+      if (this.protoHintShown) { this.protoHintShown = false; this.hintText = ''; }
+    }
+    this.setPeerTruck(String(env.tid ?? ''));
+  }
+
+  /** The peer's garage pick: swap the ghost's body once per change (never per pose packet). */
+  private setPeerTruck(raw: string): void {
+    const id = raw.trim().toLowerCase().slice(0, 32);
+    if (id === this.peerTruckId) return;
+    this.peerTruckId = id;
+    if (!id) return;
+    try { this.h.ghostBody?.(id); } catch (e) { console.warn('[net] could not put the peer truck on the ghost', e); }
+    this.changed();
+  }
 
   // ---------------------------------------------------------------- messaging ---
 
@@ -640,6 +821,8 @@ export class NetSession {
     if (this.peerLost) { this.peerLost = false; this.hint(`reconnected`); }
 
     const role = env.f[0] === 'h' ? 'host' : 'guest';
+    // protocol version + the peer's truck id ride on every handshake message (PROTO_VER 2)
+    if (HANDSHAKE_TYPES.indexOf(env.t) >= 0) this.notePeer(env, role);
     switch (env.t) {
       case 'host':    this.onHostBeacon(env, role); break;
       case 'join':    this.onJoin(env, role); break;
@@ -662,6 +845,7 @@ export class NetSession {
       case 'rc/result': this.onRaceResult(env, role); break;
       case 'rc/over': this.onRaceOver(env, role); break;
       case 'rc/rematch': this.onRematchReq(); break;
+      case 'tid':     break;                  // handled by notePeer() above
       default: break;
     }
     this.changed();
@@ -673,7 +857,7 @@ export class NetSession {
     if (this.role !== 'guest' || role !== 'host') return;
     if (this.state === 'paired' && this.peerId && this.peerId !== env.f) return;
     // keep asking to join until the host welcomes us
-    if (this.state === 'joining') this.send({ t: 'join', name: this.myName }, 1);
+    if (this.state === 'joining') this.send({ t: 'join', name: this.myName, ...this.hs() }, 1);
     this.joinsSeen++;
   }
 
@@ -701,7 +885,7 @@ export class NetSession {
   private sendWelcome(): void {
     const t = this.h.track();
     this.trackId = t.id; this.trackName = t.name;
-    this.send({ t: 'welcome', name: this.myName, mode: this.mode, trackId: this.trackId, trackName: this.trackName }, 2);
+    this.send({ t: 'welcome', name: this.myName, mode: this.mode, trackId: this.trackId, trackName: this.trackName, ...this.hs() }, 2);
   }
 
   private onWelcome(env: Envelope, role: NetRole): void {
@@ -715,7 +899,7 @@ export class NetSession {
     if (this.state !== 'paired') {
       this.state = 'paired';
       this.peerLost = false;
-      this.send({ t: 'ack', name: this.myName }, 2);
+      this.send({ t: 'ack', name: this.myName, ...this.hs() }, 2);
       this.h.toast?.(`joined ${this.peerName}`, 'info');
     }
     this.changed();
@@ -726,7 +910,7 @@ export class NetSession {
     if (!this.peerId) this.peerId = env.f;
     if (this.peerId !== env.f) return;
     this.peerName = String(env.name || this.peerName || 'BROTHER').slice(0, 14).toUpperCase();
-    this.send({ t: 'ready', mode: this.mode, trackId: this.trackId, trackName: this.trackName }, 1);
+    this.send({ t: 'ready', mode: this.mode, trackId: this.trackId, trackName: this.trackName, ...this.hs() }, 1);
   }
 
   private onReady(env: Envelope, role: NetRole): void {
@@ -798,12 +982,12 @@ export class NetSession {
       if (this.role === 'host') {
         const t = this.h.track();
         this.trackId = t.id; this.trackName = t.name;
-        this.send({ t: 'host', name: this.myName, mode: this.mode, trackId: this.trackId, trackName: this.trackName, ver: 1 });
+        this.send({ t: 'host', name: this.myName, mode: this.mode, trackId: this.trackId, trackName: this.trackName, ver: 1, ...this.hs() });
       } else if (this.role === 'guest' && this.state === 'joining') {
-        this.send({ t: 'join', name: this.myName });
+        this.send({ t: 'join', name: this.myName, ...this.hs() });
       } else if (this.role === 'guest' && this.state === 'paired') {
         // keep the host's view of us fresh (and recover from a lost ack)
-        this.send({ t: 'ack', name: this.myName });
+        this.send({ t: 'ack', name: this.myName, ...this.hs() });
       }
     }
 
@@ -812,7 +996,7 @@ export class NetSession {
     // ---- heartbeat + dead-peer detection ----
     if (now >= this.hbAt) {
       this.hbAt = now + HB_MS;
-      this.send({ t: 'hb' });
+      this.send({ t: 'hb', ...this.hs() });
       if (this.peerLastSeen && now - this.peerLastSeen > PEER_TIMEOUT_MS && !this.peerLost) {
         this.peerLost = true;
         this.open = true;
@@ -857,21 +1041,57 @@ export class NetSession {
   }
 
   /** Pose of the LOCAL truck, straight from the Jolt body (what the renderer interpolates). */
-  private poseOut = { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, v: 0 };
+  private poseOut: PoseOut = {
+    x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, v: 0,
+    suspM: [0, 0, 0, 0], steer: [0, 0, 0, 0], omega: [0, 0, 0, 0], mode: 0, flags: 0,
+    handbrake: 0, wheelLost: 0, steerMode: 0,
+  };
+  /**
+   * The `w` block, reused so the 15 Hz encode allocates nothing: send() serialises it immediately
+   * and only publishes the resulting text.
+   */
+  private wBlock: number[] = [0, 0, 0, 0, 128, 128, 128, 128, 0, 0, 0, 0, 0, 0];
+
+  /**
+   * Stream one pose at 15 Hz.
+   *
+   * `p` is the body transform (mm / 3 dp), `v` the speed and `c` the run clock — unchanged since
+   * protocol 1. `w` is the per-wheel block added in protocol 2, 16 small ints:
+   *
+   *   w[0..3]   suspension length, (m - 0.19) / 0.004          -> 0..255, 4 mm per step
+   *   w[4..7]   live steer angle, deg * 3 + 128                 -> 0..255, 1/3 deg per step
+   *   w[8..11]  wheel angular velocity, rad/s * 2, +-250        -> 0.5 rad/s per step
+   *   w[12]     steer mode: 0 FWD, 1 4WS, 2 CRAB
+   *   w[13]     flags: bit 0 handbrake, bits 1..4 wheel lost
+   *
+   * That is ~55 bytes of the ~200-byte message: the ghost's tyres spin, its wheels steer (rear
+   * ones too, in 4WS/CRAB) and its suspension and axles move, from 15 Hz samples interpolated and
+   * extrapolated on the receiving side.
+   */
   private sendPose(): void {
     if (!this.h.poseOut) return;
     this.h.poseOut(this.poseOut);
-    if (!Number.isFinite(this.poseOut.x)) return;
+    const o = this.poseOut;
+    if (!Number.isFinite(o.x)) return;
     this.posesOut++;
+    const w = this.wBlock;
+    for (let i = 0; i < 4; i++) {
+      w[i] = qByte((o.suspM[i] - SUSP_Q0) / SUSP_QSTEP);
+      w[4 + i] = qByte(o.steer[i] * RAD2DEG * STEER_QSCALE + STEER_QBIAS);
+      w[8 + i] = qClamp(o.omega[i] * OMEGA_QSCALE, OMEGA_QMAX);
+    }
+    w[12] = qByte(o.steerMode);
+    w[13] = qByte((o.handbrake > 0.5 ? 1 : 0) | ((o.wheelLost & 15) << 1));
     this.send({
       t: 'pose',
       p: [
-        Math.round(this.poseOut.x * 1000) / 1000, Math.round(this.poseOut.y * 1000) / 1000, Math.round(this.poseOut.z * 1000) / 1000,
-        Math.round(this.poseOut.qx * 1000) / 1000, Math.round(this.poseOut.qy * 1000) / 1000,
-        Math.round(this.poseOut.qz * 1000) / 1000, Math.round(this.poseOut.qw * 1000) / 1000,
+        Math.round(o.x * 1000) / 1000, Math.round(o.y * 1000) / 1000, Math.round(o.z * 1000) / 1000,
+        Math.round(o.qx * 1000) / 1000, Math.round(o.qy * 1000) / 1000,
+        Math.round(o.qz * 1000) / 1000, Math.round(o.qw * 1000) / 1000,
       ],
-      v: Math.round(this.poseOut.v * 10) / 10,
+      v: Math.round(o.v * 10) / 10,
       c: Math.round(this.h.runClock() * 100) / 100,
+      w,
     });
   }
 
@@ -891,11 +1111,27 @@ export class NetSession {
     if (this.phase === 'fs-watch' && (env.f[0] === 'h' ? 'host' : 'guest') === this.role) return;
     this.posesIn++;
     const now = performance.now();
+    // the per-wheel block (PROTO_VER 2). A peer that does not send one is an old build: its wheels
+    // stay still, and notePeer() has already said so out loud.
+    const w = Array.isArray(env.w) ? env.w : null;
+    const suspM = [0, 0, 0, 0], steer = [0, 0, 0, 0], omega = [0, 0, 0, 0];
+    let mode = 0, flags = 0;
+    if (w && w.length >= 14) {
+      for (let i = 0; i < 4; i++) {
+        suspM[i] = SUSP_Q0 + (Number(w[i]) || 0) * SUSP_QSTEP;
+        steer[i] = ((Number(w[4 + i]) || 0) - STEER_QBIAS) / STEER_QSCALE * DEG2RAD;
+        omega[i] = (Number(w[8 + i]) || 0) / OMEGA_QSCALE;
+      }
+      mode = Math.max(0, Math.min(2, Number(w[12]) | 0));
+      flags = Number(w[13]) | 0;
+    }
+    if (!w) this.posesWithoutWheels++;
     this.poses.push({
       t: now,
       x: +p[0], y: +p[1], z: +p[2],
       qx: +p[3], qy: +p[4], qz: +p[5], qw: +p[6],
       v: Number(env.v) || 0,
+      suspM, steer, omega, mode, flags,
     });
     if (this.phase === 'fs-watch') {
       this.watch.clock = Number(env.c) || 0;
@@ -921,28 +1157,98 @@ export class NetSession {
     this.changed();
   }
 
-  /** Apply the interpolated remote pose to the ghost truck (once per rendered frame). */
+  /**
+   * Apply the interpolated remote pose to the ghost truck (once per rendered frame).
+   *
+   * The body transform comes straight out of the play-out buffer; the WHEELS come from the `w`
+   * block of the same sample:
+   *   - suspension travel  -> the hub's local y, so the tyres, the axle rig and the shock shafts
+   *     travel exactly as the peer's do;
+   *   - steer angle        -> per wheel, so the fronts steer (and the rears in 4WS / CRAB);
+   *   - wheel spin         -> the streamed RATE is integrated here, every frame, so the tyres turn
+   *     continuously instead of stepping once per 67 ms packet. A first-order follow (80 ms) on
+   *     the rate is what stops a late packet from making them jump.
+   * All of it goes through Truck.ghostWheels(), the same chassis code updateWheels() runs.
+   */
   applyGhost(now: number): boolean {
     const ghost = this.h.ghostTruck();
     if (!ghost) return false;
     if (this.phase !== 'fs-watch' && this.phase !== 'race' && this.phase !== 'race-round') return false;
     if (this.peerLost && this.poses.newestAge(now) > 5000) return false;
     if (!this.poses.hasData) return false;
-    const ok = this.poses.sample(now, this.poses.delay, this.ghostOut);
+    const out = this.ghostOut;
+    const ok = this.poses.sample(now, this.poses.delay, out);
     if (!ok) return false;
-    let gx = this.ghostOut.x, gz = this.ghostOut.z;
+    let gx = out.x, gz = out.z;
     if (this.phase !== 'fs-watch') {
       const mapped = this.h.ghostMap(gx, gz);
       if (mapped) { gx = mapped.x; gz = mapped.z; }
     }
-    ghost.root.position.set(gx, this.ghostOut.y, gz);
-    ghost.root.quaternion.set(this.ghostOut.qx, this.ghostOut.qy, this.ghostOut.qz, this.ghostOut.qw);
+    ghost.root.position.set(gx, out.y, gz);
+    ghost.root.quaternion.set(out.qx, out.qy, out.qz, out.qw);
     ghost.root.visible = true;
-    try { ghost.updateWheels(); } catch { /* cosmetic only */ }
+
+    // ---- the wheels ----
+    const dt = this.ghostAt > 0 ? Math.max(0, Math.min(0.1, (now - this.ghostAt) / 1000)) : 0;
+    this.ghostAt = now;
+    const k = dt > 0 ? 1 - Math.exp(-dt / GHOST_SPIN_LAG) : 0;
+    for (let i = 0; i < 4; i++) {
+      this.ghostOmega[i] += (out.omega[i] - this.ghostOmega[i]) * k;
+      let a = this.ghostSpin[i] + this.ghostOmega[i] * dt;
+      // Jolt wraps its own wheel rotation angle modulo 2 pi and only its sine/cosine reach the
+      // drawing, so wrap here too: the numbers never grow and the wheel never rewinds.
+      if (a > TAU) a -= TAU; else if (a < -TAU) a += TAU;
+      this.ghostSpin[i] = a;
+    }
+    if (out.mode !== this.ghostMode) {          // 4WS / CRAB: keep the ghost's own mode honest
+      this.ghostMode = out.mode;
+      try { ghost.setSteerMode(out.mode === 1 ? '4WS' : out.mode === 2 ? 'CRAB' : 'FWD'); } catch { /* cosmetic */ }
+    }
+    this.ghostPose.wheelLost = (out.flags >> 1) & 15;
+    this.ghostHandbrake = (out.flags & 1) === 1;
+    try { ghost.ghostWheels(this.ghostPose); } catch { /* cosmetic only */ }
     return true;
   }
 
-  private ghostOut = { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, v: 0 };
+  private ghostOut: PoseOut = {
+    x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, v: 0,
+    suspM: [0, 0, 0, 0], steer: [0, 0, 0, 0], omega: [0, 0, 0, 0], mode: 0, flags: 0,
+    handbrake: 0, wheelLost: 0, steerMode: 0,
+  };
+  /** Spin angles (rad, wrapped) and the followed rate the ghost's wheels are drawn at. */
+  private ghostSpin = [0, 0, 0, 0];
+  private ghostOmega = [0, 0, 0, 0];
+  private ghostMode = -1;
+  private ghostAt = 0;
+  /** The peer's handbrake as last streamed (diagnostics only — nothing is simulated here). */
+  ghostHandbrake = false;
+  private ghostPose = { suspM: this.ghostOut.suspM, steer: this.ghostOut.steer, spin: this.ghostSpin, wheelLost: 0 };
+  /**
+   * The ghost's wheel state as it is being drawn right now — the numbers the verified runs read:
+   * the streamed suspension travel and steer angles (from the newest sample) and the spin angles
+   * and rates this device is integrating.
+   */
+  ghostWheelStats(): any {
+    const last = this.ghostOut;
+    return {
+      suspM: last.suspM.map((v) => +v.toFixed(4)),
+      suspIn: last.suspM.map((v) => +(v / 0.0254).toFixed(2)),
+      steerDeg: last.steer.map((v) => +(v * RAD2DEG).toFixed(2)),
+      omegaRad: last.omega.map((v) => +v.toFixed(2)),
+      spinRad: this.ghostSpin.map((v) => +v.toFixed(3)),
+      spinOmega: this.ghostOmega.map((v) => +v.toFixed(2)),
+      mode: ['FWD', '4WS', 'CRAB'][Math.max(0, Math.min(2, last.mode))],
+      handbrake: this.ghostHandbrake,
+      wheelLost: (last.flags >> 1) & 15,
+      active: this.ghostActive,
+    };
+  }
+
+  /** Clear the ghost's wheel state (a new watch / a new round starts from rest). */
+  private resetGhostWheels(): void {
+    for (let i = 0; i < 4; i++) { this.ghostSpin[i] = 0; this.ghostOmega[i] = 0; }
+    this.ghostAt = 0;
+  }
 
   /** Speed (mph) of the ghost, for the camera's FOV while watching. */
   get ghostSpeedMph(): number { return this.ghostOut.v; }
@@ -956,7 +1262,7 @@ export class NetSession {
   setMode(mode: NetMode): void {
     if (this.role !== 'host') return;
     this.mode = mode;
-    if (this.state === 'paired') this.send({ t: 'ready', mode: this.mode, trackId: this.trackId, trackName: this.trackName }, 2);
+    if (this.state === 'paired') this.send({ t: 'ready', mode: this.mode, trackId: this.trackId, trackName: this.trackName, ...this.hs() }, 2);
     this.changed();
   }
 
@@ -1008,6 +1314,7 @@ export class NetSession {
     if (this.turn === this.role) return;
     this.phase = 'fs-watch';
     this.poses.clear();
+    this.resetGhostWheels();
     this.watch.peer = this.peerName || 'PEER';
     this.watch.total = 0; this.watch.qualified = false; this.watch.clock = 0; this.watch.speedMph = 0;
     this.watch.moves = [];
@@ -1126,6 +1433,7 @@ export class NetSession {
     this.peerFinish = undefined;
     this.raceOver = null;
     this.poses.clear();
+    this.resetGhostWheels();
     const now = performance.now();
     // the lights are held so both devices GO at the same wall clock: host now + lead
     const startAtLocal = now + RACE_LEAD_MS;
@@ -1148,6 +1456,7 @@ export class NetSession {
     this.raceOver = null;
     this.myFinish = undefined; this.peerFinish = undefined;
     this.poses.clear();
+    this.resetGhostWheels();
     const hostMs = Number(env.startAt) || (Date.now() + RACE_LEAD_MS);
     const local = this.hostToLocal(hostMs);
     // convert host Date.now() scale into performance.now() scale
@@ -1295,6 +1604,9 @@ export class NetSession {
       status,
       hint: this.hintText,
       peerLost: this.peerLost,
+      protoMismatch: this.protoMismatch,
+      peerTruckId: this.peerTruckId,
+      myTruckId: this.localTruckId,
       canStart: this.role === 'host' && this.state === 'paired' && !this.peerLost
         && (this.phase === 'lobby' || this.phase === 'fs-done' || this.phase === 'race-over' || this.phase === 'race-round'),
       canRematch: this.state === 'paired' && !this.peerLost && (this.phase === 'fs-done' || this.phase === 'race-over'),
@@ -1319,6 +1631,9 @@ export class NetSession {
     if (this.state === 'hosting') return 'waiting for your brother to join';
     if (this.state === 'joining') return `looking for ${displayCode(this.code)}…`;
     if (this.peerLost) return `${this.peerName || 'PEER'} disconnected`;
+    if (this.protoMismatch) {
+      return `connected · ${this.peerName || 'PEER'} · VERSION MISMATCH (v${this.protoPeerVer || 1} vs v${PROTO_VER}): wheels and suspension will not sync`;
+    }
     return `connected · ${this.peerName || 'PEER'}`;
   }
 }
@@ -1378,6 +1693,11 @@ export interface NetplayApi {
   onLocalRaceFinish(time: number | null): void;
   /** Rejoin the room saved in sessionStorage (a reload / a track switch). */
   resume(): boolean;
+  /**
+   * The local garage pick changed: re-announce my truck id so the peer's ghost re-dresses at
+   * once instead of waiting for the next beacon (wire it to trucks.ts onTruckChange).
+   */
+  truckChanged(id?: string): void;
   view(): NetView;
   /** Diagnostics for `__NET` and the headless checks. */
   stats(): any;
@@ -1456,6 +1776,7 @@ export function createNetplay(hooks: NetplayHooks): NetplayApi {
       ui.render();
       return true;
     },
+    truckChanged(id?: string): void { session.localTruckChanged(id); },
     view(): NetView { return session.view(); },
     stats() {
       return {
@@ -1467,6 +1788,10 @@ export function createNetplay(hooks: NetplayHooks): NetplayApi {
         peerLost: session.peerLost, phase: session.phase, mode: session.mode, round: session.round,
         wins: { ...session.wins }, trackId: session.trackId, trackName: session.trackName,
         watch: session.watch.total, ghostActive: session.ghostActive, offsetMs: Math.round(session.hostToLocal(0)),
+        proto: PROTO_VER, protoPeer: session.protoPeerVer, protoMismatch: session.protoMismatch,
+        myTruckId: session.localTruckId, peerTruckId: session.peerTruckId,
+        posesWithoutWheels: session.posesWithoutWheels,
+        ghostWheels: session.ghostWheelStats(),
       };
     },
   };

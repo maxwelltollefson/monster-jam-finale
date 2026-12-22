@@ -969,6 +969,32 @@ export function suspensionModel(t?: TruckTuning): {
 export const WHEEL_FL = 0, WHEEL_FR = 1, WHEEL_BL = 2, WHEEL_BR = 3;
 export type SteerMode = 'FWD' | '4WS' | 'CRAB';
 
+/**
+ * The per-wheel block a net GHOST is posed from (src/netplay.ts streams these at 15 Hz, see
+ * NetSession.sendPose). FL, FR, BL, BR — the same order as every other per-wheel array here.
+ */
+export interface GhostWheelPose {
+  /** Suspension length per wheel, metres (Jolt's Wheel.GetSuspensionLength). */
+  suspM: number[];
+  /** Live steer angle per wheel, radians (the angle the wheel is actually turned to). */
+  steer: number[];
+  /** Wheel spin angle per wheel, radians — the receiver integrates the streamed rate into this. */
+  spin: number[];
+  /** Bit i = wheel i has come off (the fallen-tyre layout in updateWheels runs for the ghost too). */
+  wheelLost: number;
+}
+
+/** The compact per-wheel numbers the LOCAL truck hands netplay to stream (no allocation). */
+export interface TruckNetWheels {
+  suspM: number[];
+  steer: number[];
+  /** Wheel angular velocity, rad/s (positive = rolling forwards — measured equal to
+   *  d(GetRotationAngle)/dt on this build, so the ghost's spin runs the same way round). */
+  omega: number[];
+  handbrake: number;
+  wheelLost: number;
+}
+
 export interface TruckTelemetry {
   speedMph: number;
   /** Signed speed along the truck's forward axis (m/s): negative while reversing. */
@@ -1013,6 +1039,13 @@ export interface Truck {
   steerMode: SteerMode;
   drive(forward: number, right: number, brake: number, handbrake: number): void;
   updateWheels(): void;
+  /**
+   * NET GHOST: pose the four hubs (and everything that hangs off them) from a peer's streamed
+   * wheel block instead of from Jolt — the ghost's body is parked and solves no physics.
+   */
+  ghostWheels(w: GhostWheelPose): void;
+  /** NET: fill the compact per-wheel numbers that ride the 15 Hz pose stream. No allocation. */
+  netWheelOut(out: TruckNetWheels): void;
   telemetry(): TruckTelemetry;
   wheelWorlds: THREE.Vector3[];
   /**
@@ -2516,6 +2549,124 @@ export function createTruck(
   const pFrameA = new THREE.Vector3();
   const pFrameB = new THREE.Vector3();
 
+  // ---------------------------------------------------------------- hub poses ---
+  // updateWheels() is TWO jobs: (1) ask Jolt where the four hubs are, (2) pose everything the hubs
+  // carry — the fallen-tyre layout, the tyre world positions, the legacy axle/spring/link/driveshaft
+  // primitives and the chassisDetail rig (shock shafts, bypasses, solid axles, 4-links, steering
+  // rams). Job (2) reads nothing but `wheelGroups` + a lost-wheel mask, so the net GHOST can drive
+  // it from a streamed pose instead of from Jolt — see ghostWheels().
+  function readHubs(): void {
+    for (let i = 0; i < 4; i++) {
+      const t = constraint.GetWheelLocalTransform(i, wheelRight, wheelUp);
+      const tr = t.GetTranslation();
+      const q = t.GetRotation().GetQuaternion();
+      wheelGroups[i].position.set(tr.GetX(), tr.GetY(), tr.GetZ());
+      wheelGroups[i].quaternion.set(q.GetX(), q.GetY(), q.GetZ(), q.GetW());
+    }
+  }
+
+  /** Pose everything that hangs off the four hub transforms. `lostMask`: bit i = wheel i gone. */
+  function poseChassisFromHubs(lostMask: number): void {
+    // ---- a wheel that has come off (src/damage.ts) ----
+    // Jolt's wheel cannot be deleted out of the vehicle, so the hub is collapsed in the physics
+    // (radius 0.13 m, no grip, no drive, its travel pulled in — the corner of the truck drops
+    // onto the dirt) and the DRAWING is thrown outboard and laid over: the truck visibly runs on
+    // three wheels, and the wheel no longer spins because its transform is written here, not
+    // read from the hub.
+    let lostTargetY = 0;
+    let lostN = 0;
+    for (let i = 0; i < 4; i++) {
+      if ((lostMask >> i) & 1) continue;
+      lostTargetY += wheelWorlds[i].y;
+      lostN++;
+    }
+    lostTargetY = lostN > 0 ? lostTargetY / lostN : root.position.y;
+    for (let i = 0; i < 4; i++) {
+      if (!((lostMask >> i) & 1)) continue;
+      const side = i % 2 === 0 ? 1 : -1;
+      const g = wheelGroups[i];
+      // Thrown outboard and laid over, ON the ground the truck is standing on. Its height is
+      // solved from the wheels that are still on the truck (a tyre radius above the surface, so
+      // it works at any track height): the wheel guard measures a full tyre radius below each
+      // hub and lifts the WHOLE truck if a drawn tyre is under the dirt — measured 0.75 m of
+      // float when the fallen wheel was drawn at its collapsed hub's own height.
+      g.position.x += side * WHEEL_LOST_OUT;
+      g.quaternion.copy(WHEEL_LOST_Q);
+      // world y of the hub = root.y + (quat * local).y. With local.y = 0 the x/z offsets alone
+      // contribute `off.y`; the local y contributes the body up-axis (upY). Solve for local y.
+      lostV.set(g.position.x, 0, g.position.z).applyQuaternion(root.quaternion);
+      const upY = Math.max(0.3, 1 - 2 * (root.quaternion.x * root.quaternion.x + root.quaternion.z * root.quaternion.z));
+      g.position.y = (lostTargetY - root.position.y - lostV.y) / upY;
+    }
+
+    for (let i = 0; i < 4; i++) {
+      wheelWorlds[i].copy(wheelGroups[i].position).applyQuaternion(root.quaternion).add(root.position);
+    }
+
+    // axle tubes follow the average wheel position of each end (the legacy primitives: hidden
+    // since src/chassisDetail.ts draws the real axles, but they stay correct and cost nothing)
+    pAxleF.copy(wheelGroups[0].position).add(wheelGroups[1].position).multiplyScalar(0.5);
+    pAxleR.copy(wheelGroups[2].position).add(wheelGroups[3].position).multiplyScalar(0.5);
+    for (let end = 0; end < 2; end++) {
+      const a = wheelGroups[end * 2], b = wheelGroups[end * 2 + 1];
+      const c = end === 0 ? pAxleF : pAxleR;
+      axles[end].position.copy(c);
+      // `a` is the +X hub, so the tube's +X end rises when a.y > b.y: atan2(b - a) was the
+      // same roll with the sign the wrong way round, which pushed both ends off their hubs
+      axles[end].rotation.z = Math.atan2(a.position.y - b.position.y, TRUCK.track);
+    }
+    // coilover springs: frame rail -> wheel hub, stretched to live length
+    for (let i = 0; i < 4; i++) {
+      const w = wheelGroups[i].position;
+      const side = i % 2 === 0 ? 1 : -1;
+      pFrameA.set(side * 0.43, 1.62 - O, w.z * 0.94);
+      pFrameB.set(w.x - side * 0.38, w.y + 0.32, w.z);
+      aim(springs[i], pFrameA, pFrameB, springLen);
+    }
+    // 4-link bars
+    for (let end = 0; end < 2; end++) {
+      const c = end === 0 ? pAxleF : pAxleR;
+      const dir = end === 0 ? 1 : -1;
+      let li = 0;
+      for (const side of [1, -1]) {
+        for (const up of [1, 0]) {
+          pFrameA.set(side * 0.42, 1.52 - O + (up ? 0.10 : -0.06), c.z - dir * 0.95);
+          pFrameB.set(side * 0.46, c.y + (up ? 0.16 : -0.12), c.z - dir * 0.12);
+          aim(links[end][li], pFrameA, pFrameB, linkLen);
+          li++;
+        }
+      }
+    }
+    // driveshafts from the transfer case to each axle
+    pFrameA.set(0, 1.42 - O, 0.12);
+    aim(shafts[0], pFrameA, pAxleF, 1.0);
+    aim(shafts[1], pFrameA, pAxleR, 1.0);
+
+    // detailed chassis (src/chassisDetail.ts): the shock shafts, bypass shocks, axles, 4-links
+    // and steering rams follow the same live numbers the wheels are drawn with. Read off the WHEEL
+    // GROUPS (not the physics) so it is right for a ghost too: hub travel = the group's own y.
+    for (let i = 0; i < 4; i++) {
+      const g = wheelGroups[i];
+      const lost = ((lostMask >> i) & 1) === 1;
+      // On this Jolt build the hub's local y IS -suspensionLength (measured: both read
+      // -1.0199999809265137 at full droop), so a non-lost corner can take its travel straight off
+      // the hub the same way the net ghost does. A fallen wheel's hub has been thrown outboard
+      // above — ask Jolt for its collapsed travel exactly as before.
+      const w = constraint.GetWheel(i);
+      chassisTel.suspIn[i] = (lost ? w.GetSuspensionLength() : -g.position.y) / 0.0254;
+      // each wheel's OWN steer angle: the fronts differ when a tie rod has snapped (the wander
+      // src/damage.ts adds), the rears carry the 4WS / CRAB offset
+      chassisTel.steer[i] = w.GetSteerAngle();
+      // A wheel that has come off is THROWN OUTBOARD above: its hub group is no longer the
+      // place the axle attaches, so hand over `undefined` and let the detail rebuild that hub
+      // from the collapsed travel instead of dragging the tube out after the loose tyre.
+      chassisTel.hub[i] = lost ? undefined : g.position;
+    }
+    // a bent 4-link skews the rear HOUSING itself (both rear wheels toe with it)
+    chassisTel.linkSteer = damage.linkSteer;
+    chassisDetail.update(chassisTel, 1 / 60, chassisTel.steer[WHEEL_FL]);
+  }
+
   // COM offset the live body's chassis shape currently carries, and whether this Jolt build lets
   // us swap that shape at all (see applyTuning).
   let appliedCg = tuning.cgOffset;
@@ -2943,106 +3094,58 @@ export function createTruck(
     },
 
     updateWheels() {
-      for (let i = 0; i < 4; i++) {
-        const t = constraint.GetWheelLocalTransform(i, wheelRight, wheelUp);
-        const tr = t.GetTranslation();
-        const q = t.GetRotation().GetQuaternion();
-        wheelGroups[i].position.set(tr.GetX(), tr.GetY(), tr.GetZ());
-        wheelGroups[i].quaternion.set(q.GetX(), q.GetY(), q.GetZ(), q.GetW());
-      }
-
-      // ---- a wheel that has come off (src/damage.ts) ----
-      // Jolt's wheel cannot be deleted out of the vehicle, so the hub is collapsed in the physics
-      // (radius 0.13 m, no grip, no drive, its travel pulled in — the corner of the truck drops
-      // onto the dirt) and the DRAWING is thrown outboard and laid over: the truck visibly runs on
-      // three wheels, and the wheel no longer spins because its transform is written here, not
-      // read from the hub.
-      let lostTargetY = 0;
-      let lostN = 0;
-      for (let i = 0; i < 4; i++) {
-        if (damage.wheelLost[i]) continue;
-        lostTargetY += wheelWorlds[i].y;
-        lostN++;
-      }
-      lostTargetY = lostN > 0 ? lostTargetY / lostN : root.position.y;
-      for (let i = 0; i < 4; i++) {
-        if (!damage.wheelLost[i]) continue;
-        const side = i % 2 === 0 ? 1 : -1;
-        const g = wheelGroups[i];
-        // Thrown outboard and laid over, ON the ground the truck is standing on. Its height is
-        // solved from the wheels that are still on the truck (a tyre radius above the surface, so
-        // it works at any track height): the wheel guard measures a full tyre radius below each
-        // hub and lifts the WHOLE truck if a drawn tyre is under the dirt — measured 0.75 m of
-        // float when the fallen wheel was drawn at its collapsed hub's own height.
-        g.position.x += side * WHEEL_LOST_OUT;
-        g.quaternion.copy(WHEEL_LOST_Q);
-        // world y of the hub = root.y + (quat * local).y. With local.y = 0 the x/z offsets alone
-        // contribute `off.y`; the local y contributes the body up-axis (upY). Solve for local y.
-        lostV.set(g.position.x, 0, g.position.z).applyQuaternion(root.quaternion);
-        const upY = Math.max(0.3, 1 - 2 * (root.quaternion.x * root.quaternion.x + root.quaternion.z * root.quaternion.z));
-        g.position.y = (lostTargetY - root.position.y - lostV.y) / upY;
-      }
-
-      for (let i = 0; i < 4; i++) {
-        wheelWorlds[i].copy(wheelGroups[i].position).applyQuaternion(root.quaternion).add(root.position);
-      }
-
-      // axle tubes follow the average wheel position of each end (the legacy primitives: hidden
-      // since src/chassisDetail.ts draws the real axles, but they stay correct and cost nothing)
-      pAxleF.copy(wheelGroups[0].position).add(wheelGroups[1].position).multiplyScalar(0.5);
-      pAxleR.copy(wheelGroups[2].position).add(wheelGroups[3].position).multiplyScalar(0.5);
-      for (let end = 0; end < 2; end++) {
-        const a = wheelGroups[end * 2], b = wheelGroups[end * 2 + 1];
-        const c = end === 0 ? pAxleF : pAxleR;
-        axles[end].position.copy(c);
-        // `a` is the +X hub, so the tube's +X end rises when a.y > b.y: atan2(b - a) was the
-        // same roll with the sign the wrong way round, which pushed both ends off their hubs
-        axles[end].rotation.z = Math.atan2(a.position.y - b.position.y, TRUCK.track);
-      }
-      // coilover springs: frame rail -> wheel hub, stretched to live length
-      for (let i = 0; i < 4; i++) {
-        const w = wheelGroups[i].position;
-        const side = i % 2 === 0 ? 1 : -1;
-        pFrameA.set(side * 0.43, 1.62 - O, w.z * 0.94);
-        pFrameB.set(w.x - side * 0.38, w.y + 0.32, w.z);
-        aim(springs[i], pFrameA, pFrameB, springLen);
-      }
-      // 4-link bars
-      for (let end = 0; end < 2; end++) {
-        const c = end === 0 ? pAxleF : pAxleR;
-        const dir = end === 0 ? 1 : -1;
-        let li = 0;
-        for (const side of [1, -1]) {
-          for (const up of [1, 0]) {
-            pFrameA.set(side * 0.42, 1.52 - O + (up ? 0.10 : -0.06), c.z - dir * 0.95);
-            pFrameB.set(side * 0.46, c.y + (up ? 0.16 : -0.12), c.z - dir * 0.12);
-            aim(links[end][li], pFrameA, pFrameB, linkLen);
-            li++;
-          }
-        }
-      }
-      // driveshafts from the transfer case to each axle
-      pFrameA.set(0, 1.42 - O, 0.12);
-      aim(shafts[0], pFrameA, pAxleF, 1.0);
-      aim(shafts[1], pFrameA, pAxleR, 1.0);
-
-      // detailed chassis (src/chassisDetail.ts): the shock shafts, bypass shocks, axles, 4-links
-      // and steering rams follow the same live numbers the physics is running on
-      for (let i = 0; i < 4; i++) {
-        const w = constraint.GetWheel(i);
-        chassisTel.suspIn[i] = w.GetSuspensionLength() / 0.0254;
-        // each wheel's OWN steer angle: the fronts differ when a tie rod has snapped (the wander
-        // src/damage.ts adds), the rears carry the 4WS / CRAB offset
-        chassisTel.steer[i] = w.GetSteerAngle();
-        // A wheel that has come off is THROWN OUTBOARD above: its hub group is no longer the
-        // place the axle attaches, so hand over `undefined` and let the detail rebuild that hub
-        // from the collapsed travel instead of dragging the tube out after the loose tyre.
-        chassisTel.hub[i] = damage.wheelLost[i] ? undefined : wheelGroups[i].position;
-      }
-      // a bent 4-link skews the rear HOUSING itself (both rear wheels toe with it)
-      chassisTel.linkSteer = damage.linkSteer;
-      chassisDetail.update(chassisTel, 1 / 60, chassisTel.steer[WHEEL_FL]);
+      let lost = 0;
+      for (let i = 0; i < 4; i++) if (damage.wheelLost[i]) lost |= 1 << i;
+      readHubs();                        // Jolt -> the four hub groups
+      poseChassisFromHubs(lost);         // hubs -> fallen tyres, tyres, axles, shocks, links, detail
     },
+
+    /**
+     * NET GHOST: pose the four hubs from a streamed peer pose.
+     *
+     * The ghost is the SECOND Truck, whose Jolt body is parked whenever it is not racing the AI
+     * (racing.ts parkAi(): gravity 0, deactivated, at y -600), so its wheels never solve anything:
+     * their drawn transforms sat at rest while the peer's truck was flying over a mound.
+     * The peer streams at 15 Hz, per wheel: suspension travel (m), live steer angle (rad) and
+     * wheel angular velocity (rad/s, integrated by netplay into a spin angle). Two of those land
+     * on the ghost's OWN Jolt wheels — Wheel.SetSteerAngle / Wheel.SetRotationAngle are bound in
+     * this build and feed GetWheelLocalTransform, so the steer and the spin come out of exactly
+     * the code the local truck uses — and the third lands on the hub's local y, which on this
+     * build IS -suspensionLength (both read -1.0199999809265137 at full droop). Everything else
+     * (axle rig, shock shafts, bypasses, 4-links, driveshafts, steering rams, fallen tyres) then
+     * runs through poseChassisFromHubs() — the same function updateWheels() calls — so the two
+     * trucks cannot drift apart visually.
+     */
+    ghostWheels(w: GhostWheelPose) {
+      for (let i = 0; i < 4; i++) {
+        const wheel = constraint.GetWheel(i);
+        const steer = +w.steer[i];
+        const spin = +w.spin[i];
+        if (Number.isFinite(steer)) wheel.SetSteerAngle(steer);
+        if (Number.isFinite(spin)) wheel.SetRotationAngle(spin);
+      }
+      readHubs();
+      for (let i = 0; i < 4; i++) {
+        const y = -(+w.suspM[i]);
+        if (Number.isFinite(y)) wheelGroups[i].position.y = y;
+      }
+      poseChassisFromHubs(w.wheelLost | 0);
+    },
+
+    /** NET: fill the compact per-wheel block that rides the 15 Hz pose. No allocation. */
+    netWheelOut(out: TruckNetWheels) {
+      for (let i = 0; i < 4; i++) {
+        const wheel = constraint.GetWheel(i);
+        out.suspM[i] = wheel.GetSuspensionLength();
+        out.steer[i] = wheel.GetSteerAngle();
+        out.omega[i] = wheel.GetAngularVelocity();
+      }
+      out.handbrake = truck.lastInput.handbrake;
+      let lost = 0;
+      for (let i = 0; i < 4; i++) if (damage.wheelLost[i]) lost |= 1 << i;
+      out.wheelLost = lost;
+    },
+
 
     telemetry(): TruckTelemetry {
       const v = body.GetLinearVelocity();

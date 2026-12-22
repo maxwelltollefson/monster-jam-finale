@@ -68,12 +68,19 @@ function ensureState(root: THREE.Group, shellGroup: THREE.Group): HeroState {
     state.shellGroup = shellGroup;
     return state;
   }
+  const body = findBody(root);
+  // A body that is ALREADY mounted keeps its identity: without this, re-pointing at a truck
+  // (racing.ts hands the singleton between the player and the second truck) threw the family
+  // away and re-loaded/re-cloned the same GLB, when the cheap path is a livery swap on the body
+  // that is already there (src/trucks.ts applyTruckSkin). The holder's userData is written by
+  // normaliseBody() in trucks.ts.
+  const ud = (body?.userData ?? null) as any;
   state = {
     root,
     shellGroup,
-    body: findBody(root),
-    appliedId: null,
-    appliedFamily: null,
+    body,
+    appliedId: body ? String(ud?.truckId || '') || null : null,
+    appliedFamily: body ? String(ud?.family ?? '') : null,
     attemptId: null,
     attemptOk: false,
     token: 0,
@@ -296,6 +303,26 @@ export async function tryHeroBody(
   ensureState(root, shellGroup);
   bindSelection();
   return applySelectedTruck(root, shellGroup, opts);
+}
+
+/**
+ * Put ONE truck id on ONE truck root — the multiplayer ghost (src/netplay.ts).
+ *
+ * The other device picks its own truck, so the ghost truck has to wear THAT body and livery, not
+ * the one the local garage picked. This re-points the hero-body singleton at `root` (the module
+ * keeps one state, src/heroModel.ts) and then runs the normal pick path: same body family -> a
+ * livery swap on the mounted body, different family -> that family's shared GLB cloned from its
+ * cached prototype, painted with this truck's skin. Nothing here loads per pose packet; the
+ * caller (racing.ts applyGhostBody) calls it ONCE per truck change.
+ *
+ * Callers MUST hand the singleton back to the player's truck afterwards.
+ */
+export async function applyTruckBodyTo(
+  root: THREE.Group, shellGroup: THREE.Group, id: string, opts: HeroOpts = {},
+): Promise<boolean> {
+  ensureState(root, shellGroup);
+  bindSelection();
+  return applySelectedTruck(root, shellGroup, { ...opts, id });
 }
 
 /** One process-wide listener: a garage pick re-applies onto the truck being driven. */

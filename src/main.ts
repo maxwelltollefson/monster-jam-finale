@@ -9,6 +9,7 @@ import {
 } from './tracks';
 import { initTrackPicker, TRACKS_HANDLE } from './trackPicker';
 import { createNetplay } from './netplay';
+import { getSelectedTruckId, onTruckChange } from './trucks';
 import { loadCarModels } from './crush';
 import {
   createTruck, TRUCK, Truck, TruckTelemetry, SteerMode, readBodyTransform, applyInterpolatedTransform, latchPrevTransform,
@@ -1380,7 +1381,7 @@ vec3 mjFinite3( vec3 c ) {
     ui.showMenu(false);
     netplay.close();
     hidePlayer(true);
-    const ghost = race.ensureGhost();
+    const ghost = race.claimGhost();          // netplay owns the second truck's transform now
     camFollow = ghost ? ghost.root : null;
     requestViewportSync('net-watch');
     console.info(`[net] watching ${peerName}`);
@@ -1440,7 +1441,14 @@ vec3 mjFinite3( vec3 c ) {
       out.x = p.x; out.y = p.y; out.z = p.z;
       out.qx = q.x; out.qy = q.y; out.qz = q.z; out.qw = q.w;
       out.v = truck.telemetry().speedMph;
+      // MULTIPLAYER: the per-wheel block the peer's ghost is posed from — suspension travel,
+      // live steer angle and wheel spin rate (15 Hz, no allocation). Without it the ghost's
+      // tyres stand still and its suspension never moves.
+      truck.netWheelOut(out);
+      out.steerMode = truck.steerMode === '4WS' ? 1 : truck.steerMode === 'CRAB' ? 2 : 0;
     },
+    truckId: () => getSelectedTruckId(),
+    ghostBody: (id: string) => { void race.applyGhostBody(id); },
     localRunStart: () => { netRunStart(); },
     localRunAbort: () => { game.phase = 'menu'; resetTruck(); },
     watchBegin: (peerName: string) => { netWatchBegin(peerName); },
@@ -1462,6 +1470,8 @@ vec3 mjFinite3( vec3 c ) {
     },
   });
   race.onNetFinish = (time: number | null) => { netplay.onLocalRaceFinish(time); };
+  // a garage pick re-announces my truck id: the peer's ghost re-dresses without waiting for a beacon
+  onTruckChange((id) => { try { netplay.truckChanged(id); } catch { /* never break a pick */ } });
   { // the menu's MULTIPLAYER button opens the lobby
     const b = document.getElementById('multiBtn');
     if (b) b.addEventListener('click', () => { netplay.open(); });

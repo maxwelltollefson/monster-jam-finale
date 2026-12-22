@@ -42,7 +42,7 @@ import {
   TruckDef, loadTruckCatalog, FALLBACK_TRUCKS, getSelectedTruckId, skinTargets,
   applyTruckSkin, loadTruckBodyInstance, disposeTruckBody,
 } from './trucks';
-import { tryHeroBody } from './heroModel';
+import { tryHeroBody, applyTruckBodyTo } from './heroModel';
 
 // ------------------------------------------------------------------- constants ---
 
@@ -426,6 +426,26 @@ export async function hasRacingLayout(trackId: string): Promise<boolean> {
 
 // ------------------------------------------------------------------- the bracket ---
 
+/**
+ * What the net ghost's body swap did (src/netplay.ts streams the peer's truck id; racing.ts
+ * applyGhostBody() puts that body on the second truck). `got` is the truck id that is ACTUALLY
+ * mounted — it differs from `id` when the peer drives a truck this build has no catalog row for,
+ * in which case the ghost keeps what it had and `note` says so.
+ */
+export interface GhostBodyResult {
+  ok: boolean;
+  /** The id the peer asked for. */
+  id: string;
+  /** The truck id now mounted on the ghost ('' = the procedural shell). */
+  got: string;
+  family: string;
+  /** Livery files painted on, e.g. ['skin_megalodon.jpg']. */
+  livery: string[];
+  /** Cost of the swap, ms (one swap per change — never per pose packet). */
+  ms: number;
+  note: string;
+}
+
 export interface BracketTruck {
   id: string;
   name: string;
@@ -790,6 +810,10 @@ export class Race {
   private aiGuard: any = null;
   private aiMark = { x: NaN, y: NaN, z: NaN, qx: NaN, qy: NaN, qz: NaN, qw: NaN };
   private aiLiveryId: string | null = null;
+  /** The truck id the net ghost was last asked to wear (one body swap per change). */
+  private ghostBodyId = '';
+  /** What the ghost's last body swap actually did — see applyGhostBody(). */
+  private ghostBodyStats: GhostBodyResult = { ok: false, id: '', got: '', family: '', livery: [], ms: 0, note: '' };
   private aiInvertedT = 0;
   private runners: [Runner, Runner] = [newRunner(0, 0), newRunner(1, 0)];
   private catalog: TruckDef[] | null = null;
@@ -1420,14 +1444,100 @@ export class Race {
     this.h.game.raceMode = false;
   }
 
-  /** The second truck, for netplay's ghost (built lazily the first time it is asked for). */
+  /**
+   * The second truck, for netplay's ghost (built lazily the first time it is asked for).
+   *
+   * A PURE accessor on purpose: main.ts's shadow check asks for it every frame
+   * (worldCastsMoved -> netplay.castsMoved -> hooks.ghostTruck), so claiming the truck here would
+   * hand the AI's own visual to netplay for the whole session — which froze the AI truck on its
+   * grid slot in a SINGLE-PLAYER bracket heat while its body raced the lane (measured: body at
+   * z 61.5 with aiTime 8.23 s, drawn truck still at the grid — pre-existing since the hidden-ghost
+   * fix started asking for the ghost at boot). Ownership is claimed where a net ghost actually
+   * exists: claimGhost() for a freestyle watch, startNetHeat() for a net race.
+   */
   ensureGhost(): Truck | null {
     // ensureAi() parks the truck, so the ghost is a pose-driven visual only: netplay writes
     // root.position / quaternion (applyGhost) and turns it visible, with no collider in the world.
     this.ensureAi();
-    this.externalGhost = true;
     return this.ai;
   }
+
+  /** Take the second truck for the net ghost (netplay is about to draw it): see ensureGhost(). */
+  claimGhost(): Truck | null {
+    const t = this.ensureGhost();
+    this.externalGhost = true;
+    return t;
+  }
+
+  /**
+   * NET GHOST BODY: put the truck the OTHER device picked on the ghost (src/netplay.ts streams the
+   * id in its handshake and on every change).
+   *
+   * The second truck is a real `createTruck()`, so it is born wearing the LOCAL garage's pick — on
+   * the peer's screen their truck then showed up as somebody else's truck. This runs the game's own
+   * body-swap path (heroModel applyTruckBodyTo -> trucks.ts applyTruckSkin): same body family = a
+   * livery swap on the body already mounted (no geometry reload), different family = that family's
+   * shared GLB cloned from its cached prototype (loaded on demand the first time), painted with the
+   * peer truck's skin. Called ONCE per truck change, never per pose packet.
+   *
+   * An unknown id (a truck this build has no catalog row for) keeps the body that is on the ghost
+   * and says so — never a blank truck.
+   */
+  async applyGhostBody(id: string): Promise<GhostBodyResult> {
+    const want = String(id || '').trim().toLowerCase().slice(0, 32);
+    if (!want || want === this.ghostBodyId) return { ...this.ghostBodyStats };
+    const ai = this.ai;
+    const root = ai ? ai.root : null;
+    const shell = root ? (root.getObjectByName('shellGroup') as THREE.Group | null) : null;
+    if (!root || !shell) {
+      return { ok: false, id: want, got: '', family: '', livery: [], ms: 0, note: 'no ghost truck to dress' };
+    }
+    this.ghostBodyId = want;                 // one swap per change, even if it fails
+    const t0 = performance.now();
+    // a truck the catalog does not know must not turn into a blank truck: check first
+    const list = this.catalog && this.catalog.length ? this.catalog : await this.loadCatalog();
+    if (!this.catalog) this.catalog = list;
+    const def = list.find((d) => d.id === want) ?? null;
+    if (!def) {
+      const cur = root.children.find((c) => c.name === 'heroBody') ?? null;
+      const curId = String((cur?.userData as any)?.truckId || '') || 'the default truck';
+      this.ghostBodyStats = {
+        ok: false, id: want, got: curId, family: '', livery: [], ms: Math.round(performance.now() - t0),
+        note: `unknown truck '${want}' — the ghost keeps ${curId}`,
+      };
+      console.info(`[race] ghost body: ${this.ghostBodyStats.note}`);
+      return { ...this.ghostBodyStats };
+    }
+    let ok = false;
+    try {
+      ok = await applyTruckBodyTo(root, shell, want);
+    } catch (e) {
+      console.warn('[race] could not put the peer truck on the ghost', e);
+    }
+    // heroModel keeps ONE truck's state: hand it straight back to the player's truck, or a garage
+    // pick would repaint the ghost instead of the truck being driven (same hand-back ensureAi does).
+    try {
+      const pShell = this.h.player.root.getObjectByName('shellGroup') as THREE.Group | null;
+      if (pShell) void tryHeroBody(this.h.player.root, pShell);
+    } catch { /* cosmetic only */ }
+    const mounted = root.children.find((c) => c.name === 'heroBody') ?? null;
+    const ud = (mounted?.userData ?? null) as any;
+    const got = String(ud?.truckId || '') || (ok ? want : 'procedural');
+    const skin = Array.isArray(ud?.mjSkin) ? (ud.mjSkin as string[]) : [];
+    this.ghostBodyStats = {
+      ok, id: want, got, family: String(ud?.family || ''),
+      livery: skin.map((u) => String(u).split('/').pop() || ''),
+      ms: Math.round(performance.now() - t0),
+      note: ok ? '' : 'the peer truck has no usable body GLB — keeping the procedural shell',
+    };
+    console.info(
+      `[race] ghost body -> ${got} (asked ${want}, family ${this.ghostBodyStats.family || '?'}, ` +
+      `livery ${this.ghostBodyStats.livery.join(' + ') || 'baked'}) in ${this.ghostBodyStats.ms} ms`,
+    );
+    return { ...this.ghostBodyStats };
+  }
+  /** What the ghost is wearing right now (diagnostics). */
+  get ghostBody(): GhostBodyResult { return { ...this.ghostBodyStats }; }
 
   /** Stop being the ghost's owner (netplay is done with it): back to a normal parked AI truck. */
   releaseGhost(): void {
@@ -1982,6 +2092,8 @@ export class Race {
         peerFrac: +this.netPeerFrac.toFixed(3), reported: this.netReported,
         startAt: this.netStartAt, ghostOwnedExternally: this.externalGhost,
       } : null,
+      /** The peer truck's body on the ghost (net only): what was asked for and what is mounted. */
+      ghostBody: this.ghostBodyId ? { ...this.ghostBodyStats } : null,
       elapsed: +this.elapsed.toFixed(3),
       playerTime: this.playerTime, aiTime: this.aiTime, winner: this.winner,
       player: {

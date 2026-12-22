@@ -271,12 +271,14 @@ export function createNetUi(session: NetSession, hooks: NetUiHooks): NetUiApi {
   function toast(text: string, kind = ''): void {
     toastEl.textContent = text;
     toastEl.className = 'on';
-    toastEl.style.borderColor = kind === 'bad' ? 'rgba(255,123,123,.6)' : kind === 'win' ? 'rgba(255,212,0,.6)' : '';
+    toastEl.style.borderColor = kind === 'bad' || kind === 'lose' ? 'rgba(255,123,123,.6)' : kind === 'win' ? 'rgba(255,212,0,.6)' : '';
     toastT = performance.now();
   }
 
   // ---- the panels ----
   function statusKind(v: NetView): 'ok' | 'warn' | 'bad' | '' {
+    // a protocol mismatch means the peer's truck cannot sync its wheels/suspension: show it red
+    if (v.protoMismatch && v.state === 'paired') return 'bad';
     if (v.state === 'paired' && v.linkUp) return v.peerLost ? 'bad' : 'ok';
     if (v.state === 'hosting' || v.state === 'joining') return 'warn';
     return '';
