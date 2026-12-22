@@ -360,7 +360,8 @@ const SHIFT_DOWN_RPM = 3000;
  * the driveline (1->N) under DOWN_1_N_MPH, so the truck drives around in 2nd and drops to 1st
  * only at walking pace. Reverse keeps the old 3000 rpm rule (see drive()).
  */
-const DOWN_2_1_MPH = 5.5;               // mph — 2nd -> 1st: walking pace, or a standing start
+const DOWN_2_1_MPH = 20.0;              // mph — 2nd -> 1st (player: switch to first gear under 20 mph).
+                                        // The upshift is UP_1_2_MPH 32, so there is a 12 mph hysteresis band.
 const DOWN_1_N_MPH = 3.0;               // mph — 1st -> neutral: basically stopped
 /**
  * THE UP SHIFT IS WRITTEN IN ROAD SPEED TOO (32 mph, 1 -> 2).
@@ -3450,7 +3451,7 @@ export function createTruck(
       // 3rd put the box in 1st and then in NEUTRAL inside 0.25 s). That is why the threshold is
       // rewritten every step: the box's test then means exactly "the truck is (not) below X mph",
       // which is what the driver is asking for now that the box has only two gears —
-      //   2 -> 1  under DOWN_2_1_MPH (5.5 mph): 1st is for a standing start and a crawl only
+      //   2 -> 1  under DOWN_2_1_MPH (20 mph): the player asked for 1st gear below 20 mph
       //   1 -> N  under DOWN_1_N_MPH (3.0 mph): the driveline is only freed at a standstill
       // (it used to be an rpm schedule: 2->1 at 21.8 mph and 1->N at 12.5 mph, so the truck
       // dropped into 1st every time it slowed down and sat there screaming at 12 mph).
