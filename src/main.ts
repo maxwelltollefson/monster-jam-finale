@@ -2557,7 +2557,14 @@ vec3 mjFinite3( vec3 c ) {
       relaxFov(dt, CAM_FOV_ONBOARD);
       return;
     }
-    const dist = CAM_DIST, height = CAM_HEIGHT;
+    // Landscape (wide, short) viewports left the truck small in frame, so pull the chase camera
+    // ~14% closer and a touch lower when the viewport is wider than it is tall. Portrait — and
+    // every desktop window, which is also landscape — gets the same geometry scaled either way;
+    // the truck stays comfortably in frame at both ends.
+    // Touch only: a desktop window is landscape too and its framing was tuned as-is.
+    const wideView = window.innerWidth > window.innerHeight && document.body.classList.contains('mj-touch');
+    const dist = CAM_DIST * (wideView ? 0.86 : 1);
+    const height = CAM_HEIGHT * (wideView ? 0.90 : 1);
     tmpV.copy(p).addScaledVector(tmpF, -dist);
     tmpV.y = p.y + height;
     const kPos = 1 - Math.exp(-dt * 3.2);
