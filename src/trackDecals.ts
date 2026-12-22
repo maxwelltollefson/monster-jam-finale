@@ -25,16 +25,44 @@ import { TerrainGrid, terrainHeightAt } from './trackTerrain';
 //     `textureLength` metres. With an atlas, V has to wrap INSIDE the tile, so the ribbon is
 //     split at every tile boundary (a vertex ring is emitted twice, ending the old tile at v=1
 //     and starting the new one at v=0) - otherwise a single quad would smear the whole tile.
-//   * Vertices are draped one by one (terrainHeightAt + 0.025 m), so the ribbons follow the
-//     sculpted dirt instead of floating over the ramps. polygonOffset(-1,-2) plus depthWrite
-//     false keeps them off the terrain's depth values.
+//   * Vertices are draped onto the terrain height field - and each quad is split ACROSS the
+//     road until its own patch of dirt is flat to within `DRAPE_EPS`. BeamNG projects a decal
+//     onto the height map, so a 12 m wide swath follows a ramp crest exactly; a single quad
+//     stamped with its four corner heights does not (measured on Las Vegas FS Mania: a 2-vertex
+//     ribbon buried 18 % of the whole paint layer, the 13 m Monster Jam logo 69 % of itself,
+//     up to 3.1 m of dirt over the paint - that is the "blocky, not overlayed properly" look,
+//     the dirt slices the paint into stripes). Measured after the split, on the shipped
+//     geometry: 4.0 % of the layer still under the dirt, 2.5 % inside the arena, worst 0.6 m.
+//     What is left is the 3 m cliff at the field rim, where any chord across a heightfield
+//     step is a wall, not paint.
+//     polygonOffset(-1,-2) plus depthWrite false keeps the ribbons off the terrain's depth values.
 //   * The dirt atlas has a lower renderOrder than the paint atlas, so paint and chalk always
 //     blend on top of the tyre marks, exactly like BeamNG's renderPriority ordering.
-//   * Triangle budget: measured 20,604 triangles / 26,946 vertices for all 516 splines (~8.8 km
-//     of spline at a 0.9 m step); anything above `maxTriangles` (default 60k, the phone budget)
-//     is skipped and counted (currently 0 skipped).
+//   * The atlas is sampled with the same anisotropy the dirt map is authored at (8): the paint
+//     is a ground-hugging surface seen at grazing angles, where anisotropy 4 blurred it into
+//     exactly the blocky mip smear the user reported. The quality preset still caps it down.
+//   * Triangle budget: the cross split costs geometry. Measured on the shipped buffers -
+//     Allegiant 20,604 -> 46,246 triangles, World Finals 25 23,488 -> 63,932, Las Vegas
+//     31,358 -> 80,418 (119,666 vertices) - all still 2 draw calls and 0 splines skipped.
+//     `maxTriangles` (default 90k per atlas) is the safety valve: a road that does not fit is
+//     rolled back whole and counted in `skipped`.
+//   * What the split buys, measured on the shipped geometry against terrain.json with the same
+//     sampler before and after: Las Vegas went from 18.8 % of the paint layer under the dirt
+//     (in-arena 9.5 %, worst 3.1 m) to 4.0 % (in-arena 2.5 %, worst 0.6 m). The residual is the
+//     3 m cliff at the field rim, where paint crossing a heightfield step is a wall, not paint.
 
 const DECALS_URL = './assets/track/decals.json';
+
+/** Flatness tolerance of one ribbon quad (m): split it across the width until its own patch of
+ *  dirt is inside this. 2 cm is below the paint's own texel size (0.6-2.5 cm) at every range the
+ *  chase camera sees, so the split never shows as a crease. */
+const DRAPE_EPS = 0.02;
+/** Never split a strip narrower than this (m) - a 0.8 m chalk line is one strip, and below the
+ *  0.75 m terrain cell a finer strip follows nothing the height map has. */
+const DRAPE_MIN_STRIP = 0.75;
+/** ...and never into more than this many strips per spine quad. */
+const DRAPE_MAX_STRIPS = 16;
+const DRAPE_MAX_DEPTH = Math.log2(DRAPE_MAX_STRIPS);
 
 export interface TrackDecalOpts {
   /** The shared terrain grid: ribbons are draped onto it, so pass it AFTER terrain.json loaded. */
@@ -43,11 +71,11 @@ export interface TrackDecalOpts {
   url?: string;
   /** Height above the terrain surface (metres) - keeps the ribbons clear of the dirt mesh. */
   yOffset?: number;
-  /** Hard cap on the whole layer, in triangles. */
+  /** Hard cap on one atlas' triangles (the layer is 2 atlases). */
   maxTriangles?: number;
   /** Target spine sample spacing in metres. */
   step?: number;
-  /** Anisotropy for the atlas (the dev/phone renderer usually sits at 4). */
+  /** Anisotropy for the atlas (the dirt map is authored at 8; the quality preset caps it). */
   anisotropy?: number;
   /** Log a one-line summary (default true). */
   log?: boolean;
@@ -72,7 +100,7 @@ interface DecalDoc {
     tile: number; cols: number; rows: number; pad: number;
     images: { url: string; w: number; h: number }[];
   };
-  tiles: { name: string; atlas: number; col: number; row: number }[];
+  tiles: { name: string; atlas: number; col: number; row: number; px?: number }[];
   materials: Record<string, { tile: number; tint: number[] }>;
   roadCount: number;
   roads: { m: string; p: number; t: number | null; f: number[]; w: number[]; n: number[]; g: string }[];
@@ -94,10 +122,10 @@ export async function buildTrackDecals(
   scene: THREE.Scene, opts: TrackDecalOpts,
 ): Promise<TrackDecalResult> {
   const grid = opts.grid;
-  const yOffset = opts.yOffset ?? 0.025;
-  const maxTris = opts.maxTriangles ?? 60000;
+  const yOffset = opts.yOffset ?? 0.04;
+  const maxTris = opts.maxTriangles ?? 90000;
   const step = opts.step ?? 0.9;
-  const aniso = opts.anisotropy ?? 4;
+  const aniso = opts.anisotropy ?? 8;
   const url = opts.url ?? DECALS_URL;
 
   const res = await fetch(url);
@@ -119,11 +147,15 @@ export async function buildTrackDecals(
 
   const tile = doc.atlas.tile;
   const pad = doc.atlas.pad;
-  // tile index -> the UV rectangle of its art inside its atlas sheet, V flipped for three
+  // tile index -> the UV rectangle of its art inside its atlas sheet, V flipped for three.
+  // `px` is the tile's own pixel size: a level with few (base, opacity) pairs packs 1024 px art
+  // into the same 2048-wide sheet, older decals.json files have no px and fall back to the
+  // sheet's nominal tile size.
   const rect: { atlas: number; u0: number; u1: number; v0: number; v1: number }[] = doc.tiles.map((tl) => {
     const im = doc.atlas.images[tl.atlas];
-    const x0 = tl.col * tile + pad, x1 = (tl.col + 1) * tile - pad;
-    const y0 = tl.row * tile + pad, y1 = (tl.row + 1) * tile - pad;
+    const px = tl.px ?? tile;
+    const x0 = tl.col * px + pad, x1 = (tl.col + 1) * px - pad;
+    const y0 = tl.row * px + pad, y1 = (tl.row + 1) * px - pad;
     return {
       atlas: tl.atlas,
       u0: x0 / im.w, u1: x1 / im.w,
@@ -147,25 +179,33 @@ export async function buildTrackDecals(
     const total = rings[rings.length - 1].s;
     if (total < 0.05) { skipped++; continue; }
 
-    // V tiling: one tile per textureLength metres, else one per road width (square tiles)
-    const width = Math.max(...road.w);
-    const tl = road.t && road.t > 0.2 ? road.t : Math.max(1, Math.min(12, width));
+    // V tiling: one tile per textureLength metres; a road that does not set textureLength gets
+    // BeamNG's documented default (10 m - "textureLength: Length in meters before the material
+    // texture repeats", default 10.0), not a width-derived guess: the level's explicit values
+    // are 8-15 m on 5-12 m wide swaths, i.e. the texture is stretched ALONG the road on purpose.
+    const tl = road.t && road.t > 0.2 ? road.t : 10;
     const split = splitAtTileBounds(rings, tl);
 
-    // how many strips (triangle batches) this road will add, for the budget check
-    const trisNeeded = 2 * (split.length - 1);
-    if (acc.tris + trisNeeded > maxTris) { skipped++; continue; }
+    // A road that does not fit the budget is rolled back whole (the cross split makes the
+    // triangle count a result of the drape, not a formula, so it is measured, not predicted).
+    const mark = { pos: acc.pos.length, nrm: acc.nrm.length, uv: acc.uv.length,
+      col: acc.col.length, idx: acc.idx.length, verts: acc.verts, tris: acc.tris };
 
     const [f0, f1] = [road.f?.[0] ?? 0, road.f?.[1] ?? 0];
     const cr = mat.tint[0], cg = mat.tint[1], cb = mat.tint[2];
 
-    // rings already carry U across the width and V inside one tile; emit a strip per tile run
-    let start = 0;
-    for (let i = 1; i <= split.length; i++) {
-      const bend = i === split.length || Math.floor(split[i].s / tl) !== Math.floor(split[start].s / tl);
-      if (!bend) continue;
-      emitRun(acc, split, start, i - 1, tl, tr, cr, cg, cb, grid, yOffset, total, f0, f1);
-      start = i;
+    // rings already carry U across the width and V inside one tile; every spine quad is draped
+    // on its own (the V wrap is guaranteed by splitAtTileBounds), split across the width until
+    // the dirt under it is flat to DRAPE_EPS
+    for (let i = 0; i + 1 < split.length; i++) {
+      drapeQuad(acc, split[i], split[i + 1], tl, tr, cr, cg, cb, grid, yOffset, total, f0, f1);
+    }
+    if (acc.tris > maxTris) {
+      acc.pos.length = mark.pos; acc.nrm.length = mark.nrm; acc.uv.length = mark.uv;
+      acc.col.length = mark.col; acc.idx.length = mark.idx;
+      acc.verts = mark.verts; acc.tris = mark.tris;
+      skipped++;
+      continue;
     }
     acc.roads++;
   }
@@ -310,44 +350,93 @@ function splitAtTileBounds(rings: Ring[], tl: number): Ring[] {
   return out;
 }
 
-/** Emit one tile-run strip (rings start..end inclusive) into an atlas accumulator. */
-function emitRun(
-  acc: Acc, rings: Ring[], start: number, end: number, tl: number,
+/** Emit one spine quad (rings A..B) draped onto the terrain, split across the road until the
+ *  dirt under it is flat to DRAPE_EPS. Vertices are per quad (a quad that splits needs its own
+ *  grid), which is ~1.2 vertices per triangle - the vertex buffer is still a few MB. */
+function drapeQuad(
+  acc: Acc, A: Ring, B: Ring, tl: number,
   tr: { u0: number; u1: number; v0: number; v1: number },
   cr: number, cg: number, cb: number,
   grid: TerrainGrid, yOffset: number, total: number, f0: number, f1: number,
 ): void {
-  const count = end - start + 1;
-  if (count < 2) return;
-  const base = acc.verts;
-  for (let i = start; i <= end; i++) {
-    const r = rings[i];
-    const hw = r.w * 0.5;
-    // right (+lateral) vertex -> U = 1, left -> U = 0
-    for (let side = 0; side < 2; side++) {
-      const sgn = side === 0 ? 1 : -1;
-      const x = r.x + r.rx * hw * sgn;
-      const z = r.z + r.rz * hw * sgn;
-      const y = terrainHeightAt(grid, x, z) + yOffset;
-      acc.pos.push(x, y, z);
-      acc.nrm.push(0, 1, 0);
-      const vFrac = r.s / tl - Math.floor(r.s / tl);
-      acc.uv.push(
-        side === 0 ? tr.u1 : tr.u0,
-        tr.v0 + Math.max(0, Math.min(1, vFrac)) * (tr.v1 - tr.v0),
-      );
-      // BeamNG's start/end fade, applied as vertex alpha
-      let a = 1;
-      if (f0 > 0) a *= Math.min(1, r.s / f0);
-      if (f1 > 0) a *= Math.min(1, (total - r.s) / f1);
-      acc.col.push(cr, cg, cb, a);
+  const vSpan = tr.v1 - tr.v0;
+  const uSpan = tr.u1 - tr.u0;
+  const width = 0.5 * (A.w + B.w);
+  // V inside the tile. BeamNG is a D3D engine: its v = distance/textureLength with v = 0 at the
+  // FIRST node sampling the image's TOP row. three.js uploads with flipY, so the tile's top edge
+  // is `tr.v1`: the spline start must use v1 and walk DOWN to v0 (or every directional decal is
+  // mirrored along the road - Las Vegas's Monster Jam logo came out with its triangle apex at the
+  // spline start = upside down).
+  const vA = tr.v1 - clamp01(A.s / tl - Math.floor(A.s / tl)) * vSpan;
+  const vB = tr.v1 - clamp01(B.s / tl - Math.floor(B.s / tl)) * vSpan;
+  const aA = fadeAlpha(A.s, total, f0, f1);
+  const aB = fadeAlpha(B.s, total, f0, f1);
+  // deepest split that still leaves DRAPE_MIN_STRIP wide strips (and DRAPE_MAX_STRIPS at most)
+  const maxStrips = Math.min(DRAPE_MAX_STRIPS, Math.max(1, Math.floor(width / DRAPE_MIN_STRIP)));
+  const maxDepth = Math.min(DRAPE_MAX_DEPTH, Math.log2(Math.max(1, 2 ** Math.floor(Math.log2(maxStrips)))));
+
+  // lateral position of parameter t (0 = left edge, 1 = right edge) on a ring
+  const px = (r: Ring, t: number): number => r.x + r.rx * r.w * (t - 0.5);
+  const pz = (r: Ring, t: number): number => r.z + r.rz * r.w * (t - 0.5);
+  const hAt = (r: Ring, t: number): number => terrainHeightAt(grid, px(r, t), pz(r, t));
+
+  // Cross-section columns of this quad, left to right: t plus the dirt height at both rings.
+  // The recursion fills them; neighbours share the column they have in common, so a quad that
+  // splits into M strips is 2(M+1) vertices, not 4M.
+  const ct: number[] = [], chA: number[] = [], chB: number[] = [];
+
+  const split = (t0: number, t1: number, hA0: number, hA1: number, hB0: number, hB1: number,
+    depth: number): void => {
+    if (depth < maxDepth) {
+      // the bilinear patch of the 4 corners predicts the centre and both edge midpoints; if the
+      // dirt there is further off than DRAPE_EPS, this quad still spans a crease -> split it
+      const tm = 0.5 * (t0 + t1);
+      const hAm = hAt(A, tm), hBm = hAt(B, tm);
+      const devA = Math.abs(hAm - 0.5 * (hA0 + hA1));
+      const devB = Math.abs(hBm - 0.5 * (hB0 + hB1));
+      const cxp = 0.25 * (px(A, t0) + px(A, t1) + px(B, t0) + px(B, t1));
+      const czp = 0.25 * (pz(A, t0) + pz(A, t1) + pz(B, t0) + pz(B, t1));
+      const devC = Math.abs(terrainHeightAt(grid, cxp, czp) - 0.25 * (hA0 + hA1 + hB0 + hB1));
+      if (Math.max(devA, devB, devC) > DRAPE_EPS) {
+        split(t0, tm, hA0, hAm, hB0, hBm, depth + 1);
+        split(tm, t1, hAm, hA1, hBm, hB1, depth + 1);
+        return;
+      }
     }
+    ct.push(t0); chA.push(hA0); chB.push(hB0);
+  };
+
+  const hA0 = hAt(A, 0), hA1 = hAt(A, 1), hB0 = hAt(B, 0), hB1 = hAt(B, 1);
+  split(0, 1, hA0, hA1, hB0, hB1, 0);
+  ct.push(1); chA.push(hA1); chB.push(hB1);
+
+  const n = ct.length;
+  if (n < 2) return;
+  const base = acc.verts;
+  for (let j = 0; j < n; j++) {
+    const t = ct[j], u = tr.u0 + t * uSpan;
+    // +right at ring A, +right at ring B -> the strip winding below faces up
+    acc.pos.push(px(A, t), chA[j] + yOffset, pz(A, t));
+    acc.pos.push(px(B, t), chB[j] + yOffset, pz(B, t));
+    acc.nrm.push(0, 1, 0, 0, 1, 0);
+    acc.uv.push(u, vA, u, vB);
+    // BeamNG's start/end fade, applied as vertex alpha
+    acc.col.push(cr, cg, cb, aA, cr, cg, cb, aB);
   }
-  for (let i = 0; i + 1 < count; i++) {
-    const a0 = base + i * 2, b0 = a0 + 1;      // right, left
-    const a1 = a0 + 2, b1 = a0 + 3;
-    acc.idx.push(a0, a1, b0, a1, b1, b0);      // wound so the face normal points up
+  for (let j = 0; j + 1 < n; j++) {
+    const aL = base + j * 2, bL = aL + 1, aR = aL + 2, bR = aL + 3;
+    acc.idx.push(aR, bR, aL, bR, bL, aL);
   }
-  acc.verts += count * 2;
-  acc.tris += (count - 1) * 2;
+  acc.verts += n * 2;
+  acc.tris += (n - 1) * 2;
+}
+
+const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+/** BeamNG's start/end fade as a vertex alpha in 0..1. */
+function fadeAlpha(s: number, total: number, f0: number, f1: number): number {
+  let a = 1;
+  if (f0 > 0) a *= Math.min(1, s / f0);
+  if (f1 > 0) a *= Math.min(1, (total - s) / f1);
+  return a;
 }

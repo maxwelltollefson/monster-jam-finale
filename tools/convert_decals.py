@@ -101,6 +101,16 @@ DOWNLOADS = "C:/Users/Leon/Downloads"
 ATLAS = {"tile": 512, "cols": 4, "rows": 2, "pad": 4}   # 4 x 2 tiles of 512 -> 2048 x 1024 sheet
 TILE_CONTENT = ATLAS["tile"] - 2 * ATLAS["pad"]          # 504 px of art + a 4 px clamped gutter
 
+# A sheet stays 2048 px wide (an atlas is one GPU upload, and 2048 is the width every preset's
+# anisotropy / mip chain is happy with). How many tiles the level's splines actually use decides
+# the rest: see choose_layout().
+SHEET_WIDTH = 2048
+# Tile sizes tried, largest first, for a family whose tiles fit: the paint family is the art with
+# edges in it (the Monster Jam logo, chalk, the coloured swaths), so it is the one worth the
+# pixels; the dirt family is grunge and stays at 512.
+PAINT_TILE_MAX = 1024
+PAINT_TILE_MAX_COUNT = 6        # cols = 2048/1024 = 2 -> 6 tiles = 3 rows = 2048 x 3072
+
 # Base maps the level references but the archive does not ship -> stand-in.
 MISSING_BASE_SUBSTITUTE = {
     "BaseDirt_MonsterJam_B_ColorB.jpg": "BaseDirt_MonsterJam_B_ColorA.jpg",
@@ -496,38 +506,74 @@ def build_groups(roads, mats, lv):
     return sorted(groups.items(), key=order)
 
 
-def compose_tile(lv, key, default_mat, factor):
-    """One 512 px RGBA tile: base * baseColorFactor (multiplied in gamma/sRGB space, see below)
+def compose_tile(lv, key, default_mat, factor, tile_px=None):
+    """One RGBA tile: base * baseColorFactor (multiplied in gamma/sRGB space, see below)
     with the opacity mask as alpha. Returns (tile, mean_base_rgb)."""
     base_path, opac_path, _fam = key
     m = lv.mats[default_mat]
+    tile_px = tile_px or ATLAS["tile"]
+    content = tile_px - 2 * ATLAS["pad"]
 
     base = None
     if base_path:
         base = lv.load(base_path)
-        rgb = resize(base, TILE_CONTENT)[..., :3]
+        rgb = resize(base, content)[..., :3]
     else:
-        rgb = np.ones((TILE_CONTENT, TILE_CONTENT, 3), np.float32)
+        rgb = np.ones((content, content, 3), np.float32)
 
     if opac_path:
-        mask = resize(np.dstack([alpha_of(lv.load(opac_path))] * 3), TILE_CONTENT)[..., 0]
+        mask = resize(np.dstack([alpha_of(lv.load(opac_path))] * 3), content)[..., 0]
         alpha = np.clip(mask, 0.0, 1.0) * m["opacityFactor"]
     elif base is not None and float(base[..., 3].std()) > 0.01:
         # no opacityMap: the colour map's own alpha channel is the shape (BM_MonsterJamLogo)
-        alpha = resize(np.dstack([base[..., 3]] * 3), TILE_CONTENT)[..., 0]
+        alpha = resize(np.dstack([base[..., 3]] * 3), content)[..., 0]
     else:
-        alpha = np.ones((TILE_CONTENT, TILE_CONTENT), np.float32)
+        alpha = np.ones((content, content), np.float32)
 
     # The factor is applied to the texture's stored (sRGB) values, not in linear light. That is
     # what the level's numbers only make sense under: BM_Dirt_Track (base 0.683) * 0.51 lands
-    # within 0.01 of the shipped dirt albedo (0.364/0.314/0.248) and BM_Chalk_Real (0.845) *
-    # 0.85 comes out at 0.72 = chalk white, while BM_Paint_Side (0.83) * 0.175 comes out dark.
+    # within 0.01 of the shipped dirt albedo (0.364/0.314/0.248) and BM_Chalk_Real (0.845) * 0.85
+    # comes out at 0.72 = chalk white, while BM_Paint_Side (0.83) * 0.175 comes out dark.
     # Multiplying in linear light instead left every dirt/paint decal 3x brighter than the dirt
     # and bleached the whole arena white (measured: ground pixel 0.45 -> 0.78 sRGB).
     out_rgb = np.clip(rgb * np.array(factor, np.float32), 0.0, 1.0)
     tile = np.dstack([out_rgb, np.clip(alpha, 0.0, 1.0)]).astype(np.float32)
     p = ATLAS["pad"]           # clamped gutter: keeps mip levels from bleeding the next tile in
     return np.pad(tile, ((p, p), (p, p), (0, 0)), mode="edge"), rgb.reshape(-1, 3).mean(axis=0)
+
+
+def choose_layout(groups):
+    """Per-family atlas geometry: (tile px, cols, rows) for the tiles the splines really use.
+
+    Two things were wrong with the old layout. It sized `rows` from the level's WHOLE material
+    table instead of from the (base map, opacity map) pairs the level's DecalRoads use, so Las
+    Vegas FS Mania - 8 tiles, 5 paint + 3 dirt - got two 2048 x 2048 sheets with 68 % of the
+    pixels empty; and a tile is one 512 px square of art no matter how few of them there are, so
+    with the sheet already paid for there was nothing to spend the spare pixels on.
+
+    Now: cols = SHEET_WIDTH // tile (never a wider sheet), rows = ceil(n / cols), and the paint
+    family - the logo, the chalk, the coloured swaths, the art with edges in it - takes 1024 px
+    tiles whenever its tiles still fit that 2048-wide sheet (<= PAINT_TILE_MAX_COUNT of them).
+    Anything with more tiles (Allegiant, World Finals 25, Atlanta) keeps exactly the sheet it
+    has today: 512 px tiles, 4 columns, rows = pow2(ceil(n / 4)).
+    """
+    counts = {}
+    for key, _g in groups:
+        fam = key[2]
+        counts[fam] = counts.get(fam, 0) + 1
+    plan = {}
+    for fam, n in counts.items():
+        tile = ATLAS["tile"]
+        if fam == "paint" and n <= PAINT_TILE_MAX_COUNT:
+            tile = PAINT_TILE_MAX
+        cols = max(1, SHEET_WIDTH // tile)
+        rows = max(1, -(-n // cols))
+        if tile == 512:                     # keep the old power-of-two row count for 512 sheets
+            rows = 1
+            while rows * cols < n:
+                rows *= 2
+        plan[fam] = (tile, cols, rows)
+    return plan
 
 
 # ------------------------------------------------------------------------ main ----
@@ -588,37 +634,52 @@ def main():
     roads.sort(key=lambda r: (r["p"], r["m"]))         # draw order: dirt first, paint/chalk last
     groups = build_groups(roads, mats, lv)
 
-    slots = ATLAS["cols"] * ATLAS["rows"]
     t = ATLAS["tile"]
+
+    # Sheet geometry per material family, from the tiles this level's splines actually use.
+    plan = choose_layout(groups)
 
     # one atlas per material family, so a family's tiles never share a sheet with the other one
     placements, a, slot, cur_fam = [], 0, 0, None
+    atlas_plan = []                      # (tile px, cols, rows) per atlas, in atlas order
     for key, _g in groups:
         fam = key[2]
+        tile_px, cols, rows = plan[fam]
+        slots = cols * rows
         if cur_fam is not None and (fam != cur_fam or slot >= slots):
             a, slot = a + 1, 0
+        if cur_fam != fam:
+            atlas_plan.append((tile_px, cols, rows))
         cur_fam = fam
-        placements.append((a, slot % ATLAS["cols"], slot // ATLAS["cols"]))
+        placements.append((a, slot % cols, slot // cols))
         slot += 1
     atlas_count = max(1, max(p[0] for p in placements) + 1)
-    sheets = [np.zeros((t * ATLAS["rows"], t * ATLAS["cols"], 4), np.float32) for _ in range(atlas_count)]
+    while len(atlas_plan) < atlas_count:                # a family with no group still gets a slot
+        atlas_plan.append(atlas_plan[-1] if atlas_plan else (t, ATLAS["cols"], ATLAS["rows"]))
+    sheets = [np.zeros((rows * tp, cols * tp, 4), np.float32)
+              for tp, cols, rows in atlas_plan]
+    nominal_tile = max(tp for tp, _c, _r in atlas_plan)   # what atlas.tile will say
 
     tiles, mat_table, report_tiles = [], {}, []
     for i, (key, g) in enumerate(groups):
         default = max(g["mats"].items(), key=lambda kv: (kv[1], kv[0]))[0]
         factor = mats[default]["factor"]
-        tile, base_mean = compose_tile(lv, key, default, factor)
-
         a, col, row = placements[i]
-        sheets[a][row * t:(row + 1) * t, col * t:(col + 1) * t] = tile
+        tp = atlas_plan[a][0]
+        tile, base_mean = compose_tile(lv, key, default, factor, tile_px=tp)
+
+        sheets[a][row * tp:(row + 1) * tp, col * tp:(col + 1) * tp] = tile
 
         base_b = os.path.basename(key[0]) if key[0] else None
         mask_b = os.path.basename(key[1]) if key[1] else None
         name = default.replace("BM_", "").lower()
-        tiles.append({"name": name, "atlas": a, "col": col, "row": row,
-                      "base": base_b, "mask": mask_b, "default": default, "note": g.get("note")})
+        rec = {"name": name, "atlas": a, "col": col, "row": row}
+        if tp != nominal_tile:                  # only written when it differs from atlas.tile, so
+            rec["px"] = tp                      # a level whose tiles are all the same size keeps
+        rec.update({"base": base_b, "mask": mask_b, "default": default, "note": g.get("note")})
+        tiles.append(rec)
         report_tiles.append({
-            "tile": name, "atlas": a, "col": col, "row": row, "default": default,
+            "tile": name, "atlas": a, "col": col, "row": row, "px": tp, "default": default,
             "base": base_b, "mask": mask_b,
             "meanAlpha": round(float(tile[..., 3].mean()), 4),
             "meanRgb": [round(float(tile[..., c].mean()), 4) for c in range(3)],
@@ -655,17 +716,23 @@ def main():
     for i, (key, g) in enumerate(groups):
         a, col, row = placements[i]
         tname = tiles[i]["name"]
-        sub = sheets[a][row * t:(row + 1) * t, col * t:(col + 1) * t].copy()
+        tp = atlas_plan[a][0]
+        sub = sheets[a][row * tp:(row + 1) * tp, col * tp:(col + 1) * tp].copy()
         sub = np.clip(sub[p:-p, p:-p], 0.0, 1.0)
         half = resize(sub, (sub.shape[0]) // 2)
         Image.fromarray(np.clip(half * 255.0 + 0.5, 0, 255).astype(np.uint8), "RGBA").save(
             os.path.join(tile_dir, f"{tname}.png"), optimize=True)
         tile_files.append(f"tiles/{tname}.png")
 
+    # `tile`/`cols`/`rows` describe the biggest atlas, and every tile also carries its own `px`
+    # (a family with few tiles gets 1024 px art where another gets 512). The renderer reads
+    # `px` with `atlas.tile` as the fallback, so an older decals.json still loads unchanged.
     doc = {
         "source": source_desc(),
         "generatedBy": "tools/convert_decals.py",
-        "atlas": {"tile": t, "cols": ATLAS["cols"], "rows": ATLAS["rows"],
+        "atlas": {"tile": max(tp for tp, _c, _r in atlas_plan),
+                  "cols": max(c for _tp, c, _r in atlas_plan),
+                  "rows": max(r for _tp, _c, r in atlas_plan),
                   "pad": ATLAS["pad"], "images": images},
         "tileFiles": tile_files,
         "tiles": tiles,
@@ -832,21 +899,11 @@ def convert_track(track_id, out_dir=None, zip_path=None, level=None, props_json=
             "MAP_SEARCH_DIRS", "MISSING_BASE_SUBSTITUTE", "ATLAS",
             "SOURCE_ZIP", "SOURCE_LEVEL", "MATERIALS_TABLE")}
 
-    # rows per sheet from the level's own material table (one sheet per family, never two
-    # families on one sheet), keeping both dims powers of two
-    fam_tiles = {}
-    for name, mat in mats_def.items():
-        st = (mat.get("Stages") or [{}])[0]
-        key = (os.path.basename(str(st.get("baseColorMap") or st.get("colorMap") or "")),
-               os.path.basename(str(st.get("opacityMap") or "")),
-               "paint" if name.startswith(PAINT_MATS) else "dirt")
-        fam_tiles.setdefault(key[2], set()).add(key)
-    need = max([len(v) for v in fam_tiles.values()] or [1])
-    rows = 2 if need <= 8 else (4 if need <= 16 else 8)
-    if need <= 8 * 4:
-        ATLAS_new = dict(old["ATLAS"], rows=rows)
-    else:
-        ATLAS_new = old["ATLAS"]
+    # The sheet geometry is chosen inside main() from the tiles the level's DecalRoads actually
+    # use (convert_decals.choose_layout): sizing `rows` from the level's whole material table -
+    # what this did - gave Las Vegas FS Mania's 8 tiles a 4 x 4 sheet with 68 % of it empty, and
+    # left no budget for bigger tiles on the few-tile levels. ATLAS stays the fallback for an
+    # empty family and for the legacy single-level path.
     old_find, old_resolve = Level.find, Level.resolve
 
     def resolve(self, path):
@@ -903,7 +960,7 @@ def convert_track(track_id, out_dir=None, zip_path=None, level=None, props_json=
         globals().__setitem__("MATERIALS_TABLE", mats_def)
         globals().__setitem__("SOURCE_ZIP", zip_path)
         globals().__setitem__("SOURCE_LEVEL", level)
-        globals().__setitem__("ATLAS", ATLAS_new)
+        globals().__setitem__("ATLAS", dict(old["ATLAS"]))
         # every level in the archive can hold the art: World Finals 25 keeps the Freestyle
         # level's decal maps under WorldFinals25Racing/, so the search spans them all
         globals().__setitem__("MAP_SEARCH_DIRS", tuple(
