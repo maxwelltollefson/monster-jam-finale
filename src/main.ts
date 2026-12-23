@@ -3757,34 +3757,45 @@ vec3 mjFinite3( vec3 c ) {
   //   runCompetition(kind, ctx)  one real run, resolved when the flag drops, with `score` (/30) or
   //                              `won` + `timeMs`, the `damage` list of what FAILED during it, and
   //                              `dnf` when there is no score to report.
-  //   loadTrack(trackId, name)   the event's venue: ONE reload per event, resumed automatically.
+  //   loadTrack(trackId, name)   the level the event OPENS on (its first competition is 2-Wheel
+  //                              Skills): one reload, resumed automatically.
   //   onClose()                  the overlay closed: the normal menu, career lock off, fresh truck.
   //
   // ---------------------------------------------------------------------------------------------
   // CAREER RESUME — how a track switch survives a reload
   // ---------------------------------------------------------------------------------------------
   // The arena, its colliders, its wrecks and its paint are built ONCE at boot (src/tracks.ts
-  // selectTrack() writes localStorage['mj-track-id'] and reloads), so a career event that is not on
-  // the level this page was built on costs exactly one reload — and it must come back:
+  // selectTrack() writes localStorage['mj-track-id'] and reloads), so a career COMPETITION that is
+  // not on the level this page was built on costs exactly one reload — and it must come back:
   //
-  //   1. `loadTrack()` (or `runCompetition()` on a level that is not loaded: the hook loads its
-  //      own, the UI never has to) resolves the level in `careerEventTrack()`. When it differs
-  //      from `loadedTrackId()`, `careerSwitchTrack()` writes sessionStorage['mj-career-resume']
-  //      and calls selectTrack() → the page reloads. The promise it returned never settles: it
-  //      dies with the page.
+  //   1. `runCompetition(kind)` resolves the level for THIS competition in `careerCompLevel()`
+  //      (racing → the venue's racing level, freestyle → its freestyle level, 2-Wheel Skills → its
+  //      skills level or its freestyle level when it has none). When it differs from
+  //      `loadedTrackId()`, `careerSwitchTrack()` writes sessionStorage['mj-career-resume'] — with
+  //      the competition in it — and calls selectTrack() → the page reloads. The promise it
+  //      returned never settles: it dies with the page.
   //   2. The reloaded page reads that note ONCE, at boot (clearing it), and after the splash is
   //      down it creates the overlay — `createCareerUi(careerHooks)` — and calls `.open()` on it.
-  //      The career save (localStorage['mj-career-v1']) carries the whole event, so the overlay
-  //      lands back on the running event's board with every score already in it. Nothing is re-run
-  //      and no competition is repeated.
-  //   3. Inside one event there is never a second switch: `careerEventTrack()` maps every
-  //      competition of an event onto ONE level (see the comment there).
+  //      The career save (localStorage['mj-career-v1']) carries the whole event AND the open
+  //      competition, so the overlay lands back on the running event's board with every score
+  //      already in it and that competition marked NEXT (the CTA reads `START DAY n · <kind>`).
+  //      Nothing is re-run and no competition is repeated; the note's own kind/day travel with the
+  //      `mj-career-resume` event so the board can say why the screen came back.
+  //   3. The level is re-decided for EVERY competition: a 3-day event changes level up to 8 times
+  //      (skills → racing → freestyle each day). Two competitions that resolve to the SAME level
+  //      cost nothing — `careerCompLevel()` reports `switched: false` and the run starts on the
+  //      level already loaded. That is what keeps the four WMT cities, whose skills has no level
+  //      of its own, at 6 switches: day N's freestyle and day N+1's skills are the same arena.
   //   4. Anything else listening can use the `mj-career-resume` window event (detail = the note),
   //      and `__CAREER_HOOKS.resumeNote()` reports the note until it is consumed.
 
   /** sessionStorage: this reload was a career track switch, so the career overlay must re-open. */
   const CAREER_RESUME_KEY = 'mj-career-resume';
-  interface CareerResumeNote { trackId: string; name: string; at: number; kind?: string; }
+  interface CareerResumeNote {
+    trackId: string; name: string; at: number;
+    /** The competition the switch was FOR (the board's NEXT), when there was one. */
+    kind?: string; day?: number; compIndex?: number; comp?: number; venueId?: string;
+  }
   function writeCareerResume(note: CareerResumeNote): void {
     try { sessionStorage.setItem(CAREER_RESUME_KEY, JSON.stringify(note)); } catch { /* private mode */ }
   }
@@ -3854,7 +3865,7 @@ vec3 mjFinite3( vec3 c ) {
     console.info(`[career] this boot belongs to the career (${careerResume ? `track switch to ${careerResume.trackId}` : 'event in the save'}) — the menu stays down until CLOSE`);
   }
 
-  // ---- which level a career event runs on -------------------------------------------------------
+  // ---- which level a career COMPETITION runs on -------------------------------------------------
 
   /** The track id this page was actually built on. */
   const loadedTrackId = (): string => (track?.id ?? trackId);
@@ -3863,72 +3874,113 @@ vec3 mjFinite3( vec3 c ) {
   /** True when the level has an AUTHORED racing.json — RACE is gated on it (the RACE pill too). */
   const trackCanRace = (id: string): boolean => !!trackRow(id)?.racing;
 
+  type CareerKind = 'skills' | 'racing' | 'freestyle';
+
+  /** A competition kind, defaulting to the running event's NEXT competition (headless checks). */
+  function careerKind(k?: string): CareerKind {
+    if (k === 'racing' || k === 'freestyle' || k === 'skills') return k;
+    try {
+      const next = String(career.progress().compKind || '');
+      if (next === 'racing' || next === 'freestyle' || next === 'skills') return next;
+    } catch { /* no career loaded */ }
+    return 'skills';
+  }
+
   /**
-   * A race-capable level for a career venue: the engine's own choice first (`trackFor('racing')`,
-   * which already knows Allegiant's `allegiant-2026-racing` and the World Finals pair), then the
-   * `-freestyle` → `-racing` twin by name of every track the running event names (that is what the
-   * arena fallback atlanta-2009-freestyle needs), then any racing level on disk. `id` itself is
-   * only returned when it can race.
+   * What the ENGINE says a competition runs on: `trackFor(kind)` for the running event — the
+   * venue's own id per kind, where `skills` ALREADY falls back to the freestyle level for a venue
+   * that has no skills level (`setTrackIndex()` clears `skillsTrackId` when that level is not in
+   * index.json, so the fallback comes from the DATA and not from an assumption here). `requested`
+   * (the ctx's trackId — the same engine id) is only the fallback when there is no event to ask.
    */
-  function careerRaceTrackFor(id: string): string | null {
-    const cands: string[] = [];
-    // the running event's own tracks, racing first (the engine is the authority on a venue)
+  function careerEngineTrackFor(kind: CareerKind, requested: string | null): string {
+    try {
+      const t = career.trackFor(kind);
+      if (t) return String(t);
+    } catch { /* no event in progress — the UI's own trackId is all there is */ }
+    return String(requested || '').trim();
+  }
+
+  /**
+   * A level that can actually RACE — used ONLY when the venue's racing id carries no authored
+   * racing.json (RACE refuses to start without one). The level already loaded wins when it can
+   * race (never a reload for nothing), then the venue's own ids, then any racing level on disk.
+   * When there is none anywhere the requested level is returned and the race hook reports `dnf`
+   * with the reason — a career is never dropped onto a 404 or onto a course that does not exist.
+   */
+  function careerRaceFallback(want: string, cur: string): { id: string; note: string } {
+    const why = `${want} has no racing course`;
+    const cands: string[] = [want];
     for (const k of ['racing', 'freestyle', 'skills'] as const) {
       try { const t = career.trackFor(k); if (t && !cands.includes(t)) cands.push(t); } catch { /* no event */ }
     }
-    if (id && !cands.includes(id)) cands.push(id);
+    if (cur && !cands.includes(cur)) cands.push(cur);
     for (const c of cands.slice()) {
       if (c.endsWith('-freestyle')) {
         const twin = `${c.slice(0, -'-freestyle'.length)}-racing`;
         if (!cands.includes(twin)) cands.push(twin);
       }
     }
-    for (const c of cands) if (c !== id && trackCanRace(c)) return c;
-    if (trackCanRace(id)) return id;
+    if (cur && cur !== want && trackCanRace(cur)) return { id: cur, note: `racing needs an authored course — ${why}, staying on ${cur}` };
+    for (const c of cands) if (c !== want && trackCanRace(c)) return { id: c, note: `racing needs an authored course — ${why} → ${c}` };
     const any = trackRows.find((r) => r.racing);
-    return any ? any.id : null;
+    if (any) return { id: any.id, note: `racing needs an authored course — ${why} → ${any.id}` };
+    return { id: want, note: `no racing course on any level — the round will be lost on ${want}` };
   }
 
   /**
-   * WHICH TRACK A CAREER EVENT RUNS ON — one level for all nine competitions.
+   * WHICH TRACK ONE COMPETITION RUNS ON — the level follows the COMPETITION, not the event:
+   *   racing           → the venue's RACING level
+   *   freestyle        → the venue's FREESTYLE level
+   *   2-Wheel Skills   → the venue's SKILLS level, or its FREESTYLE level when it has none
+   * (Sunrise 2026 and the World Finals carry a skills level; the four WMT cities do not, and the
+   * engine hands back their freestyle id for `skills` — the fallback is read from the index data.)
    *
-   * The engine names a track per competition kind (`trackFor(kind)`), and RACE is gated on an
-   * authored racing.json. Two consequences the wiring has to deal with:
-   *   - a venue whose freestyle level has no racing.json (Allegiant: `allegiant2026`) has a
-   *     separate racing level (`allegiant-2026-racing`) — racing on the freestyle level is
-   *     refused by RACE, so the event has to run on the race level;
-   *   - an arena venue with no uploaded level resolves to ARENA_FALLBACK_TRACK
-   *     (`atlanta-2009-freestyle`), whose race twin `atlanta-2009-racing` DOES have a course.
-   * Both are solved by one rule: take the requested level, but when it cannot race and the venue
-   * has a race-capable level, run the WHOLE event on that one. One level per event = one reload at
-   * the start of the event and none afterwards; and skills / freestyle on a race level are the same
-   * arena (same terrain, same props — only the gates and the paint differ), which is the same
-   * assumption the engine's own shared `raceTrackId === fsTrackId` venues already make.
-   *
-   * An id with no level on disk leaves the page where it is (never a reload onto a 404), and a
-   * career with no racing level anywhere keeps the requested level: the race hook then reports
-   * `dnf` with the reason instead of pretending to race a layout that does not exist.
+   * Never a level that is not in the tracks index: an id with no row leaves the page where it is
+   * and says so — a reload onto a 404 would take the career with it. `switched` is true only when
+   * the resolved level is NOT the one this page was built on, so two competitions that share a
+   * level (skills and freestyle on a venue with no skills level — day N's freestyle and day N+1's
+   * skills) cost NO reload at all.
    */
-  function careerEventTrack(requested: string | null): { id: string; switched: boolean; note: string } {
+  function careerCompLevel(kind: CareerKind, requested: string | null): { kind: CareerKind; id: string; switched: boolean; note: string } {
     const cur = loadedTrackId();
-    let want = String(requested || '').trim();
+    let want = careerEngineTrackFor(kind, requested);
     let note = '';
-    if (!want || (want !== cur && !trackRow(want))) {
-      if (want) note = `no level '${want}' on disk — staying on ${cur}`;
+    if (!want) {
+      want = cur;
+      note = `no ${kind} level for this venue — staying on ${cur}`;
+    } else if (want !== cur && !trackRow(want)) {
+      note = `no level '${want}' on disk — staying on ${cur}`;
       want = cur;
     }
-    if (!trackCanRace(want)) {
-      const race = careerRaceTrackFor(want);
-      if (race && race !== want) { note = `racing needs an authored course — ${want} → ${race}`; want = race; }
+    if (kind === 'racing' && !trackCanRace(want)) {
+      const alt = careerRaceFallback(want, cur);
+      want = alt.id;
+      if (alt.note) note = alt.note;
     }
-    return { id: want, switched: want !== cur, note };
+    return { kind, id: want, switched: want !== cur, note };
   }
 
-  /** Switch level: remember that a career competition is in progress, then reload onto it. */
-  function careerSwitchTrack(want: { id: string; note?: string }, trackName?: string, kind?: string): void {
-    writeCareerResume({ trackId: want.id, name: String(trackName || want.id), at: Date.now(), kind });
+  /** Where the career is in the event: stamped into the resume note so the board lands on it. */
+  function careerCompStamp(): { day?: number; compIndex?: number; comp?: number; venueId?: string } {
+    try {
+      const p: any = career.progress();
+      const ev: any = career.eventView();
+      return { day: p.day, compIndex: p.compIndex, comp: p.comp, venueId: String(ev?.venueId || '') };
+    } catch { return {}; }
+  }
+
+  /** Switch level for ONE competition: remember WHICH competition it was for, then reload onto it. */
+  function careerSwitchTrack(
+    want: { id: string; note?: string }, trackName?: string, kind?: string,
+    comp?: { day?: number; compIndex?: number; comp?: number; venueId?: string },
+  ): void {
+    writeCareerResume({
+      trackId: want.id, name: String(trackName || want.id), at: Date.now(), kind,
+      day: comp?.day, compIndex: comp?.compIndex, comp: comp?.comp, venueId: comp?.venueId,
+    });
     console.info(`[career] track switch ${loadedTrackId()} → ${want.id}`
-      + `${want.note ? ` (${want.note})` : ''} — reloading; the career overlay re-opens itself`);
+      + `${kind ? ` for ${kind}` : ''}${want.note ? ` (${want.note})` : ''} — reloading; the career overlay re-opens itself`);
     selectTrack(want.id);          // localStorage['mj-track-id'] + location.reload()
   }
 
@@ -4118,13 +4170,17 @@ vec3 mjFinite3( vec3 c ) {
       try { race.onCareerFinish = null; if (stale.kind === 'racing') race.stopCareerHeat(); } catch { /* ignore */ }
       stale.resolve({ score: null, dnf: true, note: 'superseded by the next competition' });
     }
-    // THE TRACK: the hook loads its own venue. If this page is built on another level the switch
-    // is a reload and this promise dies with the page (see CAREER RESUME).
-    const want = careerEventTrack(ctx?.trackId ?? null);
+    // THE TRACK FOR THIS COMPETITION: the level follows the competition kind — racing → the
+    // venue's racing level, freestyle → its freestyle level, 2-Wheel Skills → its skills level (or
+    // its freestyle level when the venue has none). If this page is built on another level the
+    // switch is a reload and this promise dies with the page (see CAREER RESUME); the note carries
+    // the competition so the board comes back on it.
+    const want = careerCompLevel(kind, ctx?.trackId ?? null);
     if (want.switched) {
-      careerSwitchTrack(want, ctx?.trackName, kind);
+      careerSwitchTrack(want, ctx?.trackName, kind, careerCompStamp());
       return new Promise<CareerRunResult>(() => { /* the page is going away */ });
     }
+    if (want.note) console.info(`[career] ${kind}: ${want.note}`);
     return new Promise<CareerRunResult>((resolve) => {
       const k: 'skills' | 'freestyle' | 'racing' = kind === 'racing' ? 'racing' : kind === 'freestyle' ? 'freestyle' : 'skills';
       // the career's own rule: mechanical damage is ON for the run (restored when it ends)
@@ -4154,14 +4210,19 @@ vec3 mjFinite3( vec3 c ) {
   }
 
   /**
-   * `loadTrack(trackId, trackName)` — put the page on the level this career event runs on. Nothing
-   * to do when it is already the level in memory; otherwise ONE reload and the career overlay
-   * re-opens itself (CAREER RESUME above). Synchronous when no switch is needed.
+   * `loadTrack(trackId, trackName)` — the level an event OPENS on: its first competition is
+   * 2-Wheel Skills, so what the overlay primes is the venue's SKILLS level (its freestyle level
+   * when it has none). Same rule as every other competition: nothing to do when the page is
+   * already on that level, and no switch to a level that is not on disk (say so and stay).
+   * Synchronous when no switch is needed.
    */
   function careerLoadTrack(trackId: string, trackName: string): Promise<void> | void {
-    const want = careerEventTrack(trackId);
-    if (!want.switched) return;
-    careerSwitchTrack(want, trackName);
+    const want = careerCompLevel('skills', trackId);
+    if (!want.switched) {
+      if (want.note) console.info(`[career] loadTrack: ${want.note}`);
+      return;
+    }
+    careerSwitchTrack(want, trackName, 'skills', careerCompStamp());
     return new Promise<void>(() => { /* the reload is the load */ });
   }
 
@@ -4215,8 +4276,11 @@ vec3 mjFinite3( vec3 c ) {
     ...careerHooks,
     /** The note the previous boot left (a track switch in flight), until it is consumed. */
     resumeNote: () => careerResume,
-    /** The track decision for a career track id WITHOUT switching (headless checks). */
-    eventTrack: (id: string | null) => careerEventTrack(id),
+    /** The level decision for ONE competition kind WITHOUT switching (headless checks). The kind
+     *  defaults to the running event's next competition; `id` is the requested track id. */
+    compTrack: (kind?: string, id?: string | null) => careerCompLevel(careerKind(kind), id ?? null),
+    /** The same decision for a requested track id (the pre-per-competition name, kept for probes). */
+    eventTrack: (id: string | null, kind?: string) => careerCompLevel(careerKind(kind), id),
     loadedTrackId: () => loadedTrackId(),
     trackCanRace: (id: string) => trackCanRace(id),
     /** What `career.setTrackIndex()` bound at boot ({ bound, unbound } venue ids), or null. */
@@ -4270,7 +4334,9 @@ vec3 mjFinite3( vec3 c ) {
     // anything else listening (the overlay keeps its own state; this is the belt to the braces)
     try { window.dispatchEvent(new CustomEvent('mj-career-resume', { detail: { ...(note || { trackId: '', name: '', at: Date.now() }), why } })); } catch { /* ignore */ }
     if (note) {
-      console.info(`[career] resumed after the ${note.trackId} track switch (${why}, overlay ${ok ? 'open' : 'NOT opened'})`);
+      console.info(`[career] resumed after the ${note.trackId} track switch`
+        + `${note.kind ? ` for ${note.kind}${Number.isFinite(Number(note.day)) && Number(note.day) > 0 ? ` day ${note.day}` : ''}` : ''}`
+        + ` (${why}, overlay ${ok ? 'open' : 'NOT opened'})`);
     } else {
       console.info(`[career] the running event was still in the save (${why}, overlay ${ok ? 'open' : 'NOT opened'})`);
     }

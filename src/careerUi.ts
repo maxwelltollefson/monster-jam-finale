@@ -600,6 +600,7 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
     closeOtherOverlays();
     setAudioHint(true);
     setClosedFlag(false);              // the career is open: a reload resumes it (see main.ts)
+    banner = null;                     // a banner from the last time the overlay was up is stale now
     try { hooks.onOpen?.(); } catch { /* never let the host's menu stop the career opening */ }
     // The briefing is an interstitial, never a trap: re-opening the overlay returns to whatever it
     // interrupted (the first run lands on the drawn calendar, the home/hub links go back).
@@ -1119,6 +1120,7 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
       <div class="cBig">${esc(ev.name)}</div>
       <div class="cSub">${ev.isWorldFinals ? 'WORLD FINALS' : `${esc(tierLabel(ev.tier))} · event ${ev.index + 1}`}
         · Day ${ev.day} of ${ev.days}</div>
+      ${banner ? `<div class="cBanner ${banner.kind === 'info' ? 'info' : ''}">${esc(banner.text)}</div>` : ''}
       ${outBanner}
       <div class="cDays">${blocks.join('')}</div>
       <div class="cHint">Running order, scores and points land here the moment you run a competition.
@@ -1664,7 +1666,11 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
     go('intro');
   }
 
-  /** Load the first track of a freshly started event (best-effort; the run hook loads its own). */
+  /**
+   * Load the level the event OPENS on. A career event's first competition is 2-Wheel Skills, and
+   * every competition resolves its own level in the wiring (`careerCompLevel()`), so this is only
+   * the prime: the same level the first run would ask for, loaded before the board is shown.
+   */
   async function primeEventTrack(): Promise<void> {
     const ev = safe(() => C.eventView(), null);
     if (!ev) return;
@@ -2007,6 +2013,30 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
     if (typeof prev === 'function') window.removeEventListener('mj-career-wipe', prev);
     w.__mjCareerWipe = onCareerWipe;
     window.addEventListener('mj-career-wipe', onCareerWipe);
+  } catch { /* ignore */ }
+
+  /**
+   * A TRACK SWITCH FOR THE NEXT COMPETITION (main.ts fires `mj-career-resume` with the resume note
+   * once the overlay is back up after the reload). The board already marks the competition the
+   * switch was for as NEXT — the engine still has it open — so this only says so in words, with the
+   * competition the note names, that the player is looking at the same event on a new level.
+   */
+  function onCareerResume(ev: Event): void {
+    const n = (ev as CustomEvent).detail as { trackId?: string; kind?: string; day?: number } | undefined;
+    if (!n || !hasCareer()) return;
+    const label = KIND_LABEL[String(n.kind || '') as CompetitionKind];
+    if (!label) return;                       // no competition in the note (an event-level prime)
+    const day = Number(n.day);
+    const where = Number.isFinite(day) && day > 0 ? ` — DAY ${day} · ${label.toUpperCase()} IS NEXT` : ` — ${label.toUpperCase()} IS NEXT`;
+    banner = { text: `the level is ready for the next competition${where}`, kind: 'info' };
+    if (open) render();
+  }
+  try {
+    const w = window as unknown as Record<string, unknown>;
+    const prev = w.__mjCareerResume as ((e: Event) => void) | undefined;
+    if (typeof prev === 'function') window.removeEventListener('mj-career-resume', prev);
+    w.__mjCareerResume = onCareerResume;
+    window.addEventListener('mj-career-resume', onCareerResume);
   } catch { /* ignore */ }
 
   function toBoardScreen(): void {

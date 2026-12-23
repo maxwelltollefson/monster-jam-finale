@@ -2802,6 +2802,21 @@ export function setTrackIndex(rows: Array<{ id: string; name?: string; racing?: 
         cal.onDisk = v.onDisk;
       }
     }
+    // The RUNNING event carries its own copy of its venue's three ids, and each competition's level
+    // is read from that copy (`resolvedTrack()`). A save written when the venue named no skills
+    // level would read as "this venue has no skills level" for the rest of the event even after the
+    // level existed, so the active event is re-synced from the venue the same way — the level the
+    // event runs each competition on always comes from the venue + the index, never from a stale
+    // copy in the save.
+    const ev = S.event;
+    if (ev) {
+      const v = VENUES.find((x) => x.id === ev.venueId);
+      if (v && v.fsTrackId) {
+        ev.fsTrackId = v.fsTrackId;
+        ev.raceTrackId = v.raceTrackId ?? null;
+        ev.skillsTrackId = v.skillsTrackId ?? null;
+      }
+    }
   }
   return { bound, unbound };
 }
