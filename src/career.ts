@@ -20,7 +20,7 @@
  *   EVENT FLOW  startEvent() → beginCompetition(kind?) → beforeYou() → submitScore(score|null)
  *               → revealsAfterYourRun() (stepwise) → finishCompetition()
  *               · submitRaceRound(won, timeMs?) · bracket() · forfeitCompetition(reason?)
- *               → endEvent()
+ *               · pendingReveals() (the same step WITHOUT consuming it) → endEvent()
  *   DAMAGE      reportDamage(failedSubsystems[]) · available(kind) · availability()
  *               (careerDamageForced === true: damage is ALWAYS on in a career, there is no toggle)
  *   SEASON      qualificationLine() · startWorldFinals() · endSeason() · offers()
@@ -108,7 +108,7 @@ export interface CareerSlot {
   truckId: string;
   /** The team that fields the truck; '' for the player's own independent team. */
   team: string;
-  /** 0..1 (the player's is a nominal 0.5 — his real results come from his runs). */
+  /** 0..1 (the player's is the rating of the seat he drives — 0.5 in a blank body; his real results come from his runs). */
   rating: number;
   isPlayer: boolean;
 }
@@ -240,6 +240,12 @@ export interface CompetitionRow {
   dns: boolean;
   /** 'winner' · 'runner-up' · 'semifinal' · 'quarterfinal' · 'round of 16' · 'no score' … */
   note: string;
+  /**
+   * The same outcome as a SHORT code for a narrow column: 'WIN' (won it) · 'RU' (runner-up) ·
+   * 'F' / 'SF' / 'QF' / 'R16' (the round a racing truck went out in) · 'P3'… (a judged finish) ·
+   * 'DNS' (posted no score) · 'OUT' (out, round unknown).
+   */
+  short: string;
   /** Racing pace (s, lower is faster) — the tie-break inside a position band. */
   time: number | null;
 }
@@ -364,6 +370,10 @@ export interface PlayerState {
   named: boolean;
   /** The roster seat he took, when he has one. */
   seatDriverId: string;
+  /**
+   * The rating of the SEAT he drives: a nominal 0.5 in a blank body, the offered driver's own
+   * rating once he accepts a team seat (`acceptOffer`), back to 0.5 when a team lets him go.
+   */
   rating: number;
 }
 
@@ -541,6 +551,16 @@ function ordinal(n: number): string {
   return `${n}${n % 10 === 1 ? 'st' : n % 10 === 2 ? 'nd' : n % 10 === 3 ? 'rd' : 'th'}`;
 }
 
+/** A short code for a bracket round name ('QUARTERFINALS' → 'QF', 'ROUND OF 16' → 'R16'). */
+function roundCode(name: string): string {
+  const n = name.toLowerCase();
+  if (n.includes('16')) return 'R16';
+  if (n.includes('quarter')) return 'QF';
+  if (n.includes('semi')) return 'SF';
+  if (n.includes('final')) return 'F';
+  return '';
+}
+
 // =====================================================================================
 // Career creation, save, load
 // =====================================================================================
@@ -677,6 +697,18 @@ function revive(st: CareerState): CareerState {
   if (!Array.isArray(out.deck)) out.deck = [];
   if (!out.table || typeof out.table !== 'object') out.table = {};
   if (!isTruckId(out.player.truckId)) out.player.truckId = out.player.bodyId;
+  // An event restored from a save: make sure its books exist, and drop a competition record that
+  // was ALREADY SCORED. A finished competition is never "running" — a save written mid-close (or by
+  // a build that did not persist the finish) must not wedge the resume behind beginCompetition()'s
+  // 'a competition is already running' guard.
+  if (out.event) {
+    if (!Array.isArray(out.event.results)) out.event.results = [];
+    if (!Array.isArray(out.event.dayTotals)) out.event.dayTotals = [];
+    if (!Array.isArray(out.event.damage)) out.event.damage = [];
+    if (!Array.isArray(out.event.outDays)) out.event.outDays = [];
+    if (!Array.isArray(out.event.field)) out.event.field = [];
+    if (out.event.comp && out.event.comp.finished) out.event.comp = null;
+  }
   // A venue whose level had not landed when the calendar was drawn re-binds to the live table.
   for (const ev of out.calendar) {
     if (ev.fsTrackId) continue;
@@ -1267,6 +1299,14 @@ export interface CompetitionView {
   track: string | null;
   blocked: boolean;
   reason: string;
+  /** True once the player's own result is in (he ran it, or he forfeited / did not start). */
+  playerSubmitted: boolean;
+  /** The player's /30 score; null for racing, and for a no-score / DNS / forfeit. */
+  playerScore: number | null;
+  /** Why the player posted no score ('' when he did) — the forfeit reason or 'no score'. */
+  playerDns: string;
+  /** How many of the trucks AFTER the player have already been revealed (for a mid-reveal resume). */
+  revealed: number;
 }
 
 function competitionView(ev: ActiveEvent, comp: ActiveCompetition, blocked = false, reason = ''): CompetitionView {
@@ -1288,6 +1328,10 @@ function competitionView(ev: ActiveEvent, comp: ActiveCompetition, blocked = fal
     track: resolvedTrack(ev, comp.kind),
     blocked,
     reason,
+    playerSubmitted: comp.playerSubmitted,
+    playerScore: comp.playerScore,
+    playerDns: comp.playerDns,
+    revealed: comp.revealed,
   };
 }
 
@@ -1318,7 +1362,13 @@ export function beginCompetition(kind?: CompetitionKind): CompetitionView {
   const ev = s.event;
   if (!ev) throw new CareerError('no event in progress — call startEvent() first');
   if (ev.complete) throw new CareerError('the event is over — call endEvent()');
-  if (ev.comp) throw new CareerError('a competition is already running — finishCompetition() or forfeitCompetition()');
+  if (ev.comp) {
+    // A competition that is already SCORED is not running: a save can carry one (a write that
+    // landed mid-close, or a save from a build that did not persist the finish), and re-entering
+    // the game must not be refused because of it — drop the stale record and start the next slot.
+    if (ev.comp.finished) ev.comp = null;
+    else throw new CareerError('a competition is already running — finishCompetition() or forfeitCompetition()');
+  }
   const scheduled = scheduledKind(ev);
   if (kind && kind !== scheduled) throw new CareerError(`this slot runs ${scheduled}, not ${kind}`);
   const blocked = blockReason(ev, scheduled);
@@ -1328,6 +1378,7 @@ export function beginCompetition(kind?: CompetitionKind): CompetitionView {
       comp: (ev.day - 1) * DAY_COMPS.length + ev.compIndex, tier: ev.tier,
       order: [], runners: [], playerSlot: -1, before: [], afterCount: 0, bracket: null,
       track: null, blocked: true, reason: blocked,
+      playerSubmitted: false, playerScore: null, playerDns: '', revealed: 0,
     };
   }
   const comp = makeCompetition(ev, s, scheduled);
@@ -1424,27 +1475,77 @@ export function submitRaceRound(won: boolean, timeMs?: number): BracketView | nu
 }
 
 /**
+ * One step of the stepwise reveal. `remaining` = how many competitors are still to come AFTER this
+ * one. `done: true` with `reveal: null` means nobody is left (or there is nobody to reveal).
+ */
+export interface RevealStep {
+  done: boolean;
+  remaining: number;
+  reveal: Reveal | null;
+  index: number;
+}
+
+/** The non-consuming peek: a `RevealStep` plus where the reveal loop currently sits. */
+export interface RevealPeek extends RevealStep {
+  /** True when the reveals are waiting on the player's own score (`submitScore()` first). */
+  waiting: boolean;
+  /** How many of the trucks after the player have been revealed already. */
+  revealed: number;
+  /** Trucks drawn AFTER the player — the total number of reveals for this competition. */
+  total: number;
+}
+
+/** The reveal loop of the running competition (null when there is nothing to reveal). */
+function revealCtx(): { c: ActiveCompetition; start: number; total: number } | null {
+  const c = S?.event?.comp;
+  if (!c) return null;
+  if (c.kind === 'racing' || c.playerSlot < 0) return null;
+  const start = c.playerSlot + 1;
+  return { c, start, total: Math.max(0, c.order.length - start) };
+}
+
+function revealStep(consume: boolean): RevealStep {
+  const none: RevealStep = { done: true, remaining: 0, reveal: null, index: -1 };
+  const ctx = revealCtx();
+  if (!ctx) return none;
+  const { c, start, total } = ctx;
+  if (!c.playerSubmitted) {
+    if (consume) throw new CareerError('submit the player\'s score first — the trucks after him only run then');
+    return none;
+  }
+  if (c.revealed >= total) return none;
+  const orderIndex = start + c.revealed;
+  const remaining = Math.max(0, total - c.revealed - 1);
+  if (consume) {
+    c.revealed++;
+    // the reveal cursor is part of the save: a page closed mid-reveal comes back where it was
+    // (the result — every simulated score — was already rolled in `beginCompetition()`).
+    save();
+  }
+  return { done: false, remaining, reveal: revealFor(c, c.order[orderIndex], orderIndex, false), index: orderIndex };
+}
+
+/**
  * The competitor AFTER the player in the running order, ONE AT A TIME (call it repeatedly so the
  * UI can drop them onto the board one by one). Returns `{ done: true, reveal: null }` when there
  * is nobody left — then `finishCompetition()`.
  */
-export function revealsAfterYourRun(): { done: boolean; remaining: number; reveal: Reveal | null; index: number } {
-  const s = S;
-  const c = s?.event?.comp;
-  if (!s || !c) return { done: true, remaining: 0, reveal: null, index: -1 };
-  if (c.kind === 'racing' || c.playerSlot < 0) return { done: true, remaining: 0, reveal: null, index: -1 };
-  if (!c.playerSubmitted) throw new CareerError('submit the player\'s score first — the trucks after him only run then');
-  const start = c.playerSlot + 1;
-  const total = Math.max(0, c.order.length - start);
-  if (c.revealed >= total) return { done: true, remaining: 0, reveal: null, index: -1 };
-  const orderIndex = start + c.revealed;
-  const id = c.order[orderIndex];
-  c.revealed++;
+export function revealsAfterYourRun(): RevealStep {
+  return revealStep(true);
+}
+
+/**
+ * The SAME next step WITHOUT consuming it — safe to call in a render loop, and how a screen that
+ * opened mid-reveal knows where the reveal loop sits (`revealed` of `total`, and who is next).
+ * Never throws: before the player's own score is in it returns `waiting: true, reveal: null`.
+ */
+export function pendingReveals(): RevealPeek {
+  const ctx = revealCtx();
   return {
-    done: false,
-    remaining: Math.max(0, total - c.revealed),
-    reveal: revealFor(c, id, orderIndex, false),
-    index: orderIndex,
+    ...revealStep(false),
+    waiting: !!ctx && !ctx.c.playerSubmitted,
+    revealed: ctx ? ctx.c.revealed : 0,
+    total: ctx ? ctx.total : 0,
   };
 }
 
@@ -1455,10 +1556,10 @@ export function revealsAfterYourRun(): { done: boolean; remaining: number; revea
 function competitionRows(ev: ActiveEvent, c: ActiveCompetition, forcePlayerLast: boolean): CompetitionRow[] {
   const s = need();
   const tier = ev.tier;
-  const mk = (slot: CareerSlot, position: number, score: number | null, dns: boolean, note: string, time: number | null): CompetitionRow => ({
+  const mk = (slot: CareerSlot, position: number, score: number | null, dns: boolean, note: string, short: string, time: number | null): CompetitionRow => ({
     id: slot.id, driver: slot.driver, truckName: slot.truckName, truckId: slot.truckId, team: slot.team,
     isPlayer: slot.isPlayer, score, position,
-    points: pointsFor(tier, c.kind, position), dns, note, time,
+    points: pointsFor(tier, c.kind, position), dns, note, short, time,
   });
 
   if (c.kind === 'racing') {
@@ -1478,13 +1579,17 @@ function competitionRows(ev: ActiveEvent, c: ActiveCompetition, forcePlayerLast:
       const position = i + 1;
       const slot = slotFor(id);
       let note = 'winner';
-      if (position === 2) note = 'runner-up';
+      let short = 'WIN';
+      if (position === 2) { note = 'runner-up'; short = 'RU'; }
       else if (position > 2) {
         const h = b.rounds.map((r) => r.heats).flat().find((x) => (x.a === id || x.b === id) && x.winner !== id && x.winner !== null);
-        note = h ? `${(b.rounds.find((r) => r.heats.includes(h))?.name || 'round').toLowerCase()} exit` : 'exit';
+        const roundName = h ? (b.rounds.find((r) => r.heats.includes(h))?.name || 'round') : '';
+        note = h ? `${roundName.toLowerCase()} exit` : 'exit';
+        short = roundCode(roundName) || 'OUT';
       }
       const dns = position === n && (id === PLAYER_ID ? forcePlayerLast : false);
-      return mk(slot, position, null, dns, id === PLAYER_ID && forcePlayerLast ? 'did not start' : note, times[id] ?? null);
+      if (id === PLAYER_ID && forcePlayerLast) { note = 'did not start'; short = 'DNS'; }
+      return mk(slot, position, null, dns, note, short, times[id] ?? null);
     });
   }
 
@@ -1517,11 +1622,9 @@ function competitionRows(ev: ActiveEvent, c: ActiveCompetition, forcePlayerLast:
     const noScore = e.score == null;
     const dns = noScore;
     const isOut = forcePlayerLast && e.id === PLAYER_ID;
-    return mk(
-      e.slot, position, e.score, dns,
-      isOut ? 'did not start' : noScore ? 'no score' : position === 1 ? 'winner' : ordinal(position),
-      null,
-    );
+    const note = isOut ? 'did not start' : noScore ? 'no score' : position === 1 ? 'winner' : ordinal(position);
+    const short = isOut || noScore ? 'DNS' : position === 1 ? 'WIN' : position === 2 ? 'RU' : `P${position}`;
+    return mk(e.slot, position, e.score, dns, note, short, null);
   });
 }
 
@@ -1559,13 +1662,20 @@ function recordCompetition(ev: ActiveEvent, c: ActiveCompetition, s: CareerState
       ev.complete = true;
     }
   }
+  // PERSIST HERE. A scored competition is closed state: the clock has already moved on to the next
+  // slot and the result is in `ev.results`. Writing the save at the end of the close is what makes
+  // a reload land on the NEXT competition instead of inside the one that just finished
+  // (`beginCompetition()` used to throw 'a competition is already running' after every reload).
+  // `finishCompetition()` and `forfeitCompetition()` both end here, so both persist.
+  save();
   return result;
 }
 
 /**
  * Score the running competition: positions, points, event totals and the season table. Auto-
  * completes any reveal the UI had not stepped through yet, so a caller that ignores the reveal
- * animation still gets the right result.
+ * animation still gets the right result. SAVES (via `recordCompetition()`) before it returns, so
+ * a reload after this lands on the next competition and never back inside the scored one.
  */
 export function finishCompetition(): CompetitionResult {
   const s = need();
@@ -1593,6 +1703,8 @@ export function finishCompetition(): CompetitionResult {
  * The player did not run this competition (out for the event, sitting out the day, or he simply
  * did not start): the field still runs it, the player is placed LAST with no score and takes the
  * last rung of the ladder. Also the way out of a blocked `beginCompetition()`.
+ * SAVES before it returns: the forfeit (and everything it scored) is closed state in the save, so
+ * a reload resumes at the next slot instead of inside the competition the player skipped.
  */
 export function forfeitCompetition(reason = 'did not start'): CompetitionResult {
   const s = need();
@@ -1787,7 +1899,7 @@ export function eventBoard(): { rows: StandingRow[]; champion: string } {
 /** Standings after each completed day of the event (cumulative). */
 export function dayStandings(): Array<{
   day: number;
-  rows: Array<{ id: string; driver: string; isPlayer: boolean; dayPoints: number; total: number; rank: number }>;
+  rows: Array<{ id: string; driver: string; truckName: string; isPlayer: boolean; dayPoints: number; total: number; rank: number }>;
 }> {
   const s = S;
   const ev = s?.event;
@@ -1804,7 +1916,7 @@ export function dayStandings(): Array<{
       }
     }
     const rows = ev.field.map((f) => ({
-      id: f.id, driver: f.driver, isPlayer: f.isPlayer,
+      id: f.id, driver: f.driver, truckName: f.truckName, isPlayer: f.isPlayer,
       dayPoints: dayPts[f.id] ?? 0, total: totals[f.id] ?? 0, rank: 0,
     }));
     rows.sort((a, b) => b.total - a.total || b.dayPoints - a.dayPoints);
@@ -1822,7 +1934,7 @@ export interface EventSummary {
   player: { rank: number; points: number; won: boolean };
   competitions: CompetitionResult[];
   /** Standings after each completed day of the event (cumulative). */
-  days: Array<{ day: number; rows: Array<{ id: string; driver: string; isPlayer: boolean; dayPoints: number; total: number; rank: number }> }>;
+  days: Array<{ day: number; rows: Array<{ id: string; driver: string; truckName: string; isPlayer: boolean; dayPoints: number; total: number; rank: number }> }>;
   titlesEarned: TitleRecord[];
   released: boolean;
   releaseNote: string;
@@ -1858,7 +1970,9 @@ function releaseFromTeam(s: CareerState, why: string): void {
   s.player.truckId = s.player.bodyId;
   s.player.truckName = '';
   s.player.teamOrg = '';
+  s.player.rating = 0.5;      // back to the nominal blank-body rating
   s.streakOutsideTop5 = 0;
+  ensureRow(s, PLAYER_ID);    // the season table row shows the blank body again
   s.released++;
   s.releasedThisSeason = true;
   s.nextTier = 'arena';       // one level down
@@ -2258,8 +2372,12 @@ export function acceptOffer(id: string): PlayerState {
   s.player.truckName = offer.truckName;
   s.player.teamOrg = offer.team;
   s.player.seatDriverId = offer.driverId;
+  // the seat he just took carries its own rating — `playerView().rating` reflects the truck he
+  // drives now (a blank-body privateer is the nominal 0.5, see `releaseFromTeam`)
+  s.player.rating = offer.rating;
   s.streakOutsideTop5 = 0;
   s.offers = [];
+  ensureRow(s, PLAYER_ID);      // the season table row shows the truck / team / rating he drives now
   awardTitle(s, 'team-driver', `${offer.truckName} — ${offer.team} (season ${s.season})`);
   save();
   return { ...s.player };
@@ -2418,6 +2536,14 @@ export interface EventView {
   tracks: { skills: string | null; racing: string | null; freestyle: string | null };
   days: number;
   compsPerEvent: number;
+  /**
+   * Every competition scored so far in this event, in the order they were run (a copy) — the 3-day
+   * board renders straight from this instead of digging into `state().event.results`.
+   * Each entry is a full `CompetitionResult`: `kind`, `day`, `compIndex`, `rows` (the whole
+   * scoreboard, with `short` codes) and `player` — the player's own row, which carries his score
+   * (`player.score`, the /30 or null), `player.points`, `player.position` and `player.dns`.
+   */
+  results: CompetitionResult[];
 }
 
 export function eventView(): EventView {
@@ -2448,6 +2574,7 @@ export function eventView(): EventView {
     },
     days: EVENT_DAYS,
     compsPerEvent: COMPS_PER_EVENT,
+    results: clone(ev.results),
   };
 }
 
@@ -2563,7 +2690,7 @@ function attachDebug(): void {
       currentCompetition, bracket,
       // flow
       startEvent, startWorldFinals, beginCompetition, beforeYou, submitScore, submitRaceRound,
-      revealsAfterYourRun, finishCompetition, forfeitCompetition, endEvent, reportDamage,
+      revealsAfterYourRun, pendingReveals, finishCompetition, forfeitCompetition, endEvent, reportDamage,
       // season
       endSeason, offers, acceptOffer, declineOffers, startNextSeason, setTrackIndex,
       // constants

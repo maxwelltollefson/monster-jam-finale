@@ -684,10 +684,8 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
   // ---- the 3-day board of the running event ----
   function boardScreen(): ScreenOut {
     const ev = safe(() => C.eventView(), null);
-    const st = safe(() => C.state(), null);
-    const active = st?.event;
-    if (!ev || !active) return hubScreen();
-    const results = active.results || [];
+    if (!ev) return hubScreen();
+    const results = ev.results || [];
     const blocks: string[] = [];
     for (let day = 1; day <= ev.days; day++) {
       const cells: string[] = [];
@@ -1363,7 +1361,6 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
 
   function forfeit(kind: CompetitionKind, reason: string): void {
     const res = safe(() => C.forfeitCompetition(reason), null);
-    persist();
     comp = null;
     lastResult = res;
     if (!res) { banner = { text: 'the forfeit was refused', kind: 'bad' }; go('board'); return; }
@@ -1434,8 +1431,10 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
     const submitted = safe(() => C.submitScore(score == null || !isFinite(score as number) ? null : score), null);
     if (!submitted) {
       // the score was already in (the page was closed between the run and the reveal): pick the
-      // reveal up with the engine's own number instead of refusing to continue
-      const live = safe(() => C.state()?.event?.comp ?? null, null);
+      // reveal up with the engine's own number instead of refusing to continue. `currentCompetition()`
+      // carries the player's side of the running competition (playerSubmitted / playerScore), so the
+      // resume does not have to copy the whole career out of `state()`.
+      const live = safe(() => C.currentCompetition(), null);
       const nx = safe(() => C.revealsAfterYourRun(), null);
       if (live && live.playerSubmitted && nx) {
         banner = { text: 'your score for this competition was already in', kind: 'info' };
@@ -1444,7 +1443,6 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
       }
       banner = { text: 'the score was refused by the engine', kind: 'bad' };
       const res2 = safe(() => C.finishCompetition(), null);
-      persist();
       comp = null; lastResult = res2;
       go(res2 ? 'compResult' : 'board');
       return;
@@ -1508,22 +1506,14 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
 
   function finishComp(): void {
     clearRevealTimer();
+    // the engine writes the save inside finishCompetition() (recordCompetition persists) — the UI
+    // must NOT save again; a reload here resumes at the next slot, not inside this competition
     const res = safe(() => C.finishCompetition(), null);
-    persist();
     comp = null;
     reveal = null;
     lastResult = res;
     if (!res) { banner = { text: 'the competition could not be closed', kind: 'bad' }; go('board'); return; }
     go('compResult');
-  }
-
-  /**
-   * The engine's `finishCompetition()` / `forfeitCompetition()` score the competition and advance
-   * the clock but do NOT write the save (every other mutation does). Writing it here keeps a
-   * reload mid-event from landing back inside a competition that is already finished.
-   */
-  function persist(): void {
-    safe(() => C.save(), undefined);
   }
 
   // ---- racing: one heat per round, then the bracket is decided ----
