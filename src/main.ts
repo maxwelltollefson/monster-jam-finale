@@ -10,10 +10,10 @@ import {
 import { initTrackPicker, TRACKS_HANDLE } from './trackPicker';
 import { createNetplay } from './netplay';
 import { getSelectedTruckId, onTruckChange } from './trucks';
-import { loadCarModels } from './crush';
+import { loadCarModels, setWreckMerge, wrecksMerged } from './crush';
 import {
   createTruck, TRUCK, Truck, TruckTelemetry, SteerMode, readBodyTransform, applyInterpolatedTransform, latchPrevTransform,
-  SPAWN_RIDE_DROP,
+  SPAWN_RIDE_DROP, setTruckStepDt,
 } from './truck';
 import { Inputs, DriveInput } from './inputs';
 import {
@@ -30,7 +30,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { Dust } from './dust';
-import { QualityManager, detectDevice } from './quality';
+import { QualityManager, detectDevice, onGraphicsSettingChange, saveGraphicsSetting } from './quality';
 import { PerfMonitor, installPerfHandle } from './perfMonitor';
 import { PhysicsProbe } from './physicsProbe';
 import { alignDirtMeshToHeightField, createWheelGuard } from './wheelGuard';
@@ -43,6 +43,19 @@ import { bootElapsed, bootStage, bootSoftBeat, installBootHeartbeat, keepAlive, 
 import { DamageModel, newDamageInput, loadDamageEnabled, saveDamageEnabled, DAMAGE, onDamageEnabledChange } from './damage';
 
 const FIXED_DT = 1 / 120;
+/**
+ * The step length the loop is stepping RIGHT NOW: 1/120 s everywhere except the Low/`performance`
+ * preset, which steps at 1/60 s (see `QualityPreset.stepHz` and docs/PERF-pass7.md §1).
+ *
+ * Everything below is written against `fixedDt`, so the two things that are per-STEP rather than
+ * per-second move with it: the accumulator drain (and the interpolation alpha), and the step
+ * count arithmetic (`owedSteps`, `CARRY_STEPS` is kept as a TIME, not a count). The vehicle model
+ * takes the same number through `setTruckStepDt()` in truck.ts, which dt-scales its per-step
+ * constants, so handling is unchanged — verified against the 120 Hz path in docs/PERF-pass7.md.
+ */
+let fixedDt = FIXED_DT;
+/** Step rate the loop is stepping at, Hz (120, or 60 on the Low preset). */
+let fixedHz = 120;
 
 // ---------------------------------------------------------------------------
 // Pacing: the sim must always keep real time on a slow device.
@@ -102,6 +115,10 @@ const MAX_ACC = 0.25;
  *  stall, not MAX_ACC. 12 steps lets the debt be repaid over the next three or four frames, each
  *  still capped at 4 steps, so the bound on one frame is unchanged. */
 const CARRY_STEPS = 12;
+/** The same ceiling as a TIME (s): 12 steps of 1/120 s = 0.1 s of sim a frame may hand on. The
+ *  step length is per preset now (60 Hz on the Low preset), so the carry has to be a time or the
+ *  debt a 60 Hz frame could carry would double to 200 ms. */
+const CARRY_TIME_S = CARRY_STEPS * FIXED_DT;
 /** Longest frame delta we will believe (s) — a tab switch or breakpoint must not teleport time. */
 const MAX_FRAME_DT = 0.5;
 
@@ -165,6 +182,13 @@ const CAM_SHAKE_DECAY = 7;
 
 /** Knock-up dust budget: hot loops at 120 Hz must not flood the particle pool. */
 const MAX_PUFFS_PER_STEP = 2;
+/** Per-STEP -> per-SECOND conversions for the two visual things the fixed step drives, kept in
+ *  step with `fixedDt` by syncStepRate(): `stepScale` scales the rut depth per stamp (1 at 120 Hz,
+ *  2 at 60 Hz) and `puffPerWheel` the puffs a contacting tyre throws (so the roost is the same
+ *  density per second at either rate). */
+let stepScale = 1;
+let puffPerWheel = 1;
+let maxPuffsPerStep = MAX_PUFFS_PER_STEP;
 
 // ---------------------------------------------------------------------------
 // Driver assist. This is driver behaviour, not a cheat: nothing here adds grip,
@@ -801,6 +825,15 @@ vec3 mjFinite3( vec3 c ) {
     scene,
   });
 
+  /**
+   * The SETTINGS panel's GRAPHICS row (src/tuningUi.ts) persists the choice in localStorage and
+   * fires this: main.ts owns the live manager, so this is what actually re-applies the preset.
+   * Registered here, before the panel is even built (it is created on first open).
+   */
+  onGraphicsSettingChange((g) => {
+    try { quality.setGraphics(g); } catch (e) { console.warn('[quality] graphics change skipped', e); }
+  });
+
   // ---------- frame-cost instrumentation (src/perfMonitor.ts) ----------
   // Publishes `window.__PERF` — the numbers the perf work is verified against (frame time
   // p50/p95, CPU body vs render vs physics vs HUD, draw calls / triangles, quality state).
@@ -924,6 +957,25 @@ vec3 mjFinite3( vec3 c ) {
      *  beadlock ring, spindle body, carrier and chrome, so the silhouette and the livery are
      *  untouched (screenshot A/B in docs/PERF-pass4.md). */
     truckHeavy: [] as THREE.Object3D[],
+    /**
+     * The SECOND truck rung (`detailLod 2`, the Low preset): the parts whose triangles and draw
+     * call are out of all proportion to what they are worth at 1280x800 dpr 1.
+     *
+     *   BM_Bolts#merged            6 630 tris, 1 draw — the whole truck's bolt set
+     *   BM_*_Lens_R / _Lights_R    4 336 + 384 — the headlight lens and bulb set
+     *   BM_LexanPanel_1 / _2         764 + 112 — the two side window panes
+     *   ...Rim10L_Hardware (x4)   24 380 — the beadlock rim's lug hardware
+     *   ...Spindle12Lug_Carrier(x4) 4 600 — the brake/hub carrier behind the rim face
+     *   chassis-reservoirs/links/shafts/engine — 1 draw each for 200/112/16/212 tris
+     *
+     * Measured on the truck (colour pass, instances counted): **26 draws / 287 943 triangles ->
+     * 11 draws / 182 857** — this rung plus the hub weld in src/truckMerge.ts. The same meshes
+     * stop casting too, so the depth pass drops them as well (6 casters / 164 241 triangles left).
+     * Everything else on the truck stays: body, livery, fibreglass, frame, chrome, black parts,
+     * mounts, the chassisDetail cage (still driven per frame), tyre, rim barrel + beadlock ring,
+     * spindle, hub chrome and the carriers (docs/PERF-pass7.md §4).
+     */
+    truckFine: [] as THREE.Object3D[],
     /** The castShadow each budgeted mesh was BUILT with, so a step back up restores it exactly
      *  (the lists above are re-collected after the wrecks attach, and a mesh already switched
      *  off by a preset would otherwise never be collected again). */
@@ -933,6 +985,7 @@ vec3 mjFinite3( vec3 c ) {
     cageCasting: true,
     bitsVisible: true,
     heavyVisible: true,
+    fineVisible: true,
   };
   /** Full-rate dust only on the high preset (half-rate on the phone presets: see frame body). */
   let dustFullRate = true;
@@ -988,6 +1041,29 @@ vec3 mjFinite3( vec3 c ) {
    * the first pass only sees the bowl, the crowd and the terrain, and the post-`arena.ready`
    * pass picks up everything that arrived later.
    */
+  /**
+   * True for an InstancedMesh the wheel batch built out of SEVERAL hub materials (the rim's
+   * barrel + bead ring + hardware, the hub's spindle + chrome + carrier): its name is only the
+   * first material's, so a name match would hide the whole wheel part. Never collected into the
+   * detail budget — a weld class of >1 cannot be pruned part-wise.
+   */
+  const weldClass = (o: any): boolean =>
+    !!(o && o.isInstancedMesh === true && o.userData && Number(o.userData.weldParts) > 1);
+  /**
+   * A mesh the detail budget must leave alone: a weld class, or one of the hub meshes the wheel
+   * batch has taken over (src/truckMerge.batchWheels hides those and marks them `wheelBatched`;
+   * showing one again would draw it beside its own instance).
+   */
+  const budgetOwned = (o: any): boolean =>
+    weldClass(o) || !!(o && o.userData && o.userData.wheelBatched === true);
+  /** Mesh name + material name: the hub's parts are named after the WHEEL (`BM_Wheel_Planetary_*`)
+   *  and only their MATERIAL says what they are, so the patterns below read both. */
+  const nameAndMat = (o: any): string => {
+    const m = o && o.material;
+    const mn = m && !Array.isArray(m) ? String(m.name || '') : '';
+    return String((o && o.name) || '') + ' ' + mn;
+  };
+
   function refreshSceneOpt(): void {
     try { killTransmission(); } catch (e) { console.warn('[perf] transmission kill skipped', e); }
     try {
@@ -1037,6 +1113,7 @@ vec3 mjFinite3( vec3 c ) {
       const structural = /arm|hinge|bar|post|sill|header|hoop|rail|bracket|frame|link|shaft|axle|mount|stay/i;
       truck.root.traverse((o: any) => {
         if (!o.isMesh || !o.geometry) return;
+        if (budgetOwned(o)) return;
         const g: any = o.geometry;
         if (!g.boundingSphere) g.computeBoundingSphere();
         const r = g.boundingSphere ? g.boundingSphere.radius : 1;
@@ -1073,7 +1150,19 @@ vec3 mjFinite3( vec3 c ) {
       const heavyName = /Gen1RockwellSpindle12Lug_Metallic|chassis-bottle/i;
       truck.root.traverse((o: any) => {
         if (!o.isMesh) return;
-        if (heavyName.test(String(o.name || ''))) sceneOpt.truckHeavy.push(o);
+        if (budgetOwned(o)) return;        // one draw for several hub parts: not prunable
+        if (heavyName.test(nameAndMat(o))) sceneOpt.truckHeavy.push(o);
+      });
+      // ---- the truck's SECOND rung (detailLod 2 = the Low preset) --------------------------
+      // Everything the rung-1 list above does not already hide and whose name says fine hardware
+      // or window glass. Matched by NAME (the merged meshes carry `<material>#merged`, the hub
+      // batch `<material>#inst`) so it survives a re-skin and the wheel batch's re-collect.
+      sceneOpt.truckFine.length = 0;
+      const fineName = /BM_Bolts|LexanPanel|_Lens_[LR](#| |$)|_Lights_[LR](#| |$)|chassis-(reservoirs|links|shafts|engine)(#| |$)/i;
+      truck.root.traverse((o: any) => {
+        if (!o.isMesh) return;
+        if (budgetOwned(o)) return;        // the rim/hub classes keep their lug hardware + carrier
+        if (fineName.test(nameAndMat(o))) sceneOpt.truckFine.push(o);
       });
       // ---- the crush wrecks' micro-parts ---------------------------------------------------
       // A wreck is 8 meshes: body, paint, chrome, black parts, and FOUR more that are 24 / 28 /
@@ -1144,6 +1233,20 @@ vec3 mjFinite3( vec3 c ) {
   }
 
   /**
+   * Set the sim rate the frame loop steps at, from the live preset (see QualityPreset.stepHz).
+   * Called on every preset change and once at boot, before the first frame.
+   */
+  function syncStepRate(): void {
+    const hz = quality.stepHz === 60 ? 60 : 120;
+    fixedHz = hz;
+    fixedDt = 1 / hz;
+    stepScale = fixedDt / FIXED_DT;
+    puffPerWheel = Math.max(1, Math.round(stepScale));
+    maxPuffsPerStep = MAX_PUFFS_PER_STEP * puffPerWheel;
+    try { setTruckStepDt(fixedDt); } catch { /* never let a rate change break a preset change */ }
+  }
+
+  /**
    * Apply the truck detail budget for the preset that is now live (called on every change).
    *
    * IDEMPOTENT and unconditional: it always writes every flag on every list. The lists are
@@ -1153,9 +1256,15 @@ vec3 mjFinite3( vec3 c ) {
    * Only a real castShadow flip asks for a fresh depth map.
    */
   function applyDetailBudget(): void {
-    const low = quality.preset.name !== 'high';
+    const lod = quality.detailLod;
+    const low = lod >= 1;
+    const low2 = lod >= 2;
     dustFullRate = !low;
     wreckCull = quality.propCull;
+    syncStepRate();
+    // the Low preset's merged wreck mesh: read by src/crush.ts when a wreck is BUILT, which is
+    // after this first call (the wreck GLBs attach behind the menu) and before the second one
+    setWreckMerge(low2);
     let castChanged = false;
     // sub-pixel parts: only the phone/weak presets drop them
     sceneOpt.tinyVisible = !low;
@@ -1189,6 +1298,13 @@ vec3 mjFinite3( vec3 c ) {
     for (let i = 0; i < sceneOpt.wreckBits.length; i++) {
       const o = sceneOpt.wreckBits[i];
       if (o.visible !== !low) { o.visible = !low; castChanged = true; }
+    }
+    // the second truck rung (Low only): bolts, lens, lights, lexan, rim hardware, hub carrier,
+    // the hidden chassis primitives — colour pass AND depth pass (see sceneOpt.truckFine)
+    sceneOpt.fineVisible = !low2;
+    for (let i = 0; i < sceneOpt.truckFine.length; i++) {
+      const o = sceneOpt.truckFine[i];
+      if (o.visible !== !low2) { o.visible = !low2; castChanged = true; }
     }
     if (castChanged) quality.forceShadowUpdate();
     // terrain mesh LOD: reference swap between the two index buffers built at boot — never a
@@ -2483,25 +2599,30 @@ vec3 mjFinite3( vec3 c ) {
       const sz = i < 2 ? 1 : -1;
       _wp.set(sx * TRUCK.track * 0.5, -0.7, sz * TRUCK.wheelbase * 0.5).applyQuaternion(_q).add(_bp);
       const slip = tel.wheelSlip[i] ?? 0;
-      const dig = 0.00022 + Math.min(0.0024, slip * 0.0010);
+      // The rut depth is a per-SECOND quantity: one stamp digs this much, so at a 60 Hz step the
+      // stamp is twice as deep and the furrow is the same depth per second (the visual ruts are
+      // driven by how the 4 tyres work the dirt, not by the step rate).
+      const dig = (0.00022 + Math.min(0.0024, slip * 0.0010)) * stepScale;
       arena.dirt.stamp(_wp.x, _wp.z, dig, 0.55);
 
       // roost: a contacting tire that is slipping or simply rolling fast throws dust
-      if (puffs >= MAX_PUFFS_PER_STEP) continue;
+      if (puffs >= maxPuffsPerStep) continue;
       if (slip <= 0.15 && speedMps <= 4) continue;
-      puffs++;
       const strength = Math.min(1, slip * 0.55 + (speedMps > 4 ? 0.2 : 0));
       const groundY = Math.max(0.05, _wp.y - TRUCK.wheelRadius);
-      dust.emit(
-        _wp.x + (Math.random() - 0.5) * 0.5,
-        groundY + Math.random() * 0.25,
-        _wp.z + (Math.random() - 0.5) * 0.5,
-        vxT * 0.28 + (Math.random() - 0.5) * 1.8,
-        0.55 + Math.random() * 1.2 + strength * 1.1,
-        vzT * 0.28 + (Math.random() - 0.5) * 1.8,
-        0.55 + Math.random() * 0.45 + strength * 0.35,
-        0.7 + Math.random() * 0.7,
-      );
+      for (let k = 0; k < puffPerWheel; k++) {
+        dust.emit(
+          _wp.x + (Math.random() - 0.5) * 0.5,
+          groundY + Math.random() * 0.25,
+          _wp.z + (Math.random() - 0.5) * 0.5,
+          vxT * 0.28 + (Math.random() - 0.5) * 1.8,
+          0.55 + Math.random() * 1.2 + strength * 1.1,
+          vzT * 0.28 + (Math.random() - 0.5) * 1.8,
+          0.55 + Math.random() * 0.45 + strength * 0.35,
+          0.7 + Math.random() * 0.7,
+        );
+      }
+      puffs++;
     }
     const crushEvents = arena.cars.update(dt, _bp, speedMps);
     if (tDirt > 0) perf.mark('dirt', performance.now() - tDirt);
@@ -2901,6 +3022,12 @@ vec3 mjFinite3( vec3 c ) {
     if (!wheelBatch) {
       if (frameId - wheelProbeFrame < 30) return;      // ~0.5 s at 60 fps between retries
       wheelProbeFrame = frameId;
+      // The detail budget first, the weld second: batchWheels only sees what is VISIBLE, so a
+      // part the preset hides (the 94 k-triangle lug set on the low presets) must be hidden
+      // BEFORE the classes are built — otherwise it ends up welded into the hub's single draw
+      // and can never be dropped again. (Measured: without this the hub class carried 28 878
+      // triangles x 4 = 115 512 at the Low preset instead of 5 454 x 4 = 21 816.)
+      try { refreshSceneOpt(); applyDetailBudget(); } catch { /* cosmetic only */ }
       try {
         wheelBatch = batchWheels(truck.root);
       } catch (e) {
@@ -2985,7 +3112,7 @@ vec3 mjFinite3( vec3 c ) {
     // step cap bounds what a stall can drag behind it. A frame that cannot afford its debt drops
     // the excess into `droppedTime` instead of queueing it.
     const stepCap = Math.min(MAX_STEPS_PER_FRAME, quality.maxStepsPerFrame);
-    const owedSteps = Math.min(stepCap, Math.ceil(dt / FIXED_DT) + 1);
+    const owedSteps = Math.min(stepCap, Math.ceil(dt / fixedDt) + 1);
     const owedMs = stepMsEma > 0 ? owedSteps * stepMsEma * 1.25 : 0;
     const budgetMs = Math.min(PHYSICS_BUDGET_MAX_MS, Math.max(quality.physicsBudgetMs, owedMs));
 
@@ -2997,9 +3124,9 @@ vec3 mjFinite3( vec3 c ) {
     }
     const budgetStart = performance.now();
     let steps = 0;
-    while (acc >= FIXED_DT && steps < stepCap) {
-      stepPhysics(FIXED_DT);
-      acc -= FIXED_DT;
+    while (acc >= fixedDt && steps < stepCap) {
+      stepPhysics(fixedDt);
+      acc -= fixedDt;
       steps++;
       if (steps === 1) {
         ui.setCountdown(game.phase === 'countdown' ? game.countdown : 0);
@@ -3020,7 +3147,9 @@ vec3 mjFinite3( vec3 c ) {
     // Carrying up to CARRY_STEPS lets the next frames repay it at the same cap — the average demand
     // is 2.08 steps per frame against a cap of 4, so it always catches up — while the cap still
     // bounds what any single frame can spend. Anything beyond that is dropped and counted.
-    const carryMax = CARRY_STEPS * FIXED_DT;
+    // (pass 7) the carry is a TIME, not a step count: 12 x 1/120 = 0.1 s. At 60 Hz that is 6
+    // steps, so a frame can still hand the same 100 ms of sim to the next one whatever the rate.
+    const carryMax = CARRY_TIME_S;
     if (acc > carryMax) {
       const drop = acc - carryMax;
       acc = carryMax;
@@ -3029,7 +3158,7 @@ vec3 mjFinite3( vec3 c ) {
 
     // Interpolation alpha is clamped to [0, 1] (it is < 1 by construction after the drain):
     // the visual truck may lag the body by one sub-step, it can never be extrapolated past it.
-    const alpha = acc <= 0 ? 0 : (acc >= FIXED_DT ? 1 : acc / FIXED_DT);
+    const alpha = acc <= 0 ? 0 : (acc >= fixedDt ? 1 : acc / fixedDt);
     applyInterpolatedTransform(truck, alpha);
     const tWheels = perf.sectionsOn ? performance.now() : 0;
     truck.updateWheels();
@@ -3303,6 +3432,27 @@ vec3 mjFinite3( vec3 c ) {
     setHudHz(n: number) { hudHz = Math.max(1, Number(n) || 10); hudNext = 0; return hudHz; },
     /** Scene optimizations this build applied: frozen matrices, truck parts on the low presets. */
     sceneOpt,
+    /**
+     * The GRAPHICS setting (SETTINGS panel): Auto / Low / Medium / High. `setGraphics` persists
+     * it, re-resolves the preset and re-applies everything, exactly like tapping the panel.
+     */
+    graphics() {
+      return {
+        setting: quality.graphicsSetting,
+        preset: quality.preset.name,
+        pixelRatioCap: quality.preset.pixelRatioCap,
+        stepHz: quality.stepHz,
+        shadowEvery: quality.preset.shadowEvery,
+        detailLod: quality.detailLod,
+        ladderCeiling: quality.ladderState().ceiling,
+      };
+    },
+    setGraphics(g: string) { const v = saveGraphicsSetting(g); return quality.graphicsSetting; },
+    /** The sim rate the frame loop is stepping at right now (60 or 120 Hz) and the step length. */
+    get stepHz() { return fixedHz; },
+    get fixedDt() { return fixedDt; },
+    /** How many crush wrecks were built with the Low preset's merged mesh. */
+    get wrecksMerged() { return wrecksMerged(); },
     /** The track this page was built with (src/tracks.ts, assets/tracks/<id>/). */
     track, tracks: TRACKS_HANDLE,
     /** Live driver-assist state (rocking / launch ramp / air pitch). */
@@ -3398,11 +3548,11 @@ vec3 mjFinite3( vec3 c ) {
     },
     /** Run N real physics steps (input sampling + driver assist) and return the state. */
     stepAssisted(n: number) {
-      for (let i = 0; i < n; i++) stepPhysics(FIXED_DT);
+      for (let i = 0; i < n; i++) stepPhysics(fixedDt);
       applyInterpolatedTransform(truck, 1);
       truck.updateWheels();
       netplay.tick(performance.now());
-      wheelGuard.update(FIXED_DT);
+      wheelGuard.update(fixedDt);
       return this.state();
     },
     /** Run N fixed steps with a fixed input, synchronously (headless testing). */
@@ -3411,16 +3561,16 @@ vec3 mjFinite3( vec3 c ) {
       for (let i = 0; i < n; i++) {
         latchPrevTransform(truck);
         truck.drive(inp.forward, inp.right, inp.brake, inp.handbrake);
-        race.preStep(FIXED_DT);           // RACE: the AI truck is driven into the same step
-        ctx.jolt.Step(FIXED_DT, 1);
+        race.preStep(fixedDt);           // RACE: the AI truck is driven into the same step
+        ctx.jolt.Step(fixedDt, 1);
         readBodyTransform(truck);
-        afterStep(FIXED_DT);              // ...and postStep() runs at its end, as in the live loop
+        afterStep(fixedDt);              // ...and postStep() runs at its end, as in the live loop
       }
       applyInterpolatedTransform(truck, 1);
       truck.updateWheels();
       race.syncVisual(1);
       netplay.tick(performance.now());
-      wheelGuard.update(FIXED_DT);
+      wheelGuard.update(fixedDt);
       return this.state();
     },
     reset: resetTruck,

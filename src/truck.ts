@@ -1057,8 +1057,26 @@ const ROLL_DAMP_FLANK = 0.35;
 // changes behaviour (a brake pedal on its own is still the 9000 N·m brake it always was).
 const BRAKE_TORQUE_WHEEL = 9000;       // N m — normal braking (unchanged)
 const BRAKE_TORQUE_LOCK = 20000;       // N m — lock-up (wheels slide)
-/** One fixed physics step — drive() is called once per step (main.ts FIXED_DT = 1/120 s). */
-const SUSP_STEP_DT = 1 / 120;
+/**
+ * The length of ONE fixed physics step — `drive()` is called once per step, and the frame loop
+ * steps at 1/120 s everywhere except the Low preset, which steps at 1/60 s (see
+ * `QualityPreset.stepHz`). Every per-step constant below is written as a RATE per second and
+ * multiplied by this, so the same truck is driven at either rate: the engine's crank ODE, the
+ * stall/overrun/converter decays, the limiter's fuel-cut timer and the suspension filter
+ * coefficients all come out the same per second of game time.
+ *
+ * `setTruckStepDt()` is the one place that changes it; the alphas are recomputed on the next
+ * step (not at the call) so a truck that is mid-frame cannot see a mix of the two.
+ */
+let SUSP_STEP_DT = 1 / 120;
+/** Set the fixed step length (1/120 or 1/60). Returns the value in use. */
+export function setTruckStepDt(dt: number): number {
+  const v = Number.isFinite(dt) && dt > 0 ? Math.min(0.02, Math.max(0.002, dt)) : 1 / 120;
+  SUSP_STEP_DT = v;
+  return v;
+}
+/** The step length the vehicle model is currently integrating at (s). */
+export function truckStepDt(): number { return SUSP_STEP_DT; }
 
 /** Wheel rate (N/m) at ride height for a ride frequency in Hz — the old Jolt conversion, kept. */
 export function gasRideRate(hz: number): number {
@@ -2643,11 +2661,23 @@ export function createTruck(
   const dragVec = new Jolt.Vec3(0, 0, 0);
   const dragPointJ = new Jolt.RVec3(0, 0, 0);
   const dragP = new THREE.Vector3();
-  /** Filter coefficients (constant: one fixed step). */
-  const ALPHA_LEN = 1 - Math.exp(-SUSP_STEP_DT / SUSP_LEN_TAU);
-  const ALPHA_VEL = 1 - Math.exp(-SUSP_STEP_DT / SUSP_VEL_TAU);
-  const ALPHA_C_IN = 1 - Math.exp(-SUSP_STEP_DT / CONTACT_TAU_IN);
-  const ALPHA_C_OUT = 1 - Math.exp(-SUSP_STEP_DT / CONTACT_TAU_OUT);
+  /** Filter coefficients: recomputed whenever the fixed step length changes (setTruckStepDt).
+   *  `alphaDt` is the step they were built for, so a preset change between two steps is picked
+   *  up on the very next one — never mixed inside a step. */
+  let alphaDt = 0;
+  let ALPHA_LEN = 1 - Math.exp(-SUSP_STEP_DT / SUSP_LEN_TAU);
+  let ALPHA_VEL = 1 - Math.exp(-SUSP_STEP_DT / SUSP_VEL_TAU);
+  let ALPHA_C_IN = 1 - Math.exp(-SUSP_STEP_DT / CONTACT_TAU_IN);
+  let ALPHA_C_OUT = 1 - Math.exp(-SUSP_STEP_DT / CONTACT_TAU_OUT);
+  alphaDt = SUSP_STEP_DT;
+  function syncFilterAlphas(): void {
+    if (alphaDt === SUSP_STEP_DT) return;
+    alphaDt = SUSP_STEP_DT;
+    ALPHA_LEN = 1 - Math.exp(-SUSP_STEP_DT / SUSP_LEN_TAU);
+    ALPHA_VEL = 1 - Math.exp(-SUSP_STEP_DT / SUSP_VEL_TAU);
+    ALPHA_C_IN = 1 - Math.exp(-SUSP_STEP_DT / CONTACT_TAU_IN);
+    ALPHA_C_OUT = 1 - Math.exp(-SUSP_STEP_DT / CONTACT_TAU_OUT);
+  }
 
   /** Reused body frame for the fallen-wheel drag (no per-step allocation). */
   const bodyPos = new THREE.Vector3();
@@ -2692,6 +2722,7 @@ export function createTruck(
 
   /** Centre of the gas trick: secant stiffness + digressive, side-specific damping. */
   function updateSuspension(): void {
+    syncFilterAlphas();
     const load = SUSP_STATIC_CORNER_LOAD * tuning.massScale;
     const bq = body.GetRotation();
     const qx = bq.GetX(), qy = bq.GetY(), qz = bq.GetZ(), qw = bq.GetW();
@@ -3281,10 +3312,15 @@ export function createTruck(
       // pedal itself is NOT changed; while it is RISING the throttle handed to the engine is led
       // by THROTTLE_LEAD x that step's rise. At a held pedal the rise is 0 and the command is
       // exactly the pedal, so part-throttle driving, the idle brake and every probe that calls
-      // drive(1, ...) behave as they always did. One step is 1/120 s (main.ts FIXED_DT).
+      // drive(1, ...) behave as they always did.
+      // The lead is a RATE (see the note above): `THROTTLE_LEAD / 120` per step/second, i.e. the
+      // authored 120 Hz value exactly. A 1/60 s step sees twice the rise for the same pedal
+      // speed, so the un-normalised form handed the Low preset a 0.38 lead against the authored
+      // 0.19 — a harder pedal than the tuning, measured as a 13 % quicker 0-28 launch.
       const pedal = forward;
+      const risePerSec = (pedal - prevPedal) / SUSP_STEP_DT;
       let cmd = pedal;
-      if (pedal > prevPedal) cmd = Math.min(1, pedal + THROTTLE_LEAD * (pedal - prevPedal));
+      if (pedal > prevPedal) cmd = Math.min(1, pedal + (THROTTLE_LEAD / 120) * risePerSec);
       prevPedal = pedal;
 
       // ---- rev limiter: a fuel cut, not a pinned clamp ----

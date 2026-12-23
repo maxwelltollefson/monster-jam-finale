@@ -118,6 +118,41 @@ export interface QualityPreset {
    */
   dropMs: number;
   /**
+   * Fixed physics step rate (Hz) this preset steps the simulation at: 120 everywhere except the
+   * weak-Android/`Low` preset, which steps at 60.
+   *
+   * Why 60 is the single biggest lever on a tablet: the sim is a Jolt step per 1/120 s, so a
+   * 60 Hz rAF frame owes 2 steps, and a frame that arrives late owes 3, 4, 5… Measured on the
+   * Galaxy-Tab-A8-class profile (1280x800 dpr 2, Android UA, 8-10x CPU throttle, 40 s drive):
+   * `jolt.Step` was 9-14 ms of a 58-96 ms frame with a mean of 3.85-3.90 steps per frame, pinned
+   * on the `maxStepsPerFrame` 4 cap for 84-94 % of frames — the sim only advanced 33 ms of game
+   * time per frame however late the frame was, i.e. the game ran at 0.30-0.68x real speed. One
+   * 1/60 s step is the SAME sim time per step as two 1/120 s steps, so the same 4-step cap now
+   * covers a 67 ms frame instead of a 33 ms one, and the step cap stops being the thing that
+   * sets the game's speed. Handling is kept by dt-scaling every per-step constant in
+   * src/truck.ts (`setTruckStepDt`), verified against the 120 Hz path in docs/PERF-pass7.md.
+   *
+   * `high` and `balanced` keep 120 (the desktop and the iPhone numbers are unchanged).
+   */
+  stepHz: number;
+  /**
+   * Is the dynamic-resolution drop probe allowed on this preset?
+   *
+   * `performance` sets it false. Measured twice on the 1280x800 dpr 2 tablet profile at 8x and
+   * 10x throttle: the scaler probes 1.0 -> 0.9 (1280x800 -> 1152x720) at 7.4-8.6 s, marks the
+   * drop `futile`, hands the pixels back at 10.4-11.6 s — 2 scale changes and one visible
+   * pop-and-restore per run for 0 ms of frame time, because the frame is CPU-submission bound
+   * (docs/PERF-pass6.md §3.1, docs/PERF-pass7.md §1). With the probe off the scale never moves:
+   * the picture stays at the preset's own pixel ratio and the run reports 0 scale changes.
+   */
+  scaleProbe: boolean;
+  /**
+   * Detail budget rung for the scene the preset may hide (0 = everything, as authored;
+   * 1 = the phone budget; 2 = the Low budget: lens/bolts/lights/lexan, the rim hardware and the
+   * hidden chassis primitives). Applied by main.ts's applyDetailBudget().
+   */
+  detailLod: number;
+  /**
    * Most fixed physics steps ONE frame may run, whatever the catch-up budget says.
    *
    * The catch-up loop is a positive feedback loop on a device that is behind: a frame that
@@ -198,6 +233,10 @@ const HIGH: QualityPreset = {
   // a desktop frame owes 2 steps and never sees the cap; keeps the authored catch-up intact
   maxStepsPerFrame: 32,
   dropMs: 22,
+  // the authored 120 Hz sim, the resolution probe, and every part drawn: nothing is hidden
+  stepHz: 120,
+  scaleProbe: true,
+  detailLod: 0,
 };
 
 /**
@@ -304,9 +343,15 @@ const BALANCED: QualityPreset = {
   // 30 ms frame owes 3.6 steps); 4 holds sim rate ~0.99 while still cutting the 4-7 step trains
   // the old uncapped share produced down to 4.
   maxStepsPerFrame: 4,
+  // the phone keeps the 120 Hz sim (its numbers were measured there and it holds sim 0.99-1.00);
+  // the resolution probe still runs on it, and its detail budget is the pass-6 phone rung
+  stepHz: 120,
+  scaleProbe: true,
+  detailLod: 1,
 };
 
-/** Weak Android / ?q=performance: no post at all, 1x pixels, a quarter of the crowd, 512 shadows. */
+/** Weak Android / ?q=performance / GRAPHICS = Low: no post at all, 1x pixels, a quarter of the
+ *  crowd, 512 shadows, a 60 Hz simulation step and the Low detail budget. */
 const PERFORMANCE: QualityPreset = {
   name: 'performance',
   pixelRatioCap: 1,
@@ -332,6 +377,11 @@ const PERFORMANCE: QualityPreset = {
   // and finished a 40 s run at sim rate 0.75 (measured); 4 lets the carried debt be repaid.
   maxStepsPerFrame: 4,
   dropMs: 22,
+  // 60 Hz sim (the tablet lever — see the field comment), and no resolution probe: measured 2
+  // scale changes for 0 ms, docs/PERF-pass7.md
+  stepHz: 60,
+  scaleProbe: false,
+  detailLod: 2,
 };
 
 /** Exported read-only table; pickPreset() returns copies so callers cannot mutate it. */
@@ -563,6 +613,86 @@ export function normalizeQualityName(raw?: string | null): QualityName | null {
 }
 
 // ---------------------------------------------------------------------------
+// The GRAPHICS setting (SETTINGS panel, src/tuningUi.ts) — Auto / Low / Medium / High
+//
+// A player-facing override that outranks the device-class pick and the fps ladder's CEILING.
+// It is the same three presets the game already ships, named for a player instead of for a
+// profile:  Auto = whatever detectDevice() picks (today's behaviour, and the default),  Low =
+// `performance` (1x pixels, 60 Hz sim, Low detail budget),  Medium = `balanced` (the phone
+// preset),  High = `high` (the desktop preset).
+//
+// Precedence: `?q=` (an explicit URL request, what the probes use) > this setting > device class.
+// The ladder still runs above it — with the choice as its CEILING, so a player who forced High
+// on a tablet can still be stepped DOWN if the device cannot hold it, but a player who forced
+// Low is never promoted out of it (Low is the bottom rung, so the ladder is fully pinned).
+// Nothing here imports three or touches the DOM: localStorage access is guarded, so a page with
+// no storage (or a private mode that throws) just reads 'auto'.
+// ---------------------------------------------------------------------------
+
+export type GraphicsSetting = 'auto' | 'low' | 'medium' | 'high';
+
+/** localStorage key. Same string the panel writes and main.ts reads at boot. */
+export const GRAPHICS_KEY = 'mj-graphics-v1';
+
+/** The four choices, in the order the SETTINGS panel draws them. */
+export const GRAPHICS_OPTIONS: GraphicsSetting[] = ['auto', 'low', 'medium', 'high'];
+
+/** Player-facing label per choice. */
+export const GRAPHICS_LABELS: Record<GraphicsSetting, string> = {
+  auto: 'Auto', low: 'Low', medium: 'Medium', high: 'High',
+};
+
+/** Which preset a choice forces; null = let the device class decide. */
+const GRAPHICS_PRESET: Record<GraphicsSetting, QualityName | null> = {
+  auto: null, low: 'performance', medium: 'balanced', high: 'high',
+};
+
+/** Tolerate anything in storage (or a probe) and land on a real choice. */
+export function normalizeGraphics(raw?: string | null): GraphicsSetting {
+  const v = String(raw ?? '').trim().toLowerCase();
+  if (v === 'low' || v === 'performance' || v === 'perf' || v === '0') return 'low';
+  if (v === 'medium' || v === 'med' || v === 'balanced' || v === 'mid' || v === 'normal' || v === '1') return 'medium';
+  if (v === 'high' || v === 'ultra' || v === 'max' || v === '2') return 'high';
+  return 'auto';
+}
+
+/** The stored choice ('auto' when there is no storage or nothing is saved). */
+export function loadGraphicsSetting(): GraphicsSetting {
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage) {
+      return normalizeGraphics(localStorage.getItem(GRAPHICS_KEY));
+    }
+  } catch { /* private mode / no storage: the device default */ }
+  return 'auto';
+}
+
+/** Preset a choice pins the game to (null for Auto = the device-class pick). */
+export function graphicsToQuality(g: GraphicsSetting | string | null | undefined): QualityName | null {
+  return GRAPHICS_PRESET[normalizeGraphics(g)] ?? null;
+}
+
+/** Fired after saveGraphicsSetting() wrote a NEW value (main.ts re-applies the preset). */
+let graphicsListener: ((g: GraphicsSetting) => void) | null = null;
+export function onGraphicsSettingChange(fn: ((g: GraphicsSetting) => void) | null): void {
+  graphicsListener = typeof fn === 'function' ? fn : null;
+}
+
+/**
+ * Persist a choice and tell whoever is listening (main.ts owns the live QualityManager, so it
+ * is the one that actually re-applies). Returns the value that is now in effect.
+ */
+export function saveGraphicsSetting(next: GraphicsSetting | string | null | undefined): GraphicsSetting {
+  const g = normalizeGraphics(next);
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage) localStorage.setItem(GRAPHICS_KEY, g);
+  } catch { /* ignore — the session still gets the value through the listener below */ }
+  if (graphicsListener) {
+    try { graphicsListener(g); } catch { /* never let a listener break a settings change */ }
+  }
+  return g;
+}
+
+// ---------------------------------------------------------------------------
 // Device detection
 // ---------------------------------------------------------------------------
 
@@ -619,10 +749,13 @@ export function detectDevice(): DeviceClass {
   return 'desktop';
 }
 
-/** Resolve a preset for a device, honouring `?q=high|balanced|performance` (and aliases). */
-export function pickPreset(device: DeviceClass, urlParam?: string | null): QualityPreset {
+/** Resolve a preset for a device, honouring `?q=high|balanced|performance` (and aliases) and,
+ *  under it, the persisted GRAPHICS setting (Auto = the device-class pick). */
+export function pickPreset(device: DeviceClass, urlParam?: string | null, graphics?: string | null): QualityPreset {
   const wanted = normalizeQualityName(urlParam);
   if (wanted) return { ...QUALITY_PRESETS[wanted] };
+  const forced = graphicsToQuality(graphics !== undefined && graphics !== null ? graphics : loadGraphicsSetting());
+  if (forced) return { ...QUALITY_PRESETS[forced] };
   const name = DEVICE_DEFAULT[device] || 'high';
   return { ...QUALITY_PRESETS[name] };
 }
@@ -642,6 +775,8 @@ export class QualityManager {
   private requested: string | null;
   /** Probe-only field override applied on top of every picked preset (see setPresetOverride). */
   private presetOverride: Record<string, any> | null = null;
+  /** The player's GRAPHICS setting (SETTINGS panel). 'auto' = the device-class pick. */
+  private graphics: GraphicsSetting = 'auto';
 
   // --- applied state -------------------------------------------------------
   private baseDpr = 1;
@@ -745,6 +880,8 @@ export class QualityManager {
       : readQualityParam();
     // An explicit `?q=` means the player picked the preset: the fps ladder must not fight it.
     this.userForced = normalizeQualityName(this.requested) !== null;
+    // ...and the GRAPHICS setting is the other player-facing override (see the GRAPHICS block).
+    this.graphics = loadGraphicsSetting();
     this.preset = this.resolvePreset();
     this.applyPreset();
     this.attachResize();
@@ -951,7 +1088,7 @@ export class QualityManager {
     add(this.preset.name);
     if (!this.userForced) {
       const i = LADDER.indexOf(this.preset.name as QualityName);
-      const ceiling = LADDER.indexOf(LADDER_CEILING[this.device] ?? 'high');
+      const ceiling = LADDER.indexOf(this.ceilingFor());
       if (i >= 0) {
         for (let k = 0; k < LADDER.length; k++) {
           if (k <= i || k <= ceiling) add(LADDER[k]);
@@ -987,7 +1124,7 @@ export class QualityManager {
     if (!r || !scene || typeof r.compile !== 'function' || !camera) return out;
     const before = r.info && r.info.programs ? r.info.programs.length : 0;
     const live = this.preset;
-    const ceiling = LADDER.indexOf(LADDER_CEILING[this.device] ?? 'high');
+    const ceiling = LADDER.indexOf(this.ceilingFor());
     const cur = LADDER.indexOf(live.name as QualityName);
     const savedShadow = r.shadowMap ? r.shadowMap.enabled : undefined;
     for (let k = 0; k < LADDER.length; k++) {
@@ -1173,8 +1310,47 @@ export class QualityManager {
 
   /** The preset the current request/device resolves to, with any probe override applied. */
   private resolvePreset(): QualityPreset {
-    const base = pickPreset(this.device, this.requested);
+    const base = pickPreset(this.device, this.requested, this.graphics);
     return this.presetOverride ? { ...base, ...this.presetOverride } as QualityPreset : base;
+  }
+
+  /**
+   * What the player's GRAPHICS setting currently says ('auto' = the device-class pick).
+   * The SETTINGS panel shows the preset this ends up as (see featureState().preset).
+   */
+  get graphicsSetting(): GraphicsSetting {
+    return this.graphics;
+  }
+
+  /**
+   * The most expensive preset the fps ladder may step UP to: the GRAPHICS choice when the player
+   * made one, else the device class's own default (see LADDER_CEILING).
+   */
+  private ceilingFor(): QualityName {
+    const forced = graphicsToQuality(this.graphics);
+    if (forced) return forced;
+    return LADDER_CEILING[this.device] ?? 'high';
+  }
+
+  /**
+   * Change the GRAPHICS setting live (SETTINGS panel / `__MJ.setGraphics`). Re-resolves and
+   * re-applies the preset — pixel ratio, shadow map, shadow cadence, crowd, dust, anisotropy,
+   * detail budget (through the preset listener) — and restarts the ladder's dwell window so a
+   * verdict taken against the old preset cannot move the new one.
+   *
+   * Ignored while an explicit `?q=` is in the URL: that is the probe's override and outranks
+   * the panel.
+   */
+  setGraphics(next: GraphicsSetting | string | null | undefined): GraphicsSetting {
+    const g = normalizeGraphics(next);
+    this.graphics = g;
+    if (!this.userForced) {
+      this.ladderSlow = 0;
+      this.ladderFast = 0;
+      this.ladderChangedAt = this.clock;
+      this.applyPreset();
+    }
+    return g;
   }
 
   /** One call per frame (from update()): advance the shadow cadence + follow the truck. */
@@ -1486,6 +1662,9 @@ export class QualityManager {
 
     const p = this.preset;
     if (p.dynamicResolution === false) { this.slowTime = 0; this.fastTime = 0; this.pinnedTime = 0; return; }
+    // No resolution probe on a preset whose frame is submission-bound (see QualityPreset.scaleProbe):
+    // the scaler never moves — 0 scale changes, no pop, the picture stays at the preset's own dpr.
+    if (p.scaleProbe === false) { this.slowTime = 0; this.fastTime = 0; this.pinnedTime = 0; return; }
 
     if (this.cooldown > 0) {
       this.cooldown -= dt;
@@ -1620,7 +1799,7 @@ export class QualityManager {
     const i = LADDER.indexOf(this.preset.name as QualityName);
     if (i < 0) return false;                            // a custom preset: hands off
     // never promote a device past its own default preset (see LADDER_CEILING)
-    const ceiling = LADDER.indexOf(LADDER_CEILING[this.device] ?? 'high');
+    const ceiling = LADDER.indexOf(this.ceilingFor());
     const ms = this.emaMs;
 
     // Boot quiet: the first seconds of a page are the slowest ones there will ever be (first
@@ -1803,6 +1982,28 @@ export class QualityManager {
     return Math.max(1, Math.min(500, v));
   }
 
+  /** Fixed physics step rate for this preset, Hz (120, or 60 on the Low preset). */
+  get stepHz(): number {
+    const v = Math.floor(num(this.preset.stepHz, 120));
+    return v === 60 ? 60 : 120;
+  }
+
+  /** Fixed physics step length in seconds (1/120 or 1/60) — what the frame loop steps. */
+  get fixedDt(): number {
+    return 1 / this.stepHz;
+  }
+
+  /** Detail budget rung for this preset (0 = every part, 1 = phone, 2 = Low). */
+  get detailLod(): number {
+    const v = Math.floor(num(this.preset.detailLod, 0));
+    return v >= 2 ? 2 : v >= 1 ? 1 : 0;
+  }
+
+  /** True when the dynamic-resolution probe is allowed on this preset. */
+  get scaleProbe(): boolean {
+    return this.preset.scaleProbe !== false;
+  }
+
   /**
    * The display cadence the scaler measured (ms) — the frame the loop should aim at. Used by
    * main.ts to cap the physics catch-up at "what is left of one vsync", so a late frame repays
@@ -1854,6 +2055,19 @@ export class QualityManager {
       physicsBudgetMs: p.physicsBudgetMs,
       terrainLod: p.terrainLod,
       propCull: p.propCull,
+      /** Fixed physics step rate + step length the frame loop is stepping at (60/120 Hz). */
+      stepHz: this.stepHz,
+      fixedDt: Math.round(this.fixedDt * 100000) / 100000,
+      /** Detail budget rung main.ts applies (0 = everything drawn, 2 = the Low budget). */
+      detailLod: this.detailLod,
+      /** False = the dynamic-resolution scaler is pinned off on this preset (0 scale changes). */
+      scaleProbe: p.scaleProbe !== false,
+      /** The GRAPHICS setting ('auto' = the device-class pick) and what it forced. */
+      graphics: this.graphics,
+      graphicsPreset: graphicsToQuality(this.graphics),
+      /** The preset the player is actually looking at, and the ladder's ceiling for it. */
+      activePreset: p.name,
+      ladderCeiling: this.ceilingFor(),
       /** Probe-visible proof that a preset step allocates nothing (see docs/PERF-pass5.md). */
       anisotropyWrites: this.anisoWrites,
       shadowPool: this.shadowPoolSizes(),
@@ -1906,6 +2120,7 @@ export class QualityManager {
     preset: string; userForced: boolean; slowS: number; fastS: number;
     upHoldS: number; dropHoldS: number; canStepDown: boolean; canStepUp: boolean; dpr: number;
     dwellLeftS: number; changes: number; flaps: number; bootQuietLeftS: number;
+    ceiling: string; graphics: string;
   } {
     const i = LADDER.indexOf(this.preset.name as QualityName);
     return {
@@ -1917,13 +2132,16 @@ export class QualityManager {
       dropHoldS: this.ladderDropHold,
       canStepDown: !this.userForced && i > 0,
       canStepUp: !this.userForced && i >= 0 && i < LADDER.length - 1
-        && i < LADDER.indexOf(LADDER_CEILING[this.device] ?? 'high')
+        && i < LADDER.indexOf(this.ceilingFor())
         && this.ladderFlaps < LADDER_MAX_FLAPS,
       dpr: Math.round(this.pixelRatio * 1000) / 1000,
       dwellLeftS: Math.max(0, Math.round((LADDER_MIN_DWELL - (this.clock - this.ladderChangedAt)) * 10) / 10),
       changes: this.ladderChanges,
       flaps: this.ladderFlaps,
       bootQuietLeftS: Math.max(0, Math.round((LADDER_BOOT_QUIET - this.clock) * 10) / 10),
+      /** Where the ladder may not climb past (the GRAPHICS choice, else the device class). */
+      ceiling: this.ceilingFor(),
+      graphics: this.graphics,
     };
   }
 

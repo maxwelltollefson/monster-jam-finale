@@ -26,6 +26,10 @@ import {
 } from './tuning';
 import type { TruckTuning, TuningKey, TuningStore } from './tuning';
 import { loadDamageEnabled, setDamageEnabledPersisted } from './damage';
+import {
+  GRAPHICS_OPTIONS, GRAPHICS_LABELS, loadGraphicsSetting, saveGraphicsSetting, normalizeGraphics,
+} from './quality';
+import type { GraphicsSetting } from './quality';
 
 declare global {
   interface Window {
@@ -37,6 +41,10 @@ declare global {
       damageOn: () => boolean;
       setDamage: (on: boolean) => boolean;
       refreshDamage: () => boolean;
+      /** The SETTINGS GRAPHICS row (localStorage `mj-graphics-v1`, default Auto). */
+      graphics: () => GraphicsSetting;
+      setGraphics: (g: string) => GraphicsSetting;
+      graphicsNow: () => string;
     };
   }
 }
@@ -87,6 +95,43 @@ const pills: Record<string, HTMLElement> = {};
 
 /** The SETTINGS DAMAGE switch (not tuning — its own localStorage key, see src/damage.ts). */
 let damageBtn: HTMLButtonElement | null = null;
+
+/** The SETTINGS GRAPHICS row: one button per choice plus the "what is live now" line. */
+const graphicsBtns: Record<string, HTMLButtonElement> = {};
+let graphicsNowEl: HTMLElement | null = null;
+/** Polls the live preset while the panel is open (the fps ladder can still move it). */
+let graphicsPoll: any = null;
+
+/** Human-readable state of the live preset for the line under the GRAPHICS buttons. */
+function graphicsNowText(): string {
+  const q: any = (typeof window !== 'undefined' && (window as any).__MJ) ? (window as any).__MJ.quality : null;
+  const g = normalizeGraphics(loadGraphicsSetting());
+  if (!q || !q.preset) return `Active preset: — (${GRAPHICS_LABELS[g]})`;
+  let stepHz = 0, shadowEvery = 0, cap = 0;
+  try {
+    const f = q.featureState ? q.featureState() : null;
+    if (f) { stepHz = f.stepHz; shadowEvery = f.shadowEvery; cap = f.pixelRatioCap; }
+  } catch { /* cosmetic */ }
+  const bits: string[] = [];
+  if (cap > 0) bits.push(`max ${cap}x pixels`);
+  if (stepHz > 0) bits.push(`${stepHz} Hz physics`);
+  if (shadowEvery > 0) bits.push(`shadows 1/${shadowEvery}`);
+  const name = String(q.preset.name || '?');
+  return `Active preset: ${name}${bits.length ? ' — ' + bits.join(' · ') : ''}`;
+}
+
+/** Repaint the GRAPHICS buttons + the active-preset line from the values in effect. */
+function refreshGraphics(): void {
+  const cur = normalizeGraphics(loadGraphicsSetting());
+  for (const id of GRAPHICS_OPTIONS) {
+    const b = graphicsBtns[id];
+    if (!b) continue;
+    const on = id === cur;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
+  }
+  if (graphicsNowEl) graphicsNowEl.textContent = graphicsNowText();
+}
 
 /** Repaint the DAMAGE switch from the value actually in effect. */
 function refreshDamageSwitch(): void {
@@ -181,6 +226,22 @@ const CSS = `
   -webkit-tap-highlight-color:transparent; transition:background .15s, border-color .15s, color .15s;}
 .mj-switch.on{background:#ffd23f; border-color:#ffd23f; color:#14161e;}
 .mj-switch:active{transform:translateY(1px);}
+/* GRAPHICS: a four-way segmented control (Auto / Low / Medium / High) + the live preset line. */
+#mj-set-graphics-row{flex-direction:column; align-items:stretch; gap:8px;}
+#mj-set-graphics-seg{display:flex; gap:6px; flex-wrap:nowrap;}
+.mj-gfx-btn{
+  flex:1 1 0; min-width:0; min-height:40px; padding:0 4px; border-radius:10px;
+  border:1px solid rgba(255,255,255,.16); background:rgba(255,255,255,.06); color:#9aa5b6;
+  font:900 10.5px/1 inherit; letter-spacing:.12em; text-transform:uppercase; cursor:pointer;
+  -webkit-tap-highlight-color:transparent; transition:background .15s, border-color .15s, color .15s;
+}
+.mj-gfx-btn.on{background:#ffd23f; border-color:#ffd23f; color:#14161e;}
+.mj-gfx-btn:active{transform:translateY(1px);}
+.mj-set-now{
+  display:block; font-size:9.5px; line-height:1.35; color:#9fb0c8;
+  font-variant-numeric:tabular-nums; letter-spacing:.1px;
+}
+@media (max-width:520px){ .mj-gfx-btn{min-height:44px; font-size:10px;} }
 @media (max-width:520px){ .mj-switch{min-width:84px; min-height:44px;} }
 .mj-tune-pill{
   flex:0 0 auto; min-height:38px; padding:0 14px; border-radius:999px;
@@ -424,6 +485,14 @@ function buildPanel(): void {
     + '</div>'
     + '<div id="mj-tune-body">'
     + '  <div id="mj-tune-settings">'
+    + '    <div class="mj-set-row" id="mj-set-graphics-row">'
+    + '      <div class="mj-set-txt">'
+    + '        <span class="mj-set-label">Graphics</span>'
+    + '        <span class="mj-set-hint">Auto follows this device. Low = 60 Hz physics, 1x pixels, no post, lightest scene. Medium = the phone preset. High = full detail, bloom and SMAA. Pick an explicit level and the game will not climb above it.</span>'
+    + '      </div>'
+    + '      <div id="mj-set-graphics-seg" role="radiogroup" aria-label="Graphics quality"></div>'
+    + '      <span class="mj-set-now" id="mj-set-graphics-now">Active preset: —</span>'
+    + '    </div>'
     + '    <div class="mj-set-row" id="mj-set-damage-row">'
     + '      <div class="mj-set-txt">'
     + '        <span class="mj-set-label">Mechanical damage</span>'
@@ -450,6 +519,31 @@ function buildPanel(): void {
       refreshDamageSwitch();
     });
     refreshDamageSwitch();
+  }
+
+  // SETTINGS: the GRAPHICS row (persists to localStorage `mj-graphics-v1`, applied by main.ts)
+  const seg = panelEl.querySelector('#mj-set-graphics-seg') as HTMLElement | null;
+  graphicsNowEl = panelEl.querySelector('#mj-set-graphics-now') as HTMLElement | null;
+  if (seg) {
+    for (const id of GRAPHICS_OPTIONS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mj-gfx-btn';
+      b.id = 'mj-gfx-' + id;
+      b.dataset.graphics = id;
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', 'false');
+      b.textContent = GRAPHICS_LABELS[id];
+      b.title = id === 'auto' ? 'Follow this device' : `Force the ${GRAPHICS_LABELS[id]} preset`;
+      b.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        saveGraphicsSetting(id as GraphicsSetting);
+        refreshGraphics();
+      });
+      seg.appendChild(b);
+      graphicsBtns[id] = b;
+    }
+    refreshGraphics();
   }
 
   // preset pills
@@ -534,6 +628,7 @@ function buildPanel(): void {
 function refresh(): void {
   if (!panelEl) return;
   refreshDamageSwitch();
+  refreshGraphics();
   const t = tuningStore.get();
   const dirty = tuningStore.dirtyKeys(t);
 
@@ -649,11 +744,21 @@ export function openTuningPanel(): void {
   panelEl.setAttribute('aria-hidden', 'false');
   if (scrimEl) scrimEl.classList.add('on');
   if (tabEl) tabEl.classList.add('hidden');
+  // The fps ladder can still move the preset while the panel is open: keep the "Active preset"
+  // line honest. One textContent write every 750 ms, and only while the panel is open.
+  if (!graphicsPoll && typeof setInterval === 'function') {
+    graphicsPoll = setInterval(() => { if (isOpen) refreshGraphics(); }, 750);
+  }
+  refreshGraphics();
   try { tuningStore.save(); } catch { /* ignore */ }
 }
 
 export function closeTuningPanel(): void {
   isOpen = false;
+  if (graphicsPoll) {
+    try { clearInterval(graphicsPoll); } catch { /* ignore */ }
+    graphicsPoll = null;
+  }
   if (!panelEl) return;
   panelEl.classList.remove('open');
   panelEl.setAttribute('aria-hidden', 'true');
@@ -703,6 +808,10 @@ if (typeof window !== 'undefined') {
       damageOn: () => loadDamageEnabled(),
       setDamage: (on: boolean) => { const v = setDamageEnabledPersisted(on); refreshDamageSwitch(); return v; },
       refreshDamage: () => { refreshDamageSwitch(); return loadDamageEnabled(); },
+      /** The SETTINGS GRAPHICS row: read it, or set it the way the buttons do. */
+      graphics: () => loadGraphicsSetting(),
+      setGraphics: (g: string) => { const v = saveGraphicsSetting(g); refreshGraphics(); return v; },
+      graphicsNow: () => graphicsNowText(),
     };
   } catch { /* ignore */ }
 }

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { LAYER_MOVING, PhysicsCtx } from './physics';
 import { Materials } from './assets';
-import { CarCrusher, GlassBurst, CRUSH, heightFraction, shardPoolSize } from './crushModels';
+import { CarCrusher, GlassBurst, CRUSH, heightFraction, isGlassMaterial, shardPoolSize } from './crushModels';
 import { bootStage, keepAlive } from './bootProgress';
 
 /** A drivable-over wreck model (downloaded car, bus, etc.) normalised to its own bounding box. */
@@ -414,6 +414,15 @@ function makeCar(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
   const inner = new THREE.Group();
   if (model) {
     inner.add(model.scene.clone(true));
+    // Low preset: one vertex-coloured mesh instead of paint + black_parts + chrome (see mergeWreck)
+    if (wreckMergeOn) {
+      try {
+        const merged = mergeWreck(inner);
+        if (merged > 1) mergedWrecks++;
+      } catch (e) {
+        console.warn('[cars] wreck merge skipped', e);
+      }
+    }
   } else {
     const proc = proceduralCar(mats, color, halfH);
     proc.position.y = halfH;
@@ -485,6 +494,159 @@ function makeCar(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
 }
 
 export type CarSpot = [number, number, number, number?, number?]; // x, z, yaw, baseY?, modelIndex?
+
+// ---------------------------------------------------------------- the Low-preset wreck merge ----
+//
+// A converted wreck is 4 meshes in the colour pass (and 4 more in the depth pass) on the phone
+// presets: paint, black_parts, chrome and the glass. That is the whole wreck cost, and on the
+// `performance`/Low preset 20 wrecks in the pool cost 75 draws in the colour pass alone.
+//
+// Why they can be welded at all: measured on every wreck material in the shipped pack, NONE of
+// them carry a texture — they are MeshStandardMaterial differing only in `color` (plus
+// metalness/roughness), all opaque, all DoubleSide. So one mesh with VERTEX COLOURS is the same
+// picture: each source material's base colour goes into the merged vertices and one shared
+// material draws the lot. No atlas, no new asset, no change to the GLBs.
+//
+// What it deliberately does NOT merge:
+//   - glass, which the crusher fades and shatters (src/crushModels.isGlassMaterial) and which
+//     owns a cloned material per wreck for exactly that;
+//   - anything with morph targets or a skin, anything with a material array, anything transparent.
+//
+// The crush is untouched: the merged geometry is built in `inner`'s frame (the frame the deformer
+// bakes into) with its position/normal attributes in the same layout, and CarCrusher reads every
+// mesh under `inner` — one bigger part is one bigger job, the same vertices get the same warp.
+// Only `detailLod >= 2` (the Low preset) turns it on, decided in main.ts and read here at build
+// time: a wreck's geometry is baked once when the wreck attaches, so the decision is taken then.
+
+let wreckMergeOn = false;
+/** How many wrecks were built with the merged mesh (0 = the merge never ran). */
+let mergedWrecks = 0;
+/** Turn the merged wreck mesh on/off (main.ts applyDetailBudget: detailLod >= 2). */
+export function setWreckMerge(on: boolean): void { wreckMergeOn = on === true; }
+/** True when the merged wreck mesh is being built (probes/tests). */
+export function wreckMergeEnabled(): boolean { return wreckMergeOn; }
+/** How many wrecks the merged mesh replaced (probes). */
+export function wrecksMerged(): number { return mergedWrecks; }
+
+/** One shared vertex-coloured material for every merged wreck (no per-wreck uniforms). */
+let wreckMergeMat: THREE.MeshStandardMaterial | null = null;
+function wreckMergeMaterial(): THREE.MeshStandardMaterial {
+  if (wreckMergeMat) return wreckMergeMat;
+  wreckMergeMat = new THREE.MeshStandardMaterial({
+    name: 'wreck-merged',
+    vertexColors: true,
+    color: 0xffffff,
+    // A compromise between the pack's paint (0.10 / 0.38) and its chrome (1.0 / 0.18): the vertex
+    // colour already carries the brightness difference, this only decides how shiny it reads.
+    metalness: 0.30,
+    roughness: 0.42,
+    side: THREE.DoubleSide,
+  });
+  return wreckMergeMat;
+}
+
+/**
+ * Merge every opaque mesh under `inner` into ONE vertex-coloured mesh (see the block above).
+ * Returns the number of meshes it replaced (0 = nothing merged, the model is left untouched).
+ */
+export function mergeWreck(inner: THREE.Object3D): number {
+  if (!inner) return 0;
+  inner.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4();
+  try { inv.copy(inner.matrixWorld).invert(); } catch { return 0; }
+
+  const srcs: THREE.Mesh[] = [];
+  let bail = false;
+  inner.traverse((o: any) => {
+    if (bail || !o.isMesh || !o.geometry) return;
+    if (o.isSkinnedMesh || o.isInstancedMesh) { bail = true; return; }
+    const g: any = o.geometry;
+    if (g.morphAttributes && Object.keys(g.morphAttributes).length) { bail = true; return; }
+    if (Array.isArray(o.material) || !o.material) { bail = true; return; }
+    const m: any = o.material;
+    if (m.transparent === true || m.depthWrite === false) return;      // leave as authored
+    if (isGlassMaterial(m)) return;                                    // the crusher owns glass
+    if (!g.attributes || !g.attributes.position) { bail = true; return; }
+    srcs.push(o as THREE.Mesh);
+  });
+  if (bail || srcs.length < 2) return 0;
+
+  // ---- size the merged buffers ----
+  let nVert = 0, nIdx = 0;
+  for (const mesh of srcs) {
+    const g: any = mesh.geometry;
+    nVert += g.attributes.position.count;
+    nIdx += g.index ? g.index.count : g.attributes.position.count;
+  }
+  const pos = new Float32Array(nVert * 3);
+  const nrm = new Float32Array(nVert * 3);
+  const uv = new Float32Array(nVert * 2);
+  const col = new Float32Array(nVert * 3);
+  const idx = nVert > 65535 ? new Uint32Array(nIdx) : new Uint16Array(nIdx);
+
+  const m4 = new THREE.Matrix4();
+  const n3 = new THREE.Matrix3();
+  const v = new THREE.Vector3();
+  let vo = 0, io = 0;
+  let anyCast = false, anyRecv = false;
+  for (const mesh of srcs) {
+    const g: any = mesh.geometry;
+    m4.multiplyMatrices(inv, mesh.matrixWorld);
+    n3.getNormalMatrix(m4);
+    const p = g.attributes.position;
+    const nn = g.attributes.normal;
+    const uu = g.attributes.uv;
+    const c: any = mesh.material;
+    const cr = c.color ? c.color.r : 1, cg = c.color ? c.color.g : 1, cb = c.color ? c.color.b : 1;
+    for (let i = 0; i < p.count; i++) {
+      const o3 = (vo + i) * 3;
+      v.set(p.getX(i), p.getY(i), p.getZ(i)).applyMatrix4(m4);
+      if (!Number.isFinite(v.x) || !Number.isFinite(v.y) || !Number.isFinite(v.z)) v.set(0, 0, 0);
+      pos[o3] = v.x; pos[o3 + 1] = v.y; pos[o3 + 2] = v.z;
+      if (nn) {
+        v.set(nn.getX(i), nn.getY(i), nn.getZ(i)).applyMatrix3(n3);
+        const len = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+        if (len > 1e-6 && Number.isFinite(len)) { nrm[o3] = v.x / len; nrm[o3 + 1] = v.y / len; nrm[o3 + 2] = v.z / len; }
+        else { nrm[o3] = 0; nrm[o3 + 1] = 1; nrm[o3 + 2] = 0; }
+      } else { nrm[o3] = 0; nrm[o3 + 1] = 1; nrm[o3 + 2] = 0; }
+      const o2 = (vo + i) * 2;
+      if (uu) { uv[o2] = uu.getX(i); uv[o2 + 1] = uu.getY(i); }
+      col[o3] = cr; col[o3 + 1] = cg; col[o3 + 2] = cb;
+    }
+    const gi = g.index;
+    if (gi) for (let k = 0; k < gi.count; k++) idx[io++] = vo + gi.getX(k);
+    else for (let k = 0; k < p.count; k++) idx[io++] = vo + k;
+    vo += p.count;
+    if (mesh.castShadow) anyCast = true;
+    if (mesh.receiveShadow) anyRecv = true;
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+
+  const out = new THREE.Mesh(geo, wreckMergeMaterial());
+  out.name = 'wreck-merged';
+  out.castShadow = anyCast;
+  out.receiveShadow = anyRecv;
+  out.matrixAutoUpdate = false;
+  out.matrix.identity();
+  out.position.set(0, 0, 0);
+  inner.add(out);
+
+  // drop the originals (their geometry is now in the merged buffers)
+  for (const mesh of srcs) {
+    const p = mesh.parent;
+    if (p) p.remove(mesh);
+    try { mesh.geometry.dispose(); } catch { /* ignore */ }
+  }
+  return srcs.length;
+}
 
 export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
   layout: CarSpot[], models: CarModel[] = []): Cars {

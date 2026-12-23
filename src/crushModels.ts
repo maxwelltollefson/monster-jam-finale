@@ -143,7 +143,9 @@ interface Job {
 
 const GLASS_RE = /glass|window|windscreen|windshield/i;
 
-function isGlassMaterial(m: THREE.Material | undefined | null): boolean {
+/** True when a wreck material is the glass one: the deformer fades and shatters it, so the Low
+ *  preset's merged wreck mesh (src/crush.ts mergeWreck) has to leave these out. Exported for it. */
+export function isGlassMaterial(m: THREE.Material | undefined | null): boolean {
   if (!m) return false;
   if (GLASS_RE.test(m.name || '')) return true;
   const t = (m as any).transmission;

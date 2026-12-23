@@ -360,16 +360,34 @@ export function batchWheels(root: THREE.Object3D, opts: WheelBatchOpts = {}): Wh
   const hubs = root.children.filter((c) => nameRe.test(c.name || ''));
   if (hubs.length < 2) return null;
 
-  interface Part { material: any; geometry: THREE.BufferGeometry; }
-  interface HubPlan { group: THREE.Object3D; parts: Map<any, Part>; chainNodes: THREE.Object3D[]; }
+  interface Part { material: any; geometry: THREE.BufferGeometry; geometries: THREE.BufferGeometry[]; }
+  interface HubPlan { group: THREE.Object3D; parts: Map<any, Part>; chainNodes: THREE.Object3D[]; sources: THREE.Mesh[]; }
 
   const plans: HubPlan[] = [];
   let refMats: any[] | null = null;
+
+  // ---- signature classes: wheel materials that are the SAME GPU state weld into one draw ----
+  // Measured on the shipped Firestone wheel: BM_AOPBeadlockedRim10L_Hardware / _Barrel / _BeadRing
+  // are identical in every field (same 4 texture objects, metalness 1, roughness 1, DoubleSide) and
+  // the four BM_Gen1RockwellSpindle12Lug* materials likewise, so the 8 hub materials are really
+  // THREE draws (tyre, rim, spindle/hub) + the spare spindle set. Welding them is lossless: the
+  // signature below is every property that decides what the GPU is asked to draw, textures by
+  // object identity, so two materials that match it are indistinguishable to the renderer.
+  const sigToMat = new Map<string, any>();
+  const matSig = new Map<any, string>();
+  const signatureOf = (m: any): string => {
+    const cached = matSig.get(m);
+    if (cached !== undefined) return cached;
+    const s = materialSignature(m);
+    matSig.set(m, s);
+    return s;
+  };
 
   for (const group of hubs) {
     const invGroup = new THREE.Matrix4();
     try { invGroup.copy(group.matrixWorld).invert(); } catch { return null; }
     const parts = new Map<any, Part>();
+    const sources: THREE.Mesh[] = [];
     let chainNodes: THREE.Object3D[] | null = null;
     let bail = false;
 
@@ -378,10 +396,17 @@ export function batchWheels(root: THREE.Object3D, opts: WheelBatchOpts = {}): Wh
       if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh) return;
       if (!visibleInTree(o, group)) return;
       if (Array.isArray(o.material) || !o.material) return;
-      const m: any = o.material;
-      if (m.transparent === true || m.depthWrite === false) return;
+      const m0: any = o.material;
+      if (m0.transparent === true || m0.depthWrite === false) return;
       if (!isIdentity(o.matrix)) { bail = true; return; }         // needs a bake: leave it alone
-      if (parts.has(m)) { bail = true; return; }                  // two meshes, one material: unexpected
+      // Two meshes may share one material only when that material is one of a weld class — the
+      // rim's three parts all drawing through the same signature is exactly what we want here;
+      // they are merged into the class's geometry below. A material shared by two meshes for any
+      // OTHER reason is still unexpected, so it bails.
+      const sig = signatureOf(m0);
+      let canonical = sigToMat.get(sig);
+      if (!canonical) { sigToMat.set(sig, m0); canonical = m0; }
+      const key = canonical;
       // The whole hub is driven by ONE instance matrix, so every part must see the same transform
       // between its geometry and the hub group. The GLB nests the tire, the rim and the planetary
       // under their own (identity) GLTF nodes, so only the non-identity links are kept: what is
@@ -400,22 +425,32 @@ export function batchWheels(root: THREE.Object3D, opts: WheelBatchOpts = {}): Wh
       else if (chainNodes.length !== nodes.length || chainNodes.some((n, i) => n !== nodes[i])) {
         bail = true; return;
       }
-      parts.set(m, { material: m, geometry: o.geometry });
+      sources.push(o as THREE.Mesh);
+      const prev = parts.get(key);
+      if (prev) {
+        // same weld class, second mesh: stack its geometry on the first (same signature, so
+        // mergeGeometries cannot fail) — merged into one InstancedMesh geometry below
+        prev.geometries.push(o.geometry);
+      } else {
+        parts.set(key, { material: o.material, geometry: o.geometry, geometries: [o.geometry] });
+      }
     });
 
     if (bail || !parts.size || chainNodes === null) return null;
     if (refMats === null) refMats = [...parts.keys()];
     else if (refMats.length !== parts.size || refMats.some((m) => !parts.has(m))) return null;
-    plans.push({ group, parts, chainNodes });
+    plans.push({ group, parts, chainNodes, sources });
   }
 
   if (!refMats || !refMats.length) return null;
-  // one geometry object per material across all hubs: the GLB prototype is cloned per hub and
+  // one geometry object per weld class across all hubs: the GLB prototype is cloned per hub and
   // three's clone() shares geometry, so this is what makes instancing possible at all
   for (const m of refMats) {
-    const g = plans[0].parts.get(m)!.geometry;
+    const g = plans[0].parts.get(m)!.geometries;
     for (let i = 1; i < plans.length; i++) {
-      if (plans[i].parts.get(m)!.geometry !== g) return null;
+      const h = plans[i].parts.get(m)!.geometries;
+      if (h.length !== g.length) return null;
+      for (let k = 0; k < g.length; k++) if (h[k] !== g[k]) return null;
     }
   }
 
@@ -427,8 +462,24 @@ export function batchWheels(root: THREE.Object3D, opts: WheelBatchOpts = {}): Wh
   const parent = root;
   for (const m of refMats) {
     const first = plans[0].parts.get(m)!;
-    const im = new THREE.InstancedMesh(first.geometry, m, count);
-    im.name = `${m.name || 'wheel'}#inst`;
+    // A weld class holding more than one mesh (the rim's barrel + bead ring + hardware, the
+    // spindle's four parts) becomes ONE geometry: their matrices are identity inside the hub, so
+    // the parts are stacked in place and the single instance matrix still drives all of them.
+    let geo: THREE.BufferGeometry = first.geometry;
+    const list = first.geometries;
+    if (list.length > 1) {
+      const merged = mergeGeometries(list, false);
+      if (!merged) return null;
+      merged.computeBoundingBox();
+      merged.computeBoundingSphere();
+      geo = merged;
+    }
+    const im = new THREE.InstancedMesh(geo, first.material, count);
+    im.name = `${(first.material as any).name || 'wheel'}#inst`;
+    // How many hub meshes this one draw stands in for. main.ts's detail budget reads this: a
+    // weld class of >1 CANNOT be pruned part-wise (its name is only the first material's), and
+    // hiding it would take the whole rim or the whole hub with it.
+    im.userData.weldParts = list.length;
     im.instanceMatrix = inst;               // shared: one upload feeds every material
     im.castShadow = true;
     im.receiveShadow = true;
@@ -443,9 +494,13 @@ export function batchWheels(root: THREE.Object3D, opts: WheelBatchOpts = {}): Wh
   // nothing while invisible
   let hidden = 0;
   for (const plan of plans) {
-    plan.group.traverse((o: any) => {
-      if (o.isMesh && plan.parts.has(o.material) && o.visible) { o.visible = false; hidden++; }
-    });
+    // The batch now OWNS these meshes: marked so main.ts's detail budget never re-shows one (a
+    // preset that turns a budgeted part back on must not draw it beside its own instance).
+    for (const o of plan.sources) {
+      o.userData = o.userData || {};
+      o.userData.wheelBatched = true;
+      if (o.visible) { o.visible = false; hidden++; }
+    }
   }
 
   const chain = new THREE.Matrix4();
@@ -473,15 +528,16 @@ export function batchWheels(root: THREE.Object3D, opts: WheelBatchOpts = {}): Wh
   };
   update();
 
+  const srcTotal = plans.reduce((n, p) => n + p.sources.length, 0);
   console.info(
-    `[merge] wheels: ${plans.reduce((n, p) => n + p.parts.size, 0)} hub meshes -> ${meshes.length} ` +
-    `instanced draws (${hidden} hub meshes hidden, ${count} hubs)`,
+    `[merge] wheels: ${srcTotal} hub meshes -> ${meshes.length} instanced draws ` +
+    `(${hidden} hub meshes hidden, ${count} hubs, ${refMats.length} weld classes)`,
   );
 
   return {
     meshes,
     hubs: count,
-    saved: plans.reduce((n, p) => n + p.parts.size, 0) - meshes.length,
+    saved: srcTotal - meshes.length,
     update,
     dispose() {
       for (const im of meshes) {
