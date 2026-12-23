@@ -983,57 +983,92 @@ def heading360(a, b) -> float:
 
 LAYOUTS = {
     # ------------------------------------------------------------------ the 2026 arena batch
-    # Sunrise 2026 Racing: the arena floor is a 97 x 35.5 m pad with ONE sculpted island (x -11..14,
-    # z -106..-85, 1.47 m plateau) in the middle. It is now a CLOSED TWO-LANE OVAL in the west
-    # apron (x -39..-14.9) - see the layout note for why the island cannot be lapped by a
-    # shift-pair oval.
+    # Sunrise 2026 Racing: THE LOOP GOES ROUND THE ISLAND - the level's own racing shape. The floor
+    # is a 97 x 35.5 m pad with ONE sculpted island in the middle (x -10.5..14.5, z -106.4..-86.0
+    # at its widest: a 1.47 m plateau on the centre block, 1.98 m on the west lobe, 0.87 m on the
+    # east one) and the level paints its racing surface AROUND it: decals.json BM_Dirt_Track /
+    # BM_Dirt_Smooth ribbons 6-8 m wide lay a west straight at x -32..-24, an east straight at
+    # x 26..36, a north connector at z -108.5..-110 and a south connector at z -83. The oval below
+    # IS that loop: N-S straights on the two flat aprons at x -30.85 / 26.65 (lane 0) and
+    # x -26.65 / 30.85 (lane 1), four 9 m corners, and the north and south legs crossing the
+    # island's rim at z -108.2 / -84.0.
+    #
+    # WHAT THE RIM ACTUALLY MEASURES (this is the objection the last pass ran into, re-measured).
+    # src/arena.ts's soft boundary puts the full-resistance limit 2.4 m in from the dirt edge with a
+    # 3.5 m band inside it, so the BAND-FREE dirt round the island is:
+    #     north rim   z -107.6 .. -106.0   = 1.6 m  (island foot to band edge, at x -5.5..6.5)
+    #     south rim   z  -86.0 ..  -83.9   = 2.1 m  (at x -2..7.5)
+    #     west apron  x -39.6 .. -11.5     = 28.1 m
+    #     east apron  x   15.5 ..  45.6    = 30.1 m
+    # A lane pair 4.2 m apart needs 4.2 + 3.81 = 8.01 m of dirt for the two tyre envelopes, and the
+    # whole north rim - limit line (-111.1) to island foot (-106.0) - is only 5.1 m, the south rim
+    # (-86.0 to -80.4) 5.6 m. So the pair CANNOT sit side by side on either rim, and that is why
+    # the previous pass gave up on the island and put a 2 x 80 m oval on the west apron. THAT WAS
+    # THE WRONG CONCLUSION: it measured the two lanes STACKED AT ONE POINT. On a circuit round the
+    # island the pair only has to be side by side where the dirt is wide (the two aprons, 28-30 m)
+    # and `shift` is a pure +X translation, so on the two rim legs the lanes are COLLINEAR - lane 1
+    # is 4.2 m further along the same rim line, not 4.2 m across it. Both trucks still drive the
+    # same 148 m loop, they are 4.2 m apart on both straights (and both grid slots are on the
+    # straights), and lane 1 is rotated half a lap so the two grids are 61.7 m apart on opposite
+    # sides of the arena. Measured on the authored lanes: envelope relief never exceeds 0.11 m
+    # (the island's south toe under the outside tyre on the south leg, 1.6 deg of lean), neither
+    # lane's CENTRE line ever leaves the flat dirt or crosses the limit line, and the north leg
+    # sits 0.6 m inside the resistance band (worst pull 2.9 m/s2, mean 0.85 m/s2 over the lap).
     "sunrise-2026-racing": {
         "lane_mode": "oval",
         "lane_width": 6.0,
-        # WHY THE OVAL IS IN THE WEST APRON AND NOT ROUND THE ISLAND.
-        # The island is 21.3 m deep (z -106.2..-84.9) inside a 35.5 m pad, and src/arena.ts's soft
-        # boundary pulls its limit 2.4 m in from the height-map box with a 3.5 m resistance band
-        # inside that, so the FREE dirt is z -107.6..-83.9: 1.4 m north of the island and 1.0 m
-        # south of it. A truck's tyre envelope is 3.81 m wide, so a two-lane pair 4.2-5.0 m apart
-        # cannot stand on either strip - and an island-lapping shift-pair oval has to have BOTH
-        # lanes of a pair on the same strip (they are the same loop, one shifted sideways). The
-        # old sunrise layout dodged that by being an OFFSET pair (lane 0 at z = -106.6 on the
-        # island's north bank, lane 1 at z = -112.6 which is 1.1 m PAST the position guard):
-        # measured grid relief 1.453 m on lane 0 (the reported flipped-spawn bug), lane 1 1.24x
-        # longer than lane 0 (198.06 m against 160.38 m), start != finish, and 2334 of 2760 physics
-        # steps touching the boundary. The apron oval below is flat everywhere, equal lanes,
-        # start == finish, and only its two corner apexes reach the resistance band.
-        "oval": {"axis": "z", "a0": -100.1, "a1": -91.4, "s1": -39.0, "s2": -19.0, "R": 10.0,
-                 "shift": 4.2, "start": 0.35, "grid": 0.5},
+        # axis z = the two STRAIGHTS are the N-S legs on the flat aprons, so the start/finish gate
+        # and both grid slots stand on dead-flat dirt (relief 0.000 m) and both corners are on the
+        # aprons. a0/a1 are the ends of those straights, so the rim legs sit at a0 - R = -108.2
+        # (north) and a1 + R = -84.0 (south): 24.2 m apart, which is as deep as the floor allows
+        # (the island is 20.4 m of it). s1/s2 are 57.5 m apart, matching the level's own paint.
+        "oval": {"axis": "z", "a0": -98.7, "a1": -93.5, "s1": -30.85, "s2": 26.65, "R": 9.5,
+                 "shift": 4.2, "start": 0.25, "grid": 0.5},
         "laps": 2,
         "meta": True,
         "grade_report": True,
-        "route": "Sunrise2026 (the zip's RACING layout - info.json: 'Sunrise, FL - Racing - 2026 "
-                 "Custom') has NO DragTriggers group at all, so nothing can be derived. Floor: a "
-                 "97 x 35.5 m pad (x -45.5..51.5, z -113.5..-78) with ONE sculpted island (x "
-                 "-10.5..13.5, z -106.2..-84.9, 1.47 m plateau, the 8-pack blue ramp, tires, pipes "
-                 "and one crush car on it) and dead-flat dirt everywhere else. The course is a "
-                 "CLOSED TWO-LANE OVAL in the WEST APRON, west of the island: straights running "
-                 "NORTH-SOUTH at x = -39 / -34.2 (lane 0 / lane 1) and x = -19 / -14.8, 20 m "
-                 "apart, with 10 m corners at the north and south ends (loop z extent -110.1.."
-                 "-81.4). Lane 1 is the same loop 4.2 m EAST, rotated half a lap, so the trucks "
-                 "grid on OPPOSITE SIDES: lane 0 at (-39, -97.06) heading south, lane 1 at "
-                 "(-14.8, -94.44) heading north. 2 laps of 80.13 m = 160.3 m each - the same race "
-                 "distance the old 1-lap 160.38 m layout ran. EVERY METRE OF BOTH LANES IS FLAT "
-                 "DIRT: footprint relief 0.000 m at both grid slots and along the whole loop, "
-                 "so src/racing.ts's flatness rule keeps the authored slots (grid shift 0 m). "
-                 "Min radius 8.9 m against the truck's 5.32 m lock and an 8.0 m target, 11.8 / "
-                 "7.6 m clear of the level's own props (all of them flush with the island top, "
-                 "so minClearanceM reads 999.0 and the real distances are in minLowPropM) and "
-                 "34.3-38.5 m clear of its one crush car, and "
-                 "both lanes the same length to the centimetre (they are congruent copies of one "
-                 "loop - the old offset pair made lane 1 24 % longer). NO RAMP ON EITHER STRAIGHT, "
-                 "and that is the floor's doing rather than a regression: this level has no ramp "
-                 "anywhere except the 1.47 m island, and a 4.2 m lane pair cannot straddle it "
-                 "(one lane would sit on its bank) - the island stays the infield centrepiece "
-                 "the level painted it as (its own BM_Dirt_Track ribbons lap the island, "
-                 "x -26..33 / z -111..-82), which is also why the racing line is out on the "
-                 "flat west apron and not on the island's paint.",
+        "route": "Sunrise2026 (the zip's RACING layout - info.json 'Sunrise, FL - Racing - 2026 "
+                 "Custom'; the art folder is Amerant Bank Arena) has NO DragTriggers group at all, "
+                 "so nothing can be derived and the whole course is authored. Floor: a 97 x 35.5 m "
+                 "dirt pad (x -45.5..51.5, z -113.5..-78) with ONE sculpted island in the middle "
+                 "- x -10.5..14.5, z -106.4..-86.0 at its widest, a 1.47 m plateau over the "
+                 "centre block, 1.98 m on the west lobe and 0.87 m on the east, carrying the "
+                 "level's 8-pack blue ramp, tires, pipes and one crush car - and dead-flat dirt "
+                 "(h = 0.00) everywhere else. THE COURSE LAPS THE ISLAND, on the loop the level "
+                 "itself paints: its decals.json BM_Dirt_Track / BM_Dirt_Smooth ribbons (6-8 m "
+                 "wide) lay a west straight at x -32..-24, an east straight at x 26..36, a north "
+                 "connector at z -108.5..-110 and a south connector at z -83. Lane 0 is that "
+                 "loop: START/FINISH on the flat WEST APRON at (-30.85, -97.4) heading south, "
+                 "5.2 m of straight into a 9.5 m radius south-west corner, EAST along the south "
+                 "rim at z -84.0, a 9.5 m south-east corner, NORTH up the east apron at x 26.65, "
+                 "a 9.5 m north-east corner, WEST along the north rim at z -108.2, and a 9.5 m "
+                 "north-west corner back to the gate - one CLOSED lap of 146.98 m, run 2 times "
+                 "(293.96 m). Lane 1 is the same loop 4.2 m EAST, rotated half a lap, so it grids "
+                 "on the OPPOSITE SIDE at (30.85, -94.8) heading north: the two grids are 61.75 m "
+                 "apart at 179.7 deg and the lanes are the same length to 0.40 m (146.98 / "
+                 "146.78). THE PAIR IS 4.2 m APART ON THE TWO APRONS, where there is 28-30 m of "
+                 "flat dirt, and COLLINEAR ON THE TWO RIM LEGS: the north rim is 5.1 m wide (the "
+                 "boundary's limit line at -111.1 to the island's foot at -106.0) and the south "
+                 "rim 5.6 m, neither of which can hold two 3.81 m trucks side by side - the "
+                 "previous pass measured exactly that and wrongly gave up on the island, because "
+                 "it measured the two lanes STACKED AT ONE POINT. A pure +X shift puts them on "
+                 "the same rim line 4.2 m apart ALONG it instead, so both trucks still drive the "
+                 "same lap and the pair is side by side on both straights and at the gate. "
+                 "Measured: the tyre envelope never sees more than 0.11 m of relief (the island's "
+                 "south toe under the outside tyre on the south leg, 1.6 deg of lean), both "
+                 "lane centres stay off the island and inside the limit line for the whole lap, "
+                 "both grid slots are 0.000 m flat so src/racing.ts keeps the authored slots "
+                 "(grid shift 0 m), the corners are 9.5 m (8.41 / 8.40 m sampled) against the "
+                 "5.32 m truck lock, and the solid-prop clearance is 999 / 999 because this "
+                 "floor has NO wall prop at all - all 6 placements are flush with the island top "
+                 "and 3.30 / 3.27 m from the lanes - with its one crush car 4.29 / 6.81 m away. "
+                 "NO RAMP ON EITHER SIDE, and that is the floor rather than a choice: outside the "
+                 "island the terrain is exactly 0.00 m at every one of its 14040 height samples, "
+                 "so the level has no jump-like feature except the island itself - whose east and "
+                 "west flanks are 0.33 grade and drivable while its north and south faces are "
+                 "1.4-1.5 grade, a wall that IS the rim's inner edge. AI over the full 293.6 m: "
+                 "31.85 / 31.91 / 31.88 s, 0 respots, upY min 0.962. Every number is measured in "
+                 "verify.",
     },
     # ------------------------------------------------------------------ the WMT 2026 city arenas
     # Four tight indoor arenas (Fargo's floor is a 82 x 130 m raised plateau with 3.5 m of relief,
@@ -1129,7 +1164,20 @@ LAYOUTS = {
     "wmt-nashville-2026-racing": {
         "lane_mode": "oval",
         "lane_width": 6.0,
-        "oval": {"axis": "x", "a0": -16.0, "a1": 30.0, "s1": -20.0, "s2": 15.0, "R": 12.0,
+        # THE START MOVED 2.0 m TO THE DRIVER'S LEFT. The user: 'Nashville only needs a minor tweak
+        # to my start. It should be a little more left so that it doesn't go over top of the ramp.'
+        # Lane 0's grid straight ran along z = -20, which is the SOUTH FOOT of the level's LOW PAD
+        # (x 12..22, z -20..-14, 0.91 m): 10 m after the green light the truck was on the pad's
+        # ramp (envelope relief 0.874 m by x = 10) - the start straight WAS the ramp. Heading 90
+        # (+X) the driver's right is +Z, so LEFT is -Z: s1 moves -20.0 -> -22.0 (2.0 m), and lane
+        # 0's grid goes (0.1, -20) -> (0.1, -22) with the pad's foot now 0.1 m outside the tyre
+        # envelope (relief 0.000 m along the whole straight instead of 0.91). ONLY s1 MOVED: s2
+        # stays at 15.0 because the far straight at z = 15 is the last flat line north of the
+        # CENTRE MOUND's skirt (at 13.0 the mound's tail puts 0.89 m of relief under the lane),
+        # so the pair is 37.0 m apart instead of 35.0 and the lap grows 189.31 -> 193.4 m. Lane 1
+        # (s1 + 5 = -17) still crosses the pad on its near straight - that is the level's own
+        # jump and lane 1's grid is on the far straight at (13.9, 20), which does not move.
+        "oval": {"axis": "x", "a0": -16.0, "a1": 30.0, "s1": -22.0, "s2": 15.0, "R": 12.0,
                  "shift": 5.0, "start": 0.35, "grid": 0.5},
         "laps": 2,
         "meta": True,
@@ -1152,41 +1200,58 @@ LAYOUTS = {
     "wmt-albuquerque-2026-racing": {
         "lane_mode": "oval",
         "lane_width": 6.0,
-        # THE GATE MOVED 5.1 m SOUTH AND 1 m EAST (0, 39.5) -> (1, 34.5), and the loop moved 1 m
-        # east with the lane pair NARROWED from 5.0 m to 4.2 m. Why: the old gate left lane 1's
-        # grid at (23, 45.5) ON the 1.31 m mound (footprint relief 1.316 m), so the upright fix
-        # walked BOTH grids 11 m down the lane - and (23, 34.5) is on the mound's shoulder, which
-        # is why that heat measured player upY 0.9893 / AI upY 0.9753 at lights-out: a FAILED
-        # upright check on the shipped layout. With the pair 4.2 m apart lane 0 grids at (1,
-        # 34.5) on flat dirt north of the WEST MOUND and lane 1 at (23.2, 50.5) on flat dirt
-        # north of the CENTRE MOUNDS: relief 0.000 m at both, and the run-in is flat for 15 m on
-        # lane 0 and 1.8 m on lane 1 (the centre mound's north face starts at z = 49.5 - a longer
-        # flat run-in does not exist here: it would need a1 > 52.5, which pushes the north corner
-        # apex past the soft boundary's 63.5 m guard). s1 = 1.0 is the position the AI likes: the
-        # north light stand (0.39, 61.5) clears lane 0 by 3.29 m (s1 = 0 would be 2.46 m and the
-        # AI went over at that stand in a measured run) while the south-east stand (22.62, 23.45)
-        # clears lane 1 by 2.36 m (s1 = 0.5 balances the pair at 2.88 / 2.75 and measured WORSE:
-        # 2, 1, 0 respots in three runs against 0, 1, 0 at s1 = 1.0).
-        "oval": {"axis": "z", "a0": 32.5, "a1": 52.5, "s1": 1.0, "s2": 19.0, "R": 9.0,
-                 "shift": 4.2, "start": 0.10, "grid": 0.5},
+        # THE LOOP RUNS ROUND THE OUTSIDE OF THE WHOLE FLOOR - the level's OWN perimeter paint -
+        # instead of cutting in across the two infield mounds as the previous 2 x 96 m oval did.
+        # decals.json lays exactly this circuit in BM_Dirt_Track (5.5-6.5 m wide ribbons): a south
+        # straight at z 28.0..28.3, an east straight at x 46.4..46.7, a north straight at z
+        # 57.1..57.6 and a west straight at x -23.1..-23.2, joined by rounded corners at
+        # x -26..-23 / z 28..39 (south-west), x 41..47 / z 43..57 (north-east) and so on. The oval
+        # below sits on that paint, 0.4 m inside it, and is the widest loop the floor can hold:
+        # x -25.3..48.8 (lane 0 / lane 1) and z 28.4..56.6, 179.0 m round.
+        # WHAT SETS THE INSET (measured, tools' design probe + box_distance to every wall prop):
+        # the four bm_lightstand2025 stands stand 1.6-1.7 m inside the dirt edge at (0.39, 61.5),
+        # (22.62, 23.45), (-30.23, 29.34) and (53.22, 55.84); at the paint's own centreline the
+        # north straight clears (0.39, 61.5) by 3.69 m and lane 1's east straight at x 50.9 would
+        # clear the mjlogoblackbanner row at x 53.67 by only 2.8 m. Pulling the pair 0.4 m in and
+        # centring it on the paint gives 4.49 / 4.50 m to the nearest stand and 4.7 m to the
+        # banner row, with 0.06 m of envelope relief (the west mound's skirt on the north straight).
+        # EVERY OTHER NUMBER IS FLAT: h 0.00, maxGrade 0.000, 0 boundary-band waypoints (the loop
+        # is 12-14 m inside the band on both aprons and 2.2-2.6 m inside it on the two straights),
+        # and the terrain is dead flat along the whole loop because the level puts its relief in
+        # the infield (the WEST MOUND x -7.5..8 / z 48..54, 1.22 m, and the CENTRE MOUNDS
+        # x 15..32 / z 31.5..46.5, 1.52 m) which this perimeter loop goes AROUND.
+        "oval": {"axis": "z", "a0": 38.4, "a1": 46.6, "s1": -25.3, "s2": 44.6, "R": 10.0,
+                 "shift": 4.2, "start": 0.5, "grid": 0.5},
         "laps": 2,
         "meta": True,
         "grade_report": True,
-        "route": "WMTAlbequerque2026R (Tingley Coliseum): a 107.5 x 46 m floor with sculpted "
-                 "mounds: the WEST MOUND (x -9.5..10, z 46..56, 0.68 m at x = 1) and the CENTRE "
-                 "MOUNDS (x 13.5..34, z 30..48.5, a 0.68 m plateau at z 32..38 and a 1.31 m one at "
-                 "z 41..46). The oval runs the long way round the field: SOUTH along x = 1 / 5.2 "
-                 "over the WEST MOUND, a 9 m corner at the south end, NORTH along x = 19 / 23.2 "
-                 "over the CENTRE MOUNDS, a 9 m corner at the north end, back to the "
-                 "START/FINISH line at (1, 34.5) - 5.1 m south and 1 m east of where it used to "
-                 "stand. Lane 1 is the same loop 4.2 m east, rotated half a lap, so it grids at "
-                 "(23.2, 50.5) heading north on the opposite side. RAMP ON BOTH STRAIGHTS: "
-                 "0.92 / 1.32 m on straight A and 1.09 / 0.96 m on straight B. The crush-car pile "
-                 "between the two mounds is driven OVER, not round: it is free bodies "
-                 "(src/crush.ts), not a wall. THE GRID IS FLAT: both slots measure 0.000 m of "
-                 "footprint relief (4.724 x 3.810 m tyre envelope, 9 samples), so src/racing.ts's "
-                 "flatness rule keeps BOTH authored slots and the grid shift is 0 m. Every number "
-                 "is measured in verify.",
+        "route": "WMTAlbequerque2026R (Tingley Coliseum): a 107.5 x 46 m floor (x -41..66.5, "
+                 "z 19.5..65.5) whose only relief is infield - the WEST MOUND (x -7.5..8, "
+                 "z 48..54, 1.22 m) and the CENTRE MOUNDS (x 15..32, z 31.5..46.5, a 0.68 m "
+                 "plateau and a 1.52 m one) - surrounded by the level's own painted perimeter "
+                 "circuit (decals.json BM_Dirt_Track, 5.5-6.5 m wide: south straight z 28.0, "
+                 "east straight x 46.7, north straight z 57.4, west straight x -23.2). THE COURSE "
+                 "IS THAT PERIMETER LOOP: START/FINISH on the flat WEST APRON at (-25.3, 42.5) "
+                 "heading south, a 10 m radius corner at the south-west end, EAST along the south "
+                 "straight at z 28.4 (the light stand at (22.62, 23.45) is 4.6 m south of it), a "
+                 "10 m corner at the south-east end, NORTH up the east straight at x 44.6 (the "
+                 "east banner row at x 53.67 is 4.7 m away, the utv at (63.53, 45.44) 17 m), a "
+                 "10 m corner at the north-east end, WEST along the north straight at z 56.6 "
+                 "(clearing the north light stand at (0.39, 61.5) by 4.49 m), and a 10 m corner at "
+                 "the north-west end back to the gate - one CLOSED lap of 179.0 m, run 2 times "
+                 "(357.9 m). Lane 1 is the same loop 4.2 m EAST, rotated half a lap, so it grids "
+                 "on the OPPOSITE SIDE at (48.8, 42.5) heading north: the grids are 74.1 m apart "
+                 "on opposite sides of the floor. THE TWO INFIELD MOUNDS ARE NOT CROSSED: this "
+                 "loop goes round the outside of the entire floor, which is what the perimeter "
+                 "paint lays out, so there is NO RAMP ON EITHER SIDE - the floor's only ramps are "
+                 "the two infield mounds the previous inner oval climbed (0.92 / 1.09 m and "
+                 "0.91 / 1.27 m of climb), and they are 3.9 m and 16 m inside this loop. Measured: "
+                 "envelope relief 0.06 m at worst, maxGrade 0.000, 10.0 m corners (8.85 / 8.97 m "
+                 "sampled) against the 5.32 m truck lock, 4.49 / 4.50 m clear of the nearest "
+                 "solid prop (the level's light stands), 0 boundary-band waypoints, both grid "
+                 "slots 0.000 m flat (grid shift 0). AI over the full 357.9 m: 38.96 / 39.03 / "
+                 "38.97 s, 0 respots, upY min 0.937, 0 boundary-band steps. Every number is "
+                 "measured in verify.",
     },
     "wmt-tacoma-2026-racing": {
         "lane_mode": "oval",
@@ -1253,35 +1318,63 @@ LAYOUTS = {
                  "along-path grade never leaves +-0.01 and the lanes never rise 3 cm.",
     },
     "atlanta-2009-racing": {
-        "lane_mode": "offset",
+        "lane_mode": "oval",
         "lane_width": 6.0,
-        "pose": (44.0, 34.4, 270.0),
-        "lane_offsets": (-3.0, 3.0),
-        # Around the atlanta09track prop: west along the south straight, a 19 m radius sweeper
-        # up the west corridor, a CHAMFERED north-west corner (two 45 deg / 10 m arcs and a
-        # 17 m diagonal) threading the gap between the prop and the NW dumpsters, then east
-        # along the north straight to the finish.
-        "cmds": [("S", 58.0), ("T", -90.0, 19.0), ("S", 24.4), ("T", -45.0, 10.0),
-                 ("S", 17.0), ("T", -45.0, 10.0), ("S", 31.4)],
-        "finish_line": {"a": [20.42, -28.02], "b": [20.42, -34.02], "headingDeg": 90.0,
-                        "width": 16.0},
+        # THE LOOP IS THE ARENA'S OUTSIDE CIRCUIT. The user: 'Atlanta 2009 racing should just go
+        # around the outside of the track the same as the arenas.' It used to be an OPEN offset
+        # layout: one centreline, two lanes 6 m apart, 1 lap, a separate start and finish, and
+        # lane 1 1.11x longer than lane 0 (166.81 m against 185.65 m) because an offset pair is
+        # 2*pi*half shorter on the inside. Now it is the same closed oval the arenas use: ONE
+        # gate, lane 1 congruent and rotated half a lap, both lanes 268.47 m of one lap - the
+        # same length to the centimetre, so the 1.11x imbalance is gone.
+        # WHAT SETS THE LOOP (measured, box_distance to all 31 wall props): the level lines its
+        # own rim with tarpeddumpster / banner rows, and THEY are what bounds the circuit - west
+        # x -45.3..-41.0 (dumpsters at (-43.5,-15.3), (-43.5,-7.9), (-43.1,-22.7) plus the banner
+        # row at x -41.9), south-west (-31.9,-35.3) and (-24.6,-36.9) (boxes reaching z -39.3),
+        # east x 73.3..77.6 (dumpsters at (75.8,7.3), (75.4,14.7), (75.8,-0.1)) and the north-east
+        # pair (56.9,27.0) and (64.2,25.4) (boxes across x 53..68 at z 22.8..29.4). The widest
+        # loop that clears all of them is s1 -36 / s2 62 with the legs at z -30 and 20: 268.5 m,
+        # 4.70 / 4.96 m of solid clearance, 0 boundary-band waypoints (the floor is 139 x 91.5 m,
+        # so the loop is 15-20 m inside the soft boundary), 14.07 / 14.11 m min radius.
+        # R 16, NOT 12: the first authored candidate (s1 -38 / s2 66 / R 12, a 287.4 m lap) put
+        # the AI on its side on the west straight - upY min 0.127, minSpeed -7.5 m/s, 13.0 m/s
+        # into a 12 m corner - and R 16 widens every corner while pulling the loop 2 m inside the
+        # dumpster rows: the same run then measured upY min 0.928, 0 respots, 26.13 s.
+        # NO RAMP ON EITHER SIDE and that is the floor: the level's relief is all infield (hmax
+        # 3.85 m over the centre - the BM_TrackPaint_ATL09VanStackA/B, BusStack and Stepup
+        # features at x -20..35, z -13..15), and the outside line goes ROUND them. The only
+        # relief the loop touches is 0.61 / 0.50 m of the van-stack skirt where the north leg
+        # crosses x -8..4 at z 20 - a 7 degree lean, not a jump.
+        "oval": {"axis": "z", "a0": -14.0, "a1": 4.0, "s1": -36.0, "s2": 62.0, "R": 16.0,
+                 "shift": 4.2, "start": 0.5, "grid": 0.5},
+        "laps": 1,
         "meta": True,
         "grade_report": True,
-        "route": "Atlanta2009racing has no DragTriggers gates; its own racing lanes are the "
-                 "TrackPaint ribbons BM_TrackPaint_ATL09RacingLaneA/B, which run north-south 34 m "
-                 "apart (x = -2.7 and x = 31.5) OVER the 54.9 x 46.5 m atlanta09track prop - and "
-                 "the whole field under it is flat 0.15 m dirt, so the course is authored on the "
-                 "flat apron around that prop. Start on the south straight at (44, 31.4) heading "
-                 "west -> 58 m west along z = 34.4 (the level's own startpole at (-13.2, 34.4) "
-                 "stands in the 6 m gap between the lanes) -> 19 m radius sweeper at the "
-                 "south-west corner up into the west corridor at x = -33 (the prop's west face is "
-                 "x = -13.5, the level's dumpster row is x = -41..-45) -> north 24 m -> the "
-                 "north-west corner is a CHAMFER, two 45 degree sweeps of 10 m radius joined by a "
-                 "17 m diagonal, thread the 15 m gap between the prop's north-west corner and the "
-                 "NW dumpster/banner stack -> east along the north straight at z = -31 -> FINISH "
-                 "at x = +20.4 on the north straight, with 20 m of north straight left as "
-                 "run-off. Two lanes 6 m apart, lap 166.8 m, corner radii 19/16 m on the sweeper "
-                 "and 7/13 m on the chamfer, max grade 0.09, prop clearance 2.9 m.",
+        "route": "Atlanta2009racing has no DragTriggers gates; the level's start and finish are "
+                 "the startpole (-13.20, 34.37) and the finishpole (14.93, -45.41) at the south "
+                 "edge, 2.8-3.0 m tall, both well outside this circuit. Its own racing paint "
+                 "(BM_TrackPaint_ATL09RacingLaneA at x -2.7, z 12.6..23.8 and LaneB at x 31.5, "
+                 "z -26.7..-15.9, 11.5 m wide) marks the two straights of the level's INFIELD "
+                 "course over the bus and van stacks - the course the earlier open offset layout "
+                 "followed. THE AUTHORED COURSE IS THE OUTSIDE CIRCUIT ROUND THOSE FEATURES: a "
+                 "CLOSED oval with START/FINISH on the flat WEST APRON at (-36.0, -5.0) heading "
+                 "south, a 16 m radius corner at the south-west end, EAST along the south "
+                 "straight at z -30, a 16 m corner at the south-east end, NORTH up the east "
+                 "straight at x 62 (lane 1 at x 66.2), a 16 m corner at the north-east end, WEST "
+                 "along the north straight at z 20, and a 16 m corner at the north-west end back "
+                 "to the gate - one CLOSED lap of 268.47 m, run once (1 lap, the same lap count "
+                 "the open layout ran, but 1.6x the distance: 268.47 m against 166.81 m). Lane 1 "
+                 "is the same loop 4.2 m EAST, rotated half a lap, so it grids on the OPPOSITE "
+                 "SIDE at (66.2, -5.0) heading north: the grids are 102.2 m apart at 180.0 deg, "
+                 "both on 0.000 m of footprint relief (grid shift 0). THE TWO LANES ARE THE SAME "
+                 "LENGTH TO THE CENTIMETRE (268.47 / 268.47 m). Measured: 4.70 / 4.96 m clear of "
+                 "the nearest solid prop (the level's tarpeddumpsters), 14.07 / 14.11 m min "
+                 "radius against the 5.32 m lock, 0 boundary-band waypoints, max grade 0.43 / "
+                 "0.46, envelope relief 0.61 / 0.50 m at worst (the van-stack skirt under the "
+                 "north leg). The lane does cross parked crush cars (minCrushCarM -0.49 / -0.69) "
+                 "- the level scatters 28 of them - which are free bodies a monster truck drives "
+                 "over (src/crush.ts), not walls. AI over the full 268.5 m: 26.13 s, 0 respots, "
+                 "upY min 0.928, 0 boundary-band steps. Every number is measured in verify.",
     },
     "atlanta-25-freestyle": {
         "lane_mode": "offset",

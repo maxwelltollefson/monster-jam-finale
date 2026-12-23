@@ -6,181 +6,317 @@
    "side": "left",
    "waypoints": [
     [
-     -39.0,
-     -97.06
+     -30.85,
+     -97.4
     ],
     [
-     -39.0,
-     -95.05
+     -30.85,
+     -95.41
     ],
     [
-     -39.0,
-     -93.04
+     -30.85,
+     -93.42
     ],
     [
-     -38.99,
-     -91.04
+     -30.63,
+     -91.45
     ],
     [
-     -38.72,
-     -89.05
+     -30.0,
+     -89.57
     ],
     [
-     -38.06,
-     -87.16
+     -28.99,
+     -87.86
     ],
     [
-     -37.03,
-     -85.44
+     -27.66,
+     -86.4
     ],
     [
-     -35.68,
-     -83.96
+     -26.04,
+     -85.24
     ],
     [
-     -34.07,
-     -82.78
+     -24.22,
+     -84.45
     ],
     [
-     -32.25,
-     -81.94
+     -22.28,
+     -84.05
     ],
     [
-     -30.3,
-     -81.49
+     -20.3,
+     -84.0
     ],
     [
-     -28.3,
-     -81.42
+     -18.31,
+     -84.0
     ],
     [
-     -26.33,
-     -81.76
+     -16.32,
+     -84.0
     ],
     [
-     -24.46,
-     -82.49
+     -14.33,
+     -84.0
     ],
     [
-     -22.78,
-     -83.57
+     -12.34,
+     -84.0
     ],
     [
-     -21.34,
-     -84.97
+     -10.36,
+     -84.0
     ],
     [
-     -20.21,
-     -86.62
+     -8.37,
+     -84.0
     ],
     [
-     -19.44,
-     -88.47
+     -6.38,
+     -84.0
     ],
     [
-     -19.05,
-     -90.43
+     -4.39,
+     -84.0
     ],
     [
-     -19.0,
-     -92.44
+     -2.41,
+     -84.0
     ],
     [
-     -19.0,
-     -94.44
+     -0.42,
+     -84.0
     ],
     [
-     -19.0,
-     -96.45
+     1.57,
+     -84.0
     ],
     [
-     -19.0,
-     -98.46
+     3.56,
+     -84.0
     ],
     [
-     -19.01,
-     -100.46
+     5.54,
+     -84.0
     ],
     [
-     -19.28,
-     -102.45
+     7.53,
+     -84.0
     ],
     [
-     -19.94,
+     9.52,
+     -84.0
+    ],
+    [
+     11.51,
+     -84.0
+    ],
+    [
+     13.5,
+     -84.0
+    ],
+    [
+     15.48,
+     -84.0
+    ],
+    [
+     17.47,
+     -84.01
+    ],
+    [
+     19.44,
+     -84.28
+    ],
+    [
+     21.3,
+     -84.96
+    ],
+    [
+     22.99,
+     -86.0
+    ],
+    [
+     24.42,
+     -87.38
+    ],
+    [
+     25.53,
+     -89.02
+    ],
+    [
+     26.28,
+     -90.86
+    ],
+    [
+     26.63,
+     -92.81
+    ],
+    [
+     26.65,
+     -94.8
+    ],
+    [
+     26.65,
+     -96.79
+    ],
+    [
+     26.65,
+     -98.78
+    ],
+    [
+     26.43,
+     -100.75
+    ],
+    [
+     25.8,
+     -102.63
+    ],
+    [
+     24.79,
      -104.34
     ],
     [
-     -20.97,
-     -106.06
+     23.46,
+     -105.8
     ],
     [
-     -22.31,
-     -107.54
+     21.84,
+     -106.96
     ],
     [
-     -23.93,
-     -108.72
+     20.03,
+     -107.75
     ],
     [
-     -25.75,
-     -109.56
+     18.08,
+     -108.15
     ],
     [
-     -27.7,
-     -110.01
+     16.1,
+     -108.2
     ],
     [
-     -29.7,
-     -110.08
+     14.11,
+     -108.2
     ],
     [
-     -31.67,
-     -109.74
+     12.12,
+     -108.2
     ],
     [
-     -33.54,
-     -109.01
+     10.13,
+     -108.2
     ],
     [
-     -35.22,
-     -107.93
+     8.14,
+     -108.2
     ],
     [
-     -36.66,
-     -106.53
+     6.16,
+     -108.2
     ],
     [
-     -37.79,
-     -104.88
+     4.17,
+     -108.2
     ],
     [
-     -38.56,
-     -103.03
+     2.18,
+     -108.2
     ],
     [
-     -38.95,
-     -101.07
+     0.19,
+     -108.2
     ],
     [
-     -39.0,
-     -99.06
+     -1.79,
+     -108.2
     ],
     [
-     -39.0,
-     -97.06
+     -3.78,
+     -108.2
+    ],
+    [
+     -5.77,
+     -108.2
+    ],
+    [
+     -7.76,
+     -108.2
+    ],
+    [
+     -9.74,
+     -108.2
+    ],
+    [
+     -11.73,
+     -108.2
+    ],
+    [
+     -13.72,
+     -108.2
+    ],
+    [
+     -15.71,
+     -108.2
+    ],
+    [
+     -17.7,
+     -108.2
+    ],
+    [
+     -19.68,
+     -108.2
+    ],
+    [
+     -21.67,
+     -108.19
+    ],
+    [
+     -23.64,
+     -107.92
+    ],
+    [
+     -25.5,
+     -107.24
+    ],
+    [
+     -27.19,
+     -106.2
+    ],
+    [
+     -28.61,
+     -104.82
+    ],
+    [
+     -29.73,
+     -103.18
+    ],
+    [
+     -30.48,
+     -101.34
+    ],
+    [
+     -30.82,
+     -99.39
+    ],
+    [
+     -30.85,
+     -97.4
     ]
    ],
    "start": [
-    -39.0,
-    -97.06,
+    -30.85,
+    -97.4,
     0.0
    ],
    "gateHeadingDeg": 0.0,
    "finish": [
-    -39.0,
-    -97.06
+    -30.85,
+    -97.4
    ],
-   "length": 80.13,
+   "length": 146.98,
    "closed": true,
    "width": 6.0
   },
@@ -189,193 +325,325 @@
    "side": "right",
    "waypoints": [
     [
-     -14.8,
-     -94.44
+     30.85,
+     -94.8
+    ],
+    [
+     30.85,
+     -96.81
+    ],
+    [
+     30.84,
+     -98.83
+    ],
+    [
+     30.6,
+     -100.82
+    ],
+    [
+     29.94,
+     -102.72
+    ],
+    [
+     28.9,
+     -104.44
+    ],
+    [
+     27.52,
+     -105.9
+    ],
+    [
+     25.86,
+     -107.04
+    ],
+    [
+     24.0,
+     -107.8
+    ],
+    [
+     22.02,
+     -108.16
+    ],
+    [
+     20.01,
+     -108.2
+    ],
+    [
+     18.0,
+     -108.2
+    ],
+    [
+     15.98,
+     -108.2
+    ],
+    [
+     13.97,
+     -108.2
+    ],
+    [
+     11.96,
+     -108.2
+    ],
+    [
+     9.94,
+     -108.2
+    ],
+    [
+     7.93,
+     -108.2
+    ],
+    [
+     5.92,
+     -108.2
+    ],
+    [
+     3.9,
+     -108.2
+    ],
+    [
+     1.89,
+     -108.2
+    ],
+    [
+     -0.12,
+     -108.2
+    ],
+    [
+     -2.14,
+     -108.2
+    ],
+    [
+     -4.15,
+     -108.2
+    ],
+    [
+     -6.16,
+     -108.2
+    ],
+    [
+     -8.18,
+     -108.2
+    ],
+    [
+     -10.19,
+     -108.2
+    ],
+    [
+     -12.2,
+     -108.2
+    ],
+    [
+     -14.22,
+     -108.2
+    ],
+    [
+     -16.23,
+     -108.2
+    ],
+    [
+     -18.24,
+     -108.09
+    ],
+    [
+     -20.19,
+     -107.65
+    ],
+    [
+     -22.01,
+     -106.8
+    ],
+    [
+     -23.61,
+     -105.6
+    ],
+    [
+     -24.92,
+     -104.08
+    ],
+    [
+     -25.87,
+     -102.32
+    ],
+    [
+     -26.44,
+     -100.4
+    ],
+    [
+     -26.64,
+     -98.41
+    ],
+    [
+     -26.65,
+     -96.39
+    ],
+    [
+     -26.65,
+     -94.38
+    ],
+    [
+     -26.53,
+     -92.37
+    ],
+    [
+     -26.08,
+     -90.42
+    ],
+    [
+     -25.23,
+     -88.61
+    ],
+    [
+     -24.02,
+     -87.01
+    ],
+    [
+     -22.5,
+     -85.71
+    ],
+    [
+     -20.74,
+     -84.76
+    ],
+    [
+     -18.81,
+     -84.2
+    ],
+    [
+     -16.82,
+     -84.02
     ],
     [
      -14.8,
-     -96.45
+     -84.0
     ],
     [
-     -14.8,
-     -98.45
+     -12.79,
+     -84.0
     ],
     [
-     -14.81,
-     -100.45
+     -10.78,
+     -84.0
     ],
     [
-     -15.08,
-     -102.44
+     -8.76,
+     -84.0
     ],
     [
-     -15.74,
-     -104.33
+     -6.75,
+     -84.0
     ],
     [
-     -16.76,
-     -106.05
+     -4.74,
+     -84.0
     ],
     [
-     -18.11,
-     -107.53
+     -2.72,
+     -84.0
     ],
     [
-     -19.73,
-     -108.72
+     -0.71,
+     -84.0
     ],
     [
-     -21.55,
-     -109.56
+     1.3,
+     -84.0
     ],
     [
-     -23.5,
-     -110.01
+     3.32,
+     -84.0
     ],
     [
-     -25.5,
-     -110.08
+     5.33,
+     -84.0
     ],
     [
-     -27.47,
-     -109.74
+     7.34,
+     -84.0
     ],
     [
-     -29.34,
-     -109.01
+     9.36,
+     -84.0
     ],
     [
-     -31.02,
-     -107.93
+     11.37,
+     -84.0
     ],
     [
-     -32.46,
-     -106.53
+     13.38,
+     -84.0
     ],
     [
-     -33.59,
-     -104.87
+     15.4,
+     -84.0
     ],
     [
-     -34.36,
-     -103.03
+     17.41,
+     -84.0
     ],
     [
-     -34.75,
-     -101.06
+     19.43,
+     -84.0
     ],
     [
-     -34.8,
-     -99.06
+     21.44,
+     -84.01
     ],
     [
-     -34.8,
-     -97.06
+     23.44,
+     -84.25
     ],
     [
-     -34.8,
-     -95.05
+     25.34,
+     -84.9
     ],
     [
-     -34.8,
-     -93.05
+     27.06,
+     -85.93
     ],
     [
-     -34.79,
-     -91.05
+     28.53,
+     -87.3
     ],
     [
-     -34.52,
-     -89.06
+     29.68,
+     -88.95
     ],
     [
-     -33.86,
-     -87.17
+     30.45,
+     -90.81
     ],
     [
-     -32.84,
-     -85.45
+     30.82,
+     -92.79
     ],
     [
-     -31.49,
-     -83.97
-    ],
-    [
-     -29.87,
-     -82.78
-    ],
-    [
-     -28.05,
-     -81.94
-    ],
-    [
-     -26.1,
-     -81.49
-    ],
-    [
-     -24.1,
-     -81.42
-    ],
-    [
-     -22.13,
-     -81.76
-    ],
-    [
-     -20.26,
-     -82.49
-    ],
-    [
-     -18.57,
-     -83.57
-    ],
-    [
-     -17.14,
-     -84.97
-    ],
-    [
-     -16.01,
-     -86.63
-    ],
-    [
-     -15.24,
-     -88.47
-    ],
-    [
-     -14.85,
-     -90.44
-    ],
-    [
-     -14.8,
-     -92.44
-    ],
-    [
-     -14.8,
-     -94.44
+     30.85,
+     -94.8
     ]
    ],
    "start": [
-    -14.8,
-    -94.44,
+    30.85,
+    -94.8,
     180.0
    ],
    "gateHeadingDeg": 0.0,
    "finish": [
-    -14.8,
-    -94.44
+    30.85,
+    -94.8
    ],
-   "length": 80.13,
+   "length": 146.78,
    "closed": true,
    "width": 6.0
   }
  ],
  "startLine": {
   "a": [
-   -39.0,
-   -97.06
+   -30.85,
+   -97.4
   ],
   "b": [
-   -34.8,
-   -97.06
+   -26.65,
+   -97.4
   ],
   "headingDeg": 0.0,
   "width": 14.2,
@@ -388,12 +656,12 @@
  },
  "finishLine": {
   "a": [
-   -39.0,
-   -97.06
+   -30.85,
+   -97.4
   ],
   "b": [
-   -34.8,
-   -97.06
+   -26.65,
+   -97.4
   ],
   "headingDeg": 0.0,
   "width": 14.2,
@@ -404,58 +672,58 @@
   ],
   "note": "authored START/FINISH gate: the oval is a closed circuit, so the start line and the finish line are the SAME line across both lanes. The two GRID slots are NOT both on it - lane 1 starts half a lap away on the opposite side of the oval (see gridOffsetM), which is how a Monster Jam race is started"
  },
- "lapLength": 80.13,
+ "lapLength": 146.98,
  "laps": 2,
- "raceDistance": 160.26,
+ "raceDistance": 293.96,
  "spawns": [
   {
    "lane": 0,
-   "x": -39.0,
-   "z": -97.06,
+   "x": -30.85,
+   "z": -97.4,
    "headingDeg": 0.0,
    "gateHeadingDeg": 0.0
   },
   {
    "lane": 1,
-   "x": -14.8,
-   "z": -94.44,
+   "x": 30.85,
+   "z": -94.8,
    "headingDeg": 180.0,
    "gateHeadingDeg": 0.0
   }
  ],
  "method": "authored",
- "route": "Sunrise2026 (the zip's RACING layout - info.json: 'Sunrise, FL - Racing - 2026 Custom') has NO DragTriggers group at all, so nothing can be derived. Floor: a 97 x 35.5 m pad (x -45.5..51.5, z -113.5..-78) with ONE sculpted island (x -10.5..13.5, z -106.2..-84.9, 1.47 m plateau, the 8-pack blue ramp, tires, pipes and one crush car on it) and dead-flat dirt everywhere else. The course is a CLOSED TWO-LANE OVAL in the WEST APRON, west of the island: straights running NORTH-SOUTH at x = -39 / -34.2 (lane 0 / lane 1) and x = -19 / -14.8, 20 m apart, with 10 m corners at the north and south ends (loop z extent -110.1..-81.4). Lane 1 is the same loop 4.2 m EAST, rotated half a lap, so the trucks grid on OPPOSITE SIDES: lane 0 at (-39, -97.06) heading south, lane 1 at (-14.8, -94.44) heading north. 2 laps of 80.13 m = 160.3 m each - the same race distance the old 1-lap 160.38 m layout ran. EVERY METRE OF BOTH LANES IS FLAT DIRT: footprint relief 0.000 m at both grid slots and along the whole loop, so src/racing.ts's flatness rule keeps the authored slots (grid shift 0 m). Min radius 8.9 m against the truck's 5.32 m lock and an 8.0 m target, 11.8 / 7.6 m clear of the level's own props (all of them flush with the island top, so minClearanceM reads 999.0 and the real distances are in minLowPropM) and 34.3-38.5 m clear of its one crush car, and both lanes the same length to the centimetre (they are congruent copies of one loop - the old offset pair made lane 1 24 % longer). NO RAMP ON EITHER STRAIGHT, and that is the floor's doing rather than a regression: this level has no ramp anywhere except the 1.47 m island, and a 4.2 m lane pair cannot straddle it (one lane would sit on its bank) - the island stays the infield centrepiece the level painted it as (its own BM_Dirt_Track ribbons lap the island, x -26..33 / z -111..-82), which is also why the racing line is out on the flat west apron and not on the island's paint.",
+ "route": "Sunrise2026 (the zip's RACING layout - info.json 'Sunrise, FL - Racing - 2026 Custom'; the art folder is Amerant Bank Arena) has NO DragTriggers group at all, so nothing can be derived and the whole course is authored. Floor: a 97 x 35.5 m dirt pad (x -45.5..51.5, z -113.5..-78) with ONE sculpted island in the middle - x -10.5..14.5, z -106.4..-86.0 at its widest, a 1.47 m plateau over the centre block, 1.98 m on the west lobe and 0.87 m on the east, carrying the level's 8-pack blue ramp, tires, pipes and one crush car - and dead-flat dirt (h = 0.00) everywhere else. THE COURSE LAPS THE ISLAND, on the loop the level itself paints: its decals.json BM_Dirt_Track / BM_Dirt_Smooth ribbons (6-8 m wide) lay a west straight at x -32..-24, an east straight at x 26..36, a north connector at z -108.5..-110 and a south connector at z -83. Lane 0 is that loop: START/FINISH on the flat WEST APRON at (-30.85, -97.4) heading south, 5.2 m of straight into a 9.5 m radius south-west corner, EAST along the south rim at z -84.0, a 9.5 m south-east corner, NORTH up the east apron at x 26.65, a 9.5 m north-east corner, WEST along the north rim at z -108.2, and a 9.5 m north-west corner back to the gate - one CLOSED lap of 146.98 m, run 2 times (293.96 m). Lane 1 is the same loop 4.2 m EAST, rotated half a lap, so it grids on the OPPOSITE SIDE at (30.85, -94.8) heading north: the two grids are 61.75 m apart at 179.7 deg and the lanes are the same length to 0.40 m (146.98 / 146.78). THE PAIR IS 4.2 m APART ON THE TWO APRONS, where there is 28-30 m of flat dirt, and COLLINEAR ON THE TWO RIM LEGS: the north rim is 5.1 m wide (the boundary's limit line at -111.1 to the island's foot at -106.0) and the south rim 5.6 m, neither of which can hold two 3.81 m trucks side by side - the previous pass measured exactly that and wrongly gave up on the island, because it measured the two lanes STACKED AT ONE POINT. A pure +X shift puts them on the same rim line 4.2 m apart ALONG it instead, so both trucks still drive the same lap and the pair is side by side on both straights and at the gate. Measured: the tyre envelope never sees more than 0.11 m of relief (the island's south toe under the outside tyre on the south leg, 1.6 deg of lean), both lane centres stay off the island and inside the limit line for the whole lap, both grid slots are 0.000 m flat so src/racing.ts keeps the authored slots (grid shift 0 m), the corners are 9.5 m (8.41 / 8.40 m sampled) against the 5.32 m truck lock, and the solid-prop clearance is 999 / 999 because this floor has NO wall prop at all - all 6 placements are flush with the island top and 3.30 / 3.27 m from the lanes - with its one crush car 4.29 / 6.81 m away. NO RAMP ON EITHER SIDE, and that is the floor rather than a choice: outside the island the terrain is exactly 0.00 m at every one of its 14040 height samples, so the level has no jump-like feature except the island itself - whose east and west flanks are 0.33 grade and drivable while its north and south faces are 1.4-1.5 grade, a wall that IS the rim's inner edge. AI over the full 293.6 m: 31.85 / 31.91 / 31.88 s, 0 respots, upY min 0.962. Every number is measured in verify.",
  "verify": {
   "lane0": {
-   "waypoints": 41,
-   "lengthM": 80.13,
+   "waypoints": 75,
+   "lengthM": 146.98,
    "terrainMinM": 0.0,
    "terrainMaxM": 0.0,
    "maxGrade": 0.0,
    "minClearanceM": 999.0,
    "offDirt": 0,
-   "minRadiusM": 8.91,
+   "minRadiusM": 8.41,
    "levelGates": {}
   },
   "lane1": {
-   "waypoints": 41,
-   "lengthM": 80.13,
+   "waypoints": 74,
+   "lengthM": 146.78,
    "terrainMinM": 0.0,
    "terrainMaxM": 0.0,
    "maxGrade": 0.0,
    "minClearanceM": 999.0,
    "offDirt": 0,
-   "minRadiusM": 8.88,
+   "minRadiusM": 8.4,
    "levelGates": {}
   },
   "minClearanceNote": "minClearanceM is the lane centreline's distance to the nearest SOLID PROP that STANDS UP out of the dirt (a Jolt collider the truck cannot drive through: 0.5 m or more above the terrain under it, see wall_vs_bump in tools/build_race_lanes.py); 999 means there is no such prop in reach (sunrise-2026-racing's only props are its island's blue ramp, tires and pipes, all flush with the 1.47 m island top - their distances are in minLowPropM); minCrushCarM is the same for the crush cars, which are free bodies the truck is meant to drive over (src/crush.ts) and which therefore never gate a lane, and minLowPropM is the same for the level's own furniture that is planted flush with or under the dirt (Fargo's two pipes lie 0.13 m under the lip of the 0.91 m table-top) - a kerb the truck rolls over, not a wall",
   "minCrushCarM": {
-   "lane0": 38.46,
-   "lane1": 34.26
+   "lane0": 4.29,
+   "lane1": 6.81
   },
   "minLowPropM": {
-   "lane0": 11.82,
-   "lane1": 7.62
+   "lane0": 3.3,
+   "lane1": 3.27
   },
   "laneSeparationM": {
    "min": 4.2,
@@ -465,18 +733,18 @@
   "minRadiusTarget": 8.0,
   "truckLockRadiusM": 5.32,
   "grid": {
-   "gridOffsetM": 40.06,
+   "gridOffsetM": 73.49,
    "gridOffsetFrac": 0.5,
    "lane0Spawn": [
-    -39.0,
-    -97.06
+    -30.85,
+    -97.4
    ],
    "lane1Spawn": [
-    -14.8,
-    -94.44
+    30.85,
+    -94.8
    ],
-   "spawnDistanceM": 24.34,
-   "spawnAngleDeg": 177.9,
+   "spawnDistanceM": 61.75,
+   "spawnAngleDeg": 179.7,
    "note": "the two grid slots sit on OPPOSITE SIDES of the oval (half a lap apart), which is how a Monster Jam two-truck race is started; both lanes are the same length and both run `laps` laps, so the race distance is identical. The START==FINISH gate across both lanes stays the one line at the start/finish (startLine == finishLine): see startLine.b"
   },
   "rampClimb": {
@@ -504,8 +772,8 @@
    },
    "loopClosed": true,
    "laps": 2,
-   "cornerRadiusM": 10.0,
-   "straightSpanM": 20.0,
+   "cornerRadiusM": 9.5,
+   "straightSpanM": 57.5,
    "laneShiftM": [
     4.2,
     0.0
@@ -534,7 +802,7 @@
    }
   }
  },
- "laneSeparationM": 24.34,
+ "laneSeparationM": 61.75,
  "generatedBy": "tools/build_race_lanes.py",
  "methodNote": "lanes AUTHORED by hand (tools/build_race_lanes.py) as a Monster Jam two-lane ARENA OVAL: ONE closed loop laid as two straights and four corners of an explicit radius, with lane 1 the same loop translated sideways by 4.2 m so both lanes are the same length. THE TWO TRUCKS START ON OPPOSITE SIDES OF THE TRACK, the way a Monster Jam race is started: lane 1's waypoints are the loop ROTATED half a lap (rotate_closed), so its grid slot is the far side of the oval, and both lanes run `laps` = 2 laps from their own grid to their own finish - the same race distance for both. The START line and the FINISH line are the SAME gate across both lanes at the start/finish (`startLine` == `finishLine`, `lanes[].closed` is true, which src/racing.ts honours): lane 0 crosses it at the end of its 2 laps, lane 1 crosses it at its own start/finish point half a lap round (src/racing.ts tests the shared plane AND each lane's own finish plane, gated on 90% of the lane's own length, so a half-lap head start cannot steal the heat). The two straights are laid ON the level's own sculpted dirt ramps where the floor allows; the drivable dirt, the ramp climbs, the grades, the corner radii, the solid-prop clearance and the grid offset are all measured back into verify. tools/import_track.py will not replace a layout whose method is 'authored', so a re-import cannot undo this route.",
  "source": "Sunrise2026",
