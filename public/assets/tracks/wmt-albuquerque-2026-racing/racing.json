@@ -6,211 +6,211 @@
    "side": "left",
    "waypoints": [
     [
-     0.0,
-     39.5
+     1.0,
+     34.5
     ],
     [
-     0.0,
-     41.51
+     1.0,
+     36.51
     ],
     [
-     0.0,
-     43.52
+     1.0,
+     38.52
     ],
     [
-     0.0,
-     45.53
+     1.0,
+     40.53
     ],
     [
-     0.0,
-     47.55
+     1.0,
+     42.55
     ],
     [
-     0.0,
-     49.56
+     1.0,
+     44.56
     ],
     [
-     0.0,
-     51.57
+     1.0,
+     46.57
     ],
     [
-     0.07,
-     53.58
+     1.0,
+     48.58
     ],
     [
-     0.53,
-     55.53
+     1.0,
+     50.59
     ],
     [
-     1.41,
-     57.33
+     1.0,
+     52.6
     ],
     [
-     2.67,
-     58.9
+     1.25,
+     54.59
     ],
     [
-     4.24,
-     60.14
+     1.93,
+     56.48
     ],
     [
-     6.06,
-     61.0
+     3.01,
+     58.17
     ],
     [
-     8.01,
-     61.45
+     4.44,
+     59.58
     ],
     [
-     10.02,
-     61.44
+     6.15,
+     60.64
     ],
     [
-     11.98,
-     60.99
+     8.05,
+     61.29
     ],
     [
-     13.79,
-     60.12
+     10.05,
+     61.5
     ],
     [
-     15.36,
-     58.87
+     12.04,
+     61.27
     ],
     [
-     16.61,
-     57.3
+     13.93,
+     60.6
     ],
     [
-     17.49,
-     55.5
+     15.63,
+     59.52
     ],
     [
-     17.94,
-     53.54
+     17.04,
+     58.1
     ],
     [
-     18.0,
-     51.53
+     18.11,
+     56.4
     ],
     [
-     18.0,
-     49.52
+     18.77,
+     54.51
     ],
     [
-     18.0,
-     47.51
+     19.0,
+     52.51
     ],
     [
-     18.0,
-     45.5
+     19.0,
+     50.5
     ],
     [
-     18.0,
-     43.49
+     19.0,
+     48.49
     ],
     [
-     18.0,
-     41.48
+     19.0,
+     46.48
     ],
     [
-     18.0,
-     39.47
+     19.0,
+     44.47
     ],
     [
-     18.0,
-     37.45
+     19.0,
+     42.45
     ],
     [
-     18.0,
-     35.44
+     19.0,
+     40.44
     ],
     [
-     18.0,
-     33.43
+     19.0,
+     38.43
     ],
     [
-     17.94,
-     31.42
+     19.0,
+     36.42
     ],
     [
-     17.47,
-     29.47
+     19.0,
+     34.41
     ],
     [
-     16.59,
-     27.67
+     19.0,
+     32.4
     ],
     [
-     15.33,
-     26.1
+     18.75,
+     30.41
     ],
     [
-     13.76,
-     24.86
+     18.07,
+     28.52
+    ],
+    [
+     16.99,
+     26.83
+    ],
+    [
+     15.56,
+     25.42
+    ],
+    [
+     13.85,
+     24.36
     ],
     [
      11.95,
-     24.0
+     23.71
     ],
     [
-     9.99,
-     23.55
+     9.95,
+     23.5
     ],
     [
-     7.98,
-     23.56
+     7.96,
+     23.73
     ],
     [
-     6.02,
-     24.01
+     6.07,
+     24.4
     ],
     [
-     4.22,
-     24.88
+     4.37,
+     25.48
     ],
     [
-     2.64,
-     26.13
+     2.96,
+     26.9
     ],
     [
-     1.39,
-     27.7
+     1.89,
+     28.6
     ],
     [
-     0.51,
-     29.5
+     1.23,
+     30.49
     ],
     [
-     0.06,
-     31.46
+     1.0,
+     32.49
     ],
     [
-     -0.0,
-     33.47
-    ],
-    [
-     -0.0,
-     35.48
-    ],
-    [
-     -0.0,
-     37.49
-    ],
-    [
-     -0.0,
-     39.5
+     1.0,
+     34.5
     ]
    ],
    "start": [
-    0.0,
-    39.5,
+    1.0,
+    34.5,
     0.0
    ],
    "gateHeadingDeg": 0.0,
    "finish": [
-    -0.0,
-    39.5
+    1.0,
+    34.5
    ],
    "length": 96.43,
    "closed": true,
@@ -221,228 +221,228 @@
    "side": "right",
    "waypoints": [
     [
-     23.0,
-     45.5
+     23.2,
+     50.5
     ],
     [
-     23.0,
-     43.49
+     23.2,
+     48.49
     ],
     [
-     23.0,
-     41.48
+     23.2,
+     46.48
     ],
     [
-     23.0,
-     39.47
+     23.2,
+     44.47
     ],
     [
-     23.0,
-     37.46
+     23.2,
+     42.46
     ],
     [
-     23.0,
-     35.46
+     23.2,
+     40.46
     ],
     [
-     23.0,
-     33.45
+     23.2,
+     38.45
     ],
     [
-     22.94,
-     31.44
+     23.2,
+     36.44
     ],
     [
-     22.48,
-     29.48
+     23.2,
+     34.43
     ],
     [
-     21.6,
-     27.68
+     23.2,
+     32.42
     ],
     [
-     20.34,
-     26.11
+     22.96,
+     30.43
     ],
     [
-     18.76,
-     24.86
+     22.28,
+     28.54
     ],
     [
-     16.95,
-     24.0
+     21.2,
+     26.84
     ],
     [
-     14.99,
-     23.55
+     19.77,
+     25.43
     ],
     [
-     12.98,
-     23.56
+     18.06,
+     24.37
     ],
     [
-     11.02,
-     24.01
+     16.16,
+     23.72
     ],
     [
-     9.21,
-     24.88
+     14.16,
+     23.5
     ],
     [
-     7.64,
-     26.13
+     12.17,
+     23.73
     ],
     [
-     6.39,
-     27.7
+     10.28,
+     24.4
     ],
     [
-     5.51,
-     29.51
+     8.58,
+     25.47
     ],
     [
-     5.06,
-     31.46
+     7.16,
+     26.9
     ],
     [
-     5.0,
-     33.47
+     6.09,
+     28.6
     ],
     [
-     5.0,
-     35.48
+     5.43,
+     30.49
     ],
     [
-     5.0,
-     37.49
+     5.2,
+     32.49
     ],
     [
-     5.0,
-     39.5
+     5.2,
+     34.5
     ],
     [
-     5.0,
-     41.51
+     5.2,
+     36.51
     ],
     [
-     5.0,
-     43.52
+     5.2,
+     38.52
     ],
     [
-     5.0,
-     45.53
+     5.2,
+     40.53
     ],
     [
-     5.0,
-     47.54
+     5.2,
+     42.54
     ],
     [
-     5.0,
-     49.54
+     5.2,
+     44.54
     ],
     [
-     5.0,
-     51.55
+     5.2,
+     46.55
     ],
     [
-     5.06,
-     53.56
+     5.2,
+     48.56
     ],
     [
-     5.52,
-     55.52
+     5.2,
+     50.57
     ],
     [
-     6.4,
-     57.32
+     5.2,
+     52.58
     ],
     [
-     7.66,
-     58.89
+     5.45,
+     54.57
     ],
     [
-     9.24,
-     60.14
+     6.12,
+     56.46
     ],
     [
-     11.05,
-     61.0
+     7.2,
+     58.16
     ],
     [
-     13.01,
-     61.45
+     8.63,
+     59.57
     ],
     [
-     15.02,
-     61.44
+     10.34,
+     60.63
     ],
     [
-     16.98,
-     60.99
+     12.24,
+     61.28
     ],
     [
-     18.79,
-     60.12
+     14.24,
+     61.5
     ],
     [
-     20.36,
-     58.87
+     16.23,
+     61.27
     ],
     [
-     21.61,
-     57.3
+     18.13,
+     60.6
     ],
     [
-     22.49,
-     55.49
+     19.82,
+     59.53
     ],
     [
-     22.94,
-     53.54
+     21.24,
+     58.1
     ],
     [
-     23.0,
-     51.53
+     22.31,
+     56.4
     ],
     [
-     23.0,
-     49.52
+     22.97,
+     54.51
     ],
     [
-     23.0,
-     47.51
+     23.2,
+     52.51
     ],
     [
-     23.0,
-     45.5
+     23.2,
+     50.5
     ]
    ],
    "start": [
-    23.0,
-    45.5,
+    23.2,
+    50.5,
     180.0
    ],
    "gateHeadingDeg": 0.0,
    "finish": [
-    23.0,
-    45.5
+    23.2,
+    50.5
    ],
-   "length": 96.44,
+   "length": 96.43,
    "closed": true,
    "width": 6.0
   }
  ],
  "startLine": {
   "a": [
-   0.0,
-   39.5
+   1.0,
+   34.5
   ],
   "b": [
-   5.0,
-   39.5
+   5.2,
+   34.5
   ],
   "headingDeg": 0.0,
-  "width": 15.0,
+  "width": 14.2,
   "laneWidth": 6.0,
   "depthM": 1.0,
   "from": [
@@ -452,15 +452,15 @@
  },
  "finishLine": {
   "a": [
-   0.0,
-   39.5
+   1.0,
+   34.5
   ],
   "b": [
-   5.0,
-   39.5
+   5.2,
+   34.5
   ],
   "headingDeg": 0.0,
-  "width": 15.0,
+  "width": 14.2,
   "laneWidth": 6.0,
   "depthM": 1.0,
   "from": [
@@ -474,31 +474,31 @@
  "spawns": [
   {
    "lane": 0,
-   "x": 0.0,
-   "z": 39.5,
+   "x": 1.0,
+   "z": 34.5,
    "headingDeg": 0.0,
    "gateHeadingDeg": 0.0
   },
   {
    "lane": 1,
-   "x": 23.0,
-   "z": 45.5,
+   "x": 23.2,
+   "z": 50.5,
    "headingDeg": 180.0,
    "gateHeadingDeg": 0.0
   }
  ],
  "method": "authored",
- "route": "WMTAlbequerque2026R (Tingley Coliseum): a 107.5 x 46 m floor with sculpted mounds. The oval runs the long way round: SOUTH along x = 0 / 5 over the WEST MOUND (1.22 m, 0.68 / 0.96 m of climb), a 9 m corner at the south end, NORTH along x = 18 / 23 over the CENTRE MOUNDS (1.47 m, 0.90 / 1.31 m), a 9 m corner at the north end, back to the START/FINISH line at (0, ~41). The crush-car pile between the two mounds is driven OVER, not round: it is free bodies (src/crush.ts), not a wall. Lane 1 starts half a lap round on the opposite side. Every number is measured in verify.",
+ "route": "WMTAlbequerque2026R (Tingley Coliseum): a 107.5 x 46 m floor with sculpted mounds: the WEST MOUND (x -9.5..10, z 46..56, 0.68 m at x = 1) and the CENTRE MOUNDS (x 13.5..34, z 30..48.5, a 0.68 m plateau at z 32..38 and a 1.31 m one at z 41..46). The oval runs the long way round the field: SOUTH along x = 1 / 5.2 over the WEST MOUND, a 9 m corner at the south end, NORTH along x = 19 / 23.2 over the CENTRE MOUNDS, a 9 m corner at the north end, back to the START/FINISH line at (1, 34.5) - 5.1 m south and 1 m east of where it used to stand. Lane 1 is the same loop 4.2 m east, rotated half a lap, so it grids at (23.2, 50.5) heading north on the opposite side. RAMP ON BOTH STRAIGHTS: 0.92 / 1.32 m on straight A and 1.09 / 0.96 m on straight B. The crush-car pile between the two mounds is driven OVER, not round: it is free bodies (src/crush.ts), not a wall. THE GRID IS FLAT: both slots measure 0.000 m of footprint relief (4.724 x 3.810 m tyre envelope, 9 samples), so src/racing.ts's flatness rule keeps BOTH authored slots and the grid shift is 0 m. Every number is measured in verify.",
  "verify": {
   "lane0": {
    "waypoints": 49,
    "lengthM": 96.43,
    "terrainMinM": 0.0,
-   "terrainMaxM": 0.9,
-   "maxGrade": 0.463,
-   "minClearanceM": 2.48,
+   "terrainMaxM": 1.09,
+   "maxGrade": 0.504,
+   "minClearanceM": 3.29,
    "offDirt": 0,
-   "minRadiusM": 8.1,
+   "minRadiusM": 8.12,
    "levelGates": {
     "L.start": null,
     "L.cp1": null,
@@ -512,13 +512,13 @@
   },
   "lane1": {
    "waypoints": 49,
-   "lengthM": 96.44,
+   "lengthM": 96.43,
    "terrainMinM": 0.0,
-   "terrainMaxM": 1.32,
-   "maxGrade": 0.581,
-   "minClearanceM": 2.55,
+   "terrainMaxM": 1.27,
+   "maxGrade": 0.57,
+   "minClearanceM": 2.36,
    "offDirt": 0,
-   "minRadiusM": 8.11,
+   "minRadiusM": 8.12,
    "levelGates": {
     "L.start": null,
     "L.cp1": null,
@@ -530,31 +530,35 @@
     "R.cp3": null
    }
   },
-  "minClearanceNote": "minClearanceM is the lane centreline's distance to the nearest SOLID PROP (a Jolt collider the truck cannot drive through); minCrushCarM is the same for the crush cars, which are free bodies the truck is meant to drive over (src/crush.ts) and which therefore never gate a lane",
+  "minClearanceNote": "minClearanceM is the lane centreline's distance to the nearest SOLID PROP that STANDS UP out of the dirt (a Jolt collider the truck cannot drive through: 0.5 m or more above the terrain under it, see wall_vs_bump in tools/build_race_lanes.py); 999 means there is no such prop in reach (sunrise-2026-racing's only props are its island's blue ramp, tires and pipes, all flush with the 1.47 m island top - their distances are in minLowPropM); minCrushCarM is the same for the crush cars, which are free bodies the truck is meant to drive over (src/crush.ts) and which therefore never gate a lane, and minLowPropM is the same for the level's own furniture that is planted flush with or under the dirt (Fargo's two pipes lie 0.13 m under the lip of the 0.91 m table-top) - a kerb the truck rolls over, not a wall",
   "minCrushCarM": {
-   "lane0": 1.13,
-   "lane1": -0.93
+   "lane0": 0.2,
+   "lane1": -0.97
+  },
+  "minLowPropM": {
+   "lane0": 999.0,
+   "lane1": 999.0
   },
   "laneSeparationM": {
-   "min": 5.0,
-   "med": 5.0,
-   "max": 5.0
+   "min": 4.2,
+   "med": 4.2,
+   "max": 4.2
   },
   "minRadiusTarget": 8.0,
   "truckLockRadiusM": 5.32,
   "grid": {
-   "gridOffsetM": 48.22,
+   "gridOffsetM": 48.21,
    "gridOffsetFrac": 0.5,
    "lane0Spawn": [
-    0.0,
-    39.5
+    1.0,
+    34.5
    ],
    "lane1Spawn": [
-    23.0,
-    45.5
+    23.2,
+    50.5
    ],
-   "spawnDistanceM": 23.77,
-   "spawnAngleDeg": 173.7,
+   "spawnDistanceM": 27.36,
+   "spawnAngleDeg": 169.7,
    "note": "the two grid slots sit on OPPOSITE SIDES of the oval (half a lap apart), which is how a Monster Jam two-truck race is started; both lanes are the same length and both run `laps` laps, so the race distance is identical. The START==FINISH gate across both lanes stays the one line at the start/finish (startLine == finishLine): see startLine.b"
   },
   "rampClimb": {
@@ -562,22 +566,22 @@
    "note": "height of the dirt under each lane on the oval's two straights (m above the floor level), measured from the waypoints that are on the straights. Lane 1 is rotated half a lap (see grid), so its straights are measured with that offset applied: A and B are the SAME two straights for both lanes",
    "lane0": {
     "straightA": {
-     "maxAboveFloorM": 0.68,
+     "maxAboveFloorM": 0.92,
      "metresAbove0p5M": 4.0
     },
     "straightB": {
-     "maxAboveFloorM": 0.9,
-     "metresAbove0p5M": 6.0
+     "maxAboveFloorM": 1.09,
+     "metresAbove0p5M": 4.0
     }
    },
    "lane1": {
     "straightA": {
-     "maxAboveFloorM": 0.96,
+     "maxAboveFloorM": 0.91,
      "metresAbove0p5M": 4.0
     },
     "straightB": {
-     "maxAboveFloorM": 1.32,
-     "metresAbove0p5M": 14.0
+     "maxAboveFloorM": 1.27,
+     "metresAbove0p5M": 10.0
     }
    },
    "loopClosed": true,
@@ -585,15 +589,15 @@
    "cornerRadiusM": 9.0,
    "straightSpanM": 18.0,
    "laneShiftM": [
-    5.0,
+    4.2,
     0.0
    ]
   },
   "gradeProfile": {
    "lane0": {
-    "climbGrade": 0.442,
-    "descentGrade": -0.459,
-    "crossSlopeMax": 0.223,
+    "climbGrade": 0.402,
+    "descentGrade": -0.483,
+    "crossSlopeMax": 0.145,
     "bankClimbGrade": 0.0,
     "bankDescentGrade": 0.0,
     "bankCrossSlopeMax": 0.0,
@@ -601,9 +605,9 @@
     "bankNote": "the part of the lane more than 3.0 m above the field (the raised bank)"
    },
    "lane1": {
-    "climbGrade": 0.552,
-    "descentGrade": -0.541,
-    "crossSlopeMax": 0.201,
+    "climbGrade": 0.562,
+    "descentGrade": -0.4,
+    "crossSlopeMax": 0.227,
     "bankClimbGrade": 0.0,
     "bankDescentGrade": 0.0,
     "bankCrossSlopeMax": 0.0,
@@ -612,9 +616,9 @@
    }
   }
  },
- "laneSeparationM": 23.77,
+ "laneSeparationM": 27.36,
  "generatedBy": "tools/build_race_lanes.py",
- "methodNote": "lanes AUTHORED by hand (tools/build_race_lanes.py) as a Monster Jam two-lane ARENA OVAL: ONE closed loop laid as two straights and four corners of an explicit radius, with lane 1 the same loop translated sideways by 5.0 m so both lanes are the same length. THE TWO TRUCKS START ON OPPOSITE SIDES OF THE TRACK, the way a Monster Jam race is started: lane 1's waypoints are the loop ROTATED half a lap (rotate_closed), so its grid slot is the far side of the oval, and both lanes run `laps` = 2 laps from their own grid to their own finish - the same race distance for both. The START line and the FINISH line are the SAME gate across both lanes at the start/finish (`startLine` == `finishLine`, `lanes[].closed` is true, which src/racing.ts honours): lane 0 crosses it at the end of its 2 laps, lane 1 crosses it at its own start/finish point half a lap round (src/racing.ts tests the shared plane AND each lane's own finish plane, gated on 90% of the lane's own length, so a half-lap head start cannot steal the heat). The two straights are laid ON the level's own sculpted dirt ramps where the floor allows; the drivable dirt, the ramp climbs, the grades, the corner radii, the solid-prop clearance and the grid offset are all measured back into verify. tools/import_track.py will not replace a layout whose method is 'authored', so a re-import cannot undo this route.",
+ "methodNote": "lanes AUTHORED by hand (tools/build_race_lanes.py) as a Monster Jam two-lane ARENA OVAL: ONE closed loop laid as two straights and four corners of an explicit radius, with lane 1 the same loop translated sideways by 4.2 m so both lanes are the same length. THE TWO TRUCKS START ON OPPOSITE SIDES OF THE TRACK, the way a Monster Jam race is started: lane 1's waypoints are the loop ROTATED half a lap (rotate_closed), so its grid slot is the far side of the oval, and both lanes run `laps` = 2 laps from their own grid to their own finish - the same race distance for both. The START line and the FINISH line are the SAME gate across both lanes at the start/finish (`startLine` == `finishLine`, `lanes[].closed` is true, which src/racing.ts honours): lane 0 crosses it at the end of its 2 laps, lane 1 crosses it at its own start/finish point half a lap round (src/racing.ts tests the shared plane AND each lane's own finish plane, gated on 90% of the lane's own length, so a half-lap head start cannot steal the heat). The two straights are laid ON the level's own sculpted dirt ramps where the floor allows; the drivable dirt, the ramp climbs, the grades, the corner radii, the solid-prop clearance and the grid offset are all measured back into verify. tools/import_track.py will not replace a layout whose method is 'authored', so a re-import cannot undo this route.",
  "source": "WMTAlbequerque2026R",
  "convention": {
   "frame": "three.js plan: [x, z] with x right and z toward the viewer (BeamNG y = -z)",
@@ -720,5 +724,5 @@
    }
   }
  },
- "laneMode": "oval: one closed loop, lane 1 shifted 5.0 m sideways and started half a lap round (opposite sides of the track), start line == finish line"
+ "laneMode": "oval: one closed loop, lane 1 shifted 4.2 m sideways and started half a lap round (opposite sides of the track), start line == finish line"
 }

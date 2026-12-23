@@ -238,8 +238,8 @@
   "mode": "racing",
   "racing": true,
   "racingLanes": 2,
-  "lapLength": 160.38,
-  "laps": 1,
+  "lapLength": 80.13,
+  "laps": 2,
   "method": "authored"
  },
  {
