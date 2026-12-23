@@ -331,7 +331,7 @@ export function createNetUi(session: NetSession, hooks: NetUiHooks): NetUiApi {
       <div class="nTrack">Track: <b>${esc(v.trackName || '—')}</b>${iAmHost ? '' : ' (host\'s track)'}</div>
       <div class="nRow">
         <button class="nBtn ${v.mode === 'freestyle' ? 'on' : ''}" data-act="modeFree" type="button" ${modeLocked ? 'disabled' : ''}>FREESTYLE</button>
-        <button class="nBtn ${v.mode === 'race' ? 'on' : ''}" data-act="modeRace" type="button" ${modeLocked ? 'disabled' : ''}>RACE · BEST OF 3</button>
+        <button class="nBtn ${v.mode === 'race' ? 'on' : ''}" data-act="modeRace" type="button" ${(modeLocked || v.raceOk === false) ? 'disabled' : ''} title="${v.raceOk === false ? 'no race course on this track' : ''}">RACE · BEST OF 3</button>
       </div>
       <div class="nHint">${v.mode === 'freestyle'
         ? 'FREESTYLE: one truck runs 2:00 while the other WATCHES live, then you swap. Best /30 wins.'

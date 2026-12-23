@@ -593,6 +593,8 @@ export interface NetView {
   peerLost: boolean;
   /** The peer speaks a different protocol version (its wheels/suspension cannot sync). */
   protoMismatch: boolean;
+  /** False when THIS track has no authored racing.json: the RACE mode is not selectable. */
+  raceOk: boolean;
   /** The truck the peer is driving (its garage pick) — what the ghost is dressed as. */
   peerTruckId: string;
   /** The truck this device is driving. */
@@ -642,6 +644,8 @@ export interface NetHooks {
   localRaceStop(): void;
   /** The second truck, as the remote ghost. */
   ghostTruck(): Truck | null;
+  /** False when the loaded track has no authored racing layout (RACE is gated on one). */
+  raceOk?(): boolean;
   /** Where the ghost should be DRAWN for a peer position in race mode (its own lane). */
   ghostMap(x: number, z: number): { x: number; z: number } | null;
   onGhostHide(): void;
@@ -1539,6 +1543,7 @@ export class NetSession {
   /** HOST: choose the mode (and re-announce it so the guest switches with us). */
   setMode(mode: NetMode): void {
     if (this.role !== 'host') return;
+    if (mode === 'race' && this.h.raceOk && !this.h.raceOk()) return;   // no authored course here
     this.mode = mode;
     if (this.state === 'paired') this.send({ t: 'ready', mode: this.mode, trackId: this.trackId, trackName: this.trackName, ...this.hs() }, 2);
     this.changed();
@@ -1912,6 +1917,7 @@ export class NetSession {
       hint: this.hintText,
       peerLost: this.peerLost,
       protoMismatch: this.protoMismatch,
+      raceOk: this.h.raceOk ? !!this.h.raceOk() : true,
       peerTruckId: this.peerTruckId,
       myTruckId: this.localTruckId,
       canStart: this.role === 'host' && this.state === 'paired' && !this.peerLost

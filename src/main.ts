@@ -4,8 +4,16 @@ import { loadMaterials, Materials } from './assets';
 import { createArena } from './arena';
 import type { Arena } from './arena';
 import {
-  DEFAULT_TRACK_ID, clearTrackFailure, loadTrackDef, readTrackFailure, rememberTrackFailure,
-  selectedTrackId, selectTrack, setSelectedTrackId, trackDisplayName,
+  DEFAULT_TRACK_ID,
+  clearTrackFailure,
+  loadTrackDef,
+  readTrackFailure,
+  rememberTrackFailure,
+  selectedTrackId,
+  selectTrack,
+  setSelectedTrackId,
+  trackDisplayName,
+  loadTrackIndex,
 } from './tracks';
 import { initTrackPicker, TRACKS_HANDLE } from './trackPicker';
 import { createNetplay } from './netplay';
@@ -1433,6 +1441,16 @@ vec3 mjFinite3( vec3 c ) {
   };
   ui.showMenu(true);
 
+  // RACE is gated on an authored racing.json: the derived Dijkstra sprint is not a course (it
+  // drives through prop boxes and up 0.4-0.8 grades on every track that lacks one), so a track
+  // without an authored layout is FREESTYLE ONLY and the RACE pill is disabled for it.
+  let trackHasRace = false;
+  void loadTrackIndex().then((rows) => {
+    const row = rows.find((r) => r.id === trackId);
+    trackHasRace = !!row?.racing;
+    if (typeof ui.setRaceAvailable === 'function') ui.setRaceAvailable(trackHasRace);
+  }).catch(() => { /* index unavailable: leave the pill as-is */ });
+
   // ---------- RACE mode (src/racing.ts): the two-lane bracket ----------
   // Created once, before the loop starts. It builds its second truck lazily on the first race
   // (nothing is allocated for freestyle), injects its own HUD/bracket DOM (src/raceHud.ts) and
@@ -1566,6 +1584,10 @@ vec3 mjFinite3( vec3 c ) {
     netplay.close();
     hidePlayer(false);
     requestViewportSync('round-start');
+    if (!trackHasRace) {
+      netplay.ui.toast('no race course on this track — pick a racing track for RACE', '');
+      return;
+    }
     const res = await race.startNetHeat({ round, peerName, startAt: startAtLocal });
     if (!res.ok) { console.warn('[net] could not start the race round', res.error); return; }
     // a track without a racing.json (allegiant2026, atlanta-2009-racing, …) races the DERIVED
@@ -1578,6 +1600,8 @@ vec3 mjFinite3( vec3 c ) {
   }
 
   const netplay = createNetplay({
+    // RACE is only selectable on a track with an authored racing.json
+    raceOk: () => trackHasRace,
     myName: () => {
       // the menu's driver field, or '' so netplay labels an anonymous device HOST / GUEST
       const inp = document.querySelector<HTMLInputElement>('input.name');
@@ -1912,6 +1936,12 @@ vec3 mjFinite3( vec3 c ) {
    * start-immediately flow. The run can only be started once per button press.
    */
   async function startFlow(drivers: string[], practice: boolean, raceMode = false) {
+    if (raceMode && !trackHasRace) {
+      // no authored course here: fall back to freestyle rather than racing a straight line
+      raceMode = false;
+      try { netplay.ui.toast('no race course on this track — freestyle instead', ''); } catch { /* */ }
+      console.info('[race] no authored racing.json for this track: RACE disabled, freestyle instead');
+    }
     let done = false;
     const run = (truckId?: string) => {
       if (done) return;

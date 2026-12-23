@@ -177,7 +177,7 @@ export class Ui {
     ensureScorecardCss();
     $('modeEvent')?.addEventListener('click', () => this.setMode(false));
     $('modePractice')?.addEventListener('click', () => this.setMode(true));
-    $('modeRace')?.addEventListener('click', () => this.setMode(false, true));
+    $('modeRace')?.addEventListener('click', () => { if (!this.raceOk) return; this.setMode(false, true); });
     $('startBtn')?.addEventListener('click', () => this.start());
     $('scNext')?.addEventListener('click', () => { this.hideScorecard(); this.hooks.onNext(); });
     $('scMenu')?.addEventListener('click', () => { this.hideScorecard(); this.hooks.onMenu(); });
@@ -246,6 +246,21 @@ export class Ui {
   }
 
   /** True while the menu's RACE pill is the selected mode (the probes read this). */
+  /** False when the loaded track has no authored racing layout: the RACE pill is disabled and
+   *  the mode falls back to EVENT, so nobody can start a bracket on a course that does not exist. */
+  private raceOk = true;
+  setRaceAvailable(ok: boolean): void {
+    this.raceOk = !!ok;
+    const btn = $('modeRace');
+    if (btn) {
+      btn.classList.toggle('off', !this.raceOk);
+      btn.setAttribute('aria-disabled', this.raceOk ? 'false' : 'true');
+      btn.title = this.raceOk ? '' : 'no race course on this track — freestyle only';
+    }
+    if (!this.raceOk && this.race) this.setMode(false, false);
+  }
+  get raceAvailable(): boolean { return this.raceOk; }
+
   get raceSelected(): boolean { return this.race; }
   get practiceSelected(): boolean { return this.practice; }
 

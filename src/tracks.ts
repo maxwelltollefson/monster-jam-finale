@@ -34,6 +34,8 @@ export interface TrackIndexRow {
   date?: string;
   bounds?: TrackBounds;
   source?: string;
+  /** True when the track ships an AUTHORED racing.json (tools/build_race_lanes.py). RACE is gated on this. */
+  racing?: boolean;
 }
 
 /**
@@ -212,6 +214,7 @@ export function loadTrackIndex(force = false): Promise<TrackIndexRow[]> {
         .map((r: any) => ({
           id: String(r.id), name: String(r.name || r.id), date: r.date ? String(r.date) : undefined,
           bounds: r.bounds, source: r.source ? String(r.source) : undefined,
+          racing: r.racing === true,          // authored racing.json present -> RACE allowed
         })) as TrackIndexRow[];
     });
   }

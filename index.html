@@ -233,6 +233,8 @@
   .pill { padding: 10px 16px; border-radius: 999px; border: 1px solid rgba(255,255,255,.25);
     background: rgba(255,255,255,.08); color: #fff; font-size: 12px; letter-spacing: 1px; font-weight: 700; cursor: pointer; }
   .pill.on { background: linear-gradient(90deg,#7b2cff,#2a6bff); border-color: transparent; }
+  /* no race course on the loaded track: RACE is gated on an authored racing.json */
+  .pill.off { opacity: .32; pointer-events: none; }
   .cta { margin-top: 12px; width: 100%; padding: 14px; border-radius: 12px; border: none; cursor: pointer;
     background: linear-gradient(90deg,#ffd400,#ff8a00); color: #14110a; font-weight: 900; font-size: 16px; letter-spacing: 1px; }
   #names { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin: 10px 0; }
