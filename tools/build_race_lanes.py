@@ -67,6 +67,17 @@ RACING_TRACKS = ("allegiant-2026-racing", "world-finals-25-racing",
                  "wmt-fargo-2026-racing", "wmt-nashville-2026-racing",
                  "wmt-albuquerque-2026-racing", "wmt-tacoma-2026-racing")
 
+# The shared MJTrackPropPack meshes the arena loads for a prop whose own row carries no `url`
+# (src/arena.ts TRACK_BASE = ./assets/models/track/): model -> its glb bbox (x, y, z) in metres.
+# Measured from the accessors of public/assets/models/track/{pipe,trenchbox,miniflip}.glb.
+SHARED_MODEL_BOX = {"pipe": (4.59, 0.34, 0.34), "trenchbox": (6.12, 3.42, 6.31),
+                    "miniflip": (4.06, 1.80, 2.11)}
+# ... and the models that folder actually holds (a placement naming anything else gets no mesh
+# and no collider, so it is not a prop at all - see prop_boxes).
+_SHARED_DIR = os.path.join(REPO, "public", "assets", "models", "track")
+SHARED_MODELS = {"%s" % f[:-4] for f in os.listdir(_SHARED_DIR) if f.endswith(".glb")} \
+    if os.path.isdir(_SHARED_DIR) else set()
+
 # --------------------------------------------------------------------------- terrain grid
 
 
@@ -141,7 +152,14 @@ def load_json(track_id: str, name: str):
 
 
 def prop_boxes(track_id: str) -> list:
-    """Every prop of the track as a plan box: {id, x, z, sx, sz, yaw, h, kind}."""
+    """Every prop of the track as a plan box: {id, x, z, sx, sz, yaw, h, y, top}.
+
+    A placement the arena will NOT PLACE is skipped: src/arena.ts loads a prop's own `url`, or
+    else the shared `assets/models/track/<model>.glb`, and drops the placement (no mesh, no
+    collider) when neither exists. Fargo lists 8packramp, 8packtires and mjtires, which are in
+    neither - the live arena reports 133 placements of 136 and the three never appear - so a lane
+    must not be routed around a box that is not in the game.
+    """
     doc = load_json(track_id, "props.json") or {}
     out = []
     for e in doc.get("props") or []:
@@ -153,21 +171,58 @@ def prop_boxes(track_id: str) -> list:
             scv = (float(sc), float(sc), float(sc))
         else:
             scv = (float(sc[0]), float(sc[1]), float(sc[2]))
+        model = str(e.get("model") or "")
+        if not e.get("url") and model not in SHARED_MODELS:
+            continue
+        if e.get("levelHidden") is True or e.get("hidden") is True:
+            # the level does not draw it, so the arena builds no collider for it either
+            # (src/trackPolish.ts polishPropPlacement: `levelHidden` -> no draw, no collider)
+            continue
         if sz:
             sx, sy, szm = float(sz[0]) * scv[0], float(sz[1]) * scv[1], float(sz[2]) * scv[2]
+        elif model in SHARED_MODEL_BOX:
+            # the level gives no size: the shared MJTrackPropPack mesh in
+            # public/assets/models/track/<model>.glb does (these are the props the arena loads
+            # from that folder when props.json has no per-track url), and its real bounds are
+            # what the collider is built from. A 4.59 x 0.34 m pipe is not a 3 x 4 m wall.
+            bx, by, bz = SHARED_MODEL_BOX[model]
+            sx, sy, szm = bx * scv[0], by * scv[1], bz * scv[2]
         else:
             sx, sy, szm = 3.0 * scv[0], 1.0 * scv[1], 4.0 * scv[2]
         out.append({"id": str(e.get("id") or e.get("model") or "prop"), "kind": "prop",
                     "x": float(pos[0]), "z": float(pos[2]), "sx": sx, "sz": szm,
-                    "yaw": math.radians(yaw), "h": sy, "y": float(pos[1])})
+                    "yaw": math.radians(yaw), "h": sy, "y": float(pos[1]),
+                    "top": float(pos[1]) + sy})
     return out
+
+
+def wall_vs_bump(T: "Terrain", boxes: list) -> tuple:
+    """Split the solid props into WALLS and BUMPS by how far they stand above the dirt.
+
+    A prop is only something a truck "cannot drive through" if it actually stands up out of
+    the ground: the level plants its MJTrackPropPack furniture half-buried (`Fargo`'s two pipes
+    sit at the lip of the 0.91 m table-top, 0.13 m UNDER the dirt and 0.02 m proud of it; the
+    collider is a Jolt mesh the truck rolls over like a kerb, not a wall). `src/crush.ts`
+    already draws that line for the crush cars; this is the same line for a static prop:
+    0.5 m of the collider above the dirt under it, measured against the terrain grid, which is
+    about the radius of the truck's 0.84 m wheel. Anything lower is reported separately as
+    `minLowPropM` so a lane that rolls over a buried pipe is not read as "driven through a
+    prop".
+    """
+    walls, bumps = [], []
+    for b in boxes:
+        proud = b.get("top", b["y"] + b["h"]) - T.height(b["x"], b["z"])
+        (walls if proud >= 0.5 else bumps).append(b)
+    return walls, bumps
 
 
 def _hidden_props(track_id: str) -> set:
     """Indices of the props the level hides (`levelHidden` / `hidden` in props.json).
 
     The arena builds a collider only for the props it draws, so a hidden prop is not a wall and
-    must not count against a lane's clearance. (src/trackPolish.ts, same filter.)
+    must not count against a lane's clearance. (src/trackPolish.ts, same filter.) Kept for
+    reference: `prop_boxes` applies the same rule itself, so its list is already the placed,
+    visible props and its indices are not the props.json indices.
     """
     doc = load_json(track_id, "props.json") or {}
     out = set()
@@ -629,7 +684,10 @@ def verify_one(track_id: str) -> bool:
         print("!! %s: no racing.json" % track_id)
         return False
     T = Terrain(track_id)
-    boxes = prop_boxes(track_id) + vehicle_boxes(track_id)
+    # the same split build_one makes: WALLS gate minClearanceM, the level's own flush/buried
+    # furniture is reported separately (wall_vs_bump)
+    walls, bumps = wall_vs_bump(T, prop_boxes(track_id))
+    boxes = walls
     print("%s: method=%s lap=%.1f m lanes=%d" % (track_id, rdoc.get("method"),
                                                  rdoc.get("lapLength", 0.0),
                                                  len(rdoc.get("lanes") or [])))
@@ -637,10 +695,11 @@ def verify_one(track_id: str) -> bool:
         wp = ln["waypoints"]
         st = lane_stats(T, boxes, wp)
         pr = lane_profile(T, wp)
+        low = min([box_distance(b, x, z) for b in bumps for x, z in wp] or [999.0])
         print("  lane %s: %d wp, len %.1f m, h %.2f..%.2f, max grade %.3f, min radius %.2f m, "
-              "min prop clearance %.2f m, off-dirt %d"
+              "min prop clearance %.2f m (low props %.2f m), off-dirt %d"
               % (ln.get("index"), len(wp), st["length"], st["hmin"], st["hmax"], st["maxGrade"],
-                 st["minRadius"], st["minClear"], st["offDirt"]))
+                 st["minRadius"], st["minClear"], low, st["offDirt"]))
         print("          along-path grade: climbs %+.3f, drops %+.3f, leans %.3f  |  up on the "
               "bank (h >= %.1f m, peak %.2f m): climbs %+.3f, drops %+.3f, leans %.3f"
               % (pr["climbGrade"], pr["descentGrade"], pr["crossSlopeMax"], 3.0,
@@ -964,10 +1023,12 @@ LAYOUTS = {
     # every number below is measured back into verify by the build.
     #
     # WHAT EACH ONE COULD TAKE (measured, `sweep3.py` / `search_one.py`):
-    #   Fargo        - the WEST RIDGE (2.8 m) is the only ramp a 5 m lane pair can both climb: the
-    #                  centre mound at (19.7, 51.2) is 4 m wide in z, narrower than the lane pair,
-    #                  and the 3.5 m SOUTH MOUND has the trench box standing on it. So straight A
-    #                  climbs the ridge and straight B is flat (see rampClimb).
+    #   Fargo        - NOT AN OVAL: the level is the big-stadium shape. Its own two painted
+    #                  racing loops (decals.json BM_Dirt_Track, 9 m wide ribbons) are two MIRROR
+    #                  circuits, west x 4..27 and east x 38..62, z -18..61, and its DragTriggers
+    #                  are two start gates 12.76 m apart at z = -6.2 with a SHARED finish beam at
+    #                  z = 18.98 - start and finish are different lines, which is an open course,
+    #                  not a lap race. See the Fargo entry.
     #   Nashville    - only the 0.91 m LOW PAD (x 12..22, z -20..-14) can take a lane pair. The
     #                  1.75 m CENTRE MOUND crest is fenced by the bluebox (z 1.7..4.7) on one side
     #                  and the mjtires (z -5.6..-0.9) on the other - 6 m apart, and the first
@@ -977,22 +1038,62 @@ LAYOUTS = {
     #   Tacoma       - BOTH straights climb: the big WEST RAMP (1.72 m) and the SOUTH-WEST MOUND
     #                  (1.55 m), with 6.7-8.8 m to the nearest prop.
     "wmt-fargo-2026-racing": {
-        "lane_mode": "oval",
+        # ------------------------------------------------------------------ TWO SEPARATE LANES
+        # The user, driving it: "Fargo is not an oval. It has two separate tracks like the larger
+        # stadiums." The level agrees - it is the Allegiant / World Finals 25 shape:
+        #   * decals.json paints TWO loops (BM_Dirt_Track, 9 m wide): west x 4..27 and east
+        #     x 38..62, both z -18..61, and they are mirror images about x = 32.85;
+        #   * its DragTriggers are two separate start gates 12.76 m apart at z = -6.2
+        #     (startTrigR (26.47, -6.19), startTrigL (39.23, -6.20)), a SHARED finishTrigL/R beam
+        #     at z = 18.98 spanning x 17.7..47.7, and three checkpoint doors per lane that sit on
+        #     the two loops (cp1 z = 47.6 on the start leg, cp2 z = 32.7 on the far leg,
+        #     cp3 x = 48.9 on the north sweeper).
+        # So it is authored as mirror lanes: lane 0 = the level's own L lane, lane 1 = its mirror
+        # about x = 32.85 (the level's R lane). Open course, one lap, START and FINISH on two
+        # different lines. No half-lap rotation: that rule belongs to the closed arenas' ovals.
+        #
+        # THE JUMPS. Both start legs go over the level's 0.91 m dirt TABLE-TOP, which spans
+        # z 1.2..9.8 at x 24..29 (west) and x 36..42 (east) - one on each side of the field, and
+        # mirror images of each other - twice per lap: 8 m after the start line and again 9 m
+        # before the finish beam. The bigger mounds (the 1.43 / 1.82 m pair at the north end, the
+        # 1.37 m west ridge and the 1.20 m east mound) cannot be routed into a mirror pair: the
+        # start gates are 12.76 m apart, so each half of the floor is 36.5 m wide and a mirror
+        # loop's two legs must be 2R apart - from x = 26.47 / 39.23 an R = 11.2 m sweeper puts
+        # the far leg at x = 4.07 / 61.63 (exactly where the level paints them), and reaching the
+        # west ridge (x 11..16) or the east mound (x 49..54) would need a 6.5 m radius corner,
+        # under the truck's 5.32 m lock.
+        "mirror": ("x", 32.85),
         "lane_width": 6.0,
-        "oval": {"axis": "x", "a0": 26.0, "a1": 54.0, "s1": 25.5, "s2": 55.5, "R": 12.0,
-                 "shift": 5.0, "start": 0.35, "grid": 0.5},
-        "laps": 2,
+        "pose": (39.23, -6.19, 0.0),
+        # south along the start leg over the table-top -> 180 deg sweeper (11.2 m) at the south
+        # end -> north up the far leg through the cp2 door -> 180 deg sweeper at the north end
+        # through the cp3 door -> south to the level's finish beam at z = 18.98.
+        "cmds": [("S", 55.19), ("T", 180.0, 11.2), ("S", 57.0), ("T", 180.0, 11.2),
+                 ("S", 26.98)],
+        # the level's own finishTrigL/R beam: 30 m wide, centred (32.71, 18.98), crossed southbound
+        "finish_line": {"a": [17.71, 18.98], "b": [47.71, 18.98], "headingDeg": 0.0, "width": 30.0},
         "meta": True,
         "grade_report": True,
-        "route": "WMTFargo2026R (Fargodome): an 82.5 x 130 m raised plateau (+1.50 m) carrying "
-                 "three sculpted dirt ramps. The oval is a 30 m wide, 28 m long rounded rectangle "
-                 "with 12 m corners: EAST along the grid straight at z = 25.5 / 30.5 straight up "
-                 "the WEST RIDGE (x 13..16, 1.3 m of climb over 12 m for both lanes), the east "
-                 "end at x 54..66, WEST along the far straight at z = 55.5 / 60.5 (flat: the "
-                 "centre mound at (19.7, 51.2) is 4 m wide in z - narrower than the 5 m lane "
-                 "pair - and the 3.5 m south mound has the level's trench box standing on it), "
-                 "and the west end back to the START/FINISH line. Lane 1 starts half a lap round "
-                 "on the opposite side of the oval. Every number is measured in verify.",
+        "route": "WMTFargo2026R (Fargodome): an 82.5 x 130 m raised plateau (+1.50 m) carrying a "
+                 "north-end dirt park (up to 1.82 m) plus three more mounds, painted by the level "
+                 "as TWO MIRROR LOOPS about x = 32.85. Lane 0 is the level's own L lane: START on "
+                 "its startTrigL gate at (39.23, -6.19) heading south, 52 m down the start leg "
+                 "OVER THE 0.91 m TABLE-TOP (x 36..42, z 1.2..9.8: 8 m of ramp, apex 0.91 m, 9.8 m "
+                 "of it at or above 0.5 m) and through the cp1 door at z = 47.6, a 180 degree "
+                 "11.2 m radius sweeper round the south end, 54 m north up the far leg at "
+                 "x = 61.63 through the cp2 door at z = 32.67, a second 11.2 m sweeper at the "
+                 "north end through the cp3 door at x = 48.88, then 27 m back down the start leg "
+                 "over the table-top again to the FINISH on the level's own finishTrig beam at "
+                 "z = 18.98 (the beam is 25 m into the lap the first time it is crossed, so it is "
+                 "not the finish then: the layout's progress gate is 90 % of the lane). Lane 1 is "
+                 "that same loop MIRRORED about x = 32.85: it starts on the level's startTrigR "
+                 "gate at (26.47, -6.19), crosses the west table-top (x 24..29) and the level's "
+                 "R checkpoints, and drives the far leg at x = 4.07 - the two loops the level "
+                 "paints are x 4..27 and x 38..62. The two lanes are the same length to 1 cm "
+                 "(203.45 / 203.44 m), 1 lap, min radius 9.88 / 9.92 m, 5.0 m clear of the "
+                 "nearest prop that stands up out of the dirt (both start legs roll over the "
+                 "level's two buried pipes at (38.96, 7.0), 0.34 m tall and 0.13 m of them under "
+                 "the table-top's lip: minLowPropM). Every number is measured in verify.",
     },
     "wmt-nashville-2026-racing": {
         "lane_mode": "oval",
@@ -1384,8 +1485,11 @@ def build_one(track_id: str) -> dict:
     # CANNOT drive through. Crush cars are not that: src/crush.ts makes them free bodies a monster
     # truck is meant to drive over (the importer puts 24 of them on Fargo), so they get their own
     # number (`minCrushCarM`) and never make a lane look like it is inside a wall.
-    solid = [b for i, b in enumerate(prop_boxes(track_id))
-             if i not in _hidden_props(track_id)]
+    solid = prop_boxes(track_id)
+    # ... and of those, only the ones that STAND UP out of the dirt: the level plants its
+    # MJTrackPropPack furniture half buried (see wall_vs_bump), and a collider a truck rolls
+    # over like a kerb is not a wall. The low ones keep their own number in verify.
+    solid, bumps = wall_vs_bump(T, solid)
     cars = vehicle_boxes(track_id)
     boxes = solid
     gates = level_gates(track_id)
@@ -1506,6 +1610,8 @@ def build_one(track_id: str) -> dict:
     vR = lane_stats(T, boxes, lanes[1]["waypoints"])
     carL = min([box_distance(b, x, z) for b in cars for x, z in lanes[0]["waypoints"]] or [999.0])
     carR = min([box_distance(b, x, z) for b in cars for x, z in lanes[1]["waypoints"]] or [999.0])
+    lowL = min([box_distance(b, x, z) for b in bumps for x, z in lanes[0]["waypoints"]] or [999.0])
+    lowR = min([box_distance(b, x, z) for b in bumps for x, z in lanes[1]["waypoints"]] or [999.0])
     if oval:
         # The two lanes are CONGRUENT copies of one loop translated sideways by `shift`, so the
         # distance between them is the same everywhere; measuring it at the same fraction of the
@@ -1528,11 +1634,17 @@ def build_one(track_id: str) -> dict:
         "lane0": vblock(vL, lanes[0]["waypoints"]),
         "lane1": vblock(vR, lanes[1]["waypoints"]),
         "minClearanceNote": "minClearanceM is the lane centreline's distance to the nearest "
-                            "SOLID PROP (a Jolt collider the truck cannot drive through); "
-                            "minCrushCarM is the same for the crush cars, which are free bodies "
-                            "the truck is meant to drive over (src/crush.ts) and which therefore "
-                            "never gate a lane",
+                            "SOLID PROP that STANDS UP out of the dirt (a Jolt collider the "
+                            "truck cannot drive through: 0.5 m or more above the terrain under "
+                            "it, see wall_vs_bump in tools/build_race_lanes.py); minCrushCarM is "
+                            "the same for the crush cars, which are free bodies the truck is "
+                            "meant to drive over (src/crush.ts) and which therefore never gate "
+                            "a lane, and minLowPropM is the same for the level's own furniture "
+                            "that is planted flush with or under the dirt (Fargo's two pipes "
+                            "lie 0.13 m under the lip of the 0.91 m table-top) - a kerb the "
+                            "truck rolls over, not a wall",
         "minCrushCarM": {"lane0": carblock(carL), "lane1": carblock(carR)},
+        "minLowPropM": {"lane0": carblock(lowL), "lane1": carblock(lowR)},
         "laneSeparationM": sep,
         "minRadiusTarget": 8.0,
         "truckLockRadiusM": 5.32,
@@ -1672,12 +1784,15 @@ def build_one(track_id: str) -> dict:
         )
     if spec.get("meta"):
         out["source"] = (load_json(track_id, "meta.json") or {}).get("sourceLevel") or track_id
-        wp_note = ("CLOSED lane of one lap: waypoints[0] is the grid pose and the last point is "
-                   "the same place, so the polyline is the whole circuit. `lanes[].closed` is "
-                   "true and src/racing.ts unrolls it `laps` times")
-        fin_note = ("the same point as the start (`finish` == `start`): the start line IS the "
-                    "finish line, and the truck has to complete `laps` whole laps before the "
-                    "crossing counts")
+        # OPEN or CLOSED? The text has to follow the lane the file actually carries: an open
+        # start->finish lane (every layout except the arenas' ovals) is NOT "closed", and saying
+        # so was a regression when the oval mode landed - `lanes[].closed` is false on those and
+        # src/racing.ts honours it, so no closing segment is invented.
+        wp_note = ("OPEN lane, one lap: waypoints[0] is the grid pose on the start line and "
+                   "the last point is the finish line. `lanes[].closed` is false and "
+                   "src/racing.ts honours it, so no closing segment is invented")
+        fin_note = ("the lane's own last waypoint (where it crosses finishLine); the start "
+                    "line and the finish line are two different places on the course")
         if spec.get("lane_mode") == "oval":
             wp_note = ("CLOSED lane of one lap: waypoints[0] is that lane's GRID pose and the "
                        "last point is the same place, so the polyline is the whole circuit. "
@@ -1703,6 +1818,13 @@ def build_one(track_id: str) -> dict:
                      "is one lane's width at the line",
         }
         out["gates"] = gates_block(track_id)
+        if spec.get("mirror") and not oval:
+            axis, at = spec["mirror"]
+            out["mirrorAxis"] = {
+                "point": [round(float(at), 2), round(float(spec["pose"][1]), 2)] if axis == "x"
+                         else [round(float(spec["pose"][0]), 2), round(float(at), 2)],
+                "dir": [1.0, 0.0] if axis == "x" else [0.0, 1.0],
+            }
         if spec.get("lane_mode") == "oval":
             out["laneMode"] = ("oval: one closed loop, lane 1 shifted %.1f m sideways and started "
                                "half a lap round (opposite sides of the track), start line == "
