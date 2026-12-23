@@ -28,6 +28,9 @@ import {
   Game, TruckSnapshot, judgeRun, QUALIFY_TIME,
   ROLLOVER_UP_Y, ROLLOVER_SPEED, ROLLOVER_SPIN, ROLLOVER_HOLD,
   HANG_UP_UP_Y, HANG_UP_SPEED, HANG_UP_SPIN, HANG_UP_HOLD,
+  // ---- 2-WHEEL SKILLS (src/skills.ts + `scoreSkills` in src/judging.ts) ----
+  SKILL_TIME, scoreSkills, skillsRule, SK,
+  skillHudView, mountSkillHud, showSkillHud, setSkillHud,
 } from './game';
 import { Ui } from './ui';
 import { audio } from './audio';
@@ -1425,8 +1428,10 @@ vec3 mjFinite3( vec3 c ) {
         setTimeout(() => fireworks.burst(-14 + i * 10, 26 + Math.random() * 8, -6 + Math.random() * 12, cols[i % cols.length], 240, 17), i * 320);
       }
       // MULTIPLAYER freestyle: the run belongs to the net match — no local scorecard, the score
-      // goes to the other device and the turn swaps (see src/netplay.ts).
-      if (!netplay.onLocalRunEnd({
+      // goes to the other device and the turn swaps (see src/netplay.ts). A 2-WHEEL SKILLS run is
+      // never a net run: it always renders its own card.
+      const skillsRun = game.lastResult.mode === 'skills';
+      if (skillsRun || !netplay.onLocalRunEnd({
         total: game.lastResult.judgement.total,
         cards: (game.lastResult.judgement.cards || []).map((c) => ({ name: c.persona, score: c.score })),
         driver: game.lastResult.driver,
@@ -2734,6 +2739,18 @@ vec3 mjFinite3( vec3 c ) {
   /** Last values written, so a HUD tick that changed nothing writes nothing. */
   const hudLast: Record<string, string> = {};
 
+  // ---- 2-WHEEL SKILLS HUD (src/skills.ts owns the panel; main only turns it on and feeds it) ----
+  let skillsHudOn = false;
+  let clockLblEl: HTMLElement | null = null;
+  let clockLblCache = '';
+  /** The `#clock .lbl` line under the big clock: 'Freestyle' normally, '2-Wheel Skills' in a run. */
+  function setClockLabel(text: string): void {
+    if (clockLblCache === text) return;
+    clockLblCache = text;
+    if (!clockLblEl) clockLblEl = document.querySelector('#clock .lbl');
+    if (clockLblEl) clockLblEl.textContent = text;
+  }
+
   function updateHud(tel: any, inp: any) {
     let el: HTMLElement | null;
     let v: string;
@@ -2770,6 +2787,29 @@ vec3 mjFinite3( vec3 c ) {
     const raceTxt = race.clockText();
     v = raceTxt !== null ? raceTxt : (!Number.isFinite(t) ? '∞' : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`);
     if (hudLast.clockT !== v && (el = hudEl('clockT'))) { hudLast.clockT = v; el.textContent = v; }
+
+    // ---- 2-WHEEL SKILLS (src/skills.ts): the live meters, and the score they are heading for ----
+    // Only while a skills run is on (menu / freestyle / race: the panel is off and the badge back
+    // to its '—'). `skillHudView` reads the tracker's snapshot; the projected /30 is the same
+    // `scoreSkills` the flag will use, so the player watches the card they are building.
+    const inSkills = game.skillsMode && game.phase !== 'menu';
+    if (inSkills) {
+      if (!skillsHudOn) {
+        skillsHudOn = true;
+        mountSkillHud();
+        showSkillHud(true);
+        setClockLabel('2-Wheel Skills');
+      }
+      setSkillHud(skillHudView(game.skills));
+      const live = scoreSkills(game.driverName, game.skills, { eventTime: SKILL_TIME, reason: 'clock' });
+      v = live.qualified ? live.total.toFixed(1) : '—';
+      if (hudLast.scoreN !== v && (el = hudEl('scoreN'))) { hudLast.scoreN = v; el.textContent = v; }
+    } else if (skillsHudOn) {
+      skillsHudOn = false;
+      showSkillHud(false);
+      setClockLabel('Freestyle');
+      if (hudLast.scoreN !== '—' && (el = hudEl('scoreN'))) { hudLast.scoreN = '—'; el.textContent = '—'; }
+    }
   }
 
   let menuAngle = 0;
@@ -3544,6 +3584,9 @@ vec3 mjFinite3( vec3 c ) {
         fov: camera.fov, dust: dust.alive,
         phase: game.phase, stats: game.stats, lastResult: game.lastResult,
         rollover: { ...game.rollover },
+        // 2-WHEEL SKILLS: the mode flag and (only in a skills run) the measured snapshot
+        skillsMode: game.skillsMode,
+        skills: game.skillsMode ? game.skills.snapshot() : null,
         postNaNGuard, frameErrors, cameraResets,
         rocking: assist.rocking, rockLeg: assist.leg, airPitching: assist.airPitching,
         airPitchRate: assist.airPitchRate,
@@ -3640,6 +3683,57 @@ vec3 mjFinite3( vec3 c ) {
       if (game.phase === 'countdown') game.countdown = 0.02;
     },
     /**
+     * ---- 2-WHEEL SKILLS (src/skills.ts): the Skills Challenge ----
+     *
+     * `startSkills(driver, practice)` puts the game machine into skills mode: a 60 s run, the
+     * live HUD meters, the skills judges at the flag. It is the SAME path the career mode will
+     * call (`__MJ.game.startSkills`), with the menu / truck reset / viewport pass that every
+     * start in this build does. Returns the phase so a scripted caller can assert the countdown.
+     */
+    startSkills(driver = 'YOU', practice = false) {
+      ui.showMenu(false);
+      ui.hideScorecard();          // a previous run's card must not sit over the new run
+      requestViewportSync('startSkills');
+      resetTruck();
+      const phase = game.startSkills(String(driver || 'YOU'), !!practice);
+      if (game.phase === 'countdown') game.countdown = 0.02;
+      return { phase, skillsMode: game.skillsMode, timer: game.timer };
+    },
+    /** Leave skills mode without a flag (back to the menu). */
+    stopSkills() {
+      game.leaveSkills();
+      showSkillHud(false);
+      resetTruck();
+      ui.showMenu(true);
+      return { phase: game.phase, skillsMode: game.skillsMode };
+    },
+    /** The skills half of the debug surface: live meters, the rule, and the score of the run. */
+    skills: {
+      /** The tracker itself (`game.skills`) — the live counters. */
+      get tracker() { return game.skills; },
+      /** Everything measured so far, as the judges will read it. */
+      snapshot() { return game.skills.snapshot(); },
+      /** The five criteria (0..1) + the clean factor + the readable detail. */
+      score() { return game.skills.score(); },
+      /** The full 3-judge card right now (the same call `endRun` makes at the flag). */
+      judge(driver?: string, reason: 'clock' | 'rollover' = 'clock') {
+        return scoreSkills(driver || game.driverName, game.skills, { eventTime: SKILL_TIME, reason });
+      },
+      /** Thresholds, bars, criteria and judge weights — what the scorecard legend describes. */
+      rule() { return { ...skillsRule(), thresholds: SK, eventTime: SKILL_TIME }; },
+      /** The live HUD meters (what the panel on screen is showing). */
+      hud() { return skillHudView(game.skills); },
+      /**
+       * End the run on the clock now (scripted tests: a full 60 s of stepping is not needed).
+       * `seconds` fast-forwards the skills clock first, exactly like a real 60 s run would.
+       */
+      end(seconds = 0) {
+        if (seconds > 0) game.skills.clockUsed = seconds;
+        game.endRun('clock', 'time up');
+        return game.lastResult ? game.lastResult.judgement.total : 0;
+      },
+    },
+    /**
      * Live viewport state: what the size pass measured, what the canvas actually is (buffer +
      * CSS px), the camera aspect, and the last dozen decisions — the iOS landscape verification
      * reads this at boot, after START and after a rotate.
@@ -3660,7 +3754,7 @@ vec3 mjFinite3( vec3 c ) {
     syncViewport() { requestViewportSync('probe'); return { w: vpW, h: vpH, src: vpSrc }; },
     /** Hide/show the HUD + overlays for clean renders. */
     setUiVisible(v: boolean) {
-      for (const id of ['hud', 'menu', 'scorecard', 'countdown', 'touch', 'hint', 'dmg']) {
+      for (const id of ['hud', 'menu', 'scorecard', 'countdown', 'touch', 'hint', 'dmg', 'mjSkillHud']) {
         const el = document.getElementById(id);
         if (el) el.style.display = v ? '' : 'none';
       }

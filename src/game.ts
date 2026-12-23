@@ -3,8 +3,10 @@
 import {
   EVENT_TIME, QUALIFY_TIME, RunTracker,
   freshStats, emptyJudgement, scoreRun,
+  SKILL_TIME, scoreSkills, skillsRule,
 } from './judging';
 import type { JudgeSnapshot, Judgement, RunStats } from './judging';
+import { SKILL_QUALIFY, SkillTracker } from './skills';
 
 export type Phase = 'menu' | 'countdown' | 'running' | 'ended';
 export type EndReason = 'clock' | 'rollover';
@@ -18,11 +20,19 @@ export {
   scoreCriteria, obstacleAt,
   TRICK_WHEELIE, TRICK_DONUT, TRICK_BIG_AIR, TRICK_JUMP, TRICK_SAVE, TRICK_SPEED,
   TRICK_CRUSH, TRICK_FLIP, TRICK_COMBO,
+  // ---- 2-WHEEL SKILLS judges (the measurement itself is re-exported from ./skills below) ----
+  SKILL_JUDGES, SKILL_CRITERIA, scoreSkills, skillsRule,
 } from './judging';
+// The 2-WHEEL SKILLS measurement (src/skills.ts): the tracker, its thresholds and its HUD.
+export {
+  SK, SKILL_TIME, SKILL_QUALIFY, SKILL_BARS, SkillTracker, skillHudView, mountSkillHud,
+  showSkillHud, setSkillHud,
+} from './skills';
 export type {
   RunStats, Judgement, JudgeCard, CardCriterion, CriterionKey, MoveRecord, MoveFamily,
-  JudgeProfile, ObstacleKind, ObstacleSpot, JudgeSnapshot,
+  JudgeProfile, ObstacleKind, ObstacleSpot, JudgeSnapshot, SkillJudgeProfile,
 } from './judging';
+export type { SkillSnapshot, SkillKey, SkillManeuver, SkillHudView } from './skills';
 
 export interface TruckSnapshot {
   x: number; y: number; z: number;
@@ -137,11 +147,25 @@ export interface RunResult {
   detail?: string;
   stats: RunStats;
   judgement: Judgement;
+  /** Which competition this run was. Absent = the 2:00 freestyle run. */
+  mode?: 'freestyle' | 'skills';
 }
 
 /** The one-line reason shown on the scorecard for a finished run. */
 export function endReasonText(r: RunResult, practice = false): string {
   if (practice) return 'PRACTICE RUN — no judges, no score';
+  // ---- 2-WHEEL SKILLS: a 60 s skills run, its own wording (the scorecard is shared) ----
+  if (r.mode === 'skills') {
+    if (r.reason !== 'rollover') {
+      return r.stats.clockUsed >= SKILL_QUALIFY
+        ? `TIME UP — ${SKILL_TIME} s 2-Wheel Skills run complete`
+        : `TIME UP — ${r.stats.clockUsed.toFixed(0)} s only, under the ${SKILL_QUALIFY}-second minimum (NO SCORE)`;
+    }
+    const why = r.detail || 'truck on its roof';
+    return r.stats.clockUsed >= SKILL_QUALIFY
+      ? `RUN ENDED — ${why} (scored on the ${r.stats.clockUsed.toFixed(0)} s it got)`
+      : `RUN ENDED — ${why} at ${r.stats.clockUsed.toFixed(0)} s — under the ${SKILL_QUALIFY}-second minimum (NO SCORE)`;
+  }
   if (r.reason !== 'rollover') {
     return r.stats.clockUsed >= QUALIFY_TIME
       ? 'TIME UP — 2:00 freestyle complete'
@@ -189,6 +213,20 @@ export class Game {
    * off. Nothing else in this class changes; a freestyle event simply leaves this false.
    */
   raceMode = false;
+  /**
+   * 2-WHEEL SKILLS mode (src/skills.ts): the Skills Challenge — a 60 s run scored by the skills
+   * judges on the wheelie, the donut, the creativity, the execution and the time filled.
+   *
+   * It is the SAME machine as freestyle: the same countdown, the same rollover rule, the same
+   * scorecard, and the same hooks (`game.lastResult`, `game.stats`, `onChange`). What changes:
+   *   - the clock is SKILL_TIME (60 s), not the 2:00 freestyle allotment;
+   *   - `game.skills` (a SkillTracker) measures the run and produces the judgement instead of the
+   *     freestyle RunTracker's six criteria;
+   *   - the freestyle move accumulator still runs (so `game.stats` — the HUD's air timers, the
+   *     telemetry probes — keeps meaning what it always meant) but it is NOT what scores the run.
+   * A freestyle event simply leaves this false.
+   */
+  skillsMode = false;
   drivers: string[] = [];
   currentIdx = -1;
   timer = EVENT_TIME;
@@ -210,6 +248,9 @@ export class Game {
    */
   readonly tracker = new RunTracker();
 
+  /** The 2-WHEEL SKILLS measurement (src/skills.ts) — live meters for the HUD, and the score. */
+  readonly skills = new SkillTracker();
+
   /** Last snapshot the run saw — `noteObstacles` types a crush by where the truck was. */
   private lastX = 0;
   private lastZ = 0;
@@ -218,6 +259,7 @@ export class Game {
 
   beginEvent(drivers: string[], practice: boolean) {
     this.practice = practice;
+    this.skillsMode = false;
     this.drivers = drivers.filter((d) => d.trim().length > 0).map((d) => d.trim());
     if (this.drivers.length === 0) this.drivers = ['Driver 1'];
     this.currentIdx = -1;
@@ -225,6 +267,31 @@ export class Game {
     this.phase = 'menu';
     this.onChange?.();
     this.nextDriver();
+  }
+
+  /**
+   * Start a 2-WHEEL SKILLS run: one driver, 60 s, judged by the skills judges. This is the entry
+   * point the career mode calls (and `__MJ.startSkills()` in main.ts); it returns the phase so a
+   * scripted caller can assert the countdown began.
+   */
+  startSkills(driver: string, practice = false) {
+    this.practice = !!practice;
+    this.skillsMode = true;
+    this.raceMode = false;
+    this.drivers = [String(driver || 'Driver 1').trim() || 'Driver 1'];
+    this.currentIdx = 0;
+    this.results = [];
+    this.lastResult = null;
+    this.startCountdown();
+    return this.phase;
+  }
+
+  /** Back to a plain freestyle event machine (used when a skills run is abandoned). */
+  leaveSkills() {
+    if (!this.skillsMode) return;
+    this.skillsMode = false;
+    this.phase = 'menu';
+    this.onChange?.();
   }
 
   nextDriver() {
@@ -239,9 +306,11 @@ export class Game {
   }
 
   startCountdown() {
-    this.timer = EVENT_TIME;
-    this.tracker.reset(EVENT_TIME);
+    const eventTime = this.skillsMode ? SKILL_TIME : EVENT_TIME;
+    this.timer = eventTime;
+    this.tracker.reset(eventTime);
     this.stats = this.tracker.stats;
+    if (this.skillsMode) this.skills.reset(SKILL_TIME);
     this.countdown = 3.0;
     this.phase = 'countdown';
     this.resetRollover();
@@ -293,9 +362,14 @@ export class Game {
 
     // ---- the physics-driven run recorder: moves, rotations, coverage, saves, the finish ----
     this.tracker.step(dt, snap as unknown as JudgeSnapshot);
+    // ---- 2-WHEEL SKILLS: the same telemetry, measured for the skills judges ----
+    if (this.skillsMode) this.skills.step(dt, snap as unknown as JudgeSnapshot);
     const s = this.stats;
     // Practice is untimed: no countdown, no time-up end (user: "practice mode unlimited time").
-    this.timer = this.practice ? Number.POSITIVE_INFINITY : Math.max(0, EVENT_TIME - s.clockUsed);
+    // In skills mode the clock is the SKILLS clock (60 s): the skill tracker's own elapsed time.
+    const elapsed = this.skillsMode ? this.skills.clockUsed : s.clockUsed;
+    const allotment = this.skillsMode ? SKILL_TIME : EVENT_TIME;
+    this.timer = this.practice ? Number.POSITIVE_INFINITY : Math.max(0, allotment - elapsed);
 
     // ---- rollover rule ----
     // Only a truck that is genuinely finished ends the run, and there are two ways to be finished:
@@ -408,10 +482,18 @@ export class Game {
     this.phase = 'ended';
     const s = this.stats;
     // the finish the judges score: the last ten seconds, the full clock, a truck still upright
-    this.tracker.finish(this.lastUpY > UPRIGHT_AT_FLAG, reason === 'clock');
+    if (!this.skillsMode) this.tracker.finish(this.lastUpY > UPRIGHT_AT_FLAG, reason === 'clock');
+    // a skills run closes whatever was still being held at the flag (a donut still turning at
+    // 0:00 is a donut) before the judges read it
+    else this.skills.finish(this.lastUpY > UPRIGHT_AT_FLAG);
+    // ---- the judgement: freestyle's six criteria, or the skills judges on the measured run ----
+    // A skills run that rolled over keeps whatever it accrued (that is what the judges saw) —
+    // unless it never reached the 30 s minimum, in which case `scoreSkills` returns no score.
     const judgement = this.practice
-      ? emptyJudgement(EVENT_TIME, s.clockUsed)
-      : judgeRun(this.driverName, s, this.timer, reason);
+      ? emptyJudgement(this.skillsMode ? SKILL_TIME : EVENT_TIME, this.skillsMode ? this.skills.clockUsed : s.clockUsed)
+      : this.skillsMode
+        ? scoreSkills(this.driverName, this.skills, { eventTime: SKILL_TIME, reason })
+        : judgeRun(this.driverName, s, this.timer, reason);
     if (!detail) detail = reason === 'rollover' ? 'truck resting on its roof' : 'time up';
     this.rollover.reason = reason;
     this.rollover.detail = detail;
@@ -419,14 +501,20 @@ export class Game {
       driver: this.driverName,
       reason,
       detail,
-      // the move log must not grow after the flag
-      stats: { ...s, moves: s.moves.slice() },
+      // the move log must not grow after the flag. In skills mode the SKILLS clock is the run's
+      // clock (a scripted `__MJ.skills.end(60)` fast-forwards it), so the result carries it.
+      stats: this.skillsMode
+        ? { ...s, clockUsed: this.skills.clockUsed, moves: s.moves.slice() }
+        : { ...s, moves: s.moves.slice() },
       judgement,
+      mode: this.skillsMode ? 'skills' : 'freestyle',
     };
     this.lastResult = result;
     if (!this.practice) {
       this.results.push(result);
-      saveLeaderboard({ name: result.driver, total: judgement.total, fan: judgement.fan, when: Date.now() });
+      // The local leaderboard is the freestyle one (its rows are labelled as freestyle scores);
+      // a career skills score is stored by the career mode, not here.
+      if (!this.skillsMode) saveLeaderboard({ name: result.driver, total: judgement.total, fan: judgement.fan, when: Date.now() });
     }
     this.onChange?.();
   }

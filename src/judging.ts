@@ -29,6 +29,13 @@
  * Pure logic, no DOM, no randomness: the same run always produces the same scorecard.
  */
 
+// The 2-WHEEL SKILLS measurement (src/skills.ts) is the other half of the model this file
+// judges: `scoreSkills` below turns a SkillTracker into the same scorecard shape as freestyle.
+import { SKILL_TIME, SKILL_QUALIFY, SKILL_BARS, SkillTracker } from './skills';
+import type { SkillSnapshot, SkillKey, SkillManeuver } from './skills';
+
+export { SKILL_TIME, SKILL_QUALIFY };
+
 // ---------------------------------------------------------------------- tune ---
 
 /** Stadium freestyle clock (seconds) — the whole allotment is part of the score. */
@@ -238,6 +245,12 @@ export interface JudgeSnapshot {
   grounded: boolean;
   angSpeed?: number;
 }
+
+// ------------------------------------------------------------- import note ---
+// The 2-WHEEL SKILLS judges (below, `scoreSkills`) share this file with freestyle because they
+// share the scorecard: same 3 judge cards, same 1-10 clamp, same "sub-scores add up to the card"
+// arithmetic. Their measurement half lives in src/skills.ts (`SkillTracker`), whose five criteria
+// are NOT the freestyle six — so nothing here changes what a freestyle run scores.
 
 // ---------------------------------------------------------------- run stats ---
 
@@ -1115,7 +1128,8 @@ export function scoreCriteria(s: RunStats, eventTime = EVENT_TIME): {
 // --------------------------------------------------------------- judge cards ---
 
 export interface CardCriterion {
-  key: CriterionKey;
+  /** Criterion id — the freestyle keys (src/judging.ts) or the skills keys (src/skills.ts). */
+  key: string;
   label: string;
   /** Points this judge gave the criterion. */
   pts: number;
@@ -1142,8 +1156,9 @@ export interface Judgement {
   qualified: boolean;
   // ---- the detailed scorecard ----
   cards: JudgeCard[];
-  criteria: Record<CriterionKey, number>;
-  criteriaDetail: Record<CriterionKey, string>;
+  /** Criterion id -> 0..1. Freestyle's six keys, or the skills five (`SkillKey`). */
+  criteria: Record<string, number>;
+  criteriaDetail: Record<string, string>;
   clean: number;
   moves: MoveRecord[];
   movePts: number;
@@ -1153,11 +1168,13 @@ export interface Judgement {
   noScore: string;
   /** Total in tenths — the integer the three cards actually add up to. */
   totalTenths: number;
+  /** Which competition produced this card. Absent/'freestyle' = the 2:00 freestyle run. */
+  mode?: 'freestyle' | 'skills';
 }
 
 /** An empty judgement (practice runs, or a run that never started). */
 export function emptyJudgement(eventTime = EVENT_TIME, clockUsed = 0): Judgement {
-  const criteria = { air: 0, variety: 0, difficulty: 0, track: 0, saves: 0, finish: 0 } as Record<CriterionKey, number>;
+  const criteria: Record<string, number> = { air: 0, variety: 0, difficulty: 0, track: 0, saves: 0, finish: 0 };
   return {
     judges: [0, 0, 0],
     categories: { technical: 0, donut: 0, wow: 0 },
@@ -1167,7 +1184,7 @@ export function emptyJudgement(eventTime = EVENT_TIME, clockUsed = 0): Judgement
     qualified: true,
     cards: [],
     criteria,
-    criteriaDetail: { air: '', variety: '', difficulty: '', track: '', saves: '', finish: '' } as Record<CriterionKey, string>,
+    criteriaDetail: { air: '', variety: '', difficulty: '', track: '', saves: '', finish: '' },
     clean: 1,
     moves: [],
     movePts: 0,
@@ -1326,5 +1343,246 @@ export function judgingRule() {
     fan: { strict: FAN_CARD.strict, weights: FAN_CARD.weights },
     obstacles: OBSTACLE_ORDER,
     moves: Object.values(MOVES).map((m) => ({ id: m.id, name: m.name, family: m.family, pts: m.pts, tier: m.tier })),
+  };
+}
+
+// ============================================================== 2-WHEEL SKILLS ===
+//
+// The Skills Challenge's judge card. Same machinery as freestyle — three judges, each scoring the
+// run 1-10 with their own criterion weights that sum to exactly 10, their own strictness and
+// taste, sub-scores that add up to the card and three cards that add up to /30 — but the criteria
+// are the five the sport's skills guidelines name: the wheelie, the donut, the creativity/variety,
+// the execution, and the time filled (failing to fill the 60 s costs a point).
+//
+// The freestyle model above is NOT touched by any of this: `buildSkillCard` is its own function
+// and `scoreSkills` never writes to a freestyle accumulator.
+
+export type SkillCriterionKey = SkillKey;
+
+export const SKILL_CRITERIA: { key: SkillKey; label: string; short: string; blurb: string }[] = [
+  { key: 'wheelie',   label: 'Wheelie Balance',  short: 'Wheelie',   blurb: 'time on the rear tyres, the angle held, the balance' },
+  { key: 'spin',      label: 'Spin / Donut',     short: 'Donut',     blurb: 'rotations made, how hard the truck spun' },
+  { key: 'variety',   label: 'Creativity',       short: 'Variety',   blurb: 'both maneuvers, transitions between them, clean' },
+  { key: 'execution', label: 'Execution',        short: 'Exec',      blurb: 'stumbles, dead air, the nose slammed down' },
+  { key: 'time',      label: 'Time Filled',      short: 'Time',      blurb: 'the full 60 s allotment' },
+];
+
+export interface SkillJudgeProfile {
+  n: number;
+  persona: string;
+  blurb: string;
+  /** Same voice as freestyle: THE PURIST 0.965 / THE BALANCED 1.00 / THE SHOWMAN 1.03. */
+  strict: number;
+  /** Relative weight of each criterion; the five sum to exactly 10 (the judge's scale). */
+  weights: Record<SkillKey, number>;
+  /** Per-criterion taste. */
+  taste: Record<SkillKey, number>;
+  /** How hard this judge punishes sloppy time (the exponent on the clean factor). */
+  slop: number;
+}
+
+/**
+ * Three fixed skills judges — the same three seats as freestyle, with skills tastes:
+ *   THE PURIST  (0.965) — the technical seat: the wheelie is the event, sloppy time is a tax;
+ *   THE BALANCED(1.000) — straight down the guidelines: wheelie and donut weigh the same;
+ *   THE SHOWMAN (1.030) — the crowd: the donut and the creativity, and it wants the full 60 s.
+ * The weights on each card sum to exactly 10, so the five sub-scores ARE the card.
+ */
+export const SKILL_JUDGES: SkillJudgeProfile[] = [
+  {
+    n: 1,
+    persona: 'THE PURIST',
+    blurb: 'the wheelie is the event, sloppy time costs',
+    strict: 0.965,
+    weights: { wheelie: 2.9, spin: 2.2, variety: 1.8, execution: 2.2, time: 0.9 },
+    taste: { wheelie: 1.04, spin: 0.97, variety: 0.98, execution: 1.04, time: 0.96 },
+    slop: 1.25,
+  },
+  {
+    n: 2,
+    persona: 'THE BALANCED',
+    blurb: 'straight down the skills guidelines',
+    strict: 1.0,
+    weights: { wheelie: 2.7, spin: 2.4, variety: 1.9, execution: 1.8, time: 1.2 },
+    taste: { wheelie: 1.0, spin: 1.0, variety: 1.0, execution: 1.0, time: 1.0 },
+    slop: 1.0,
+  },
+  {
+    n: 3,
+    persona: 'THE SHOWMAN',
+    blurb: 'scores the crowd: donuts, style, the full clock',
+    strict: 1.03,
+    weights: { wheelie: 2.4, spin: 2.5, variety: 2.1, execution: 1.4, time: 1.6 },
+    taste: { wheelie: 0.97, spin: 1.05, variety: 1.05, execution: 0.96, time: 1.06 },
+    slop: 0.8,
+  },
+];
+
+/** The skills fan vote (JudgesZone): the crowd scores the donut and the show. */
+const SKILL_FAN_CARD: SkillJudgeProfile = {
+  n: 0,
+  persona: 'THE FANS',
+  blurb: 'the crowd vote',
+  strict: 1.04,
+  weights: { wheelie: 2.5, spin: 2.6, variety: 2.0, execution: 1.3, time: 1.6 },
+  taste: { wheelie: 0.98, spin: 1.04, variety: 1.02, execution: 0.97, time: 1.02 },
+  slop: 0.85,
+};
+
+/**
+ * One skills judge's card: their five weighted sub-scores in tenths, summing exactly to their
+ * /10 — the same arithmetic `buildCard` uses for freestyle (clean factor raised to the judge's
+ * slop, per-criterion `apply`, 1-10 clamp, tenths that add up).
+ */
+function buildSkillCard(
+  profile: SkillJudgeProfile,
+  raw: Record<SkillKey, number>,
+  clean: number,
+  mood: number,
+): JudgeCard {
+  const cleanF = Math.pow(Math.max(0, Math.min(1, clean)), profile.slop);
+  // cleanliness hits the criteria that are about USING what you had; a wheelie that happened is
+  // still a wheelie (variety keeps most of its value however much dead air surrounded it)
+  const apply: Record<SkillKey, number> = {
+    wheelie: cleanF,
+    spin: cleanF,
+    variety: 0.55 + 0.45 * cleanF,
+    execution: cleanF,
+    time: 0.7 + 0.3 * cleanF,
+  };
+
+  const tenths: Record<SkillKey, number> = { wheelie: 0, spin: 0, variety: 0, execution: 0, time: 0 };
+  let sumT = 0;
+  for (const c of SKILL_CRITERIA) {
+    const v = clamp01(raw[c.key] * apply[c.key]) * profile.weights[c.key] * profile.strict * profile.taste[c.key] * mood;
+    const maxT = Math.round(profile.weights[c.key] * 10);
+    const tt = Math.min(maxT, Math.round(Math.max(0, v) * 10));
+    tenths[c.key] = tt;
+    sumT += tt;
+  }
+
+  const MIN = 10, MAX = 100;
+  if (sumT < MIN) {
+    const keys = SKILL_CRITERIA.map((c) => c.key);
+    const richest = keys.reduce((a, b) => (tenths[b] > tenths[a] ? b : a), keys[0]);
+    tenths[richest] += MIN - sumT;
+    sumT = MIN;
+  }
+  if (sumT > MAX) {
+    const order = SKILL_CRITERIA.map((c) => c.key).sort((a, b) => tenths[b] - tenths[a]);
+    let over = sumT - MAX;
+    for (let guard = 0; over > 0 && guard < 400; guard++) {
+      const k = order[guard % order.length];
+      if (tenths[k] > 0) { tenths[k]--; over--; sumT--; }
+    }
+  }
+
+  return {
+    judge: profile.n,
+    persona: profile.persona,
+    blurb: profile.blurb,
+    score: sumT / 10,
+    // the card's criterion rows use the SHORT labels ('Wheelie', 'Donut', 'Exec'...): three cards
+    // sit side by side on a phone in landscape and the full names ellipsise in a 110 px column.
+    // The breakdown rows (and the legend) carry the full names.
+    criteria: SKILL_CRITERIA.map((c) => ({
+      key: c.key as string,
+      label: c.short,
+      pts: tenths[c.key] / 10,
+      max: profile.weights[c.key],
+    })),
+  };
+}
+
+/**
+ * Judge a 2-Wheel Skills run: the SAME Judgement shape the freestyle scorecard renders, so the
+ * one scorecard screen shows both. Everything comes from the SkillTracker's measurement
+ * (src/skills.ts); the only other inputs are the driver's name and why the run ended.
+ *
+ * A run that did not complete the sport's minimum (30 s) is unqualified and worth nothing, exactly
+ * as freestyle's 2020+ rule treats a short run — a truck that flips at 15 s has no score, and one
+ * that flips at 45 s keeps the score it had accrued.
+ */
+export function scoreSkills(
+  driver: string,
+  tracker: SkillTracker,
+  opts: { eventTime?: number; reason?: 'clock' | 'rollover' | string; practice?: boolean } = {},
+): Judgement {
+  const eventTime = opts.eventTime ?? SKILL_TIME;
+  const reason = opts.reason ?? 'clock';
+  const s = tracker.snapshot();
+  const qualified = s.clockUsed >= SKILL_QUALIFY;
+
+  const j = emptyJudgement(eventTime, s.clockUsed);
+  j.mode = 'skills';
+  // the maneuver log, in the same MoveRecord shape the scorecard's log renders
+  const moves: MoveRecord[] = s.maneuvers.map((m: SkillManeuver) => ({
+    id: m.kind === 'wheelie' ? 'skill_wheelie' : 'skill_spin',
+    name: m.kind === 'wheelie' ? 'Wheelie' : (m.peak >= 1.5 ? 'Donut' : 'Spin'),
+    family: (m.kind === 'wheelie' ? 'wheelie' : 'donut') as MoveFamily,
+    pts: m.pts,
+    t: m.t,
+    detail: m.detail,
+    tier: m.kind === 'wheelie' ? 1.2 : 1.0,
+    repeat: false,
+  }));
+  j.moves = moves;
+  j.movePts = moves.reduce((a, m) => a + m.pts, 0);
+  j.qualified = qualified;
+
+  const { raw, clean, detail } = tracker.score(s);
+  j.criteria = raw as unknown as Record<string, number>;
+  j.criteriaDetail = detail as unknown as Record<string, string>;
+  j.clean = round1(clean);
+
+  j.breakdown = SKILL_CRITERIA.map((c) => ({
+    label: c.label,
+    detail: detail[c.key],
+    pts: Math.round(raw[c.key] * 100) / 10,
+  }));
+
+  j.categories = {
+    technical: clamp01(raw.wheelie),
+    donut: clamp01(raw.spin),
+    wow: clamp01(raw.variety * 0.6 + raw.time * 0.4),
+  };
+
+  if (!qualified) {
+    j.judges = [0, 0, 0];
+    j.cards = [];
+    j.fan = 0;
+    j.total = 0;
+    j.totalTenths = 0;
+    j.noScore = reason === 'rollover'
+      ? `ended ${s.clockUsed.toFixed(0)} s in — under the ${SKILL_QUALIFY} s minimum`
+      : `only ${s.clockUsed.toFixed(0)} s of a ${eventTime} s run — under the ${SKILL_QUALIFY} s minimum`;
+    return j;
+  }
+
+  const seedBase = `skills|${driver}|${Math.round(s.clockUsed)}|${Math.round(s.wheelieQ * 10)}|${Math.round(s.spinRot * 10)}`;
+  const cards = SKILL_JUDGES.map((p) => {
+    const mood = 1 + (hash01(`${seedBase}|j${p.n}`) - 0.5) * 0.05;
+    return buildSkillCard(p, raw, clean, mood);
+  });
+  const fanCard = buildSkillCard(SKILL_FAN_CARD, raw, clean, 1 + (hash01(`${seedBase}|fan`) - 0.5) * 0.04);
+
+  j.cards = cards;
+  j.judges = cards.map((c) => c.score);
+  j.fan = fanCard.score;
+  j.totalTenths = cards.reduce((a, c) => a + Math.round(c.score * 10), 0);
+  j.total = j.totalTenths / 10;
+  j.noScore = '';
+  return j;
+}
+
+/** Every skills threshold, weight and bar, for the scorecard legend and the scripted checks. */
+export function skillsRule() {
+  return {
+    eventTime: SKILL_TIME,
+    qualifyTime: SKILL_QUALIFY,
+    bars: SKILL_BARS,
+    criteria: SKILL_CRITERIA.map((c) => ({ key: c.key, label: c.label, blurb: c.blurb })),
+    judges: SKILL_JUDGES.map((p) => ({ n: p.n, persona: p.persona, blurb: p.blurb, strict: p.strict, weights: p.weights, taste: p.taste, slop: p.slop })),
+    fan: { strict: SKILL_FAN_CARD.strict, weights: SKILL_FAN_CARD.weights },
   };
 }

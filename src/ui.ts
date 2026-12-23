@@ -66,16 +66,16 @@ const SCORECARD_CSS = `
 #scorecard .mjHead { font-size: 10px; letter-spacing: 2.4px; text-transform: uppercase; opacity: .6;
   margin: 14px 0 6px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 #scorecard #scJudges { display: grid; grid-template-columns: 1fr; gap: 8px; margin: 0; }
-#scorecard .jcard { min-width: 0; padding: 9px 11px; border-radius: 12px; text-align: left; }
+#scorecard .jcard { min-width: 0; padding: 9px 11px; border-radius: 12px; text-align: left; overflow: hidden; }
 #scorecard .mjTop { display: flex; align-items: baseline; gap: 6px; }
 #scorecard .jcard .jl { font-size: 10px; letter-spacing: 1.6px; opacity: .66; }
 #scorecard .mjPersona { font-size: 10px; letter-spacing: 1px; opacity: .55; flex: 1; overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap; }
 #scorecard .jcard .jn { font-size: 22px; font-weight: 900; font-variant-numeric: tabular-nums; }
-#scorecard .mjCrit { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 12px; margin-top: 5px; }
+#scorecard .mjCrit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1px 12px; margin-top: 5px; }
 #scorecard .mjC { display: flex; justify-content: space-between; align-items: baseline; gap: 6px;
-  font-size: 11.5px; line-height: 1.55; }
-#scorecard .mjC .k { opacity: .66; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  font-size: 11.5px; line-height: 1.55; min-width: 0; }
+#scorecard .mjC .k { opacity: .66; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #scorecard .mjC .v { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #scorecard .mjC .v i { font-style: normal; opacity: .45; font-weight: 600; }
 #scorecard .break { margin: 0; }
@@ -172,6 +172,10 @@ export class Ui {
   private scBadge: HTMLElement | null = null;
   private scMovesEl: HTMLElement | null = null;
   private scMovePts: HTMLElement | null = null;
+  /** The card's brand line ("Freestyle score" / "2-Wheel Skills score") and the log header. */
+  private scBrand: HTMLElement | null = null;
+  private scLegend: HTMLElement | null = null;
+  private scLogHead: HTMLElement | null = null;
 
   constructor(private hooks: UiHooks) {
     ensureScorecardCss();
@@ -308,7 +312,9 @@ export class Ui {
     const wrap = el('div', 'mjLog');
     wrap.id = 'scMovesWrap';
     const head = el('div', 'mjHead');
-    head.appendChild(el('span', undefined, 'Move log'));
+    const logLabel = el('span', undefined, 'Move log');
+    this.scLogHead = logLabel;
+    head.appendChild(logLabel);
     const pts = el('span');
     pts.id = 'scMovePts';
     head.appendChild(pts);
@@ -320,6 +326,8 @@ export class Ui {
     note.id = 'scLegend';
     note.textContent = `3 judges score every run 1–10 on air, variety, difficulty, use of the track, saves and the finish; a judge's sub-scores are their own weights and add up to their card. A run must complete ${QUALIFY_TIME} s to score at all, and a big move inside the last ${FINISH_WINDOW} s is the finish the judges reward.`;
     wrap.appendChild(note);
+    this.scLegend = note;
+    this.scBrand = (document.querySelector('#scorecard .card .brand') as HTMLElement | null);
     if (breakEl && breakEl.parentNode) breakEl.parentNode.insertBefore(wrap, breakEl.nextSibling);
     else card.appendChild(wrap);
     this.scMovesEl = list;
@@ -344,6 +352,16 @@ export class Ui {
 
     const j = r.judgement;
     const scored = !practice && j.qualified && !!j.cards && j.cards.length > 0;
+    // ---- which competition this card is (the one screen shows both: freestyle and skills) ----
+    const isSkills = r.mode === 'skills';
+    const allot = j.eventTime || EVENT_TIME;
+    if (this.scBrand) this.scBrand.textContent = isSkills ? '2-Wheel Skills score' : 'Freestyle score';
+    if (this.scLogHead) this.scLogHead.textContent = isSkills ? 'Maneuver log' : 'Move log';
+    if (this.scLegend) {
+      this.scLegend.textContent = isSkills
+        ? `3 judges score every 2-Wheel Skills run 1–10 on the wheelie, the spin/donut, creativity, execution and the time filled; a judge's sub-scores are their own weights and add up to their card. A run must complete ${QUALIFY_TIME} s to score at all, and the run is ${allot} s.`
+        : `3 judges score every run 1–10 on air, variety, difficulty, use of the track, saves and the finish; a judge's sub-scores are their own weights and add up to their card. A run must complete ${QUALIFY_TIME} s to score at all, and a big move inside the last ${FINISH_WINDOW} s is the finish the judges reward.`;
+    }
 
     // ---- judge cards: each judge's six sub-scores, summing exactly to their /10 ----
     const judgesEl = $('scJudges');
@@ -391,7 +409,7 @@ export class Ui {
         this.scBadge.style.display = '';
         this.scBadge.classList.add(j.qualified ? 'ok' : 'no');
         this.scBadge.textContent = j.qualified
-          ? `Qualified · ${r.stats.clockUsed.toFixed(0)} s of ${Math.round(EVENT_TIME / 60)}:00`
+          ? `Qualified · ${r.stats.clockUsed.toFixed(0)} s of ${Math.round(allot / 60)}:${String(Math.round(allot % 60)).padStart(2, '0')}`
           : `Not qualified · under ${QUALIFY_TIME} s`;
       }
     }
