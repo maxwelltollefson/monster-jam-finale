@@ -65,6 +65,14 @@ export const TRUCK_IDS = [
   'peterbilt',          // 23 long-nose semi
   'digatron',           // 24 backhoe
   'schoolbus',          // 25 school bus
+  // THE BLANK GREY SHELLS (rows 26..29 of the catalog).  Not roster trucks: four un-painted
+  // bodies the career starts the player in (START_BODIES below).  They are catalogue ids all the
+  // same — same shared GLB as a roster family, generated flat grey livery — so a save that
+  // carries one passes `isTruckId()` like any other truck.
+  'blankpanel',         // 26 1951 Ford panel van, plain grey
+  'blankwillys',        // 27 1948 Willys panel van, plain grey
+  'blankpeterbilt',     // 28 2022 Peterbilt long-nose, plain grey
+  'blankskull',         // 29 2015 Custom Skull, plain grey
 ] as const;
 
 export type TruckId = (typeof TRUCK_IDS)[number];
@@ -465,20 +473,29 @@ export interface StartBody {
 
 /**
  * THE BLANK BODIES a new career picks from. The player has NO truck name and NO team — he types
- * his own TEAM NAME and these are unmarked shells. Every id here is a real catalogue truck whose
- * livery is a plain/generic body rather than a famous name (the panel vans, the skull, the
- * long-nose Peterbilt); PLAIN_LIVERY_PENDING says which still carry their base paint and should
- * get a flat colour livery from the UI/asset pass.
+ * his own TEAM NAME and these are unmarked shells. Every id here is the catalogue's OWN blank
+ * shell (catalog rows 26..29, `blank*`): the roster family's shared GLB with a generated flat
+ * mid-grey livery and no truck name, sponsor or number, so the truck the career says he drives
+ * is a genuinely blank grey truck rather than a famous truck wearing its own paint.
+ *
+ * These used to point at the roster entries the shells were built from (`gravediggerlegend`,
+ * `sonuvadigger`, `peterbilt`, `knucklehead`) and PLAIN_LIVERY_PENDING flagged the mismatch;
+ * the blank rows exist now, so nothing is pending. Old saves that still carry one of the roster
+ * ids keep loading: they are still catalogue trucks and still pass isTruckId().
  */
 export const START_BODIES: StartBody[] = [
-  { id: 'gravediggerlegend', name: 'Plain Panel Van (1951 Ford)',   body: '1951 Ford Panel Van',  note: 'plain grey panel van shell', plain: true },
-  { id: 'sonuvadigger',      name: 'Plain Panel Van (1948 Willys)', body: '1948 Willys Panel Van', note: 'plain grey panel van shell', plain: true },
-  { id: 'peterbilt',         name: 'Plain Long-Nose (Peterbilt)',   body: '2022 Custom Peterbilt', note: 'plain long-nose tractor shell', plain: true },
-  { id: 'knucklehead',       name: 'Plain Skull Shell',             body: '2015 Custom Skull',     note: 'plain skull shell', plain: true },
+  { id: 'blankpanel',     name: 'Plain Panel Van (1951 Ford)',   body: '1951 Ford Panel Van',  note: 'plain grey panel van shell', plain: true },
+  { id: 'blankwillys',    name: 'Plain Panel Van (1948 Willys)', body: '1948 Willys Panel Van', note: 'plain grey panel van shell', plain: true },
+  { id: 'blankpeterbilt', name: 'Plain Long-Nose (Peterbilt)',   body: '2022 Custom Peterbilt', note: 'plain long-nose tractor shell', plain: true },
+  { id: 'blankskull',     name: 'Plain Skull Shell',             body: '2015 Custom Skull',     note: 'plain skull shell', plain: true },
 ];
 
-/** Start bodies whose catalogue livery is still the truck's own paint (needs a plain livery pass). */
-export const PLAIN_LIVERY_PENDING: TruckId[] = ['gravediggerlegend', 'sonuvadigger', 'peterbilt', 'knucklehead'];
+/**
+ * Start bodies whose catalogue livery is still the truck's own paint. EMPTY: the blank shells are
+ * real catalogue rows with a generated grey livery now, so every START_BODIES id already renders
+ * blank. Kept (as an empty list) because the career UI and probes read it as a status flag.
+ */
+export const PLAIN_LIVERY_PENDING: TruckId[] = [];
 
 // ------------------------------------------------------------------- score model ----
 

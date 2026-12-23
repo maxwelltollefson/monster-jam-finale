@@ -22,7 +22,7 @@ import type { TrackIndexRow } from './tracks';
 import * as career from './career';
 import { initTrackPicker, TRACKS_HANDLE } from './trackPicker';
 import { createNetplay } from './netplay';
-import { getSelectedTruckId, onTruckChange } from './trucks';
+import { getSelectedTruckId, onTruckChange, setSelectedTruckOverride } from './trucks';
 import { loadCarModels, setWreckMerge, wrecksMerged } from './crush';
 import {
   createTruck, TRUCK, Truck, TruckTelemetry, SteerMode, readBodyTransform, applyInterpolatedTransform, latchPrevTransform,
@@ -3965,6 +3965,13 @@ vec3 mjFinite3( vec3 c ) {
   /** The overlay's api (`{ open, close, isOpen, refresh }`) once src/careerUi.ts has been created. */
   let careerUiApi: any = null;
 
+  /** Force the hero truck to whatever the career says he is driving (blank shell -> team truck). */
+  function careerForceTruck(): void {
+    let id: string | null = null;
+    try { id = String(career.playerView().truckId || '') || null; } catch { /* no career loaded */ }
+    setSelectedTruckOverride(id);
+  }
+
   /** The career's name for the player — his TEAM NAME — on the scorecard and the race HUD. */
   function careerDriverName(): string {
     try {
@@ -4113,6 +4120,8 @@ vec3 mjFinite3( vec3 c ) {
       const k: 'skills' | 'freestyle' | 'racing' = kind === 'racing' ? 'racing' : kind === 'freestyle' ? 'freestyle' : 'skills';
       // the career's own rule: mechanical damage is ON for the run (restored when it ends)
       forceCareerDamage(true);
+      // and the truck is the career's truck — the blank shell until a team signs him
+      careerForceTruck();
       // sound, exactly like the menu's own beginRun(): the graph is started/resumed so the player
       // hears the truck in his competition (a probe that never made a gesture still gets no sound —
       // the context stays locked, and the mute flag is honoured)
@@ -4155,6 +4164,7 @@ vec3 mjFinite3( vec3 c ) {
    */
   function careerOnOpen(): void {
     try { ui.showMenu(false); } catch { /* the overlay is the screen either way */ }
+    careerForceTruck();                 // the hero wears the career's truck (blank shell -> team truck)
     requestViewportSync('career-open');
   }
 
@@ -4178,6 +4188,7 @@ vec3 mjFinite3( vec3 c ) {
     careerBootHold = false;
     careerBootMenuDown = false;
     forceCareerDamage(false);
+    setSelectedTruckOverride(null);      // hand the hero back to the garage pick
     try { game.careerMode = false; game.raceMode = false; if (game.skillsMode) game.leaveSkills(); } catch { /* ignore */ }
     game.phase = 'menu';
     resetTruck();

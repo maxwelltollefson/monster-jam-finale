@@ -335,3 +335,96 @@ function bindSelection(): void {
     void applySelectedTruck(st.root, st.shellGroup);
   });
 }
+
+// ------------------------------------------------------------------ test handle ----
+
+/**
+ * WHAT IS ON THE TRUCK RIGHT NOW — the readback the headless checks assert on instead of
+ * guessing from a screenshot: which truck id the mounted GLB belongs to, the body family, the
+ * holder/geometry name, the livery URLs that were painted on and which material slot carries
+ * which map.
+ *
+ * The selection side of it (the career override) lives in src/trucks.ts; this is only the
+ * rendered result.  Nothing here runs per frame — it walks the mounted body when called.
+ */
+export interface HeroBodyState {
+  /** True when a GLB body is parented under the truck root (the procedural shell is hidden). */
+  mounted: boolean;
+  /** Truck id whose body is on the truck right now (null = the procedural shell is the truck).
+   *  This is the APPLIED id: within one body family a pick is a livery swap on the mounted GLB
+   *  (src/heroModel.ts runApply), so the geometry outlives the id and `builtFor` differs. */
+  id: string | null;
+  /** Which truck the mounted geometry was BUILT for (`truckBody:<id>` holder) — it stays put
+   *  across a same-family livery swap, so this is not the same thing as `id`. */
+  builtFor: string | null;
+  /** Body family of the mounted GLB (`ford`, `willys`, …). */
+  family: string | null;
+  /** Holder name written by trucks.ts normaliseBody: `truckBody:<id>`. */
+  holder: string;
+  /** Body GLB URL the holder was built from (stamped with the content hash). */
+  bodyUrl: string;
+  /** Livery URLs painted onto it (`applyTruckSkin` → holder.userData.mjSkin). */
+  skin: string[];
+  /** Material slot → the map it carries (`livery: true` = a livery JPEG, not a baked map). */
+  materials: Array<{ name: string; map: string | null; livery: boolean }>;
+  meshes: number;
+  tris: number;
+  /** Last settled request, and whether it mounted. */
+  attemptId: string | null;
+  attemptOk: boolean;
+  /** A load in flight for this id (null = none). */
+  pending: string | null;
+  /** Where the position of the body sits (rocker height) — the mount offset in metres. */
+  y: number;
+}
+
+export function heroBodyState(): HeroBodyState | null {
+  const st = state;
+  if (!st) return null;
+  const body = st.body ?? findBody(st.root);
+  const ud: any = (body as any)?.userData ?? {};
+  const skin: string[] = Array.isArray(ud?.mjSkin) ? ud.mjSkin.map((u: unknown) => String(u)) : [];
+  const materials: Array<{ name: string; map: string | null; livery: boolean }> = [];
+  const seen = new Set<string>();
+  let meshes = 0;
+  let tris = 0;
+  body?.traverse((o: any) => {
+    if (!o.isMesh) return;
+    meshes++;
+    const g: any = o.geometry;
+    const count = g?.index ? g.index.count : (g?.attributes?.position?.count ?? 0);
+    tris += Math.floor(count / 3);
+    const mats: any[] = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (!m) continue;
+      const name = String(m.name ?? '');
+      if (seen.has(name)) continue;
+      seen.add(name);
+      const map = m.map ? String(m.map.name || '(unnamed map)') : null;
+      materials.push({ name, map, livery: !!map && skin.includes(map) });
+    }
+  });
+  return {
+    mounted: !!body,
+    id: body ? (st.appliedId ?? (String(ud?.truckId ?? '') || null)) : null,
+    builtFor: body ? (String(ud?.truckId ?? '') || null) : null,
+    family: body ? (st.appliedFamily ?? (String(ud?.family ?? '') || null)) : null,
+    holder: String(body?.name ?? ''),
+    bodyUrl: String(ud?.bodyUrl ?? ''),
+    skin,
+    materials,
+    meshes,
+    tris,
+    attemptId: st.attemptId,
+    attemptOk: st.attemptOk,
+    pending: st.pending?.id ?? null,
+    y: body ? Number(body.position.y) : 0,
+  };
+}
+
+if (typeof window !== 'undefined') {
+  (window as any).__HERO = {
+    /** What body/livery is on the player truck right now. */
+    state: () => heroBodyState(),
+  };
+}

@@ -275,6 +275,39 @@ export const FALLBACK_TRUCKS: TruckDef[] = [
     skinMapUrl: 'assets/tex/skins/schoolbus.jpg',
     lengthM: 5.18,
   },
+  // THE CAREER BLANK SHELLS, appended after the 25-truck roster (they ride on four of its body
+  // families and ship no new GLB: only the generated flat grey livery is new).  Mirrors the last
+  // four rows of trucks.json so a career start body still resolves when the catalog fetch fails —
+  // without them `pickDef()` would quietly show the default Grave Digger-family truck instead of
+  // the blank grey shell the career thinks the player is driving.
+  {
+    id: 'blankpanel', name: 'Plain Panel Van (1951 Ford)', driver: '',
+    family: 'ford', familyName: '1951 Ford Panel Van',
+    body: 'assets/models/trucks/bodies/ford/body.glb',
+    skinMapUrl: 'assets/tex/skins/blankpanel.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'blankwillys', name: 'Plain Panel Van (1948 Willys)', driver: '',
+    family: 'willys', familyName: '1948 Willys Panel Van',
+    body: 'assets/models/trucks/bodies/willys/body.glb',
+    skinMapUrl: 'assets/tex/skins/blankwillys.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'blankpeterbilt', name: 'Plain Long-Nose (Peterbilt)', driver: '',
+    family: 'peterbilt', familyName: '2022 Custom Peterbilt',
+    body: 'assets/models/trucks/bodies/peterbilt/body.glb',
+    skinMapUrl: 'assets/tex/skins/blankpeterbilt.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'blankskull', name: 'Plain Skull Shell', driver: '',
+    family: 'knucklehead', familyName: '2015 Custom Skull',
+    body: 'assets/models/trucks/bodies/knucklehead/body.glb',
+    skinMapUrl: 'assets/tex/skins/blankskull.jpg',
+    lengthM: 5.18,
+  },
 ];
 
 // ------------------------------------------------------------------ helpers ----
@@ -446,8 +479,25 @@ export async function loadTruckCatalog(): Promise<TruckDef[]> {
 let cachedSelected: string | null = null;
 const listeners: Array<(id: string) => void> = [];
 
-/** Selected truck id: localStorage `mj-truck`, else DEFAULT_TRUCK_ID. */
-export function getSelectedTruckId(): string {
+/**
+ * CAREER OVERRIDE — the truck the CAREER says is being driven, forced on top of the garage pick.
+ *
+ * The career owns the player's truck (src/career.ts `player.truckId`: the blank body he starts
+ * in, then the team's truck once he signs) but the hero truck has always followed the GARAGE
+ * selection (localStorage `mj-truck`), so a career run drove whatever was last picked in the
+ * garage — the blank start body was never shown.  This is the hook that fixes it: while an
+ * override is set, `getSelectedTruckId()` answers with it, so every consumer (src/heroModel.ts
+ * `applySelectedTruck`, src/racing.ts `playerDef`, the garage's "in the game now" marker) sees
+ * the career's truck, and clearing it drops straight back to the stored garage pick.
+ *
+ * It is NOT persisted: a reload re-derives it (the career's own save holds the truck), and the
+ * garage keeps reading/writing `mj-truck` normally underneath.  If the garage is opened during a
+ * career its picks are stored but do not steal the hero: the override wins while it is set.
+ */
+let overrideSelected: string | null = null;
+
+/** The GARAGE pick: localStorage `mj-truck`, else DEFAULT_TRUCK_ID. Ignores any override. */
+function storedTruckId(): string {
   if (cachedSelected) return cachedSelected;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -460,6 +510,20 @@ export function getSelectedTruckId(): string {
   return DEFAULT_TRUCK_ID;
 }
 
+/** Selected truck id: the career override when one is set, else localStorage `mj-truck`,
+ *  else DEFAULT_TRUCK_ID. */
+export function getSelectedTruckId(): string {
+  if (overrideSelected) return overrideSelected;
+  return storedTruckId();
+}
+
+/** Tell every listener (src/heroModel.ts hot-swaps the hero body on this). */
+function notifySelection(id: string): void {
+  for (const cb of listeners.slice()) {
+    try { cb(id); } catch (e) { console.warn('[trucks] selection listener threw', e); }
+  }
+}
+
 /** Persist the selection and notify listeners. No-op notify when the id did not change. */
 export function setSelectedTruckId(id: string): void {
   const next = slug(id) || DEFAULT_TRUCK_ID;
@@ -467,9 +531,38 @@ export function setSelectedTruckId(id: string): void {
   cachedSelected = next;
   try { localStorage.setItem(STORAGE_KEY, next); } catch { /* ignore */ }
   if (next === prev) return;
-  for (const cb of listeners.slice()) {
-    try { cb(next); } catch (e) { console.warn('[trucks] selection listener threw', e); }
-  }
+  // The stored pick is already updated, so clearing the override later lands on THIS truck — but
+  // while a career override is set the hero stays on the career's truck (the override wins).
+  if (overrideSelected) return;
+  notifySelection(next);
+}
+
+/**
+ * Force the truck the hero shows, without touching the garage pick (`mj-truck`).
+ *
+ * `setSelectedTruckOverride('blankpanel')` mounts that body on the player truck immediately (the
+ * same listener path a garage pick takes); `setSelectedTruckOverride(null)` drops back to the
+ * stored garage pick and re-applies that.  Never persisted — see the block comment above.
+ * Returns the override that is now in force (null = none).
+ */
+export function setSelectedTruckOverride(id: string | null | undefined): string | null {
+  const next = id == null ? null : (slug(id) || null);
+  if (next === overrideSelected) return overrideSelected;
+  const prev = getSelectedTruckId();
+  overrideSelected = next;
+  const now = getSelectedTruckId();
+  if (now !== prev) notifySelection(now);
+  return overrideSelected;
+}
+
+/** The override currently in force (null = the garage pick is what the hero shows). */
+export function getSelectedTruckOverride(): string | null {
+  return overrideSelected;
+}
+
+/** The garage's own pick, ignoring any override (diagnostics / probes). */
+export function getStoredTruckId(): string {
+  return storedTruckId();
 }
 
 /** Subscribe to selection changes (the truck id is passed). */
@@ -1008,4 +1101,29 @@ export function clearTruckAssetCache(): void {
   }
   skinCache.clear();
   skinOrder.length = 0;
+}
+
+// ------------------------------------------------------------------ test handle ----
+
+/**
+ * `window.__TRUCKS` — what the headless checks read and drive (selection, the career override,
+ * the catalog and the body/livery cache).  Nothing here runs per frame: the object is a bag of
+ * function references created once at module load.
+ */
+if (typeof window !== 'undefined') {
+  (window as any).__TRUCKS = {
+    /** The truck the hero shows: the override when set, else the garage pick. */
+    get: () => getSelectedTruckId(),
+    /** Persist a garage pick (same as tapping LOCK IN in the garage). */
+    set: (id: string) => { setSelectedTruckId(id); return getSelectedTruckId(); },
+    /** The career override: force a body on the hero without touching the garage pick. */
+    setOverride: (id: string | null | undefined) => setSelectedTruckOverride(id),
+    getOverride: () => getSelectedTruckOverride(),
+    /** The garage's own pick, ignoring any override. */
+    stored: () => getStoredTruckId(),
+    storageKey: STORAGE_KEY,
+    defaultId: DEFAULT_TRUCK_ID,
+    catalog: () => loadTruckCatalog(),
+    stats: () => truckAssetStats(),
+  };
 }
