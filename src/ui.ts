@@ -1,7 +1,7 @@
 import {
   Game, RunResult, JudgeCard, MoveRecord,
   loadLeaderboard, endReasonText, QUALIFY_TIME, EVENT_TIME, FINISH_WINDOW,
-  SKILL_ATTEMPTS, maneuverName,
+  SKILL_ATTEMPTS, SKILL_SETTLE, maneuverName,
 } from './game';
 import { installMenuChrome, refreshMenuChrome } from './menuUi';
 
@@ -406,7 +406,7 @@ export class Ui {
     if (this.scLogHead) this.scLogHead.textContent = isSkills ? 'Maneuver log' : 'Move log';
     if (this.scLegend) {
       this.scLegend.textContent = isSkills
-        ? `3 judges score the two attempts at the driver's chosen two-wheel maneuver 1–10 on CREATIVITY, SKILL and EXECUTION — an expert judge and the fans score it equally, and a judge's sub-scores are their own weights that add up to their card. The section is TWO ATTEMPTS: it ends the moment the second one lands, and a driver who never completes one scores nothing.`
+        ? `3 judges score the two attempts at the driver's chosen two-wheel maneuver 1–10 on CREATIVITY, SKILL and EXECUTION — an expert judge and the fans score it equally, and a judge's sub-scores are their own weights that add up to their card. The section is TWO ATTEMPTS: it ends the moment the second one lands, and a driver who never completes one scores nothing. After each attempt the truck has to be back on all four wheels and settled for ${SKILL_SETTLE.toFixed(1)} s before the next attempt can count — a bump or a hop coming off the landing is not a second trick.`
         : `3 judges score every run 1–10 on air, variety, difficulty, use of the track, saves and the finish; a judge's sub-scores are their own weights and add up to their card. A run must complete ${QUALIFY_TIME} s to score at all, and a big move inside the last ${FINISH_WINDOW} s is the finish the judges reward.`;
     }
 

@@ -56,6 +56,15 @@
  *            clock is a SAFETY CAP only (SKILL_TIME): a section where nothing ever gets up on two
  *            wheels still ends, and with no attempt at all it is NO SCORE.
  *
+ *   THE SETTLE WINDOW (SKILL_SETTLE) sits between the two: after a judged attempt — a hit OR a
+ *            failed one — the tracker is DISARMED and the next attempt cannot open until the truck
+ *            has been back on all four tyres, upright and clean for SKILL_SETTLE seconds. That is
+ *            the user's rule: "If I do a wheelie over an obstacle and accidentally hit something
+ *            else it should not count towards my second trick. There should be a waiting period
+ *            before I can start my next trick to be judged." An accidental bump, hop or ramp
+ *            nose-kick after the landing therefore counts for NOTHING, and a truck still tumbling
+ *            or on its lid never arms the next attempt at all.
+ *
  * Pure logic (the HUD panel at the bottom is the one exception: it injects its own <style> + DOM
  * the way src/raceHud.ts does), no randomness, the same run always measures the same numbers.
  */
@@ -72,6 +81,38 @@ export const SKILL_TIME = 60;
 export const SKILL_ATTEMPTS = 2;
 /** Safety cap per attempt (s): an attempt still on two wheels after this is closed cut off. */
 export const SKILL_ATTEMPT_CAP = 20;
+
+/**
+ * THE SETTLE WINDOW (s) between two judged attempts — the cooldown.
+ *
+ * THE RULE (user correction): "If I do a wheelie over an obstacle and accidentally hit something
+ * else it should not count towards my second trick. There should be a waiting period before I can
+ * start my next trick to be judged."
+ *
+ * So after EVERY judged attempt — a hit or a failed one — the tracker is DISARMED: no new attempt
+ * can open until the truck has been back on all four tyres, upright and driving clean for this
+ * long. An accidental second bump (the truck hopping off its own landing, a nose-kick coming off a
+ * ramp obstacle, a small second pop) therefore counts for NOTHING instead of becoming attempt 2
+ * and ending the section on garbage.
+ *
+ * The window is a HOLD, not a stopwatch: it only accumulates while the truck is settled (see
+ * `SK.SETTLE_UP_Y` / the `clean` test in `step`), and a real bump RESETS it, so a truck still
+ * tumbling, sliding or on its lid never arms the next attempt however long it lies there.
+ *
+ * Why 2.0 s (measured, Allegiant 2026, 120 Hz headless — scratch/mj/skills-mode/cooldown):
+ *   - after a wheelie the truck is back on all four tyres ~0.4-0.6 s after the attempt closes (a
+ *     brake wheelie rolls out nose-down on two contacts first), so the window really starts then and
+ *     the tracker itself arms 2.4-3.8 s after the close (2.4 s braking, 2.7 s coasting, 3.65 s at
+ *     full throttle, 3.8 s holding a light throttle),
+ *   - every ACCIDENTAL re-pop measured after a landing happened 0.10-1.70 s after the attempt closed
+ *     (peaks 13.9-67.9 deg, up to 0.8 s on two wheels), so 2.0 s of clean driving is longer than any
+ *     of them,
+ *   - a run-up to the next wheelie is 2.0-2.5 s of driving (0-28 mph measured at 2.02 s) and a donut
+ *     is entered from rest by choice, so the window expires while the driver sets up — 2.0 s is not
+ *     felt as a dead wait,
+ *   - and the whole section still finishes well inside the 60 s safety cap (2 attempts x 2.0 s).
+ */
+export const SKILL_SETTLE = 2.0;
 
 // -------------------------------------------------------------- thresholds ---
 
@@ -138,6 +179,24 @@ export const SK = {
   FALL_COOLDOWN: 1.0,
   /** Vertical speed at touchdown below which the landing is a big hit (m/s). */
   BIG_HIT_YV: -5.5,
+  // ---- the settle window between two judged attempts (the cooldown, see SKILL_SETTLE) ----
+  /**
+   * Seconds of CONTINUOUS clean settling owed before the next attempt can arm (the cooldown).
+   * Duplicated from `SKILL_SETTLE` so `__MJ.skills.rule().thresholds` carries it with the rest.
+   */
+  SETTLE_TIME: SKILL_SETTLE,
+  /**
+   * upY at or above which the truck counts as upright for the settle test (0.75 = ~41 deg of
+   * tilt — the same gate the run's reset rule uses in src/game.ts, and far above the 0.35
+   * hang-up gate, so a truck on its flank or its lid can never satisfy it).
+   */
+  SETTLE_UP_Y: 0.75,
+  /**
+   * Gap (s) the settle test may drop out for without RESTARTING the window: a tyre skipping over
+   * the dirt at speed is not a bump. A real bump (air, a two-wheel state, a spin) is longer than
+   * this and resets the window to zero.
+   */
+  SETTLE_GAP: 0.25,
   // ---- dead time (a diagnostic only: nothing scores it any more) ----
   /** Speed (mph) under which a truck with nothing on is parked. */
   DEAD_SPEED: 2,
@@ -236,6 +295,13 @@ export interface SkillSnapshot {
   endCause: '' | 'hits' | 'attempts';
   /** The two attempts were DIFFERENT moves (the creativity credit). */
   twoMoves: boolean;
+  // ---- the settle window between two judged attempts (the cooldown) ----
+  /** A judged attempt just closed: the truck is settling and NO new attempt can arm yet. */
+  cooling: boolean;
+  /** Seconds of clean settling still owed before the next attempt arms (0 when armed). */
+  cooldownRemaining: number;
+  /** The tracker will accept a new attempt right now (not cooling, and attempts left). */
+  armed: boolean;
   // ---- the attempt in progress ----
   live: boolean;
   /** The move the open attempt is currently reading as, or null. */
@@ -367,6 +433,10 @@ function kindOfAttempt(a: OpenAttempt): SkillManeuverKind {
  * two-wheel state, becomes a real attempt (and burns one of the two) once it holds that move's
  * minimum, and closes — a HIT — when the truck comes back down on all four tyres. A fall closes it
  * as a failed attempt, and it still burns one.
+ *
+ * After EVERY closed attempt the tracker enters the SETTLE WINDOW (`cooling`): no new attempt can
+ * open until the truck has been on all four tyres, upright and clean for SKILL_SETTLE seconds,
+ * so an accidental bump after the landing counts for nothing.
  */
 export class SkillTracker {
   /** The clock the run has used (the safety cap counts this down). */
@@ -400,6 +470,13 @@ export class SkillTracker {
   private fallOn = false;
   private lastFallAt = -99;
   private prevX = 0; private prevZ = 0;
+  // ---- the settle window between two judged attempts (the cooldown) ----
+  /** A judged attempt just closed: the next one may not arm until the truck has settled. */
+  private coolOn = false;
+  /** Seconds of CONTINUOUS clean settling accumulated since the cooldown began. */
+  private coolT = 0;
+  /** Seconds the settle test has been failing inside the current cooldown (the gap tolerance). */
+  private coolGapT = 0;
 
   reset(eventTime = SKILL_TIME) {
     this.clockUsed = 0;
@@ -419,6 +496,8 @@ export class SkillTracker {
     this.prevPitchDeg = 0; this.havePrev = false; this.pitchRate = 0;
     this.wasGrounded = true; this.fallOn = false; this.lastFallAt = -99;
     this.prevX = this.prevZ = 0;
+    // the section starts ARMED: the first attempt may begin the moment the clock runs
+    this.coolOn = false; this.coolT = 0; this.coolGapT = 0;
   }
 
   get timeLeft(): number {
@@ -435,6 +514,16 @@ export class SkillTracker {
   }
   /** Both attempts are gone: the section is over and the judges score. */
   get sectionOver(): boolean { return this.attemptsUsed >= SKILL_ATTEMPTS && !this.att; }
+  /**
+   * THE SETTLE WINDOW (the cooldown): a judged attempt has just closed and the truck has not yet
+   * been back on all four tyres, upright and clean for `SKILL_SETTLE`. While this is true NO new
+   * attempt can open, so an accidental bump / hop / nose-kick after the landing counts for nothing.
+   */
+  get cooling(): boolean { return this.coolOn; }
+  /** Seconds of clean settling still owed before the next attempt can arm (0 when armed). */
+  get cooldownRemaining(): number { return this.coolOn ? Math.max(0, SK.SETTLE_TIME - this.coolT) : 0; }
+  /** The tracker will accept a new attempt right now (not cooling, attempts left). */
+  get armed(): boolean { return !this.coolOn && this.attemptsUsed < SKILL_ATTEMPTS; }
   /** Why the section ended ('' while it has not). */
   get endCause(): '' | 'hits' | 'attempts' {
     if (!this.sectionOver) return '';
@@ -508,6 +597,10 @@ export class SkillTracker {
       this.prevPitchDeg = pitch * RAD2DEG;
       this.pitchRate = 0;
       this.wasGrounded = grounded;
+      // a respot lands the truck somewhere new: settling accumulated before it proves nothing
+      // about the new placement, so the settle window restarts (the cooldown itself continues)
+      this.coolT = 0;
+      this.coolGapT = 0;
       return;
     }
 
@@ -582,8 +675,30 @@ export class SkillTracker {
     // ---- dead time: parked with nothing on (a diagnostic: nothing scores it any more) ----
     if (grounded && speedMph < SK.DEAD_SPEED && !wheelieOn && !spinOn) this.deadTime += dt;
 
+    // ---- THE SETTLE WINDOW (the cooldown after a judged attempt) ----
+    // The truck has to be BACK ON ALL FOUR TYRES, UPRIGHT, not spinning and in no two-wheel state
+    // for SK.SETTLE_TIME of CONTINUOUS clean settling before the next attempt can be armed. So an
+    // accidental bump / hop / nose-kick after the landing (or after a fall) counts for nothing: the
+    // attempt machine below cannot open while this is on. A step that is not clean PAUSES the
+    // window for up to SETTLE_GAP (a tyre skipping over the dirt at speed is not a bump) and
+    // RESTARTS it past that — a truck still tumbling, sliding or on its lid therefore never arms
+    // the next attempt, however long it lies there.
+    if (this.coolOn) {
+      const clean = grounded && c0 && c1 && c2 && c3 && upY >= SK.SETTLE_UP_Y && !onKind
+        && Math.abs(yawRate) < SK.SPIN_YAW;
+      if (clean) {
+        this.coolT += dt;
+        this.coolGapT = 0;
+        if (this.coolT >= SK.SETTLE_TIME) { this.coolOn = false; this.coolT = 0; }
+      } else {
+        this.coolGapT += dt;
+        if (this.coolGapT > SK.SETTLE_GAP) this.coolT = 0;
+      }
+    }
+
     // ---- THE ATTEMPT: open on ANY two-wheel state, close when the truck is back down ----
-    if (!this.att && onKind && this.attemptsUsed < SKILL_ATTEMPTS) {
+    // ...but never while the settle window after the last judged attempt is still running.
+    if (!this.att && !this.coolOn && onKind && this.attemptsUsed < SKILL_ATTEMPTS) {
       this.att = {
         dur: { wheelie: 0, donut: 0 },
         q: { wheelie: 0, donut: 0 },
@@ -671,6 +786,14 @@ export class SkillTracker {
     if (att.landed) this.hits++;
     this.attempts.push(att);
     this.attempts.sort((p, q) => p.n - q.n);
+    // THE SETTLE WINDOW: a judged attempt — a hit OR a failed one — is always followed by the
+    // cooldown, so the next attempt cannot arm on the bounce, the hop or the nose-kick that comes
+    // off this one. Nothing to arm after the second attempt: the section is over there.
+    if (this.attemptsUsed < SKILL_ATTEMPTS) {
+      this.coolOn = true;
+      this.coolT = 0;
+      this.coolGapT = 0;
+    }
   }
 
   // ------------------------------------------------------------- snapshot ---
@@ -698,6 +821,9 @@ export class SkillTracker {
       sectionOver: this.sectionOver,
       endCause: this.endCause,
       twoMoves: this.twoMoves,
+      cooling: this.coolOn,
+      cooldownRemaining: this.cooldownRemaining,
+      armed: this.armed,
       live: !!a,
       liveKind,
       liveDur: a && liveKind ? a.dur[liveKind] : 0,
@@ -887,6 +1013,8 @@ const HUD_CSS = `
 #${HUD_ID} .skPip.live { opacity: 1; border-color: rgba(255,212,0,.8); background: rgba(255,212,0,.16); color: #ffd400; }
 #${HUD_ID} .skPip.hit { opacity: 1; border-color: rgba(57,211,83,.85); background: rgba(57,211,83,.2); color: #39d353; }
 #${HUD_ID} .skPip.miss { opacity: .9; border-color: rgba(255,90,90,.7); background: rgba(255,90,90,.14); color: #ff7a7a; }
+#${HUD_ID} .skPip.cool { opacity: .95; border-color: rgba(255,255,255,.3); background: rgba(255,255,255,.08); color: rgba(255,255,255,.86); }
+#${HUD_ID} .skPip.cool i { letter-spacing: .6px; }
 #${HUD_ID} .skRow { margin: 0 0 2px; }
 #${HUD_ID} .skTop { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
 #${HUD_ID} .skK { font-size: 9px; letter-spacing: 1.4px; opacity: .62; text-transform: uppercase; }
@@ -895,6 +1023,8 @@ const HUD_CSS = `
   overflow: hidden; margin-top: 3px; }
 #${HUD_ID} .skBar > i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg,#39d353,#ffd400); }
 #${HUD_ID} .skRow.act .skV { color: #ffd400; }
+#${HUD_ID} .skRow.cool .skV { color: rgba(255,255,255,.78); }
+#${HUD_ID} .skRow.cool .skBar > i { background: linear-gradient(90deg,rgba(255,255,255,.5),rgba(255,255,255,.9)); }
 #${HUD_ID} .skSub { font-size: 9px; opacity: .55; margin-top: 4px; letter-spacing: .3px; }
 #${HUD_ID} .skCap { font-size: 8px; opacity: .3; margin-top: 3px; letter-spacing: .6px; text-transform: uppercase; }
 @media (orientation: landscape) and (max-height: 560px) {
@@ -906,7 +1036,7 @@ const HUD_CSS = `
 }
 `;
 
-export type SkillPipState = 'pending' | 'live' | 'hit' | 'miss';
+export type SkillPipState = 'pending' | 'live' | 'hit' | 'miss' | 'cool';
 
 export interface SkillHudView {
   /** The move the open attempt is reading as (null = nothing on two wheels right now). */
@@ -934,6 +1064,12 @@ export interface SkillHudView {
   qualFrac: number;
   /** Both attempts are gone: SECTION OVER. */
   sectionOver: boolean;
+  /** THE SETTLE WINDOW: a judged attempt closed and the truck is settling (GET SET). */
+  cooling: boolean;
+  /** Seconds of clean settling still owed (0 when armed). */
+  coolLeft: number;
+  /** How far through the settle window (0 at the close, 1 = armed again) — the bar. */
+  coolFrac: number;
   /** Seconds left on the safety cap (small print only). */
   capLeft: number;
   /** Footer line. */
@@ -1016,16 +1152,28 @@ export function setSkillHud(v: SkillHudView): void {
     cls(id, 'live', state === 'live');
     cls(id, 'hit', state === 'hit');
     cls(id, 'miss', state === 'miss');
+    cls(id, 'cool', state === 'cool');
     const label = v.pipLabels[i];
-    put(`${id}s`, state === 'hit' ? (label || 'HIT') : state === 'miss' ? 'MISS' : state === 'live' ? 'LIVE' : '—');
+    put(`${id}s`, state === 'hit' ? (label || 'HIT') : state === 'miss' ? 'MISS'
+      : state === 'live' ? 'LIVE' : state === 'cool' ? 'GET SET' : '—');
   }
   const isDonut = v.move === 'donut';
-  put('skLiveK', isDonut ? 'Rotation' : 'Balance');
-  put('skLiveV', isDonut
-    ? `${v.livePeak.toFixed(1)} rot`
-    : `${Math.abs(v.livePeak).toFixed(0)}° · ${v.liveDur.toFixed(2)} s`);
-  bar('skLiveB', v.liveFrac);
-  cls('skRowLive', 'act', v.live);
+  if (v.cooling) {
+    // GET SET: the settle window after the last judged attempt — nothing counts until it is done
+    put('skLiveK', 'Settle');
+    put('skLiveV', `${Math.max(0, v.coolLeft).toFixed(1)} s`);
+    bar('skLiveB', v.coolFrac);
+    cls('skRowLive', 'act', false);
+    cls('skRowLive', 'cool', true);
+  } else {
+    put('skLiveK', isDonut ? 'Rotation' : 'Balance');
+    put('skLiveV', isDonut
+      ? `${v.livePeak.toFixed(1)} rot`
+      : `${Math.abs(v.livePeak).toFixed(0)}° · ${v.liveDur.toFixed(2)} s`);
+    bar('skLiveB', v.liveFrac);
+    cls('skRowLive', 'act', v.live);
+    cls('skRowLive', 'cool', false);
+  }
   const over = document.getElementById('skOver');
   if (over && hudLast.over !== String(v.sectionOver)) {
     hudLast.over = String(v.sectionOver);
@@ -1047,7 +1195,11 @@ export function skillHudView(tr: SkillTracker): SkillHudView {
     pips[i] = a.landed ? 'hit' : 'miss';
     pipLabels[i] = (SKILL_MANEUVERS.find((m) => m.kind === a.kind)?.short || String(a.kind).toUpperCase());
   }
-  if (s.live && s.attemptsUsed < SKILL_ATTEMPTS) pips[s.attemptsUsed] = 'live';
+  // THE SETTLE WINDOW: the next attempt's pip reads GET SET until the truck has settled — the
+  // attempt machine cannot open while it does, so the pip must not read LIVE either.
+  const cooling = s.cooling && s.attemptsUsed < SKILL_ATTEMPTS;
+  if (cooling) pips[s.attemptsUsed] = 'cool';
+  else if (s.live && s.attemptsUsed < SKILL_ATTEMPTS) pips[s.attemptsUsed] = 'live';
   // the move being performed RIGHT NOW is the state on this step; between steps it is the move the
   // open attempt has built up (so the label does not flicker on a single frame)
   const move: SkillManeuverKind | null = s.stateNow ?? s.liveKind;
@@ -1060,11 +1212,13 @@ export function skillHudView(tr: SkillTracker): SkillHudView {
   const qualFrac = s.live ? clamp01(held / minAt) : 0;
   const sub = s.sectionOver
     ? 'SECTION OVER — judges scoring'
-    : s.live
-      ? (s.liveRegistered ? `hold the ${maneuverName(kind).toLowerCase()} — come down to bank it` : `hold it — ${maneuverName(kind).toLowerCase()} under way`)
-      : s.attemptsLeft > 0
-        ? `attempt ${s.attemptsUsed + 1} of 2 — ${s.attemptsUsed === 0 ? 'wheelie or donut' : 'go again, any move'}`
-        : 'SECTION OVER';
+    : cooling
+      ? 'get set — all four down before the next counts'
+      : s.live
+        ? (s.liveRegistered ? `hold the ${maneuverName(kind).toLowerCase()} — come down to bank it` : `hold it — ${maneuverName(kind).toLowerCase()} under way`)
+        : s.attemptsLeft > 0
+          ? `attempt ${s.attemptsUsed + 1} of 2 — ${s.attemptsUsed === 0 ? 'wheelie or donut' : 'go again, any move'}`
+          : 'SECTION OVER';
   const lastMove = s.attempts.length ? s.attempts[s.attempts.length - 1].kind : null;
   const nameMove = move ?? lastMove;
   return {
@@ -1076,12 +1230,15 @@ export function skillHudView(tr: SkillTracker): SkillHudView {
     hits: s.hits,
     attemptsUsed: s.attemptsUsed,
     attemptsLeft: s.attemptsLeft,
-    live: s.live || s.inState,
+    live: s.live || (s.inState && !cooling),
     liveDur: s.liveDur,
     livePeak: s.livePeak,
     liveFrac,
     qualFrac,
     sectionOver: s.sectionOver,
+    cooling,
+    coolLeft: s.cooldownRemaining,
+    coolFrac: cooling ? clamp01(1 - s.cooldownRemaining / SK.SETTLE_TIME) : 0,
     capLeft: s.timeLeft,
     sub,
   };

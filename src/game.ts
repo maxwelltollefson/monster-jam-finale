@@ -26,7 +26,7 @@ export {
 } from './judging';
 // The 2-WHEEL SKILLS measurement (src/skills.ts): the tracker, its thresholds and its HUD.
 export {
-  SK, SKILL_TIME, SKILL_ATTEMPTS, SKILL_BARS, SKILL_MANEUVERS, SkillTracker, skillHudView,
+  SK, SKILL_TIME, SKILL_ATTEMPTS, SKILL_SETTLE, SKILL_BARS, SKILL_MANEUVERS, SkillTracker, skillHudView,
   mountSkillHud, showSkillHud, setSkillHud, maneuverName,
 } from './skills';
 export type {
@@ -250,6 +250,11 @@ export class Game {
    *     only, so a run where nothing ever gets up on two wheels still ends;
    *   - a fall during an attempt burns the attempt instead of ending the run (that is the sport:
    *     you respot and take the second attempt), so the rollover end rule stands down here;
+   *   - between the two attempts the tracker holds a SETTLE WINDOW (`SKILL_SETTLE`, src/skills.ts):
+   *     after a judged attempt the next one cannot arm until the truck has been back on all four
+   *     tyres, upright and driving clean for 2.0 s — so a bump or a hop coming off the landing is
+   *     never read as attempt 2 (the user's rule). The section machine itself is unchanged: it still
+   *     ends the moment `skills.sectionOver` (both attempts judged) or on the safety cap;
    *   - `game.skills` (a SkillTracker) measures the two attempts and produces the judgement instead
    *     of the freestyle RunTracker's six criteria.
    * A freestyle event simply leaves this false.
