@@ -69,6 +69,7 @@ import {
   TIERS,
   TITLE_BY_ID,
   VENUES,
+  WORLDFINALS_ORDER,
   WORLDFINALS_VENUES,
   driversOfTour,
   isTruckId,
@@ -77,6 +78,7 @@ import {
   qualifyThreshold,
   trackForKind,
   venuesOfTier,
+  worldFinalsVenue,
   type CareerDriver,
   type CareerTier,
   type CareerVenue,
@@ -413,6 +415,14 @@ export interface CareerState {
   table: Record<string, SeasonRow>;
   event: ActiveEvent | null;
   wf: WfState;
+  /**
+   * How many World Finals events this career has REACHED (each one is bumped in
+   * `startWorldFinals()`), so the Finals venue alternates by FINALS YEAR: appearance 1 runs on
+   * `world-finals-25`, 2 on `glendale-wf`, 3 on `world-finals-25` again
+   * (`careerData.worldFinalsVenue()`). It lives in the save, so a reload resumes the same venue,
+   * and it only moves when a new Finals STARTS — never between the nine competitions of one.
+   */
+  wfAppearances: number;
   /** Held for next season because the player WON the World Finals last season. */
   defending: boolean;
   offers: Offer[];
@@ -608,6 +618,7 @@ function blankState(seed: number, teamName: string, bodyId: string): CareerState
       invited: false, source: '', decided: false, rank: 0, points: 0, threshold: 0,
       competed: false, won: false, position: 0, eventPoints: 0,
     },
+    wfAppearances: 0,
     defending: false,
     offers: [],
     titles: [],
@@ -823,6 +834,19 @@ function revive(st: CareerState): CareerState {
   if (!Array.isArray(out.deck)) out.deck = [];
   if (!out.table || typeof out.table !== 'object') out.table = {};
   if (!isTruckId(out.player.truckId)) out.player.truckId = out.player.bodyId;
+  // The World Finals venue alternates by FINALS YEAR, counted in `wfAppearances`. A save written
+  // before that rule has no count, so count the Finals it has already run off its own history —
+  // a season record only carries `wfPosition` for a Finals that was really competed. (`wf.competed`
+  // covers a Finals that finished but whose season has not been closed yet; a running Finals event
+  // is one more appearance in play.) Read the RAW save: `out` has already been merged over
+  // `blankState()`, so its 0 would look like a real count.
+  if (typeof st.wfAppearances !== 'number' || !Number.isFinite(st.wfAppearances)) {
+    const done = out.history.filter((h) => (h && (h.wfPosition ?? 0) > 0));
+    const seasons = new Set(done.map((h) => h.season));
+    const inPlay = !seasons.has(out.season) && (out.wf.competed || !!(out.event && out.event.isWorldFinals));
+    out.wfAppearances = seasons.size + (inPlay ? 1 : 0);
+  }
+  out.wfAppearances = Math.max(0, Math.trunc(out.wfAppearances));
   // An event restored from a save: make sure its books exist, and drop a competition record that
   // was ALREADY SCORED. A finished competition is never "running" — a save written mid-close (or by
   // a build that did not persist the finish) must not wedge the resume behind beginCompetition()'s
@@ -1055,13 +1079,54 @@ export function startEvent(): EventView {
   return eventView();
 }
 
-/** Start the World Finals (only when the season earned an invitation). */
+/**
+ * The World Finals venue for the NEXT Finals this career reaches: the three ids each competition
+ * runs on, and which Finals year it is (1 = the first the career ever reached). `event` is the
+ * running Finals when there is one — a running Finals always keeps the venue it started on.
+ */
+function wfVenueInfo(): { id: string; name: string; city: string; appearance: number; tracks: { skills: string | null; racing: string | null; freestyle: string | null } } {
+  const s = need();
+  const ev = s.event && s.event.isWorldFinals ? s.event : null;
+  const appearance = ev ? Math.max(1, s.wfAppearances) : s.wfAppearances + 1;
+  const v = worldFinalsVenue(appearance);
+  const id = ev ? ev.venueId : v.id;
+  const name = ev ? ev.name : v.name;
+  return {
+    id,
+    name,
+    city: v.city,
+    appearance,
+    tracks: ev
+      ? {
+        skills: resolvedTrack(ev, 'skills'),
+        racing: resolvedTrack(ev, 'racing'),
+        freestyle: resolvedTrack(ev, 'freestyle'),
+      }
+      : {
+        skills: trackForKind(v, 'skills'),
+        racing: trackForKind(v, 'racing'),
+        freestyle: trackForKind(v, 'freestyle'),
+      },
+  };
+}
+
+/**
+ * Start the World Finals (only when the season earned an invitation).
+ *
+ * The venue alternates by FINALS YEAR: the first World Finals this career reaches runs on
+ * `world-finals-25`, the second on `glendale-wf`, the third on `world-finals-25` again
+ * (`careerData.worldFinalsVenue()`). The count is in the save, and the event itself carries a copy
+ * of the chosen venue's three ids, so a reload resumes the same place and the venue can never
+ * flip between the nine competitions of one Finals — `trackFor(kind)` answers from that copy.
+ */
 export function startWorldFinals(): EventView {
   const s = need();
   if (s.phase !== 'worldfinals') throw new CareerError('the World Finals are not open — finish the series first');
   if (s.event) throw new CareerError('an event is already running — finish it with endEvent()');
-  const venue = WORLDFINALS_VENUES[0];
+  const appearance = Math.max(1, s.wfAppearances + 1);
+  const venue = worldFinalsVenue(appearance);
   s.event = newEvent(calendarEntry(-1, venue), buildWfField(s), true);
+  s.wfAppearances = appearance;
   save();
   return eventView();
 }
@@ -2566,10 +2631,28 @@ export interface SeasonView {
   player: PlayerState;
   defending: boolean;
   wf: WfState;
+  /**
+   * The World Finals ahead (or the one running now): which venue, and which Finals YEAR it is —
+   * 1 for the first World Finals the career reached. The venue alternates every year
+   * (`world-finals-25`, `glendale-wf`, `world-finals-25`, …), so the UI names the place the berth
+   * actually leads to instead of assuming one.
+   */
+  wfVenue: WorldFinalsVenueView;
   offers: Offer[];
   titles: TitleRecord[];
   streak: number;
   released: number;
+}
+
+/** The World Finals venue the career is heading for (or running at). */
+export interface WorldFinalsVenueView {
+  id: string;
+  name: string;
+  city: string;
+  /** 1 = the first World Finals this career reached; 2 = the second; and so on. */
+  appearance: number;
+  /** The level each competition of that Finals runs on. */
+  tracks: { skills: string | null; racing: string | null; freestyle: string | null };
 }
 
 export function seasonView(): SeasonView {
@@ -2588,6 +2671,7 @@ export function seasonView(): SeasonView {
     player: { ...s.player },
     defending: s.defending,
     wf: { ...s.wf },
+    wfVenue: wfVenueInfo(),
     offers: s.offers.slice(),
     titles: s.titles.map((t) => ({ ...t })),
     streak: s.streakOutsideTop5,
@@ -2712,6 +2796,15 @@ export function trackFor(kind: CompetitionKind): string | null {
   return resolvedTrack(ev, kind);
 }
 
+/**
+ * The World Finals this career is heading for (or running at right now): the venue, which Finals
+ * year it is, and the level each competition runs on. `seasonView().wfVenue` carries the same
+ * thing; this is the bare read for the wiring and the probes.
+ */
+export function worldFinalsVenueView(): WorldFinalsVenueView {
+  return wfVenueInfo();
+}
+
 /** Every cosmetic title the career has earned, with counts. */
 export function titles(): TitleRecord[] {
   const s = need();
@@ -2746,6 +2839,22 @@ export function setTrackIndex(rows: Array<{ id: string; name?: string; racing?: 
   const list = Array.isArray(rows) ? rows : [];
   const row = (id: string | null | undefined) => (id ? list.find((r) => r.id === id) : undefined);
   for (const v of VENUES) {
+    if (v.tier === 'worldfinals') {
+      // The Finals venues name their ids too, and the alternation leans on them: freestyle is the
+      // anchor, a racing id only survives when its row really carries a race course, and a skills
+      // id only when that level is on disk — `world-finals-25` has NO skills level, so its skills
+      // competition falls back to its own freestyle level (`trackForKind()`), exactly like a WMT
+      // city arena.
+      const decl = DECLARED_IDS.get(v.id) ?? { fs: v.fsTrackId, race: v.raceTrackId, skills: v.skillsTrackId ?? null };
+      v.fsTrackId = decl.fs;
+      const hit = !!row(decl.fs);
+      v.onDisk = hit;
+      v.raceTrackId = hit ? (decl.race && row(decl.race)?.racing ? decl.race : (row(decl.fs)?.racing ? decl.fs : null)) : decl.race;
+      v.skillsTrackId = hit && decl.skills && row(decl.skills) ? decl.skills : null;
+      if (hit) bound.push(v.id);
+      else if (v.fsTrackId) unbound.push(v.id);
+      continue;
+    }
     if (v.tier !== 'arena') {
       const hit = !!row(v.fsTrackId);
       if (hit) bound.push(v.id); else if (v.fsTrackId) unbound.push(v.id);
@@ -2844,6 +2953,13 @@ export function rules(): Record<string, unknown> {
     },
     roster: DRIVER_ROSTER.length,
     startBodies: START_BODIES.map((b) => b.id),
+    worldFinals: {
+      order: WORLDFINALS_ORDER.slice(),
+      venues: WORLDFINALS_VENUES.map((v) => ({
+        id: v.id, name: v.name, city: v.city,
+        fsTrackId: v.fsTrackId, raceTrackId: v.raceTrackId, skillsTrackId: v.skillsTrackId ?? null,
+      })),
+    },
   };
 }
 
@@ -2865,7 +2981,7 @@ function attachDebug(): void {
       // views
       state, progress, playerView, seasonTable, seasonView, standings, calendar, eventView, eventBoard,
       dayStandings, titles, history, qualificationLine, availability, available, trackFor, rules,
-      currentCompetition, bracket,
+      currentCompetition, bracket, worldFinalsVenueView,
       // flow
       startEvent, startWorldFinals, beginCompetition, beforeYou, submitScore, submitRaceRound,
       revealsAfterYourRun, pendingReveals, finishCompetition, forfeitCompetition, endEvent, reportDamage,
@@ -2873,7 +2989,8 @@ function attachDebug(): void {
       endSeason, offers, acceptOffer, declineOffers, startNextSeason, setTrackIndex,
       // constants
       SAVE_KEY, careerDamageForced, DAY_COMPS, EVENT_DAYS, COMPS_PER_EVENT, POINTS, TIERS,
-      DRIVER_ROSTER, START_BODIES, ARENA_FALLBACK_TRACK,
+      DRIVER_ROSTER, START_BODIES, ARENA_FALLBACK_TRACK, WORLDFINALS_VENUES, WORLDFINALS_ORDER,
+      worldFinalsVenue,
     };
   } catch {
     /* a locked-down window is not a reason to break the engine */

@@ -990,6 +990,12 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
       ? `${sv.player.truckName} · ${sv.player.teamOrg}`
       : `${bodyName(sv.player.bodyId)} (blank body, no team)`;
 
+    // A live World Finals berth names the place: the venue alternates by Finals year.
+    const wfv = sv.wfVenue;
+    const wfLine = wfv && (prog?.phase === 'worldfinals' || sv.wf.invited)
+      ? `<div class="cLine">World Finals venue: ${esc(wfv.name)}${wfv.appearance > 1 ? ` · your ${ord(wfv.appearance)} trip` : ''}</div>`
+      : '';
+
     const titles = safe(() => C.titles(), []);
     const hist = safe(() => C.history(), []);
     const streakLine = (state?.streakOutsideTop5 ?? 0) > 0 && sv.player.named
@@ -1021,6 +1027,7 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
         <div><span>EVENTS</span><b>${eventsRun}/${sv.events}</b></div>
       </div>
       <div class="cLine ${q.invited || q.onPace ? '' : 'warn'}">${esc(q.line)}</div>
+      ${wfLine}
       <div class="cLabel">STANDINGS — ${esc(sv.label)}</div>
       ${standingsTable(sv.standings, sv.player.teamName)}
       <div class="cLabel">CALENDAR — ${sv.events} EVENTS</div>
@@ -1468,14 +1475,23 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
     if (!sv) return hubScreen();
     const wf = sv.wf;
     const line = safe(() => C.qualificationLine().line, '');
+    // WHERE these World Finals are: the venue alternates every year the career reaches the Finals
+    // (World Finals 25 → Glendale WF → World Finals 25 …), so the place is named from the engine's
+    // own answer and never assumed.
+    const wfv = sv.wfVenue;
+    const trip = wfv && wfv.appearance > 0
+      ? `${wfv.appearance === 1 ? 'your first trip' : `your ${ord(wfv.appearance)} trip`} to the World Finals — the venue alternates every year you reach them`
+      : '';
     return {
       b: `
       <div class="cChamp">WORLD FINALS<span>16 trucks · one night · season ${sv.season}</span></div>
+      ${wfv ? `<div class="cBig">${esc(wfv.name)}</div>` : ''}
       <div class="cNote">${esc(line)}</div>
       <div class="cLine">${wf.source === 'defending'
         ? 'Your berth is held as the defending World Finals champion.'
         : `You finished ${ord(wf.rank)} in the ${esc(sv.label)} with ${wf.points} pts.`}
         Points here do not count toward the series — the series is already decided.</div>
+      ${trip ? `<div class="cHint">${esc(trip[0].toUpperCase() + trip.slice(1))}.</div>` : ''}
       <div class="cStat">
         <div><span>FIELD</span><b>16</b></div>
         <div><span>DAYS</span><b>3</b></div>

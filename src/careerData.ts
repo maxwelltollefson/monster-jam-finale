@@ -417,9 +417,16 @@ export const STADIUM_VENUES: CareerVenue[] = [
 ];
 
 /**
- * WORLD FINALS VENUES — the one event the season is built towards. `world-finals-25` carries both
- * a freestyle level and an authored race course, and the skills competition runs on the
- * `glendale-wf-custom-skills` level (the World Finals skills layout shipped in the tracks index).
+ * WORLD FINALS VENUES — the one event the season is built towards, and the venue ALTERNATES by
+ * Finals year (`worldFinalsVenue()`): the FIRST World Finals a career reaches runs on
+ * `world-finals-25`, the second on `glendale-wf`, the third on `world-finals-25` again.
+ *
+ * Both are open on the tracks index today, with one deliberate gap: `world-finals-25` has no
+ * 2-Wheel Skills level of its own, so its skills competition falls back to its FREESTYLE level
+ * (`trackForKind()` — the same rule the four WMT city arenas use). `glendale-wf` carries all three
+ * (freestyle, racing and `glendale-wf-custom-skills`), so its skills competition keeps its own
+ * level. Never mix the two venues' levels inside one Finals: whichever venue the year picks, all
+ * nine competitions of that Finals run on THAT venue's ids.
  */
 export const WORLDFINALS_VENUES: CareerVenue[] = [
   {
@@ -429,11 +436,43 @@ export const WORLDFINALS_VENUES: CareerVenue[] = [
     tier: 'worldfinals',
     fsTrackId: 'world-finals-25-freestyle',
     raceTrackId: 'world-finals-25-racing',
+    skillsTrackId: null,
+    onDisk: true,
+    note: 'no skills level on disk: 2-Wheel Skills runs the world-finals-25-freestyle level',
+  },
+  {
+    id: 'glendale-wf',
+    name: 'Glendale WF — Glendale, AZ',
+    city: 'Glendale, AZ',
+    tier: 'worldfinals',
+    fsTrackId: 'glendale-wf-freestyle',
+    raceTrackId: 'glendale-wf-racing',
     skillsTrackId: 'glendale-wf-custom-skills',
     onDisk: true,
-    note: 'skills runs on the Glendale WF Custom Skills level',
+    note: 'all three levels: freestyle, racing and its own 2-Wheel Skills layout',
   },
 ];
+
+/**
+ * WORLDFINALS_ORDER — the alternation, in the order the Finals are PLAYED: appearance 1 goes to
+ * `world-finals-25`, appearance 2 to `glendale-wf`, then back and forth for every later Finals.
+ */
+export const WORLDFINALS_ORDER: readonly string[] = ['world-finals-25', 'glendale-wf'];
+
+/**
+ * The venue one World Finals APPEARANCE runs on. `appearance` is 1 for the first World Finals the
+ * career ever reaches, 2 for the second, and so on — ODD appearances go to `world-finals-25`, EVEN
+ * ones to `glendale-wf`. Pure function of the count, so all nine competitions of one Finals are at
+ * the same place and a save/reload cannot move it.
+ */
+export function worldFinalsVenue(appearance: number): CareerVenue {
+  const picked = WORLDFINALS_ORDER
+    .map((id) => WORLDFINALS_VENUES.find((v) => v.id === id))
+    .filter((v): v is CareerVenue => !!v);
+  const list = picked.length ? picked : WORLDFINALS_VENUES;
+  const n = Number.isFinite(appearance) ? Math.max(1, Math.trunc(appearance)) : 1;
+  return list[(n - 1) % list.length];
+}
 
 export const VENUES: CareerVenue[] = [...ARENA_VENUES, ...STADIUM_VENUES, ...WORLDFINALS_VENUES];
 
