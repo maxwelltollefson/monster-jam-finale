@@ -1182,39 +1182,77 @@ LAYOUTS = {
         "lane_mode": "oval",
         "lane_width": 6.0,
 
-        # THE LOOP RUNS THE OTHER WAY ROUND AND THE GRID STANDS ON THE LEVEL'S OWN RAMP. The user: 'I
-        # think we are going in the wrong direction. We are actually supposed to go over the ramps but in
-        # the other direction. We should start on the ramps but going in the opposite direction we are
-        # going now.' Three changes, and the lap length and the four 12 m corners are unchanged:
-        #   * `dir: -1` MIRRORS the loop - every leg is driven the opposite way from the round-3 layout;
-        #   * the pair is SWAPPED ACROSS (s1 -22 -> -17, s2 15 -> 20, `shift` -5) so the PLAYER'S lane is
-        #     the one that crosses the LOW PAD and the AI's is on flat dirt;
-        #   * `gate_at` puts lane 0's grid at (17.0, -17.0): the MIDDLE OF THE PAD'S 0.91 m FLAT TOP, so
-        #     the truck starts ON the ramp and drives WEST off it, and each lap climbs the pad's east ramp
-        #     (x 23 -> 19) and crosses the flat top to the line.
-        # THE GRID IS FLAT EVEN ON THE PAD: 0.006 m of footprint relief at (17, -17) - all nine samples of
-        # the 4.7 x 3.8 m tyre envelope read the pad's 0.91 m top - and 0.000 m at lane 1's (-3, 15). The
-        # pad is a table-top 6 m of flat top between two ramps, x 13..19 / z -19..-15, so the flat-start
-        # rule keeps BOTH authored slots (grid shift 0 m).
-        "oval": {"axis": "x", "a0": -16.0, "a1": 30.0, "s1": -17.0, "s2": 20.0, "R": 12.0,
-                 "shift": -5.0, "dir": -1, "gate_at": [17.0, -17.0], "grid": 0.5},
+        # TIGHTENED AND MIRRORED: BOTH STRAIGHTS CLIMB A PAD NOW. The user, round 5: 'Nashville is
+        # almost there. The side I start on is good but the oval is too wide and doesn't cross the
+        # other ramp. It should be mirrored so you hit the ramp on both sides.' The start side and
+        # the direction are UNCHANGED (dir -1, lane 0's grid still (17.0, -17.0) heading west on
+        # the 0.91 m low pad's flat top). Three things moved:
+        #   * s2 20 -> 8: the FAR straight comes in off the flat dirt onto the level's OTHER
+        #     0.91 m pad - the mirrored table-top x 1..6.2, z 4.5..11.5 (the level paints
+        #     BM_Paint_Base2_ColorB across it at z 8.6) - so the oval is 25 m across instead of
+        #     37 m (lap 193.30 -> 148.3 m) and the far straight is no longer dead flat;
+        #   * the lane pair is SHIFTED ALONG THE STRAIGHT (`shift: [4.2, 0]`, a pure +X
+        #     translation) instead of 5 m across it. A 5 m shift in z put lane 1 at z -22 (off
+        #     the north pad) and z 13 (off the south one): the north pad is only 4.5 m of flat
+        #     top in z (z -19.5..-15), so TWO lanes cannot sit side by side on it. Translated
+        #     along the straight the pair is COLLINEAR on both straights - lane 1 crosses the
+        #     same two pads 4.2 m further along - and 4.2 m apart side by side on the two ends;
+        #   * a0/a1 -16/30 -> -9.6/26.0 so the loop is 59.6 m long instead of 70 m AND lane 1's
+        #     grid lands on the SOUTH pad's flat top: lane 0's half-lap point is (-0.6, 8) and
+        #     +4.2 in x puts lane 1 at (3.6, 8), the middle of the 5.2 m flat top (0.001 m of
+        #     footprint relief). The east end is pulled in because lane 1 is 4.2 m further east:
+        #     a1 + R + 4.2 = 42.2 m, 3.4 m clear of the level's dumpster row at x 45.8.
+        "oval": {"axis": "x", "a0": -9.6, "a1": 26.0, "s1": -17.0, "s2": 8.0, "R": 12.0,
+                 "shift": [4.2, 0.0], "dir": -1, "gate_at": [17.0, -17.0], "grid": 0.5},
         "laps": 2,
         "meta": True,
         "grade_report": True,
-        "route": "WMTNashville2026R: a 92 x 57.5 m flat floor (x -36.5..55.5, z -32.5..25) with three sculpted features - the LOW PAD (x 12..22, z -20..-14, a 0.91 m TABLE-TOP with a flat top from x 13 to x 19 and from z -19 to z -15), the CENTRE MOUND (x -6..6, z -4..4, 1.75 m, three crush cars stacked on it) and a low step at x 23..26. THE LOOP RUNS THE OTHER WAY ROUND AND THE GRID NOW STANDS ON THE PAD. The user: 'I think we are going in the wrong direction. We are actually supposed to go over the ramps but in the other direction. We should start on the ramps but going in the opposite direction we are going now.' So, three changes and nothing else (same a0/a1/R, same 193.3 m lap, same 12 m corners): `dir: -1` MIRRORS the loop so every leg is driven the opposite way; the pair is SWAPPED ACROSS (s1 -22 -> -17 and s2 15 -> 20 with `shift` -5) so the PLAYER'S lane is the one that crosses the pad; and `gate_at` puts lane 0's grid at (17.0, -17.0) - the MIDDLE OF THE PAD'S FLAT TOP, heading WEST. Lane 0: START/FINISH on the pad at (17.0, -17.0) heading west, straight down off the pad's 0.91 m top, west along z -17 to x -16, a 12 m radius corner, SOUTH down the west end at x -28, a 12 m corner, EAST along z 20 (the flat straights - 2.85 m north of the two light stands at (-3.20, 22.85) and (23.16, 22.85)), a 12 m corner at the x 42 end, NORTH up x 42, a 12 m corner and WEST along z -17 - UP THE PAD'S EAST RAMP (x 23 -> 19, 0.09 -> 0.82 -> 0.91 m), across the flat top and over the line: one CLOSED lap of 193.30 m, run 2 times (386.6 m), with the 0.91 m PAD JUMP ONCE PER LAP IN THE PLAYER'S OWN LANE. Lane 1 is the same loop 5 m NORTH, rotated half a lap, so it grids at (-3.0, 15.0) heading east on the opposite side, 96.65 m round the lap. THE GRID IS FLAT EVEN ON THE PAD: the footprint relief at (17.0, -17.0) is 0.006 m - all nine samples of the 4.7 x 3.8 m tyre envelope read the pad's 0.91 m top - and 0.000 m at (-3.0, 15.0), so src/racing.ts keeps BOTH authored slots (grid shift 0 m) and both trucks stand perfectly upright at the lights. Measured: corners 12 m authored (10.61 / 10.68 m sampled) against the 5.32 m lock, solid clearance 2.63 / 3.77 m (the tarped dumpsters at x 45.8..49.3 and the light stands), 5.0 m inside the dirt edge, 0 off-dirt waypoints, lane lengths 193.30 / 193.04 m (0.26 m apart); lane 0 crosses the level's own checkpoint3L door at (24.7, -17) and lane 1 crosses startTrigL, checkpoint2L and checkpoint3L. THE CENTRE MOUND CANNOT TAKE THE PAIR: the bluebox (z 1.7..4.7) and the mjtires (z -5.6..-0.9) sit 6 m apart on its shoulders, so the pair cannot pass either side of the 1.75 m crest without driving through a solid. AI over the full 386.6 m: 39.55 / 39.61 / 39.60 s, 0 resposts, upY min 0.968, devMean 1.12 m, devMax 2.68 m (the committed layout ran 42.65 s with upY min 0.53 - the AI's own lane is now the flat one at z -22 / 15 and the jump is in the player's). Every number is measured in verify."
-                 "LOW PAD (x 12..22, z -20..-14, 0.91 m), the CENTRE MOUND (x -6..6, z -4..4, "
-                 "1.75 m, three crush cars stacked on it) and a low step at x 23..26. The oval "
-                 "runs the length of the floor: straights at z = -20 / -15 and z = 15 / 20 "
-                 "(35 m apart) with 12 m corners, EAST along the grid straight over the LOW PAD "
-                 "(0.75 / 0.91 m of climb, 8-10 m of ramp), WEST along the far straight (flat), "
-                 "ends at x -28..-16 and x 30..42. Lane 1 starts half a lap round on the "
-                 "opposite side. 2.6 m clear of every solid prop (the level's own tarped "
-                 "dumpsters at x 45.8..49.3 and the light stands on the apron set both ends). "
-                 "The centre mound cannot take the lane pair: the bluebox (z 1.7..4.7) and the "
-                 "mjtires (z -5.6..-0.9) sit 6 m apart on its shoulders, so the pair cannot pass "
-                 "either side of the 1.75 m crest without driving through a solid - the earlier "
-                 "oval here did exactly that (mjbox at (10.1, -10.8) 0.08 m from the lane) and "
-                 "the AI spent the heat on its side. Every number is measured in verify.",
+        "route": "WMTNashville2026R: a 92 x 57.5 m flat floor (x -36.5..55.5, z -32.5..25) with TWO "
+                 "0.91 m table-top pads - the LOW PAD (x 11.5..24, z -20..-14, flat top x 12.5..19.5 "
+                 "and z -19.5..-15) and the MIRRORED one on the far side of the floor (x -3..7.5, "
+                 "z 4.3..11.7, flat top x 1..6.2 z 4.5..11.5, with the level's own paint "
+                 "BM_Paint_Base2_ColorB across its ramp face at z 8.6) - plus the 1.75 m CENTRE "
+                 "MOUND (x -6..8, z -6..4) inside the loop. THE OVAL IS TIGHTER AND BOTH STRAIGHTS "
+                 "CLIMB: the user's round-5 note was 'the oval is too wide and doesn't cross the "
+                 "other ramp. It should be mirrored so you hit the ramp on both sides', so s2 moved "
+                 "20 -> 8 (onto the south pad) and the loop shrank from 70 x 37 m to 59.6 x 25 m. "
+                 "Lane 0: START/FINISH on the LOW PAD's flat top at (17.0, -17.0) heading WEST "
+                 "(unchanged from round 4), straight down its west face (x 12.5 -> 11.5), west "
+                 "along z -17 to x -9.6, a 12 m radius corner, SOUTH down the west end at x -21.6, a "
+                 "12 m corner, EAST along z 8 - UP THE SOUTH PAD (ramp x -3 -> 1, 0.91 m flat top "
+                 "x 1..6.2, drop at x 6.5 -> 7.5) - a 12 m corner at the x 38 end, NORTH up x 38, a "
+                 "12 m corner and WEST along z -17 - up the low pad's east ramp (x 24 -> 19.5, "
+                 "0.00 -> 0.91 m) and over the line: one CLOSED lap of 148.3 m, run 2 times "
+                 "(296.6 m), with a 0.91 m pad on BOTH straights in the player's lane. Lane 1 is "
+                 "the same loop translated 4.2 m EAST (`shift` is a pure +X translation, so the "
+                 "lanes are COLLINEAR on both straights - 4.2 m apart ALONG them - and 4.2 m apart "
+                 "side by side on the two end legs), rotated half a lap so it grids at (3.6, 8.0) "
+                 "heading EAST - ON THE SOUTH PAD'S FLAT TOP, the mirror of the player's slot, "
+                 "28.4 m round the lap. MEASURED: the tyre envelope is 0.006 m flat at (17.0, "
+                 "-17.0) and 0.001 m flat at (3.6, 8.0) - grid shift 0 on both lanes; every one of "
+                 "the four straight/lane combinations climbs 0.91 m (lane 0: 12 m of pad on the "
+                 "gate straight and 8 m on the far one; lane 1: 8 m and 6 m in its own arc length); "
+                 "lanes 148.27 / 148.27 m (equal to 0.00 m); corners 12 m (sampled 10.51 / 10.59 m) "
+                 "against the 5.32 m truck lock; 3.32 / 3.32 m clear of the nearest solid prop (the "
+                 "two 22.45 m light poles at (10.14, -10.82) and (10.14, 3.18), which the far "
+                 "straight passes 3.32 m south of); 9.0 / 7.4 m inside the soft boundary's "
+                 "resistance band; 14.9 / 13.3 m inside the dirt edge. THE AI TAKES 2-3 RE-SPOTS A RACE "
+                 "ON THE PADS' FAR FACES (measured, headless 2-lap runs: 42.93 / 49.07 s with 3 "
+                 "and 2 re-spots, minUpY -0.998 / -0.215, and one run DNF at the same spot; a "
+                 "real bracket heat: AI home in 42.93 s with 3 re-spots). The cause is the "
+                 "pads themselves: the north pad's 0.91 m top ends in a 0.84 m face at x 11.5..12.5 "
+                 "and its east ramp's lip at x 19.5 wheelies the AI at 13.8 m/s, so the truck flies "
+                 "off the lip and dives off the far face nose-down (traced: pitch 13.8 -> 46 -> 65 "
+                 "deg in 0.4 s, landing upY 0.378). Round 4 kept the AI OFF both pads (its lane ran "
+                 "z -22 and z 15, 39.55-39.60 s, 0 re-spots, minUpY 0.968) and that is the only "
+                 "AI-clean configuration this floor allows with the gate at (17, -17): a 5-10 m "
+                 "lane pair cannot avoid the pads, because the level's 22.45 m light poles at "
+                 "(10.14, 3.18) and (10.14, -10.82) (3 x 3 m boxes, z 1.7..4.7 and -12.3..-9.3) and "
+                 "the 1.75 m centre mound (x -6..8, z -6..4) stand in every flat line between them "
+                 "(swept: z -22 flat, then the four features, then z 12.5-14 flat - and a shift that "
+                 "puts lane 1 at z -22 puts its far straight at z 3, through the pole). The centre "
+                 "mound also blocks the pads' shoulders: the bluebox (z 1.7..4.7) and the mjtires "
+                 "(z -5.6..-0.9) sit 6 m apart on it. Every number is measured in verify.",
     },
     "wmt-albuquerque-2026-racing": {
         "lane_mode": "oval",
@@ -1268,40 +1306,63 @@ LAYOUTS = {
         "lane_mode": "oval",
         "lane_width": 6.0,
 
-        # NEARLY TWICE THE LOOP, THE OTHER WAY ROUND, WITH THE GRID ON THE WEST RAMP. The user: 'For
-        # Tacoma the circle needs to be so much bigger. We should start in the middle of the ramps on the
-        # side going the opposite direction we are going now.' a0 -8 -> -12 and a1 20 -> 64 stretch the
-        # loop from x -24..32 to x -24..76 (the floor's whole band-free width) and s2 30 -> 36 drops the
-        # south leg 6 m further out: the lap goes 145.32 -> 253.06 m and the race 290.6 -> 506.1 m.
-        # `dir: -1` mirrors it, `shift` -5 puts the AI's lane 5 m NORTH, and `gate_at` puts lane 0's grid
-        # at (7.0, -1.0) - the west ramp's EAST TOE - so the truck launches over the 1.75 m west ramp
-        # straight off the line. Lane 1 therefore runs z -6 (the east table-top's low 0.55-0.72 m
-        # northern ledge) and z 31 (the mound's 0.90 m plateau) instead of lane 0's z -1 (the west ramp
-        # AND the 1.56 m east table-top) and z 36: THE AI'S LINE IS THE GENTLE ONE, which is what made
-        # the big loop hold - the 209.07 m candidate with the AI on z 4 flipped on 2 of 5 runs, this one
-        # is 0 respots on 5 of 5. THE GRID IS FLAT: 0.194 m of footprint relief at (7, -1) - the truck's
-        # front axle sits on the ramp's toe; 1.74 m at the crest, so the crest itself cannot be started
-        # on - and 0.000 m at (45, 31).
-        "oval": {"axis": "x", "a0": -12.0, "a1": 64.0, "s1": -1.0, "s2": 36.0, "R": 12.0,
-                 "shift": -5.0, "dir": -1, "gate_at": [7.0, -1.0], "grid": 0.5},
+        # A LITTLE WIDER, AND ALL FOUR STRAIGHT/LANE COMBINATIONS NOW GO OVER A RAMP. The user,
+        # round 5: 'Tacoma is getting closer. The oval needs to be a little bit wider to hit the
+        # outer most ramps in the middle of them.' Round 4's loop was s1 -1 / s2 36 (37 m across):
+        # lane 0's south straight at z 36 crossed the south-west mound's TOE (apex 0.30 m, a 11 m
+        # run with the crest 3.5 m off its middle) and lane 1's north straight at z -6 crossed the
+        # east table-top's low northern LEDGE (apex 0.73 m). s1 -1 -> -3 and s2 36 -> 35 make the
+        # loop 38 m across (the widest pair the mound z-bands allow) and put:
+        #   lane 0 north z -3  -> the WEST RAMP (run x -1..4.5, apex 1.64 m AT THE MIDDLE of its
+        #                         run, off -0.2 m) and the EAST TABLE-TOP (x 35.5..47, apex 1.55 m);
+        #   lane 0 south z 35  -> the SOUTH-WEST MOUND (x 7..21, apex 1.17 m);
+        #   lane 1 north z -8  -> the EAST TABLE-TOP's proper top (x 33.5..47, apex 1.28 m at the
+        #                         0.90 m plateau's east crest - the old z -6 gave 0.73 m);
+        #   lane 1 south z 30  -> the SOUTH-WEST MOUND's south lobe (x 7..21, apex 1.27 m).
+        # The gate walks with the straight (z -1 -> -3), still the WEST RAMP'S EAST TOE: the truck
+        # launches over the 1.7 m west ramp straight off the line, 4 m of flat dirt ahead of it.
+        # `dir: -1`, `shift: -5` (the AI 5 m north) and `gate_at` are UNCHANGED from round 4.
+        "oval": {"axis": "x", "a0": -12.0, "a1": 64.0, "s1": -3.0, "s2": 35.0, "R": 12.0,
+                 "shift": -5.0, "dir": -1, "gate_at": [7.0, -3.0], "grid": 0.5},
         "laps": 2,
         "meta": True,
         "grade_report": True,
-        "route": "WMTTacoma2026R (Tacoma Dome): a 120.5 x 68.5 m floor (x -32..88.5, z -22.5..46) whose relief is three features: the WEST RAMP - a 1.79 m ridge on a DIAGONAL, centred near (1, 1) and running from (-2, 8) to (3, 0) - the SOUTH-WEST MOUND (x 5..23, z 14.5..37.5, 0.9-1.55 m) and the EAST TABLE-TOP (x 34..46, z -13..11, 1.7 m). THE LOOP IS NEARLY TWICE THE SIZE IT WAS AND IT RUNS THE OTHER WAY ROUND, WITH THE GRID ON THE WEST RAMP. The user: 'For Tacoma the circle needs to be so much bigger. We should start in the middle of the ramps on the side going the opposite direction we are going now.' The lap went 145.32 -> 253.06 m (1.74x) and the race distance 290.6 -> 506.1 m: a0 -8 -> -12 and a1 20 -> 64 stretch the loop from x -24..32 to x -24..76 (the whole floor's band-free width) and s2 30 -> 36 drops the south leg 6 m further out. `dir: -1` mirrors the loop so every leg is driven the opposite way, `shift` -5 puts the AI's lane 5 m NORTH, and `gate_at` puts lane 0's grid at (7.0, -1.0) - the WEST RAMP'S EAST TOE, heading WEST, so the truck LAUNCHES OVER THE WEST RAMP STRAIGHT OFF THE LINE. Lane 0: START/FINISH at (7.0, -1.0) heading west, over the west ramp (x 5 -> -2, 0.13 -> 1.78 m of climb), west along z -1 to x -12, a 12 m radius corner at the x -24 end, SOUTH down x -24, a 12 m corner, EAST along z 36 (the south-west mound's 0.25 m skirt), a 12 m corner at the x 76 end, NORTH up x 76, a 12 m corner and WEST along z -1 to the gate - 40 m of which is the EAST TABLE-TOP (x 46 -> 34, 0.82 -> 1.56 -> 0.55 m, with the level's three crush cars at (38.79, -1.04), (40.75, -1.14) and (42.91, -1.04) parked on its top, which is what minCrushCarM -1.04 records) - one CLOSED lap of 253.06 m, run 2 times (506.1 m). Lane 1 is the same loop 5 m NORTH, rotated half a lap, so it grids at (45.0, 31.0) heading east on the opposite side, 126.53 m round the lap. THE AI'S LINE IS THE GENTLE ONE: it runs z -6 (the east table-top's low 0.55-0.72 m northern ledge) and z 31 (the mound's 0.90 m plateau), 0.69 m and 1.27 m of climb against lane 0's 1.75 m and 0.25 m, and it clears the crush-car rows at z -1.04 and z 25.6. THE GRID IS FLAT: the footprint relief is 0.194 m at (7.0, -1.0) (the truck's front axle sits ON the ramp's toe; over the 0.35 m threshold at the crest - 1.74 m there - the pad cannot be started on) and 0.000 m at (45.0, 31.0), so src/racing.ts keeps BOTH authored slots (grid shift 0 m). Measured: corners 12 m authored (10.51 / 10.47 m sampled) against the 5.32 m lock; 2.56 / 4.09 m clear of the nearest SOLID prop; 8.0 m inside the dirt edge and 2.1 m outside the resistance band for the whole lap; lane lengths 253.06 / 252.82 m (0.24 m apart); lane 0 crosses the level's own checkpoint1L / checkpoint3L doors at x -24 and x 76 and lane 1 crosses startTrigR at (19.62, 31.0) and checkpoint2R. WHAT IT TOOK TO BE CLEAN: the first big candidate (a 209.07 m loop with the AI on z 4, the ridge's wavy shoulder, and the east table-top's west drop) flipped on 2 of 5 runs and dipped to upY 0.544; with the pair swapped so the AI is on z -6 it is 0 resposts on 5 of 5 at 48.45-48.58 s, upY min 0.873-0.884, devMean 0.90 m, devMax 3.06 m. A 221.07 m variant of the same shape (a1 48) also ran 0 resposts on 6 of 6 at 44.46-44.93 s, upY min 0.808-0.859. Every number is measured in verify."
-                 "(x -7.5..6.5, z -6.5..11, 1.75 m), the SOUTH-WEST MOUND (x 5..23, z "
-                 "14.5..37.5, 1.55 m) and an EAST RAMP (x 28.5..56, z -14.5..13, 1.69 m). The "
-                 "oval runs EAST along z = -1 / 4 straight up the west ramp (1.72 / 1.09 m of "
-                 "climb), a 12 m corner at the east end, WEST along z = 30 / 35 over the "
-                 "south-west mound (1.26 / 1.67 m), a 12 m corner at the west end, back to the "
-                 "START/FINISH line at (11.6, -1) - 11.2 m east of where it used to stand, on "
-                 "the flat dirt east of the ramp. Lane 1 is the same loop 5 m south, rotated half "
-                 "a lap, so it grids at (0.4, 35) on the opposite side. Both lanes are the same "
-                 "length (145.32 / 145.07 m - 0.25 m off, the resample grid), 7.5-10.4 m clear of "
-                 "every solid prop, 11-12 m inside the dirt edge, and NEVER touch the soft "
-                 "boundary (0 boundary steps in a full 2-lap AI run). THE GRID IS FLAT: 0.000 m "
-                 "of footprint relief at both slots, flat for 10 m of both lanes, so "
-                 "src/racing.ts's flatness rule keeps the authored slots (grid shift 0 m). Every "
-                 "number is measured in verify.",
+        "route": "WMTTacoma2026R (Tacoma Dome): a 120.5 x 68.5 m floor (x -32..88.5, z -22.5..46) "
+                 "whose relief is three features: the WEST RAMP - a 1.79 m ridge on a DIAGONAL, "
+                 "centred near (1, 1) and running from (-2, 8) to (3, 0) - the SOUTH-WEST MOUND "
+                 "(x 7..21, z 21..36, two lobes 1.2-1.3 m with a dip at z 28-29) and the EAST "
+                 "TABLE-TOP (x 33.5..47, z -13..11, 1.28-1.60 m on a 0.90 m plateau). THE LOOP IS A "
+                 "LITTLE WIDER AND EVERY STRAIGHT CROSSES A RAMP PROPERLY. The user: 'the oval needs "
+                 "to be a little bit wider to hit the outer most ramps in the middle of them.' s1 "
+                 "-1 -> -3 and s2 36 -> 35 make the loop 38 m across (was 37) and the lap 255.07 m "
+                 "(was 253.06): `dir: -1` mirrors it so every leg is driven the opposite way, "
+                 "`shift` -5 puts the AI's lane 5 m NORTH, and `gate_at` puts lane 0's grid at "
+                 "(7.0, -3.0) - the WEST RAMP'S EAST TOE, heading WEST, so the truck launches over "
+                 "the west ramp straight off the line. Lane 0: START/FINISH at (7.0, -3.0) heading "
+                 "west, over the west ramp (x 4.5 -> -1, 0.05 -> 1.64 -> 0.05 m: a 5.5 m run whose "
+                 "crest sits AT THE MIDDLE of it), west along z -3 to x -12, a 12 m radius corner at "
+                 "the x -24 end, SOUTH down x -24, a 12 m corner, EAST along z 35 (the south-west "
+                 "mound's south lobe: 14 m of ramp, apex 1.17 m), a 12 m corner at the x 76 end, "
+                 "NORTH up x 76, a 12 m corner and WEST along z -3 to the gate - 12 m of it over the "
+                 "EAST TABLE-TOP (x 47 -> 35.5, 1.55 m apex, 8 m of the run above 0.5 m) with the "
+                 "level's three crush cars at (38.79, -1.04), (40.75, -1.14) and (42.91, -1.04) "
+                 "parked on its top - one CLOSED lap of 255.07 m, run 2 times (510.1 m). Lane 1 is "
+                 "the same loop 5 m NORTH, rotated half a lap, so it grids at (45.0, 30.0) heading "
+                 "east on the opposite side, 127.5 m round the lap. THE AI'S FOUR CROSSINGS ARE ALL "
+                 "REAL RAMPS NOW: its north straight runs z -8, the east table-top's 1.28 m top "
+                 "(the old z -6 gave a 0.73 m ledge) and its south straight z 30, the mound's 1.27 m "
+                 "south lobe. THE GRID IS FLAT: 0.194 m of footprint relief at (7.0, -3.0) - the "
+                 "truck's front axle sits on the ramp's toe, the crest being 1.6 m up - and 0.000 m "
+                 "at (45.0, 30.0), so src/racing.ts keeps BOTH authored slots (grid shift 0 m). "
+                 "Measured: lanes 255.06 / 255.05 m (equal to 0.01 m), corners 12 m (sampled 10.48 "
+                 "/ 10.57 m) against the 5.32 m truck lock, 3.01 / 2.98 m clear of the nearest solid "
+                 "prop, 8.0 m inside the dirt edge and 2.1 m inside the soft boundary's resistance "
+                 "band for the whole lap. AI over the full 510.1 m (3 runs): 50.17 / 50.51 / 49.85 "
+                 "s, 0 re-spots, minUpY 0.877 / 0.825 / 0.878, 3.2-6.1 m max off-lane - round 4's "
+                 "253.06 m loop measured 0.873-0.884, so the wider loop did NOT regress the AI. A "
+                 "real bracket heat: bracket live, AI home in 50.17 s with 0 re-spots, player "
+                 "finish crossed 2/2 checkpoints, winner player, phase done, 0 console errors, "
+                 "audio never unlocked. Every number is measured in verify.",
     },
     # ------------------------------------------------------------------ the 2026-12 batch
     # Four more tracks given an authored course. None of these levels has a startTrig gate, so
@@ -1486,34 +1547,101 @@ LAYOUTS = {
                  "lap. Every number is measured in verify.",
     },
     "glendale-wf-racing": {
-        # A 221.9 x 88.1 m stadium floor with NO gates of its own (no DragTriggers at all), so the
-        # whole course is authored - and it is an OVAL, the shape an arena race is: the floor is
-        # three times longer than it is deep, its relief is a 12.57 m bank on the EAST edge and
-        # low mounds in the middle, and there is nothing in the level that says otherwise.
-        "lane_mode": "oval",
+        # THE ROUND-5 RE-AUTHOR: START ON THE HILL, DOWN IT, ROUND THE CORNER AT THE FAR END, BACK
+        # OVER THE TWO JUMPS, FINISH. The user: 'For Glendale racing they need to start on the hill
+        # and go down the hill to the very end then take the corner and go over the two jumps to
+        # finish the race.' Round 4's 457.89 m flat arena oval round the outside is gone.
+        #
+        # WHAT THE FLOOR IS (measured, tools/build_race_lanes.py geom): 221.9 x 88.1 m (x
+        # -108.1..113.8, z -172.5..-84.4), modal floor 0.00, mirror-symmetric about z -128.3, NO
+        # DragTriggers at all. Its features, west to east:
+        #   * the WEST TRENCH-BOX WALL: seven 7.15 x 4.27 m atltrenchboxcolorb props at x -87.28,
+        #     z -149.66 .. -107.04, contiguous, on a 2.35 m sculpted shelf (x -92..-84, z -154..-106).
+        #     They close everything between z -153.2 and z -103.5: the pocket at x -108..-92 is
+        #     reachable only through the north corridor (z -166.6..-153.2) or the south one
+        #     (z -103.5..-90.3);
+        #   * the SOUTH-WEST RIDGE: a 1.75 m table-top at x -77..-70, z -99.5..-93.5 with 1.5 grade
+        #     faces. It leaves 3 m of corridor north of it and 3 m south of it - one truck's width,
+        #     so a two-lane pair cannot pass the south corridor at all (measured: the best pair
+        #     placement still leaves one lane's downhill wheel 1.2 m off the crest);
+        #   * the TWO JUMP FIELDS: the WEST-MIDDLE MOUNDS (x -37..-24 at z -142..-134, 1.31-2.17 m)
+        #     and the MIDDLE COMPLEX (x 8..49, 2.5-4.5 m, a 1.92 m plateau with a 4.47 m peak at
+        #     (34, -128)); the aisle between them (x -20..8) and the shelf's east apron (x -84..-56)
+        #     are dead flat;
+        #   * the EAST HILL: a 12.9 m sculpted bank from x 72 (h 0.2) up to x 112 (h 12.90), z
+        #     -158..-104, with a mid terrace at x 105..109 (h 10.35-10.85) and three more
+        #     atltrenchboxcolorb props standing on that terrace at (106.14, -107.92), (106.34,
+        #     -128.33) and (106.28, -147.99).
+        #
+        # THE ROUTE (ONE route, TWO lanes 4.2 m apart: `pair_shift`, a translation, because a
+        # mirror image of an out-and-back course is driven the other way round, i.e. head-on):
+        # START on the hill at (106.5, -141.0) heading west (h 9.63 m, 10 m up the 12.9 m bank),
+        # down the bank's west slope (x 106 -> 72, 9.6 -> 0.2 m) drifting north-west, west along
+        # the NORTH CORRIDOR at z -163.9 (lane 1 at -159.7) to x -58.9, a 180 degree 12 m radius
+        # hairpin in the north-west apron (its westernmost point (-70.94, -151.93), 13 m east of
+        # the shelf), then east along z -139.9 (lane 1 at -135.7) over BOTH jump fields - the west-middle mound
+        # (12 m run, apex 1.31 m) and the middle complex (36 m run, apex 2.50 m, 30 m of it above
+        # 0.5 m) - and FINISH on the flat at (62.06, -139.89), 10 m before the hill's foot.
+        #
+        # WHY IT STOPS AT x -71 AND NOT AT THE POCKET (x -108): the wall + the 1.75 m ridge close
+        # the south corridor to a two-lane pair (see above), and the north corridor is only 9.6 m
+        # of truck-wide dirt, so no hairpin with a radius over the truck's 5.32 m lock fits in it.
+        # A 180 degree hairpin in the north-west apron is the furthest west a two-lane course can
+        # turn round on this floor with a radius over the 8.0 m target; the pocket itself is
+        # authored as unreachable, not ignored.
+        "lane_mode": "pair",
+        "pair_shift": (0.0, 4.2),
         "lane_width": 6.0,
-        "oval": {"axis": "x", "a0": -86.0, "a1": 62.0, "s1": -163.0, "s2": -98.0, "R": 14.0,
-                 "shift": 5.0, "gate_at": [-86.0, -163.0], "grid": 0.5},
+        "pose": (106.5, -141.0, 270.0),
+        "cmds": [("S", 26.0), ("T", -30.0, 22.0), ("S", 34.0), ("T", 30.0, 22.0), ("S", 88.0),
+                 ("T", 180.0, 12.0), ("S", 121.0)],
+        "start_line": {"a": [106.5, -141.0], "b": [106.5, -136.8], "width": 14.2, "depthM": 1.0,
+                       "from": ["authored"]},
+        "finish_line": {"a": [62.06, -139.89], "b": [62.06, -135.69], "headingDeg": 90.0,
+                        "width": 14.2},
         "laps": 1,
         "meta": True,
         "grade_report": True,
-        "route": "GlendaleWFCustom (the RACING zip, not the freestyle one): a 221.9 x 88.1 m "
-                 "stadium floor (x -108.1..113.8, z -172.5..-84.4, modal floor 0.00 m) with NO "
-                 "DragTriggers gates at all, so the whole course is authored. Its relief is a "
-                 "12.57 m bank along the EAST edge (x 83..114), a 2.35 m shelf at x -88 carrying "
-                 "the level's seven 7.15 x 4.27 m grandstand blocks, and low 1.4-1.8 m mounds in "
-                 "the middle (x 20..31 and x -67..-44). THE COURSE IS AN ARENA OVAL ROUND THE "
-                 "OUTSIDE OF THAT FLOOR: lane 0 START/FINISH at (-86.0, -161.0) heading east, "
-                 "148 m along z -161 to x 62, a 14 m radius corner at the east end (x 76), back "
-                 "west along z -98, a 14 m corner at the west end (x -100) to the gate - one "
-                 "CLOSED lap of 453.88 m, run 2 times (907.8 m). Lane 1 is the same loop 5 m "
-                 "SOUTH, rotated half a lap, so it grids at (62.0, -93.0) heading west on the "
-                 "OPPOSITE SIDE, 227 m round the lap from lane 0's slot. Both grid slots are "
-                 "0.000 m of footprint relief and the loop is 2.2 m OUTSIDE the soft boundary's "
-                 "resistance band and 8.1 m inside the dirt edge for the whole lap. It crosses "
-                 "the middle mounds: lane 0 a 1.74 m one (6 m of it above 0.5 m) on its far "
-                 "straight and lane 1 a 1.81 m one (22 m above 0.5 m) on its grid straight and a "
-                 "1.46 m one on its far straight. Every number is measured in verify.",
+        "route": "GlendaleWFCustom (the RACING zip): a 221.9 x 88.1 m stadium floor with NO "
+                 "DragTriggers gates at all, mirror-symmetric about z -128.3, whose relief is a "
+                 "12.90 m bank along the EAST edge (x 72..112, z -158..-104), the two jump fields "
+                 "in the middle (the west-middle mounds x -37..-24 and the middle complex x 8..49, "
+                 "2.5-4.5 m), a 2.35 m shelf at x -88 carrying seven trench-box props, and a 1.75 m "
+                 "ridge at x -77..-70, z -99.5..-93.5 across the south corridor. THE COURSE IS THE "
+                 "SHAPE THE USER ASKED FOR: START ON THE HILL at (106.5, -141.0) heading WEST (h "
+                 "9.63 m, 10.3 m up the 12.9 m bank; the truck stands level - its four wheel "
+                 "patches read 9.86 .. 10.16 m), DOWN THE HILL (the bank's west slope, x 106 -> 72, "
+                 "9.6 -> 0.2 m) drifting north-west to the z -163.9 corridor, WEST along the "
+                 "north corridor to x -58.9 - the level's own 1.75 m ridge and the trench-box wall "
+                 "close the south corridor to a two-lane pair, see the note above - a 180 degree "
+                 "12 m radius HAIRPIN whose westernmost point is (-70.94, -151.93), then EAST "
+                 "back along z -139.9 OVER THE TWO JUMPS (the west-middle mound: a 12 m run, apex 1.31 m; the "
+                 "middle complex: a 36 m run, apex 2.50 m, 30 m of it above 0.5 m) and FINISH on "
+                 "the flat at (62.06, -139.89), 10 m before the hill's foot. Lane 1 is the SAME route "
+                 "translated 4.2 m SOUTH (`pair_shift`), so the two trucks start side by side and "
+                 "the lanes are the same length to the centimetre; lane 1's crossings are the 1.31 "
+                 "m west-middle mound and the 2.51 m middle complex. ONE lap, 329.7 m each (the "
+                 "round-4 oval was 457.89 m of flat dirt with no hill and no jumps on the lap). "
+                 "Measured: lanes 329.69 / 329.68 m, min radius 10.68 / 10.59 m against the 5.32 m "
+                 "truck lock and the 8.0 m target, 3.42 / 3.79 m clear of the nearest solid prop "
+                 "(the hill's trench boxes), 7.2 m inside the dirt edge and 1.35 m inside the "
+                 "soft boundary's resistance band. AI over the full 329.7 m (3 runs): 29.40 / "
+                 "29.37 / 29.36 s, 0 re-spots, minUpY 0.860 / 0.859 / 0.859, 2.56 m max off-lane, "
+                 "three landings a run (the west-middle mound: 3.1-3.7 m of air, landing upY 0.993 "
+                 "-0.998; the middle complex at 1.92 m upY 0.948-0.962; the counter-slope at 0.985 "
+                 "-0.990). A real bracket heat: bracket live, AI home in 29.37 s with 0 re-spots, "
+                 "player finish crossed 2/2 checkpoints, winner player, phase done, 0 console "
+                 "errors, audio never unlocked. THE GRID IS ON THE HILL AND THEREFORE NOT FLAT, "
+                 "AND THAT CANNOT BE FIXED ON THIS FLOOR: the bank's only flat ground is three "
+                 "pads at h 10.4-10.9 (x 104.9..109.6, z -112..-104, -132..-124, -152..-144) and the "
+                 "level stands an atltrenchboxcolorb (7.15 x 4.27 m) on every one of them - the "
+                 "flattest prop-clear spot on the bank for a downhill heading reads 1.61 m of "
+                 "envelope relief at (102.25, -120) and the grid here reads 1.70 m, which is the "
+                 "authored slot src/racing.ts keeps (shift 0: nothing flat within its 20 m search, "
+                 "measured gridSlot shiftM 0). The truck stands level at grid-arm (upY 1.000 both "
+                 "lanes) and settles onto the 0.35 grade at lights-out (upY 0.874 player / 0.861 AI, "
+                 "which src/racing.ts logs as an upright warning); the AI still drives its whole "
+                 "329.7 m clean at minUpY 0.859. Every number is measured in verify.",
     },
     # ------------------------------------------------------------------ the two 2026-12 originals
     # Byte-identical: these two layouts are what shipped, and `build` must reproduce them
@@ -1888,7 +2016,16 @@ def build_one(track_id: str) -> dict:
     else:
         laneL = build_lane(track_id)
         ptsL = laneL["pts"]
-        if spec.get("point_mirror"):
+        if spec.get("pair_shift"):
+            # TWO CONGRUENT LANES ON ONE ROUTE: lane 1 is lane 0 TRANSLATED by `pair_shift`
+            # (dx, dz). Not an offset along the normal (that makes the inner lane 4*pi*shift
+            # shorter at every corner) and not a mirror (the mirror image of an out-and-back is
+            # driven the other way round, i.e. head-on) - a translation keeps the two lanes the
+            # SAME length to the centimetre while keeping them side by side the whole way round,
+            # which is what glendale-wf-racing's uphill start and single hairpin need.
+            qx, qz = spec["pair_shift"]
+            ptsR = resample([(x + float(qx), z + float(qz)) for x, z in ptsL], 2.0)
+        elif spec.get("point_mirror"):
             # point symmetry (a 180 deg turn about (cx, cz)): the two lanes of a drag-strip floor
             # whose own start gates sit at OPPOSITE ENDS and whose finish beam is the same plane
             # across the middle (atlanta-2025-racing) are related by a half turn, not by a mirror
@@ -1952,7 +2089,10 @@ def build_one(track_id: str) -> dict:
                 "laneWidth": spec["lane_width"],
                 "depthM": float(sl.get("depthM") or 1.0),
                 "from": list(sl.get("from") or ["startTrigL", "startTrigR"]),
-                "note": "the level's own startTrigL/R gate line, unchanged",
+                "note": ("an AUTHORED start line across both lanes' grid poses: this level brings no "
+                         "start gate of its own (no DragTriggers at all)"
+                         if list(sl.get("from") or []) == ["authored"]
+                         else "the level's own startTrigL/R gate line, unchanged"),
             }
         else:
             # an authored start line: one gate spanning both lanes' grid poses (the level has no
@@ -2174,6 +2314,20 @@ def build_one(track_id: str) -> dict:
             "tools/import_track.py will not replace a layout whose method is 'authored', so a "
             "re-import cannot undo this route." % abs(float(spec["lane_offsets"][0]))
         )
+    elif spec.get("pair_shift"):
+        out["methodNote"] = (
+            "lanes AUTHORED by hand (tools/build_race_lanes.py) as a Monster Jam two-lane "
+            "OPEN course: ONE route, laid from its grid pose as straight runs and turns of an "
+            "explicit radius, and lane 1 is that route TRANSLATED by (%.2f, %.2f) m, so the two "
+            "trucks start SIDE BY SIDE and the two lanes are the same length to the centimetre "
+            "the whole way round (an offset pair would make the inside lane 4*pi*half shorter at "
+            "every corner, and a mirror image of an out-and-back course is driven the other way "
+            "round). Each lane is an OPEN path from the start line to a SEPARATE finish line; the "
+            "drivable dirt, the grades, the jumps, the corner radii and the prop clearance are "
+            "measured back into verify. tools/import_track.py will not replace a layout whose "
+            "method is 'authored', so a re-import cannot undo this route."
+            % (float(spec["pair_shift"][0]), float(spec["pair_shift"][1]))
+        )
     if spec.get("meta"):
         out["source"] = (load_json(track_id, "meta.json") or {}).get("sourceLevel") or track_id
         # OPEN or CLOSED? The text has to follow the lane the file actually carries: an open
@@ -2217,6 +2371,16 @@ def build_one(track_id: str) -> dict:
                          else [round(float(spec["pose"][0]), 2), round(float(at), 2)],
                 "dir": [1.0, 0.0] if axis == "x" else [0.0, 1.0],
             }
+        elif spec.get("pair_shift"):
+            out["mirrorAxis"] = {
+                "point": [round(float(spec["pose"][0]) + float(spec["pair_shift"][0]), 2),
+                          round(float(spec["pose"][1]) + float(spec["pair_shift"][1]), 2)],
+                "dir": [0.0, 1.0] if float(spec["pair_shift"][0]) == 0.0 else [1.0, 0.0],
+                "note": "TRANSLATION: lane 1 is lane 0 shifted by pair_shift (%.2f, %.2f) m, so the "
+                        "two lanes are the same length to the centimetre and stay side by side for "
+                        "the whole route (not a mirror image, which would run the course the other "
+                        "way round)" % (float(spec["pair_shift"][0]), float(spec["pair_shift"][1])),
+            }
         elif spec.get("point_mirror"):
             out["mirrorAxis"] = {
                 "point": [round(float(spec["point_mirror"][0]), 2),
@@ -2231,6 +2395,10 @@ def build_one(track_id: str) -> dict:
                                "finish line" % (abs(float(spec["oval"]["shift"]))
                                                 if isinstance(spec["oval"]["shift"], (int, float))
                                                 else math.hypot(*[float(v) for v in spec["oval"]["shift"]])))
+        elif spec.get("pair_shift"):
+            out["laneMode"] = ("pair: ONE authored route, lane 1 = lane 0 translated (%.2f, %.2f) m "
+                               "so both lanes are the same length and start side by side"
+                               % (float(spec["pair_shift"][0]), float(spec["pair_shift"][1])))
         else:
             out["laneMode"] = "offset: one centreline, two lanes side by side" \
                 if spec.get("lane_mode") == "offset" else "mirror"

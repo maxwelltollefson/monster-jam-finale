@@ -256,7 +256,7 @@
   "venue": "glendale-wf",
   "tier": "world-finals",
   "mode": "racing",
-  "lapLength": 457.89,
+  "lapLength": 329.7,
   "laps": 1
  },
  {
@@ -416,7 +416,7 @@
   "level": "WMTNashville2026R",
   "racing": true,
   "racingLanes": 2,
-  "lapLength": 193.3,
+  "lapLength": 148.27,
   "laps": 2,
   "venue": "wmt-nashville-2026",
   "tier": "arena",
@@ -453,7 +453,7 @@
   "level": "WMTTacoma2026R",
   "racing": true,
   "racingLanes": 2,
-  "lapLength": 253.06,
+  "lapLength": 255.06,
   "laps": 2,
   "venue": "wmt-tacoma-2026",
   "tier": "arena",
