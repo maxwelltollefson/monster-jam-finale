@@ -14,6 +14,8 @@
  * exercised headlessly by the probe in the task notes — see the bottom of this file):
  *
  *   LIFECYCLE   newCareer({teamName, bodyId, seed?}) · load() · save() · reset() · serialize()
+ *               · hasCareer() · wipeAll() (the ERASE CAREER DATA setting: save + memory + the
+ *               per-tab resume note)
  *   VIEWS       state() · progress() · playerView() · seasonTable() · standings() · calendar()
  *               · eventView() · dayStandings() · eventBoard() · titles() · qualificationLine()
  *               · availability() · available(kind) · trackFor(kind)
@@ -644,6 +646,130 @@ function ls(): Storage | null {
   } catch {
     return null;
   }
+}
+
+// =====================================================================================
+// ERASE ALL CAREER DATA (the play-test reset)
+// =====================================================================================
+//
+// A career is the ONE thing in this game that cannot be undone from inside it — the calendar is
+// drawn once and there are no restarts — so resetting it is a SETTING, not a menu button, and it
+// has to be complete: the save, the copy in memory, AND the per-tab reload-resume note
+// (sessionStorage `mj-career-resume`, written by main.ts when a career event forces a level
+// switch — leave it behind and the next tap on CAREER re-opens a career that no longer exists).
+//
+// `wipeAll()` is the one place that does all three. The Tuning panel's ERASE CAREER DATA row and
+// the career hub's own control both call it, and both read the wording below so the two can never
+// drift apart.
+
+/** sessionStorage (per tab): this reload was a career track switch, so the overlay re-opens. */
+export const RESUME_KEY = 'mj-career-resume';
+
+/** The wording both erase controls use: Tuning → Settings, and the career hub. */
+export const ERASE_LABEL = 'Erase career data';
+export const ERASE_EMPTY_LABEL = 'No career to erase';
+export const ERASE_ARM_LABEL = 'Erase everything';
+export const ERASE_CANCEL_LABEL = 'Cancel';
+export const ERASE_TOAST = 'Career erased — every season, title, offer and save is gone.';
+export const ERASE_HINT = 'Deletes the whole career on this device: every season, points and standings, '
+  + 'titles, team offers, the drawn calendar and the saved truck and team name. It cannot be undone.';
+export const ERASE_ARMED_HINT = 'This wipes the career and the save on this device — all seasons, points, '
+  + 'standings, titles, offers, the calendar and the truck and team name. There is no way back.';
+export const ERASE_EMPTY_HINT = 'There is no career on this device to erase.';
+
+function ss(): Storage | null {
+  try {
+    return typeof sessionStorage !== 'undefined' ? sessionStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The save on this device, parsed, WITHOUT loading it into memory (null when there is none). */
+function savedState(): CareerState | null {
+  try {
+    const raw = ls()?.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CareerState;
+    if (!parsed || (parsed as unknown as { v: number }).v !== 1) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Is there a career to erase? True for a career in memory OR a save on this device — `peek()` alone
+ * only knows about memory, and a save that was never loaded (a fresh page load with the Tuning
+ * panel open, before the career overlay has been created) still has to be erasable.
+ */
+export function hasCareer(): boolean {
+  return !!S || !!savedState();
+}
+
+/** What a wipe took away, in the terms the player understands (also what the toast/log reports). */
+export interface WipeReport {
+  /** True when there was a career (in memory or in the save) before the wipe. */
+  had: boolean;
+  season: number;
+  tier: string;
+  /** The player's own points in the current season table. */
+  points: number;
+  /** Titles held (sum of every title's count). */
+  titles: number;
+  /** Team offers on the table. */
+  offers: number;
+  /** Calendar events already run this season. */
+  events: number;
+  /** Finished seasons in the history. */
+  seasonsDone: number;
+  /** True when `localStorage['mj-career-v1']` is gone. */
+  saveGone: boolean;
+  /** True when `sessionStorage['mj-career-resume']` is gone. */
+  resumeGone: boolean;
+}
+
+/**
+ * ERASE ALL CAREER DATA: the save (`localStorage['mj-career-v1']`), the career held in memory, and
+ * the per-tab reload-resume note (`sessionStorage['mj-career-resume']`).
+ *
+ * Nothing else is touched: `mj-track-id` / `mj-venue-id` (the venue picker) and the tuning,
+ * graphics and damage settings are not career data and survive a wipe.
+ *
+ * Fires `mj-career-wipe` on `window` (detail = the report + `reason`) so whoever owns screen state
+ * can drop it — main.ts holds the resume note in memory, src/careerUi.ts holds the open screen.
+ * This module stays DOM-free: it dispatches and moves on. The career engine is immediately usable
+ * again (`newCareer()` re-draws the seed, the calendar and the field).
+ */
+export function wipeAll(reason = 'wipe'): WipeReport {
+  const st = S || savedState();
+  const report: WipeReport = {
+    had: !!st,
+    season: st?.season ?? 0,
+    tier: st?.tier ?? '',
+    points: st ? (st.table?.[PLAYER_ID]?.points ?? 0) : 0,
+    titles: st ? (st.titles || []).reduce((a, t) => a + (t.count || 0), 0) : 0,
+    offers: st ? (st.offers || []).length : 0,
+    events: st ? st.eventIndex : 0,
+    seasonsDone: st ? (st.history || []).length : 0,
+    saveGone: false,
+    resumeGone: false,
+  };
+  reset();                       // S = null + the save is removed
+  try {
+    ss()?.removeItem(RESUME_KEY);
+  } catch { /* private mode */ }
+  report.saveGone = !savedState() && !(ls()?.getItem(SAVE_KEY) ?? null);
+  report.resumeGone = !(ss()?.getItem(RESUME_KEY) ?? null);
+  try {
+    if (typeof window !== 'undefined' && typeof (window as unknown as EventTarget).dispatchEvent === 'function'
+      && typeof CustomEvent === 'function') {
+      (window as unknown as EventTarget).dispatchEvent(
+        new CustomEvent('mj-career-wipe', { detail: { ...report, reason } }),
+      );
+    }
+  } catch { /* a locked-down window is not a reason to leave the memory copy behind */ }
+  return report;
 }
 
 /** JSON of the whole career (what `save()` writes). */
@@ -2717,6 +2843,10 @@ function attachDebug(): void {
     w.__CAREER = {
       // lifecycle
       newCareer, load, save, reset, serialize, peek,
+      // erase everything (the SETTINGS row + the career hub's own control both call this)
+      hasCareer, wipeAll, RESUME_KEY,
+      ERASE_LABEL, ERASE_EMPTY_LABEL, ERASE_ARM_LABEL, ERASE_CANCEL_LABEL, ERASE_TOAST,
+      ERASE_HINT, ERASE_ARMED_HINT, ERASE_EMPTY_HINT,
       // views
       state, progress, playerView, seasonTable, seasonView, standings, calendar, eventView, eventBoard,
       dayStandings, titles, history, qualificationLine, availability, available, trackFor, rules,

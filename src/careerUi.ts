@@ -644,13 +644,16 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
           the team lets you go after ${(C.TIERS as Record<string, { releaseAfterOutside: number }>)[sv.tier]?.releaseAfterOutside ?? 3}.</div>`
       : '';
 
+    // The same control as the Tuning panel's SETTINGS → ERASE CAREER DATA row, with the same
+    // wording (both read the ERASE_* strings from src/career.ts) and the same two-step confirm:
+    // the first tap only arms it, the second one wipes.
     const wipeArea = confirmWipe
-      ? `<div class="cLine bad">This wipes your career and the save on this device. There is no way back.</div>
+      ? `<div class="cLine bad">${esc(C.ERASE_ARMED_HINT)}</div>
          <div class="cFootRow">
-           <button class="cBtn small" type="button" data-act="wipeNo">KEEP MY CAREER</button>
-           <button class="cBtn small cWipe" type="button" data-act="wipeYes">WIPE IT</button>
+           <button class="cBtn small" type="button" data-act="wipeNo" id="cWipeNo">${esc(C.ERASE_CANCEL_LABEL.toUpperCase())}</button>
+           <button class="cBtn small cWipe" type="button" data-act="wipeYes" id="cWipeYes">${esc(C.ERASE_ARM_LABEL.toUpperCase())}</button>
          </div>`
-      : `<button class="cBtn ghost cWipe" type="button" data-act="wipeAsk">NEW CAREER (WIPES SAVE)</button>`;
+      : `<button class="cBtn ghost cWipe" type="button" data-act="wipeAsk" id="cWipeAsk">${esc(C.ERASE_LABEL.toUpperCase())} — WIPES SAVE</button>`;
 
     return {
       b: `
@@ -1413,6 +1416,10 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
       res = { score: null, dnf: true, note: `the run hook failed: ${(e as Error)?.message || 'unknown'}` };
     }
     busy = false;
+    // The career can be erased while a run is in flight (Tuning → Settings → ERASE CAREER DATA
+    // clears the engine and closes the overlay): there is nothing left to submit or reveal, so
+    // drop the overlay instead of re-opening it on a career that no longer exists.
+    if (!hasCareer()) { api_close(); return { res, err }; }
     overlay.classList.remove('hidden');
     return { res, err };
   }
@@ -1424,6 +1431,7 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
     const kind = cv.kind;
     const ctx = ctxFor(kind);
     const { res } = await withRun(kind, ctx);
+    if (!hasCareer()) return;             // erased mid-run: the engine is gone, nothing to submit
     // the damage report first: the engine rules on it and the result screen shows the banner
     reportDamage(res.damage);
     runNote = res.note || '';
@@ -1525,6 +1533,7 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
     if (!b.alive || b.complete) { finishComp(); return; }
     const round = b.round + 1;
     const { res } = await withRun('racing', ctxFor('racing', round));
+    if (!hasCareer()) return;             // erased mid-run: the engine is gone, nothing to submit
     reportDamage(res.damage);
     runNote = res.note || '';
     if (!res.won && res.dnf) runNote = runNote || 'did not finish the heat';
@@ -1580,14 +1589,42 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
   }
 
   function wipeCareer(): void {
-    safe(() => C.reset(), null);
+    // ERASE ALL CAREER DATA: the save, the in-memory career AND the per-tab reload-resume note.
+    // (`C.reset()` alone leaves `sessionStorage['mj-career-resume']` behind, so the next reload
+    // re-opens a career that no longer exists.) `wipeAll()` fires `mj-career-wipe`, which
+    // `onCareerWipe()` below picks up to drop this overlay's own screen state.
+    const rep = safe(() => C.wipeAll('career-hub'), null);
     confirmWipe = false;
     comp = null; reveal = null; lastResult = null; lastSummary = null; lastSeason = { summary: null };
     lastDamage = null;
     banner = null;
     teamDraft = 'INDEPENDENT';
+    screen = null;
     go('home');
+    if (rep && rep.had) console.info('[career] erased — every season, title, offer and save is gone', rep);
   }
+
+  /**
+   * The career was erased from somewhere else (the Tuning panel's SETTINGS row, or a probe): drop
+   * every screen the overlay was holding on to. It does NOT close the overlay — whoever wiped
+   * decides that (the settings row closes it so the game goes back to the menu).
+   */
+  function onCareerWipe(): void {
+    clearRevealTimer();
+    busy = false;
+    comp = null; reveal = null; lastResult = null; lastSummary = null; lastSeason = { summary: null };
+    lastDamage = null; runNote = '';
+    confirmWipe = false; banner = null; screen = null;
+    teamDraft = 'INDEPENDENT';
+    if (open) render();
+  }
+  try {
+    const w = window as unknown as Record<string, unknown>;
+    const prev = w.__mjCareerWipe as (() => void) | undefined;
+    if (typeof prev === 'function') window.removeEventListener('mj-career-wipe', prev);
+    w.__mjCareerWipe = onCareerWipe;
+    window.addEventListener('mj-career-wipe', onCareerWipe);
+  } catch { /* ignore */ }
 
   function toBoardScreen(): void {
     if (!hasCareer()) { go('home'); return; }

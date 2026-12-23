@@ -10,6 +10,12 @@
  * through immediately — there is no APPLY button — and `tuningStore` notifies whoever
  * wired `truck.applyTuning` in main.ts.
  *
+ * SETTINGS live at the top of the same panel (`#mj-tune-settings`): the GRAPHICS preset, the
+ * MECHANICAL DAMAGE switch, and ERASE CAREER DATA — the play-test reset that wipes every season,
+ * point, standing, title, team offer, the calendar and the saved truck/team name (two-step
+ * confirm; `career.wipeAll()` in src/career.ts does the work, the same call the career hub's own
+ * control makes).
+ *
  * Public API: openTuningPanel(), closeTuningPanel(), isTuningPanelOpen(),
  *             mountTuningTab(), unmountTuningTab(), TUNING_PANEL_ID, and
  *             window.__TUNING_UI = { open, close, store } for tests.
@@ -30,6 +36,8 @@ import {
   GRAPHICS_OPTIONS, GRAPHICS_LABELS, loadGraphicsSetting, saveGraphicsSetting, normalizeGraphics,
 } from './quality';
 import type { GraphicsSetting } from './quality';
+import * as career from './career';
+import type { WipeReport } from './career';
 
 declare global {
   interface Window {
@@ -45,6 +53,19 @@ declare global {
       graphics: () => GraphicsSetting;
       setGraphics: (g: string) => GraphicsSetting;
       graphicsNow: () => string;
+      /** The SETTINGS ERASE CAREER DATA row: what it shows, and its three taps. */
+      eraseState: () => {
+        hasCareer: boolean;
+        armed: boolean;
+        label: string;
+        disabled: boolean;
+        ids: string[];
+        hint: string;
+        toast: string;
+      };
+      eraseArm: () => boolean;
+      eraseCancel: () => boolean;
+      eraseConfirm: () => WipeReport | null;
     };
   }
 }
@@ -101,6 +122,147 @@ const graphicsBtns: Record<string, HTMLButtonElement> = {};
 let graphicsNowEl: HTMLElement | null = null;
 /** Polls the live preset while the panel is open (the fps ladder can still move it). */
 let graphicsPoll: any = null;
+
+// --- SETTINGS: ERASE CAREER DATA (the play-test reset; wipes the career save + the resume note) ---
+// The row is a TWO-STEP confirm: the first tap only arms it (the button is replaced by
+// CANCEL / ERASE EVERYTHING and the hint turns into the warning), the second tap wipes. Nothing
+// is destroyed by a single tap, and the row disarms itself whenever the panel closes.
+let eraseArmed = false;
+/** The last state rendered, so `refreshErase()` never rebuilds (or drops focus) needlessly. */
+let eraseKey = '';
+let eraseRowEl: HTMLElement | null = null;
+let eraseActionsEl: HTMLElement | null = null;
+let eraseHintEl: HTMLElement | null = null;
+/** The confirmation toast element (created on first use, appended to <body>). */
+let toastEl: HTMLElement | null = null;
+let toastTimer: any = null;
+
+/** Is there a career to erase? Memory OR the save on this device (`career.hasCareer()`). */
+function eraseHasCareer(): boolean {
+  try { return career.hasCareer(); } catch { return false; }
+}
+
+function mkEraseBtn(cls: string, text: string, id: string): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = cls;
+  b.id = id;
+  b.textContent = text;
+  return b;
+}
+
+/** Paint the ERASE CAREER DATA row from the live career state + the arm flag. */
+function renderErase(): void {
+  const box = eraseActionsEl;
+  if (!box || typeof document === 'undefined') return;
+  const has = eraseHasCareer();
+  if (!has) eraseArmed = false;            // nothing left to erase: never stay armed
+  const key = (eraseArmed ? 'armed' : 'idle') + '|' + (has ? '1' : '0');
+  if (key === eraseKey && box.childElementCount) return;
+  eraseKey = key;
+
+  const keepFocus = !!document.activeElement && box.contains(document.activeElement);
+  if (eraseRowEl) eraseRowEl.classList.toggle('armed', eraseArmed && has);
+  if (eraseHintEl) {
+    eraseHintEl.textContent = !has ? career.ERASE_EMPTY_HINT
+      : eraseArmed ? career.ERASE_ARMED_HINT
+        : career.ERASE_HINT;
+  }
+  while (box.firstChild) box.removeChild(box.firstChild);
+
+  if (!has) {
+    const b = mkEraseBtn('mj-erase-btn', career.ERASE_EMPTY_LABEL, 'mj-set-erase');
+    b.disabled = true;
+    b.setAttribute('aria-disabled', 'true');
+    b.title = 'There is no career on this device';
+    box.appendChild(b);
+  } else if (!eraseArmed) {
+    const b = mkEraseBtn('mj-erase-btn', career.ERASE_LABEL, 'mj-set-erase');
+    b.title = 'Erase all career progress on this device';
+    b.addEventListener('click', (ev) => { ev.preventDefault(); armErase(); });
+    box.appendChild(b);
+  } else {
+    const no = mkEraseBtn('mj-erase-btn mj-erase-no', career.ERASE_CANCEL_LABEL, 'mj-set-erase-no');
+    no.title = 'Keep the career';
+    no.addEventListener('click', (ev) => { ev.preventDefault(); disarmErase(); });
+    const go = mkEraseBtn('mj-erase-btn mj-erase-go', career.ERASE_ARM_LABEL, 'mj-set-erase-yes');
+    go.title = 'Erase every season, title, offer and save — cannot be undone';
+    go.addEventListener('click', (ev) => { ev.preventDefault(); doErase(); });
+    box.appendChild(no);
+    box.appendChild(go);
+  }
+
+  // A keyboard / screen-reader user keeps their place: the armed row focuses CANCEL (the safe
+  // choice), a disarmed one the ERASE button.
+  if (keepFocus && isOpen) {
+    const el = box.querySelector(eraseArmed ? '#mj-set-erase-no' : '#mj-set-erase') as HTMLElement | null;
+    try { el?.focus?.({ preventScroll: true }); } catch { /* older engines */ }
+  }
+}
+
+/** Step 1 — arm the row (never wipes anything on its own). */
+function armErase(): boolean {
+  if (!eraseHasCareer()) { eraseArmed = false; renderErase(); return false; }
+  eraseArmed = true;
+  renderErase();
+  return true;
+}
+
+/** Back out: CANCEL, a closed panel, or Escape. */
+function disarmErase(): void {
+  if (!eraseArmed) return;
+  eraseArmed = false;
+  renderErase();
+}
+
+/**
+ * Step 2 — ERASE EVERYTHING. `career.wipeAll()` removes `localStorage['mj-career-v1']`, the career
+ * in memory and `sessionStorage['mj-career-resume']`, then fires `mj-career-wipe` (the career
+ * overlay drops its screen state on it). The overlay is closed here if it is still open, so the
+ * game goes back to the menu with the career lock released and the next CAREER tap offers
+ * START A CAREER.
+ */
+function doErase(): WipeReport | null {
+  let report: WipeReport | null = null;
+  try { report = career.wipeAll('settings'); } catch { report = null; }
+  eraseArmed = false;
+  try {
+    const api = (window as unknown as Record<string, { isOpen?: () => boolean; close?: () => void } | undefined>).__CAREER_UI;
+    if (api && api.isOpen?.() === true) api.close?.();
+  } catch { /* the career overlay may not be in this build */ }
+  renderErase();
+  showToast(career.ERASE_TOAST);
+  if (report) console.info('[tuning] career erased', report);
+  return report;
+}
+
+/** One-line confirmation toast (own element, above the panel). */
+function showToast(text: string, ms = 4200): void {
+  if (typeof document === 'undefined' || !document.body) return;
+  injectStyle();
+  if (!toastEl || !toastEl.parentNode) {
+    toastEl = document.createElement('div');
+    toastEl.id = 'mj-wipe-toast';
+    toastEl.setAttribute('role', 'status');
+    toastEl.setAttribute('aria-live', 'polite');
+    document.body.appendChild(toastEl);
+  }
+  toastEl.textContent = text;
+  toastEl.classList.remove('on');
+  void toastEl.offsetWidth;                 // restart the fade-in on a second toast
+  toastEl.classList.add('on');
+  if (toastTimer) { try { clearTimeout(toastTimer); } catch { /* ignore */ } }
+  if (typeof setTimeout === 'function') {
+    toastTimer = setTimeout(() => {
+      try { toastEl?.classList.remove('on'); } catch { /* ignore */ }
+      toastTimer = null;
+    }, ms);
+  }
+}
+
+function refreshErase(): void {
+  renderErase();
+}
 
 /** Human-readable state of the live preset for the line under the GRAPHICS buttons. */
 function graphicsNowText(): string {
@@ -243,6 +405,40 @@ const CSS = `
 }
 @media (max-width:520px){ .mj-gfx-btn{min-height:44px; font-size:10px;} }
 @media (max-width:520px){ .mj-switch{min-width:84px; min-height:44px;} }
+/* ERASE CAREER DATA: the one destructive setting. Label + hint, then a full-width danger button
+   (2-step: ERASE CAREER DATA -> CANCEL / ERASE EVERYTHING). Both buttons are >= 44 px tall. */
+#mj-set-erase-row{flex-direction:column; align-items:stretch; gap:8px;}
+#mj-set-erase-row.armed .mj-set-hint{color:#ff9aa6;}
+#mj-set-erase-actions{display:flex; gap:8px; align-items:stretch;}
+.mj-erase-btn{
+  flex:1 1 auto; min-width:0; min-height:44px; padding:8px 10px; border-radius:10px;
+  font-family:inherit; font-weight:900; font-size:11px; line-height:1.15; letter-spacing:.12em;
+  text-transform:uppercase; cursor:pointer; -webkit-tap-highlight-color:transparent;
+  border:1px solid rgba(255,90,110,.45); background:rgba(255,60,90,.10); color:#ff9aa6;
+  transition:background .15s, border-color .15s, color .15s;
+}
+.mj-erase-btn:active{transform:translateY(1px);}
+.mj-erase-btn[disabled]{border-color:rgba(255,255,255,.10); background:rgba(255,255,255,.04);
+  color:#5d6675; cursor:default;}
+.mj-erase-btn[disabled]:active{transform:none;}
+.mj-erase-go{flex:1.45 1 auto; border-color:rgba(255,60,90,.8); color:#fff;
+  background:linear-gradient(180deg,#ff4a63,#e01f3d); box-shadow:0 6px 18px rgba(224,31,61,.26);}
+.mj-erase-go:active{background:linear-gradient(180deg,#ff5f74,#c81733);}
+.mj-erase-no{border-color:rgba(255,255,255,.16); background:rgba(255,255,255,.06); color:#cfd6e4;}
+/* The confirmation toast (one wide line, above the panel's Done button: z 132 > the panel's 120). */
+#mj-wipe-toast{
+  position:fixed; left:12px; right:12px; bottom:calc(96px + env(safe-area-inset-bottom));
+  width:max-content; max-width:min(440px, calc(100vw - 24px)); margin:0 auto;
+  transform:translateY(10px); z-index:132;
+  padding:11px 16px; border-radius:12px;
+  background:rgba(10,12,18,.96); border:1px solid rgba(255,90,110,.5); color:#ffe9ec;
+  font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  font-weight:800; font-size:12px; line-height:1.4; letter-spacing:.3px; text-align:center;
+  box-shadow:0 12px 34px rgba(0,0,0,.55); opacity:0; pointer-events:none;
+  transition:opacity .18s ease, transform .18s ease;
+}
+#mj-wipe-toast.on{opacity:1; transform:translateY(0);}
+@media (prefers-reduced-motion:reduce){ #mj-wipe-toast{transition:none;} }
 .mj-tune-pill{
   flex:0 0 auto; min-height:38px; padding:0 14px; border-radius:999px;
   border:1px solid rgba(255,255,255,.14); background:rgba(255,255,255,.05);
@@ -500,6 +696,13 @@ function buildPanel(): void {
     + '      </div>'
     + '      <button type="button" id="mj-set-damage" class="mj-switch" role="switch" aria-checked="true">ON</button>'
     + '    </div>'
+    + '    <div class="mj-set-row" id="mj-set-erase-row">'
+    + '      <div class="mj-set-txt">'
+    + '        <span class="mj-set-label" id="mj-set-erase-label">Erase career data</span>'
+    + '        <span class="mj-set-hint" id="mj-set-erase-hint">Deletes the whole career on this device.</span>'
+    + '      </div>'
+    + '      <div id="mj-set-erase-actions"></div>'
+    + '    </div>'
     + '  </div>'
     + '  <div id="mj-tune-presets"></div>'
     + '  <div id="mj-tune-blurb"></div>'
@@ -545,6 +748,15 @@ function buildPanel(): void {
     }
     refreshGraphics();
   }
+
+  // SETTINGS: the ERASE CAREER DATA row (two-step confirm; wipes the save, memory and the
+  // per-tab resume note through `career.wipeAll()`). Its buttons are rebuilt from the live state,
+  // so the row can never show ERASE for a career that is not there.
+  eraseRowEl = panelEl.querySelector('#mj-set-erase-row') as HTMLElement | null;
+  eraseActionsEl = panelEl.querySelector('#mj-set-erase-actions') as HTMLElement | null;
+  eraseHintEl = panelEl.querySelector('#mj-set-erase-hint') as HTMLElement | null;
+  eraseKey = '';
+  renderErase();
 
   // preset pills
   const presetWrap = panelEl.querySelector('#mj-tune-presets') as HTMLElement | null;
@@ -629,6 +841,7 @@ function refresh(): void {
   if (!panelEl) return;
   refreshDamageSwitch();
   refreshGraphics();
+  refreshErase();
   const t = tuningStore.get();
   const dirty = tuningStore.dirtyKeys(t);
 
@@ -738,16 +951,18 @@ export function openTuningPanel(): void {
   if (typeof document === 'undefined' || !document.body) return;
   if (!panelEl) buildPanel();
   if (!panelEl) return;
+  eraseArmed = false;          // never open on a primed ERASE button
   refresh(); // paint current values before the slide-in starts
   isOpen = true;
   panelEl.classList.add('open');
   panelEl.setAttribute('aria-hidden', 'false');
   if (scrimEl) scrimEl.classList.add('on');
   if (tabEl) tabEl.classList.add('hidden');
-  // The fps ladder can still move the preset while the panel is open: keep the "Active preset"
-  // line honest. One textContent write every 750 ms, and only while the panel is open.
+  // The fps ladder can still move the preset while the panel is open, and the career can be
+  // created / erased behind the panel: keep both rows honest. One textContent write every 750 ms,
+  // and only while the panel is open.
   if (!graphicsPoll && typeof setInterval === 'function') {
-    graphicsPoll = setInterval(() => { if (isOpen) refreshGraphics(); }, 750);
+    graphicsPoll = setInterval(() => { if (isOpen) { refreshGraphics(); refreshErase(); } }, 750);
   }
   refreshGraphics();
   try { tuningStore.save(); } catch { /* ignore */ }
@@ -755,6 +970,7 @@ export function openTuningPanel(): void {
 
 export function closeTuningPanel(): void {
   isOpen = false;
+  eraseArmed = false;          // a closed panel never keeps the confirm armed
   if (graphicsPoll) {
     try { clearInterval(graphicsPoll); } catch { /* ignore */ }
     graphicsPoll = null;
@@ -786,6 +1002,9 @@ export function refreshTuningPanel(): void {
 
 function boot(): void {
   if (typeof document === 'undefined') return;
+  // The career can be erased from somewhere else while the panel is closed (the career hub's own
+  // control): repaint the row so the next open is honest. `career.wipeAll()` fires this event.
+  try { window.addEventListener('mj-career-wipe', () => { eraseKey = ''; refreshErase(); }); } catch { /* ignore */ }
   if (document.body) {
     if (tabWanted) mountTuningTab();
     // ?tune / #tune opens the panel straight away (handy for tests and screenshots).
@@ -812,6 +1031,27 @@ if (typeof window !== 'undefined') {
       graphics: () => loadGraphicsSetting(),
       setGraphics: (g: string) => { const v = saveGraphicsSetting(g); refreshGraphics(); return v; },
       graphicsNow: () => graphicsNowText(),
+      /**
+       * The SETTINGS ERASE CAREER DATA row. `eraseState()` is what the row is showing right now;
+       * `eraseArm()` / `eraseCancel()` / `eraseConfirm()` are the three buttons (the first tap
+       * only arms — `eraseConfirm()` is the second tap).
+       */
+      eraseState: () => {
+        const box = eraseActionsEl;
+        const btn = box ? (box.querySelector('button') as HTMLButtonElement | null) : null;
+        return {
+          hasCareer: eraseHasCareer(),
+          armed: eraseArmed,
+          label: btn ? btn.textContent || '' : '',
+          disabled: !!btn?.disabled,
+          ids: box ? Array.from(box.querySelectorAll('button')).map((b) => b.id) : [],
+          hint: eraseHintEl ? eraseHintEl.textContent || '' : '',
+          toast: toastEl && toastEl.classList.contains('on') ? toastEl.textContent || '' : '',
+        };
+      },
+      eraseArm: () => armErase(),
+      eraseCancel: () => { disarmErase(); return eraseArmed; },
+      eraseConfirm: () => doErase(),
     };
   } catch { /* ignore */ }
 }

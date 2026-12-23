@@ -4574,6 +4574,11 @@ vec3 mjFinite3( vec3 c ) {
   // CAREER RESUME above). Never awaited: a slow or missing module must not hold the first frame.
   void wireCareerUi().catch((e) => console.warn('[career] overlay wiring failed', e));
 
+  // TUNING / SETTINGS: load the panel now that the menu is live, so its edge tab (Graphics,
+  // Mechanical damage, ERASE CAREER DATA) is on the menu from the first frame instead of only
+  // after the first 'T' or Garage → TUNE tap. Never awaited: the tab mounts itself when it lands.
+  void loadSibling('tuningUi').catch(() => null);
+
   frame();
   // The splash is down and the menu is live: from here on nothing is on the critical path, so the
   // wrecks and the paint layer settle on the next idle slot (the page can be driven meanwhile).
