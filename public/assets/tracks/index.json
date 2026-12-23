@@ -206,6 +206,56 @@
   "mode": "racing"
  },
  {
+  "id": "atlanta-2025-racing",
+  "name": "Atlanta 2025 Racing",
+  "date": "2026-12-23",
+  "bounds": {
+   "minX": -208.682,
+   "maxX": 198.868,
+   "minZ": -156.45,
+   "maxZ": -101.85
+  },
+  "source": "ATL25Racing.zip",
+  "level": "ATL25",
+  "racing": false,
+  "venue": "atlanta-2025",
+  "tier": "stadium",
+  "mode": "racing"
+ },
+ {
+  "id": "glendale-wf-freestyle",
+  "name": "Glendale WF Freestyle",
+  "date": "2026-12-23",
+  "bounds": {
+   "minX": -107.5,
+   "maxX": 111.875,
+   "minZ": -172.5,
+   "maxZ": -84.375
+  },
+  "source": "GlendaleWFCustomFreestyle.zip",
+  "level": "GlendaleWFCustomFreestyle",
+  "venue": "glendale-wf",
+  "tier": "world-finals",
+  "mode": "freestyle"
+ },
+ {
+  "id": "glendale-wf-racing",
+  "name": "Glendale WF Racing",
+  "date": "2026-12-23",
+  "bounds": {
+   "minX": -108.125,
+   "maxX": 113.75,
+   "minZ": -172.5,
+   "maxZ": -84.375
+  },
+  "source": "GlendaleWFCustomRacing.zip",
+  "level": "GlendaleWFCustom",
+  "racing": false,
+  "venue": "glendale-wf",
+  "tier": "world-finals",
+  "mode": "racing"
+ },
+ {
   "id": "sunrise-2026-freestyle",
   "name": "Sunrise 2026 Freestyle",
   "date": "2026-12-23",

@@ -1,0 +1,160 @@
+{
+ "id": "glendale-wf-freestyle",
+ "name": "Glendale WF Freestyle",
+ "sourceZip": "GlendaleWFCustomFreestyle.zip",
+ "sourceLevel": "GlendaleWFCustomFreestyle",
+ "importedAt": "2026-12-23T15:26:35",
+ "floorElevation": 40.0,
+ "cell": 0.625,
+ "cols": 352,
+ "rows": 142,
+ "bounds": {
+  "minX": -107.5,
+  "maxX": 111.875,
+  "minZ": -172.5,
+  "maxZ": -84.375
+ },
+ "spawn": {
+  "x": 1.875,
+  "y": 0.0,
+  "z": -128.75
+ },
+ "relief": {
+  "min": 0.0,
+  "max": 12.899
+ },
+ "terrainBlock": "levels/GlendaleWFCustomFreestyle/main/MissionGroup/BaseAssets/items.level.json",
+ "squareSize": 0.125,
+ "maxHeight": 255.0,
+ "stadium": {
+  "cx": 2.188,
+  "cz": -128.438,
+  "a": 112.188,
+  "b": 46.562,
+  "n": 20,
+  "margin": 2.5,
+  "kind": "superellipse",
+  "generatedBy": "tools/import_track.py",
+  "note": "the arena builds this track's stadium from this block (src/stadium.ts): a superellipse that encloses the dirt footprint, with `margin` metres of apron between the dirt edge and the inner barrier."
+ },
+ "grid": {
+  "cell": 0.625,
+  "vertexBudget": 60000,
+  "cropSamples": [
+   1180,
+   2939,
+   2715,
+   3424
+  ],
+  "clamped": false
+ },
+ "footprintArea": 17899.2,
+ "counts": {
+  "props": 212,
+  "propModels": 8,
+  "vehicles": 0,
+  "decals": 902,
+  "decalTiles": 7
+ },
+ "report": {
+  "footprint": "2364 of 2383 ground-evidence points (decal nodes + vehicles + props on the floor), densest 8 m cluster",
+  "propsConverted": [
+   {
+    "model": "8packnew",
+    "tris": 24800,
+    "sizeM": [
+     3.76,
+     1.653,
+     2.156
+    ],
+    "bytes": 773632
+   },
+   {
+    "model": "atltrenchboxcolorb",
+    "tris": 4548,
+    "sizeM": [
+     7.15,
+     3.484,
+     4.271
+    ],
+    "bytes": 246928
+   },
+   {
+    "model": "backfliponesided",
+    "tris": 576,
+    "sizeM": [
+     5.371,
+     1.829,
+     9.153
+    ],
+    "bytes": 17476
+   },
+   {
+    "model": "flattop",
+    "tris": 2,
+    "sizeM": [
+     5.548,
+     0.0,
+     5.55
+    ],
+    "bytes": 1128
+   },
+   {
+    "model": "mjpipe",
+    "tris": 256,
+    "sizeM": [
+     4.589,
+     0.342,
+     0.339
+    ],
+    "bytes": 14828
+   },
+   {
+    "model": "ramp_curvetoplong",
+    "tris": 18,
+    "sizeM": [
+     3.716,
+     0.764,
+     5.548
+    ],
+    "bytes": 1856
+   },
+   {
+    "model": "ramp_jammer",
+    "tris": 432,
+    "sizeM": [
+     6.186,
+     1.717,
+     5.763
+    ],
+    "bytes": 11808
+   },
+   {
+    "model": "ramp_rampbase_steep",
+    "tris": 240,
+    "sizeM": [
+     6.129,
+     1.723,
+     3.211
+    ],
+    "bytes": 7340
+   }
+  ],
+  "propsFailed": [],
+  "art": [
+   {
+    "shape": "/levels/GlendaleWFCustomFreestyle/art/assets/StateFarmStadium/StateFarmStadium.dae",
+    "status": "skipped: too large to convert",
+    "bytes": 130848879
+   },
+   {
+    "shape": "/levels/GlendaleWFCustomFreestyle/art/background/BlankMap_Backdrop.dae",
+    "status": "78 m outside the footprint (level art, not placed)"
+   }
+  ],
+  "decals": {
+   "ok": true,
+   "error": null
+  }
+ }
+}

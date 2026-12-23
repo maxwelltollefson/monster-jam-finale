@@ -1,0 +1,437 @@
+{
+ "frame": "beamng_xyz_zup -> three_xyz_yup: (x, z, -y)",
+ "floorElevation": 40.0,
+ "floorSource": "cli --floor",
+ "yawConvention": "Torque rotationMatrix is row-major; row0 = world image of local +X (the long axis of the MJTrackPropPack meshes). yawDeg = degrees(atan2(row0.y, row0.x)) in BeamNG XY, which equals three.js rotation.y under the (x, z, -y) mapping (positive yaw turns +X toward BeamNG +Y = three -Z). Missing/identity matrix -> 0.",
+ "source": {
+  "zip": "ATL25Racing.zip",
+  "level": "ATL25",
+  "groupPrefix": "levels/ATL25/main/MissionGroup/"
+ },
+ "count": 8,
+ "byModel": {
+  "simple_traffic": 8
+ },
+ "heroCount": 0,
+ "vehicles": [
+  {
+   "pos": [
+    -61.4123,
+    1.5566,
+    -147.498
+   ],
+   "yawDeg": 17.55,
+   "model": "simple_traffic",
+   "color": [
+    0.5,
+    0.01,
+    0.01
+   ],
+   "idx": 0,
+   "name": "clone",
+   "hero": false,
+   "variant": "etki_body",
+   "palette": [
+    [
+     0.83,
+     0.83,
+     0.83
+    ],
+    [
+     0.25,
+     0.3,
+     0.35
+    ]
+   ],
+   "colorSrgb": [
+    0.7354,
+    0.0999,
+    0.0999
+   ],
+   "colorRaw": [
+    0.5,
+    0.01,
+    0.01,
+    1.6
+   ],
+   "forward": [
+    0.9535,
+    0.3015,
+    0.0035
+   ]
+  },
+  {
+   "pos": [
+    -63.1888,
+    1.7622,
+    -147.1195
+   ],
+   "yawDeg": 17.55,
+   "model": "simple_traffic",
+   "color": [
+    0.5,
+    0.01,
+    0.01
+   ],
+   "idx": 1,
+   "name": "clone0",
+   "hero": false,
+   "variant": "bastion",
+   "palette": [
+    [
+     0.62,
+     0.62,
+     0.62
+    ],
+    [
+     0.62,
+     0.62,
+     0.62
+    ]
+   ],
+   "colorSrgb": [
+    0.7354,
+    0.0999,
+    0.0999
+   ],
+   "colorRaw": [
+    0.5,
+    0.01,
+    0.01,
+    1.6
+   ],
+   "forward": [
+    0.9535,
+    0.3015,
+    0.0029
+   ]
+  },
+  {
+   "pos": [
+    60.8699,
+    1.479,
+    -117.7327
+   ],
+   "yawDeg": 14.79,
+   "model": "simple_traffic",
+   "color": [
+    0.75,
+    0.75,
+    0.75
+   ],
+   "idx": 2,
+   "name": "clone1",
+   "hero": false,
+   "variant": "legran_body_sedan",
+   "palette": [
+    [
+     0.25,
+     0.3,
+     0.35
+    ],
+    [
+     0.25,
+     0.3,
+     0.35
+    ]
+   ],
+   "colorSrgb": [
+    0.8808,
+    0.8808,
+    0.8808
+   ],
+   "colorRaw": [
+    0.75,
+    0.75,
+    0.75,
+    2.0
+   ],
+   "forward": [
+    0.9668,
+    0.2552,
+    -0.015
+   ]
+  },
+  {
+   "pos": [
+    1.85,
+    1.9375,
+    -132.5591
+   ],
+   "yawDeg": 180.0,
+   "model": "simple_traffic",
+   "color": [
+    0.75,
+    0.75,
+    0.75
+   ],
+   "idx": 3,
+   "name": "clone8",
+   "hero": false,
+   "variant": "etk800_sedan",
+   "palette": [
+    [
+     0.3,
+     0.3,
+     0.3
+    ],
+    [
+     0.3,
+     0.3,
+     0.3
+    ]
+   ],
+   "colorSrgb": [
+    0.8808,
+    0.8808,
+    0.8808
+   ],
+   "colorRaw": [
+    0.75,
+    0.75,
+    0.75,
+    2.0
+   ],
+   "forward": [
+    -0.9999,
+    0.0,
+    -0.0153
+   ]
+  },
+  {
+   "pos": [
+    -2.5817,
+    1.9324,
+    -132.562
+   ],
+   "yawDeg": 180.0,
+   "model": "simple_traffic",
+   "color": [
+    0.46,
+    0.049,
+    0.049
+   ],
+   "idx": 4,
+   "name": "clone81",
+   "hero": false,
+   "variant": "etk800_sedan",
+   "palette": [
+    [
+     0.3,
+     0.3,
+     0.3
+    ],
+    [
+     0.3,
+     0.3,
+     0.3
+    ]
+   ],
+   "colorSrgb": [
+    0.7084,
+    0.2453,
+    0.2453
+   ],
+   "colorRaw": [
+    0.46,
+    0.049,
+    0.049,
+    1.6
+   ],
+   "forward": [
+    -0.9999,
+    0.0,
+    -0.0153
+   ]
+  },
+  {
+   "pos": [
+    62.6171,
+    1.778,
+    -118.1798
+   ],
+   "yawDeg": 14.79,
+   "model": "simple_traffic",
+   "color": [
+    0.75,
+    0.75,
+    0.75
+   ],
+   "idx": 5,
+   "name": "clone11",
+   "hero": false,
+   "variant": "legran_body_sedan",
+   "palette": [
+    [
+     0.25,
+     0.3,
+     0.35
+    ],
+    [
+     0.25,
+     0.3,
+     0.35
+    ]
+   ],
+   "colorSrgb": [
+    0.8808,
+    0.8808,
+    0.8808
+   ],
+   "colorRaw": [
+    0.75,
+    0.75,
+    0.75,
+    2.0
+   ],
+   "forward": [
+    0.9668,
+    0.2552,
+    -0.015
+   ]
+  },
+  {
+   "pos": [
+    -157.1289,
+    0.8247,
+    -124.6376
+   ],
+   "yawDeg": 7.99,
+   "model": "simple_traffic",
+   "color": [
+    0.5,
+    0.01,
+    0.01
+   ],
+   "idx": 6,
+   "name": "clone2",
+   "hero": false,
+   "variant": "etki_body",
+   "palette": [
+    [
+     0.83,
+     0.83,
+     0.83
+    ],
+    [
+     0.25,
+     0.3,
+     0.35
+    ]
+   ],
+   "colorSrgb": [
+    0.7354,
+    0.0999,
+    0.0999
+   ],
+   "colorRaw": [
+    0.5,
+    0.01,
+    0.01,
+    1.6
+   ],
+   "forward": [
+    0.9903,
+    0.139,
+    0.0072
+   ]
+  },
+  {
+   "pos": [
+    -155.5041,
+    0.8204,
+    -124.8669
+   ],
+   "yawDeg": 7.99,
+   "model": "simple_traffic",
+   "color": [
+    0.5,
+    0.01,
+    0.01
+   ],
+   "idx": 7,
+   "name": "clone21",
+   "hero": false,
+   "variant": "etki_body",
+   "palette": [
+    [
+     0.83,
+     0.83,
+     0.83
+    ],
+    [
+     0.25,
+     0.3,
+     0.35
+    ]
+   ],
+   "colorSrgb": [
+    0.7354,
+    0.0999,
+    0.0999
+   ],
+   "colorRaw": [
+    0.5,
+    0.01,
+    0.01,
+    1.6
+   ],
+   "forward": [
+    0.9903,
+    0.139,
+    0.0072
+   ]
+  }
+ ],
+ "bbox": {
+  "min": [
+   -157.1289,
+   0.8204,
+   -147.498
+  ],
+  "max": [
+   62.6171,
+   1.9375,
+   -117.7327
+  ],
+  "size": [
+   219.746,
+   1.1172,
+   29.7653
+  ],
+  "center": [
+   -47.2559,
+   1.3789,
+   -132.6154
+  ]
+ },
+ "bboxPropsAndVehicles": {
+  "min": [
+   -157.1289,
+   0.8204,
+   -147.498
+  ],
+  "max": [
+   62.6171,
+   1.9375,
+   -117.7327
+  ],
+  "size": [
+   219.746,
+   1.1172,
+   29.7653
+  ],
+  "center": [
+   -47.2559,
+   1.3789,
+   -132.6154
+  ]
+ },
+ "bboxProps": null,
+ "notes": [
+  "'pos' is the authored BeamNG origin with the 40.0000 m floor elevation subtracted, so y is height above the dirt plane and NOT necessarily 0 (cars sit up to ~1.1 m above it on the banks). The converted crush-car GLBs have their base at y = 0, so use y = 0 (or sample the terrain) if the base is already at ground level.",
+  "'color' is the authored BeamNG paint (linear RGB, 0..1 clamped); 'colorSrgb' is the sRGB-encoded equivalent for direct use as a three.js material color.",
+  "'hero' marks non-wreck vehicles; skip those when instancing crush cars. Nothing in this level is tagged hero (all 4 are simple_traffic, MonsterTruckAssets is empty).",
+  "'idx' is the 0-based order in SpawnedVehicles/items.level.json."
+ ]
+}
