@@ -1,6 +1,7 @@
 import {
   Game, RunResult, JudgeCard, MoveRecord,
   loadLeaderboard, endReasonText, QUALIFY_TIME, EVENT_TIME, FINISH_WINDOW,
+  SKILL_ATTEMPTS, maneuverName,
 } from './game';
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement | null;
@@ -359,11 +360,11 @@ export class Ui {
     if (this.scLogHead) this.scLogHead.textContent = isSkills ? 'Maneuver log' : 'Move log';
     if (this.scLegend) {
       this.scLegend.textContent = isSkills
-        ? `3 judges score every 2-Wheel Skills run 1–10 on the wheelie, the spin/donut, creativity, execution and the time filled; a judge's sub-scores are their own weights and add up to their card. A run must complete ${QUALIFY_TIME} s to score at all, and the run is ${allot} s.`
+        ? `3 judges score the two attempts at the driver's chosen two-wheel maneuver 1–10 on CREATIVITY, SKILL and EXECUTION — an expert judge and the fans score it equally, and a judge's sub-scores are their own weights that add up to their card. The section is TWO ATTEMPTS: it ends the moment the second one lands, and a driver who never completes one scores nothing.`
         : `3 judges score every run 1–10 on air, variety, difficulty, use of the track, saves and the finish; a judge's sub-scores are their own weights and add up to their card. A run must complete ${QUALIFY_TIME} s to score at all, and a big move inside the last ${FINISH_WINDOW} s is the finish the judges reward.`;
     }
 
-    // ---- judge cards: each judge's six sub-scores, summing exactly to their /10 ----
+    // ---- judge cards: each judge's sub-scores, summing exactly to their /10 ----
     const judgesEl = $('scJudges');
     if (judgesEl) {
       judgesEl.innerHTML = '';
@@ -372,7 +373,9 @@ export class Ui {
       } else if (!practice) {
         const d = el('div', 'mjEmpty');
         d.id = 'scNoScore';
-        d.textContent = `No score — ${j.noScore || 'the run did not qualify'}. A truck has to complete ${QUALIFY_TIME} s to be judged (Monster Jam 2020+ rule).`;
+        d.textContent = isSkills
+          ? `No score — ${j.noScore || 'no attempt was completed'}.`
+          : `No score — ${j.noScore || 'the run did not qualify'}. A truck has to complete ${QUALIFY_TIME} s to be judged (Monster Jam 2020+ rule).`;
         judgesEl.appendChild(d);
       }
     }
@@ -408,9 +411,20 @@ export class Ui {
       } else {
         this.scBadge.style.display = '';
         this.scBadge.classList.add(j.qualified ? 'ok' : 'no');
-        this.scBadge.textContent = j.qualified
-          ? `Qualified · ${r.stats.clockUsed.toFixed(0)} s of ${Math.round(allot / 60)}:${String(Math.round(allot % 60)).padStart(2, '0')}`
-          : `Not qualified · under ${QUALIFY_TIME} s`;
+        if (isSkills) {
+          const hits = r.skills ? r.skills.hits : 0;
+          const used = r.skills ? r.skills.attemptsUsed : 0;
+          const label = r.skills && r.skills.attempts.length
+            ? r.skills.attempts.map((a) => maneuverName(a.kind)).join(' then ')
+            : 'two-wheel';
+          this.scBadge.textContent = j.qualified
+            ? `${hits} of ${SKILL_ATTEMPTS} landed · ${label}`
+            : `No score · ${used} of ${SKILL_ATTEMPTS} attempts, none landed`;
+        } else {
+          this.scBadge.textContent = j.qualified
+            ? `Qualified · ${r.stats.clockUsed.toFixed(0)} s of ${Math.round(allot / 60)}:${String(Math.round(allot % 60)).padStart(2, '0')}`
+            : `Not qualified · under ${QUALIFY_TIME} s`;
+        }
       }
     }
 
@@ -442,10 +456,14 @@ export class Ui {
       const moves: MoveRecord[] = (j.moves && j.moves.length ? j.moves : r.stats.moves) || [];
       this.scMovesEl.innerHTML = '';
       this.scMovePts.textContent = moves.length
-        ? `${moves.length} moves · ${Math.round(j.movePts || r.stats.movePts)} pts`
+        ? (isSkills
+          ? `${moves.length} attempt${moves.length === 1 ? '' : 's'} · ${Math.round(j.movePts || r.stats.movePts)} pts`
+          : `${moves.length} moves · ${Math.round(j.movePts || r.stats.movePts)} pts`)
         : '';
       if (!moves.length) {
-        this.scMovesEl.appendChild(el('div', 'mjEmpty', 'Nothing the judges could score — no air, no obstacles, no rotations.'));
+        this.scMovesEl.appendChild(el('div', 'mjEmpty', isSkills
+          ? 'No attempt landed — nothing the judges could score.'
+          : 'Nothing the judges could score — no air, no obstacles, no rotations.'));
       } else {
         for (const m of moves) this.scMovesEl.appendChild(moveRowEl(m));
       }

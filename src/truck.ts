@@ -3858,3 +3858,134 @@ export function latchPrevTransform(truck: Truck): void {
   truck.prevPos.copy(truck.currPos);
   truck.prevQuat.copy(truck.currQuat);
 }
+
+// ------------------------------------------------------------ UPRIGHT SPAWN ---
+// A truck must START a run on its four wheels. One definition of "upright" lives here and every
+// placement path (freestyle reset, the RACE bracket grid, a career heat, the net race's lane 0,
+// the ghost/AI un-park) goes through it, so a rollover, a parked pose or a parked flip from the
+// previous heat can never survive into the next start line.
+//
+// The pose is built from the HALF-ANGLE, never from an Euler triple: `q = (0, sin(yaw/2), 0,
+// cos(yaw/2))` puts pitch and roll at EXACTLY 0 (an Euler(0, h, 0) can carry a stale -0.0 or a
+// convention slip, and a 180 deg lane heading is a YAW, never a flip about x or z).
+
+/** The full yaw-ONLY quaternion for a heading in degrees (0 = +Z, 90 = +X): pitch and roll 0. */
+export function yawOnlyQuat(headingDeg: number, out: THREE.Quaternion = new THREE.Quaternion()): THREE.Quaternion {
+  const deg = Number.isFinite(headingDeg) ? headingDeg : 0;
+  const half = (deg * Math.PI) / 360;          // half the yaw angle: quaternion convention
+  return out.set(0, Math.sin(half), 0, Math.cos(half));
+}
+
+/** The truck's own up axis in world space, from a quaternion: 1 upright, 0 on its side, -1 roof. */
+export function upYOfQuat(q: { x: number; y: number; z: number; w: number }): number {
+  const x = Number.isFinite(q?.x) ? q.x : 0;
+  const y = Number.isFinite(q?.y) ? q.y : 0;
+  const z = Number.isFinite(q?.z) ? q.z : 0;
+  const w = Number.isFinite(q?.w) ? q.w : 1;
+  if (Math.abs(x) + Math.abs(y) + Math.abs(z) + Math.abs(w) < 1e-6) return 0;   // a zero quat is not upright
+  // (0,1,0) rotated by q: y' = 1 - 2(x^2 + z^2), independent of the yaw term
+  const n = x * x + y * y + z * z + w * w;
+  const v = 1 - (2 * (x * x + z * z)) / (n || 1);
+  return Number.isFinite(v) ? v : 0;
+}
+
+/** The same number read straight off a truck's physics body (the grid invariant's yardstick). */
+export function truckUpY(truck: Truck | null | undefined): number {
+  if (!truck || !truck.body || typeof truck.body.GetRotation !== 'function') return 0;
+  try {
+    const q = truck.body.GetRotation();
+    return upYOfQuat({ x: q.GetX(), y: q.GetY(), z: q.GetZ(), w: q.GetW() });
+  } catch { return 0; }
+}
+
+/** The ground under the truck's WHOLE footprint, not one point. */
+export interface FootprintGround {
+  /** the dirt height at (x,z) itself */
+  centre: number;
+  /** the highest and lowest of the sample points under the tyres */
+  max: number; min: number;
+  /** max - min: how much the ground under one truck varies (0 = flat, 1.5 = a bank/wall) */
+  relief: number;
+}
+
+/**
+ * Sample the dirt under the truck's footprint at (x,z) facing `headingDeg`.
+ *
+ * Placing a truck on ONE height sample is what buried the wheels on the arena race grids: the
+ * start slot can sit 1.3-1.7 m from a bank or the height-map rim, and a 3.72 m wide truck then
+ * spawns with its downhill-side tyres that far INSIDE the dirt - the suspension answers with a
+ * full-compression kick (measured 2.4 m/s and a 23 deg roll 150 ms after the teleport) and on a
+ * bigger bank it throws the truck over at the start line. Nine samples over the tyre envelope is
+ * what "is this slot drivable" actually means.
+ */
+export function footprintGroundY(
+  x: number, z: number, headingDeg: number,
+  groundAt: (x: number, z: number) => number,
+  out: FootprintGround = { centre: 0, max: 0, min: 0, relief: 0 },
+): FootprintGround {
+  const deg = Number.isFinite(headingDeg) ? headingDeg : 0;
+  const yaw = (deg * Math.PI) / 180;
+  const fx = Math.sin(yaw), fz = Math.cos(yaw);      // forward
+  const rx = -fz, rz = fx;                           // the truck's right-hand side
+  const hl = TRUCK.wheelbase / 2 + TRUCK.wheelRadius;            // tyre leading/trailing edge
+  const hw = TRUCK.track / 2 + TRUCK.wheelWidth / 2;             // outer tyre face
+  let centre = 0;
+  try { centre = Number(groundAt(x, z)) || 0; } catch { centre = 0; }
+  let max = centre, min = centre;
+  // 8 samples round the tyre envelope: the four corners, then the four mid-edges
+  const DL = [hl, hl, -hl, -hl, hl, -hl, 0, 0];
+  const DW = [hw, -hw, hw, -hw, 0, 0, hw, -hw];
+  for (let i = 0; i < 8; i++) {
+    const px = x + fx * DL[i] + rx * DW[i];
+    const pz = z + fz * DL[i] + rz * DW[i];
+    let h = 0;
+    try { h = Number(groundAt(px, pz)) || 0; } catch { h = 0; }
+    if (h > max) max = h;
+    if (h < min) min = h;
+  }
+  out.centre = centre;
+  out.max = max;
+  out.min = min;
+  out.relief = max - min;
+  return out;
+}
+
+/** A complete start-line pose: where the body origin goes and the exact rotation it faces. */
+export interface UprightPose {
+  x: number; y: number; z: number;
+  /** yaw-only: x and z of this quaternion are EXACTLY 0 */
+  q: THREE.Quaternion;
+  /** dirt height used (the highest under the footprint) */
+  groundY: number;
+  /** body-origin height above that ground (the caller's ride-height rule) */
+  clearance: number;
+  /** ground variation under the truck (0 = flat) */
+  relief: number;
+  /** the up-vector dot of `q` with world +Y: 1 for every pose this function returns */
+  upY: number;
+}
+
+/**
+ * THE canonical grid pose: the body origin `clearance` above the HIGHEST ground under the
+ * truck's whole footprint (so no tyre starts inside the dirt) at (x,z), facing `headingDeg` as a
+ * YAW - pitch and roll exactly 0, so the truck's own up is world +Y.
+ */
+export function uprightSpawnPose(
+  x: number, z: number, headingDeg: number,
+  groundAt: (x: number, z: number) => number,
+  clearance: number,
+  out: UprightPose = {
+    x: 0, y: 0, z: 0, q: new THREE.Quaternion(), groundY: 0, clearance: 0, relief: 0, upY: 1,
+  },
+): UprightPose {
+  const g = footprintGroundY(x, z, headingDeg, groundAt);
+  const clear = Number.isFinite(clearance) ? Math.max(0, clearance) : 0;
+  out.x = x; out.z = z;
+  out.groundY = g.max;
+  out.y = g.max + clear;
+  out.clearance = clear;
+  out.relief = g.relief;
+  yawOnlyQuat(headingDeg, out.q);
+  out.upY = upYOfQuat(out.q);
+  return out;
+}

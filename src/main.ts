@@ -26,7 +26,7 @@ import { getSelectedTruckId, onTruckChange } from './trucks';
 import { loadCarModels, setWreckMerge, wrecksMerged } from './crush';
 import {
   createTruck, TRUCK, Truck, TruckTelemetry, SteerMode, readBodyTransform, applyInterpolatedTransform, latchPrevTransform,
-  SPAWN_RIDE_DROP, setTruckStepDt,
+  SPAWN_RIDE_DROP, setTruckStepDt, uprightSpawnPose, truckUpY, upYOfQuat,
 } from './truck';
 import { Inputs, DriveInput } from './inputs';
 import {
@@ -34,7 +34,7 @@ import {
   ROLLOVER_UP_Y, ROLLOVER_SPEED, ROLLOVER_SPIN, ROLLOVER_HOLD,
   HANG_UP_UP_Y, HANG_UP_SPEED, HANG_UP_SPIN, HANG_UP_HOLD,
   // ---- 2-WHEEL SKILLS (src/skills.ts + `scoreSkills` in src/judging.ts) ----
-  SKILL_TIME, scoreSkills, skillsRule, SK,
+  SKILL_TIME, SKILL_ATTEMPTS, SKILL_MANEUVERS, scoreSkills, skillsRule, SK,
   skillHudView, mountSkillHud, showSkillHud, setSkillHud,
 } from './game';
 import { Ui } from './ui';
@@ -491,6 +491,15 @@ async function main() {
    *  with `let` further down (next to the assist block) crashed the boot with
    *  "Cannot access 'assistReady' before initialization". `var` is hoisted-initialised. */
   var assistReady = false;
+  /** The last pose the one canonical spawn helper wrote (also `__MJ.spawn()`), for the probes.
+   *  `var` for the same reason as assistReady: resetTruckTo() runs once at boot, before this
+   *  point in main() has executed. */
+  var lastSpawnPose: {
+    x: number; y: number; z: number; headingDeg: number;
+    groundY: number; relief: number; upY: number;
+  } | null = null;
+  /** Every upright-invariant reading this session (see checkUpright / `__MJ.upright()`). */
+  var uprightLog: Array<{ where: string; ok: boolean; upY: number }> = [];
 
   progress(8, 'starting engine…');
   // Every finished texture / GLB resets the watchdog's stall clock from here on: three's
@@ -1609,19 +1618,21 @@ vec3 mjFinite3( vec3 c ) {
         truck.root.visible = false;
         const pos = new Jolt.RVec3(0, -600, 0);
         const q = Jolt.Quat.prototype.sIdentity();
+        // gravity off BEFORE the move: Jolt 1.1.2's Body has no SetGravityFactor/SetIsActive — both
+        // live on the bodyInterface, so the old `typeof truck.body.SetGravityFactor` guards skipped
+        // them silently and the "parked" truck fell forever (measured y -7536 m at 183 m/s).
+        if (typeof bi.SetGravityFactor === 'function') bi.SetGravityFactor(id, 0);
         if (bi.SetPositionAndRotation) bi.SetPositionAndRotation(id, pos, q, Jolt.EActivation_Activate);
         else { bi.SetPosition(id, pos, Jolt.EActivation_Activate); bi.SetRotation(id, q, Jolt.EActivation_Activate); }
         truck.body.SetLinearVelocity(new Jolt.Vec3(0, 0, 0));
         truck.body.SetAngularVelocity(new Jolt.Vec3(0, 0, 0));
-        if (typeof truck.body.SetGravityFactor === 'function') truck.body.SetGravityFactor(0);
-        if (typeof truck.body.SetIsActive === 'function') truck.body.SetIsActive(false);
+        if (typeof bi.DeactivateBody === 'function') bi.DeactivateBody(id);
         playerHidden = true;
         syncVisualToBody();
         return;
       }
-      if (typeof truck.body.SetGravityFactor === 'function') truck.body.SetGravityFactor(1);
-      if (typeof truck.body.SetIsActive === 'function') truck.body.SetIsActive(true);
-      else if (bi.ActivateBody) bi.ActivateBody(id);
+      if (typeof bi.SetGravityFactor === 'function') bi.SetGravityFactor(id, 1);
+      if (typeof bi.ActivateBody === 'function') bi.ActivateBody(id);
       truck.root.visible = true;
       playerHidden = false;
       resetTruck();
@@ -1820,6 +1831,24 @@ vec3 mjFinite3( vec3 c ) {
     return TRUCK.suspMin + Math.max(0, travel) + radius + 0.03;
   }
 
+  /**
+   * THE UPRIGHT INVARIANT for the player's own truck: reads its up-vector dot with world +Y and
+   * shouts when it is not standing on its wheels (floor 0.99, i.e. inside 8 deg of vertical).
+   * Called at every placement (`resetTruckTo`) and at every run start, so a start-line flip shows
+   * up in the console and in `__MJ.upright()` instead of in a player's race.
+   */
+  function checkUpright(where: string): boolean {
+    const upY = truckUpY(truck);
+    const ok = upY >= 0.99;
+    uprightLog.push({ where, ok, upY: +upY.toFixed(4) });
+    if (uprightLog.length > 12) uprightLog.shift();
+    if (!ok) {
+      console.warn(`[truck] NOT UPRIGHT at ${where}: upY ${upY.toFixed(4)} ` +
+        `(pose ${JSON.stringify(lastSpawnPose)}, phase ${game.phase})`);
+    }
+    return ok;
+  }
+
   function resetTruck(keepLink = false) {
     // The event's start line: the track's spawn pad (arena.spawn.x/z, ground height arena.spawn.y).
     resetTruckTo(arena.spawn.x, arena.spawn.z, 0, arena.spawn.y);
@@ -1851,16 +1880,26 @@ vec3 mjFinite3( vec3 c ) {
     // chassis origin (1.858 m stock). originHeight + SPAWN_RIDE_DROP is only 1.69 m, so the old
     // placement started all four tires ~17 cm INSIDE the dirt — the vehicle constraint answered
     // with a full-compression spring kick on every reset. Measured clearance is enforced here.
-    const rideY = Math.max(TRUCK.originHeight + SPAWN_RIDE_DROP, spawnClearance(currentTuning()));
-    const gy = Number.isFinite(groundY as number) ? (groundY as number) : terrainYAt(x, z);
-    const yaw = (headingDeg * Math.PI) / 180;
-    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0, 'YXZ'));
-    const jq = new Jolt.Quat(q.x, q.y, q.z, q.w);
-    const pos = new Jolt.RVec3(x, gy + rideY, z);
+    //
+    // THE POSE ITSELF COMES FROM THE ONE CANONICAL HELPER (truck.ts uprightSpawnPose): the ground
+    // is the HIGHEST dirt under the whole footprint (a grid slot next to a bank used to bury the
+    // downhill-side tyres 1.3-1.7 m and throw the truck over at the start line) and the rotation
+    // is a yaw-only quaternion built from the half angle, so pitch and roll are EXACTLY 0 and the
+    // truck's own up is world +Y. Every placement path in the game — the freestyle reset, the boot
+    // spawn, the RACE bracket grid, a career heat, the net race's lane 0 — is this function.
+    const clearance = Math.max(TRUCK.originHeight + SPAWN_RIDE_DROP, spawnClearance(currentTuning()));
+    const pad = Number.isFinite(groundY as number) ? (groundY as number) : null;
+    const pose = uprightSpawnPose(x, z, headingDeg, (sx, sz) => {
+      const g = terrainYAt(sx, sz);
+      return pad !== null && Math.hypot(sx - x, sz - z) < 0.01 ? Math.max(pad, g) : g;
+    }, clearance);
+    const jq = new Jolt.Quat(pose.q.x, pose.q.y, pose.q.z, pose.q.w);
+    const pos = new Jolt.RVec3(pose.x, pose.y, pose.z);
     if (bi.SetPositionAndRotation) bi.SetPositionAndRotation(id, pos, jq, Jolt.EActivation_Activate);
     else { bi.SetPosition(id, pos, Jolt.EActivation_Activate); bi.SetRotation(id, jq, Jolt.EActivation_Activate); }
     truck.body.SetLinearVelocity(new Jolt.Vec3(0, 0, 0));
     truck.body.SetAngularVelocity(new Jolt.Vec3(0, 0, 0));
+    lastSpawnPose = { x: pose.x, y: +pose.y.toFixed(3), z: pose.z, headingDeg, groundY: +pose.groundY.toFixed(3), relief: +pose.relief.toFixed(3), upY: pose.upY };
     // a rebuilt / teleported truck keeps the user's tune
     applyTuningToTruck();
     // ...and it must not be *interpolated* from wherever it was before. truck.root.position is
@@ -1870,6 +1909,8 @@ vec3 mjFinite3( vec3 c ) {
     // after a reset (soak peakRenderErr 29.6 m in live play at 4x CPU throttle). This is the
     // "I drop through the bottom of the ground then pop back up" report, the other half of it.
     syncVisualToBody();
+    // the invariant: the truck is on its wheels the moment it is placed (see checkUpright)
+    checkUpright('place');
     // Boot-time call happens before `assist` exists (it is declared below): the flag, not a
     // try/catch, keeps that first reset from being a TDZ throw.
     if (assistReady) resetAssist();
@@ -1882,6 +1923,9 @@ vec3 mjFinite3( vec3 c ) {
     readBodyTransform(truck);
     latchPrevTransform(truck);
     truck.root.position.copy(truck.currPos);
+    // the ROOT's rotation too: a placement writes a yaw-only quaternion, and leaving the drawn
+    // truck to catch up on the next interpolated frame is how a flipped root survives a frame
+    truck.root.quaternion.copy(truck.currQuat);
   }
 
   // ---------- optional sibling systems: tuning store + panel, garage, truck catalogue ----------
@@ -2821,7 +2865,11 @@ vec3 mjFinite3( vec3 c ) {
         audio.setDamage(dmg.grind, dmg.sputter);
       }
     }
+    const prevPhase = game.phase;
     game.update(dt, snap, resetTruck);
+    // THE UPRIGHT INVARIANT at the flag: the truck is standing on its wheels when the clock starts.
+    // (The race grid has its own assertion inside racing.ts, at grid arm and at lights-out.)
+    if (prevPhase !== 'running' && game.phase === 'running') checkUpright('lights-out');
     // RACE: the heat clock, lane progress, finish plane and the racing HUD. Runs for every fixed
     // step in both the live loop and `__MJ.stepSim`, and does nothing when no race is on.
     race.postStep(dt);
@@ -2896,7 +2944,7 @@ vec3 mjFinite3( vec3 c ) {
         skillsHudOn = true;
         mountSkillHud();
         showSkillHud(true);
-        setClockLabel('2-Wheel Skills');
+        setClockLabel('2-Wheel Skills · cap');
       }
       setSkillHud(skillHudView(game.skills));
       const live = scoreSkills(game.driverName, game.skills, { eventTime: SKILL_TIME, reason: 'clock' });
@@ -4209,6 +4257,23 @@ vec3 mjFinite3( vec3 c ) {
       return this.state();
     },
     reset: resetTruck,
+    /**
+     * THE UPRIGHT INVARIANT for the player's truck: the up-vector dot with world +Y read at every
+     * placement and every lights-out since the last heat (floor 0.99 = inside 8 deg of vertical),
+     * plus the last canonical spawn pose. The race grid has its own report on `__RACE.upright()`.
+     */
+    upright() {
+      return {
+        floor: 0.99,
+        upY: +truckUpY(truck).toFixed(4),
+        rootUpY: +upYOfQuat({ x: truck.root.quaternion.x, y: truck.root.quaternion.y, z: truck.root.quaternion.z, w: truck.root.quaternion.w }).toFixed(4),
+        ok: truckUpY(truck) >= 0.99,
+        spawn: lastSpawnPose ? { ...lastSpawnPose } : null,
+        log: uprightLog.slice(-8).map((r) => ({ ...r })),
+      };
+    },
+    /** The last pose the one canonical spawn helper wrote (truck.ts uprightSpawnPose). */
+    spawn() { return lastSpawnPose ? { ...lastSpawnPose } : null; },
     /** Teleport the truck to a spot with a heading (degrees, 0 = +Z) and optional roll / pitch. */
     place(x: number, y: number, z: number, yawDeg = 0, rollDeg = 0, pitchDeg = 0) {
       const Jolt = ctx.Jolt;
@@ -4247,10 +4312,12 @@ vec3 mjFinite3( vec3 c ) {
     /**
      * ---- 2-WHEEL SKILLS (src/skills.ts): the Skills Challenge ----
      *
-     * `startSkills(driver, practice)` puts the game machine into skills mode: a 60 s run, the
-     * live HUD meters, the skills judges at the flag. It is the SAME path the career mode will
-     * call (`__MJ.game.startSkills`), with the menu / truck reset / viewport pass that every
-     * start in this build does. Returns the phase so a scripted caller can assert the countdown.
+     * `startSkills(driver, practice)` puts the game machine into skills mode: TWO attempts, each
+     * any two-wheel move (the tracker NAMES the move it sees from the physics — there is no
+     * picker), the live HUD, the skills judges scoring the moment the second attempt closes. It is
+     * the SAME path the career mode calls (`__MJ.game.startSkills`), with the menu / truck reset /
+     * viewport pass that every start in this build does. Returns the phase so a scripted caller can
+     * assert the countdown.
      */
     startSkills(driver = 'YOU', practice = false) {
       ui.showMenu(false);
@@ -4275,25 +4342,47 @@ vec3 mjFinite3( vec3 c ) {
       get tracker() { return game.skills; },
       /** Everything measured so far, as the judges will read it. */
       snapshot() { return game.skills.snapshot(); },
-      /** The five criteria (0..1) + the clean factor + the readable detail. */
+      /** The three criteria (0..1) + the clean factor + the readable detail. */
       score() { return game.skills.score(); },
       /** The full 3-judge card right now (the same call `endRun` makes at the flag). */
       judge(driver?: string, reason: 'clock' | 'rollover' = 'clock') {
         return scoreSkills(driver || game.driverName, game.skills, { eventTime: SKILL_TIME, reason });
       },
       /** Thresholds, bars, criteria and judge weights — what the scorecard legend describes. */
-      rule() { return { ...skillsRule(), thresholds: SK, eventTime: SKILL_TIME }; },
+      rule() {
+        return { ...skillsRule(), thresholds: SK, eventTime: SKILL_TIME, attempts: SKILL_ATTEMPTS, maneuvers: SKILL_MANEUVERS };
+      },
       /** The live HUD meters (what the panel on screen is showing). */
       hud() { return skillHudView(game.skills); },
       /**
-       * End the run on the clock now (scripted tests: a full 60 s of stepping is not needed).
-       * `seconds` fast-forwards the skills clock first, exactly like a real 60 s run would.
+       * End the section on the safety cap now (scripted tests: a full 60 s of stepping is not
+       * needed). `seconds` fast-forwards the skills clock first, exactly like a real 60 s cap
+       * would; the attempts already banked are what the judges get.
        */
       end(seconds = 0) {
         if (seconds > 0) game.skills.clockUsed = seconds;
-        game.endRun('clock', 'time up');
+        game.endRun('clock', 'safety cap');
         return game.lastResult ? game.lastResult.judgement.total : 0;
       },
+    },
+    /**
+     * Refresh the HUD once, headless: the DOM readout must be current with the sim for the
+     * scripted checks (with `requestAnimationFrame` frozen the frame loop's own HUD tick never
+     * runs, so the panel would still be showing the previous run). `__MJ.stepSim` + this = a
+     * live HUD without a frame loop.
+     */
+    hudTick() {
+      try { updateHud(truck.telemetry(), null); } catch { /* never break a probe */ }
+      return true;
+    },
+    /**
+     * Render ONE frame, headless (the same funnel the loop uses). With `requestAnimationFrame`
+     * frozen the canvas keeps its last frame, so a probe that steps the sim by hand calls this
+     * before a screenshot: `__MJ.stepSim` + `hudTick` + `frameOnce` = a live picture with no loop.
+     */
+    frameOnce() {
+      try { render(); } catch { /* never break a probe */ }
+      return true;
     },
     /**
      * Live viewport state: what the size pass measured, what the canvas actually is (buffer +

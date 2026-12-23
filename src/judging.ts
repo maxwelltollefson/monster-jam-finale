@@ -31,10 +31,10 @@
 
 // The 2-WHEEL SKILLS measurement (src/skills.ts) is the other half of the model this file
 // judges: `scoreSkills` below turns a SkillTracker into the same scorecard shape as freestyle.
-import { SKILL_TIME, SKILL_QUALIFY, SKILL_BARS, SkillTracker } from './skills';
-import type { SkillSnapshot, SkillKey, SkillManeuver } from './skills';
+import { SKILL_TIME, SKILL_ATTEMPTS, SKILL_BARS, SkillTracker, maneuverName } from './skills';
+import type { SkillSnapshot, SkillKey, SkillAttempt } from './skills';
 
-export { SKILL_TIME, SKILL_QUALIFY };
+export { SKILL_TIME, SKILL_ATTEMPTS };
 
 // ---------------------------------------------------------------------- tune ---
 
@@ -1349,10 +1349,16 @@ export function judgingRule() {
 // ============================================================== 2-WHEEL SKILLS ===
 //
 // The Skills Challenge's judge card. Same machinery as freestyle — three judges, each scoring the
-// run 1-10 with their own criterion weights that sum to exactly 10, their own strictness and
+// section 1-10 with their own criterion weights that sum to exactly 10, their own strictness and
 // taste, sub-scores that add up to the card and three cards that add up to /30 — but the criteria
-// are the five the sport's skills guidelines name: the wheelie, the donut, the creativity/variety,
-// the execution, and the time filled (failing to fill the 60 s costs a point).
+// are the THREE the sport names for this event: CREATIVITY, SKILL and EXECUTION (an expert judge
+// and the fans score the section equally on them).
+//
+// The section itself is TWO ATTEMPTS at one chosen two-wheel maneuver (src/skills.ts): both
+// attempts are the input, the best one carries most of SKILL and the second has to be there too,
+// CREATIVITY reads the maneuver chosen plus the show inside it (and the step up from attempt 1 to
+// attempt 2 — variety is NOT a criterion: by the rules it is the same maneuver twice), and
+// EXECUTION reads whether the two attempts landed or went over.
 //
 // The freestyle model above is NOT touched by any of this: `buildSkillCard` is its own function
 // and `scoreSkills` never writes to a freestyle accumulator.
@@ -1360,11 +1366,9 @@ export function judgingRule() {
 export type SkillCriterionKey = SkillKey;
 
 export const SKILL_CRITERIA: { key: SkillKey; label: string; short: string; blurb: string }[] = [
-  { key: 'wheelie',   label: 'Wheelie Balance',  short: 'Wheelie',   blurb: 'time on the rear tyres, the angle held, the balance' },
-  { key: 'spin',      label: 'Spin / Donut',     short: 'Donut',     blurb: 'rotations made, how hard the truck spun' },
-  { key: 'variety',   label: 'Creativity',       short: 'Variety',   blurb: 'both maneuvers, transitions between them, clean' },
-  { key: 'execution', label: 'Execution',        short: 'Exec',      blurb: 'stumbles, dead air, the nose slammed down' },
-  { key: 'time',      label: 'Time Filled',      short: 'Time',      blurb: 'the full 60 s allotment' },
+  { key: 'creativity', label: 'Creativity', short: 'Creative', blurb: 'the maneuver chosen and the show put into it' },
+  { key: 'skill',      label: 'Skill',      short: 'Skill',    blurb: 'two-wheel control: how long, how high, how clean the balance' },
+  { key: 'execution',  label: 'Execution',  short: 'Exec',     blurb: 'did both attempts land, without going over' },
 ];
 
 export interface SkillJudgeProfile {
@@ -1373,64 +1377,67 @@ export interface SkillJudgeProfile {
   blurb: string;
   /** Same voice as freestyle: THE PURIST 0.965 / THE BALANCED 1.00 / THE SHOWMAN 1.03. */
   strict: number;
-  /** Relative weight of each criterion; the five sum to exactly 10 (the judge's scale). */
+  /** Relative weight of each criterion; the three sum to exactly 10 (the judge's scale). */
   weights: Record<SkillKey, number>;
   /** Per-criterion taste. */
   taste: Record<SkillKey, number>;
-  /** How hard this judge punishes sloppy time (the exponent on the clean factor). */
+  /** How hard this judge punishes a sloppy section (the exponent on the clean factor). */
   slop: number;
 }
 
 /**
  * Three fixed skills judges — the same three seats as freestyle, with skills tastes:
- *   THE PURIST  (0.965) — the technical seat: the wheelie is the event, sloppy time is a tax;
- *   THE BALANCED(1.000) — straight down the guidelines: wheelie and donut weigh the same;
- *   THE SHOWMAN (1.030) — the crowd: the donut and the creativity, and it wants the full 60 s.
- * The weights on each card sum to exactly 10, so the five sub-scores ARE the card.
+ *   THE PURIST  (0.965) — the technical seat: the two-wheel control is the event, and a fall is a
+ *                         tax on the card;
+ *   THE BALANCED(1.000) — straight down the sport's guideline: creativity, skill and execution
+ *                         weigh 3 / 4 / 3;
+ *   THE SHOWMAN (1.030) — the crowd: the bigger maneuver and the show, the donut/cyclone route and
+ *                         the step up between the two attempts.
+ * The weights on each card sum to exactly 10, so the three sub-scores ARE the card.
  */
 export const SKILL_JUDGES: SkillJudgeProfile[] = [
   {
     n: 1,
     persona: 'THE PURIST',
-    blurb: 'the wheelie is the event, sloppy time costs',
+    blurb: 'the two-wheel control is the event, a fall is a tax',
     strict: 0.965,
-    weights: { wheelie: 2.9, spin: 2.2, variety: 1.8, execution: 2.2, time: 0.9 },
-    taste: { wheelie: 1.04, spin: 0.97, variety: 0.98, execution: 1.04, time: 0.96 },
+    weights: { creativity: 2.4, skill: 4.6, execution: 3.0 },
+    taste: { creativity: 0.97, skill: 1.04, execution: 1.04 },
     slop: 1.25,
   },
   {
     n: 2,
     persona: 'THE BALANCED',
-    blurb: 'straight down the skills guidelines',
+    blurb: 'straight down the skills guidelines: creativity, skill, execution',
     strict: 1.0,
-    weights: { wheelie: 2.7, spin: 2.4, variety: 1.9, execution: 1.8, time: 1.2 },
-    taste: { wheelie: 1.0, spin: 1.0, variety: 1.0, execution: 1.0, time: 1.0 },
+    weights: { creativity: 3.0, skill: 4.0, execution: 3.0 },
+    taste: { creativity: 1.0, skill: 1.0, execution: 1.0 },
     slop: 1.0,
   },
   {
     n: 3,
     persona: 'THE SHOWMAN',
-    blurb: 'scores the crowd: donuts, style, the full clock',
+    blurb: 'scores the crowd: the bigger maneuver and the show',
     strict: 1.03,
-    weights: { wheelie: 2.4, spin: 2.5, variety: 2.1, execution: 1.4, time: 1.6 },
-    taste: { wheelie: 0.97, spin: 1.05, variety: 1.05, execution: 0.96, time: 1.06 },
+    weights: { creativity: 4.3, skill: 3.2, execution: 2.5 },
+    taste: { creativity: 1.05, skill: 0.97, execution: 0.96 },
     slop: 0.8,
   },
 ];
 
-/** The skills fan vote (JudgesZone): the crowd scores the donut and the show. */
+/** The skills fan vote (JudgesZone): the crowd scores the show — the same three criteria. */
 const SKILL_FAN_CARD: SkillJudgeProfile = {
   n: 0,
   persona: 'THE FANS',
   blurb: 'the crowd vote',
   strict: 1.04,
-  weights: { wheelie: 2.5, spin: 2.6, variety: 2.0, execution: 1.3, time: 1.6 },
-  taste: { wheelie: 0.98, spin: 1.04, variety: 1.02, execution: 0.97, time: 1.02 },
+  weights: { creativity: 4.2, skill: 3.3, execution: 2.5 },
+  taste: { creativity: 1.04, skill: 0.98, execution: 0.97 },
   slop: 0.85,
 };
 
 /**
- * One skills judge's card: their five weighted sub-scores in tenths, summing exactly to their
+ * One skills judge's card: their three weighted sub-scores in tenths, summing exactly to their
  * /10 — the same arithmetic `buildCard` uses for freestyle (clean factor raised to the judge's
  * slop, per-criterion `apply`, 1-10 clamp, tenths that add up).
  */
@@ -1441,17 +1448,16 @@ function buildSkillCard(
   mood: number,
 ): JudgeCard {
   const cleanF = Math.pow(Math.max(0, Math.min(1, clean)), profile.slop);
-  // cleanliness hits the criteria that are about USING what you had; a wheelie that happened is
-  // still a wheelie (variety keeps most of its value however much dead air surrounded it)
+  // cleanliness hits the criteria that are about USING what you had: a maneuver you chose and
+  // pulled off is still that maneuver, so creativity keeps most of its value however sloppy the
+  // section was around it, while execution is the criterion a fall is meant to cost.
   const apply: Record<SkillKey, number> = {
-    wheelie: cleanF,
-    spin: cleanF,
-    variety: 0.55 + 0.45 * cleanF,
+    creativity: 0.72 + 0.28 * cleanF,
+    skill: 0.62 + 0.38 * cleanF,
     execution: cleanF,
-    time: 0.7 + 0.3 * cleanF,
   };
 
-  const tenths: Record<SkillKey, number> = { wheelie: 0, spin: 0, variety: 0, execution: 0, time: 0 };
+  const tenths: Record<SkillKey, number> = { creativity: 0, skill: 0, execution: 0 };
   let sumT = 0;
   for (const c of SKILL_CRITERIA) {
     const v = clamp01(raw[c.key] * apply[c.key]) * profile.weights[c.key] * profile.strict * profile.taste[c.key] * mood;
@@ -1482,9 +1488,9 @@ function buildSkillCard(
     persona: profile.persona,
     blurb: profile.blurb,
     score: sumT / 10,
-    // the card's criterion rows use the SHORT labels ('Wheelie', 'Donut', 'Exec'...): three cards
-    // sit side by side on a phone in landscape and the full names ellipsise in a 110 px column.
-    // The breakdown rows (and the legend) carry the full names.
+    // the card's criterion rows use the SHORT labels ('Creative', 'Skill', 'Exec'): three cards sit
+    // side by side on a phone in landscape and the full names ellipsise in a 110 px column. The
+    // breakdown rows (and the legend) carry the full names.
     criteria: SKILL_CRITERIA.map((c) => ({
       key: c.key as string,
       label: c.short,
@@ -1495,13 +1501,15 @@ function buildSkillCard(
 }
 
 /**
- * Judge a 2-Wheel Skills run: the SAME Judgement shape the freestyle scorecard renders, so the
+ * Judge a 2-Wheel Skills section: the SAME Judgement shape the freestyle scorecard renders, so the
  * one scorecard screen shows both. Everything comes from the SkillTracker's measurement
- * (src/skills.ts); the only other inputs are the driver's name and why the run ended.
+ * (src/skills.ts) — the two attempts at the chosen maneuver; the only other inputs are the
+ * driver's name and why the section ended.
  *
- * A run that did not complete the sport's minimum (30 s) is unqualified and worth nothing, exactly
- * as freestyle's 2020+ rule treats a short run — a truck that flips at 15 s has no score, and one
- * that flips at 45 s keeps the score it had accrued.
+ * A section with NO attempt at all (the truck never got up on two wheels, or only ever hopped
+ * short of the minimum) is unqualified and worth nothing: that is the sport's no-score / DNS path,
+ * and the career scores it last. A section whose two attempts were burned but did not land is
+ * still scored — low, at the judges' floor — because the driver did attempt the maneuver.
  */
 export function scoreSkills(
   driver: string,
@@ -1511,19 +1519,19 @@ export function scoreSkills(
   const eventTime = opts.eventTime ?? SKILL_TIME;
   const reason = opts.reason ?? 'clock';
   const s = tracker.snapshot();
-  const qualified = s.clockUsed >= SKILL_QUALIFY;
+  const qualified = s.attemptsUsed >= 1;
 
   const j = emptyJudgement(eventTime, s.clockUsed);
   j.mode = 'skills';
-  // the maneuver log, in the same MoveRecord shape the scorecard's log renders
-  const moves: MoveRecord[] = s.maneuvers.map((m: SkillManeuver) => ({
-    id: m.kind === 'wheelie' ? 'skill_wheelie' : 'skill_spin',
-    name: m.kind === 'wheelie' ? 'Wheelie' : (m.peak >= 1.5 ? 'Donut' : 'Spin'),
-    family: (m.kind === 'wheelie' ? 'wheelie' : 'donut') as MoveFamily,
-    pts: m.pts,
-    t: m.t,
-    detail: m.detail,
-    tier: m.kind === 'wheelie' ? 1.2 : 1.0,
+  // the maneuver log, in the same MoveRecord shape the scorecard's log renders: one row per attempt
+  const moves: MoveRecord[] = s.attempts.map((a: SkillAttempt) => ({
+    id: a.kind === 'wheelie' ? 'skill_wheelie' : 'skill_donut',
+    name: `Attempt ${a.n} · ${maneuverName(a.kind)}${a.landed ? '' : a.fell ? ' (over)' : ' (cut off)'}`,
+    family: (a.kind === 'wheelie' ? 'wheelie' : 'donut') as MoveFamily,
+    pts: a.pts,
+    t: a.t,
+    detail: a.detail,
+    tier: a.kind === 'wheelie' ? 1.2 : 1.0,
     repeat: false,
   }));
   j.moves = moves;
@@ -1542,9 +1550,9 @@ export function scoreSkills(
   }));
 
   j.categories = {
-    technical: clamp01(raw.wheelie),
-    donut: clamp01(raw.spin),
-    wow: clamp01(raw.variety * 0.6 + raw.time * 0.4),
+    technical: clamp01(raw.skill),
+    donut: clamp01(s.attempts.some((a) => a.kind === 'donut') ? raw.skill : 0),
+    wow: clamp01(raw.creativity),
   };
 
   if (!qualified) {
@@ -1554,12 +1562,13 @@ export function scoreSkills(
     j.total = 0;
     j.totalTenths = 0;
     j.noScore = reason === 'rollover'
-      ? `ended ${s.clockUsed.toFixed(0)} s in — under the ${SKILL_QUALIFY} s minimum`
-      : `only ${s.clockUsed.toFixed(0)} s of a ${eventTime} s run — under the ${SKILL_QUALIFY} s minimum`;
+      ? 'no two-wheel move was completed before the section ended'
+      : `no two-wheel move was held long enough to count in the ${SKILL_ATTEMPTS} attempts the section allows`;
     return j;
   }
 
-  const seedBase = `skills|${driver}|${Math.round(s.clockUsed)}|${Math.round(s.wheelieQ * 10)}|${Math.round(s.spinRot * 10)}`;
+  const seedBase = `skills|${driver}|${s.attemptsUsed}|${Math.round(s.hits)}|`
+    + s.attempts.map((a) => `${a.n}:${a.kind}:${Math.round(a.q * 100)}:${Math.round(a.dur * 100)}:${Math.round(a.score * 100)}`).join(',');
   const cards = SKILL_JUDGES.map((p) => {
     const mood = 1 + (hash01(`${seedBase}|j${p.n}`) - 0.5) * 0.05;
     return buildSkillCard(p, raw, clean, mood);
@@ -1579,7 +1588,7 @@ export function scoreSkills(
 export function skillsRule() {
   return {
     eventTime: SKILL_TIME,
-    qualifyTime: SKILL_QUALIFY,
+    attempts: SKILL_ATTEMPTS,
     bars: SKILL_BARS,
     criteria: SKILL_CRITERIA.map((c) => ({ key: c.key, label: c.label, blurb: c.blurb })),
     judges: SKILL_JUDGES.map((p) => ({ n: p.n, persona: p.persona, blurb: p.blurb, strict: p.strict, weights: p.weights, taste: p.taste, slop: p.slop })),

@@ -6,7 +6,8 @@ import {
   SKILL_TIME, scoreSkills, skillsRule,
 } from './judging';
 import type { JudgeSnapshot, Judgement, RunStats } from './judging';
-import { SKILL_QUALIFY, SkillTracker } from './skills';
+import { SKILL_ATTEMPTS, SkillTracker, maneuverName } from './skills';
+import type { SkillAttempt } from './skills';
 
 export type Phase = 'menu' | 'countdown' | 'running' | 'ended';
 export type EndReason = 'clock' | 'rollover';
@@ -25,14 +26,16 @@ export {
 } from './judging';
 // The 2-WHEEL SKILLS measurement (src/skills.ts): the tracker, its thresholds and its HUD.
 export {
-  SK, SKILL_TIME, SKILL_QUALIFY, SKILL_BARS, SkillTracker, skillHudView, mountSkillHud,
-  showSkillHud, setSkillHud,
+  SK, SKILL_TIME, SKILL_ATTEMPTS, SKILL_BARS, SKILL_MANEUVERS, SkillTracker, skillHudView,
+  mountSkillHud, showSkillHud, setSkillHud, maneuverName,
 } from './skills';
 export type {
   RunStats, Judgement, JudgeCard, CardCriterion, CriterionKey, MoveRecord, MoveFamily,
   JudgeProfile, ObstacleKind, ObstacleSpot, JudgeSnapshot, SkillJudgeProfile,
 } from './judging';
-export type { SkillSnapshot, SkillKey, SkillManeuver, SkillHudView } from './skills';
+export type {
+  SkillSnapshot, SkillKey, SkillAttempt, SkillManeuverKind, SkillHudView,
+} from './skills';
 
 export interface TruckSnapshot {
   x: number; y: number; z: number;
@@ -149,22 +152,44 @@ export interface RunResult {
   judgement: Judgement;
   /** Which competition this run was. Absent = the 2:00 freestyle run. */
   mode?: 'freestyle' | 'skills';
+  /**
+   * 2-WHEEL SKILLS only: what the section was — the two attempts (each the move the tracker SAW),
+   * and WHY it ended (`hits` = both attempts landed, `attempts` = two attempts used without both
+   * landing, `cap` = the safety cap ran out). The career reads the judgement, the scorecard and the
+   * probes read this.
+   */
+  skills?: SkillRunMeta;
+}
+
+/** What the 2-WHEEL SKILLS section produced, in one object (see `RunResult.skills`). */
+export interface SkillRunMeta {
+  /** The attempts that counted, in order — each one the move the tracker SAW it as. */
+  attempts: SkillAttempt[];
+  /** Hits banked (attempts that landed). 0..2 */
+  hits: number;
+  /** Attempts burned. 0..2 */
+  attemptsUsed: number;
+  /** Why the section ended. */
+  endCause: 'hits' | 'attempts' | 'cap' | 'rollover';
 }
 
 /** The one-line reason shown on the scorecard for a finished run. */
 export function endReasonText(r: RunResult, practice = false): string {
   if (practice) return 'PRACTICE RUN — no judges, no score';
-  // ---- 2-WHEEL SKILLS: a 60 s skills run, its own wording (the scorecard is shared) ----
+  // ---- 2-WHEEL SKILLS: two attempts at one maneuver, the section ends on the second one ----
   if (r.mode === 'skills') {
-    if (r.reason !== 'rollover') {
-      return r.stats.clockUsed >= SKILL_QUALIFY
-        ? `TIME UP — ${SKILL_TIME} s 2-Wheel Skills run complete`
-        : `TIME UP — ${r.stats.clockUsed.toFixed(0)} s only, under the ${SKILL_QUALIFY}-second minimum (NO SCORE)`;
-    }
-    const why = r.detail || 'truck on its roof';
-    return r.stats.clockUsed >= SKILL_QUALIFY
-      ? `RUN ENDED — ${why} (scored on the ${r.stats.clockUsed.toFixed(0)} s it got)`
-      : `RUN ENDED — ${why} at ${r.stats.clockUsed.toFixed(0)} s — under the ${SKILL_QUALIFY}-second minimum (NO SCORE)`;
+    const atts = r.skills ? r.skills.attempts : [];
+    const label = atts.length
+      ? atts.map((a) => maneuverName(a.kind).toLowerCase()).join(' then ')
+      : 'two-wheel';
+    const hits = r.skills ? r.skills.hits : 0;
+    const cause = r.skills ? r.skills.endCause : 'cap';
+    const used = r.skills ? r.skills.attemptsUsed : 0;
+    if (cause === 'hits') return `SECTION OVER — both attempts landed (${label}), the judges score`;
+    if (cause === 'rollover') return `RUN ENDED — ${r.detail || 'truck on its roof'} (scored on what the section had)`;
+    if (hits >= 1) return `SECTION OVER — ${used} of ${SKILL_ATTEMPTS} attempts used, ${hits} landed (${label})`;
+    if (used >= 1) return `SECTION OVER — ${used} of ${SKILL_ATTEMPTS} attempts used, none landed (NO SCORE)`;
+    return `SAFETY CAP — ${r.stats.clockUsed.toFixed(0)} s, no two-wheel attempt landed (NO SCORE)`;
   }
   if (r.reason !== 'rollover') {
     return r.stats.clockUsed >= QUALIFY_TIME
@@ -214,16 +239,19 @@ export class Game {
    */
   raceMode = false;
   /**
-   * 2-WHEEL SKILLS mode (src/skills.ts): the Skills Challenge — a 60 s run scored by the skills
-   * judges on the wheelie, the donut, the creativity, the execution and the time filled.
+   * 2-WHEEL SKILLS mode (src/skills.ts): the Skills Challenge in its real format — the driver gets
+   * TWO ATTEMPTS, each of which may be a different two-wheel move (no picker: the tracker names the
+   * move it sees); the section is over the moment the second attempt closes and the judges score it
+   * immediately.
    *
-   * It is the SAME machine as freestyle: the same countdown, the same rollover rule, the same
-   * scorecard, and the same hooks (`game.lastResult`, `game.stats`, `onChange`). What changes:
-   *   - the clock is SKILL_TIME (60 s), not the 2:00 freestyle allotment;
-   *   - `game.skills` (a SkillTracker) measures the run and produces the judgement instead of the
-   *     freestyle RunTracker's six criteria;
-   *   - the freestyle move accumulator still runs (so `game.stats` — the HUD's air timers, the
-   *     telemetry probes — keeps meaning what it always meant) but it is NOT what scores the run.
+   * It is the SAME machine as freestyle: the same countdown, the same scorecard, the same hooks
+   * (`game.lastResult`, `game.stats`, `onChange`). What changes:
+   *   - the run ends on the second attempt, NOT on a clock: `SKILL_TIME` (60 s) is a SAFETY CAP
+   *     only, so a run where nothing ever gets up on two wheels still ends;
+   *   - a fall during an attempt burns the attempt instead of ending the run (that is the sport:
+   *     you respot and take the second attempt), so the rollover end rule stands down here;
+   *   - `game.skills` (a SkillTracker) measures the two attempts and produces the judgement instead
+   *     of the freestyle RunTracker's six criteria.
    * A freestyle event simply leaves this false.
    */
   skillsMode = false;
@@ -278,9 +306,11 @@ export class Game {
   }
 
   /**
-   * Start a 2-WHEEL SKILLS run: one driver, 60 s, judged by the skills judges. This is the entry
-   * point the career mode calls (and `__MJ.startSkills()` in main.ts); it returns the phase so a
-   * scripted caller can assert the countdown began.
+   * Start a 2-WHEEL SKILLS section: one driver, TWO attempts, and the driver just drives — each
+   * attempt may be any two-wheel move (a wheelie, a nose wheelie or the donut) and the tracker
+   * NAMES the move it sees (there is no picker). This is the entry point the career mode calls
+   * (and `__MJ.startSkills()` in main.ts); it returns the phase so a scripted caller can assert
+   * the countdown began.
    */
   startSkills(driver: string, practice = false) {
     this.practice = !!practice;
@@ -380,6 +410,20 @@ export class Game {
     this.timer = this.practice ? Number.POSITIVE_INFINITY : Math.max(0, allotment - elapsed);
 
     // ---- rollover rule ----
+    // 2-WHEEL SKILLS: a truck that goes over DURING an attempt has burned that attempt (the
+    // tracker's fall rule) — the driver respots and takes the other one, exactly as the sport
+    // does. So the freestyle rollover end rule stands down in a skills section: the section ends
+    // on its two attempts (or the safety cap), never on the roof.
+    if (this.skillsMode) {
+      // the second attempt closed: the section is over and the judges score it NOW (no clock)
+      if (this.skills.sectionOver) {
+        this.endRun('clock', this.skills.endCause === 'hits' ? 'both attempts landed' : 'two attempts used');
+        return;
+      }
+      // the safety cap: a section where nothing ever got up on two wheels still has to end
+      if (!this.practice && this.timer <= 0) this.endRun('clock', 'safety cap');
+      return;
+    }
     // Only a truck that is genuinely finished ends the run, and there are two ways to be finished:
     // (1) on its lid — upY < -0.5 with NO tyre touching and no speed, held for ROLLOVER_HOLD;
     // (2) down and stuck — NOT UPRIGHT (upY < 0.35) and NOT MOVING (|v|, |omega|), held for
@@ -494,9 +538,9 @@ export class Game {
     // a skills run closes whatever was still being held at the flag (a donut still turning at
     // 0:00 is a donut) before the judges read it
     else this.skills.finish(this.lastUpY > UPRIGHT_AT_FLAG);
-    // ---- the judgement: freestyle's six criteria, or the skills judges on the measured run ----
-    // A skills run that rolled over keeps whatever it accrued (that is what the judges saw) —
-    // unless it never reached the 30 s minimum, in which case `scoreSkills` returns no score.
+    // ---- the judgement: freestyle's six criteria, or the skills judges on the two attempts ----
+    // A skills section with no attempt at all is unqualified (NO SCORE): that is the no-score /
+    // DNS path, and the career scores it last. One that attempted is scored at the judges' floor.
     const judgement = this.practice
       ? emptyJudgement(this.skillsMode ? SKILL_TIME : EVENT_TIME, this.skillsMode ? this.skills.clockUsed : s.clockUsed)
       : this.skillsMode
@@ -505,6 +549,18 @@ export class Game {
     if (!detail) detail = reason === 'rollover' ? 'truck resting on its roof' : 'time up';
     this.rollover.reason = reason;
     this.rollover.detail = detail;
+    // 2-WHEEL SKILLS: what the section was (maneuver, the attempts, why it ended) — the scorecard
+    // wording and the probes read this, the career reads the judgement.
+    const skillsMeta: SkillRunMeta | undefined = this.skillsMode
+      ? {
+        attempts: this.skills.attempts.map((a) => ({ ...a })),
+        hits: this.skills.hits,
+        attemptsUsed: this.skills.attemptsUsed,
+        endCause: this.skills.sectionOver
+          ? (this.skills.hits >= SKILL_ATTEMPTS ? 'hits' : 'attempts')
+          : reason === 'rollover' ? 'rollover' : 'cap',
+      }
+      : undefined;
     const result: RunResult = {
       driver: this.driverName,
       reason,
@@ -516,6 +572,7 @@ export class Game {
         : { ...s, moves: s.moves.slice() },
       judgement,
       mode: this.skillsMode ? 'skills' : 'freestyle',
+      skills: skillsMeta,
     };
     this.lastResult = result;
     if (!this.practice) {

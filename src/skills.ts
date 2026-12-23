@@ -1,45 +1,77 @@
 /**
- * Monster Jam 2-WHEEL SKILLS — the "Skills Challenge" measured from physics.
+ * Monster Jam 2-WHEEL SKILLS — the Skills Challenge measured from physics.
  *
- * What the real event is (Monster Jam / USHRA Skills Challenge, run inside a career event day):
- *   - each driver gets ONE timed run and attempts the two technical maneuvers on two wheels —
- *     a WHEELIE (balanced on the rear axle, riding on the rear tyres) and a DONUT / spin (the
- *     two-wheel donut being the hard one),
- *   - an expert judge and the fans score it equally on CREATIVITY, SKILL and EXECUTION,
- *   - the run is timed: the sport's allotment is ~30 s to qualify and 60 s for a full run, and
- *     failing to fill the time costs a point.
+ * WHAT THE REAL EVENT IS (Monster Jam / USHRA Skills Challenge, the current stadium TV format):
+ *   - the driver gets **TWO CHANCES (two attempts)** at a two-wheel move, and **each attempt may be
+ *     a different move**: a WHEELIE (driving on the rear tyres, fronts in the air), a NOSE WHEELIE
+ *     (front tyres only), a BICYCLE (driving on the two side tyres), a SKY WHEELIE, or the
+ *     donut / cyclone (the alternative some drivers take — and it counts as one of the two),
+ *   - attempt 1, then (a respot to the start if needed) attempt 2, which may repeat the move or be
+ *     a different one,
+ *   - **the section is over the moment the second attempt is done and the judges score it** — there
+ *     is no 60-second clock to fill,
+ *   - an expert judge and the fans score it equally on CREATIVITY, SKILL and EXECUTION.
  *
- * This module is the MEASUREMENT half of that (src/judging.ts `scoreSkills` is the judging half:
- * the same 3 judges × 1-10 = /30 scorecard freestyle uses). It consumes the SAME per-step
- * telemetry the freestyle move recogniser reads (`JudgeSnapshot` in src/judging.ts) and measures,
- * every step:
+ * There is NO picker: the driver just drives, and the tracker NAMES the move it sees from the
+ * physics (the same conditions the freestyle move recogniser uses).
  *
- *   WHEELIE  pitch up past SK.WHEELIE_DEG with the FRONT tyres off the dirt, the REAR tyres
- *            loaded and the truck rolling — the freestyle `wheelie` family's condition, tightened
- *            to the angles a skills judge actually looks at. Two more bands sit above it:
- *            SK.BALANCE_DEG (25 deg — the "balanced" band the judges reward) and SK.SKY_DEG
- *            (55 deg — the two-wheel balance, a sky wheelie). Quality is angle × STABILITY: the
- *            pitch rate has to be calm (SK.WHEELIE_RATE), so a held nose scores, a lucky pop
- *            off a lip does not.
- *   SPIN     yaw rate above SK.SPIN_YAW while the truck is still slow (SK.SPIN_SPEED) —
- *            integrated into ROTATIONS, so one donut = one full 360, and a cyclone (fast, wide)
- *            is the same rotation at a higher rate. Quality is rate × tightness.
- *   VARIETY  the maneuver sequence: wheelie → donut → wheelie. Distinct kinds, TRANSITIONS
- *            between them, and whether both maneuvers were clean.
- *   TIME     the 60 s allotment: seconds filled, minus dead time parked with nothing on.
- *   STUMBLES drops (a hold whose nose slammed down), falls (past SK.FALL_UP_Y), big hits.
+ * WHAT THIS TRUCK CAN ACTUALLY HOLD (measured headless, Allegiant 2026, 120 Hz, `__MJ.stepSim`;
+ * the numbers below are measurements, not a guess — the probes are in scratch/mj/skills-mode):
+ *   - WHEELIE  ✓ rear axle, fronts off: a launch from rest holds 12 deg+ for 0.23-0.55 s (nose
+ *              peaks 14.5-15.3 deg), a dirt ramp at 30-35 mph holds 23-24.5 deg with the fronts
+ *              off for ~0.4 s, and hard braking from 30 mph puts it on the rear tyres at 22-31 deg
+ *              for 0.3-0.5 s before the nose comes back down,
+ *   - DONUT    ✓ 4WS full lock from rest: 2.4-3.0 rad/s of yaw at 11-15 mph, 1-4.6 rotations in
+ *              an 8.5 s beat (entered rolling it vaults the truck — always start from rest),
+ *   - NOSE     ✗ a nose wheelie cannot be HELD: the only nose-down-on-the-fronts state this truck
+ *              produces is the ENDO. Braking from 30 mph gives 0.30-0.44 s with the rear axle in
+ *              the air at 9-21 deg nose-down (best 0.44 s with a proportional brake) while the
+ *              nose keeps rotating at 3-5 rad/s, and it always runs on into a front flip; the
+ *              same nose-dive happens by itself as a big wheelie comes down (measured -19 to -35
+ *              deg in the 0.3 s after a 38 deg wheelie). It is a landing, not a move, so it is NOT
+ *              offered — the tracker reads it as the wheelie coming down (and, if the nose slaps
+ *              down at SLAM_RATE, as a slam that costs execution),
+ *   - BICYCLE  ✗ two side tyres: 0.08-0.29 s at most (a rolled placement, a hard corner, a wall
+ *              glance), never a duration — not a move the tracker can recognise as an attempt,
+ *   - SKY      ✗ 55 deg+ nose-up only appears on flip trajectories (70-84 deg measured with the
+ *              fronts off, already past the balance point) — the sky wheelie is the top END of the
+ *              wheelie (its peak angle feeds both the attempt score and the style term), not a
+ *              move of its own.
  *
- * Thresholds were calibrated against what THIS truck and THIS arena actually produce (measured
- * with `__MJ.stepSim`, Allegiant, 120 Hz — see the notes on SK and SKILL_BARS). Pure logic: no
- * DOM, no randomness, the same run always measures the same numbers.
+ * So the section recognises TWO moves from the physics: the WHEELIE and the DONUT / CYCLONE — the
+ * two this truck can actually hold for a duration, measured. The driver does not pick: they just
+ * drive and the HUD names what the tracker sees.
+ *
+ * This module is the MEASUREMENT half (src/judging.ts `scoreSkills` is the judging half: the same
+ * 3 judges x 1-10 = /30 scorecard freestyle uses). It consumes the SAME per-step telemetry the
+ * freestyle move recogniser reads (`JudgeSnapshot` in src/judging.ts) and measures, every step:
+ *
+ *   THE TWO-WHEEL STATES of all three moves — the same conditions the freestyle recogniser uses.
+ *            An ATTEMPT is open while the truck is in ANY of them (through that move's flicker
+ *            gap), and the move it turns out to be is the one it spent the most time in,
+ *   A HIT is an attempt that reached a move's minimum hold (so a 0.1 s hop is not a hit) and then
+ *            came back down onto all four wheels. A FALL during an attempt (past ~72 deg) ends it
+ *            as a failed attempt and still burns one of the two,
+ *   THE SECTION ENDS when the second attempt closes — the judges score at that instant. The 60 s
+ *            clock is a SAFETY CAP only (SKILL_TIME): a section where nothing ever gets up on two
+ *            wheels still ends, and with no attempt at all it is NO SCORE.
+ *
+ * Pure logic (the HUD panel at the bottom is the one exception: it injects its own <style> + DOM
+ * the way src/raceHud.ts does), no randomness, the same run always measures the same numbers.
  */
 
 // ------------------------------------------------------------------ timing ---
 
-/** The skills allotment: one 60 s run (the sport's full-run time). */
+/**
+ * The SAFETY CAP for the whole section (s). NOT a deadline the player is scored against: the
+ * section ends on the second attempt. It exists only so a run where nothing ever happens still
+ * ends — at 60 s the judges score what there is (with no attempt at all, that is NO SCORE).
+ */
 export const SKILL_TIME = 60;
-/** Seconds on the clock before a run is judged at all (the sport's ~30 s minimum). */
-export const SKILL_QUALIFY = 30;
+/** The section is TWO attempts. */
+export const SKILL_ATTEMPTS = 2;
+/** Safety cap per attempt (s): an attempt still on two wheels after this is closed cut off. */
+export const SKILL_ATTEMPT_CAP = 20;
 
 // -------------------------------------------------------------- thresholds ---
 
@@ -47,67 +79,66 @@ export const SKILL_QUALIFY = 30;
  * Every threshold the measurement uses, in one place (`__MJ.skills.rule().thresholds`).
  *
  * Measured reach (Allegiant 2026, 120 Hz fixed steps, headless `__MJ.stepSim`):
- *   - full throttle from a standstill on the flat, traced step by step (`__MJ.reset()`, settle, WOT
- *     2 s): the front tyres leave the dirt for 0.74-0.83 s and the nose peaks at 14.5-15.3 deg,
- *     sitting 12 deg+ for ~0.55 s. That is the launch wheelie / slap wheelie and it is the ONLY
- *     nose-up this truck gives on the flat — there is no torque reaction on the ground,
- *   - driving up a dirt ramp at 30-35 mph: 23-24.5 deg with the fronts OFF for ~0.4 s (measured at
- *     (-11.4, 20.4)); above 25 deg the fronts are back DOWN (a 34 deg slope with all four tyres on
- *     it is terrain, not a wheelie, and is correctly NOT counted),
- *   - a 4WS donut (full throttle + full lock in 4WS): 2.4-2.9 rad/s of yaw held at 11-15 mph,
- *     ~1.7 rad/s on average, so one full 360 takes about 3.6 s,
- *   - a handbrake slide: 2.7 rad/s but at 25-30 mph (a slide, not a donut — above SK.SPIN_SPEED).
- * So 12 deg is the ENTRY (every launch from rest reaches it), 14.9 deg the BALANCED band (the top
- * of a flat launch, and the floor of a ramp one), and 55 deg the sky wheelie. The 0.35 s minimum
- * is what a launch HOLDS 12 deg+ for; a ramp holds its 23 deg for longer, which is why the ramp
- * wheelie scores so much better.
+ *   - launch from rest (WOT): the front tyres leave the dirt for 0.74-0.83 s and the nose peaks at
+ *     14.5-15.3 deg, sitting 12 deg+ for ~0.55 s,
+ *   - dirt ramp at 30-35 mph: 23-24.5 deg with the fronts OFF for ~0.4 s; above 25 deg the fronts
+ *     are back DOWN (a 34 deg slope with all four tyres on it is terrain, not a wheelie),
+ *   - hard braking from 30 mph: 22-31 deg nose-up with the fronts off (contact 0011) for 0.3-0.5 s,
+ *     then the nose keeps rotating down and the truck endos over the front,
+ *   - nose-down on the fronts (an endo): 0.30 s flat braking, 0.44 s with a proportional brake,
+ *     nose 9-21 deg down with the rear axle in the air; the hold never settles,
+ *   - a 4WS donut (full throttle + full lock in 4WS): 2.4-3.0 rad/s of yaw held at 11-15 mph, so
+ *     one full 360 takes about 2.2-2.6 s,
+ *   - two side tyres: 0.08-0.29 s (not a duration — see the header).
  */
 export const SK = {
-  // ---- wheelie ----
+  // ---- wheelie (rear axle) ----
   /** Nose-up angle that starts a wheelie (rad; 0.21 = 12.0 deg). */
   WHEELIE_PITCH: 0.21,
-  /**
-   * The BALANCED band the judges reward most (rad; 0.245 = 14.0 deg) — the top of a launch from
-   * rest and the floor of a ramp wheelie (23-24.5 deg measured). Quality saturates at 20 deg
-   * (SKILL_BARS / `angleQ`), so a ramp wheelie earns every bit of it and a flat pop earns ~a third.
-   */
+  /** The BALANCED band the judges reward (rad; 0.245 = 14.0 deg) — the top of a launch pop. */
   BALANCE_PITCH: 0.245,
   /** Two-wheel balance: a sky wheelie (rad; 0.96 = 55 deg). */
   SKY_PITCH: 0.96,
-  /**
-   * The angle at which the WHEELIE QUALITY curve reaches its full value (rad; 0.384 = 22 deg) — a
-   * dirt-ramp wheelie measures 23-24.5 deg with the fronts off, so that is the mark.
-   */
+  /** The angle at which the wheelie quality curve reaches its full value (rad; 0.384 = 22 deg). */
   FULL_PITCH: 0.384,
   /** Minimum rolling speed (mph) — a parked truck on a bank is not a wheelie. */
   WHEELIE_SPEED: 2,
-  /** A hold shorter than this is a hop, not a maneuver (s) — a launch from rest holds ~0.3-0.55 s. */
-  WHEELIE_MIN: 0.22,
+  /**
+   * THE COMMIT BAND (rad; 0.31 = 17.8 deg): the nose has to come up PAST it for a wheelie to be
+   * an attempt at all. Measured: a full-throttle launch from rest pops the fronts off the dirt
+   * and peaks at 14.7-15.3 deg for 0.33-0.37 s — that is the launch pop, and it is NOT a hit (it
+   * would otherwise burn an attempt every time the driver starts from a standstill!). A ramp /
+   * mound / brake wheelie reaches 22-45 deg (measured 35-45 deg off the mounds, 22-31 deg braking
+   * from 30 mph), so the band separates the two cleanly with ~2.5 deg of margin above the pop.
+   */
+  WHEELIE_COMMIT: 0.31,
+  /** A hold shorter than this is a hop, not an attempt (s) — a mound wheelie holds 0.22-0.24 s. */
+  WHEELIE_MIN: 0.16,
   /** Pitch rate (rad/s) at which the stability term reaches zero: below it the nose is held. */
   WHEELIE_RATE: 3.0,
-  /** Gap (s) the front tyres may flicker back down without ending the hold. */
+  /** Gap (s) the front tyres may flicker back down without ending the attempt. */
   WHEELIE_GAP: 0.12,
-  // ---- spin / donut ----
+  // ---- donut / cyclone ----
   /** Yaw rate that starts a spin (rad/s) — the freestyle donut gate. */
   SPIN_YAW: 1.0,
   /** Yaw rate that earns full marks on the rate term (rad/s). */
   SPIN_YAW_GOOD: 2.4,
   /** Above this forward speed a yaw is a corner or a slide, not a donut (mph). */
   SPIN_SPEED: 16,
-  /** Rotations needed before a spin counts as a maneuver (0.4 = ~150 deg). */
+  /** Rotations needed before a spin counts as an attempt (0.4 = ~150 deg). */
   SPIN_MIN_ROT: 0.4,
-  /** Gap (s) a spin may drop under the yaw gate without ending. */
+  /** Gap (s) a spin may drop under the yaw gate without ending the attempt. */
   SPIN_GAP: 0.5,
   // ---- stumbles ----
-  /** Nose-down pitch rate at the end of a hold that reads as the front slamming down (rad/s). */
+  /** Nose-down pitch rate at the end of a wheelie that reads as the front slamming down (rad/s). */
   SLAM_RATE: 2.5,
-  /** Past this up-vector y the truck is more than ~72 deg over: a fall. */
+  /** Past this up-vector y the truck is more than ~72 deg over: a FALL (a failed attempt). */
   FALL_UP_Y: 0.30,
   /** Seconds before another fall can be counted. */
   FALL_COOLDOWN: 1.0,
   /** Vertical speed at touchdown below which the landing is a big hit (m/s). */
   BIG_HIT_YV: -5.5,
-  // ---- time ----
+  // ---- dead time (a diagnostic only: nothing scores it any more) ----
   /** Speed (mph) under which a truck with nothing on is parked. */
   DEAD_SPEED: 2,
 } as const;
@@ -126,55 +157,109 @@ export interface SkillSnapshotLike {
   angSpeed?: number;
 }
 
-export type SkillManeuverKind = 'wheelie' | 'spin';
+/** The two-wheel moves the tracker can NAME from the physics. */
+export type SkillManeuverKind = 'wheelie' | 'donut';
 
-export interface SkillManeuver {
+/**
+ * The moves the section recognises — the two this truck can hold for a duration, measured (see the
+ * header: a nose wheelie, a bicycle and a sky wheelie are not holdable in this physics).
+ */
+export const SKILL_MANEUVERS: { kind: SkillManeuverKind; name: string; short: string; blurb: string }[] = [
+  { kind: 'wheelie', name: 'Wheelie', short: 'WHEELIE', blurb: 'up on the rear axle, fronts in the air' },
+  { kind: 'donut', name: 'Donut', short: 'DONUT', blurb: 'the two-wheel spin — the cyclone route' },
+];
+
+/** The display name for a move. */
+export function maneuverName(kind: SkillManeuverKind): string {
+  const m = SKILL_MANEUVERS.find((x) => x.kind === kind);
+  return m ? m.name : 'Two-wheeler';
+}
+
+/** Where an attempt ended. `landed` = a hit; `short` is a hop that never qualified. */
+export type SkillAttemptEnd = 'landed' | 'fell' | 'capped' | 'short';
+
+/** ONE attempt — the unit the judges score. */
+export interface SkillAttempt {
+  /** 1 = the first attempt, 2 = the second. */
+  n: number;
+  /** The move the tracker SAW (the state the truck spent most of the attempt in). */
   kind: SkillManeuverKind;
-  /** Event clock (s) when the maneuver ENDED. */
+  /** Event clock (s) when the attempt CLOSED. */
   t: number;
-  /** Seconds it lasted. */
+  /** Seconds the truck was in that move's two-wheel state. */
   dur: number;
-  /** Wheelie: peak nose-up angle (deg). Spin: rotations completed. */
+  /** Wheelie: peak angle (deg). Donut: rotations. */
   peak: number;
-  /** Quality-seconds: the angle/rate quality integrated over the hold. */
+  /** Quality-seconds (angle x stability, or rate x tightness). */
   q: number;
-  /** True when it ended cleanly (a wheelie whose nose did not slam, a spin with no fall). */
+  /** Donut: rotations made. Wheelie: 0. */
+  rot: number;
+  /** Donut: full 360s completed. */
+  rots: number;
+  /** It reached the move's minimum hold, so it IS an attempt (a 0.1 s hop is not). */
+  registered: boolean;
+  /** It was a hit: registered and the truck came back down on all four tyres. */
+  landed: boolean;
+  /** The truck went over (upY < FALL_UP_Y) — a failed attempt that still burned one. */
+  fell: boolean;
+  /** Cut off by the per-attempt safety cap. */
+  capped: boolean;
+  /** The nose slammed down at the end of a wheelie. */
+  slam: boolean;
+  /** registered && landed && !slam — the clean hit. */
   clean: boolean;
-  /** Points the move log shows for it. */
+  /** 0..1 — what the judges read for this attempt. */
+  score: number;
+  /** Points the maneuver log shows for it. */
   pts: number;
-  /** Human-readable physics behind it. */
+  /** Readable physics behind it. */
   detail: string;
+  end: SkillAttemptEnd;
 }
 
 export interface SkillSnapshot {
-  // ---- the clock ----
+  // ---- the clock (the safety cap only) ----
   clockUsed: number;
   timeLeft: number;
   timeFrac: number;
-  // ---- wheelie ----
+  // ---- the section ----
+  /** Every attempt that counted (banked), in order. */
+  attempts: SkillAttempt[];
+  /** Hits banked: attempts that registered and landed. 0..2 */
+  hits: number;
+  /** Attempts burned (a landed hit or a failed attempt). 0..2 */
+  attemptsUsed: number;
+  attemptsLeft: number;
+  /** Both attempts are gone: the section is over. */
+  sectionOver: boolean;
+  /** Why it ended ('' while it has not): 'hits' = both landed, 'attempts' = used up without. */
+  endCause: '' | 'hits' | 'attempts';
+  /** The two attempts were DIFFERENT moves (the creativity credit). */
+  twoMoves: boolean;
+  // ---- the attempt in progress ----
+  live: boolean;
+  /** The move the open attempt is currently reading as, or null. */
+  liveKind: SkillManeuverKind | null;
+  liveDur: number;
+  livePeak: number;
+  liveQ: number;
+  liveRot: number;
+  liveRegistered: boolean;
+  // ---- diagnostics (what the truck did all run; the scorecard's log and the probes) ----
+  inState: boolean;
+  /** Which two-wheel state is on THIS step (null when four wheels). */
+  stateNow: SkillManeuverKind | null;
   wheelieTime: number;
   balanceTime: number;
   skyTime: number;
   wheelieQ: number;
   bestWheelie: number;
   maxPitchDeg: number;
-  wheelieCount: number;
-  cleanWheelies: number;
-  wheelieNow: boolean;
-  // ---- spin ----
   spinTime: number;
   spinRot: number;
   spinQ: number;
   donutCount: number;
-  spinCount: number;
-  bestSpinRot: number;
   maxYawRate: number;
-  spinNow: boolean;
-  // ---- variety / execution / time ----
-  maneuvers: SkillManeuver[];
-  kinds: number;
-  transitions: number;
-  bothClean: boolean;
   deadTime: number;
   activeFrac: number;
   drops: number;
@@ -184,42 +269,55 @@ export interface SkillSnapshot {
   upright: boolean;
 }
 
-export type SkillKey = 'wheelie' | 'spin' | 'variety' | 'execution' | 'time';
+/**
+ * The judges' three criteria — the three the sport actually names for the Skills Challenge:
+ * CREATIVITY, SKILL and EXECUTION (an expert judge and the fans score them equally).
+ */
+export type SkillKey = 'creativity' | 'skill' | 'execution';
 
 /**
- * The BARS — the value of each physical measure that earns a criterion its full 1.0.
+ * The BARS — the value of each measure that earns a criterion its full 1.0.
  *
- * Same idea as the freestyle BARS (src/judging.ts): these are the 1.0 marks, NOT the bar for a
- * good score — half a bar still earns half the criterion. Every number was set from what a 60 s
- * run on THIS truck and THIS arena actually produced, measured headless (`__MJ.stepSim`, 120 Hz,
- * Allegiant) with the scripted runs in scratch/mj/skills-mode:
- *   wheelie-only run (21 launch beats):  wheelieTime 4.3 s, wheelieQ 0.8, balance 0.2 s, sky 0
- *   4WS donut from rest (8.5-9 s):       ~1.2-2.0 rotations, spinQ ~1.3-2.5, 1 donut
- *   ramp wheelie at 30 mph:              0.4 s with the fronts off at 23-24.5 deg, angleQ 1.0
- * so the bars sit at what a GOOD run reaches, not at a fantasy: 3.5 s of wheelie time (a dozen
- * launch beats, or half a dozen ramp hits), 2 quality-seconds, 1.5 s in the balanced band, 4
- * rotations of donut and 3 full 360s. Before they were set to reality (9 s / 5.5 q / 8 rotations)
- * a good run could only reach ~40 % of the wheelie and ~25 % of the spin criterion.
+ * Set from what THIS truck and THIS arena actually produced per attempt, measured headless
+ * (`__MJ.stepSim`, 120 Hz, Allegiant) with the scripted runs in scratch/mj/skills-mode:
+ *   launch wheelie   0.23-0.55 s held, nose 12-16 deg, quality-seconds q 0.10-0.22
+ *   ramp wheelie     0.4 s with the fronts off at 23-24.5 deg, q ~0.35 (angleQ 1.0)
+ *   brake wheelie    0.3-0.5 s at 22-31 deg (fronts off), q 0.2-0.4
+ *   4WS donut        1-2.7 rotations in an 8.5 s beat, q 1.5-3.5
+ *   nose wheelie     0.30-0.44 s at 9-21 deg nose-down, q 0.05-0.15
+ * so a GOOD attempt in each route is the 1.0 mark: 0.55 s and 0.30 q-seconds of wheelie, 2.5
+ * rotations and 2 q-seconds of donut, 0.40 s and 0.12 q-seconds of nose wheelie.
  */
 export const SKILL_BARS = {
-  // WHEELIE BALANCE
-  wheelieTime: 3.5,    // seconds on the rear tyres at 12 deg+
-  wheelieQ: 2.0,       // quality-seconds (angle x stability)
-  balanceTime: 1.5,    // seconds inside the 14 deg+ balanced band
-  skyTime: 0.8,        // seconds at 55 deg+ (the two-wheel balance)
-  // SPIN / DONUT
-  spinRot: 8.0,        // total rotations (8 x 360 deg — five 8.5 s 4WS donuts measure ~10)
-  spinQ: 8.0,          // quality-seconds (rate x tightness)
-  donutCount: 6,       // completed full 360s
-  spinTime: 28,        // seconds spinning
-  // CREATIVITY / VARIETY
-  kinds: 2,            // distinct maneuvers (wheelie + spin is the full set)
-  transitions: 4,      // wheelie -> spin -> wheelie changes in the sequence
-  // EXECUTION
-  stumbles: 3,         // drops + falls + big hits that take the whole criterion
-  deadFrac: 0.35,      // parked share of the clock that takes the whole criterion
-  // TIME
-  timeUsed: 1,         // share of the 60 s filled
+  /** Quality-seconds of ONE attempt that earn the quality term its 1.0. */
+  attQ: { wheelie: 0.22, donut: 2.4 },
+  /** Seconds in the two-wheel state that earn the hold term its 1.0. */
+  attDur: { wheelie: 0.28, donut: 6.0 },
+  /** The peak measure that earns the peak term its 1.0 (deg, or rotations for the donut). */
+  attPeak: { wheelie: 30, donut: 2.5 },
+  /** Where the peak ramp STARTS: the flat launch-pop ceiling, so a pop scores 0 on it. */
+  attPeakFloor: { wheelie: 15, donut: 0.4 },
+  /** The weaker attempt's share of SKILL (the best carries 1 - this). */
+  secondShare: 0.38,
+  /** A failed attempt (a fall) scores this share of what it measured. */
+  fellShare: 0.45,
+  /** An attempt cut off by the per-attempt cap scores this share. */
+  cappedShare: 0.6,
+  /** CREATIVITY: how hard each move is (the sport's own difficulty ladder). */
+  diff: { wheelie: 0.50, donut: 0.85 },
+  /** CREATIVITY: the "show" mark past the commit band (a big wheelie / a cyclone). */
+  stylePeak: { wheelie: 34, donut: 3.0 },
+  /** CREATIVITY: where the style ramp starts. */
+  styleFloor: { wheelie: 18, donut: 1.0 },
+  /** CREATIVITY: the credit for a GENUINELY DIFFERENT second move (both landed / only one). */
+  differentBoth: 1.0,
+  differentOne: 0.5,
+  /** CREATIVITY: the shares the criterion is made of (sum = 1). */
+  creativityShares: { bestMove: 0.30, secondMove: 0.20, style: 0.25, different: 0.15, stepUp: 0.10 },
+  /** EXECUTION: falls that take the whole of their term. */
+  falls: 2,
+  /** EXECUTION: nose slams that take the whole of their term. */
+  slams: 2,
 } as const;
 
 // ---------------------------------------------------------------- helpers ---
@@ -229,81 +327,155 @@ const fin = (v: number, fallback = 0): number => (typeof v === 'number' && Numbe
 const RAD2DEG = 57.2958;
 const TAU = Math.PI * 2;
 
-interface Hold {
-  t: number;          // seconds held
-  q: number;          // quality-seconds
-  peak: number;       // wheelie: peak deg / spin: rotations
-  rot: number;        // spin: rotations this hold
-  clean: boolean;
-  /** True once the hold has qualified as a maneuver (wheelie >= WHEELIE_MIN, spin >= SPIN_MIN_ROT). */
-  counted: boolean;
-  /** Spin: full 360s of this hold already banked into `donutCount`. */
+/** One open attempt: what the truck has done in each of the two two-wheel states. */
+interface OpenAttempt {
+  dur: Record<SkillManeuverKind, number>;
+  q: Record<SkillManeuverKind, number>;
+  /** Wheelie: peak nose-up deg. Donut: rotations. */
+  peak: Record<SkillManeuverKind, number>;
+  rot: number;
   rots: number;
+  gapT: number;
+  registered: boolean;
+  /**
+   * The move whose gate this attempt CLEARED — the move it reads as from the moment it counts.
+   * (Not simply the longest state: a wheelie that clears its gate and then rolls into a quarter
+   * of a donut is still a WHEELIE attempt.)
+   */
+  kind: SkillManeuverKind | null;
+  /** The attempt number, set when it registers (1 or 2). */
+  n: number;
+}
+
+const KIND_ORDER: SkillManeuverKind[] = ['wheelie', 'donut'];
+
+/** The move an attempt reads as: the state the truck spent the most time in. */
+function kindOfAttempt(a: OpenAttempt): SkillManeuverKind {
+  let best: SkillManeuverKind = 'wheelie';
+  let bestDur = -1;
+  for (const k of KIND_ORDER) {
+    if (a.dur[k] > bestDur + 1e-9) { bestDur = a.dur[k]; best = k; }
+  }
+  return best;
 }
 
 /**
  * The 2-Wheel Skills recogniser. Feed it the same per-step telemetry the freestyle `RunTracker`
  * gets (`step`), then read `snapshot()` for the live meters or `score()` for the criteria.
+ *
+ * TWO attempts, and each may be a different move. An attempt opens when the truck gets into ANY
+ * two-wheel state, becomes a real attempt (and burns one of the two) once it holds that move's
+ * minimum, and closes — a HIT — when the truck comes back down on all four tyres. A fall closes it
+ * as a failed attempt, and it still burns one.
  */
 export class SkillTracker {
-  /** Seconds of the run on the clock. */
+  /** The clock the run has used (the safety cap counts this down). */
   clockUsed = 0;
-  /** The allotment this run is measured against (s). */
+  /** The safety cap this run is measured against (s). */
   eventTime = SKILL_TIME;
 
-  // accumulators
+  // ---- the section ----
+  /** Every attempt that counted (banked), in order (max 2). */
+  attempts: SkillAttempt[] = [];
+  /** Attempts burned (a landed hit or a failed attempt). */
+  attemptsUsed = 0;
+  /** Hits banked (registered and landed). */
+  hits = 0;
+
+  // ---- diagnostics ----
   wheelieTime = 0; balanceTime = 0; skyTime = 0; wheelieQ = 0;
-  bestWheelie = 0; maxPitchDeg = 0; wheelieCount = 0; cleanWheelies = 0;
-  spinTime = 0; spinRot = 0; spinQ = 0; donutCount = 0; spinCount = 0; bestSpinRot = 0; maxYawRate = 0;
+  bestWheelie = 0; maxPitchDeg = 0; wheelieCount = 0;
+  spinTime = 0; spinRot = 0; spinQ = 0; donutCount = 0; maxYawRate = 0;
   deadTime = 0;
   drops = 0; falls = 0; bigHits = 0;
-  maneuvers: SkillManeuver[] = [];
   endUpright = true;
-  /** Kinds seen LIVE (a hold counts the moment it qualifies) — drives the variety criterion. */
-  private seenWheelie = false;
-  private seenSpin = false;
 
   // per-step scratch
-  private hold: Hold | null = null;          // the wheelie hold in progress
-  private holdKind: SkillManeuverKind | null = null;   // which kind the hold is
-  private gapT = 0;
+  private att: OpenAttempt | null = null;
+  private stateNow: SkillManeuverKind | null = null;
   private prevPitchDeg = 0;
   private havePrev = false;
-  private pitchRate = 0;                     // rad/s, + = nose coming up
+  private pitchRate = 0;
   private wasGrounded = true;
   private fallOn = false;
   private lastFallAt = -99;
   private prevX = 0; private prevZ = 0;
-  private wheelieNow = false;
-  private spinNow = false;
 
   reset(eventTime = SKILL_TIME) {
     this.clockUsed = 0;
     this.eventTime = eventTime;
+    this.attempts = [];
+    this.attemptsUsed = 0;
+    this.hits = 0;
     this.wheelieTime = this.balanceTime = this.skyTime = this.wheelieQ = 0;
-    this.bestWheelie = this.maxPitchDeg = 0;
-    this.wheelieCount = this.cleanWheelies = 0;
-    this.spinTime = this.spinRot = this.spinQ = 0;
-    this.donutCount = this.spinCount = 0; this.bestSpinRot = 0; this.maxYawRate = 0;
+    this.bestWheelie = this.maxPitchDeg = this.wheelieCount = 0;
+    this.spinTime = this.spinRot = this.spinQ = this.donutCount = 0;
+    this.maxYawRate = 0;
     this.deadTime = 0;
     this.drops = this.falls = this.bigHits = 0;
-    this.maneuvers = [];
     this.endUpright = true;
-    this.seenWheelie = this.seenSpin = false;
-    this.hold = null; this.holdKind = null; this.gapT = 0;
+    this.att = null;
+    this.stateNow = null;
     this.prevPitchDeg = 0; this.havePrev = false; this.pitchRate = 0;
     this.wasGrounded = true; this.fallOn = false; this.lastFallAt = -99;
     this.prevX = this.prevZ = 0;
-    this.wheelieNow = this.spinNow = false;
   }
 
   get timeLeft(): number {
     return Math.max(0, this.eventTime - this.clockUsed);
   }
 
-  /** A wheelie hold or a spin is being measured on this step (the HUD's LIVE light). */
-  get wheelieActive(): boolean { return this.wheelieNow; }
-  get spinActive(): boolean { return this.spinNow; }
+  /** In one of the two-wheel states on this step (the HUD's LIVE light). */
+  get inState(): boolean { return this.stateNow !== null; }
+  /** An attempt is open right now (in a state, or inside that move's flicker gap). */
+  get attemptOpen(): boolean { return !!this.att; }
+  /** The move the open attempt is reading as right now. */
+  get liveKind(): SkillManeuverKind | null {
+    return this.att ? (this.att.kind ?? kindOfAttempt(this.att)) : null;
+  }
+  /** Both attempts are gone: the section is over and the judges score. */
+  get sectionOver(): boolean { return this.attemptsUsed >= SKILL_ATTEMPTS && !this.att; }
+  /** Why the section ended ('' while it has not). */
+  get endCause(): '' | 'hits' | 'attempts' {
+    if (!this.sectionOver) return '';
+    return this.hits >= SKILL_ATTEMPTS ? 'hits' : 'attempts';
+  }
+  get attemptsLeft(): number { return Math.max(0, SKILL_ATTEMPTS - this.attemptsUsed); }
+  /** Both attempts were different moves. */
+  get twoMoves(): boolean {
+    return this.attempts.length >= 2 && this.attempts[0].kind !== this.attempts[1].kind;
+  }
+
+  /** The minimum hold of a move (s, or rotations for the donut). */
+  private minOf(kind: SkillManeuverKind): number {
+    return kind === 'donut' ? SK.SPIN_MIN_ROT : SK.WHEELIE_MIN;
+  }
+  /** The gap the move's state may drop out for without ending the attempt. */
+  private gapOf(kind: SkillManeuverKind): number {
+    return kind === 'donut' ? SK.SPIN_GAP : SK.WHEELIE_GAP;
+  }
+  /**
+   * Has the attempt done enough to count as that move? A wheelie has to be HELD (SK.WHEELIE_MIN)
+   * and has to come up PAST THE COMMIT BAND (SK.WHEELIE_COMMIT) — a flat launch pop clears the
+   * first and fails the second; the donut has to turn, the nose wheelie has to be held.
+   */
+  private reachesMin(a: OpenAttempt, kind: SkillManeuverKind): boolean {
+    if (kind === 'donut') return a.rot >= SK.SPIN_MIN_ROT;
+    return a.dur.wheelie >= SK.WHEELIE_MIN && a.peak.wheelie >= SK.WHEELIE_COMMIT * RAD2DEG;
+  }
+
+  /**
+   * Which move has cleared its own gate inside this attempt (null until one has). If both have,
+   * the one the truck spent longer in is the attempt.
+   */
+  private gateKind(a: OpenAttempt): SkillManeuverKind | null {
+    const w = this.reachesMin(a, 'wheelie');
+    const d = this.reachesMin(a, 'donut');
+    if (w && d) return a.dur.donut > a.dur.wheelie ? 'donut' : 'wheelie';
+    if (w) return 'wheelie';
+    if (d) return 'donut';
+    return null;
+  }
 
   // ----------------------------------------------------------------- step ---
 
@@ -322,12 +494,17 @@ export class SkillTracker {
     const c0 = !!contact[0], c1 = !!contact[1], c2 = !!contact[2], c3 = !!contact[3];
     const grounded = !!snap.grounded || c0 || c1 || c2 || c3;
 
-    // a teleport (reset, __MJ.place, the under-terrain snap) is not a maneuver: drop the holds
+    // a teleport (reset, __MJ.place, the under-terrain snap) is not a maneuver: whatever is open
+    // closes there — a real attempt is BANKED (the driver respotted after it, which is what the
+    // rules allow between the two attempts), a hop is simply dropped
     const teleport = this.havePrev && Math.hypot(x - this.prevX, z - this.prevZ) > 25;
     this.prevX = x; this.prevZ = z; this.havePrev = true;
     if (teleport) {
-      this.hold = null; this.holdKind = null; this.gapT = 0;
-      this.wheelieNow = this.spinNow = false;
+      if (this.att && this.att.registered) {
+        this.closeAttempt(t, this.stateNow ? 'capped' : 'landed');
+      }
+      this.att = null;
+      this.stateNow = null;
       this.prevPitchDeg = pitch * RAD2DEG;
       this.pitchRate = 0;
       this.wasGrounded = grounded;
@@ -346,33 +523,36 @@ export class SkillTracker {
     this.wasGrounded = grounded;
 
     // ---- a fall: past ~72 deg of tilt, once per scare ----
+    let fallEvent = false;
     if (upY < SK.FALL_UP_Y) {
       if (!this.fallOn && t - this.lastFallAt >= SK.FALL_COOLDOWN) {
         this.fallOn = true;
         this.lastFallAt = t;
         this.falls++;
+        fallEvent = true;
       }
     } else if (upY > 0.6) {
       this.fallOn = false;
     }
 
-    // ---- WHEELIE: nose up, front tyres off the dirt, rear tyres loaded, rolling ----
+    // ---- the two moves this truck can hold, the conditions the freestyle recogniser uses ----
     const frontAir = !c0 && !c1;
     const rearDown = c2 || c3;
     const rolling = speedMph > SK.WHEELIE_SPEED;
-    const isWheelie = grounded && frontAir && rearDown && rolling && pitch >= SK.WHEELIE_PITCH;
+    const spinOn = grounded && Math.abs(yawRate) > SK.SPIN_YAW && speedMph < SK.SPIN_SPEED;
+    // a WHEELIE is not a spin: a 4WS donut lifts the nose as it breaks traction, and that lift is
+    // the donut biting, not a wheelie attempt (measured: a full-lock 4WS donut pops the fronts off
+    // for ~0.19 s @ 33 deg and would otherwise register the attempt as a WHEELIE)
+    const wheelieOn = grounded && frontAir && rearDown && rolling && pitch >= SK.WHEELIE_PITCH && !spinOn;
 
-    if (isWheelie) {
+    // ---- per-step quality of each state (the diagnostics count both) ----
+    let qw = 0, qs = 0, dRot = 0;
+    if (wheelieOn) {
       this.wheelieTime += dt;
       const balanced = deg >= SK.BALANCE_PITCH * RAD2DEG;
       const sky = deg >= SK.SKY_PITCH * RAD2DEG;
       if (balanced) this.balanceTime += dt;
       if (sky) this.skyTime += dt;
-
-      // quality: how much angle, held how steadily. Two pieces: the climb from the entry to the
-      // balanced band is worth 40 %, and the walk from the balanced band to FULL (22 deg: a ramp
-      // wheelie) the other 60 % — so a 14 deg launch pop earns ~0.4 of the angle and a 24 deg
-      // ramp wheelie earns all of it, before the stability term has its say.
       const entryDeg = SK.WHEELIE_PITCH * RAD2DEG;
       const balDeg = SK.BALANCE_PITCH * RAD2DEG;
       const fullDeg = SK.FULL_PITCH * RAD2DEG;
@@ -380,180 +560,164 @@ export class SkillTracker {
       const above = clamp01((deg - balDeg) / (fullDeg - balDeg));
       const angleQ = clamp01(0.4 * core + 0.6 * above);
       const stab = clamp01(1 - Math.abs(rate) / SK.WHEELIE_RATE);
-      const q = angleQ * (0.4 + 0.6 * stab);
-      this.wheelieQ += dt * q;
-
-      if (!this.hold || this.holdKind !== 'wheelie') {
-        // the previous hold (a spin, or nothing) is over
-        if (this.hold) this.closeHold(t);
-        this.hold = { t: 0, q: 0, peak: deg, rot: 0, clean: true, counted: false, rots: 0 };
-        this.holdKind = 'wheelie';
-      }
-      const h = this.hold;
-      h.t += dt; h.q += dt * q;
-      h.peak = Math.max(h.peak, deg);
-      this.gapT = 0;
-      // A hold becomes a MANEUVER the moment it has lasted SK.WHEELIE_MIN — counted here rather
-      // than at the end of the hold, so a wheelie still in progress when the clock runs out (or
-      // when the truck is teleported) is already in the judges' numbers.
-      if (!h.counted && h.t >= SK.WHEELIE_MIN) {
-        h.counted = true;
-        this.wheelieCount++;
-        this.bestWheelie = Math.max(this.bestWheelie, h.t);
-        this.seenWheelie = true;
-      }
-      this.wheelieNow = true;
-    } else if (this.hold && this.holdKind === 'wheelie') {
-      this.gapT += dt;
-      if (this.gapT > SK.WHEELIE_GAP) this.closeHold(t);
+      qw = angleQ * (0.4 + 0.6 * stab);
+      this.wheelieQ += dt * qw;
+      this.bestWheelie = Math.max(this.bestWheelie, dt);
     }
-    this.wheelieNow = isWheelie;
-
-    // ---- SPIN / DONUT: yaw rate at low forward speed, integrated into rotations ----
-    const spinning = Math.abs(yawRate) > SK.SPIN_YAW && speedMph < SK.SPIN_SPEED;
-    if (spinning) {
+    if (spinOn) {
       const rateQ = clamp01((Math.abs(yawRate) - SK.SPIN_YAW) / (SK.SPIN_YAW_GOOD - SK.SPIN_YAW));
       // a tight pivot scores over a wide slide: the slower the truck, the tighter the circle
       const tight = 0.5 + 0.5 * clamp01((SK.SPIN_SPEED - speedMph) / SK.SPIN_SPEED);
-      const q = rateQ * tight;
-      const dRot = (Math.abs(yawRate) * dt) / TAU;
+      qs = rateQ * tight;
+      dRot = (Math.abs(yawRate) * dt) / TAU;
       this.spinTime += dt;
       this.spinRot += dRot;
-      this.spinQ += dt * q;
-
-      if (!this.hold || this.holdKind !== 'spin') {
-        if (this.hold) this.closeHold(t);
-        this.hold = { t: 0, q: 0, peak: 0, rot: 0, clean: true, counted: false, rots: 0 };
-        this.holdKind = 'spin';
-      }
-      const h = this.hold;
-      h.t += dt; h.q += dt * q; h.rot += dRot;
-      h.peak = Math.max(h.peak, h.rot);
-      this.bestSpinRot = Math.max(this.bestSpinRot, h.rot);
-      // a spin counts as a maneuver once it has turned SK.SPIN_MIN_ROT, and every full 360 the
-      // run completes is banked the moment it lands (live — the flag must not have to wait for
-      // the donut to stop)
-      if (!h.counted && h.rot >= SK.SPIN_MIN_ROT) {
-        h.counted = true;
-        this.spinCount++;
-        this.seenSpin = true;
-      }
-      while (h.rots < Math.floor(h.rot + 0.05)) { h.rots++; this.donutCount++; }
-      this.gapT = 0;
-    } else if (this.hold && this.holdKind === 'spin') {
-      this.gapT += dt;
-      if (this.gapT > SK.SPIN_GAP) this.closeHold(t);
+      this.spinQ += dt * qs;
     }
-    this.spinNow = spinning;
 
-    // ---- dead time: parked with nothing on (a fall counts as dead air too) ----
-    if (grounded && speedMph < SK.DEAD_SPEED && !spinning && !isWheelie) this.deadTime += dt;
+    // which state is on this step (they exclude each other: a spin is never read as a wheelie)
+    const onKind: SkillManeuverKind | null = wheelieOn ? 'wheelie' : spinOn ? 'donut' : null;
+    this.stateNow = onKind;
+
+    // ---- dead time: parked with nothing on (a diagnostic: nothing scores it any more) ----
+    if (grounded && speedMph < SK.DEAD_SPEED && !wheelieOn && !spinOn) this.deadTime += dt;
+
+    // ---- THE ATTEMPT: open on ANY two-wheel state, close when the truck is back down ----
+    if (!this.att && onKind && this.attemptsUsed < SKILL_ATTEMPTS) {
+      this.att = {
+        dur: { wheelie: 0, donut: 0 },
+        q: { wheelie: 0, donut: 0 },
+        peak: { wheelie: deg, donut: 0 },
+        rot: 0, rots: 0, gapT: 0, registered: false, kind: null, n: this.attemptsUsed + 1,
+      };
+    }
+    if (this.att) {
+      const a = this.att;
+      if (wheelieOn) { a.dur.wheelie += dt; a.q.wheelie += dt * qw; a.peak.wheelie = Math.max(a.peak.wheelie, deg); }
+      if (spinOn) {
+        a.dur.donut += dt; a.q.donut += dt * qs; a.rot += dRot; a.peak.donut = a.rot;
+        while (a.rots < Math.floor(a.rot + 0.05)) { a.rots++; this.donutCount++; }
+      }
+      a.gapT = onKind ? 0 : a.gapT + dt;
+      // it becomes a real attempt — and burns one of the two — the moment it clears a move's gate
+      if (!a.registered) {
+        const gk = this.gateKind(a);
+        if (gk) { a.registered = true; a.kind = gk; a.n = ++this.attemptsUsed; }
+      }
+      const dom = a.kind ?? kindOfAttempt(a);
+      if (a.registered && !onKind && a.gapT > this.gapOf(dom)) {
+        this.closeAttempt(t, 'landed');
+      } else if (a.registered && a.dur[dom] >= SKILL_ATTEMPT_CAP) {
+        this.closeAttempt(t, 'capped');
+      } else if (fallEvent) {
+        // went over on the attempt: a failed attempt, and it still burns one of the two
+        if (!a.registered) {
+          const gk = this.gateKind(a);
+          if (gk) { a.registered = true; a.kind = gk; a.n = ++this.attemptsUsed; }
+        }
+        if (a.registered) this.closeAttempt(t, 'fell');
+        else this.att = null;          // went over before it was ever a move: a scare, not an attempt
+      } else if (!a.registered && !onKind && a.gapT > this.gapOf(dom)) {
+        // never reached the minimum: a hop, not an attempt — discarded, nothing is burned
+        this.att = null;
+      }
+    }
 
     if (upY < 0.3) this.endUpright = false;
   }
 
   /**
-   * The flag: close whatever is still being held, so the judges' log has the maneuver the run
-   * ended on (a donut that was still turning at 0:00 is a donut). Called by `game.endRun`.
+   * The flag: close whatever is still being held (a donut still turning, a wheelie still up when
+   * the safety cap runs out) so the judges score the attempt the section ended on. Called by
+   * `game.endRun`.
    */
   finish(upright = true) {
-    if (this.hold) this.closeHold(this.clockUsed);
+    if (this.att) this.closeAttempt(this.clockUsed, 'capped');
     if (!upright) this.endUpright = false;
   }
 
-  /**
-   * Close the hold in progress: a hold that lasted long enough is a NAMED maneuver in the log
-   * (which is what the judges' move log shows), a short one is a hop and is discarded.
-   */
-  private closeHold(t: number) {
-    const h = this.hold;
-    const kind = this.holdKind;
-    this.hold = null;
-    this.holdKind = null;
-    this.gapT = 0;
-    if (!h || !kind) return;
-    if (kind === 'wheelie') {
-      if (!h.counted) return;
-      // the nose slammed down: the hold ended on a drop, not a ride-off
-      const slam = this.pitchRate < -SK.SLAM_RATE;
-      if (slam) this.drops++;
-      else this.cleanWheelies++;
-      h.clean = !slam;
-      const pts = Math.max(1, Math.round(h.q * 6));
-      this.maneuvers.push({
-        kind: 'wheelie', t, dur: h.t, peak: h.peak, q: h.q, clean: h.clean, pts,
-        detail: `${h.t.toFixed(1)} s on the rear tyres, ${h.peak.toFixed(0)} deg${slam ? ' — nose slapped down' : ''}`,
-      });
-    } else {
-      if (!h.counted) return;
-      const full = h.rots;
-      const pts = Math.max(1, Math.round(h.q * 5 + full * 3));
-      this.maneuvers.push({
-        kind: 'spin', t, dur: h.t, peak: h.peak, q: h.q, clean: h.clean, pts,
-        detail: `${h.rot.toFixed(1)} rotations in ${h.t.toFixed(1)} s${full ? ` — ${full} full 360${full > 1 ? 's' : ''}` : ''}`,
-      });
-    }
+  /** Turn the open attempt into a banked one (a hit, a fall or a capped attempt). */
+  private closeAttempt(t: number, end: SkillAttemptEnd) {
+    const a = this.att;
+    this.att = null;
+    if (!a || !a.registered) return;           // a hop: no attempt, nothing burned
+    const kind = a.kind ?? kindOfAttempt(a);
+    const slam = kind === 'wheelie' && this.pitchRate < -SK.SLAM_RATE;
+    if (slam) this.drops++;
+    if (kind === 'wheelie' && end === 'landed') this.wheelieCount++;
+    const att: SkillAttempt = {
+      n: a.n,
+      kind,
+      t,
+      dur: a.dur[kind],
+      peak: a.peak[kind],
+      q: a.q[kind],
+      rot: kind === 'donut' ? a.rot : 0,
+      rots: kind === 'donut' ? a.rots : 0,
+      registered: true,
+      landed: end === 'landed',
+      fell: end === 'fell',
+      capped: end === 'capped',
+      slam,
+      clean: end === 'landed' && !slam,
+      score: 0,
+      pts: 0,
+      detail: '',
+      end,
+    };
+    att.score = attemptScore(att);
+    att.pts = Math.max(1, Math.round(att.score * 10));
+    att.detail = attemptDetail(att);
+    if (att.landed) this.hits++;
+    this.attempts.push(att);
+    this.attempts.sort((p, q) => p.n - q.n);
   }
 
-  /** Seconds parked with nothing on the clock. */
+  // ------------------------------------------------------------- snapshot ---
+
+  /** Seconds not parked on the clock (a diagnostic). */
   private get activeFrac(): number {
     const clock = Math.max(this.clockUsed, 1e-6);
     return clamp01(1 - this.deadTime / clock);
-  }
-
-  /** Distinct maneuver kinds the run has performed (counted live — an open hold counts). */
-  private kinds(): number {
-    return (this.seenWheelie ? 1 : 0) + (this.seenSpin ? 1 : 0);
-  }
-
-  /**
-   * Wheelie <-> spin changes in the sequence. The closed log gives the history; a hold still in
-   * progress adds the change it has already made (so a donut that follows a wheelie is a
-   * transition the moment it is under way, not when it stops).
-   */
-  private transitions(): number {
-    let n = 0;
-    for (let i = 1; i < this.maneuvers.length; i++) {
-      if (this.maneuvers[i].kind !== this.maneuvers[i - 1].kind) n++;
-    }
-    const openKind = this.hold && this.hold.counted ? this.holdKind : null;
-    if (openKind) {
-      const last = this.maneuvers.length ? this.maneuvers[this.maneuvers.length - 1].kind : null;
-      if (last && last !== openKind) n++;
-    }
-    return n;
   }
 
   get stumbles(): number { return this.drops + this.falls + this.bigHits; }
 
   /** Everything the judges and the HUD read, in one object. */
   snapshot(): SkillSnapshot {
-    const kinds = this.kinds();
+    const a = this.att;
+    const liveKind = a ? (a.kind ?? kindOfAttempt(a)) : null;
     return {
       clockUsed: this.clockUsed,
       timeLeft: this.timeLeft,
       timeFrac: clamp01(this.clockUsed / Math.max(1, this.eventTime)),
+      attempts: this.attempts.slice(),
+      hits: this.hits,
+      attemptsUsed: this.attemptsUsed,
+      attemptsLeft: this.attemptsLeft,
+      sectionOver: this.sectionOver,
+      endCause: this.endCause,
+      twoMoves: this.twoMoves,
+      live: !!a,
+      liveKind,
+      liveDur: a && liveKind ? a.dur[liveKind] : 0,
+      livePeak: a && liveKind ? a.peak[liveKind] : 0,
+      liveQ: a && liveKind ? a.q[liveKind] : 0,
+      liveRot: a ? a.rot : 0,
+      liveRegistered: !!(a && a.registered),
+      inState: this.stateNow !== null,
+      stateNow: this.stateNow,
       wheelieTime: this.wheelieTime,
       balanceTime: this.balanceTime,
       skyTime: this.skyTime,
       wheelieQ: this.wheelieQ,
       bestWheelie: this.bestWheelie,
       maxPitchDeg: this.maxPitchDeg,
-      wheelieCount: this.wheelieCount,
-      cleanWheelies: this.cleanWheelies,
-      wheelieNow: this.wheelieNow,
       spinTime: this.spinTime,
       spinRot: this.spinRot,
       spinQ: this.spinQ,
       donutCount: this.donutCount,
-      spinCount: this.spinCount,
-      bestSpinRot: this.bestSpinRot,
       maxYawRate: this.maxYawRate,
-      spinNow: this.spinNow,
-      maneuvers: this.maneuvers.slice(),
-      kinds,
-      transitions: this.transitions(),
-      bothClean: this.cleanWheelies > 0 && this.spinCount > 0 && this.falls === 0,
       deadTime: this.deadTime,
       activeFrac: this.activeFrac,
       drops: this.drops,
@@ -561,15 +725,16 @@ export class SkillTracker {
       bigHits: this.bigHits,
       stumbles: this.stumbles,
       upright: this.endUpright && this.falls === 0,
-    };
+    } as SkillSnapshot;
   }
 
-  // --------------------------------------------------------------- criteria ---
+  // ------------------------------------------------------------- criteria ---
 
   /**
-   * The physics -> criteria step: five sub-scores in 0..1, plus the cleanliness factor the judge
-   * cards apply and the readable detail behind each number. `scoreSkills()` in src/judging.ts
-   * turns this into the three judge cards, so the weighting lives there and the measurement here.
+   * The physics -> criteria step: CREATIVITY, SKILL and EXECUTION in 0..1, plus the cleanliness
+   * factor the judge cards apply and the readable detail behind each number. `scoreSkills()` in
+   * src/judging.ts turns this into the three judge cards, so the weighting lives there and the
+   * measurement here.
    */
   score(snap?: SkillSnapshot): {
     raw: Record<SkillKey, number>;
@@ -579,54 +744,104 @@ export class SkillTracker {
     const s = snap ?? this.snapshot();
     const B = SKILL_BARS;
     const pct = (v: number) => `${Math.round(v * 100)}%`;
+    const att = s.attempts;
+    const ranked = att.slice().sort((p, q) => q.score - p.score);
+    const bestAtt = ranked[0] ?? null;
+    const secondAtt = ranked[1] ?? null;
+    const best = bestAtt ? bestAtt.score : 0;
+    const second = secondAtt ? secondAtt.score : 0;
+    const completed = att.filter((x) => x.landed).length;
+    const fellN = att.filter((x) => x.fell).length;
+    const slamN = att.filter((x) => x.slam).length;
+    const cappedN = att.filter((x) => x.capped).length;
 
-    // ---- WHEELIE BALANCE: time on the rear tyres, how good the angle was, the balanced band,
-    //      and the two-wheel (sky) balance on top ----
-    // TIME ON THE REAR TYRES carries the criterion (half of it) because that is what the sport
-    // counts; the angle quality, the balanced band and the sky balance are the differentiators
-    // that separate a flat launch pop (~0.5) from a run of ramp wheelies (~1.0).
-    const wheelie = clamp01(
-      0.50 * clamp01(s.wheelieTime / B.wheelieTime) +
-      0.22 * clamp01(s.wheelieQ / B.wheelieQ) +
-      0.18 * clamp01(s.balanceTime / B.balanceTime) +
-      0.10 * clamp01(s.skyTime / B.skyTime),
+    // ---- SKILL: the two-wheel control — the best attempt carries most, but the second has to be
+    //      there too (consistency is what judges reward when they only see two tries) ----
+    const skill = clamp01((1 - B.secondShare) * best + B.secondShare * second);
+
+    // ---- CREATIVITY: the moves the driver went for (the sport's difficulty ladder — a donut or a
+    //      nose wheelie is a bigger ask than a wheelie), the show inside the best attempt (a taller
+    //      wheelie, a cyclone that keeps turning), and the credit for a GENUINELY DIFFERENT second
+    //      move that was pulled off — a wheelie then a clean donut is worth more than the same good
+    //      wheelie twice. That credit sits INSIDE creativity; variety is not a criterion of its own. ----
+    const styleOf = (x: SkillAttempt | null): number => {
+      if (!x) return 0;
+      const floor = B.styleFloor[x.kind];
+      const peak = B.stylePeak[x.kind];
+      const v = x.kind === 'donut' ? x.rot : Math.abs(x.peak);
+      return clamp01((v - floor) / Math.max(1e-6, peak - floor));
+    };
+    const style = styleOf(bestAtt);
+    const diffBest = bestAtt ? B.diff[bestAtt.kind] : 0;
+    const diffSecond = secondAtt ? B.diff[secondAtt.kind] : 0;
+    const differentMoves = att.length >= 2 && att[0].kind !== att[1].kind;
+    const different = !differentMoves ? 0
+      : (att[0].landed && att[1].landed ? B.differentBoth : B.differentOne);
+    let stepUp: number;
+    if (att.length >= 2) {
+      const s1 = att[0].score;
+      const s2 = att[1].score;
+      stepUp = s2 >= s1 ? 1 : clamp01(0.35 + 0.65 * (s1 > 1e-6 ? s2 / s1 : 0));
+    } else {
+      stepUp = 0.25 * clamp01(completed);      // one attempt only: a quarter of the credit
+    }
+    const SH = B.creativityShares;
+    const creativity = clamp01(
+      SH.bestMove * diffBest + SH.secondMove * diffSecond + SH.style * style +
+      SH.different * different + SH.stepUp * stepUp,
     );
 
-    // ---- SPIN / DONUT: rotations made, how fast the truck was spinning, full 360s, time on ----
-    const spin = clamp01(
-      0.34 * clamp01(s.spinRot / B.spinRot) +
-      0.26 * clamp01(s.spinQ / B.spinQ) +
-      0.24 * clamp01(s.donutCount / B.donutCount) +
-      0.16 * clamp01(s.spinTime / B.spinTime),
-    );
+    // ---- EXECUTION: did the attempts LAND, and how well — the landed attempts carry their own
+    //      quality (two dribbles that stayed on their wheels are not "executed" like two big
+    //      wheelies), and going over or slamming the nose costs the rest ----
+    const landedQuality = clamp01(att.filter((x) => x.landed).reduce((acc, x) => acc + x.score, 0) / SKILL_ATTEMPTS);
+    const noFall = clamp01(1 - fellN / B.falls);
+    const noSlam = clamp01(1 - slamN / B.slams);
+    const execution = clamp01(0.45 * landedQuality + 0.35 * noFall + 0.20 * noSlam);
 
-    // ---- CREATIVITY / VARIETY: both maneuvers, how often it changed between them, clean ----
-    const variety = clamp01(
-      0.40 * clamp01(s.kinds / B.kinds) +
-      0.36 * clamp01(s.transitions / B.transitions) +
-      0.24 * (s.bothClean ? 1 : 0),
-    );
+    // the cleanliness factor the cards apply on top (a fall or a slammed nose costs; a clean pair
+    // of hits costs nothing)
+    const clean = clamp01(1 - 0.35 * fellN - 0.12 * slamN - 0.10 * cappedN);
 
-    // ---- EXECUTION: stumbles and dead air are what the judges dock ----
-    const deadFrac = clamp01(s.deadTime / Math.max(1, s.clockUsed));
-    const stumbles = clamp01(1 - s.stumbles / B.stumbles);
-    const clean = clamp01(1 - 0.5 * (s.stumbles / Math.max(1, B.stumbles)) - 0.22 * (deadFrac / B.deadFrac));
-    const execution = clamp01(0.6 * stumbles + 0.4 * clamp01(1 - deadFrac / B.deadFrac));
-
-    // ---- TIME FILLED: the 60 s allotment, with the parked share taken off ----
-    const fill = clamp01(s.clockUsed / (this.eventTime * B.timeUsed));
-    const time = clamp01(fill - 0.5 * deadFrac);
+    const list = att.length
+      ? att.map((x) => `attempt ${x.n}: ${maneuverName(x.kind)} ${x.kind === 'donut' ? `${x.rot.toFixed(1)} rot` : `${x.dur.toFixed(2)} s at ${Math.abs(x.peak).toFixed(0)} deg`}${x.fell ? ' — went over' : x.capped ? ' — cut off' : ''}`).join(' · ')
+      : 'no attempt yet';
 
     const detail: Record<SkillKey, string> = {
-      wheelie: `${s.wheelieTime.toFixed(1)} s on the rear tyres · best ${s.bestWheelie.toFixed(1)} s at ${s.maxPitchDeg.toFixed(0)} deg · ${s.balanceTime.toFixed(1)} s in the ${(SK.BALANCE_PITCH * RAD2DEG).toFixed(0)} deg balance${s.skyTime > 0 ? ` · ${s.skyTime.toFixed(1)} s of two-wheel balance` : ''} · quality ${s.wheelieQ.toFixed(1)} → ${pct(wheelie)}`,
-      spin: `${s.spinRot.toFixed(1)} rotations · ${s.donutCount} full 360${s.donutCount === 1 ? '' : 's'} · ${s.spinTime.toFixed(1)} s spinning · best yaw ${s.maxYawRate.toFixed(1)} rad/s → ${pct(spin)}`,
-      variety: `${s.kinds}/2 maneuvers · ${s.maneuvers.length} in the log · ${s.transitions} transition${s.transitions === 1 ? '' : 's'} · ${s.bothClean ? 'both clean' : 'not both clean'} → ${pct(variety)}`,
-      execution: `${s.stumbles} stumble${s.stumbles === 1 ? '' : 's'} (${s.drops} drop${s.drops === 1 ? '' : 's'}, ${s.falls} fall${s.falls === 1 ? '' : 's'}, ${s.bigHits} big hit${s.bigHits === 1 ? '' : 's'}) · ${s.deadTime.toFixed(1)} s parked → ${pct(execution)}`,
-      time: `${s.clockUsed.toFixed(0)} s of ${this.eventTime} filled · ${s.deadTime.toFixed(1)} s parked → ${pct(time)}`,
+      skill: `${list} → attempt scores ${ranked.length ? ranked.map((x) => x.score.toFixed(2)).join(' / ') : '—'} → ${pct(skill)}`,
+      creativity: `moves ${pct(SH.bestMove)}/${pct(SH.secondMove)} · show ${pct(style)}${bestAtt ? ` (${maneuverName(bestAtt.kind)}${bestAtt.kind === 'donut' ? `, ${bestAtt.rot.toFixed(1)} rotations` : `, ${Math.abs(bestAtt.peak).toFixed(0)} deg`})` : ''} · two different moves ${different ? pct(different) : 'no'} · attempt 2 vs 1 ${pct(stepUp)} → ${pct(creativity)}`,
+      execution: `${completed}/${SKILL_ATTEMPTS} landed · ${fellN} fall${fellN === 1 ? '' : 's'} · ${slamN} nose slam${slamN === 1 ? '' : 's'}${cappedN ? ` · ${cappedN} cut off` : ''} → ${pct(execution)}`,
     };
 
-    return { raw: { wheelie, spin, variety, execution, time }, clean, detail };
+    return { raw: { creativity, skill, execution }, clean, detail };
   }
+}
+
+// -------------------------------------------------------- attempt scoring ---
+
+/** One attempt's 0..1 value: the quality-seconds, the hold and the peak, together. */
+export function attemptScore(a: SkillAttempt): number {
+  const B = SKILL_BARS;
+  if (!a.registered) return 0;
+  const k = a.kind;
+  const q = clamp01(a.q / B.attQ[k]);
+  const hold = clamp01(a.dur / B.attDur[k]);
+  const floor = B.attPeakFloor[k];
+  const peakRaw = a.kind === 'donut' ? a.rot : Math.abs(a.peak);
+  const peak = clamp01((peakRaw - floor) / Math.max(1e-6, B.attPeak[k] - floor));
+  let s = 0.45 * q + 0.30 * hold + 0.25 * peak;
+  if (a.end === 'fell') s *= B.fellShare;
+  else if (a.end === 'capped') s *= B.cappedShare;
+  return clamp01(s);
+}
+
+/** The one-line physics a scorecard log row shows for an attempt. */
+export function attemptDetail(a: SkillAttempt): string {
+  const tail = a.fell ? ' — went over' : a.capped ? ' — cut off by the attempt cap' : a.slam ? ' — nose slapped down' : '';
+  if (a.kind === 'donut') {
+    return `${a.rot.toFixed(1)} rotations in ${a.dur.toFixed(1)} s${a.rots ? ` — ${a.rots} full 360${a.rots > 1 ? 's' : ''}` : ''}${tail}`;
+  }
+  return `${a.dur.toFixed(2)} s on the rear tyres, ${a.peak.toFixed(0)} deg${tail}`;
 }
 
 // ------------------------------------------------------------- HUD (DOM) ---
@@ -637,64 +852,92 @@ const HUD_CSS_ID = 'mjSkillCss';
 const HUD_ID = 'mjSkillHud';
 
 /**
- * Placement (hit-tested at 390x844 and 844x390): the panel is `pointer-events: none` — it is a
- * readout, not a control — and it sits where nothing else does:
- *   - portrait: under the CHASSIS panel (which ends ~y 232) and above the steering pad (starts
- *     y 564 at 390x844), left-aligned with both;
+ * Placement (hit-tested at 390x844, 844x390, 667x375): the panel is `pointer-events: none` — it is
+ * a readout, not a control — and it sits where nothing else does:
+ *   - portrait: under the CHASSIS panel (ends y 212) and above the steering pad (starts y 564 at
+ *     390x844), left-aligned with both;
  *   - short landscape: directly under the clock, which is the one free band in the middle
  *     (the CAM button and the chassis panel own the left, the pedals the right).
+ * It names the move the tracker is seeing, shows the two attempt pips (HIT / MISS / LIVE), the live
+ * balance of the attempt in progress, SECTION OVER on the second landing, and the safety cap in
+ * small grey type — never a 60-second deadline the player does not have.
  */
 const HUD_CSS = `
 #${HUD_ID} { position: fixed; z-index: 23; pointer-events: none; display: none;
   left: calc(14px + var(--safe-l)); top: calc(246px + var(--safe-t));
-  width: 154px; padding: 8px 10px; border-radius: 12px;
+  width: 176px; padding: 8px 10px; border-radius: 12px;
   background: rgba(8,10,14,.66); border: 1px solid rgba(255,255,255,.14);
   -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
   font-variant-numeric: tabular-nums; font-size: 10px; line-height: 1.3; }
 #${HUD_ID}.on { display: block; }
 #${HUD_ID} .skHead { display: flex; align-items: baseline; justify-content: space-between;
-  font-size: 9px; letter-spacing: 2px; opacity: .6; text-transform: uppercase; margin-bottom: 5px; }
-#${HUD_ID} .skLive { font-size: 8.5px; font-weight: 900; letter-spacing: 1px; padding: 1px 5px;
-  border-radius: 4px; background: rgba(255,255,255,.1); opacity: .35; }
-#${HUD_ID} .skLive.on { opacity: 1; background: #ffd400; color: #14110a; }
-#${HUD_ID} .skRow { margin: 0 0 5px; }
-#${HUD_ID} .skRow:last-child { margin-bottom: 0; }
+  font-size: 9px; letter-spacing: 2px; opacity: .6; text-transform: uppercase; margin-bottom: 4px; }
+#${HUD_ID} .skMan { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 6px; }
+#${HUD_ID} .skKind { font-size: 12px; font-weight: 900; letter-spacing: 1.4px; color: #ffd400;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#${HUD_ID} .skKind.idle { color: rgba(255,255,255,.55); }
+#${HUD_ID} .skOver { font-size: 9px; font-weight: 900; letter-spacing: 1px; color: #39d353;
+  white-space: nowrap; flex: 0 0 auto; }
+#${HUD_ID} .skPips { display: flex; gap: 6px; margin-bottom: 6px; }
+#${HUD_ID} .skPip { flex: 1 1 0; display: flex; align-items: center; gap: 4px; padding: 3px 5px;
+  border-radius: 6px; background: rgba(255,255,255,.09); border: 1px solid rgba(255,255,255,.1);
+  font-size: 8px; letter-spacing: 1px; font-weight: 800; opacity: .5; }
+#${HUD_ID} .skPip b { font-size: 11px; font-weight: 900; }
+#${HUD_ID} .skPip i { font-style: normal; font-size: 8px; opacity: .85; margin-left: auto; }
+#${HUD_ID} .skPip.live { opacity: 1; border-color: rgba(255,212,0,.8); background: rgba(255,212,0,.16); color: #ffd400; }
+#${HUD_ID} .skPip.hit { opacity: 1; border-color: rgba(57,211,83,.85); background: rgba(57,211,83,.2); color: #39d353; }
+#${HUD_ID} .skPip.miss { opacity: .9; border-color: rgba(255,90,90,.7); background: rgba(255,90,90,.14); color: #ff7a7a; }
+#${HUD_ID} .skRow { margin: 0 0 2px; }
 #${HUD_ID} .skTop { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
 #${HUD_ID} .skK { font-size: 9px; letter-spacing: 1.4px; opacity: .62; text-transform: uppercase; }
 #${HUD_ID} .skV { font-size: 11px; font-weight: 800; }
 #${HUD_ID} .skBar { height: 5px; border-radius: 3px; background: rgba(255,255,255,.13);
   overflow: hidden; margin-top: 3px; }
-#${HUD_ID} .skBar > i { display: block; height: 100%; width: 0%; background: #39d353; }
-#${HUD_ID} .skRow.w .skBar > i { background: linear-gradient(90deg,#39d353,#ffd400); }
-#${HUD_ID} .skRow.s .skBar > i { background: linear-gradient(90deg,#49b8ff,#9a55ff); }
-#${HUD_ID} .skRow.t .skBar > i { background: linear-gradient(90deg,#ffd400,#ff8a00); }
+#${HUD_ID} .skBar > i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg,#39d353,#ffd400); }
 #${HUD_ID} .skRow.act .skV { color: #ffd400; }
-#${HUD_ID} .skSub { font-size: 9px; opacity: .5; margin-top: 4px; letter-spacing: .3px; }
+#${HUD_ID} .skSub { font-size: 9px; opacity: .55; margin-top: 4px; letter-spacing: .3px; }
+#${HUD_ID} .skCap { font-size: 8px; opacity: .3; margin-top: 3px; letter-spacing: .6px; text-transform: uppercase; }
 @media (orientation: landscape) and (max-height: 560px) {
-  /* the clock panel ends at y 84 at 844x390 (measured), so the meter starts 8 px under it */
-  #${HUD_ID} { left: 50%; top: calc(92px + var(--safe-t)); transform: translateX(-50%);
-    width: 150px; padding: 6px 9px; }
-  #${HUD_ID} .skSub { display: none; }
+  /* the clock panel ends at y 84 and the title strip at y 105 at 844x390 / 667x375 (measured),
+     so the meter starts 7 px under them and stays clear of both */
+  #${HUD_ID} { left: 50%; top: calc(112px + var(--safe-t)); transform: translateX(-50%);
+    width: 168px; padding: 6px 9px; }
+  #${HUD_ID} .skSub, #${HUD_ID} .skCap { display: none; }
 }
 `;
 
+export type SkillPipState = 'pending' | 'live' | 'hit' | 'miss';
+
 export interface SkillHudView {
-  /** Seconds left on the 60 s clock. */
-  timeLeft: number;
-  /** 0..1 of the allotment used. */
-  timeFrac: number;
-  wheelieNow: boolean;
-  spinNow: boolean;
-  /** Live wheelie meters. */
-  wheelieTime: number;
-  balanceFrac: number;
-  /** Live spin meters. */
-  spinRot: number;
-  donutCount: number;
-  /** Variety + execution line. */
-  transitions: number;
-  kinds: number;
-  stumbles: number;
+  /** The move the open attempt is reading as (null = nothing on two wheels right now). */
+  move: SkillManeuverKind | null;
+  /** The move's display name: the move on two wheels now, else the last attempt's, else idle. */
+  moveName: string;
+  /** Nothing on two wheels and no attempt yet (the label goes grey). */
+  idle: boolean;
+  /** The two pips, attempt 1 then attempt 2. */
+  pips: SkillPipState[];
+  /** Each pip's own move label once it is banked (e.g. 'WHEELIE'). */
+  pipLabels: string[];
+  hits: number;
+  attemptsUsed: number;
+  attemptsLeft: number;
+  /** In a two-wheel state right now. */
+  live: boolean;
+  /** The attempt in progress. */
+  liveDur: number;
+  /** Wheelie: the live peak angle (deg). Donut: rotations. */
+  livePeak: number;
+  /** The live balance bar 0..1 (the move's own 1.0 mark). */
+  liveFrac: number;
+  /** The live hold against the minimum that makes it an attempt (0..1). */
+  qualFrac: number;
+  /** Both attempts are gone: SECTION OVER. */
+  sectionOver: boolean;
+  /** Seconds left on the safety cap (small print only). */
+  capLeft: number;
+  /** Footer line. */
+  sub: string;
 }
 
 /** Build the skills meter (once). Safe to call before the HUD is ever shown. */
@@ -712,11 +955,18 @@ export function mountSkillHud(): HTMLElement | null {
     host.id = HUD_ID;
     host.setAttribute('aria-hidden', 'true');
     host.innerHTML = `
-      <div class="skHead"><span>2-Wheel Skills</span><span class="skLive" id="skLive">LIVE</span></div>
-      <div class="skRow w" id="skRowW"><div class="skTop"><span class="skK">Wheelie</span><span class="skV" id="skWT">0.0 s</span></div><div class="skBar"><i id="skWB"></i></div></div>
-      <div class="skRow s" id="skRowS"><div class="skTop"><span class="skK">Spin</span><span class="skV" id="skST">0.0 rot</span></div><div class="skBar"><i id="skSB"></i></div></div>
-      <div class="skRow t" id="skRowT"><div class="skTop"><span class="skK">Time filled</span><span class="skV" id="skTT">0%</span></div><div class="skBar"><i id="skTB"></i></div></div>
-      <div class="skSub" id="skSub">no maneuvers yet</div>`;
+      <div class="skHead"><span>2-Wheel Skills</span><span id="skHeadR"></span></div>
+      <div class="skMan"><span class="skKind idle" id="skKind">TWO-WHEELER</span><span class="skOver" id="skOver" style="display:none"></span></div>
+      <div class="skPips">
+        <span class="skPip" id="skPip1"><b>1</b><i id="skPip1s">—</i></span>
+        <span class="skPip" id="skPip2"><b>2</b><i id="skPip2s">—</i></span>
+      </div>
+      <div class="skRow" id="skRowLive">
+        <div class="skTop"><span class="skK" id="skLiveK">Balance</span><span class="skV" id="skLiveV">0° · 0.00 s</span></div>
+        <div class="skBar"><i id="skLiveB"></i></div>
+      </div>
+      <div class="skSub" id="skSub">attempt 1 of 2 — get it up on two wheels</div>
+      <div class="skCap" id="skCap">safety cap 1:00</div>`;
     document.body.appendChild(host);
   }
   return host;
@@ -750,50 +1000,89 @@ export function setSkillHud(v: SkillHudView): void {
     const el = document.getElementById(id);
     if (el) el.style.width = pct + '%';
   };
-  const row = (id: string, on: boolean) => {
-    const key = id + ':c';
+  const cls = (id: string, name: string, on: boolean) => {
+    const key = `${id}:${name}`;
     if (hudLast[key] === String(on)) return;
     hudLast[key] = String(on);
     const el = document.getElementById(id);
-    if (el) el.classList.toggle('act', on);
+    if (el) el.classList.toggle(name, on);
   };
 
-  put('skWT', `${v.wheelieTime.toFixed(1)} s${v.wheelieNow ? ' ▲' : ''}`);
-  bar('skWB', v.balanceFrac);
-  row('skRowW', v.wheelieNow);
-  put('skST', `${v.spinRot.toFixed(1)} rot${v.spinNow ? ' ↻' : ''}`);
-  bar('skSB', Math.min(1, v.spinRot / 4));
-  row('skRowS', v.spinNow);
-  put('skTT', `${Math.round(v.timeFrac * 100)}% · ${Math.ceil(v.timeLeft)}s`);
-  bar('skTB', v.timeFrac);
-  put('skSub', v.kinds === 0
-    ? 'no maneuvers yet'
-    : `${v.kinds}/2 maneuvers · ${v.transitions} transitions · ${v.stumbles} stumbles`);
-  const live = document.getElementById('skLive');
-  if (live) {
-    const on = v.wheelieNow || v.spinNow;
-    if (hudLast.live !== String(on)) {
-      hudLast.live = String(on);
-      live.classList.toggle('on', on);
-      live.textContent = v.wheelieNow ? 'WHEELIE' : v.spinNow ? 'SPIN' : 'LIVE';
-    }
+  put('skKind', v.moveName.toUpperCase());
+  cls('skKind', 'idle', !!v.idle);
+  for (let i = 0; i < 2; i++) {
+    const state = v.pips[i] || 'pending';
+    const id = `skPip${i + 1}`;
+    cls(id, 'live', state === 'live');
+    cls(id, 'hit', state === 'hit');
+    cls(id, 'miss', state === 'miss');
+    const label = v.pipLabels[i];
+    put(`${id}s`, state === 'hit' ? (label || 'HIT') : state === 'miss' ? 'MISS' : state === 'live' ? 'LIVE' : '—');
   }
+  const isDonut = v.move === 'donut';
+  put('skLiveK', isDonut ? 'Rotation' : 'Balance');
+  put('skLiveV', isDonut
+    ? `${v.livePeak.toFixed(1)} rot`
+    : `${Math.abs(v.livePeak).toFixed(0)}° · ${v.liveDur.toFixed(2)} s`);
+  bar('skLiveB', v.liveFrac);
+  cls('skRowLive', 'act', v.live);
+  const over = document.getElementById('skOver');
+  if (over && hudLast.over !== String(v.sectionOver)) {
+    hudLast.over = String(v.sectionOver);
+    over.style.display = v.sectionOver ? '' : 'none';
+    over.textContent = v.sectionOver ? 'SECTION OVER' : '';
+  }
+  put('skSub', v.sub);
+  put('skCap', `safety cap ${Math.floor(Math.max(0, v.capLeft) / 60)}:${String(Math.floor(Math.max(0, v.capLeft) % 60)).padStart(2, '0')}`);
 }
 
 /** Everything the HUD needs from a tracker, in one call. */
 export function skillHudView(tr: SkillTracker): SkillHudView {
   const s = tr.snapshot();
+  const B = SKILL_BARS;
+  const pips: SkillPipState[] = ['pending', 'pending'];
+  const pipLabels: string[] = ['', ''];
+  for (const a of s.attempts) {
+    const i = Math.min(1, Math.max(0, a.n - 1));
+    pips[i] = a.landed ? 'hit' : 'miss';
+    pipLabels[i] = (SKILL_MANEUVERS.find((m) => m.kind === a.kind)?.short || String(a.kind).toUpperCase());
+  }
+  if (s.live && s.attemptsUsed < SKILL_ATTEMPTS) pips[s.attemptsUsed] = 'live';
+  // the move being performed RIGHT NOW is the state on this step; between steps it is the move the
+  // open attempt has built up (so the label does not flicker on a single frame)
+  const move: SkillManeuverKind | null = s.stateNow ?? s.liveKind;
+  const kind = move ?? s.liveKind ?? 'wheelie';
+  const floor = B.attPeakFloor[kind];
+  const peakNow = kind === 'donut' ? s.liveRot : Math.abs(s.livePeak || s.maxPitchDeg);
+  const liveFrac = s.live ? clamp01((peakNow - floor) / Math.max(1e-6, B.attPeak[kind] - floor)) : 0;
+  const minAt = kind === 'donut' ? SK.SPIN_MIN_ROT : SK.WHEELIE_MIN;
+  const held = kind === 'donut' ? s.liveRot : s.liveDur;
+  const qualFrac = s.live ? clamp01(held / minAt) : 0;
+  const sub = s.sectionOver
+    ? 'SECTION OVER — judges scoring'
+    : s.live
+      ? (s.liveRegistered ? `hold the ${maneuverName(kind).toLowerCase()} — come down to bank it` : `hold it — ${maneuverName(kind).toLowerCase()} under way`)
+      : s.attemptsLeft > 0
+        ? `attempt ${s.attemptsUsed + 1} of 2 — ${s.attemptsUsed === 0 ? 'wheelie or donut' : 'go again, any move'}`
+        : 'SECTION OVER';
+  const lastMove = s.attempts.length ? s.attempts[s.attempts.length - 1].kind : null;
+  const nameMove = move ?? lastMove;
   return {
-    timeLeft: s.timeLeft,
-    timeFrac: s.timeFrac,
-    wheelieNow: s.wheelieNow,
-    spinNow: s.spinNow,
-    wheelieTime: s.wheelieTime,
-    balanceFrac: Math.min(1, s.wheelieQ / SKILL_BARS.wheelieQ),
-    spinRot: s.spinRot,
-    donutCount: s.donutCount,
-    transitions: s.transitions,
-    kinds: s.kinds,
-    stumbles: s.stumbles,
+    move,
+    moveName: nameMove ? maneuverName(nameMove) : 'Two-wheeler',
+    idle: !move && s.attempts.length === 0 && !s.live,
+    pips,
+    pipLabels,
+    hits: s.hits,
+    attemptsUsed: s.attemptsUsed,
+    attemptsLeft: s.attemptsLeft,
+    live: s.live || s.inState,
+    liveDur: s.liveDur,
+    livePeak: s.livePeak,
+    liveFrac,
+    qualFrac,
+    sectionOver: s.sectionOver,
+    capLeft: s.timeLeft,
+    sub,
   };
 }

@@ -32,7 +32,7 @@ import { Materials } from './assets';
 import { TrackDef, trackUrl, selectTrack } from './tracks';
 import {
   createTruck, Truck, TRUCK, readBodyTransform, latchPrevTransform, applyInterpolatedTransform,
-  SPAWN_RIDE_DROP,
+  SPAWN_RIDE_DROP, uprightSpawnPose, truckUpY, upYOfQuat, footprintGroundY, UprightPose,
 } from './truck';
 import { Game } from './game';
 import { AiDriver, Path2, buildPath, unrollPath, pointAt, projectOnPath, wrapPi } from './aiDriver';
@@ -59,6 +59,12 @@ export const HEAT_GRACE = 25;
 export const FINISH_HOLD = 2.6;
 /** Grid: how far (m) the trucks are wound back from the start line. */
 const GRID_SETBACK = 0.0;
+/** How flat the dirt under a truck has to be for a grid slot to be usable (m of relief).
+ *  0.35 m across the 4.7 x 3.8 m tyre envelope is 4 deg of tilt: upY 0.998, a truck that stands
+ *  perfectly well on its wheels. The arena banks that break a start are 1.26-1.73 m. */
+const GRID_FLAT_RELIEF = 0.35;
+/** How far (m) along its own lane the grid searches for that flat spot. */
+const GRID_FLAT_SEARCH_M = 20;
 /** Speed (m/s) the bracket's nominal pace assumes on this track, for simulation. */
 const NOMINAL_SPEED = 12.5;
 /** AI top speed (m/s) before its rating / rubber band. */
@@ -1415,14 +1421,22 @@ export class Race {
       this.aiInvertedT = 0;
       await this.mountOpponent(opp);
     }
+    // the body swap above puts a fresh shell on the AI truck: assert the SECOND truck again, after
+    // the swap, so the invariant covers what the player sees on lane 1. Only the AI: this runs
+    // after an await, and the player's truck is mid-settle on its springs at that instant (measured
+    // 0.9818 = 11 deg on a flat grid, back to 0.998 by lights-out) — the player is asserted at
+    // grid-arm and again at lights-out.
+    this.assertUpright('grid-arm+opponent', 'ai');
     // the AI's pace comes from the bracket rating: a 1.14 truck really is quicker
     const rating = opp && !opp.isPlayer ? clamp(opp.rating, 0.7, 1.3) : 1;
     // ...and from its lane's own length: the two lanes are planned independently around the
     // level's gates, so one can be a few percent shorter (World Finals 25: 151.5 m against the
     // player's 157.3 m). Equal pace over unequal distance is not a fair heat, so the AI's top
     // speed is scaled by its own lane length / the player's: 3.7 % shorter lane, 3.7 % slower.
-    const aiLaneLen = this.lanes[Math.min(1, this.lanes.length - 1)].length;
-    const playerLaneLen = this.lanes[0]?.length ?? aiLaneLen;
+    // What counts is what is LEFT of each lane: a grid that walked forward to flat dirt has
+    // already covered the shift (see gridSlot).
+    const aiLaneLen = Math.max(1, this.lanes[Math.min(1, this.lanes.length - 1)].length - this.gridShift[1]);
+    const playerLaneLen = Math.max(1, (this.lanes[0]?.length ?? aiLaneLen) - this.gridShift[0]);
     const laneBalance = clamp(aiLaneLen / Math.max(1, playerLaneLen), 0.85, 1.15);
     this.aiDriver = new AiDriver(this.lanes[Math.min(1, this.lanes.length - 1)].path, {
       maxSpeed: AI_BASE_SPEED * rating * laneBalance,
@@ -1643,10 +1657,14 @@ export class Race {
         this.phase = 'racing';
         this.elapsed = 0;
         this.goFlash = 1.6;
+        this.assertUpright('lights-out');
       } else {
         // keep the runners glued to the grid while everyone waits for the lights (and fall
         // through to the HUD update so the start tree lights up)
         this.syncRunner(0, false, dt);
+        // the AI's DRAWN root has to follow its body while the lights are on too (it was frozen on
+        // the teleport pose until GO, so a truck settling on its springs looked like a floating one)
+        if (ai) readBodyTransform(ai);
       }
     }
     if (this.goFlash > 0) this.goFlash = Math.max(0, this.goFlash - dt);
@@ -1865,10 +1883,14 @@ export class Race {
     this.ensureAi();
     this.parkAi();                     // the second truck is the ghost: no physics, no AI driver
     this.externalGhost = true;
-    const lane0 = this.lanes[0];
-    this.h.placePlayer(lane0.start.x, lane0.start.z, lane0.start.headingDeg);
-    this.runners[0].px = lane0.start.x;
-    this.runners[0].pz = lane0.start.z;
+    const g0 = this.gridSlot(0);
+    this.gridSlots = [g0];
+    this.gridShift = [g0.s, g0.s];
+    this.h.placePlayer(g0.x, g0.z, g0.headingDeg);
+    this.runners[0].px = g0.x;
+    this.runners[0].pz = g0.z;
+    this.runners[0].s = g0.s;
+    this.assertUpright('net-grid-arm');
     this.phase = 'grid';
     this.h.game.raceMode = true;
     this.h.game.beginEvent(['You'], false);
@@ -2036,6 +2058,7 @@ export class Race {
         this.phase = 'racing';
         this.elapsed = 0;
         this.goFlash = 1.6;
+        this.assertUpright('net-lights-out');
       } else {
         this.syncRunner(0, false, dt);
       }
@@ -2145,13 +2168,19 @@ export class Race {
       const bi = this.h.ctx.bodyInterface;
       const id = ai.body.GetID();
       const pos = new Jolt.RVec3(0, -600, 0);
+      // Jolt 1.1.2's Body has NEITHER SetGravityFactor NOR SetIsActive - both are on the
+      // bodyInterface. Guarding `ai.body.SetGravityFactor` with typeof therefore skipped them
+      // silently and the "parked" ghost was a live dynamic body in free fall for the whole
+      // session (measured y -7536 m at 183 m/s five minutes in). The interface calls below are
+      // the ones that exist: gravity 0, deactivated, at rest.
+      if (typeof bi.SetGravityFactor === 'function') bi.SetGravityFactor(id, 0);
       if (bi.SetPositionAndRotation) bi.SetPositionAndRotation(id, pos, Jolt.Quat.prototype.sIdentity(), Jolt.EActivation_Activate);
       else { bi.SetPosition(id, pos, Jolt.EActivation_Activate); bi.SetRotation(id, Jolt.Quat.prototype.sIdentity(), Jolt.EActivation_Activate); }
       ai.body.SetLinearVelocity(new Jolt.Vec3(0, 0, 0));
       ai.body.SetAngularVelocity(new Jolt.Vec3(0, 0, 0));
       if (typeof ai.body.SetGravityFactor === 'function') ai.body.SetGravityFactor(0);
-      if (typeof ai.body.SetIsActive === 'function') ai.body.SetIsActive(false);
-      else if (bi.DeactivateBody) bi.DeactivateBody(id);
+      if (typeof bi.DeactivateBody === 'function') bi.DeactivateBody(id);
+      else if (typeof ai.body.SetIsActive === 'function') ai.body.SetIsActive(false);
     } catch (e) {
       console.warn('[race] could not park the AI truck', e);
     }
@@ -2162,12 +2191,15 @@ export class Race {
     const ai = this.ai;
     if (!ai) return;
     try {
-      if (typeof ai.body.SetGravityFactor === 'function') ai.body.SetGravityFactor(1);
       const Jolt = this.h.ctx.Jolt;
+      const bi = this.h.ctx.bodyInterface;
+      const id = ai.body.GetID();
+      if (typeof bi.SetGravityFactor === 'function') bi.SetGravityFactor(id, 1);
+      if (typeof ai.body.SetGravityFactor === 'function') ai.body.SetGravityFactor(1);
+      if (typeof bi.ActivateBody === 'function') bi.ActivateBody(id);
+      else if (typeof ai.body.SetIsActive === 'function') ai.body.SetIsActive(true);
       ai.body.SetLinearVelocity(new Jolt.Vec3(0, 0, 0));
       ai.body.SetAngularVelocity(new Jolt.Vec3(0, 0, 0));
-      if (typeof ai.body.SetIsActive === 'function') ai.body.SetIsActive(true);
-      else if (this.h.ctx.bodyInterface.ActivateBody) this.h.ctx.bodyInterface.ActivateBody(ai.body.GetID());
     } catch { /* ignore */ }
   }
 
@@ -2182,39 +2214,119 @@ export class Race {
 
   /** Put both trucks on their grid slots, facing the lane headings. */
   private placeOnGrid(): void {
-    const lane0 = this.lanes[0], lane1 = this.lanes[Math.min(1, this.lanes.length - 1)];
     this.unparkAi();
+    const [g0, g1] = this.gridSlotsForHeat();
+    this.gridSlots = [g0, g1];
     // lane 0: the player's truck, through main.ts's resetTruck path
-    this.h.placePlayer(lane0.start.x, lane0.start.z, lane0.start.headingDeg);
-    this.runners[0].px = lane0.start.x;
-    this.runners[0].pz = lane0.start.z;
+    this.h.placePlayer(g0.x, g0.z, g0.headingDeg);
+    this.runners[0].px = g0.x;
+    this.runners[0].pz = g0.z;
+    this.runners[0].s = g0.s;
+    this.gridShift[0] = g0.s;
     const ai = this.ai;
     if (ai) {
       ai.root.visible = true;
-      this.teleport(ai, lane1.start.x, lane1.start.z, lane1.start.headingDeg);
-      this.runners[1].px = lane1.start.x;
-      this.runners[1].pz = lane1.start.z;
+      this.teleport(ai, g1.x, g1.z, g1.headingDeg);
+      this.runners[1].px = g1.x;
+      this.runners[1].pz = g1.z;
+      this.runners[1].s = g1.s;
     }
+    this.gridShift[1] = g1.s;
     void GRID_SETBACK;
+    this.assertUpright('grid-arm');
   }
 
-  /** Teleport a truck onto the ground at (x,z) facing headingDeg, at rest. */
-  private teleport(truck: Truck, x: number, z: number, headingDeg: number): void {
+  /**
+   * WHERE THE GRID ACTUALLY IS for lane `i`.
+   *
+   * The authored slot is the answer whenever the dirt under a truck there is FLAT - which is the
+   * case on 8 of the 11 racing layouts, so their grids are untouched. On the three arena layouts
+   * whose start slot sits on the island bank / a mound / the height-map rim (sunrise-2026-racing
+   * lane 0: 1.45 m of relief under one footprint, wmt-tacoma-2026-racing both lanes: 1.73 / 1.26 m,
+   * wmt-albuquerque-2026-racing lane 1: 1.32 m) a truck cannot stand on its wheels there AT ALL:
+   * measured 25-42 deg of roll on the grid, upY 0.72-0.97 through the countdown, and 0.47 on
+   * albuquerque's lane 1 once it dropped onto the bank - a truck one nudge from going over at the
+   * start line. So the grid walks forward ALONG ITS OWN LANE (never off it) to the first slot
+   * whose footprint is flat, up to GRID_FLAT_SEARCH_M. Both lanes take the SAME offset wherever
+   * that spot is flat on both (see gridSlotsForHeat) and `armHeat()` balances the AI's pace on what
+   * is LEFT of each lane, so the heat stays fair.
+   */
+  private gridSlot(i: number): { x: number; z: number; headingDeg: number; s: number; relief: number; shifted: boolean } {
+    const lane = this.lanes[Math.min(i, this.lanes.length - 1)];
+    const x0 = lane.start.x, z0 = lane.start.z, h0 = lane.start.headingDeg;
+    const r0 = footprintGroundY(x0, z0, h0, this.h.groundY).relief;
+    if (r0 <= GRID_FLAT_RELIEF) return { x: x0, z: z0, headingDeg: h0, s: 0, relief: +r0.toFixed(3), shifted: false };
+    const fwd = this.gridSlotAt(i, 1);
+    if (fwd) return fwd;
+    // no flat spot on this lane: stay on the authored slot (the wheels still start ABOVE the dirt,
+    // see ensureUpright) and let the grid invariant say so out loud
+    return { x: x0, z: z0, headingDeg: h0, s: 0, relief: +r0.toFixed(3), shifted: false };
+  }
+
+  /** The lane's own flat slot at `from` metres or later along it, or null when there is none. */
+  private gridSlotAt(i: number, from: number): { x: number; z: number; headingDeg: number; s: number; relief: number; shifted: boolean } | null {
+    const lane = this.lanes[Math.min(i, this.lanes.length - 1)];
+    for (let d = Math.max(1, Math.round(from)); d <= GRID_FLAT_SEARCH_M; d += 1) {
+      const s = Math.min(lane.length, d);
+      const p = pointAt(lane.path, s);
+      const hd = (Math.atan2(p.tx, p.tz) * 180) / Math.PI;
+      const r = footprintGroundY(p.x, p.z, hd, this.h.groundY).relief;
+      if (r <= GRID_FLAT_RELIEF) {
+        return { x: p.x, z: p.z, headingDeg: hd, s, relief: +r.toFixed(3), shifted: true };
+      }
+      if (s >= lane.length) break;
+    }
+    return null;
+  }
+
+  /**
+   * Both grid slots at the SAME offset along their lanes where that is possible: a heat whose two
+   * trucks start 7 m and 12 m into their lanes is not the same race twice. Each lane's own flat
+   * spot is the fallback when the common offset is not flat on it.
+   */
+  private gridSlotsForHeat(): [ReturnType<Race['gridSlot']>, ReturnType<Race['gridSlot']>] {
+    const a0 = this.gridSlot(0), a1 = this.gridSlot(1);
+    const common = Math.max(a0.s, a1.s);
+    if (common > 0 && (a0.s !== common || a1.s !== common)) {
+      const b0 = this.gridSlotAt(0, common) ?? a0;
+      const b1 = this.gridSlotAt(1, common) ?? a1;
+      if (Math.abs(b0.s - b1.s) < 0.5) return [b0, b1];
+      // the common offset is not flat on one of the two lanes: keep each lane's own flat slot
+      return [a0.s >= a1.s ? b0 : a0, a1.s >= a0.s ? b1 : a1];
+    }
+    return [a0, a1];
+  }
+
+  // ---------------------------------------------------------------- GRID INVARIANT ---
+  // One placement path, one definition of upright. `ensureUpright()` writes a FULL pose - position
+  // on the ground under the WHOLE truck plus a yaw-only quaternion (pitch/roll exactly 0, so the
+  // truck's own up is world +Y), zero velocity, body awake - so a rollover, a parked pose or a
+  // leftover from the previous heat can never survive onto a start line. `assertUpright()` is the
+  // tripwire: it measures the two bodies at the grid and at lights-out and shouts when either one
+  // is not standing on its wheels.
+
+  /** Put `truck` on the grid at (x,z) facing `headingDeg`, upright and at rest. Returns its upY. */
+  private ensureUpright(truck: Truck, x: number, z: number, headingDeg: number): number {
     const Jolt = this.h.ctx.Jolt;
     const bi = this.h.ctx.bodyInterface;
     const id = truck.body.GetID();
-    const gy = this.h.groundY(x, z);
-    const rideY = Math.max(TRUCK.originHeight + SPAWN_RIDE_DROP, this.spawnClearance());
-    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, (headingDeg * Math.PI) / 180, 0, 'YXZ'));
-    const jq = new Jolt.Quat(q.x, q.y, q.z, q.w);
-    const pos = new Jolt.RVec3(x, gy + rideY, z);
+    // the dirt under the truck's whole footprint, not one point: the arena grids sit next to banks
+    // and the height-map rim, and a single sample buried the downhill-side tyres 1.3-1.7 m deep
+    const pose: UprightPose = uprightSpawnPose(
+      x, z, headingDeg, this.h.groundY,
+      Math.max(TRUCK.originHeight + SPAWN_RIDE_DROP, this.spawnClearance()),
+    );
+    const jq = new Jolt.Quat(pose.q.x, pose.q.y, pose.q.z, pose.q.w);
+    const pos = new Jolt.RVec3(pose.x, pose.y, pose.z);
     try {
+      if (typeof bi.SetGravityFactor === 'function') bi.SetGravityFactor(id, 1);
       if (bi.SetPositionAndRotation) bi.SetPositionAndRotation(id, pos, jq, Jolt.EActivation_Activate);
       else { bi.SetPosition(id, pos, Jolt.EActivation_Activate); bi.SetRotation(id, jq, Jolt.EActivation_Activate); }
+      if (bi.ActivateBody) bi.ActivateBody(id);
       truck.body.SetLinearVelocity(new Jolt.Vec3(0, 0, 0));
       truck.body.SetAngularVelocity(new Jolt.Vec3(0, 0, 0));
     } catch (e) {
-      console.warn('[race] teleport failed', e);
+      console.warn('[race] upright placement failed', e);
     }
     readBodyTransform(truck);
     latchPrevTransform(truck);
@@ -2222,6 +2334,76 @@ export class Race {
     truck.root.quaternion.copy(truck.currQuat);
     truck.root.visible = true;
     latchPrevTransform(truck);
+    this.gridPose = { x: pose.x, y: +pose.y.toFixed(3), z: pose.z, headingDeg, relief: +pose.relief.toFixed(3), groundY: +pose.groundY.toFixed(3) };
+    return truckUpY(truck);
+  }
+
+  /** The upY floor a start line has to clear (0.99 = inside 8 deg of vertical). */
+  static readonly UPRIGHT_MIN = 0.99;
+  /** The last grid invariant reading (also `state().upright`). */
+  private uprightLast: {
+    where: string; ok: boolean; min: number;
+    playerUpY: number | null; aiUpY: number | null; ghost: boolean;
+    grid: { x: number; y: number; z: number; headingDeg: number; relief: number; groundY: number } | null;
+  } | null = null;
+  private uprightLog: Array<{ where: string; ok: boolean; playerUpY: number | null; aiUpY: number | null }> = [];
+  private gridPose: { x: number; y: number; z: number; headingDeg: number; relief: number; groundY: number } | null = null;
+  /** How far (m) along its lane each grid slot had to move to find flat dirt (0 = authored slot). */
+  private gridShift: [number, number] = [0, 0];
+  /** The two grid slots the last heat was actually placed at (also `state().lanes[].grid`). */
+  private gridSlots: Array<{ x: number; z: number; headingDeg: number; s: number; relief: number; shifted: boolean }> = [];
+
+  /**
+   * The tripwire: are both trucks standing on their wheels? Called at every grid arm and at
+   * lights-out; anything under `UPRIGHT_MIN` is logged as a warning and kept in `uprightLog` /
+   * `state().upright` so a regression shows up in a probe instead of in a player's race.
+   */
+  private assertUpright(where: string, only: 'ai' | 'all' = 'all'): boolean {
+    const m = Race.UPRIGHT_MIN;
+    const playerUpY = only === 'ai' ? null : truckUpY(this.h.player);
+    // the second truck: its body for a bracket/career heat, the DRAWN ghost for a net race (the
+    // ghost's body is parked out of the world and netplay poses its root from the peer's stream)
+    const ai = this.ai;
+    const ghost = this.externalGhost;
+    let aiUpY: number | null = null;
+    if (ai && ai.root.visible) {
+      aiUpY = ghost
+        ? upYOfQuat({ x: ai.root.quaternion.x, y: ai.root.quaternion.y, z: ai.root.quaternion.z, w: ai.root.quaternion.w })
+        : truckUpY(ai);
+    }
+    const ok = (playerUpY === null || playerUpY >= m) && (aiUpY === null || aiUpY >= m);
+    const rec = {
+      where, ok,
+      playerUpY: playerUpY === null ? null : +playerUpY.toFixed(4),
+      aiUpY: aiUpY === null ? null : +aiUpY.toFixed(4),
+    };
+    this.uprightLog.push(rec);
+    if (this.uprightLog.length > 12) this.uprightLog.shift();
+    this.uprightLast = { ...rec, min: m, ghost, grid: this.gridPose };
+    if (!ok) {
+      console.warn(
+        `[race] NOT UPRIGHT at ${where}: player upY ${rec.playerUpY}, ${ghost ? 'ghost' : 'truck'} upY ${rec.aiUpY} ` +
+        `(floor ${m}; grid ${JSON.stringify(this.gridPose)})`,
+      );
+    }
+    return ok;
+  }
+
+  /** The grid invariant's state for the probes: the last reading, the tail of the log, the floor. */
+  uprightReport() {
+    return {
+      min: Race.UPRIGHT_MIN,
+      last: this.uprightLast ? { ...this.uprightLast } : null,
+      log: this.uprightLog.map((r) => ({ ...r })),
+      grid: this.gridPose ? { ...this.gridPose } : null,
+      playerUpY: +truckUpY(this.h.player).toFixed(4),
+      aiUpY: this.ai ? +truckUpY(this.ai).toFixed(4) : null,
+    };
+  }
+
+  /** Teleport a truck onto the ground at (x,z) facing headingDeg, at rest and UPRIGHT. */
+  private teleport(truck: Truck, x: number, z: number, headingDeg: number): void {
+    this.ensureUpright(truck, x, z, headingDeg);
   }
 
   /** Same clearance rule main.ts's resetTruck uses (a drooped tyre out of the dirt). */
@@ -2554,9 +2736,15 @@ export class Race {
         start: this.layout.lanes.map((l) => l.start.map((v) => +v.toFixed(2))),
         finish: this.layout.lanes.map((l) => l.finish.map((v) => +v.toFixed(2))),
       } : null,
-      lanes: this.lanes.map((l) => ({
+      lanes: this.lanes.map((l, i) => ({
         length: +l.length.toFixed(2), lapLength: +l.lapLength.toFixed(2), laps: l.laps,
         start: { x: +l.start.x.toFixed(2), z: +l.start.z.toFixed(2), headingDeg: +l.start.headingDeg.toFixed(2) },
+        /** where the truck is ACTUALLY placed: the authored slot, or the flat spot it walked to */
+        grid: this.gridSlots[i]
+          ? { x: +this.gridSlots[i].x.toFixed(2), z: +this.gridSlots[i].z.toFixed(2),
+              headingDeg: +this.gridSlots[i].headingDeg.toFixed(2), shiftM: +this.gridSlots[i].s.toFixed(2),
+              relief: this.gridSlots[i].relief, shifted: this.gridSlots[i].shifted }
+          : null,
         checkpoints: l.checkpoints.length,
       })),
       round: this.roundName, heat: this.heatLabel,
@@ -2572,6 +2760,8 @@ export class Race {
       player: {
         x: +pp.x.toFixed(3), z: +pp.z.toFixed(3), yawDeg: +((pp.yaw * 180) / Math.PI).toFixed(2),
         speedMps: +pp.speed.toFixed(2), s: +this.runners[0].s.toFixed(2), frac: +this.runners[0].frac.toFixed(3),
+        /** the player's own up-vector dot with world +Y: 1 upright, negative on its roof */
+        upY: +pp.upY.toFixed(3),
         laps: this.runners[0].laps, finished: this.runners[0].finished,
         checkpoints: this.runners[0].checkpoints.slice(), respots: this.runners[0].respots,
       },
@@ -2588,6 +2778,8 @@ export class Race {
         band: +this.aiBand.toFixed(3),
       } : null,
       band: +this.aiBand.toFixed(3),
+      /** THE GRID INVARIANT: both trucks' upY at the last grid arm / lights-out (floor 0.99). */
+      upright: this.uprightReport(),
       diag: { ...this.diag, lastHeatEnd: this.diag.lastHeatEnd },
       bracket: b ? {
         roundIdx: b.roundIdx, playerSlot: b.playerSlot, playerOut: b.playerOut, outRound: b.outRound,
@@ -2670,6 +2862,8 @@ export interface RaceApi {
   skipToRound(n: number, force?: boolean): Promise<any>;
   finishForTest(seconds?: number): any;
   exit(): void;
+  /** THE GRID INVARIANT: both trucks' upY at every grid arm / lights-out (floor 0.99). */
+  upright(): any;
   rematch(): Promise<any>;
   clear(): void;
   layout(): any;
@@ -2750,6 +2944,8 @@ export function installRaceHandle(race: Race, helpers: {
       };
     },
     exit() { race.exit(); return race.state(); },
+    /** THE GRID INVARIANT: both trucks' upY at every grid arm / lights-out since the last heat. */
+    upright() { return race.uprightReport(); },
     async rematch() { await race.startBracket({ fresh: true }); return race.state(); },
     clear() { clearBracket(); return true; },
     layout() { return race.layout; },
