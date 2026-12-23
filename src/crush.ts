@@ -67,7 +67,12 @@ export interface CrushStat {
 
 export interface Cars {
   list: CrushCar[];
-  update(dt: number, truckPos: THREE.Vector3, speedMps: number): number;
+  /**
+   * One wreck pass. `warp` gates the vertex-warp budget: main.ts passes false for the second and
+   * later fixed sub-steps of the same frame, so the FRAME_VERTS budget is spent once per frame
+   * (see the note in buildCars.update).
+   */
+  update(dt: number, truckPos: THREE.Vector3, speedMps: number, warp?: boolean): number;
   /**
    * Add more wrecks to this same set after it was built (used for the converted Cookies pack,
    * which only arrives once its manifest and GLBs have loaded). The new wrecks join the existing
@@ -255,6 +260,15 @@ const MIN_COLLIDER_H = 0.10;    // thinnest collider half-height, metres
 const COLLIDER_STEP = 0.03;     // only rebuild the box when its half height moves this much
 const FLAT_AT = 0.55;           // damage at which the wreck becomes its wide, low plate
 const GLASS_FADE = 0.25;        // seconds the window panes take to fade once they let go
+
+/**
+ * Distance (m) beyond which a wreck that is ASLEEP in the physics world is skipped outright by the
+ * per-step update (see the idle skip in stepCar). The contact test reaches TRUCK_HALF_L (2.6 m)
+ * from the truck's origin and the longest wreck in the pool is ~12.5 m long (half 6.3 m), so 14 m
+ * is provably out of reach while still covering every wreck the truck is driving through.
+ */
+const IDLE_SKIP_M = 14;
+const IDLE_SKIP_SQ = IDLE_SKIP_M * IDLE_SKIP_M;
 
 /**
  * Mass from the model length: a sedan / wagon ~2.4 t, a full-size van / limo ~3.8 t, a fire truck
@@ -929,6 +943,30 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
     let events = 0;
     const pv = prevVel[i];
 
+    // ---- THE IDLE SKIP: a wreck that is ASLEEP in the physics world and far from the truck
+    // cannot have moved, cannot be touching the truck and cannot be crushing -------------------
+    // A sleeping body's transform is frozen (Jolt only writes it while the body is awake) and the
+    // contact test below reaches at most TRUCK_HALF_L (2.6 m) from the truck's own origin, so a
+    // wreck further than IDLE_SKIP_M away is provably untouched this step. Everything below this
+    // line costs 6+ Jolt embind reads (GetPosition / GetRotation / GetLinearVelocity — each one
+    // allocates) plus the SAT test plus 4 matrix writes, and it was running for EVERY wreck on
+    // EVERY fixed step: measured 24 wrecks x 120 steps/s = 2880 full wreck services a second on
+    // Fargo, 0.65 ms of every 1/120 s step on the 4x-throttled iPhone proxy with the truck 60 m
+    // away from the nearest wreck (docs/PERF-pass8.md). One `IsActive()` call is the whole price
+    // of skipping it.
+    // `car.group.position` is the cache: it is written from the body on every full service, and a
+    // sleeping body's position is exactly what that write left behind.
+    if (!car.burst && car.glassT < 0) {
+      const gx = car.group.position.x - truckPos.x;
+      const gz = car.group.position.z - truckPos.z;
+      if (gx * gx + gz * gz > IDLE_SKIP_SQ && !car.body.IsActive()) {
+        if (car.hitCool > 0) car.hitCool = Math.max(0, car.hitCool - dt);
+        car.depth = 0;
+        car.fresh = true;          // the truck has let go: the next real blow is a fresh hit
+        return 0;
+      }
+    }
+
     // ---- the visual follows the body (a free body now: it can roll, tumble and fly) ----------
     const bp = car.body.GetPosition();
     const br = car.body.GetRotation();
@@ -1040,7 +1078,7 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
     return events;
   };
 
-  const update: Cars['update'] = (dt, truckPos, speedMps) => {
+  const update: Cars['update'] = (dt, truckPos, speedMps, warp = true) => {
     let events = 0;
     // The crush update runs inside the fixed-step loop: an exception escaping here would abort
     // the physics step and, through it, the whole rAF loop — i.e. a frozen or black frame. Every
@@ -1069,9 +1107,16 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
       }
 
       // ---- vertex budget pass: every pending wreck gets a slice, biggest first is not needed since
-      //      the share is per wreck ----
+      //      the share is per wreck ------------------------------------------------------------------
+      // ONCE PER FRAME, not once per step (`warp` is false on the second and later sub-steps of the
+      // same frame). The budget is per frame, so this is where it belongs: at 120 Hz a frame runs
+      // two steps and the old code spent the whole FRAME_VERTS budget TWICE, and — worse — each
+      // pass marks the wreck's position/normal buffers dirty, so the renderer re-uploaded the whole
+      // crushed geometry (14-18 k vertices x 24 bytes) once per STEP. Warping on the first step of
+      // a frame keeps the damage the player sees at the same damage level (the visual can lag one
+      // frame, the same lag the damage -> warp pipeline already had) for half the work.
       let pending = 0;
-      for (const car of list) if (car.deformer && car.deformer.pending) pending++;
+      if (warp) for (const car of list) if (car.deformer && car.deformer.pending) pending++;
       if (pending) {
         const share = Math.max(1200, Math.floor(FRAME_VERTS / pending));
         for (const car of list) {

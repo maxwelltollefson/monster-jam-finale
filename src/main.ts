@@ -47,6 +47,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { Dust } from './dust';
 import { QualityManager, detectDevice, onGraphicsSettingChange, saveGraphicsSetting } from './quality';
+import { SimBudget } from './simBudget';
 import { PerfMonitor, installPerfHandle } from './perfMonitor';
 import { PhysicsProbe } from './physicsProbe';
 import { alignDirtMeshToHeightField, createWheelGuard } from './wheelGuard';
@@ -123,6 +124,19 @@ const MAX_STEPS_PER_FRAME = 32;
 // afford are CARRIED into the next one (`CARRY_STEPS`) instead of being thrown away.
 const PHYSICS_BUDGET_MIN_MS = 4;
 const PHYSICS_BUDGET_MAX_MS = 120;
+/**
+ * THE MOST OF A FRAME PHYSICS MAY EVER TAKE (fraction of the frame's own wall-clock interval).
+ *
+ * The catch-up budget above is measured in milliseconds and is derived from an EMA of the step
+ * cost, which LAGS a spike: ploughing a crush pile at 6x CPU throttle the step cost has a 4.8 ms
+ * mean and a 34.8 ms p95, so an EMA-derived budget cut one frame in four off after 1-2 of the 4
+ * steps its own interval was worth and threw the sim time away (the slow-motion report). A share
+ * of the frame cannot lag: it is exactly "physics may not cost more than half of this frame",
+ * which is the same guarantee the old `frameMsNow * PHYSICS_BUDGET_SHARE` term was reaching for —
+ * except it is a CEILING on the catch-up loop, not a grant of extra work, and the steps a frame
+ * owes (ceil(dt / fixedDt), capped by the preset) run underneath it.
+ */
+const PHYSICS_SHARE_MAX = 0.5;
 /** Most unsimulated time the accumulator will ever carry (s). Beyond this we drop time on
  *  purpose instead of falling further behind. */
 const MAX_ACC = 0.25;
@@ -149,6 +163,18 @@ let droppedTime = 0;
 /** Physics steps taken in the most recent frame / the most in any frame since boot. */
 let frameSteps = 0;
 let frameStepsMax = 0;
+/**
+ * True on the FIRST fixed sub-step of a frame, false on the rest: it gates the crush vertex-warp
+ * budget so the FRAME_VERTS allowance is spent once per frame instead of once per step (see
+ * arena.cars.update in src/crush.ts and docs/PERF-pass8.md).
+ */
+let crushWarp = true;
+/**
+ * The sim-rate governor (src/simBudget.ts). It owns ONE decision: should this device step the
+ * simulation at the preset's rate (120 Hz) or at the slower 60 Hz floor, given the sim rate it
+ * has actually been achieving. `onChange` is wired to applyStepRate() in the boot scope.
+ */
+const simBudget = new SimBudget();
 /** How often the under-terrain safety net has lifted the truck back onto the dirt. */
 let safetySnaps = 0;
 /** Smoothed frame interval (ms) — drives the per-frame physics budget. */
@@ -1260,17 +1286,31 @@ vec3 mjFinite3( vec3 c ) {
   }
 
   /**
-   * Set the sim rate the frame loop steps at, from the live preset (see QualityPreset.stepHz).
-   * Called on every preset change and once at boot, before the first frame.
+   * Set the sim rate the frame loop steps at (1/120 or 1/60 s). The single place the rate moves:
+   * `syncStepRate()` (a preset change) and the sim governor (src/simBudget.ts) both come through
+   * here, so the accumulator, the rut/puff per-step scaling and the vehicle model can never
+   * disagree about the step length.
    */
-  function syncStepRate(): void {
-    const hz = quality.stepHz === 60 ? 60 : 120;
-    fixedHz = hz;
-    fixedDt = 1 / hz;
+  function applyStepRate(hz: number): void {
+    const v = hz === 60 ? 60 : 120;
+    if (v === fixedHz) return;
+    fixedHz = v;
+    fixedDt = 1 / v;
     stepScale = fixedDt / FIXED_DT;
     puffPerWheel = Math.max(1, Math.round(stepScale));
     maxPuffsPerStep = MAX_PUFFS_PER_STEP * puffPerWheel;
     try { setTruckStepDt(fixedDt); } catch { /* never let a rate change break a preset change */ }
+  }
+  simBudget.onChange = (hz: number) => applyStepRate(hz);
+
+  /**
+   * Set the sim rate the frame loop steps at, from the live preset (see QualityPreset.stepHz).
+   * Called on every preset change and once at boot, before the first frame. The governor
+   * (src/simBudget.ts) may drop BELOW the preset's rate when the device cannot keep real time at
+   * it, and climbs back to the preset's rate when it can — a preset change re-arms it.
+   */
+  function syncStepRate(): void {
+    applyStepRate(simBudget.setMaxHz(quality.stepHz === 60 ? 60 : 120));
   }
 
   /**
@@ -1290,7 +1330,19 @@ vec3 mjFinite3( vec3 c ) {
     wreckCull = quality.propCull;
     syncStepRate();
     // the Low preset's merged wreck mesh: read by src/crush.ts when a wreck is BUILT, which is
-    // after this first call (the wreck GLBs attach behind the menu) and before the second one
+    // after this first call (the wreck GLBs attach behind the menu) and before the second one.
+    //
+    // NOT turned on for `balanced` (pass 8 measured it, did not ship it): in the Fargo pile on the
+    // iPhone preset the 7 wreck groups in view cost **49 of the frame's 88 draw calls (56 %)** and
+    // 139 k of its 494 k triangles, because a wreck is still 4 materials x its GLB's meshes. The
+    // merge welds every opaque mesh of a wreck into ONE vertex-coloured mesh (glass separate, the
+    // crush warp untouched — same vertices, same buffer layout, docs/PERF-pass7.md §3) and drops
+    // that frame to **55 calls, the wrecks down to 16** (-33 calls, -37 % of the frame; +26 k
+    // triangles, because a merged mesh carries one bounding sphere and is never frustum-culled).
+    // That is the biggest remaining lever on the new levels' frame cost — but it is a MATERIAL
+    // change (one shared metalness/roughness instead of separate paint / black-trim / chrome
+    // responses) on the iPhone look, and it could not be checked against a screenshot on this
+    // instrument. Flip `low2` -> `low` here when someone can compare the two looks on a device.
     setWreckMerge(low2);
     let castChanged = false;
     // sub-pixel parts: only the phone/weak presets drop them
@@ -2801,8 +2853,14 @@ vec3 mjFinite3( vec3 c ) {
       }
       puffs++;
     }
-    const crushEvents = arena.cars.update(dt, _bp, speedMps);
-    if (tDirt > 0) perf.mark('dirt', performance.now() - tDirt);
+    // PERF: the rut stamps and the crush update are attributed separately — `dirt` is the 4 tyre
+    // stamps (+ the roost puffs), `crush` is arena.cars.update() (the wreck pooling, the contact
+    // test, the impact impulse and the vertex-warp pass). They shared one section before, which
+    // hid which of the two the crush-car pile was costing (docs/PERF-pass8.md).
+    const tCrush0 = perf.sectionsOn ? performance.now() : 0;
+    if (tDirt > 0) perf.mark('dirt', tCrush0 - tDirt);
+    const crushEvents = arena.cars.update(dt, _bp, speedMps, crushWarp);
+    if (tCrush0 > 0) perf.mark('crush', performance.now() - tCrush0);
     if (crushEvents > 0) {
       game.noteObstacles(crushEvents);
       audio.crush(crushEvents);          // the crunch of the sheet metal under the tyres
@@ -3331,6 +3389,27 @@ vec3 mjFinite3( vec3 c ) {
     const owedSteps = Math.min(stepCap, Math.ceil(dt / fixedDt) + 1);
     const owedMs = stepMsEma > 0 ? owedSteps * stepMsEma * 1.25 : 0;
     const budgetMs = Math.min(PHYSICS_BUDGET_MAX_MS, Math.max(quality.physicsBudgetMs, owedMs));
+    // ---- THE OWED STEPS ARE NOT OPTIONAL ---------------------------------------------------
+    // `owedRaw` is how much sim time THIS frame's own wall-clock interval is worth: skipping one
+    // of those steps is not "saving work", it is the slow motion the player sees. The budget above
+    // is a CATCH-UP budget (it exists to stop a frame repaying more debt than it can afford), so
+    // it may no longer cut a frame off before its own steps are done.
+    //
+    // Measured at 6x CPU throttle ploughing Fargo's crush pile: 113 of 476 frames ran FEWER steps
+    // than their own interval was worth and threw 2.85 s of sim away — because one expensive step
+    // (a crush contact spike: physics p95 34.8 ms against a 4.8 ms mean) blew the 24 ms budget and
+    // the loop stopped after 1-2 of the 4 steps the frame owed. That is the bug report's "physics
+    // goes slow motion until it gets caught up".
+    //
+    // What still bounds the loop:
+    //   - `stepCap` (the preset's maxStepsPerFrame, 4 on the phones) — a hard count ceiling;
+    //   - PHYSICS_SHARE_MAX of this frame's own interval — the frame may never spend more than
+    //     half of itself on physics, whatever the debt says, so a device that genuinely cannot
+    //     keep real time degrades to fewer steps instead of spiralling. A 1/60 s step costs the
+    //     same as a 1/120 s one (Jolt's step is the contact solve, not the dt), so the share
+    //     ceiling and the step cap together let 60 Hz hold real time on frames up to ~67 ms.
+    const owedRaw = Math.ceil(dt / fixedDt);
+    const shareCapMs = Math.min(PHYSICS_BUDGET_MAX_MS, Math.max(budgetMs, dt * 1000 * PHYSICS_SHARE_MAX));
 
     acc += dt;
     if (acc > MAX_ACC) {
@@ -3340,22 +3419,38 @@ vec3 mjFinite3( vec3 c ) {
     }
     const budgetStart = performance.now();
     let steps = 0;
+    // The vertex-warp budget (arena.cars.update's `warp` flag) is spent on the FIRST sub-step of
+    // the frame only: at 120 Hz a frame runs two steps, and spending the whole FRAME_VERTS budget
+    // twice also marked the wreck geometry dirty twice, so the renderer re-uploaded it twice
+    // (docs/PERF-pass8.md).
+    crushWarp = true;
     while (acc >= fixedDt && steps < stepCap) {
+      const spentBefore = performance.now() - budgetStart;
+      if (spentBefore >= shareCapMs) break;                       // never more than half the frame
+      if (steps > 0 && steps >= owedRaw && spentBefore >= budgetMs) break;   // catch-up needs budget
       stepPhysics(fixedDt);
       acc -= fixedDt;
       steps++;
+      crushWarp = false;
       if (steps === 1) {
         ui.setCountdown(game.phase === 'countdown' ? game.countdown : 0);
       }
-      // One step always runs, so the sim advances every frame; after that the frame's physics
-      // budget decides how much catch-up it may buy.
-      if (steps >= 1 && performance.now() - budgetStart >= budgetMs) break;
+      // (the budget / share checks are at the TOP of the loop: the steps this frame's own
+      //  interval is worth always run, only the catch-up beyond them needs the budget)
     }
     frameSteps = steps;
     framePhysicsMs = performance.now() - budgetStart;
     if (steps > 0) stepMsEma += (framePhysicsMs / steps - stepMsEma) * 0.2;
     frameBudgetMs = budgetMs;
     if (steps > frameStepsMax) frameStepsMax = steps;
+    // ---- the sim-rate governor (src/simBudget.ts) ------------------------------------------
+    // What it measures is the only thing the player feels: sim seconds per wall second. When that
+    // drops below the line for a third of a second the device cannot keep real time at this step
+    // rate, so the governor halves the rate (a 1/60 s step costs the same as a 1/120 s one and
+    // covers twice the sim time, so the same 4-step cap now repays 67 ms of sim per frame instead
+    // of 33 ms). When the rate has been clean for 3 s and physics is under 30 % of the frame it
+    // climbs back. The change takes effect on the NEXT frame — never between two sub-steps.
+    simBudget.frame(dt, steps * fixedDt, dt > 0 ? framePhysicsMs / (dt * 1000) : 0, steps >= stepCap);
     // Debt: carry what this frame could not afford into the next one, but never more than
     // CARRY_STEPS of it. The old rule threw the WHOLE remainder away ("no debt"), which is what
     // made the step cap above cost sim rate: at 4x CPU throttle a 35 ms frame owes 4.2 steps and
@@ -4125,6 +4220,16 @@ vec3 mjFinite3( vec3 c ) {
     setGraphics(g: string) { const v = saveGraphicsSetting(g); return quality.graphicsSetting; },
     /** The sim rate the frame loop is stepping at right now (60 or 120 Hz) and the step length. */
     get stepHz() { return fixedHz; },
+    /**
+     * The sim-rate governor (src/simBudget.ts): its state, and `force(hz)` to pin the rate for a
+     * probe (60 or 120; anything else is clamped to the preset's own rate).
+     */
+    simBudget: {
+      state() { return simBudget.state(); },
+      force(hz: number) { return simBudget.force(hz); },
+      reset(hz?: number) { return simBudget.reset(hz); },
+      cfg: simBudget.cfg,
+    },
     get fixedDt() { return fixedDt; },
     /** How many crush wrecks were built with the Low preset's merged mesh. */
     get wrecksMerged() { return wrecksMerged(); },
@@ -4241,6 +4346,7 @@ vec3 mjFinite3( vec3 c ) {
     /** Run N fixed steps with a fixed input, synchronously (headless testing). */
     stepSim(n: number, input: { forward?: number; right?: number; brake?: number; handbrake?: number } = {}) {
       const inp = { forward: input.forward ?? 0, right: input.right ?? 0, brake: input.brake ?? 0, handbrake: input.handbrake ?? 0 };
+      crushWarp = true;              // the headless path always runs the crush warp pass
       for (let i = 0; i < n; i++) {
         latchPrevTransform(truck);
         truck.drive(inp.forward, inp.right, inp.brake, inp.handbrake);

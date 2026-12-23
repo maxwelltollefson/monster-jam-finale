@@ -338,11 +338,14 @@ const BALANCED: QualityPreset = {
   // The phone frame is submission-bound, not fill-bound: a resolution drop buys ~0 ms here (see
   // the field comment). Only a frame that is missing every other vsync may start the walk down.
   dropMs: 30,
-  // 4 steps = 33 ms of sim per frame. Measured on the 4x proxy (docs/PERF-pass6.md §3): a cap of
-  // 3 bounds the cascade harder but drops 1.4 s of sim in a 40 s run (sim rate 0.964, because a
-  // 30 ms frame owes 3.6 steps); 4 holds sim rate ~0.99 while still cutting the 4-7 step trains
-  // the old uncapped share produced down to 4.
-  maxStepsPerFrame: 4,
+  // 4 -> 8 (pass 8). The cap is the spiral-of-death guard, and it is no longer what bounds the
+  // catch-up loop: `PHYSICS_SHARE_MAX` (half of the frame's own interval, measured) does that, and
+  // the steps a frame's own interval is worth always run underneath it. At 4 the cap was the last
+  // thing holding the sim back on the throttled proxies once a frame got long: measured ploughing
+  // Fargo's crush pile at 6x CPU throttle, 202 of 553 frames ran 1-2 steps of the 4 a 100 ms frame
+  // owes (sim rate 0.90, 2.8 s of the 30 s run never simulated). 8 steps = 67 ms of sim at 120 Hz
+  // and 133 ms at 60 Hz, i.e. it covers the whole MAX_ACC backlog (250 ms) with room to spare.
+  maxStepsPerFrame: 8,
   // the phone keeps the 120 Hz sim (its numbers were measured there and it holds sim 0.99-1.00);
   // the resolution probe still runs on it, and its detail budget is the pass-6 phone rung
   stepHz: 120,
@@ -373,9 +376,10 @@ const PERFORMANCE: QualityPreset = {
   physicsBudgetMs: 10,
   terrainLod: 2,
   propCull: 70,
-  // 4, like `balanced`: at 3 a 6x-throttled proxy could only advance 25 ms of sim per 30 ms frame
-  // and finished a 40 s run at sim rate 0.75 (measured); 4 lets the carried debt be repaid.
-  maxStepsPerFrame: 4,
+  // 4 -> 8 (pass 8): same reason as `balanced` — the share ceiling bounds the loop now, and at 4
+  // a 100 ms frame on the throttled tablet proxies could only advance 67 ms of sim (measured
+  // 6x: sim rate 0.75-0.90 with the cap hit on 60-70 % of frames).
+  maxStepsPerFrame: 8,
   dropMs: 22,
   // 60 Hz sim (the tablet lever — see the field comment), and no resolution probe: measured 2
   // scale changes for 0 ms, docs/PERF-pass7.md

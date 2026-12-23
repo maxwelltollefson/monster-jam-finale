@@ -181,6 +181,8 @@ export class CarCrusher {
   private passD = -1;
   private target = 0;
   private glassParts: Part[] = [];
+  /** Reused scratch: the parts one step() call wrote, for the needsUpdate pass. */
+  private dirty: Part[] = [];
   /** Damage the vertex data currently holds. */
   appliedD = -1;
   glassBroken = false;
@@ -452,6 +454,8 @@ export class CarCrusher {
     const now = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
     const t0 = now();
     let left = budget, done = 0;
+    const firstJob = this.cur;
+    let lastJob = this.cur - 1;
     while (left > 0 && this.cur < this.jobs.length) {
       const job = this.jobs[this.cur];
       if (job.part.dead) { this.cur++; this.off = 0; continue; }
@@ -460,12 +464,23 @@ export class CarCrusher {
       this.runJob(job, this.off, end);
       const took = end - this.off;
       left -= took; done += took;
+      lastJob = this.cur;
       this.off = end;
       if (this.off >= n) { this.cur++; this.off = 0; }
     }
     if (done) {
-      for (const p of this.parts) {
-        if (p.dead) continue;
+      // Only the parts this call actually wrote are marked dirty. Marking EVERY part dirty (the
+      // old behaviour) re-uploaded each wreck's whole crushed geometry — 14-18 k position +
+      // normal vertices, ~400 kB — to the GPU for one job's worth of work. `dirty` is a reused
+      // scratch list, so this costs no allocation.
+      const list = this.dirty;
+      list.length = 0;
+      for (let i = firstJob; i <= lastJob && i < this.jobs.length; i++) {
+        const p = this.jobs[i].part;
+        if (p.dead || list.indexOf(p) >= 0) continue;
+        list.push(p);
+      }
+      for (const p of list) {
         p.posAttr.needsUpdate = true;
         if (p.nrmAttr) p.nrmAttr.needsUpdate = true;
       }
