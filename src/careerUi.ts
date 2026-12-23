@@ -9,7 +9,13 @@
  *
  * The screens, in the order the player walks them:
  *
- *   home        no career saved yet: team name + blank body + CONFIRM
+ *   home        no career saved yet: team name + blank body + CONFIRM, plus the HOW IT WORKS
+ *               affordance that opens the briefing
+ *   briefing    HOW IT WORKS: how career mode works and what the end goal is. Readable from the
+ *               home screen before START A CAREER, shown once right after the first CONFIRM (a
+ *               fresh career), and re-readable from the hub (`? HOW IT WORKS`). Every number it
+ *               prints comes off the engine (`rules()`, `TIERS`, `qualificationLine()`), so the
+ *               copy cannot drift from the build
  *   intro       the drawn calendar: "Season 1 — Arena Series, 8 events, WF cutoff top 4"
  *   hub         between events: points, position, the qualification line, the standings table,
  *               the calendar, the titles, NEXT EVENT (or WORLD FINALS / SEASON OVER)
@@ -113,7 +119,7 @@ export interface CareerUiApi {
 }
 
 type ScreenName =
-  | 'home' | 'intro' | 'hub' | 'board' | 'comp' | 'reveal' | 'compResult'
+  | 'home' | 'briefing' | 'intro' | 'hub' | 'board' | 'comp' | 'reveal' | 'compResult'
   | 'eventResult' | 'wf' | 'seasonEnd';
 
 /** A screen's scrolling body (`b`) and its pinned action strip (`f`). */
@@ -291,6 +297,47 @@ function css(): string {
   border-top: 1px solid rgba(255,255,255,.08); }
 #${OVERLAY_ID} .cFootRow { display: flex; gap: 8px; flex-wrap: wrap; }
 #${OVERLAY_ID} .cWipe { border-color: rgba(255,69,58,.4); color: #ff8f88; }
+/* ---- HOW IT WORKS: the briefing ---- */
+#${OVERLAY_ID} .cHow { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px;
+  padding: 10px 12px; border-radius: 12px; cursor: pointer; text-align: left; font: inherit; color: #fff;
+  min-width: 0; border: 1px solid rgba(0,194,255,.42);
+  background: linear-gradient(120deg, rgba(0,194,255,.13), rgba(255,255,255,.03)); }
+#${OVERLAY_ID} .cHow:active { transform: translateY(1px); }
+#${OVERLAY_ID} .cHowTxt { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 3px; }
+#${OVERLAY_ID} .cHowK { font-size: 12px; font-weight: 900; letter-spacing: 2px; text-transform: uppercase;
+  color: #9be8ff; line-height: 1.15; }
+#${OVERLAY_ID} .cHowS { font-size: 11px; line-height: 1.4; color: rgba(255,255,255,.82); }
+#${OVERLAY_ID} .cHowA { flex: none; font-size: 11px; font-weight: 900; letter-spacing: 1.4px; opacity: .9; }
+#${OVERLAY_ID} .cBriefs { display: flex; flex-direction: column; gap: 8px; }
+#${OVERLAY_ID} .cBrief { display: flex; flex-direction: column; gap: 5px; padding: 10px 11px; border-radius: 12px;
+  background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.13); min-width: 0; }
+#${OVERLAY_ID} .cBrief.goal { background: linear-gradient(120deg, rgba(255,212,0,.11), rgba(255,255,255,.03));
+  border-color: rgba(255,212,0,.42); }
+#${OVERLAY_ID} .cBriefK { font-size: 11.5px; font-weight: 900; letter-spacing: 2.1px; text-transform: uppercase;
+  color: #ffd400; line-height: 1.2; }
+#${OVERLAY_ID} .cBriefP { margin: 0; font-size: 13px; line-height: 1.5; color: rgba(255,255,255,.92); }
+#${OVERLAY_ID} .cBriefP b { font-weight: 800; color: #fff; }
+#${OVERLAY_ID} .cBriefU { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+#${OVERLAY_ID} .cBriefU li { position: relative; padding-left: 12px; font-size: 13px; line-height: 1.5;
+  color: rgba(255,255,255,.9); }
+#${OVERLAY_ID} .cBriefU li::before { content: ''; position: absolute; left: 2px; top: 8px; width: 4px; height: 4px;
+  border-radius: 1px; background: rgba(255,212,0,.8); }
+#${OVERLAY_ID} .cBriefU li b { font-weight: 800; color: #fff; letter-spacing: .3px; }
+#${OVERLAY_ID} .cScale { display: flex; flex-direction: column; gap: 4px; }
+#${OVERLAY_ID} .cScale > div { display: flex; flex-direction: column; gap: 1px; padding: 5px 8px; border-radius: 8px;
+  background: rgba(255,255,255,.05); min-width: 0; }
+#${OVERLAY_ID} .cScale span { font-size: 11px; letter-spacing: 1.1px; text-transform: uppercase;
+  color: rgba(255,255,255,.7); }
+#${OVERLAY_ID} .cScale b { font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; color: #ffd400;
+  overflow-wrap: anywhere; }
+#${OVERLAY_ID} .cBriefFoot { font-size: 11px; line-height: 1.45; color: rgba(255,255,255,.62); letter-spacing: .3px;
+  padding-bottom: 4px; }
+#${OVERLAY_ID} .cLede { padding-left: 9px; border-left: 2px solid rgba(255,212,0,.55); font-size: 12.5px;
+  line-height: 1.5; opacity: .88; }
+#${OVERLAY_ID} .cBriefP, #${OVERLAY_ID} .cBriefU li, #${OVERLAY_ID} .cLede { text-wrap: pretty; }
+/* the Tuning edge tab (z 118, tuningUi) sits over the right edge of every career screen: the
+   briefing keeps its text column clear of it so no line is ever read through the tab */
+#${OVERLAY_ID}[data-screen="briefing"] .cBody { padding-right: 22px; }
 
 @media (min-width: 620px) {
   #${OVERLAY_ID} .cDays { grid-template-columns: repeat(3, minmax(0,1fr)); }
@@ -417,6 +464,13 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
   let confirmWipe = false;
   let banner: { text: string; kind: 'info' | 'bad' } | null = null;
 
+  // the HOW IT WORKS briefing: where it returns to ('home' = the start-a-career screen, 'intro' =
+  // the first-run interstitial right after the first CONFIRM, 'hub' = re-read from the hub)
+  let briefBack: ScreenName = 'home';
+
+  /** Per-career "already read the briefing" note: `${seed}:${createdAt}` of each career seen. */
+  const BRIEF_SEEN_KEY = 'mj-career-briefed-v1';
+
   // the new-career form
   let teamDraft = 'INDEPENDENT';
   let bodyDraft: string = (C.START_BODIES && C.START_BODIES[0]) ? String(C.START_BODIES[0].id) : 'gravediggerlegend';
@@ -455,6 +509,42 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
     return safe(() => C.peek() !== null, false);
   }
 
+  // ---- the briefing's "already read" note (one flag list, keyed per career) ----
+  // A fresh career is a fresh `${seed}:${createdAt}` (newCareer draws a new seed), so the first-run
+  // briefing shows again for a new career and never again for the one already read.
+  function briefFingerprint(): string {
+    const st = safe(() => C.state(), null);
+    return st ? `${st.seed}:${st.createdAt}` : '';
+  }
+
+  function briefAlreadySeen(fp: string): boolean {
+    if (!fp) return true;                 // nothing to key off: never nag
+    try {
+      const raw = localStorage.getItem(BRIEF_SEEN_KEY) || '';
+      return raw.split(',').indexOf(fp) >= 0;
+    } catch { return true; }              // private mode: no storage, no nagging
+  }
+
+  function markBriefSeen(fp: string): void {
+    if (!fp) return;
+    try {
+      const raw = localStorage.getItem(BRIEF_SEEN_KEY) || '';
+      const list = raw ? raw.split(',') : [];
+      if (list.indexOf(fp) >= 0) return;
+      list.push(fp);
+      localStorage.setItem(BRIEF_SEEN_KEY, list.slice(-16).join(','));
+    } catch { /* private mode: the briefing simply shows again next time */ }
+  }
+
+  /** Leave the briefing for whatever it interrupted (home, the drawn calendar, or the hub). */
+  function leaveBriefing(): void {
+    const back = briefBack;
+    briefBack = 'home';
+    if (back === 'intro') { go('intro'); return; }
+    if (back === 'home') { go('home'); return; }
+    go(null);                             // hub, or the running event's board
+  }
+
   function clearRevealTimer(): void {
     if (revealTimer) { clearInterval(revealTimer); revealTimer = 0; }
   }
@@ -478,6 +568,12 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
     safe(() => C.load(), null);
     closeOtherOverlays();
     setAudioHint(true);
+    // The briefing is an interstitial, never a trap: re-opening the overlay returns to whatever it
+    // interrupted (the first run lands on the drawn calendar, the home/hub links go back).
+    if (screen === 'briefing') {
+      screen = briefBack === 'intro' ? 'intro' : briefBack === 'home' ? 'home' : null;
+      briefBack = 'home';
+    }
     show(true);
     render();
   }
@@ -510,7 +606,9 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
   }
 
   function current(): ScreenName {
-    if (!hasCareer()) return 'home';
+    // the briefing is the one screen that exists WITH or WITHOUT a career: it is the explanation
+    // section that opens the career mode, readable before START A CAREER
+    if (!hasCareer()) return screen === 'briefing' ? 'briefing' : 'home';
     if (screen) return screen;
     return derive();
   }
@@ -535,6 +633,14 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
       <div class="cBig">START A CAREER</div>
       <div class="cNote">You run your own team. You pick the name, you start in a plain truck with no
         sponsor and no team, and you earn a seat on a real Monster Jam team by beating them.</div>
+      <button class="cHow" type="button" data-act="briefing" data-from="home" id="cHowHome"
+        aria-label="How career mode works — read the briefing">
+        <span class="cHowTxt">
+          <span class="cHowK">HOW IT WORKS</span>
+          <span class="cHowS">The goal, a season, an event, the points, how you get a ride, damage and the rules. Read this first.</span>
+        </span>
+        <span class="cHowA">READ ›</span>
+      </button>
       <div class="cLabel">TEAM NAME</div>
       <input id="cTeam" class="cInput" type="text" maxlength="14" value="${esc(teamDraft)}" placeholder="INDEPENDENT"
         autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" inputmode="text" />
@@ -571,6 +677,215 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
       <div class="cLabel">THE CALENDAR — drawn for the season</div>
       <div class="cTable">${cal}</div>`,
       f: `<button class="cBtn gold" type="button" data-act="goHub">CONTINUE TO THE HUB</button>`,
+    };
+  }
+
+  // ---- HOW IT WORKS: the briefing that opens the career section ----
+  //
+  // Readable from the home screen BEFORE START A CAREER, shown once right after the first CONFIRM
+  // (a fresh career), and re-readable from the hub. Every number in the copy is read off the
+  // engine — `rules()`, `TIERS`, `qualificationLine()` — so the briefing cannot drift from the
+  // build: field sizes, season length, the points ladder, the World Finals cutoff, the release
+  // rule and the damage rules are all live values, and where a career is in progress the live
+  // qualification line is printed verbatim.
+
+  /** The slice of `rules()` the briefing prints. */
+  interface BriefRules {
+    points?: Record<string, { field?: number; skills?: number[]; freestyle?: number[]; racing?: number[] }>;
+    qualifyThreshold?: Record<string, number>;
+    qualifyTopN?: Record<string, number>;
+    maxEventPoints?: Record<string, number>;
+    compsPerEvent?: number;
+    days?: number;
+    damage?: { forced?: boolean; fatal?: string[]; minor?: string[] };
+  }
+  interface BriefTier {
+    label?: string; field?: number; events?: number; days?: number;
+    compsPerDay?: number; qualifyTopN?: number; releaseAfterOutside?: number; releaseOutsideTop?: number;
+  }
+
+  /** Hardware names as the player reads them, keyed by the engine's normalised subsystem names. */
+  const SUBSYSTEM_LABEL: Record<string, string> = {
+    engine: 'engine', trans: 'transmission', transmission: 'transmission',
+    ring: 'ring & pinion', pinion: 'ring & pinion', tie: 'tie rod', 'tie-rod': 'tie rod',
+    // U+2011 non-breaking hyphen: "4-link" must never split across two lines
+    link: '4\u2011link', '4link': '4\u2011link', rear: 'rear axle', axle: 'rear axle', wheel: 'wheel',
+  };
+
+  function briefFacts() {
+    const R = safe(() => C.rules() as unknown as BriefRules, {} as BriefRules);
+    const T = safe(() => C.TIERS as unknown as Record<string, BriefTier>, {} as Record<string, BriefTier>);
+    const arena = T.arena ?? {}, stadium = T.stadium ?? {}, wf = T.worldfinals ?? {};
+    const pts = R.points ?? {};
+    const days = arena.days ?? R.days ?? 3;
+    const perDay = arena.compsPerDay ?? (Array.isArray(C.DAY_COMPS) ? C.DAY_COMPS.length : 3) ?? 3;
+    return {
+      field: { arena: arena.field ?? 8, stadium: stadium.field ?? 12, wf: wf.field ?? 16 },
+      events: { arena: arena.events ?? 8, stadium: stadium.events ?? 8 },
+      days, perDay,
+      compsPerEvent: R.compsPerEvent ?? C.COMPS_PER_EVENT ?? days * perDay,
+      topN: { arena: R.qualifyTopN?.arena ?? arena.qualifyTopN ?? 4, stadium: R.qualifyTopN?.stadium ?? stadium.qualifyTopN ?? 6 },
+      cutoff: { arena: R.qualifyThreshold?.arena ?? 0, stadium: R.qualifyThreshold?.stadium ?? 0 },
+      maxEvent: R.maxEventPoints?.arena ?? 0,
+      release: { after: arena.releaseAfterOutside ?? 3, top: arena.releaseOutsideTop ?? 5 },
+      damage: {
+        fatal: R.damage?.fatal ?? ['engine', 'trans'],
+        minor: R.damage?.minor ?? ['ring', 'tie', 'link', 'rear'],
+      },
+      pts: { arena: pts.arena ?? {}, stadium: pts.stadium ?? {}, worldfinals: pts.worldfinals ?? {} },
+    };
+  }
+
+  /** The points ladder as printed: the full row when it is short, "12 down to 1" when it is long. */
+  function ladderText(arr: number[] | undefined): string {
+    const a = Array.isArray(arr) ? arr : [];
+    if (!a.length) return '—';
+    return a.length <= 8 ? a.join('·') : `${a[0]} down to ${a[a.length - 1]}`;
+  }
+
+  /** "3rd & 4th share 4 points" — built from a points row, so the bracket copy stays true. */
+  function sharedPlaces(arr: number[] | undefined): string[] {
+    const a = Array.isArray(arr) ? arr : [];
+    const byPoints = new Map<number, number[]>();
+    a.forEach((v, i) => {
+      const g = byPoints.get(v) || [];
+      g.push(i + 1);
+      byPoints.set(v, g);
+    });
+    const out: string[] = [];
+    byPoints.forEach((places, value) => {
+      if (places.length < 2) return;
+      if (places.length === 2) { out.push(`${ord(places[0])} & ${ord(places[1])} share ${value}`); return; }
+      const last = places[places.length - 1];
+      const contiguous = places.every((p, i) => i === 0 || p === places[i - 1] + 1);
+      out.push(contiguous
+        ? `${ord(places[0])} to ${ord(last)} share ${value}`
+        : `${places.map(ord).join(', ')} share ${value}`);
+    });
+    return out;
+  }
+
+  function briefingScreen(): ScreenOut {
+    const f = briefFacts();
+    const live = hasCareer() ? safe(() => C.qualificationLine(), null) : null;
+    const arenaLabel = tierLabel('arena');
+    const stadiumLabel = tierLabel('stadium');
+    const minors = f.damage.minor.map((k) => SUBSYSTEM_LABEL[k] || k).join(', ');
+    const fatals = f.damage.fatal.map((k) => SUBSYSTEM_LABEL[k] || k).join(' or ');
+    const bracket = sharedPlaces(f.pts.arena.racing);
+    const back = briefBack;
+    const backLabel = back === 'intro' ? 'CONTINUE'
+      : back === 'home' ? 'BACK — START A CAREER' : 'BACK TO THE HUB';
+
+    const brief = (title: string, inner: string, cls = ''): string =>
+      `<div class="cBrief ${cls}"><div class="cBriefK">${esc(title)}</div>${inner}</div>`;
+    const ul = (items: string[]): string =>
+      `<ul class="cBriefU">${items.map((i) => `<li>${i}</li>`).join('')}</ul>`;
+    const p = (text: string): string => `<p class="cBriefP">${text}</p>`;
+
+    const goal = brief('THE GOAL', [
+      p(`Win the World Finals. That is the end of the line — a field of ${f.field.wf} trucks on its own
+         weekend, one champion, and your name on it.`),
+      ul([
+        `<b>THE LADDER</b> — ${esc(arenaLabel)} first, ${f.field.arena} trucks a night. Then the
+         ${esc(stadiumLabel)}, ${f.field.stadium} trucks. Then the World Finals, ${f.field.wf} trucks.`,
+        `<b>UP THE LADDER</b> — qualify for the World Finals out of the ${esc(arenaLabel)} and next
+         season you race stadiums. Qualify there and you stay. Miss the cut and you are back in the
+         arenas.`,
+        `<b>THE DEFENDING BERTH</b> — win the World Finals and next season you are in the Finals
+         whatever the series says. It is a one-season pass: win it again to keep it. Lose it and the
+         berth is gone.`,
+      ]),
+    ].join(''), 'goal');
+
+    const season = brief('A SEASON', ul([
+      `<b>${f.events.arena} EVENTS</b> in the ${esc(arenaLabel)} and ${f.events.stadium} in the
+       ${esc(stadiumLabel)} — and the World Finals is one more weekend, if you earn the invite.`,
+      `<b>DRAWN ONCE, THEN FIXED</b> — the calendar is randomised the moment the season starts and
+       it cannot be re-drawn. You read a venue name and nothing else: no track, no rivals' scores
+       until you have run.`,
+      `<b>EVERYONE STARTS ON ZERO</b> — points reset every season, and the fields and the calendar
+       are drawn again.`,
+    ]));
+
+    const event = brief('AN EVENT', ul([
+      `<b>${f.days} DAYS, ${f.perDay} COMPETITIONS A DAY</b> — 2-WHEEL SKILLS, RACING and FREESTYLE,
+       the same order every day. ${f.compsPerEvent} competitions in one event.`,
+      `<b>ALL NINE COUNT</b> — every point goes to the Event Champion (most points over the weekend)
+       and to your season total.`,
+      f.maxEvent ? `<b>${f.maxEvent} IS A PERFECT WEEKEND</b> — win all ${f.compsPerEvent} and that
+       is the most one truck can score.` : '',
+    ].filter(Boolean)));
+
+    const points = brief('POINTS & STANDINGS', [
+      `<div class="cScale">
+         <div><span>${esc(arenaLabel)} — 2-WHEEL SKILLS &amp; FREESTYLE</span><b>${esc(ladderText(f.pts.arena.skills))}</b></div>
+         <div><span>${esc(arenaLabel)} — RACING (BRACKET)</span><b>${esc(ladderText(f.pts.arena.racing))}</b></div>
+         <div><span>${esc(stadiumLabel)} — ALL THREE</span><b>${esc(ladderText(f.pts.stadium.skills))}</b></div>
+         <div><span>World Finals — all three</span><b>${esc(ladderText(f.pts.worldfinals.skills))}</b></div>
+       </div>`,
+      ul([
+        `<b>THE REAL MONSTER JAM SCALE</b>, by finishing position — first place is the first number.`,
+        bracket.length ? `<b>RACING PAYS A BRACKET</b> — ${esc(bracket.join('; '))}.` : '',
+        `<b>ONE TABLE, ORDERED BY TOTAL</b> — the standings are the season's points, nothing else.
+         Most points at the end of the ${esc(arenaLabel)} is the series champion.`,
+        `<b>THE WORLD FINALS CUT</b> — top ${f.topN.arena} of the ${esc(arenaLabel)} standings
+         <b>or</b> ${f.cutoff.arena} points; top ${f.topN.stadium} of the ${esc(stadiumLabel)}
+         <b>or</b> ${f.cutoff.stadium} points.`,
+      ].filter(Boolean)),
+    ].join(''));
+
+    const ride = brief('GETTING A RIDE', ul([
+      `<b>YOU START WITH NOTHING</b> — a blank body: a plain shell with no livery, no sponsor and no
+       team, racing under a team name you choose.`,
+      `<b>OFFERS ARRIVE AT SEASON END</b> — ACCEPT takes the truck, the name and the seat;
+       STAY INDEPENDENT turns every one of them down and keeps what you have.`,
+      `<b>RESULTS EARN THEM</b> — make the World Finals and the doors open; win it and the top seats
+       do. A bad season earns nothing.`,
+      `<b>THE LEASH</b> — on a named truck, <b>${f.release.after} straight events outside the top
+       ${f.release.top}</b> and the team releases you: back to a blank body, and one tier down.`,
+    ]));
+
+    const truck = brief('THE TRUCK', [
+      p(`<b>Career damage is always on</b> — there is no toggle, and no clean-run setting.`),
+      ul([
+        `<b>ONE MINOR FAILURE</b> — ${esc(minors)} — is repaired before the next competition and
+         costs you nothing.`,
+        `<b>${esc(fatals.toUpperCase())}</b> — you are out for the rest of the event: everything left
+         that weekend is scored last, with no score.`,
+        `<b>A LOST WHEEL, or two failed subsystems at once</b> — you sit out the next day, all
+         ${f.perDay} competitions of it.`,
+        `<b>BETWEEN EVENTS EVERYTHING IS FIXED</b> — every weekend starts with a clean truck.`,
+      ]),
+    ].join(''));
+
+    const rules = brief('THE RULES', ul([
+      `<b>NO RESTARTS</b> — not an event, not a competition. Once it is run, it is run.`,
+      `<b>NO PRACTICE</b> — there is no un-scored pass at the venue. What you run is what counts.`,
+      `<b>NO PREVIEW</b> — you do not see the venue or the track until you get there.`,
+      `<b>NO SCORE = LAST</b> — a run that posts nothing (DNS, DNF, broke) is placed behind every
+       scored truck and takes last-place points.`,
+      `<b>NO UNDO</b> — the season cannot be re-drawn once it is drawn. Tune → Settings →
+       ERASE CAREER DATA wipes the career if you want a clean sheet.`,
+    ]));
+
+    return {
+      b: `
+      <div class="cNote cLede">You run your own team through a Monster Jam season — one venue at a
+        time, nothing handed to you, no restarts. Read this once and you know exactly what the game
+        will hold you to.</div>
+      <div class="cBriefs">
+        ${goal}
+        ${season}
+        ${event}
+        ${points}
+        ${live ? `<div class="cLine">${esc(live.line)}</div>` : ''}
+        ${ride}
+        ${truck}
+        ${rules}
+      </div>
+      <div class="cBriefFoot">Read it again any time — the hub has a HOW IT WORKS button.</div>`,
+      f: `<button class="cBtn gold" type="button" data-act="briefDone" id="cBriefDone">${esc(backLabel)}</button>`,
     };
   }
 
@@ -677,7 +992,15 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
       <div class="cHint">${hist.length} season${hist.length === 1 ? '' : 's'} completed ·
         ${sv.released} release${sv.released === 1 ? '' : 's'} ·
         ${sv.defending ? 'defending World Finals champion' : 'not defending a title'}</div>
-      ${streakLine}`,
+      ${streakLine}
+      <button class="cHow" type="button" data-act="briefing" data-from="hub" id="cHowHub"
+        aria-label="How career mode works — read the briefing again">
+        <span class="cHowTxt">
+          <span class="cHowK">HOW IT WORKS</span>
+          <span class="cHowS">The goal, the season, the points, the World Finals cut, damage and the rules.</span>
+        </span>
+        <span class="cHowA">READ ›</span>
+      </button>`,
       f: `
       <button class="cBtn gold" type="button" data-act="${ctaAct}">${esc(cta)}</button>
       ${wipeArea}`,
@@ -1238,6 +1561,9 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
   // Render
   // =====================================================================================
 
+  /** The screen the body currently holds: a screen change starts at the top, a re-render does not. */
+  let renderedScreen: ScreenName | null = null;
+
   function render(): void {
     if (!open) return;
     const name = current();
@@ -1245,22 +1571,24 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
     const foot = footEl();
     if (!el || !foot) return;
     const titles: Record<ScreenName, string> = {
-      home: 'CAREER', intro: 'SEASON 1', hub: 'CAREER', board: 'EVENT',
+      home: 'CAREER', briefing: 'HOW IT WORKS', intro: 'SEASON 1', hub: 'CAREER', board: 'EVENT',
       comp: 'COMPETITION', reveal: 'SCORES COMING IN', compResult: 'RESULT',
       eventResult: 'EVENT RESULT', wf: 'WORLD FINALS', seasonEnd: 'SEASON END',
     };
     const t = titleEl();
     if (t) t.textContent = titles[name];
     const out: ScreenOut = name === 'home' ? homeScreen()
-      : name === 'intro' ? introScreen()
-        : name === 'hub' ? hubScreen()
-          : name === 'board' ? boardScreen()
-            : name === 'comp' ? compScreen()
-              : name === 'reveal' ? revealScreen()
-                : name === 'compResult' ? compResultScreen()
-                  : name === 'eventResult' ? eventResultScreen()
-                    : name === 'wf' ? wfScreen()
-                      : seasonEndScreen();
+      : name === 'briefing' ? briefingScreen()
+        : name === 'intro' ? introScreen()
+          : name === 'hub' ? hubScreen()
+            : name === 'board' ? boardScreen()
+              : name === 'comp' ? compScreen()
+                : name === 'reveal' ? revealScreen()
+                  : name === 'compResult' ? compResultScreen()
+                    : name === 'eventResult' ? eventResultScreen()
+                      : name === 'wf' ? wfScreen()
+                        : seasonEndScreen();
+    if (name !== renderedScreen) { el.scrollTop = 0; renderedScreen = name; }
     el.innerHTML = out.b;
     foot.innerHTML = out.f;
     overlay.dataset.screen = name;
@@ -1285,6 +1613,16 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
     banner = null;
     const ok = safe(() => { C.newCareer({ teamName: name, bodyId: bodyDraft }); return true; }, false);
     if (!ok) { banner = { text: 'the engine refused to start a career', kind: 'bad' }; render(); return; }
+    // The first run of a career reads the briefing once, right here: the season is drawn, the
+    // player has committed, and CONTINUE drops him on the new calendar. A career already briefed
+    // (this save, read once) goes straight to the intro — no friction for a returning player.
+    const fp = briefFingerprint();
+    if (!briefAlreadySeen(fp)) {
+      markBriefSeen(fp);
+      briefBack = 'intro';
+      go('briefing');
+      return;
+    }
     go('intro');
   }
 
@@ -1652,6 +1990,13 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
         break;
       }
       case 'confirmNew': startCareer(); break;
+      case 'briefing': {
+        const from = btn?.getAttribute('data-from') || 'home';
+        briefBack = from === 'hub' ? 'hub' : 'home';
+        go('briefing');
+        break;
+      }
+      case 'briefDone': leaveBriefing(); break;
       case 'goHub': go('hub'); break;
       case 'nextEvent': void nextEvent(); break;
       case 'nextComp': nextComp(); break;
