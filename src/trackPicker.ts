@@ -10,12 +10,14 @@
  *
  * WHICH LEVEL LOADS IS THE MODE'S DECISION, NEVER THE ROW'S:
  *   - picking a place stores it (`localStorage['mj-venue-id']`) and loads its FREESTYLE build;
- *   - pressing RACE on a place whose freestyle build ships no authored racing.json but which HAS a
- *     racing build switches to that build (`selectTrack` → reload) and arms the RACE pill on the
- *     next boot (`sessionStorage['mj-race-arm']`, consumed by main.ts once the index proves the
- *     level can race) — the player lands on the racing level with RACE armed and presses START;
- *   - pressing EVENT while on a racing build needs no reload: freestyle runs on the same arena;
- *   - a place with no racing build keeps the old behaviour (RACE pill disabled).
+ *   - pressing RACE on a place loads the level that place RACES ON (`venueRaceLevel` in
+ *     src/tracks.ts): its own racing build when it is another level — `selectTrack` → reload —
+ *     and the boot arms the RACE pill (`sessionStorage['mj-race-arm']`, consumed by main.ts once
+ *     the index proves the level can race), so the player lands on the racing level with RACE
+ *     armed and presses START;
+ *   - a place that races where it stands (Las Vegas: one build, its own racing.json) needs no
+ *     reload — the pill is simply armed here;
+ *   - a place with no authored course anywhere keeps the old behaviour (RACE pill disabled).
  *
  *   window.__TRACKS = { list(), venues(), selected(), select(id), selectVenue(key), open(), close() }
  *
@@ -26,7 +28,7 @@ import {
   DEFAULT_TRACK_ID, TIER_LABEL, TIER_ORDER, TrackIndexRow, TrackTier, TrackVenue,
   armRaceOnNextBoot, buildVenues, clearRaceArm, listTracks, loadTrackIndex, readTrackFailure,
   selectTrack, selectedTrackId, selectedVenueKey, setSelectedVenueKey, venueDefaultLevel,
-  venueForTrack,
+  venueForTrack, venueRaceLevel,
 } from './tracks';
 import type { TrackFailure } from './tracks';
 
@@ -301,10 +303,15 @@ function pickVenue(v: TrackVenue): void {
 
 /**
  * Pressing RACE must not be refused just because this page was built on the freestyle level.
- * The MODE decides the level: when the place HAS a racing build and the loaded build has no
- * authored racing.json, switch to it and let the next boot arm the pill (`armRaceOnNextBoot`).
- * Nothing happens when the build already races in place (atlanta-25, las-vegas, …) and nothing
- * happens on a single-mode place — src/ui.ts keeps the pill disabled there with its own title.
+ * The MODE decides the level: `venueRaceLevel()` names the level the place RACES on — its own
+ * racing build when that build ships an authored course, else this level when it has one, else
+ * nothing. When that answer is another level, switch to it and let the next boot arm the pill
+ * (`armRaceOnNextBoot`). Nothing happens when this build races where it stands (Las Vegas) and
+ * nothing happens on a place with no course at all — src/ui.ts keeps the pill disabled there.
+ *
+ * The switch is NOT skipped just because this build happens to ship a racing.json: Atlanta 2025's
+ * freestyle build still carries the 150 m drag strip it was imported with, and that must never
+ * beat the place's own 354 m racing course (`atlanta-2025-racing`).
  */
 async function onRacePressed(): Promise<void> {
   const pill = document.getElementById('modeRace');
@@ -314,13 +321,12 @@ async function onRacePressed(): Promise<void> {
   }
   const loaded = loadedTrackId();
   const v = venueForTrack(venues, loaded);
-  if (!v || !v.racing || v.racing === loaded) return;      // this build races where it stands
-  const row = rows.find((r) => r.id === loaded);
-  if (row?.racing === true) return;                        // an authored course is already here
-  console.info(`[tracks] RACE on ${v.name}: ${loaded} has no racing.json — switching to ${v.racing}`);
+  const target = venueRaceLevel(v, loaded);
+  if (!v || !target || target === loaded) return;          // this build races where it stands
+  console.info(`[tracks] RACE on ${v.name}: switching ${loaded} → ${target} (the place's racing build)`);
   setSelectedVenueKey(v.key);
   armRaceOnNextBoot();                                     // main.ts arms the pill on the reload
-  selectTrack(v.racing);                                   // stores mj-track-id + reloads the page
+  selectTrack(target);                                     // stores mj-track-id + reloads the page
 }
 
 /** The pill's own listener (src/ui.ts) is registered first, so RACE is already armed here. */
@@ -336,10 +342,13 @@ function wireRacePill(): void {
 
 function venueRow(v: TrackVenue, cur: TrackVenue | null, failed: TrackFailure | null): HTMLElement {
   const on = !!cur && cur.key === v.key;
+  const def = venueDefaultLevel(v);
+  /** On ANOTHER of this place's builds (its racing/skills build after a RACE press)? */
+  const otherBuild = on && loadedTrackId() !== def;
   const row = el('button', 'mj-tr-row' + (on ? ' mj-tr-on' : ''));
   row.setAttribute('type', 'button');
   row.setAttribute('data-venue', v.key);
-  row.setAttribute('data-track-id', venueDefaultLevel(v));
+  row.setAttribute('data-track-id', def);
   row.setAttribute('data-tier', v.tier);
   row.setAttribute('data-modes', modeWords(v).join(',').toLowerCase());
   if (on) row.setAttribute('aria-current', 'true');
@@ -369,12 +378,15 @@ function venueRow(v: TrackVenue, cur: TrackVenue | null, failed: TrackFailure | 
   main.appendChild(meta);
   row.appendChild(main);
 
-  const go = el('span', 'mj-tr-go', on ? 'Driving' : 'Drive');
+  const go = el('span', 'mj-tr-go', on ? (otherBuild ? 'Freestyle' : 'Driving') : 'Drive');
   row.appendChild(go);
   row.addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    if (on) { close(); return; }        // already here (either build of this place)
+    // Already on the build this place loads by default (its freestyle build): nothing to do. On
+    // ANOTHER of its builds — its racing build after a RACE press — the row still loads the PLACE,
+    // and picking a place always lands in freestyle (that is the way back from RACE).
+    if (on && !otherBuild) { close(); return; }
     // Say what is happening before the reload: the arena is built from scratch on the next page
     // load, which is a visible wait on a phone.
     go.textContent = 'loading…';

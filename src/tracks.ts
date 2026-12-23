@@ -193,8 +193,10 @@ export function trackDisplayName(def: TrackDef | null | undefined, id: string): 
  *
  * `freestyle` / `racing` / `skills` are the track IDs to LOAD for that mode:
  *   - `racing` is the venue's racing build when it has one, and the freestyle build itself when
- *     that build ships its own authored racing.json (atlanta-25-freestyle, las-vegas-fs-mania) —
- *     so "does this place race, and on what?" is one lookup;
+ *     that build ships its own authored racing.json (las-vegas-fs-mania) — so "does this place
+ *     race, and on what?" is one lookup. Which level the RACE pill actually LOADS is
+ *     `venueRaceLevel()`: it only ever names a build with an authored course, and it prefers the
+ *     place's own racing build over a legacy racing.json inside the freestyle build;
  *   - `freestyle` is the level a venue loads by default (picking a place never decides the mode).
  *
  * HOW A VENUE KEY IS FOUND (deterministic, in this order):
@@ -394,6 +396,34 @@ export function venueForTrack(venues: TrackVenue[], trackId: string): TrackVenue
 /** The level a venue loads when it is picked: freestyle first — the mode decides the rest. */
 export function venueDefaultLevel(v: TrackVenue): string {
   return v.freestyle || v.skills || v.racing || v.levels[0]?.id || '';
+}
+
+/** The index row behind one of a venue's levels (undefined when the id is not part of it). */
+export function venueLevelRow(v: TrackVenue | null | undefined, id: string): TrackIndexRow | undefined {
+  if (!v || !id) return undefined;
+  return v.levels.find((r) => r.id === id);
+}
+
+/**
+ * THE LEVEL RACE MUST LOAD for a place, given the level the page is on RIGHT NOW ('' = the place
+ * cannot race at all). One answer for both readers — the pill's enable (`src/main.ts`) and the
+ * switch behind it (`src/trackPicker.ts`) — so they can never disagree about what RACE means:
+ *
+ *   1. the place's own RACING build, when it is another level and that build ships an AUTHORED
+ *      course (`racing: true` in the index);
+ *   2. the level already loaded, when that build ships racing.json (Las Vegas races in place);
+ *   3. '' — nothing on this place has a course, so the pill stays disabled and prints why.
+ *
+ * Rule 1 OUTRANKS rule 2. `atlanta-25-freestyle` still carries the old drag-strip racing.json it
+ * was imported with, and that legacy sprint must never outrank the place's authored 354 m racing
+ * course (`atlanta-2025-racing`): a build that CAN race where it stands is not the same thing as
+ * the build the place RACES ON.
+ */
+export function venueRaceLevel(v: TrackVenue | null | undefined, here: string): string {
+  if (!v) return '';
+  const hasCourse = (id: string): boolean => !!id && venueLevelRow(v, id)?.racing === true;
+  if (v.racing && v.racing !== here && hasCourse(v.racing)) return v.racing;
+  return hasCourse(here) ? here : '';
 }
 
 // ---------------------------------------------------------------- the chosen place (localStorage)
