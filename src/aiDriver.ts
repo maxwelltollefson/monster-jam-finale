@@ -10,31 +10,52 @@
  * `applyAirPitch`) and `src/rolloverAssist.ts`'s rollover carry — is the same carry the HUMAN
  * truck gets from `src/main.ts`; neither adds one newton the player does not have.
  *
- * The algorithm is three standard pieces plus two pieces this game needs:
+ * HOW IT DRIVES (a lane-following racing driver, in four pieces)
  *
- *   1. PURE PURSUIT steering — look at a point `L` metres along the lane polyline (L grows with
- *      speed: ~6 m parked to ~10 m at race pace, the 6-10 m band a racing line wants), and ask
- *      for the steering angle that puts the front axle on the arc through that point:
- *      delta = atan(2 * wheelbase * sin(alpha) / L). `alpha` is the angle between the heading
- *      and the lookahead vector. The request is divided by the truck's own full-lock angle
- *      (TRUCK.frontSteer) so the output is in the same -1..1 units the human's `right` is in,
- *      and it is rate-limited and speed-trimmed so it can never snap the wheel at 30 mph.
- *   2. CURVATURE THROTTLE/BRAKE — the lane is sampled 3-30 m ahead for curvature k, each sample
- *      gives the fastest speed that corner can take at the AI's lateral-g budget
- *      (v = sqrt(a_lat / k)) and the distance to it pays for braking at `brakeG`
- *      (v_allowed = sqrt(v_corner^2 + 2 * brakeG * d)). The minimum is the target speed: above
- *      it the truck brakes, below it the throttle comes in proportionally.
- *   3. STUCK RECOVERY — if the truck has throttle applied and covers no ground (nose in a car,
- *      high-centred in a rut, hung on a ramp), it backs up for a leg with the steering reversed
- *      and then re-aims at the lane. Three legs, then it sits out `stuckCooldown` and gets the
- *      legs back, so it cannot oscillate and cannot park for the rest of the heat either.
+ *   1. A LANE MODEL, built once per heat from the lane polyline: the lane resampled every 0.5 m
+ *      into position / tangent / curvature arrays, the curvature measured with a 4 m Menger
+ *      stencil and then low-passed so a polyline vertex cannot read as a hairpin, and — when
+ *      `groundY` is handed in — the dirt height along the lane, its grade, and the ramps.
+ *   2. A SPEED PLAN computed from that model, NOT re-derived every step: the corner limit is
+ *      `v = sqrt(cornerG / k)` (cornerG = what the tyres can actually hold, 78 % of the measured
+ *      0.61 g) and one BACKWARD PASS over the lane turns that into the speed the truck may be
+ *      doing at every metre of the course. The braking distance into every corner is therefore
+ *      exact instead of a 30 m guess, and there is no phantom braking on a straight because the
+ *      curvature it reads has been measured and smoothed. The plan carries no rubber band, so it
+ *      survives the band changing; the driver just takes `min(vMax, plan)`.
+ *   3. STEERING: a Stanley-style law on the lane — heading error + a lateral-error pull that
+ *      fades with speed + the Ackermann feed-forward `atan(wheelbase * k)` for the curvature
+ *      just ahead — plus a small inward LINE CUT in corners (`cutMax`) so the truck clips the
+ *      apex by a few tenths of a metre instead of riding the centreline. The output is divided by
+ *      the truck's own full-lock angle so it lands in the same -1..1 units as the human's
+ *      `right`, rate-limited, and trimmed with speed. Why not the old pure pursuit: aiming at a
+ *      point `L` metres up the lane puts the truck on the CHORD to it, which cuts inside by
+ *      `L^2 / 8R` — 4.1 m inside a 7 m corner. Measured: Fargo came out of the west corner on
+ *      the OTHER lane and hit the truck parked on the grid, Albuquerque ran 4.4 m off its lane
+ *      into a prop. The lateral-error form has no chord.
+ *   4. PEDALS with hysteresis: full throttle while under the plan, part throttle at it, brake at
+ *      `over` m/s above it and keep braking until the speed is back inside. The old law held
+ *      32 % throttle at the target speed and braked 27 % of the time on a flat oval.
  *
- * The two game-specific pieces:
- *   - RUBBER BAND: `speedScale` multiplies the top speed for this step. The race module sets it
- *     from the gap to the player (a few percent, capped), so a heat stays close and the player
- *     can still break away.
- *   - NO FLIGHT RISK: the steering cap fades with speed and the lateral-g budget is kept below
- *     the tyres' measured grip (~0.78 g long / 0.61 g lat), so the AI does not roll itself.
+ * JUMP PLAN. The arena ramps are table-tops: the truck leaves the crest and CANNOT BRAKE until
+ * it lands. A speed plan that only reads curvature therefore arrives at a ramp at 9 m/s and lands
+ * 2 m before an 8 m corner it needs 6.5 m/s for — measured on Albuquerque, where the truck landed
+ * at 8.7-9.0 m/s and hit the light stand 2 m later at -97 and -134 m/s² (a respot and 4-10 s lost
+ * per race). So the model also solves the flight: at every crest it finds (the dirt stops
+ * climbing and starts falling) it walks a ballistic fall onto the real dirt profile and asks what
+ * launch speed still lands at or below what the plan allows AT THE LANDING POINT, then caps the
+ * plan there; the brake point in front of the ramp falls out of the backward pass. On a straight
+ * with a straight after it nothing is capped: full speed over the ramp.
+ *
+ * STUCK RECOVERY. If the truck has throttle applied and covers no ground (nose in a car,
+ * high-centred in a rut, hung on a ramp), it backs up with the wheel turned to swing the nose
+ * back at the lane, then re-aims at a point 10 m up the lane. Four legs, then it sits out
+ * `stuckCooldown` and gets the legs back, so it cannot oscillate and cannot park either.
+ *
+ * FAIRNESS: `speedScale` is the rubber band (racing.ts sets it from the gap to the player, capped
+ * at ±7 %); `maxSpeed` and `cornerG` come from the opponent's RATING — see `ratingPace()`, which
+ * racing.ts calls in `armHeat` — so a higher-rated opponent really is quicker AND corners harder
+ * instead of only having a higher top end the engine cannot reach.
  *
  * Path helpers live here too (`buildPath`, `pointAt`, `curvatureAt`, `projectOnPath`) because
  * racing.ts needs exactly the same polyline maths for lane progress.
@@ -60,6 +81,15 @@ export interface AiPose {
   speed: number;
   /** Body up-axis y (1 upright, 0 on the flank, -1 on the roof). */
   upY: number;
+  /**
+   * BODY ROLL about the truck's own forward axis (rad): + = leaning to its LEFT (left side down).
+   * Measured from the body quaternion, NOT derived from upY — upY is TOTAL tilt, so a truck
+   * climbing a 0.6 grade ramp face reads upY 0.82 while it is perfectly flat, and a lean guard
+   * built on upY lifts the throttle on every ramp. Optional (absent = 0).
+   */
+  roll?: number;
+  /** Body PITCH (rad): + = nose up. Optional (absent = 0). */
+  pitch?: number;
   /** True when at least one tyre is in contact. */
   grounded: boolean;
 }
@@ -75,30 +105,42 @@ export interface AiOutput {
 export interface AiTuning {
   /** Top speed the driver will ask for (m/s). The rubber band scales this. */
   maxSpeed: number;
-  /** Lateral acceleration budget for corners (m/s²). Keep under the tyres' grip. */
+  /**
+   * Lateral acceleration budget for a corner (m/s²): the speed plan takes every corner at
+   * `sqrt(cornerG / k)`. The tyres make ~0.61 g (6.0 m/s²) laterally on flat dirt, so this is
+   * the FRACTION of the grip the driver is prepared to use — 4.7 is 78 %, 5.3 is 88 %. The old
+   * pure-pursuit driver needed 3.4 to stop itself sliding wide, and paid for that everywhere.
+   */
   cornerG: number;
   /** Deceleration budget used to plan braking (m/s²). */
   brakeG: number;
-  /** m/s the pedal loop lets the truck run over its planned speed before it brakes. */
+  /** m/s the driver lets the truck run above its planned speed before it brakes. */
   over: number;
-  /** Lookahead distance at a standstill (m) and per m/s of speed (s), and its ceiling (m). */
+  /** Throttle held at the planned speed (0..1), and the m/s under plan that buys full throttle. */
+  throttleMin: number;
+  throttleBand: number;
+  /**
+   * Cross-track gain (1/s) — the Stanley cross-track pull. Kept for reference: on this truck the
+   * pure-pursuit aim below tracks the lane better and does not saw at the wheel (measured: the
+   * Stanley form at kE 0.9-2.2 needed a 3-8 m approach at racing speed, saturated the tyres and
+   * left 15 m of lane; see the header).
+   */
+  kE: number;
+  /** Heading-error gain (Stanley term; unused by the pursuit aim). */
+  kYaw: number;
+  /** Yaw-rate damping (rad of steer per rad/s of yaw-rate error about the lane's own yaw rate). */
+  kDamp: number;
+  /** Lookahead distance at a standstill (m), per m/s of speed (s), and its ceiling (m). */
   lookMin: number;
   lookGain: number;
   lookMax: number;
-  /**
-   * CORNER LOOKAHEAD CAP. Pure pursuit aims at a point on the lane `look` metres ahead, and the
-   * chord to it cuts INSIDE a bend by about `look^2 / (8 R)`. On the arena ovals that is not a
-   * detail: `look` 8 m on a 7 m radius corner aims 4.1 m inside the lane — measured on the WMT
-   * arenas, the AI ran 4-6 m off its lane through every corner (Fargo: it came out of the west
-   * corner on the OTHER lane's line and drove into the truck parked on the grid; Albuquerque: 4.4
-   * m off, straight into a prop the lane itself clears). `cutMax` is the most metres of cut the
-   * driver will accept, so on a corner the lookahead becomes `sqrt(8 * cutMax * R)`; `cutLookMin`
-   * is the shortest it may go (below about one wheelbase the aim wanders). Set cutMax 0 to
-   * disable the cap.
-   */
+  /** How far up the lane the curvature feed-forward reads (m). */
+  kFeedDist: number;
+  /** Metres the driver will clip INSIDE the lane in a corner (0 = ride the centreline). */
   cutMax: number;
-  cutLookMin: number;
-  /** How hard the driver follows the steering angle it asked for (1 = exactly). */
+  /** Fraction of the live lane error fed back into the aim point (0 = pure pursuit on the lane). */
+  kLatTrim: number;
+  /** Overall steering gain (1 = exactly the angle asked for). */
   steerGain: number;
   /** Steering units per second the pedal may move (a human cannot snap the wheel either). */
   steerRate: number;
@@ -106,6 +148,136 @@ export interface AiTuning {
   steerFade: number;
   /** Speed above which the fade is fully applied (m/s). */
   steerFadeSpeed: number;
+  /** Tightest radius the curvature reading is allowed to claim (m) — polyline guard. */
+  minRadius: number;
+  /** Half-width of the curvature stencil (m), and of the smoothing pass after it (m). */
+  curvSpan: number;
+  curvSmooth: number;
+  /** Solve the jump: cap the launch speed at a crest so the landing makes the next corner. */
+  jumpPlan: boolean;
+  /** Fraction of the ramp grade's vertical speed the CG actually leaves the lip with. */
+  launchGain: number;
+  /**
+   * LANDING FLATNESS (grade, m/m) — the jump plan will not aim to land on a steep face. The
+   * Nashville pad is a 0.91 m table-top whose crest is at s=107 and whose END EDGE (a -0.26 grade)
+   * is at s=114: the plan's cap of 9.62 m/s put the landing exactly on that lip (sLand 114.5), the
+   * truck came down on the edge 1 m off its lane and rolled onto its side (measured: roll -19 deg
+   * at the edge, then 74 deg and a re-spot 1 s later, 3-4 s a lap). A candidate landing whose
+   * grade over the next `landSpan` metres is steeper than this is skipped in favour of a slower
+   * launch that lands on flat dirt. 0 disables the rule.
+   */
+  landGrade: number;
+  /** Metres of lane after the landing point that must be flat (see landGrade). */
+  landSpan: number;
+  /**
+   * Longest flight (m) the driver will take off a crest with. A monster truck in the air cannot
+   * brake, steer or hold its line, and every long flight in the audit ended in a 60-90 deg
+   * landing: measured over the 11 layouts, the runs that flipped (upY -0.3 to -1.0, respots, 4-20 s
+   * lost) all had a 1.2-2.4 s flight in common. Capping the flight at 8 m turns every ramp into a
+   * hop and the truck lands on its wheels. 0 or Infinity disables it.
+   *
+   * SHIPPED AT 5.0, NOT 8.0: an airborne truck cannot hold its line, so the longer the flight the
+   * further off the lane it lands. Measured on the arena ovals with everything else as shipped: at
+   * 8 m Tacoma lands 1.2 m off its lane, runs out to 3.3 m and rears up a prop into an 87 deg
+   * stand — 46.92 / 42.18 s with 1-2 re-spots, while the pre-change tuning does not finish the
+   * heat at all (DNF, DNF). At 5 m: Tacoma 35.84 / 36.02, 0 re-spots, minUpY 0.71; Fargo
+   * 21.23 / 21.21 (unchanged); Nashville 42.65 / 42.61 (+0.4 s on the re-authored 193 m lane).
+   * 4 m is no better on Tacoma (36.03 / 35.92) and costs Nashville another 0.25 s; 6 m leaves
+   * Tacoma rolling (39.87 with a carry engagement, then 35.95).
+   */
+  maxJump: number;
+  /** Feed-forward gain on `atan(wheelbase * k)`: >1 pays for the truck's steady-state slip. */
+  kFFGain: number;
+  /**
+   * Lateral acceleration (m/s²) the steering angle is capped at. This is a TRIP GUARD, not the
+   * cornering budget: the truck rolls over at ~0.97 g, so 9.0 (0.92 g) is the most steering it
+   * may ever ask for at the speed it is doing. It was 5.4 and that was a mistake: an 11 m corner
+   * at 7.5 m/s already needs 4.8 m/s² (0.285 rad of lock at that cap), which left the driver no
+   * authority at all to correct a heading error — measured on Fargo, the truck entered a 30 m
+   * long 11.1 m corner 54 deg off the lane and ploughed 6.5 m wide at full permitted lock.
+   */
+  aLatSteerCap: number;
+  /**
+   * THE SAME CAP WHEN THE TRUCK IS OFF ITS LINE (m/s²), and why there are two. The tight cap is
+   * what stops the driver tripping the truck in a corner it is already tracking (Albuquerque:
+   * 0.26 rad of lock = 0.87 g at 10.4 m/s put it on two wheels and over, 1-2 re-spots a race; at
+   * 6.0 m/s² that never happens). But it is also what starves a truck that lands 1.2 m off its
+   * lane: measured on Tacoma, the driver wanted 0.61 of lock to pull it back, 6.0 m/s² allowed
+   * 0.45, the truck ran to 3.3 m off the lane and reared up a prop into a 87 deg wheelie-stand
+   * (41.8-56 s and 1-2 re-spots, against 34.6 s clean before). So the cap RISES with the line
+   * error: `aLatSteerCap` on the line, this value once |errorLat| is `lineErrSlow` + 1.5 m out.
+   */
+  aLatSteerCapErr: number;
+  /** |errorLat| (m) past which the driver trims its speed to get back on the line. */
+  lineErrSlow: number;
+  /** Fraction of speed trimmed per metre of error past `lineErrSlow`. */
+  lineErrGain: number;
+  /**
+   * BODY ROLL (rad) above which the driver lifts its feet exactly as it does past `tumbleUpY`.
+   * This is the lean that actually precedes a rollover: measured on Nashville, the truck leaned
+   * to -23 deg (0.40 rad) through the corner entry at 10.4 m/s and went over 0.4 s later, while
+   * upY was still 0.87 the whole way (upY could not see it). 0.26 = 15 deg; 0 disables it.
+   */
+  tumbleRoll: number;
+  /**
+   * RAMP-PITCH THROTTLE LIFT (total tilt, upY): the measured fix for the arena ramps. With the
+   * throttle held up a 0.6-0.8 grade face the truck crosses the crest at 8-9 m/s and lands 8 m
+   * later on its lid (Albuquerque 1-2 re-spots a race, Nashville 2); easing OFF the throttle while
+   * the body is pitched past this makes the launch a hop and the landing a landing — measured on
+   * the arenas with everything else equal: Albuquerque 45.8/43.1/43.4 -> 27.0/27.4/27.3 (0
+   * re-spots, minUpY 0.6), Nashville 43.2 -> 41.2, Fargo 27.7/22.5/29.0 -> 21.0/21.1/21.0.
+   *
+   * IT ONLY APPLIES WHILE THE TRUCK IS MOVING (`pitchLiftMinSpeed`). A truck that has stalled ON a
+   * ramp face is pitched 50-56 deg and nearly stopped: lifting there is a DEADLOCK (measured on
+   * Tacoma: the truck sat on the face at 0.0 m/s for the rest of the 90 s heat with pitch 56 deg
+   * and the throttle at zero, because every step re-entered this branch). A slow, pitched truck
+   * needs its throttle to climb; only a moving one is at risk of launching.
+   */
+  tumbleUpY: number;
+  /** m/s below which `tumbleUpY` does NOT apply (the truck is climbing, not launching). */
+  pitchLiftMinSpeed: number;
+  /** Total tilt past which the driver lifts REGARDLESS of speed: past 90 deg it is not climbing. */
+  lidUpY: number;
+  /**
+   * THE LEAN GUARD: |roll| (rad) at which the driver starts giving back steering and throttle, and
+   * the roll at which it has given all of `leanSteer` of the steering and ALL of the throttle (it
+   * also scales the trip guard `aLatSteerCap`). A truck that is up on two wheels does not need more
+   * lock, it needs less; and the throttle is what pitches a leaning truck the rest of the way over.
+   *
+   * IT SHIPS OFF (0), ON MEASUREMENT: with the guard at 0.20 rad / 0.55 / 0.60, world-finals-25
+   * went 22.97-23.00 clean -> 25.98-27.24 with a re-spot, Tacoma 41.8 -> 45.0-46.1, and the two
+   * arenas it was written for did not move (Nashville 42.23 both ways, Fargo 21.25 both ways,
+   * Albuquerque 38.03 both ways). The roll it was written to stop is now caught by the two-sided
+   * trip guard (`aLatSteerCap` on the line / `aLatSteerCapErr` off it) instead.
+   */
+  leanRoll: number;
+  /** |roll| (rad) at which the lean guard has taken all of `leanSteer` and all of the throttle. */
+  leanRollFull: number;
+  /** Fraction of the steering demand the lean guard removes at full strength (0.75 = most of it). */
+  leanSteer: number;
+  /** Throttle held in the air (the wheels keep spinning; it lands better than a dead truck). */
+  airThrottle: number;
+  /** Most steering the driver will hold in the air (units of `right`, 0.3 = ~9 deg of lock). */
+  airSteerMax: number;
+  /** Grade (m/m) within `rampLook` metres ahead that counts as a ramp face. */
+  rampGrade: number;
+  rampLook: number;
+  /** m/s over plan a ramp face will still tolerate before the driver brakes on it anyway. */
+  rampOverOk: number;
+  /**
+   * Metres ahead the BRAKE FEED-FORWARD reads the plan (`a = (v^2 - v_plan(s+look)^2) / 2 look`).
+   * The speed plan's backward pass sizes every braking distance on `brakeG`, i.e. a FULL brake
+   * from the exact point — so the pedal has to ask for the deceleration the plan needs, not a
+   * fraction of the speed error. Measured on Albuquerque before this: 0.4 m/s over plan asked for
+   * 10 % of brake, the truck carried 1.4 m/s too much into a crest cap, entered the ramp face at
+   * 8.3 m/s where the plan wanted 6.93 and landed on its lid (minUpY -0.09, 1 respot).
+   */
+  brakeLook: number;
+  /** m/s² of plan-implied deceleration under which the driver does not brake at all. */
+  brakeDead: number;
+  /** Most brake a ramp face is allowed to see (0 = never brake on one): a hard brake there
+   *  unloads the rear axle and pitches the nose down at the lip. */
+  rampBrakeMax: number;
   /** Below this speed with the throttle down counts as "not moving" (m/s). */
   stuckSpeed: number;
   /** How long that has to last before the driver backs up (s). */
@@ -116,43 +288,66 @@ export interface AiTuning {
   stuckDist: number;
   /**
    * s of sitting still with every reverse leg already spent before the legs are handed back.
-   * The 3-leg cap stops the driver oscillating, but with no way back it also parks a truck that
-   * is genuinely wedged (measured: the AI sat at 0 m/s for 120 s against a prop once all three
-   * legs were gone). After this cooldown it gets a fresh set and tries again.
+   * The leg cap stops the driver oscillating, but with no way back it also parks a truck that is
+   * genuinely wedged (measured: the AI sat at 0 m/s for 120 s against a prop once all three legs
+   * were gone).
    */
   stuckCooldown: number;
 }
 
 export const AI_TUNING: AiTuning = {
   maxSpeed: 15.5,
-  /**
-   * Lateral budget for corners (m/s²). The tyres make ~0.61 g (6.0 m/s²) laterally on flat
-   * dirt, and the AI plans `v = sqrt(cornerG / k)` with `k` clamped to a 2.2 m radius, so the
-   * margin below the real grip is what decides whether it holds the lane or slides wide: at
-   * 5.2 m/s² it arrived at 8.4 m/s into Allegiant's 9 m-radius sweep (7.1 m/s² needed), pushed
-   * 12 m off its lane and took 40 m to rejoin. 4.2 m/s² was still too much: the pedal loop
-   * settles `over` m/s above the plan (see `over`), so the truck went through the WMT arena
-   * 9 m corners at 6.8 m/s — 0.52 g, 86 % of the grip — slid 2.8 m up the road and drove into
-   * the truck on the other lane. 3.4 m/s² puts that corner at 5.5 m/s and 0.35 g.
-   */
-  cornerG: 3.4,
+  cornerG: 4.2,
   brakeG: 4.6,
-  /** m/s the pedal loop lets the truck run over its planned speed before it brakes. */
-  over: 0.3,
-  lookMin: 6.0,
-  lookGain: 0.26,
-  lookMax: 10.5,
-  cutMax: 0.5,
-  cutLookMin: 4.0,
+  over: 0.35,
+  throttleMin: 0.5,
+  throttleBand: 2.2,
+  kE: 0.7,
+  kYaw: 0.6,
+  kDamp: 0.3,
+  lookMin: 5.5,
+  lookGain: 0.28,
+  lookMax: 10.0,
+  kFeedDist: 1.5,
+  cutMax: 0.35,
+  kLatTrim: 0.35,
   steerGain: 1.0,
-  steerRate: 3.2,
-  steerFade: 0.5,
-  steerFadeSpeed: 26,
+  steerRate: 3.4,
+  steerFade: 0.62,
+  steerFadeSpeed: 25,
+  minRadius: 2.6,
+  curvSpan: 2.0,
+  curvSmooth: 1.0,
+  jumpPlan: true,
+  launchGain: 0.45,
+  landGrade: 0,
+  landSpan: 1.5,
+  maxJump: 5.0,
+  kFFGain: 1.35,
+  aLatSteerCap: 6.0,
+  aLatSteerCapErr: 13.0,
+  lineErrSlow: 1.5,
+  lineErrGain: 0.07,
+  tumbleUpY: 0.85,
+  pitchLiftMinSpeed: 1.5,
+  lidUpY: 0.15,
+  tumbleRoll: 0.50,
+  leanRoll: 0,
+  leanRollFull: 0.55,
+  leanSteer: 0.60,
+  airThrottle: 0.45,
+  airSteerMax: 0.3,
+  rampGrade: 0.11,
+  rampLook: 2.5,
+  rampOverOk: 1.2,
+  brakeLook: 2.5,
+  brakeDead: 0.35,
+  rampBrakeMax: 0.5,
   stuckSpeed: 0.9,
   stuckTime: 0.9,
-  reverseTime: 1.5,
+  reverseTime: 1.4,
   stuckDist: 0.5,
-  stuckCooldown: 2.5,
+  stuckCooldown: 1.6,
 };
 
 /** Truck geometry the steering maths needs (defaults match truck.ts TRUCK). */
@@ -161,6 +356,34 @@ export const AI_TRUCK_GEOM = {
   /** Full-lock angle of the front axle (rad) — TRUCK.frontSteer. */
   frontSteer: 0.52,
 };
+
+/**
+ * THE RATING -> PACE MAP (`racing.ts armHeat()` calls this). A rating is the bracket / career
+ * strength, 0.70 .. 1.30 with 1.00 = the base pace. It scales BOTH ends of the driver:
+ *   speed  = base * rating          (a 1.14 truck is 14 % quicker down the straight)
+ *   corner = base * rating, capped  (a 1.14 truck carries 5.4 m/s² of lateral into a corner —
+ *                                    89 % of grip — where a 0.80 truck carries 3.8 and 63 %)
+ * Cornering is where most of a lap is won on all 11 layouts, and the truck's own engine already
+ * caps a straight at ~32 mph, so scaling only the top speed made a 1.14 opponent barely
+ * distinguishable from a 0.80 one. The cap is `RATING_CORNER_CAP` = 1.25x the base budget.
+ */
+export const RATING_CORNER_CAP = 1.25;
+
+export function ratingPace(
+  rating: number, base: { speed: number; cornerG: number } = { speed: 15.0, cornerG: 4.7 },
+): { maxSpeed: number; cornerG: number } {
+  const r = Math.min(RATING_CORNER_CAP + 0.4, Math.max(0.6, Number.isFinite(rating) ? rating : 1));
+  return {
+    maxSpeed: base.speed * r,
+    // Cornering is capped at 1.25x the base budget (0.53 g on the shipped 4.2 base): it was 1.15x
+    // (0.49 g) because the truck was rolling over on its landings and any extra corner speed made
+    // it worse. Now that the landings hold (see tumbleUpY / aLatSteerCapErr) the cap can go back
+    // up — but 1.25 is where it stops: measured on world-finals-25 at 1.25 = 22.45/23.23 clean and
+    // detroit 21.66/21.67 clean, while 1.30 (0.56 g, 91 % of grip) put the second wf25 heat on its
+    // side (61.15 s, 1 re-spot).
+    cornerG: Math.min(base.cornerG * RATING_CORNER_CAP, base.cornerG * r),
+  };
+}
 
 // --------------------------------------------------------------------- paths ---
 
@@ -276,8 +499,13 @@ export function curvatureAt(p: Path2, s: number, ds = 2.5): number {
   const la = Math.hypot(abx, abz), lb = Math.hypot(bcx, bcz), lc = Math.hypot(acx, acz);
   const denom = la * lb * lc;
   if (denom < 1e-6) return 0;
-  // Menger curvature: 2 * area / (|ab| |bc| |ca|); positive = left turn in (x, z) with +Z forward
-  return (2 * cross) / denom;
+  // Menger curvature: 2 * area / (|ab| |bc| |ca|). In this engine's frame (+Z forward, +Y up, a
+  // positive yaw turning +Z towards +X) a LEFT turn has a NEGATIVE (x, z) determinant, so the
+  // left-positive curvature is minus it. (Measured on Tacoma lane 1: the turn at s 13-20 sweeps
+  // the yaw -102 -> -121 deg — right, in the game's own yaw convention — and the determinant there
+  // is +0.0805/m, i.e. 0.0805/m of RIGHT-hand curvature.) The old driver only ever read |k|, so
+  // the sign had never been exercised.
+  return (-2 * cross) / denom;
 }
 
 /**
@@ -327,11 +555,198 @@ export function projectOnPath(
   return { s: bestS, dist: bestD };
 }
 
+// -------------------------------------------------------------- lane profile ---
+
+/** Spacing of the lane model's samples (m). */
+const LANE_DS = 0.5;
+const GRAVITY = 9.81;
+
+/** The lane, measured once: geometry, curvature, terrain, and the speed the truck may carry. */
+interface LaneModel {
+  ds: number;
+  n: number;
+  length: number;
+  x: Float64Array;
+  z: Float64Array;
+  tx: Float64Array;
+  tz: Float64Array;
+  /** Signed smoothed curvature (1/m, + = left). */
+  k: Float64Array;
+  /** Corner limit before braking/jump caps: `sqrt(cornerG / |k|)` (m/s). */
+  corner: Float64Array;
+  /** The speed plan: the most the truck may be doing at this sample (m/s). */
+  v: Float64Array;
+  /** Dirt height / grade along the lane (null when no groundY was handed in). */
+  h: Float64Array | null;
+  grade: Float64Array | null;
+  /** 1 where a crest caps the launch speed (a jump the truck cannot brake on). */
+  crest: Uint8Array | null;
+  /** The launch speed that crest allows (m/s) and where the truck lands (m). */
+  vCrest: Float64Array | null;
+  sLand: Float64Array | null;
+}
+
+/**
+ * Measure a lane and plan its speeds. See the header: curvature first (a 4 m Menger stencil, then
+ * a moving average, then the radius guard), then the corner limits, then the backward braking
+ * pass, then the jump caps, then the backward pass again — so every crest's cap is propagated
+ * back to the brake point in front of it.
+ */
+function buildLaneModel(
+  path: Path2,
+  T: AiTuning,
+  groundY: ((x: number, z: number) => number) | null,
+): LaneModel {
+  const ds = LANE_DS;
+  const n = Math.max(3, Math.ceil(path.length / ds) + 1);
+  const x = new Float64Array(n), z = new Float64Array(n), tx = new Float64Array(n), tz = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const p = pointAt(path, Math.min(path.length, i * ds));
+    x[i] = p.x; z[i] = p.z; tx[i] = p.tx; tz[i] = p.tz;
+  }
+  // ---- curvature: Menger over +-curvSpan, then a moving average over +-curvSmooth
+  const span = Math.max(1, Math.round(T.curvSpan / ds));
+  const k0 = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = Math.max(0, i - span), b = Math.min(n - 1, i + span);
+    const abx = x[i] - x[a], abz = z[i] - z[a];
+    const bcx = x[b] - x[i], bcz = z[b] - z[i];
+    const acx = x[b] - x[a], acz = z[b] - z[a];
+    const la = Math.hypot(abx, abz), lb = Math.hypot(bcx, bcz), lc = Math.hypot(acx, acz);
+    const den = la * lb * lc;
+    // left-positive, the same convention as curvatureAt() (see the note there)
+    k0[i] = den > 1e-6 ? (-2 * (abx * bcz - abz * bcx)) / den : 0;
+  }
+  const smooth = Math.max(1, Math.round(T.curvSmooth / ds));
+  let k = k0;
+  let acc = new Float64Array(n);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < n; i++) {
+      let sum = 0, cnt = 0;
+      for (let j = Math.max(0, i - smooth); j <= Math.min(n - 1, i + smooth); j++) { sum += k[j]; cnt++; }
+      acc[i] = sum / Math.max(1, cnt);
+    }
+    k = acc;
+    acc = new Float64Array(n);
+  }
+  const kMax = 1 / Math.max(1.0, T.minRadius);
+  for (let i = 0; i < n; i++) k[i] = clamp(k[i], -kMax, kMax);
+
+  // ---- corner limits, and the "no braking allowed here" backward pass
+  const corner = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const ak = Math.abs(k[i]);
+    corner[i] = ak > 1e-4 ? Math.sqrt(T.cornerG / ak) : 1e3;
+  }
+  const v = Float64Array.from(corner);
+  const back = (arr: Float64Array): void => {
+    const a = 2 * T.brakeG * ds;
+    const passes = path.closed ? 2 : 1;
+    for (let p = 0; p < passes; p++) {
+      for (let i = n - 2; i >= 0; i--) {
+        const lim = Math.sqrt(arr[i + 1] * arr[i + 1] + a);
+        if (arr[i] > lim) arr[i] = lim;
+      }
+    }
+  };
+  back(v);
+
+  // ---- the jump plan (see the header)
+  let h: Float64Array | null = null;
+  let grade: Float64Array | null = null;
+  let crest: Uint8Array | null = null;
+  let vCrest: Float64Array | null = null;
+  let sLand: Float64Array | null = null;
+  if (groundY && T.jumpPlan) {
+    h = new Float64Array(n);
+    for (let i = 0; i < n; i++) h[i] = groundY(x[i], z[i]);
+    grade = new Float64Array(n);
+    for (let i = 1; i < n - 1; i++) grade[i] = (h[i + 1] - h[i - 1]) / (2 * ds);
+    crest = new Uint8Array(n);
+    vCrest = new Float64Array(n);
+    sLand = new Float64Array(n);
+    // ballistic fall from sample i at horizontal speed vv and vertical speed vUp; the arc length
+    // flown is vv * t (a ramp is short and nearly straight, so arc length ~ horizontal distance)
+    const flight = (i: number, vv: number, vUp: number): { sL: number; vL: number } => {
+      const y0 = h![i];
+      for (let t = 0.04; t <= 3.0; t += 0.02) {
+        const s = i * ds + vv * t;
+        const idx = Math.min(n - 1, Math.max(0, Math.round(s / ds)));
+        const yB = y0 + vUp * t - 0.5 * GRAVITY * t * t;
+        if (yB <= h![idx]) return { sL: s, vL: Math.hypot(vv, vUp - GRAVITY * t) };
+      }
+      return { sL: i * ds + vv * 3.0, vL: Math.hypot(vv, vUp - GRAVITY * 3.0) };
+    };
+    const vBefore = Float64Array.from(v);
+    for (let i = 4; i < n - 4; i++) {
+      // a crest: the dirt was climbing and has stopped climbing (a ramp lip, a mound top)
+      if (!(grade[i - 1] > 0.10 && grade[i + 1] <= 0.02)) continue;
+      // the steepest grade on the up-face is what throws the truck into the air, scaled by
+      // LAUNCH GAIN: the wheels roll up the face, the front axle leaves first and the rear's last
+      // push goes into pitching the nose up, so the CG leaves with about 0.45 of the grade's
+      // vertical speed. Measured on Tacoma's three ramps: 3.56 m/s up at 8.4 m/s over a 0.77
+      // grade (0.42), 2.27 at 8.4 over 0.77 (0.27).
+      let gUp = 0;
+      for (let j = Math.max(0, i - 8); j <= i; j++) if (grade[j] > gUp) gUp = grade[j];
+      gUp *= T.launchGain;
+      // the largest launch speed whose LANDING speed is still under what the plan allows at the
+      // landing point (vBefore already carries the braking distance into every corner). Solved
+      // by a SCAN, not a fixed-point loop: the landing point moves with the speed, so the
+      // constraint is not monotonic and an iterative solve overshot down to 5 m/s on Tacoma.
+      // The scan starts at the plan's own speed here (a cap above it is no cap at all) and the
+      // allowance is clamped to what the truck could ever reach: the last samples of a lane have
+      // no corner after them, so their plan reads 60 m/s and a 34 m/s launch "passed" on
+      // Nashville's second-lap pad — measured, the truck flew 2.35 s and landed on its roof.
+      const vCeil = 22;
+      const maxJump = T.maxJump > 1 ? T.maxJump : 1e6;
+      // A LANDING ON A LIP IS NOT A LANDING (see AiTuning.landGrade): the fastest launch that
+      // clears the speed check is only taken if the dirt it lands on is flat for `landSpan`
+      // metres; otherwise the scan keeps walking down to a slower launch that lands on flat dirt,
+      // and if NOTHING lands flat the fastest launch that passed is used (a bad landing still beats
+      // no plan at all).
+      const spanN = Math.max(1, Math.round(Math.max(0, T.landSpan) / ds));
+      const landsFlat = (idxL: number): boolean => {
+        if (!(T.landGrade > 0)) return true;
+        for (let j = Math.max(1, idxL - 1); j <= Math.min(n - 2, idxL + spanN); j++) {
+          if (Math.abs(grade![j]) > T.landGrade) return false;
+        }
+        return true;
+      };
+      let best = 0;
+      let fallback = 0;
+      const v0 = Math.min(34, vBefore[i]);
+      for (let vv = v0; vv >= 2.5; vv -= 0.25) {
+        const f = flight(i, vv, vv * gUp);
+        const idxL = Math.min(n - 1, Math.max(0, Math.round(f.sL / ds)));
+        if (f.sL - i * ds > maxJump) continue;          // too long a flight: land shorter
+        if (f.vL > Math.min(vCeil, vBefore[idxL])) continue;
+        if (landsFlat(idxL)) { best = vv; break; }
+        if (!fallback) fallback = vv;
+      }
+      if (!best) best = fallback;
+      // only a cap that actually bites is recorded
+      if (best > 0 && best < vBefore[i] - 0.05) {
+        const f = flight(i, best, best * gUp);
+        crest[i] = 1;
+        vCrest[i] = best;
+        sLand[i] = f.sL;
+        corner[i] = Math.min(corner[i], best);
+      }
+    }
+    v.set(corner);
+    back(v);
+  }
+
+  return { ds, n, length: path.length, x, z, tx, tz, k, corner, v, h, grade, crest, vCrest, sLand };
+}
+
 // -------------------------------------------------------------------- driver ---
 
 interface AiInfo {
-  mode: 'drive' | 'reverse' | 'hold' | 'air';
+  mode: 'drive' | 'reverse' | 'hold' | 'air' | 'tumble';
   targetSpeed: number;
+  /** The top speed this step is allowed after the rubber band (`maxSpeed * speedScale`). */
+  maxSpeed: number;
   lookAhead: number;
   targetX: number;
   targetZ: number;
@@ -343,13 +758,25 @@ interface AiInfo {
   reverseLegs: number;
   speedScale: number;
   errorYaw: number;
+  /** Metres the truck is off the line it is following (+ = to the left of it). */
+  errorLat: number;
+  /** The speed the plan allows here, and the lane curvature it was built from (1/m). */
+  planSpeed: number;
+  curvature: number;
+  /** True while the brake is held from the hysteresis state machine. */
+  braking: boolean;
+  /** Body ROLL this step (rad, + = leaning left) — what the lean guard reads. */
+  roll: number;
+  /** 0..1 lean-guard engagement (0 = not leaning, 1 = throttle and lock fully given back). */
+  lean: number;
 }
 
 export class AiDriver {
   tuning: AiTuning;
   readonly info: AiInfo = {
-    mode: 'hold', targetSpeed: 0, lookAhead: 0, targetX: 0, targetZ: 0,
+    mode: 'hold', targetSpeed: 0, maxSpeed: 0, lookAhead: 0, targetX: 0, targetZ: 0,
     steer: 0, forward: 0, brake: 0, stuckT: 0, reverseT: 0, reverseLegs: 0, speedScale: 1, errorYaw: 0,
+    errorLat: 0, planSpeed: 0, curvature: 0, braking: false, roll: 0, lean: 0,
   };
   /** Steering actually commanded last step (rate-limited). */
   private steer = 0;
@@ -369,8 +796,20 @@ export class AiDriver {
   private probeT = 0;
   /** Seconds airborne. */
   private airT = 0;
+  /** Brake hysteresis: true while braking until the speed is back inside the plan. */
+  private braking = false;
+  /** The measured lane + speed plan (built on the first update). */
+  private model: LaneModel | null = null;
+  /** Heading at the last step (the yaw-rate damper's finite difference). */
+  private prevYaw = 0;
+  private prevYawT = 0;
 
-  constructor(public path: Path2, tuning: Partial<AiTuning> = {}) {
+  constructor(
+    public path: Path2,
+    tuning: Partial<AiTuning> = {},
+    /** Dirt height under a world point: what lets the model see the ramps (see JUMP PLAN). */
+    private groundY: ((x: number, z: number) => number) | null = null,
+  ) {
     this.tuning = { ...AI_TUNING, ...tuning };
   }
 
@@ -383,6 +822,8 @@ export class AiDriver {
     this.deadT = 0;
     this.probeT = 0;
     this.airT = 0;
+    this.braking = false;
+    this.prevYawT = 0;
     this.info.mode = 'hold';
   }
 
@@ -394,6 +835,45 @@ export class AiDriver {
   /** True while the driver is in a stuck-recovery reverse leg. */
   get reversing(): boolean { return this.reverseT > 0; }
 
+  /** Build (or rebuild) the lane model. Called on the first update — never on a hot path. */
+  private ensureModel(): LaneModel {
+    if (!this.model) this.model = buildLaneModel(this.path, this.tuning, this.groundY);
+    return this.model;
+  }
+
+  /** The lane model downsampled for the probes (`__RACE.aiProfile()`). */
+  profileInfo(step = 2): any {
+    const M = this.ensureModel();
+    const rows: any[] = [];
+    const every = Math.max(1, Math.round(step / M.ds));
+    for (let i = 0; i < M.n; i += every) {
+      rows.push({
+        s: +(i * M.ds).toFixed(1), k: +(M.k[i] * 1000).toFixed(2),
+        corner: +Math.min(60, M.corner[i]).toFixed(2), v: +Math.min(60, M.v[i]).toFixed(2),
+        h: M.h ? +M.h[i].toFixed(2) : null, grade: M.grade ? +M.grade[i].toFixed(3) : null,
+        crest: M.crest ? M.crest[i] : 0, vCrest: M.vCrest ? +M.vCrest[i].toFixed(2) : 0,
+      });
+    }
+    return {
+      length: +M.length.toFixed(2), ds: M.ds, samples: M.n, rows,
+      crests: M.crest
+        ? Array.from(M.crest)
+          .map((c, i) => (c ? { s: +(i * M.ds).toFixed(1), v: +M.vCrest![i].toFixed(2), sLand: +M.sLand![i].toFixed(1) } : null))
+          .filter(Boolean)
+        : [],
+    };
+  }
+
+  /** Linear interpolation of a per-sample array at arc distance `s`. */
+  private at(arr: Float64Array, s: number, M: LaneModel): number {
+    const f = s / M.ds;
+    const i = Math.floor(f);
+    if (i < 0) return arr[0];
+    if (i >= M.n - 1) return arr[M.n - 1];
+    const t = f - i;
+    return arr[i] + (arr[i + 1] - arr[i]) * t;
+  }
+
   /**
    * One fixed physics step of driving. `s` is the truck's arc distance along the lane (metres);
    * `speedScale` is the rubber band (1 = the rating's own pace, >1 a little quicker).
@@ -401,24 +881,12 @@ export class AiDriver {
   update(dt: number, pose: AiPose, s: number, speedScale = 1): AiOutput {
     const T = this.tuning;
     const info = this.info;
+    const M = this.ensureModel();
     const scale = clamp(Number.isFinite(speedScale) ? speedScale : 1, 0.5, 1.6);
     info.speedScale = scale;
     const vMax = T.maxSpeed * scale;
-
-    // ---- airborne: keep the wheel where it is, keep a little throttle for the landing ----
-    if (!pose.grounded) {
-      this.airT += dt;
-      if (this.airT > 0.22) {
-        info.mode = 'air';
-        info.forward = 0.35;
-        info.brake = 0;
-        info.steer = this.steer;
-        info.targetSpeed = vMax;
-        return { forward: 0.35, right: this.steer, brake: 0, handbrake: 0 };
-      }
-    } else {
-      this.airT = 0;
-    }
+    info.maxSpeed = vMax;
+    const sc = clamp(s, 0, M.length);
 
     // ---- stuck detection: throttle asked for, no ground covered ----
     const moving = Math.abs(pose.speed) > T.stuckSpeed;
@@ -439,7 +907,7 @@ export class AiDriver {
         this.probeZ = pose.z;
         // every reverse leg is spent and it still has not moved: sit out the cooldown, then
         // hand the legs back so a wedged truck keeps trying instead of parking for the heat
-        if (this.reverseLegs >= 3) {
+        if (this.reverseLegs >= 4) {
           this.deadT += T.stuckTime;
           if (this.deadT >= T.stuckCooldown) {
             this.deadT = 0;
@@ -448,6 +916,38 @@ export class AiDriver {
           }
         }
       }
+    }
+
+    // ---- GOING OVER: feet off the pedals (see AiTuning.tumbleUpY / tumbleRoll) ----
+    // The wheels come off the lock at the driver's own steering rate and the pedals go to zero
+    // (no throttle, no brake), which is what opens the rollover carry's input gate so the carry
+    // can finish the roll. Nothing else is touched: the truck is still the truck.
+    // TWO gates, because they are two different failures: upY is TOTAL tilt (a 0.6 grade ramp face
+    // reads 0.82 with no lean) and `roll` is the LEAN — the one that actually precedes a rollover.
+    const rollAbs = Number.isFinite(pose.roll) ? Math.abs(pose.roll as number) : 0;
+    const lidGate = T.lidUpY !== 0 && pose.upY < T.lidUpY;                // past 90 deg, always
+    const rollGate = T.tumbleRoll > 0 && rollAbs > T.tumbleRoll;          // on two wheels, always
+    const tiltGate = !(Math.abs(pose.speed) < T.pitchLiftMinSpeed)        // pitched while MOVING
+      && T.tumbleUpY > 0 && pose.upY < T.tumbleUpY;
+    if (lidGate || rollGate || tiltGate) {
+      const stepT = T.steerRate * dt;
+      this.steer += clamp(-this.steer, -stepT, stepT);
+      this.braking = false;
+      this.stuckT = 0;
+      this.probeT = 0;
+      this.probeX = pose.x;
+      this.probeZ = pose.z;
+      info.mode = 'tumble';
+      info.targetSpeed = 0;
+      info.planSpeed = 0;
+      info.forward = 0;
+      info.brake = 0;
+      info.steer = this.steer;
+      info.stuckT = 0;
+      info.braking = false;
+      info.roll = Number.isFinite(pose.roll) ? (pose.roll as number) : 0;
+      info.lean = 1;
+      return { forward: 0, right: this.steer, brake: 0, handbrake: 0 };
     }
 
     // ---- reverse leg: back out, wheels turned the other way, then re-aim ----
@@ -460,6 +960,9 @@ export class AiDriver {
       info.brake = 0;
       info.reverseT = this.reverseT;
       info.reverseLegs = this.reverseLegs;
+      info.braking = false;
+      info.roll = Number.isFinite(pose.roll) ? (pose.roll as number) : 0;
+      info.lean = 0;
       // once the leg is over the truck re-aims at the lane on the next step (steer 0 first)
       if (this.reverseT === 0) {
         this.steer = 0;
@@ -467,97 +970,192 @@ export class AiDriver {
         this.probeT = 0;
         this.probeX = pose.x;
         this.probeZ = pose.z;
+        this.braking = false;
       }
       return { forward: -0.8, right: this.steer, brake: 0, handbrake: 0 };
     }
-    if (this.stuckT >= T.stuckTime && this.reverseLegs < 3) {
+    if (this.stuckT >= T.stuckTime && this.reverseLegs < 4) {
       this.reverseLegs++;
-      this.reverseT = T.reverseTime;
-      // back up with the wheel turned away from the direction the lane leaves us
-      const tgt = pointAt(this.path, s + 8);
+      // the later legs are longer: back out gently first, then commit
+      this.reverseT = T.reverseTime * (this.reverseLegs >= 3 ? 1.35 : 1);
+      // back up with the wheel turned away from the direction the lane leaves us: in reverse a
+      // positive `right` swings the NOSE left, which is the way back to a lane on our left
+      const tgt = pointAt(this.path, sc + 10);
       const bearing = Math.atan2(tgt.x - pose.x, tgt.z - pose.z);
       this.reverseSteer = wrapPi(bearing - pose.yaw) > 0 ? 1 : -1;
       this.stuckT = 0;
       this.probeT = 0;
       this.probeX = pose.x;
       this.probeZ = pose.z;
+      this.braking = false;
       info.mode = 'reverse';
       info.steer = this.reverseSteer;
       info.forward = -0.8;
       info.brake = 0;
       info.reverseT = this.reverseT;
       info.reverseLegs = this.reverseLegs;
+      info.braking = false;
       return { forward: -0.8, right: this.reverseSteer, brake: 0, handbrake: 0 };
     }
 
-    // ---- pure pursuit ----
-    let look = clamp(T.lookMin + Math.max(0, pose.speed) * T.lookGain, T.lookMin, T.lookMax);
-    // ...but a bend shortens it: pure pursuit's chord cuts inside by look^2 / (8 R), so cap the
-    // lookahead at whatever keeps that cut under `cutMax` metres (see AiTuning.cutMax)
-    if (T.cutMax > 0) {
-      let kNear = 0;
-      for (let d = 0; d <= look + 4; d += 2) {
-        kNear = Math.max(kNear, Math.abs(curvatureAt(this.path, s + d)));
-      }
-      if (kNear > 1e-3) {
-        const lookCut = Math.sqrt((8 * T.cutMax) / kNear);
-        look = Math.max(T.cutLookMin, Math.min(look, lookCut));
-      }
+    // ---- lane sample: heading error, lateral error, curvature ----
+    const kNow = this.at(M.k, sc, M);
+    const kAhead = this.at(M.k, sc + T.kFeedDist, M);
+    const yawLane = Math.atan2(this.at(M.tx, sc, M), this.at(M.tz, sc, M));
+    const eYaw = wrapPi(yawLane - pose.yaw);
+    const lx = Math.cos(yawLane), lz = -Math.sin(yawLane);          // the lane's "left"
+    let eLat = (pose.x - this.at(M.x, sc, M)) * lx + (pose.z - this.at(M.z, sc, M)) * lz;
+    // LINE CUT: in a corner the reference moves a few tenths of a metre inside, which shortens
+    // the path and the steering work (full cut from an 8 m radius up, nothing on a straight)
+    if (T.cutMax > 0 && Math.abs(kAhead) > 1e-3) {
+      const t = clamp(Math.abs(kAhead) / 0.125, 0, 1);
+      eLat -= Math.sign(kAhead) * T.cutMax * t;
     }
-    const tgt = pointAt(this.path, s + look);
-    const dx = tgt.x - pose.x, dz = tgt.z - pose.z;
+
+    // ---- airborne: no pedals; the front wheels come part-way back to the lane for the landing ----
+    if (!pose.grounded) {
+      this.airT += dt;
+      this.braking = false;
+      const fwd = clamp(T.airThrottle, 0.2, 1);
+      // A truck that touches down with the wheel at full lock spins: measured on Tacoma, landing
+      // 50 deg off the lane with 0.88 of steer put it on its side. Point the front wheels part-way
+      // back along the lane instead, so the tyres bite in the direction of travel.
+      const wantAir = clamp(
+        -(eYaw + Math.atan(AI_TRUCK_GEOM.wheelbase * kAhead)) / AI_TRUCK_GEOM.frontSteer,
+        -T.airSteerMax, T.airSteerMax,
+      );
+      const maxStepAir = T.steerRate * dt;
+      this.steer += clamp(wantAir - this.steer, -maxStepAir, maxStepAir);
+      info.mode = 'air';
+      info.forward = fwd;
+      info.brake = 0;
+      info.steer = this.steer;
+      info.targetSpeed = vMax;
+      info.planSpeed = Math.min(vMax, this.at(M.v, sc, M));
+      info.errorYaw = eYaw;
+      info.errorLat = eLat;
+      info.curvature = kNow;
+      info.lookAhead = T.kFeedDist;
+      info.targetX = pose.x + Math.sin(yawLane) * 4;
+      info.targetZ = pose.z + Math.cos(yawLane) * 4;
+      info.roll = Number.isFinite(pose.roll) ? (pose.roll as number) : 0;
+      info.lean = 0;
+      return { forward: fwd, right: this.steer, brake: 0, handbrake: 0 };
+    }
+    this.airT = 0;
+
+    // ---- steering: pure pursuit on the line + curvature feed-forward + yaw damping ----
+    // Pure pursuit (aim at the lane point L metres ahead and put the front axle on the arc to
+    // it) is what the old driver used and it is naturally damped on this truck; what it lacked was
+    // the CHORD CORRECTION: the chord to that point cuts inside the lane by L^2 / 8R, so the
+    // target is moved that far OUTWARD (and the deliberate apex cut, `cutMax`, back inward).
+    const vAbs = Math.max(2.5, Math.abs(pose.speed));
+    let yawRate = 0;
+    if (this.prevYawT > 0 && dt > 1e-5) yawRate = wrapPi(pose.yaw - this.prevYaw) / dt;
+    this.prevYaw = pose.yaw;
+    this.prevYawT = dt;
+    const look = clamp(T.lookMin + vAbs * T.lookGain, T.lookMin, T.lookMax);
+    const kMid = this.at(M.k, sc + look * 0.5, M);
+    const chordCut = (kMid * look * look) / 8;                      // + = the chord cuts left
+    const apexCut = T.cutMax * clamp(Math.abs(kMid) / 0.125, 0, 1) * Math.sign(kMid);   // + = left
+    // ...and a fraction of the live lane error, so a pursuit that is running wide in a corner
+    // pulls itself back instead of keeping its steady-state offset
+    const lateral = apexCut - chordCut - T.kLatTrim * eLat;
+    const tgtX = this.at(M.x, sc + look, M) + lateral * lx;
+    const tgtZ = this.at(M.z, sc + look, M) + lateral * lz;
+    const dx = tgtX - pose.x, dz = tgtZ - pose.z;
     const dist = Math.max(1.0, Math.hypot(dx, dz));
-    const bearing = Math.atan2(dx, dz);
-    const err = wrapPi(bearing - pose.yaw);
-    // delta: the steering angle that puts the front axle on the arc through the target
-    const delta = Math.atan2(2 * AI_TRUCK_GEOM.wheelbase * Math.sin(err), dist);
-    // the truck's own full-lock angle, in the same units: right = -delta / frontSteer
-    // (positive `right` turns right = towards -X = negative yaw in this engine's convention)
+    const err = wrapPi(Math.atan2(dx, dz) - pose.yaw);
+    const rDes = Math.max(0, pose.speed) * kMid;                    // the yaw rate the lane wants
+    const delta = Math.atan2(2 * AI_TRUCK_GEOM.wheelbase * Math.sin(err), dist)
+      + Math.atan(AI_TRUCK_GEOM.wheelbase * kAhead * T.kFFGain)
+      - T.kDamp * (yawRate - rDes);
     let want = (-delta / AI_TRUCK_GEOM.frontSteer) * T.steerGain;
     // speed-trimmed lock: a monster truck at 30 mph cannot ask for 30 deg either
     const fade = 1 - (1 - T.steerFade) * clamp(Math.abs(pose.speed) / Math.max(1, T.steerFadeSpeed), 0, 1);
-    const cap = clamp(fade, 0.2, 1);
+    // ...AND THE TYRES' OWN LIMIT. A steering angle asks for `v^2 tan(delta) / wheelbase` of
+    // lateral acceleration, and past ~0.9 g the truck does not turn, it trips and rolls: measured
+    // on Tacoma, landing from the first ramp 19 deg off the lane, the driver asked for 26 deg of
+    // lock at 8.5 m/s (1.9 g), the truck went onto two wheels (upY 0.19) and ran 6 m off its lane.
+    // So the angle is capped at what the grip budget can use at this speed.
+    // ---- the lean guard's own amount, computed here because the trip guard needs it too ----
+    // 0 at `leanRoll`, 1 at `leanRollFull` (see AiTuning.leanRoll).
+    const lean = T.leanRoll > 0 && T.leanRollFull > T.leanRoll
+      ? clamp((rollAbs - T.leanRoll) / (T.leanRollFull - T.leanRoll), 0, 1)
+      : 0;
+    // THE TRIP GUARD, TWO-SIDED: it tightens on the line, opens up when the truck has to get back
+    // to it (aLatSteerCapErr), and closes again as the body LEANS (a truck already up on two
+    // wheels gets less lock, not more — that is the whole difference between Albuquerque's corner
+    // entry, which leans before it rolls, and Tacoma's landing, which is flat and 1.2 m off-line).
+    const errBand = clamp((Math.abs(eLat) - T.lineErrSlow) / 1.5, 0, 1);
+    const aLatCap = (T.aLatSteerCap
+      + (Math.max(T.aLatSteerCap, T.aLatSteerCapErr) - T.aLatSteerCap) * errBand)
+      * (1 - T.leanSteer * lean);
+    const deltaGrip = Math.atan((aLatCap * AI_TRUCK_GEOM.wheelbase) / Math.max(1, vAbs * vAbs));
+    const cap = clamp(Math.min(fade * AI_TRUCK_GEOM.frontSteer, deltaGrip) / AI_TRUCK_GEOM.frontSteer, 0.1, 1);
     want = clamp(want, -cap, cap);
-    // rate limit: the wheel moves at most steerRate units per second
+    // ---- THE LEAN GUARD (see AiTuning.leanRoll) ----
+    // A truck that is up on two wheels does not need more lock, it needs less, and the throttle is
+    // what pitches a leaning truck the rest of the way over.
+    want *= 1 - T.leanSteer * lean;
     const maxStep = T.steerRate * dt;
     this.steer += clamp(want - this.steer, -maxStep, maxStep);
 
-    // ---- speed planning from the curvature ahead ----
-    let target = vMax;
-    const horizon = 8 + Math.max(0, pose.speed) * 2.4;
-    for (let d = 2; d <= horizon; d += 3) {
-      const k = Math.abs(curvatureAt(this.path, s + d));
-      if (k < 1e-3) continue;
-      // a hairpin of polyline corners reads as an instantly huge curvature: clamp the radius
-      const kk = Math.min(k, 1 / 2.2);
-      const vCorner = Math.sqrt(T.cornerG / kk);
-      const allowed = Math.sqrt(vCorner * vCorner + 2 * T.brakeG * Math.max(0, d - 2));
-      if (allowed < target) target = allowed;
+    // ---- pedals from the plan, with hysteresis ----
+    let target = Math.min(vMax, this.at(M.v, sc, M));
+    // off the line: trim the speed so the tyres have something left to steer back with
+    const errAbs = Math.abs(eLat);
+    if (errAbs > T.lineErrSlow) target *= clamp(1 - (errAbs - T.lineErrSlow) * T.lineErrGain, 0.6, 1);
+    // a ramp face: braking on it unloads the rear axle and pitches the nose down at the lip, so
+    // only a real overspeed is worth a brake there
+    let onRamp = false;
+    if (M.grade) {
+      for (let d = 0; d <= T.rampLook; d += M.ds) {
+        if (this.at(M.grade, sc + d, M) > T.rampGrade) { onRamp = true; break; }
+      }
     }
-    target = Math.max(2.0, target);
-
-    // ---- pedals ----
+    // BRAKE FEED-FORWARD off the plan's own slope (see AiTuning.brakeLook): `back()` sized every
+    // braking distance on a FULL brake at `brakeG`, so the pedal asks for the deceleration the
+    // plan needs over the next `brakeLook` metres instead of a fraction of the speed error.
+    const dv = target - pose.speed;
+    const bLook = Math.max(0.5, T.brakeLook);
+    const vAhead = Math.min(vMax, this.at(M.v, sc + bLook, M));
+    const aReq = (pose.speed * pose.speed - vAhead * vAhead) / (2 * bLook);
+    if (this.braking) {
+      // release: the demand has gone (with a little hysteresis so the pedal cannot chatter)
+      if (aReq <= T.brakeDead * 0.5 && dv > -T.over * 0.35) this.braking = false;
+    } else if (aReq > T.brakeDead || dv < -T.over) {
+      this.braking = true;
+    }
     let forward = 0, brake = 0;
-    if (pose.speed > target + T.over) {
-      brake = clamp((pose.speed - target - T.over) / 1.6, 0, 1);
+    if (this.braking) {
+      brake = clamp(aReq / Math.max(0.5, T.brakeG) + (-dv - T.over * 0.35) / 4, 0.1, 1);
+      if (onRamp) brake = Math.min(brake, T.rampBrakeMax);   // never a hard brake on a ramp face
       forward = 0;
     } else {
-      const gain = clamp((target - pose.speed) / 1.4, 0, 1);
-      forward = clamp(0.32 + gain * 0.68, 0, 1);
+      forward = clamp(T.throttleMin + (dv * (1 - T.throttleMin)) / Math.max(0.2, T.throttleBand), T.throttleMin, 1);
+      // the lean guard takes the throttle back off a truck that is going over on its side
+      forward *= 1 - lean;
     }
 
     info.mode = 'drive';
     info.targetSpeed = target;
-    info.lookAhead = look;
-    info.targetX = tgt.x;
-    info.targetZ = tgt.z;
+    info.planSpeed = target;
+    info.lookAhead = T.kFeedDist;
+    info.errorYaw = eYaw;
+    info.errorLat = eLat;
+    info.curvature = kNow;
+    info.targetX = pose.x + Math.sin(yawLane) * 4;
+    info.targetZ = pose.z + Math.cos(yawLane) * 4;
     info.steer = this.steer;
     info.forward = forward;
     info.brake = brake;
     info.stuckT = this.stuckT;
     info.reverseT = this.reverseT;
     info.reverseLegs = this.reverseLegs;
-    info.errorYaw = err;
+    info.braking = this.braking;
+    info.roll = Number.isFinite(pose.roll) ? (pose.roll as number) : 0;
+    info.lean = lean;
     return { forward, right: this.steer, brake, handbrake: 0 };
   }
 }

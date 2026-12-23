@@ -31,11 +31,12 @@ import { PhysicsCtx } from './physics';
 import { Materials } from './assets';
 import { TrackDef, trackUrl, selectTrack } from './tracks';
 import {
-  createTruck, Truck, TRUCK, readBodyTransform, latchPrevTransform, applyInterpolatedTransform,
+  createTruck, Truck, TruckTelemetry, TRUCK, readBodyTransform, latchPrevTransform, applyInterpolatedTransform,
   SPAWN_RIDE_DROP, uprightSpawnPose, truckUpY, upYOfQuat, footprintGroundY, UprightPose,
 } from './truck';
 import { Game } from './game';
-import { AiDriver, Path2, buildPath, unrollPath, pointAt, projectOnPath, wrapPi } from './aiDriver';
+import { createRolloverAssist, RolloverAssistInstance, RolloverAssistState } from './rolloverAssist';
+import { AiDriver, AiTuning, AI_TUNING, Path2, buildPath, unrollPath, pointAt, projectOnPath, wrapPi, ratingPace } from './aiDriver';
 import { createRaceHud, RaceHudApi, BracketView, RaceHudView, BracketTruckView } from './raceHud';
 import { createRaceGuidance, RaceGuidanceApi, GuidancePlane } from './raceGuidance';
 import {
@@ -407,7 +408,61 @@ export function aiAirAssistStep(
   A.rollTorque = tauRoll;
 }
 
+// ------------------------------------------------------------ AI rollover carry ---
+/**
+ * THE AI'S ROLLOVER CARRY — `src/rolloverAssist.ts`'s carry, on the AI truck.
+ *
+ * WHY IT EXISTS. `main.ts` calls `rolloverAssistStep(...)` for the PLAYER'S truck and there was
+ * nothing of the kind on the AI: the module kept its whole phase machine in one module-scope
+ * object, so it could only ever be driven for one body. `rolloverAssist.ts` is now an instance
+ * factory (`createRolloverAssist()`) whose module-level exports are its default PLAYER instance —
+ * same code, same numbers, main.ts untouched — and this is a SECOND instance, with the same
+ * ROLLOVER_ASSIST tunables, driven from `Race.preStep` next to the air assist. It is the same
+ * carry a human gets, with the same torque budget: nothing here adds grip, torque or a teleport.
+ *
+ * WHAT IT DOES FOR THE AI: a truck that trips on landing and rolls over IS NOT SAVED BY PEDALS —
+ * the air assist only acts with no wheel contact, and once a wheel is down the driver's script
+ * holds full throttle (which, by design, stands the carry down: see ROLLOVER_ASSIST.inputThresh
+ * — a truck being rocked back onto its wheels by its driver is the driver's truck). So the AI
+ * driver LIFTS when its truck is going over (aiDriver.ts `tumbleUpY`), and this carry finishes
+ * the roll onto four wheels instead of leaving the truck on its lid waiting for the 2.4 s re-spot.
+ */
+const aiRollover: RolloverAssistInstance = createRolloverAssist();
+
+/** Zero the AI's carry clocks (a heat start, a re-spot; the probes between scenarios). */
+export function resetAiRollover(): void {
+  aiRollover.reset();
+}
+
+/** What the AI's rollover carry is doing right now (a copy — safe to JSON it). */
+export function aiRolloverInfo(): RolloverAssistState {
+  return aiRollover.state();
+}
+
+/** The AI carry's tunables (the shared ROLLOVER_ASSIST object, live-readable). */
+export function aiRolloverTunables(): typeof aiRollover.tunables {
+  return aiRollover.tunables;
+}
+
 // ---------------------------------------------------------------- layout types ---
+
+/**
+ * THE AI'S OWN POSE, one read per fixed step (`poseOf`): position, heading, signed speed along the
+ * heading, the body up-axis and — separately — the body's ROLL and PITCH. Roll is what the driver's
+ * lean guard reads: upY is the cosine of the TOTAL tilt, so a truck climbing a 0.6 grade reads
+ * upY 0.82 with no lean at all. Structurally an `AiPose` (aiDriver.ts), so it goes straight into
+ * `AiDriver.update()`.
+ */
+export interface AiPoseSnap {
+  x: number;
+  z: number;
+  yaw: number;
+  speed: number;
+  upY: number;
+  roll: number;
+  pitch: number;
+  grounded: boolean;
+}
 
 export interface RaceLine { a: [number, number]; b: [number, number]; headingDeg: number; width: number; }
 
@@ -1146,6 +1201,8 @@ export class Race {
     aiRespos: 0,
     aiMaxSpeed: 0,
     aiStuckLegs: 0,
+    aiRollFires: 0,
+    aiRollLast: null as any,
     playerChecked: 0,
     aiChecked: 0,
     bandLast: 1,
@@ -1163,7 +1220,22 @@ export class Race {
   private guideNow = 0;
   private ai: Truck | null = null;
   private aiDriver: AiDriver | null = null;
+  /**
+   * PROBE HOOKS (`__RACE.aiTune`), never set by gameplay: `aiPaceOverride` pins the AI's top speed
+   * (otherwise armHeat derives it from the bracket/career rating and the lane balance) and
+   * `aiTuningOverride` merges over `AI_TUNING` for the next driver the heat builds. Two runs of the
+   * same track are only comparable with the pace pinned, because the bracket draws a rating per
+   * heat.
+   */
+  private aiPaceOverride: number | null = null;
+  private aiTuningOverride: Partial<AiTuning> = {};
   private aiGuard: any = null;
+  /** This step's AI telemetry (one read per step, shared by the pose, air assist and carry). */
+  private aiTel: TruckTelemetry | null = null;
+  /** How many times the AI's rollover carry has engaged (the log below tracks them). */
+  private aiRollFires = 0;
+  /** The last few engagements of the AI carry, with the attitude at the moment it fired. */
+  private aiRollLog: any[] = [];
   private aiMark = { x: NaN, y: NaN, z: NaN, qx: NaN, qy: NaN, qz: NaN, qw: NaN };
   private aiLiveryId: string | null = null;
   /** The truck id the net ghost was last asked to wear (one body swap per change). */
@@ -1183,7 +1255,7 @@ export class Race {
   /** Own scratch for the HUD's direction hint (poseOf() reuses _v/_v2). */
   private _v3 = new THREE.Vector3();
   /** The AI truck's pose, sampled once per fixed step (preStep) and reused by postStep. */
-  private aiPoseNow: { x: number; z: number; yaw: number; speed: number; upY: number; grounded: boolean } | null = null;
+  private aiPoseNow: AiPoseSnap | null = null;
   private hudT = 0;
 
   constructor(private h: RaceHooks) {
@@ -1418,6 +1490,10 @@ export class Race {
     if (this.ai) {
       this.aiDriver?.reset();
       resetAiAirAssist();
+      resetAiRollover();
+      this.aiRollFires = 0;
+      this.aiRollLog = [];
+      this.diag.aiRollFires = 0;
       this.aiInvertedT = 0;
       await this.mountOpponent(opp);
     }
@@ -1438,9 +1514,22 @@ export class Race {
     const aiLaneLen = Math.max(1, this.lanes[Math.min(1, this.lanes.length - 1)].length - this.gridShift[1]);
     const playerLaneLen = Math.max(1, (this.lanes[0]?.length ?? aiLaneLen) - this.gridShift[0]);
     const laneBalance = clamp(aiLaneLen / Math.max(1, playerLaneLen), 0.85, 1.15);
-    this.aiDriver = new AiDriver(this.lanes[Math.min(1, this.lanes.length - 1)].path, {
-      maxSpeed: AI_BASE_SPEED * rating * laneBalance,
-    });
+    // THE RATING -> PACE MAP (aiDriver.ts ratingPace): the rating scales the top speed AND the
+    // cornering budget, so a 1.14 opponent corners at 89 % of the tyres' grip where a 0.80 one
+    // corners at 63 % — the top end alone is capped by the truck's own engine (~32 mph) and could
+    // not tell them apart. `laneBalance` still trims the top end for an unequal lane.
+    const pace = ratingPace(rating, { speed: AI_BASE_SPEED, cornerG: AI_TUNING.cornerG });
+    const tuning: Partial<AiTuning> = {
+      maxSpeed: this.aiPaceOverride ?? pace.maxSpeed * laneBalance,
+      cornerG: pace.cornerG,
+      ...this.aiTuningOverride,            // probe overrides win
+    };
+    this.aiDriver = new AiDriver(
+      this.lanes[Math.min(1, this.lanes.length - 1)].path,
+      tuning,
+      // the dirt height under the lane: what lets the driver see the ramps and plan the jump
+      (x, z) => this.h.groundY(x, z),
+    );
     this.diag.heatStarts++;
     this.phase = 'grid';
     this.diag.endT = 0;
@@ -1596,6 +1685,51 @@ export class Race {
   /** Which livery the AI truck is wearing right now. */
   get aiLivery(): string | null { return this.aiLiveryId; }
 
+  /**
+   * PROBE HOOK (`__RACE.aiTune`): pin the AI's pace and/or retune its driver. The bracket draws a
+   * rating per heat and the career maps its own strength onto that, so a before/after audit of the
+   * same track is only comparable with the pace held still. `maxSpeed` pins the top speed (null
+   * clears it: back to rating x lane balance); `tuning` merges over `AI_TUNING` for the NEXT heat
+   * (null clears); the driver a live heat already built is rebuilt in place so a run in progress
+   * picks the change up. Gameplay never calls this, and nothing here bypasses the truck's physics:
+   * it only writes the two fields `armHeat()` reads.
+   */
+  aiTune(patch: { maxSpeed?: number | null; tuning?: Partial<AiTuning> | null } = {}): any {
+    if (patch && 'maxSpeed' in patch) {
+      const v = Number(patch.maxSpeed);
+      this.aiPaceOverride = patch.maxSpeed === null || !Number.isFinite(v) ? null : clamp(v, 2, 40);
+    }
+    if (patch && 'tuning' in patch) {
+      this.aiTuningOverride = patch.tuning && typeof patch.tuning === 'object' ? { ...patch.tuning } : {};
+    }
+    const lane = this.lanes[Math.min(1, this.lanes.length - 1)];
+    if (lane && this.aiDriver) {
+      const prev = this.aiDriver;
+      const maxSpeed = this.aiPaceOverride ?? prev.tuning.maxSpeed;
+      this.aiDriver = new AiDriver(
+        lane.path,
+        { ...prev.tuning, ...this.aiTuningOverride, maxSpeed },
+        (x, z) => this.h.groundY(x, z),
+      );
+      this.aiDriver.seedSteer(prev.info.steer);
+    }
+    return {
+      paceOverride: this.aiPaceOverride,
+      tuningOverride: { ...this.aiTuningOverride },
+      driver: this.aiDriver ? { ...this.aiDriver.tuning } : null,
+    };
+  }
+
+  /** The dirt height under a world point — the sampler the AI's jump plan reads (`__RACE.groundY`). */
+  groundYAt(x: number, z: number): number {
+    return this.h.groundY(x, z);
+  }
+
+  /** The AI driver's measured lane + speed plan (`__RACE.aiProfile()`): probes and audits. */
+  aiProfile(step = 2): any {
+    return this.aiDriver ? this.aiDriver.profileInfo(step) : null;
+  }
+
   /** A point at arc distance `s` on lane `i`, with the lane's heading there. */
   lanePoint(laneIdx: number, s: number): { x: number; z: number; headingDeg: number } {
     const lane = this.lanes[Math.min(laneIdx, this.lanes.length - 1)];
@@ -1620,7 +1754,9 @@ export class Race {
       ai.drive(0, 0, 1, 1);
       return;
     }
-    const pose = this.poseOf(ai);
+    // ONE telemetry read per step: the pose, the air assist and the rollover carry all read it
+    try { this.aiTel = ai.telemetry(); } catch { this.aiTel = null; }
+    const pose = this.poseOf(ai, this.aiTel);
     this.aiPoseNow = pose;
     // the AI has crossed the line: brake to a stop on its lane instead of driving off into the
     // arena furniture (it would otherwise follow the lane's last tangent for ever)
@@ -1640,6 +1776,12 @@ export class Race {
     // applyAirPitch): a truck with a wheel on the dirt is never touched; one that is off it
     // gets a torque about its own lateral axis holding the landing attitude and a roll damper.
     aiAirAssistStep(dt, ai.body, pose.grounded, this.h.groundY, this.h.ctx.Jolt);
+    // ...AND THE AI'S OWN ROLLOVER CARRY (rolloverAssist.ts, the second instance — the player's
+    // is driven from main.ts's stepPhysics). Same slot, same body data: a truck that trips on
+    // landing and rolls over gets the same carry a human gets, and the driver having lifted off
+    // the pedals (aiDriver.ts tumbleUpY) is what lets it work.
+    aiRollover.step(dt, ai, this.aiTel, this.h.groundY, this.h.ctx.Jolt);
+    this.noteAiRollover();
     this.diag.aiSteps++;
   }
 
@@ -2421,7 +2563,7 @@ export class Race {
   }
 
   /** The truck's pose from its Jolt body (the same frame main.ts's snapshot reads). */
-  private poseOf(truck: Truck): { x: number; z: number; yaw: number; speed: number; upY: number; grounded: boolean } {
+  private poseOf(truck: Truck, tel?: TruckTelemetry | null): AiPoseSnap {
     const bp = truck.body.GetPosition();
     const bq = truck.body.GetRotation();
     const q = this._q.set(bq.GetX(), bq.GetY(), bq.GetZ(), bq.GetW());
@@ -2432,13 +2574,69 @@ export class Race {
     // driver only needs the sign, and the grounded flag below
     const speed = f.x * lv.GetX() + f.z * lv.GetZ();
     let grounded = false;
-    try { grounded = truck.telemetry().contact.some((c: boolean) => c); } catch { grounded = true; }
+    if (tel) grounded = tel.contact.some((c: boolean) => c);
+    else { try { grounded = truck.telemetry().contact.some((c: boolean) => c); } catch { grounded = true; } }
+    // ROLL vs PITCH, separately: upY is the cosine of the TOTAL tilt, so a truck climbing a 0.6
+    // grade ramp face reads upY 0.82 while it is flat, and the AI's lean guard cannot be built on
+    // it (it would lift the throttle on every ramp). Roll is the angle of the body's up-axis off
+    // the vertical plane through the forward axis: the truck's horizontal LEFT is
+    // worldUp x forward, and the level up in that plane is forward x left.
+    const flat = Math.hypot(f.x, f.z);
+    const lx = flat > 1e-6 ? f.z / flat : 1, lz = flat > 1e-6 ? -f.x / flat : 0;
+    const nvx = f.y * lz, nvy = f.z * lx - f.x * lz, nvz = -f.y * lx;   // forward x left
+    const nvLen = Math.hypot(nvx, nvy, nvz) || 1;
+    const roll = Math.atan2(up.x * lx + up.z * lz,
+      (up.x * nvx + up.y * nvy + up.z * nvz) / nvLen);
+    const pitch = Math.asin(clamp(f.y, -1, 1));
     return {
       x: bp.GetX(), z: bp.GetZ(),
       yaw: Math.atan2(f.x, f.z),
       speed: Number.isFinite(speed) ? speed : 0,
       upY: up.y,
+      roll: Number.isFinite(roll) ? roll : 0,
+      pitch: Number.isFinite(pitch) ? pitch : 0,
       grounded,
+    };
+  }
+
+  /**
+   * Record one engagement of the AI's rollover carry: WHICH landing (its arc distance on the lane),
+   * the attitude the instant it fired, and how much roll it arrived with. Cheap (one state read
+   * per step, nothing while the carry has not fired) and it is what makes "the assist actually
+   * fires on the AI's landings" a measurement instead of a hope.
+   */
+  private noteAiRollover(): void {
+    const st = aiRollover.state();
+    if (st.fires === this.aiRollFires) return;
+    this.aiRollFires = st.fires;
+    const pose = this.aiPoseNow;
+    const rec = {
+      t: +this.elapsed.toFixed(2),
+      s: pose ? +this.runners[1].s.toFixed(1) : null,
+      x: pose ? +pose.x.toFixed(1) : null,
+      z: pose ? +pose.z.toFixed(1) : null,
+      upY: pose ? +pose.upY.toFixed(3) : null,
+      speed: pose ? +pose.speed.toFixed(2) : null,
+      tilt: +st.tilt.toFixed(1),
+      dir: st.dir,
+      side_from: st.side_from,
+      momentum: +st.momentum.toFixed(2),
+      momentumScale: +st.momentumScale.toFixed(3),
+      gain: +st.gain.toFixed(3),
+    };
+    this.aiRollLog.push(rec);
+    if (this.aiRollLog.length > 16) this.aiRollLog.shift();
+    this.diag.aiRollFires = st.fires;
+    this.diag.aiRollLast = rec;
+  }
+
+  /** The AI carry's engagements and totals, for the probes (`__RACE.rollover().log`). */
+  rolloverReport() {
+    return {
+      fires: aiRolloverInfo().fires,
+      impulse: Math.round(aiRolloverInfo().impulse),
+      state: aiRolloverInfo(),
+      log: this.aiRollLog.map((r) => ({ ...r })),
     };
   }
 
@@ -2482,6 +2680,7 @@ export class Race {
         this.aiDriver?.reset();
         this.aiDriver?.seedSteer(0);
         resetAiAirAssist();
+        resetAiRollover();
         this.runners[1].respots++;
         this.diag.aiRespos++;
         this.aiInvertedT = 0;
@@ -2768,6 +2967,9 @@ export class Race {
       ai: aiPose ? {
         x: +aiPose.x.toFixed(3), z: +aiPose.z.toFixed(3), yawDeg: +((aiPose.yaw * 180) / Math.PI).toFixed(2),
         speedMps: +aiPose.speed.toFixed(2), upY: +aiPose.upY.toFixed(3), grounded: aiPose.grounded,
+        /** body ROLL (deg, + = leaning left) and PITCH (deg, + = nose up): upY is total tilt */
+        rollDeg: +((aiPose.roll * 180) / Math.PI).toFixed(1),
+        pitchDeg: +((aiPose.pitch * 180) / Math.PI).toFixed(1),
         s: +this.runners[1].s.toFixed(2), frac: +this.runners[1].frac.toFixed(3),
         laps: this.runners[1].laps, finished: this.runners[1].finished, time: this.runners[1].time,
         maxSpeedMps: +this.runners[1].maxSpeed.toFixed(2), maxSpeedMph: +(this.runners[1].maxSpeed * 2.23694).toFixed(1),
@@ -2775,6 +2977,9 @@ export class Race {
         driver: this.aiDriver ? { ...this.aiDriver.info } : null,
         /** The AI's air/attitude assist: pitch, the attitude it is holding, the torques. */
         air: aiAirAssistInfo(),
+        /** The AI's rollover carry (its own instance of src/rolloverAssist.ts). */
+        rollover: aiRolloverInfo(),
+        rolloverLog: this.aiRollLog.map((r) => ({ ...r })),
         band: +this.aiBand.toFixed(3),
       } : null,
       band: +this.aiBand.toFixed(3),
@@ -2871,6 +3076,18 @@ export interface RaceApi {
   guidance(): any;
   /** The AI's air/attitude assist: its constants (optionally patched) and its live state. */
   airAssist(patch?: Record<string, number | boolean>): any;
+  /**
+   * The AI's rollover carry: its live state, the log of engagements, and (optionally) a patch of
+   * ROLLOVER_ASSIST. NOTE the tunables are the SHARED object, so a patch here changes the
+   * player's carry as well — a probe tool, never something gameplay calls.
+   */
+  rollover(patch?: Record<string, number | boolean>): any;
+  /** PROBE HOOK: pin the AI's pace and/or retune its driver (see Race.aiTune). */
+  aiTune(patch?: { maxSpeed?: number | null; tuning?: Partial<AiTuning> | null }): any;
+  /** The dirt height under a world point (the sampler the AI's jump plan reads). */
+  groundY(x: number, z: number): number;
+  /** The AI driver's measured lane + speed plan: curvature, corner limits, plan, ramps. */
+  aiProfile(step?: number): any;
 }
 
 /** Wire the `__RACE` debug handle (main.ts calls this once at boot). */
@@ -2960,6 +3177,18 @@ export function installRaceHandle(race: Race, helpers: {
       }
       return { tuning: { ...AI_AIR_ASSIST }, info: aiAirAssistInfo() };
     },
+    rollover(patch?: Record<string, number | boolean>) {
+      const T = aiRolloverTunables() as unknown as Record<string, number | boolean>;
+      if (patch && typeof patch === 'object') {
+        for (const k of Object.keys(patch)) if (k in T) T[k] = patch[k];
+      }
+      return { tuning: { ...aiRolloverTunables() }, ...race.rolloverReport() };
+    },
+    aiTune(patch?: { maxSpeed?: number | null; tuning?: Partial<AiTuning> | null }) {
+      return race.aiTune(patch ?? {});
+    },
+    groundY(x: number, z: number) { return race.groundYAt(x, z); },
+    aiProfile(step?: number) { return race.aiProfile(step ?? 2); },
   };
   return api;
 }

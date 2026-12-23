@@ -200,6 +200,9 @@ export const ROLLOVER_ASSIST = {
   flipRateLife: 1.2,
 };
 
+/** The shape of the assist's tunables (the exported ROLLOVER_ASSIST is one of these). */
+export type RolloverAssistTunables = typeof ROLLOVER_ASSIST;
+
 type Phase = 'idle' | 'carry' | 'settling';
 
 /** Everything the assist knows. Read-only snapshot handed out by {@link rolloverAssistState}. */
@@ -244,7 +247,17 @@ export interface RolloverAssistState {
   landedInv: boolean;
 }
 
-const S = {
+/** The assist's mutable clock/latch set — one per instance (see createRolloverAssist). */
+interface AssistState extends RolloverAssistState {
+  quietT: number;
+  cooldown: number;
+  flipRateAge: number;
+  wasInverted: boolean;
+}
+
+/** A fresh, zeroed state object (one per instance: nothing here is shared). */
+function newState(): AssistState {
+  return {
   phase: 'idle' as Phase,
   active: false,
   dir: 1,
@@ -271,67 +284,12 @@ const S = {
   flankT: 0,
   flankArmed: false,
 };
+}
 
 /** Reused Jolt Vec3 (one WASM object for the whole session, like main.ts's air-pitch torque). */
 let torqueVec: any = null;
 /** Reused Jolt Vec3 for the horizontal scrubbing force. */
 let forceVec: any = null;
-
-/** Zero every clock and latch (the probes call this between scenarios). */
-export function resetRolloverAssist(): void {
-  S.phase = 'idle';
-  S.active = false;
-  S.dir = 1;
-  S.side_from = 'none';
-  S.assistT = 0;
-  S.torque = 0;
-  S.torque_sign = 0;
-  S.tilt = 180;
-  S.confirmT = 0;
-  S.quietT = 0;
-  S.cooldown = 0;
-  S.fires = 0;
-  S.impulse = 0;
-  S.rollMom = 0;
-  S.lateralMom = 0;
-  S.flipRate = 0;
-  S.flipRateAge = 1e9;
-  S.wasInverted = false;
-  S.landedInv = false;
-  S.momentum = 0;
-  S.momentumScale = 0;
-  S.inputGate = 0;
-  S.gain = 1;
-  S.flankT = 0;
-  S.flankArmed = false;
-}
-
-/** Live state, as a plain copy (safe to JSON.stringify). */
-export function rolloverAssistState(): RolloverAssistState {
-  return {
-    phase: S.phase,
-    active: S.active,
-    dir: S.dir,
-    side_from: S.side_from,
-    momentum: S.momentum,
-    momentumScale: S.momentumScale,
-    assistT: S.assistT,
-    torque: S.torque,
-    torque_sign: S.torque_sign,
-    tilt: S.tilt,
-    confirmT: S.confirmT,
-    fires: S.fires,
-    impulse: S.impulse,
-    rollMom: S.rollMom,
-    lateralMom: S.lateralMom,
-    flipRate: S.flipRate,
-    inputGate: S.inputGate,
-    gain: S.gain,
-    flankT: S.flankT,
-    flankArmed: S.flankArmed,
-    landedInv: S.landedInv,
-  };
-}
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
@@ -342,6 +300,430 @@ const smooth01 = (x: number, lo: number, hi: number): number => {
   const t = (x - lo) / (hi - lo);
   return t * t * (3 - 2 * t);
 };
+
+/** Everything one assist instance is: its tunables, its own state, and the per-step update. */
+export interface RolloverAssistInstance {
+  /** The tunables this instance reads (the shared ROLLOVER_ASSIST by default, live-readable). */
+  readonly tunables: RolloverAssistTunables;
+  /** One physics step (see the module header). `pedalOverride` replaces the pedals the input gate
+   *  reads — the AI passes its own, a probe can pass 0 to see the carry with nobody on the pedals. */
+  step(
+    dt: number, truck: Truck, tel: TruckTelemetry | null,
+    groundYAt: ((x: number, z: number) => number) | null, Jolt: any,
+    pedalOverride?: number,
+  ): void;
+  /** Zero every clock and latch (a heat start, a re-spot, the probes between scenarios). */
+  reset(): void;
+  /** Live state, as a plain copy (safe to JSON.stringify). */
+  state(): RolloverAssistState;
+}
+
+/**
+ * ONE ROLLOVER ASSIST INSTANCE. Everything the module used to keep in module scope — the phase
+ * machine, the momentum memory, the flank/settle clocks — lives in this closure, so the PLAYER'S
+ * truck (main.ts) and the AI'S truck (racing.ts) can each have their own without sharing a clock.
+ *
+ * The default `tunables` is the exported ROLLOVER_ASSIST object itself, not a copy: a probe that
+ * patches it is still patching the same numbers for the instance it made, exactly as before.
+ */
+export function createRolloverAssist(T: RolloverAssistTunables = ROLLOVER_ASSIST): RolloverAssistInstance {
+  const S = newState();
+  /** Zero every clock and latch (the probes call this between scenarios). */
+  const reset = (): void => {
+    S.phase = 'idle';
+    S.active = false;
+    S.dir = 1;
+    S.side_from = 'none';
+    S.assistT = 0;
+    S.torque = 0;
+    S.torque_sign = 0;
+    S.tilt = 180;
+    S.confirmT = 0;
+    S.quietT = 0;
+    S.cooldown = 0;
+    S.fires = 0;
+    S.impulse = 0;
+    S.rollMom = 0;
+    S.lateralMom = 0;
+    S.flipRate = 0;
+    S.flipRateAge = 1e9;
+    S.wasInverted = false;
+    S.landedInv = false;
+    S.momentum = 0;
+    S.momentumScale = 0;
+    S.inputGate = 0;
+    S.gain = 1;
+    S.flankT = 0;
+    S.flankArmed = false;
+  };
+
+  /** Live state, as a plain copy (safe to JSON.stringify). */
+  const state = (): RolloverAssistState => {
+    return {
+      phase: S.phase,
+      active: S.active,
+      dir: S.dir,
+      side_from: S.side_from,
+      momentum: S.momentum,
+      momentumScale: S.momentumScale,
+      assistT: S.assistT,
+      torque: S.torque,
+      torque_sign: S.torque_sign,
+      tilt: S.tilt,
+      confirmT: S.confirmT,
+      fires: S.fires,
+      impulse: S.impulse,
+      rollMom: S.rollMom,
+      lateralMom: S.lateralMom,
+      flipRate: S.flipRate,
+      inputGate: S.inputGate,
+      gain: S.gain,
+      flankT: S.flankT,
+      flankArmed: S.flankArmed,
+      landedInv: S.landedInv,
+    };
+  };
+
+  /**
+   * One physics step of the assist. Call from the fixed-step loop, next to the air-pitch torque.
+   *
+   * @param dt      fixed step (s)
+   * @param truck   the live truck (only `truck.body` is touched, and only to read + torque it)
+   * @param tel     this step's telemetry (wheel contact comes from it)
+   * @param groundYAt dirt height under a world x/z, for the "is it actually on the ground" gate
+   * @param Jolt    the Jolt module, for the reused Vec3
+   */
+  const stepFn = (
+    dt: number,
+    truck: Truck,
+    tel: TruckTelemetry | null,
+    groundYAt: ((x: number, z: number) => number) | null,
+    Jolt: any,
+    pedalOverride?: number,
+  ): void => {
+    S.active = false;
+    S.torque = 0;
+    S.torque_sign = 0;
+    if (!T.enabled || !(dt > 0)) return;
+    const body = truck && truck.body;
+    if (!body) return;
+
+    // ---- body frame, straight off the Jolt rotation (no allocation, no Three objects) ----
+    const bq = body.GetRotation();
+    const qx = bq.GetX(), qy = bq.GetY(), qz = bq.GetZ(), qw = bq.GetW();
+    const upY = 1 - 2 * (qx * qx + qz * qz);
+    let fx = 2 * (qx * qz + qw * qy);
+    let fy = 2 * (qy * qz - qw * qx);
+    let fz = 1 - 2 * (qx * qx + qy * qy);
+    const fLen = Math.hypot(fx, fy, fz);
+    if (!(fLen > 1e-6)) return;             // a degenerate rotation: touch nothing
+    fx /= fLen; fy /= fLen; fz /= fLen;
+    // horizontal "left" of the truck: worldUp x forward (the truck's +X, flattened)
+    const flat = Math.hypot(fx, fz);
+    const lx = flat > 1e-6 ? fz / flat : 1;
+    const lz = flat > 1e-6 ? -fx / flat : 0;
+
+    const av = body.GetAngularVelocity();
+    const ax = av.GetX(), ay = av.GetY(), az = av.GetZ();
+    // roll rate about the truck's own forward axis: the quantity the whole assist turns on
+    const rollRate = ax * fx + ay * fy + az * fz;
+    const angSpeed = Math.hypot(ax, ay, az);
+    const lv = body.GetLinearVelocity();
+    const vx = lv.GetX(), vy = lv.GetY(), vz = lv.GetZ();
+    const linSpeed = Math.hypot(vx, vy, vz);
+    const lateral = vx * lx + vz * lz;      // m/s along the truck's left
+    const bp = body.GetPosition();
+    const ground = groundYAt ? groundYAt(bp.GetX(), bp.GetZ()) : 0;
+    const height = bp.GetY() - ground;
+
+    /** Degrees off the roof: 0 = perfectly inverted, 90 = on a flank, 180 = upright. */
+    const tiltInv = Math.acos(clamp(-upY, -1, 1)) * RAD2DEG;
+    const tilt = 180 - tiltInv;
+    S.tilt = tilt;
+
+    // ---- IS THE DRIVER WORKING THE PEDALS? (the save stand-down, see T.inputThresh)
+    // A truck on its side with the driver on the throttle and the steering is a save in progress.
+    // Nothing in this module may push against that, so the tipping torque, the settle damper and
+    // the scrub force are all scaled by `gain`, which goes to zero while the pedals are being
+    // worked AND the truck is off its roof. Flat on the lid it is a different case: the wheels are
+    // 1.9 m in the air and the pedals do nothing, so the assist may still roll it onto a flank.
+    // Measured before this gate: a truck at 92 deg rocking under steer+throttle had the 90 kN m/rad
+    // settle damper (up to 200 kN m) holding the roll rate down for the whole 5 s — the rock the
+    // driver was using to right it was being damped away by the assist.
+    // `pedalOverride` (optional) is what the AI instance passes when it wants this instance to see a
+    // different set of pedals from the body's own `lastInput`; the player's path never passes one.
+    const li = truck ? truck.lastInput : null;
+    const pedal = pedalOverride !== undefined
+      ? Math.max(0, Number.isFinite(pedalOverride) ? Math.abs(pedalOverride) : 0)
+      : (li ? Math.max(Math.abs(li.forward), Math.abs(li.right)) : 0);
+    const aGate = 1 - Math.exp(-dt / T.inputTau);
+    const gateTarget = pedal > T.inputThresh ? 1 : 0;
+    S.inputGate += (gateTarget - S.inputGate) * aGate;
+    if (!(S.inputGate >= 0) || S.inputGate > 1) S.inputGate = clamp(S.inputGate || 0, 0, 1);
+    const onSideBand = smooth01(upY, T.sideUpLo, T.sideUpHi);
+    const gain = clamp(1 - S.inputGate * onSideBand, 0, 1);
+    S.gain = gain;
+
+    // ---- momentum memory: runs on every step, driving or not, so the history is always there
+    // when the truck does go over. Both integrals decay with a 0.45 s time constant, so a roll that
+    // happened a second ago still counts, and one from a minute ago counts for nothing.
+    const decay = Math.exp(-dt / T.momentumTau);
+    S.rollMom = S.rollMom * decay + rollRate * dt;
+    S.lateralMom = S.lateralMom * decay + lateral * dt;
+
+    const inverted = upY < T.upY;
+    if (inverted && !S.wasInverted) {
+      // the exact moment it went past the point of no return: the roll rate here IS the momentum
+      if (Math.abs(rollRate) >= T.flipRateMin) {
+        S.flipRate = rollRate;
+        S.flipRateAge = 0;
+      }
+    } else if (S.flipRateAge < 1e8) {
+      S.flipRateAge += dt;
+    }
+    S.wasInverted = inverted;
+
+    if (S.cooldown > 0) S.cooldown = Math.max(0, S.cooldown - dt);
+
+    /** Hand `tau` N·m about the body forward axis to Jolt. */
+    const applyTorque = (tau: number): void => {
+      if (Math.abs(tau) < 1) return;
+      const hasTorque = typeof body.AddTorque === 'function';
+      const hasImpulse = typeof body.AddAngularImpulse === 'function';
+      if (!hasTorque && !hasImpulse) return;            // a build without either: stay silent
+      if (!Jolt) return;
+      if (!torqueVec) torqueVec = new Jolt.Vec3(0, 0, 0);
+      if (hasTorque) {
+        torqueVec.Set(fx * tau, fy * tau, fz * tau);
+        body.AddTorque(torqueVec);
+      } else {
+        torqueVec.Set(fx * tau * dt, fy * tau * dt, fz * tau * dt);
+        body.AddAngularImpulse(torqueVec);
+      }
+      S.active = true;
+      S.torque = Math.abs(tau);
+      S.torque_sign = tau >= 0 ? 1 : -1;
+      S.impulse += Math.abs(tau) * dt;
+    };
+
+    /**
+     * Horizontal scrubbing force: while the truck goes over, the tires lie on their sidewalls and
+     * skate — measured 3-6 m/s of sideways slide, which is what carries a rolled truck off the
+     * landing pad and down a bank instead of letting it settle. A force opposing the horizontal
+     * velocity is pure damping (it can only ever remove energy) and is what a rolled truck's own
+     * rubber does on dirt.
+     */
+    const applyScrub = (g: number): void => {
+      const vh = Math.hypot(vx, vz);
+      if (vh < 0.15) return;
+      if (typeof body.AddForce !== 'function' || !Jolt) return;
+      const k = clamp(T.scrubPerSpeed * vh, 0, T.scrubMax) * g;
+      if (!(k > 1)) return;
+      const f = k / vh;
+      if (!forceVec) forceVec = new Jolt.Vec3(0, 0, 0);
+      forceVec.Set(-vx * f, 0, -vz * f);
+      body.AddForce(forceVec);
+      S.active = true;
+    };
+
+    // --------------------------------------------------------------------- carry ----
+    // THE NUDGE. It exists for one case only: a truck that rolled over with real momentum and is
+    // still rolling the way it went — the push finishes that roll and puts it back on its wheels,
+    // which is the save the driver earned. Everything about it is gated on the roll still being
+    // there, so it cannot start, and cannot continue, on a truck that has settled.
+    if (S.phase === 'carry') {
+      S.assistT += dt;
+      const along = rollRate * S.dir;
+      // Let go: the truck is up past tipEnd (on its wheels — the roll is finished), the roll has
+      // STALLED (along has gone: it is settling on its roof or its flank, so from here on it is the
+      // run-end rule's business, not this module's), or the hard cap is up.
+      if (tiltInv > T.tipEnd) {
+        S.phase = 'settling';
+        S.quietT = 0;
+      } else if (along < T.carryMinRate * 0.5
+        || S.assistT > T.maxAssistT) {
+        S.phase = 'idle';
+        S.cooldown = T.cooldown;
+        return;
+      }
+    }
+
+    if (S.phase === 'carry') {
+      // smoothstep ramp, then three separate reasons it fades to nothing:
+      //   carryFade  — the CURRENT roll rate in the direction of travel (0 at rest, 1 at carryRamp):
+      //                with no roll there is no torque, whatever the momentum memory says;
+      //   headroom   — the roll rate approaching tipRateCap, so it can never wind the truck up;
+      //   gain       — the driver is on the pedals with the truck on its side (a save in progress).
+      // `S.momentumScale` is how much roll the truck actually arrived with: 0.5 at the flipRateMin
+      // gate, 1.0 at flipRateFull. All of it used to be a flat 150 kN·m for anything, momentum or
+      // not, which is what rolled a truck that had merely been parked on its roof back over.
+      const k = clamp(S.assistT / T.tipRamp, 0, 1);
+      const ramp = k * k * (3 - 2 * k);
+      const along = rollRate * S.dir;
+      const carryFade = clamp(along / T.carryRamp, 0, 1);
+      const headroom = clamp(1 - along / T.tipRateCap, 0, 1);
+      applyTorque(S.dir * T.tipTorque * ramp * carryFade * headroom
+        * S.momentumScale * gain);
+      return;
+    }
+
+    // ---------------------------------------------------------------- settling ----
+    // The hand-over after the carry lets go: nothing but a damper, so a truck that lands on its
+    // wheels has its residual rock bled instead of bouncing back over. The band it can act in is
+    // tilt 62-130 deg (up.y 0.47 down to -0.64), i.e. the flank — a truck the carry just finished
+    // arrives past it and is never slowed by it. `upY > 0.5` -> `upY > 0.9`: at 0.5 the phase used
+    // to end on the same step the carry handed over (tipEnd is 130 deg off inverted, up.y 0.64),
+    // which left the damper unreachable.
+    if (S.phase === 'settling') {
+      S.assistT += dt;
+      const quiet = angSpeed < T.settleSpin;
+      S.quietT = quiet ? S.quietT + dt : 0;
+      // Done: the truck has come to rest, it is up on its wheels, it is back on the roof, or the
+      // hard cap is up. Either way the assist is out of the way again.
+      if (S.quietT >= T.settleT
+        || upY > 0.9
+        || tiltInv < 8
+        || S.assistT > T.maxAssistT) {
+        S.phase = 'idle';
+        S.cooldown = T.cooldown;
+        S.confirmT = 0;
+        return;
+      }
+      // A damper, and only about the roll axis: torque opposes the roll rate, so it can never add
+      // energy and can never push the truck back over the roof edge it just came over. Faded out by
+      // `gain` while the driver is on the pedals — a truck being rocked back onto its wheels must
+      // not have its roll rate damped away by this module.
+      const inBand = tilt < T.dampTiltHi && tilt > T.dampTiltLo;
+      if (inBand) {
+        const tau = clamp(-T.dampPerRate * rollRate,
+          -T.dampMax, T.dampMax) * gain;
+        applyTorque(tau);
+        applyScrub(gain);
+      }
+      return;
+    }
+
+    // ------------------------------------------------------------------ flank ----
+    // A truck lying ON ITS FLANK (up.y near 0 — the skid boxes make ~90 deg a real resting
+    // attitude) with nobody on the pedals. Nothing is tipped here: the flank is already stable, so
+    // the only thing this does is DAMP the residual rock about the roll axis. A damper can only
+    // ever take energy out, so it cannot start a truck flopping about or walk it back over its
+    // wheels, and the input gate (flankInputGate, then `gain`) means it is off the moment the
+    // driver touches the pedals — a save in progress is the driver's truck. Its whole job is to stop
+    // a parked truck balancing on a skid edge and rocking for ever, which is what the game's
+    // run-end rule (src/game.ts, HANG_UP_HOLD 1.8 s for the same rest) is waiting on. flankT is
+    // 0.6 s, i.e. well inside that window, so a truck that is still being settled is never ended
+    // early — and the damping is what lets the rest gate (|v| < 0.98 m/s, |omega| < 0.6 rad/s)
+    // inside the window actually open.
+    const onFlank = tilt > T.flankTiltLo && tilt < T.flankTiltHi
+      && linSpeed < T.flankRestSpeed
+      && angSpeed < T.flankRestSpin
+      && S.cooldown <= 0;
+    const flankQuiet = onFlank && S.inputGate < T.flankInputGate;
+    S.flankT = flankQuiet ? S.flankT + dt : 0;
+    S.flankArmed = S.flankT >= T.flankT;
+    if (S.flankArmed) {
+      // torque OPPOSES the roll rate (negative sign): pure damping, no tipping torque
+      const tau = clamp(-T.flankDampPerRate * rollRate,
+        -T.flankDampMax, T.flankDampMax) * gain;
+      applyTorque(tau);
+      return;
+    }
+
+    // -------------------------------------------------------------------- idle ----
+    // ARMING THE CARRY. Three things must all be true, and no fallback of any kind can stand in
+    // for the third one:
+    //   (a) it rolled over for real — the roll rate latched at the instant it went past inverted is
+    //       at least flipRateMin (1.0 rad/s), or the decaying roll integral says the same;
+    //   (b) it is STILL rolling that way NOW — |rollRate| in the direction of the flip is at least
+    //       carryMinRate. A truck that has settled on its roof or its flank has no roll rate and is
+    //       never touched, so nothing here can right it;
+    //   (c) it is DOWN on it — the shell hull is on the dirt, so a truck turning over in the AIR is
+    //       never helped (that would make every aerial flip easier, which nobody asked for).
+    // The old lateral-integral and yaw-hash fallbacks are gone: with no momentum the answer is
+    // nothing at all (they were what picked a side for a truck parked on its roof and tipped it
+    // back onto its wheels — measured up.y 1.000, 4 tyres, 5.9 s, 77.5 kN·m·s of impulse).
+    const anyWheel = !!(tel && tel.contact && (tel.contact[0] || tel.contact[1] || tel.contact[2] || tel.contact[3]));
+    if (upY > 0.5) S.landedInv = false;                        // back on its wheels: next flip is new
+    else if (inverted && (height < T.landedHeight || anyWheel)) S.landedInv = true;
+
+    let dir = 0;
+    let source = 'none';
+    let momentum = 0;
+    if (S.flipRateAge <= T.flipRateLife
+      && Math.abs(S.flipRate) >= T.flipRateMin) {
+      // the roll rate at the instant the truck went past inverted: a positive rate about the
+      // forward axis carries it over its RIGHT flank (up ends pointing to the truck's left)
+      dir = S.flipRate > 0 ? 1 : -1;
+      momentum = S.flipRate;
+      source = 'roll@flip';
+    } else {
+      const momRate = S.rollMom / T.momentumTau;
+      if (Math.abs(S.rollMom) >= T.rollMomMin
+        && Math.abs(momRate) >= T.flipRateMin) {
+        dir = S.rollMom > 0 ? 1 : -1;
+        momentum = momRate;
+        source = 'roll';
+      }
+    }
+    const armed = dir !== 0
+      && inverted
+      && S.landedInv
+      && rollRate * dir >= T.carryMinRate
+      && S.cooldown <= 0;
+    S.confirmT = armed ? S.confirmT + dt : 0;
+    if (!armed || S.confirmT < T.confirmT) {
+      // No roll momentum, or it has stopped rolling, or it is still in the air: leave the truck
+      // exactly where it is. Nothing is handed to Jolt, `fires`/`impulse` stay put, `side_from`
+      // reads 'none'.
+      S.side_from = 'none';
+      S.momentum = 0;
+      S.momentumScale = 0;
+      return;
+    }
+
+    S.dir = dir;
+    S.side_from = source;
+    S.momentum = momentum;
+    // the nudge scales with how much roll the truck actually arrived with: 0.5 at the gate,
+    // 1.0 at flipRateFull, never 0 (the gate above guarantees |momentum| >= flipRateMin)
+    S.momentumScale = clamp(Math.abs(momentum) / T.flipRateFull, 0.25, 1);
+    S.phase = 'carry';
+    S.assistT = 0;
+    S.quietT = 0;
+    S.confirmT = 0;
+    S.flankT = 0;
+    S.fires++;
+    // The ramp starts at zero, so this step applies nothing yet: the torque eases in over tipRamp.
+  }
+
+  return {
+    tunables: T,
+    step(dt, truck, tel, groundYAt, Jolt, pedalOverride) {
+      stepFn(dt, truck, tel, groundYAt, Jolt, pedalOverride);
+    },
+    reset,
+    state,
+  };
+}
+
+// ------------------------------------------------------------- the player's instance ---
+/**
+ * THE PLAYER'S ASSIST — the one `src/main.ts` calls (`rolloverAssistStep(dt, truck, tel,
+ * terrainYAt, ctx.Jolt)`), kept as module-level exports so nothing in main.ts changed. It is a
+ * plain default instance of createRolloverAssist(), with the same ROLLOVER_ASSIST numbers.
+ */
+const playerAssist = createRolloverAssist();
+
+/** Zero every clock and latch (the probes call this between scenarios). */
+export function resetRolloverAssist(): void {
+  playerAssist.reset();
+}
+
+/** Live state, as a plain copy (safe to JSON.stringify). */
+export function rolloverAssistState(): RolloverAssistState {
+  return playerAssist.state();
+}
 
 /**
  * One physics step of the assist. Call from the fixed-step loop, next to the air-pitch torque.
@@ -355,298 +737,9 @@ const smooth01 = (x: number, lo: number, hi: number): number => {
 export function rolloverAssistStep(
   dt: number,
   truck: Truck,
-  tel: TruckTelemetry,
+  tel: TruckTelemetry | null,
   groundYAt: ((x: number, z: number) => number) | null,
   Jolt: any,
 ): void {
-  S.active = false;
-  S.torque = 0;
-  S.torque_sign = 0;
-  if (!ROLLOVER_ASSIST.enabled || !(dt > 0)) return;
-  const body = truck && truck.body;
-  if (!body) return;
-
-  // ---- body frame, straight off the Jolt rotation (no allocation, no Three objects) ----
-  const bq = body.GetRotation();
-  const qx = bq.GetX(), qy = bq.GetY(), qz = bq.GetZ(), qw = bq.GetW();
-  const upY = 1 - 2 * (qx * qx + qz * qz);
-  let fx = 2 * (qx * qz + qw * qy);
-  let fy = 2 * (qy * qz - qw * qx);
-  let fz = 1 - 2 * (qx * qx + qy * qy);
-  const fLen = Math.hypot(fx, fy, fz);
-  if (!(fLen > 1e-6)) return;             // a degenerate rotation: touch nothing
-  fx /= fLen; fy /= fLen; fz /= fLen;
-  // horizontal "left" of the truck: worldUp x forward (the truck's +X, flattened)
-  const flat = Math.hypot(fx, fz);
-  const lx = flat > 1e-6 ? fz / flat : 1;
-  const lz = flat > 1e-6 ? -fx / flat : 0;
-
-  const av = body.GetAngularVelocity();
-  const ax = av.GetX(), ay = av.GetY(), az = av.GetZ();
-  // roll rate about the truck's own forward axis: the quantity the whole assist turns on
-  const rollRate = ax * fx + ay * fy + az * fz;
-  const angSpeed = Math.hypot(ax, ay, az);
-  const lv = body.GetLinearVelocity();
-  const vx = lv.GetX(), vy = lv.GetY(), vz = lv.GetZ();
-  const linSpeed = Math.hypot(vx, vy, vz);
-  const lateral = vx * lx + vz * lz;      // m/s along the truck's left
-  const bp = body.GetPosition();
-  const ground = groundYAt ? groundYAt(bp.GetX(), bp.GetZ()) : 0;
-  const height = bp.GetY() - ground;
-
-  /** Degrees off the roof: 0 = perfectly inverted, 90 = on a flank, 180 = upright. */
-  const tiltInv = Math.acos(clamp(-upY, -1, 1)) * RAD2DEG;
-  const tilt = 180 - tiltInv;
-  S.tilt = tilt;
-
-  // ---- IS THE DRIVER WORKING THE PEDALS? (the save stand-down, see ROLLOVER_ASSIST.inputThresh)
-  // A truck on its side with the driver on the throttle and the steering is a save in progress.
-  // Nothing in this module may push against that, so the tipping torque, the settle damper and
-  // the scrub force are all scaled by `gain`, which goes to zero while the pedals are being
-  // worked AND the truck is off its roof. Flat on the lid it is a different case: the wheels are
-  // 1.9 m in the air and the pedals do nothing, so the assist may still roll it onto a flank.
-  // Measured before this gate: a truck at 92 deg rocking under steer+throttle had the 90 kN m/rad
-  // settle damper (up to 200 kN m) holding the roll rate down for the whole 5 s — the rock the
-  // driver was using to right it was being damped away by the assist.
-  const li = truck ? truck.lastInput : null;
-  const pedal = li ? Math.max(Math.abs(li.forward), Math.abs(li.right)) : 0;
-  const aGate = 1 - Math.exp(-dt / ROLLOVER_ASSIST.inputTau);
-  const gateTarget = pedal > ROLLOVER_ASSIST.inputThresh ? 1 : 0;
-  S.inputGate += (gateTarget - S.inputGate) * aGate;
-  if (!(S.inputGate >= 0) || S.inputGate > 1) S.inputGate = clamp(S.inputGate || 0, 0, 1);
-  const onSideBand = smooth01(upY, ROLLOVER_ASSIST.sideUpLo, ROLLOVER_ASSIST.sideUpHi);
-  const gain = clamp(1 - S.inputGate * onSideBand, 0, 1);
-  S.gain = gain;
-
-  // ---- momentum memory: runs on every step, driving or not, so the history is always there
-  // when the truck does go over. Both integrals decay with a 0.45 s time constant, so a roll that
-  // happened a second ago still counts, and one from a minute ago counts for nothing.
-  const decay = Math.exp(-dt / ROLLOVER_ASSIST.momentumTau);
-  S.rollMom = S.rollMom * decay + rollRate * dt;
-  S.lateralMom = S.lateralMom * decay + lateral * dt;
-
-  const inverted = upY < ROLLOVER_ASSIST.upY;
-  if (inverted && !S.wasInverted) {
-    // the exact moment it went past the point of no return: the roll rate here IS the momentum
-    if (Math.abs(rollRate) >= ROLLOVER_ASSIST.flipRateMin) {
-      S.flipRate = rollRate;
-      S.flipRateAge = 0;
-    }
-  } else if (S.flipRateAge < 1e8) {
-    S.flipRateAge += dt;
-  }
-  S.wasInverted = inverted;
-
-  if (S.cooldown > 0) S.cooldown = Math.max(0, S.cooldown - dt);
-
-  /** Hand `tau` N·m about the body forward axis to Jolt. */
-  const applyTorque = (tau: number): void => {
-    if (Math.abs(tau) < 1) return;
-    const hasTorque = typeof body.AddTorque === 'function';
-    const hasImpulse = typeof body.AddAngularImpulse === 'function';
-    if (!hasTorque && !hasImpulse) return;            // a build without either: stay silent
-    if (!Jolt) return;
-    if (!torqueVec) torqueVec = new Jolt.Vec3(0, 0, 0);
-    if (hasTorque) {
-      torqueVec.Set(fx * tau, fy * tau, fz * tau);
-      body.AddTorque(torqueVec);
-    } else {
-      torqueVec.Set(fx * tau * dt, fy * tau * dt, fz * tau * dt);
-      body.AddAngularImpulse(torqueVec);
-    }
-    S.active = true;
-    S.torque = Math.abs(tau);
-    S.torque_sign = tau >= 0 ? 1 : -1;
-    S.impulse += Math.abs(tau) * dt;
-  };
-
-  /**
-   * Horizontal scrubbing force: while the truck goes over, the tires lie on their sidewalls and
-   * skate — measured 3-6 m/s of sideways slide, which is what carries a rolled truck off the
-   * landing pad and down a bank instead of letting it settle. A force opposing the horizontal
-   * velocity is pure damping (it can only ever remove energy) and is what a rolled truck's own
-   * rubber does on dirt.
-   */
-  const applyScrub = (g: number): void => {
-    const vh = Math.hypot(vx, vz);
-    if (vh < 0.15) return;
-    if (typeof body.AddForce !== 'function' || !Jolt) return;
-    const k = clamp(ROLLOVER_ASSIST.scrubPerSpeed * vh, 0, ROLLOVER_ASSIST.scrubMax) * g;
-    if (!(k > 1)) return;
-    const f = k / vh;
-    if (!forceVec) forceVec = new Jolt.Vec3(0, 0, 0);
-    forceVec.Set(-vx * f, 0, -vz * f);
-    body.AddForce(forceVec);
-    S.active = true;
-  };
-
-  // --------------------------------------------------------------------- carry ----
-  // THE NUDGE. It exists for one case only: a truck that rolled over with real momentum and is
-  // still rolling the way it went — the push finishes that roll and puts it back on its wheels,
-  // which is the save the driver earned. Everything about it is gated on the roll still being
-  // there, so it cannot start, and cannot continue, on a truck that has settled.
-  if (S.phase === 'carry') {
-    S.assistT += dt;
-    const along = rollRate * S.dir;
-    // Let go: the truck is up past tipEnd (on its wheels — the roll is finished), the roll has
-    // STALLED (along has gone: it is settling on its roof or its flank, so from here on it is the
-    // run-end rule's business, not this module's), or the hard cap is up.
-    if (tiltInv > ROLLOVER_ASSIST.tipEnd) {
-      S.phase = 'settling';
-      S.quietT = 0;
-    } else if (along < ROLLOVER_ASSIST.carryMinRate * 0.5
-      || S.assistT > ROLLOVER_ASSIST.maxAssistT) {
-      S.phase = 'idle';
-      S.cooldown = ROLLOVER_ASSIST.cooldown;
-      return;
-    }
-  }
-
-  if (S.phase === 'carry') {
-    // smoothstep ramp, then three separate reasons it fades to nothing:
-    //   carryFade  — the CURRENT roll rate in the direction of travel (0 at rest, 1 at carryRamp):
-    //                with no roll there is no torque, whatever the momentum memory says;
-    //   headroom   — the roll rate approaching tipRateCap, so it can never wind the truck up;
-    //   gain       — the driver is on the pedals with the truck on its side (a save in progress).
-    // `S.momentumScale` is how much roll the truck actually arrived with: 0.5 at the flipRateMin
-    // gate, 1.0 at flipRateFull. All of it used to be a flat 150 kN·m for anything, momentum or
-    // not, which is what rolled a truck that had merely been parked on its roof back over.
-    const k = clamp(S.assistT / ROLLOVER_ASSIST.tipRamp, 0, 1);
-    const ramp = k * k * (3 - 2 * k);
-    const along = rollRate * S.dir;
-    const carryFade = clamp(along / ROLLOVER_ASSIST.carryRamp, 0, 1);
-    const headroom = clamp(1 - along / ROLLOVER_ASSIST.tipRateCap, 0, 1);
-    applyTorque(S.dir * ROLLOVER_ASSIST.tipTorque * ramp * carryFade * headroom
-      * S.momentumScale * gain);
-    return;
-  }
-
-  // ---------------------------------------------------------------- settling ----
-  // The hand-over after the carry lets go: nothing but a damper, so a truck that lands on its
-  // wheels has its residual rock bled instead of bouncing back over. The band it can act in is
-  // tilt 62-130 deg (up.y 0.47 down to -0.64), i.e. the flank — a truck the carry just finished
-  // arrives past it and is never slowed by it. `upY > 0.5` -> `upY > 0.9`: at 0.5 the phase used
-  // to end on the same step the carry handed over (tipEnd is 130 deg off inverted, up.y 0.64),
-  // which left the damper unreachable.
-  if (S.phase === 'settling') {
-    S.assistT += dt;
-    const quiet = angSpeed < ROLLOVER_ASSIST.settleSpin;
-    S.quietT = quiet ? S.quietT + dt : 0;
-    // Done: the truck has come to rest, it is up on its wheels, it is back on the roof, or the
-    // hard cap is up. Either way the assist is out of the way again.
-    if (S.quietT >= ROLLOVER_ASSIST.settleT
-      || upY > 0.9
-      || tiltInv < 8
-      || S.assistT > ROLLOVER_ASSIST.maxAssistT) {
-      S.phase = 'idle';
-      S.cooldown = ROLLOVER_ASSIST.cooldown;
-      S.confirmT = 0;
-      return;
-    }
-    // A damper, and only about the roll axis: torque opposes the roll rate, so it can never add
-    // energy and can never push the truck back over the roof edge it just came over. Faded out by
-    // `gain` while the driver is on the pedals — a truck being rocked back onto its wheels must
-    // not have its roll rate damped away by this module.
-    const inBand = tilt < ROLLOVER_ASSIST.dampTiltHi && tilt > ROLLOVER_ASSIST.dampTiltLo;
-    if (inBand) {
-      const tau = clamp(-ROLLOVER_ASSIST.dampPerRate * rollRate,
-        -ROLLOVER_ASSIST.dampMax, ROLLOVER_ASSIST.dampMax) * gain;
-      applyTorque(tau);
-      applyScrub(gain);
-    }
-    return;
-  }
-
-  // ------------------------------------------------------------------ flank ----
-  // A truck lying ON ITS FLANK (up.y near 0 — the skid boxes make ~90 deg a real resting
-  // attitude) with nobody on the pedals. Nothing is tipped here: the flank is already stable, so
-  // the only thing this does is DAMP the residual rock about the roll axis. A damper can only
-  // ever take energy out, so it cannot start a truck flopping about or walk it back over its
-  // wheels, and the input gate (flankInputGate, then `gain`) means it is off the moment the
-  // driver touches the pedals — a save in progress is the driver's truck. Its whole job is to stop
-  // a parked truck balancing on a skid edge and rocking for ever, which is what the game's
-  // run-end rule (src/game.ts, HANG_UP_HOLD 1.8 s for the same rest) is waiting on. flankT is
-  // 0.6 s, i.e. well inside that window, so a truck that is still being settled is never ended
-  // early — and the damping is what lets the rest gate (|v| < 0.98 m/s, |omega| < 0.6 rad/s)
-  // inside the window actually open.
-  const onFlank = tilt > ROLLOVER_ASSIST.flankTiltLo && tilt < ROLLOVER_ASSIST.flankTiltHi
-    && linSpeed < ROLLOVER_ASSIST.flankRestSpeed
-    && angSpeed < ROLLOVER_ASSIST.flankRestSpin
-    && S.cooldown <= 0;
-  const flankQuiet = onFlank && S.inputGate < ROLLOVER_ASSIST.flankInputGate;
-  S.flankT = flankQuiet ? S.flankT + dt : 0;
-  S.flankArmed = S.flankT >= ROLLOVER_ASSIST.flankT;
-  if (S.flankArmed) {
-    // torque OPPOSES the roll rate (negative sign): pure damping, no tipping torque
-    const tau = clamp(-ROLLOVER_ASSIST.flankDampPerRate * rollRate,
-      -ROLLOVER_ASSIST.flankDampMax, ROLLOVER_ASSIST.flankDampMax) * gain;
-    applyTorque(tau);
-    return;
-  }
-
-  // -------------------------------------------------------------------- idle ----
-  // ARMING THE CARRY. Three things must all be true, and no fallback of any kind can stand in
-  // for the third one:
-  //   (a) it rolled over for real — the roll rate latched at the instant it went past inverted is
-  //       at least flipRateMin (1.0 rad/s), or the decaying roll integral says the same;
-  //   (b) it is STILL rolling that way NOW — |rollRate| in the direction of the flip is at least
-  //       carryMinRate. A truck that has settled on its roof or its flank has no roll rate and is
-  //       never touched, so nothing here can right it;
-  //   (c) it is DOWN on it — the shell hull is on the dirt, so a truck turning over in the AIR is
-  //       never helped (that would make every aerial flip easier, which nobody asked for).
-  // The old lateral-integral and yaw-hash fallbacks are gone: with no momentum the answer is
-  // nothing at all (they were what picked a side for a truck parked on its roof and tipped it
-  // back onto its wheels — measured up.y 1.000, 4 tyres, 5.9 s, 77.5 kN·m·s of impulse).
-  const anyWheel = !!(tel && tel.contact && (tel.contact[0] || tel.contact[1] || tel.contact[2] || tel.contact[3]));
-  if (upY > 0.5) S.landedInv = false;                        // back on its wheels: next flip is new
-  else if (inverted && (height < ROLLOVER_ASSIST.landedHeight || anyWheel)) S.landedInv = true;
-
-  let dir = 0;
-  let source = 'none';
-  let momentum = 0;
-  if (S.flipRateAge <= ROLLOVER_ASSIST.flipRateLife
-    && Math.abs(S.flipRate) >= ROLLOVER_ASSIST.flipRateMin) {
-    // the roll rate at the instant the truck went past inverted: a positive rate about the
-    // forward axis carries it over its RIGHT flank (up ends pointing to the truck's left)
-    dir = S.flipRate > 0 ? 1 : -1;
-    momentum = S.flipRate;
-    source = 'roll@flip';
-  } else {
-    const momRate = S.rollMom / ROLLOVER_ASSIST.momentumTau;
-    if (Math.abs(S.rollMom) >= ROLLOVER_ASSIST.rollMomMin
-      && Math.abs(momRate) >= ROLLOVER_ASSIST.flipRateMin) {
-      dir = S.rollMom > 0 ? 1 : -1;
-      momentum = momRate;
-      source = 'roll';
-    }
-  }
-  const armed = dir !== 0
-    && inverted
-    && S.landedInv
-    && rollRate * dir >= ROLLOVER_ASSIST.carryMinRate
-    && S.cooldown <= 0;
-  S.confirmT = armed ? S.confirmT + dt : 0;
-  if (!armed || S.confirmT < ROLLOVER_ASSIST.confirmT) {
-    // No roll momentum, or it has stopped rolling, or it is still in the air: leave the truck
-    // exactly where it is. Nothing is handed to Jolt, `fires`/`impulse` stay put, `side_from`
-    // reads 'none'.
-    S.side_from = 'none';
-    S.momentum = 0;
-    S.momentumScale = 0;
-    return;
-  }
-
-  S.dir = dir;
-  S.side_from = source;
-  S.momentum = momentum;
-  // the nudge scales with how much roll the truck actually arrived with: 0.5 at the gate,
-  // 1.0 at flipRateFull, never 0 (the gate above guarantees |momentum| >= flipRateMin)
-  S.momentumScale = clamp(Math.abs(momentum) / ROLLOVER_ASSIST.flipRateFull, 0.25, 1);
-  S.phase = 'carry';
-  S.assistT = 0;
-  S.quietT = 0;
-  S.confirmT = 0;
-  S.flankT = 0;
-  S.fires++;
-  // The ramp starts at zero, so this step applies nothing yet: the torque eases in over tipRamp.
+  playerAssist.step(dt, truck, tel, groundYAt, Jolt);
 }
