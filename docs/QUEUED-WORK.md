@@ -7,11 +7,18 @@ Last updated: 2026-12-23 evening (after commit `e0b5ad2`, racing round 3).
 
 ## In flight (agents running)
 
-- **Import ATL25Racing + GlendaleWFCustomFreestyle + GlendaleWFCustomRacing** (all three zips
-  verified in Downloads): `atlanta-2025-racing` (venue atlanta-2025, stadium, racing — pairs with
-  atlanta-25-freestyle), `glendale-wf-freestyle`, `glendale-wf-racing` (venue glendale-wf,
-  world-finals, so the Glendale WF venue ends up skills + freestyle + racing). Author measured race
-  layouts for the two racing ones, texture-QA by screenshot, verify boot + venue model + heats.
+- **Racing round 4 (user corrections, four tracks).** SUNRISE: oval approved, only the START/FINISH
+  gate is wrong — it sits mid-corner, move it to the MIDDLE OF A STRAIGHT (lane 1 stays half a lap
+  round = opposite straight). ALBUQUERQUE: same fix. NASHVILLE: direction is REVERSED — we are
+  supposed to go over the ramps the other way; start ON the ramps, heading opposite to today.
+  TACOMA: the circle must be MUCH BIGGER and the grid goes in the middle of the ramps on the
+  reversed direction (an earlier outside loop dragged over the east ramp — re-measure with the
+  reworked AI which now has its own rollover assist). All the approved rules still hold (closed oval,
+  start==finish one gate, equal lanes, 2–3 laps, minR, clearance, flat grid relief ≤ 0.35 m, 0 AI
+  respots, minUpY ≥ ~0.6). Same agent then authors `atlanta-2025-racing` + `glendale-wf-racing`
+  layouts (their imports are in flight; index rows get `racing: false` until then).
+- **Import ATL25Racing + GlendaleWFCustomFreestyle + GlendaleWFCustomRacing** (steered: import + QA
+  only, no racing layouts, no edits to tools/build_race_lanes.py; re-read index.json before writing).
 - **Racing AI follow-up** (resumed after the billing failure) — AI's own rollover/air assist
   instance, re-tune albuquerque/nashville/fargo, widen rating spread.
 - **Skills: judge after the trick is complete.** "The two wheel skills judges too early on a truck.
