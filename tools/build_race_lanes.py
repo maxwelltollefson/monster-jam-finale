@@ -115,6 +115,21 @@ class Terrain:
         return (self.minX, self.maxX, self.minZ, self.maxZ)
 
 
+def modal_floor(T: "Terrain") -> float:
+    """The floor level of a heightmap: its modal height, in 0.05 m bins.
+
+    An arena's imported floor is not always 0 (Fargo's is a raised plateau at +1.50 m, Tacoma's
+    sits at +0.05), so "how high is this ramp" only means something relative to the level the
+    trucks drive on. Measuring from the modal height picks that level out of the grid itself
+    rather than from a guess.
+    """
+    bins = {}
+    for v in T.h:
+        k = round(v / 0.05)
+        bins[k] = bins.get(k, 0) + 1
+    return round(max(bins.items(), key=lambda kv: kv[1])[0] * 0.05, 2)
+
+
 def load_json(track_id: str, name: str):
     p = os.path.join(TRACKS, track_id, name)
     if not os.path.isfile(p):
@@ -145,6 +160,20 @@ def prop_boxes(track_id: str) -> list:
         out.append({"id": str(e.get("id") or e.get("model") or "prop"), "kind": "prop",
                     "x": float(pos[0]), "z": float(pos[2]), "sx": sx, "sz": szm,
                     "yaw": math.radians(yaw), "h": sy, "y": float(pos[1])})
+    return out
+
+
+def _hidden_props(track_id: str) -> set:
+    """Indices of the props the level hides (`levelHidden` / `hidden` in props.json).
+
+    The arena builds a collider only for the props it draws, so a hidden prop is not a wall and
+    must not count against a lane's clearance. (src/trackPolish.ts, same filter.)
+    """
+    doc = load_json(track_id, "props.json") or {}
+    out = set()
+    for i, e in enumerate(doc.get("props") or []):
+        if e.get("levelHidden") is True or e.get("hidden") is True:
+            out.add(i)
     return out
 
 
@@ -836,6 +865,41 @@ def offset_points(pts: list, d: float) -> list:
     return out
 
 
+def rotate_closed(pts: list, frac: float) -> list:
+    """Start a CLOSED polyline `frac` of the way round instead of at its first point.
+
+    A Monster Jam two-truck race starts the trucks on OPPOSITE SIDES of the track, not side by
+    side on one line: lane 1 is the SAME closed loop driven from the far side, so its waypoints
+    are the loop rotated half a lap (`frac` 0.5) and it still ends on its own first point. The
+    returned polyline is re-spaced to the same 2 m step as lane 0 and its last point is exactly
+    its first, so `closed: true` still means what it says.
+    """
+    if not pts or frac % 1.0 == 0.0:
+        return list(pts)
+    cum = [0.0]
+    for i in range(1, len(pts)):
+        cum.append(cum[-1] + math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]))
+    total = cum[-1]
+    if total <= 0.0:
+        return list(pts)
+    s = (frac % 1.0) * total
+    k = 1
+    while k < len(cum) - 1 and cum[k] < s:
+        k += 1
+    seg = cum[k] - cum[k - 1]
+    t = 0.0 if seg <= 1e-9 else (s - cum[k - 1]) / seg
+    sx = pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * t
+    sz = pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * t
+    out = [(sx, sz)]
+    n = len(pts) - 1                          # pts[n] closes the loop: it IS pts[0]
+    for i in list(range(k, n)) + list(range(0, k)):
+        if math.hypot(pts[i][0] - sx, pts[i][1] - sz) < 1e-6:
+            continue
+        out.append(pts[i])
+    out.append((sx, sz))
+    return out
+
+
 def heading_of(a, b) -> float:
     """The engine's yaw (0 = +Z, 90 = +X), i.e. atan2(dx, dz) in degrees."""
     return math.degrees(math.atan2(b[0] - a[0], b[1] - a[1]))
@@ -891,69 +955,102 @@ LAYOUTS = {
     # (`straight-sprint-long-axis`), is a two-lane straight sprint: hence `lane_mode: offset`, one
     # straight `cmds: [("S", len)]`, lanes 6 m apart. Each sprint below is the LONGEST straight
     # pair found inside the level's flat, prop-clear dirt (full sweep of both axes, 2 m steps).
+    # EVERY WMT ARENA IS A CLOSED TWO-LANE OVAL: `lane_mode: "oval"` lays one loop out of two
+    # straights and four corners (`oval_loop`), lane 1 is that same loop translated sideways by
+    # `shift` AND started half a lap round on the opposite side of the arena (`grid` 0.5 - a
+    # Monster Jam race starts the trucks on opposite sides), and `laps` of the loop make the heat.
+    # `start` is the fraction of the first straight the start/finish line sits at, away from the
+    # corner. The straights are placed ON the level's own dirt ramps where the floor allows and
+    # every number below is measured back into verify by the build.
+    #
+    # WHAT EACH ONE COULD TAKE (measured, `sweep3.py` / `search_one.py`):
+    #   Fargo        - the WEST RIDGE (2.8 m) is the only ramp a 5 m lane pair can both climb: the
+    #                  centre mound at (19.7, 51.2) is 4 m wide in z, narrower than the lane pair,
+    #                  and the 3.5 m SOUTH MOUND has the trench box standing on it. So straight A
+    #                  climbs the ridge and straight B is flat (see rampClimb).
+    #   Nashville    - only the 0.91 m LOW PAD (x 12..22, z -20..-14) can take a lane pair. The
+    #                  1.75 m CENTRE MOUND crest is fenced by the bluebox (z 1.7..4.7) on one side
+    #                  and the mjtires (z -5.6..-0.9) on the other - 6 m apart, and the first
+    #                  floor plan here ran the lane straight through the mjbox at (10.1, -10.8).
+    #   Albuquerque  - BOTH straights climb: x = 0/5 over the WEST MOUND (1.22 m) and x = 18/23
+    #                  over the CENTRE MOUNDS (1.47 m).
+    #   Tacoma       - BOTH straights climb: the big WEST RAMP (1.72 m) and the SOUTH-WEST MOUND
+    #                  (1.55 m), with 6.7-8.8 m to the nearest prop.
     "wmt-fargo-2026-racing": {
-        "lane_mode": "offset",
+        "lane_mode": "oval",
         "lane_width": 6.0,
-        "pose": (61.5, -13.0, 0.0),
-        "lane_offsets": (-3.0, 3.0),
-        "cmds": [("S", 78.0)],
-        "finish_line": {"a": [58.5, 65.0], "b": [64.5, 65.0], "headingDeg": 0.0, "width": 16.0},
+        "oval": {"axis": "x", "a0": 26.0, "a1": 54.0, "s1": 25.5, "s2": 55.5, "R": 12.0,
+                 "shift": 5.0, "start": 0.35, "grid": 0.5},
+        "laps": 2,
         "meta": True,
         "grade_report": True,
-        "route": "WMTFargo2026R is a prop-dense indoor arena: the imported floor is a raised "
-                 "plateau (up to 3.52 m) carrying 136 prop placements and 24 spawned vehicles, and "
-                 "its derived Dijkstra lanes kinked down to 1.12 m radius. Authored instead as the "
-                 "longest clean two-lane sprint on the plateau: north along z from (61.5, -13) to "
-                 "(61.5, 65), lanes at x = 58.5 and x = 64.5, 78 m, dead flat along the path "
-                 "(climb 0.000, cross-slope 0.000), 3.1 m clear of the nearest obstacle, 9.5 m "
-                 "inside the heightmap edge. AI lap measured in game: 6.35 s, 0 respots, upY 0.99.",
+        "route": "WMTFargo2026R (Fargodome): an 82.5 x 130 m raised plateau (+1.50 m) carrying "
+                 "three sculpted dirt ramps. The oval is a 30 m wide, 28 m long rounded rectangle "
+                 "with 12 m corners: EAST along the grid straight at z = 25.5 / 30.5 straight up "
+                 "the WEST RIDGE (x 13..16, 1.3 m of climb over 12 m for both lanes), the east "
+                 "end at x 54..66, WEST along the far straight at z = 55.5 / 60.5 (flat: the "
+                 "centre mound at (19.7, 51.2) is 4 m wide in z - narrower than the 5 m lane "
+                 "pair - and the 3.5 m south mound has the level's trench box standing on it), "
+                 "and the west end back to the START/FINISH line. Lane 1 starts half a lap round "
+                 "on the opposite side of the oval. Every number is measured in verify.",
     },
     "wmt-nashville-2026-racing": {
-        "lane_mode": "offset",
+        "lane_mode": "oval",
         "lane_width": 6.0,
-        "pose": (-20.5, -28.0, 0.0),
-        "lane_offsets": (-3.0, 3.0),
-        "cmds": [("S", 48.0)],
-        "finish_line": {"a": [-23.5, 20.0], "b": [-17.5, 20.0], "headingDeg": 0.0, "width": 16.0},
+        "oval": {"axis": "x", "a0": -16.0, "a1": 30.0, "s1": -20.0, "s2": 15.0, "R": 12.0,
+                 "shift": 5.0, "start": 0.35, "grid": 0.5},
+        "laps": 2,
         "meta": True,
         "grade_report": True,
-        "route": "WMTNashville2026R: the derived loop could not be driven - the AI oscillated "
-                 "s 11 -> 41 -> 12 -> 39 m, rolled over at t 22 s (upY 0.0), respotted, and never "
-                 "finished a 68.5 m lap in 40 s. Its lanes kinked to 0.64 m radius. Authored as a "
-                 "sprint on the wide flat apron WEST of the ramp complex: north along z from "
-                 "(-20.5, -28) to (-20.5, 20), lanes at x = -23.5 and x = -17.5, 48 m, dead flat "
-                 "(climb 0.000, cross-slope 0.000), 5.9-7.8 m clear of every prop. The finish line "
-                 "is 4.5 m inside the heightmap edge: a longer sprint put it 1.5 m from the rim, "
-                 "where the AI reached z 22.2 of 23.5, stopped, reversed and never crossed.",
+        "route": "WMTNashville2026R: a 92 x 57.5 m flat floor with three sculpted features - the "
+                 "LOW PAD (x 12..22, z -20..-14, 0.91 m), the CENTRE MOUND (x -6..6, z -4..4, "
+                 "1.75 m, three crush cars stacked on it) and a low step at x 23..26. The oval "
+                 "runs the length of the floor: straights at z = -20 / -15 and z = 15 / 20 "
+                 "(35 m apart) with 12 m corners, EAST along the grid straight over the LOW PAD "
+                 "(0.75 / 0.91 m of climb, 8-10 m of ramp), WEST along the far straight (flat), "
+                 "ends at x -28..-16 and x 30..42. Lane 1 starts half a lap round on the "
+                 "opposite side. 2.6 m clear of every solid prop (the level's own tarped "
+                 "dumpsters at x 45.8..49.3 and the light stands on the apron set both ends). "
+                 "The centre mound cannot take the lane pair: the bluebox (z 1.7..4.7) and the "
+                 "mjtires (z -5.6..-0.9) sit 6 m apart on its shoulders, so the pair cannot pass "
+                 "either side of the 1.75 m crest without driving through a solid - the earlier "
+                 "oval here did exactly that (mjbox at (10.1, -10.8) 0.08 m from the lane) and "
+                 "the AI spent the heat on its side. Every number is measured in verify.",
     },
     "wmt-albuquerque-2026-racing": {
-        "lane_mode": "offset",
+        "lane_mode": "oval",
         "lane_width": 6.0,
-        "pose": (9.5, 55.5, 90.0),
-        "lane_offsets": (-3.0, 3.0),
-        "cmds": [("S", 40.0)],
-        "finish_line": {"a": [49.5, 52.5], "b": [49.5, 58.5], "headingDeg": 90.0, "width": 16.0},
+        "oval": {"axis": "z", "a0": 32.5, "a1": 52.5, "s1": 0.0, "s2": 18.0, "R": 9.0,
+                 "shift": 5.0, "start": 0.35, "grid": 0.5},
+        "laps": 2,
         "meta": True,
         "grade_report": True,
-        "route": "WMTAlbequerque2026R (Tingley Coliseum): 102 x 39.7 m of floor with the ramp "
-                 "complex filling the middle. Authored as the longest clean sprint: east along x "
-                 "from (9.5, 55.5) to (49.5, 55.5), lanes at z = 52.5 and z = 58.5, 40 m, flat "
-                 "(climb 0.000, cross-slope 0.001), 3.9-4.2 m clear, 7 m inside the heightmap edge.",
+        "route": "WMTAlbequerque2026R (Tingley Coliseum): a 107.5 x 46 m floor with sculpted "
+                 "mounds. The oval runs the long way round: SOUTH along x = 0 / 5 over the WEST "
+                 "MOUND (1.22 m, 0.68 / 0.96 m of climb), a 9 m corner at the south end, NORTH "
+                 "along x = 18 / 23 over the CENTRE MOUNDS (1.47 m, 0.90 / 1.31 m), a 9 m corner "
+                 "at the north end, back to the START/FINISH line at (0, ~41). The crush-car "
+                 "pile between the two mounds is driven OVER, not round: it is free bodies "
+                 "(src/crush.ts), not a wall. Lane 1 starts half a lap round on the opposite "
+                 "side. Every number is measured in verify.",
     },
     "wmt-tacoma-2026-racing": {
-        "lane_mode": "offset",
+        "lane_mode": "oval",
         "lane_width": 6.0,
-        "pose": (68.0, -18.0, 0.0),
-        "lane_offsets": (-3.0, 3.0),
-        "cmds": [("S", 58.0)],
-        "finish_line": {"a": [65.0, 40.0], "b": [71.0, 40.0], "headingDeg": 0.0, "width": 16.0},
+        "oval": {"axis": "x", "a0": -8.0, "a1": 20.0, "s1": -1.0, "s2": 30.0, "R": 12.0,
+                 "shift": 5.0, "start": 0.30, "grid": 0.5},
+        "laps": 2,
         "meta": True,
         "grade_report": True,
-        "route": "WMTTacoma2026R (Tacoma Dome): 116 x 64 m of floor, 92 obstacle boxes and a "
-                 "derived lane pair whose two lanes were 102.6 m and 30.8 m long (not a pair at "
-                 "all) with 0.77 m radius kinks. Authored as the long clean sprint on the east "
-                 "apron the level leaves open: north along z from (68, -18) to (68, 40), lanes "
-                 "at x = 65 and x = 71, 58 m, flat to 5 cm, 3.7-4.8 m clear, 4.5 m inside the edge.",
+        "route": "WMTTacoma2026R (Tacoma Dome): a 120.5 x 68.5 m floor with the big WEST RAMP "
+                 "(x -5..4.5, z -4.5..9, 1.72 m) and the SOUTH-WEST MOUND (x 7.5..20.5, z "
+                 "16.5..35.5, 1.55 m). The oval runs EAST along z = -1 / 4 straight up the west "
+                 "ramp (1.57 / 1.67 m of climb), a 12 m corner at the east end, WEST along "
+                 "z = 30 / 35 over the south-west mound (1.19 / 1.11 m), a 12 m corner at the "
+                 "west end, back to the START/FINISH line. Lane 1 starts half a lap round on the "
+                 "opposite side. Both lanes are the same length, 6.7-8.8 m clear of every solid "
+                 "prop and 11 m inside the dirt edge - the cleanest oval of the four. Every "
+                 "number is measured in verify.",
     },
     # ------------------------------------------------------------------ the 2026-12 batch
     # Four more tracks given an authored course. None of these levels has a startTrig gate, so
@@ -1199,15 +1296,108 @@ def lane_separation(a: list, b: list, n: int = 120) -> dict:
     return {"min": round(ds[0], 2), "med": round(ds[len(ds) // 2], 2), "max": round(ds[-1], 2)}
 
 
+def oval_loop(track_id: str) -> dict:
+    """Lay the CLOSED two-lane arena oval from its authored rounded-rectangle parameters.
+
+    An arena race is a lap race on a closed circuit: start line and finish line are the SAME
+    line across both lanes, and the trucks go round several times. The loop here is the shape a
+    track builder draws in an arena - two straights `a0..a1` at the across-positions `s1` and
+    `s2` (S metres apart), four corners of radius R, and the two end straights of S - 2R
+    between them (R = S/2 is a plain stadium) - laid with `turtle_path` so every corner is a
+    true arc of the authored radius.
+
+    Lane 0 is that loop. Lane 1 is the SAME loop translated sideways by `shift` metres, not an
+    offset along its normal: an offset pair makes the inner lane 4*pi*half metres shorter (31 m
+    on a 5 m pair), which is not a race, while a shift keeps the two lanes congruent - the two
+    trucks drive the same distance and stay side by side the whole way round. The grid sits
+    `start` (a fraction of a straight) into the first straight, so the START/FINISH gate stands
+    on a straight, clear of the ramps and the corners.
+    """
+    o = LAYOUTS[track_id]["oval"]
+    axis = str(o.get("axis", "x"))
+    a0, a1 = float(o["a0"]), float(o["a1"])
+    s1, s2 = float(o["s1"]), float(o["s2"])
+    R = float(o["R"])
+    S = s2 - s1
+    M = S - 2.0 * R
+    if M < -1e-9:
+        raise ValueError("%s: corner radius %.2f does not fit between s %.2f and %.2f"
+                         % (track_id, R, s1, s2))
+    L = a1 - a0
+    lead = L * min(max(float(o.get("start", 0.5)), 0.0), 1.0)
+    turn = -90.0 if axis == "x" else 90.0
+    if axis == "x":
+        pose, head = (round(a0 + lead, 3), round(s1, 3), 90.0), 90.0
+    else:
+        pose, head = (round(s1, 3), round(a0 + lead, 3), 0.0), 0.0
+    cmds = [("S", L - lead), ("T", turn, R), ("S", M), ("T", turn, R),
+            ("S", L), ("T", turn, R), ("S", M), ("T", turn, R), ("S", lead)]
+    loop = resample(turtle_path(pose, cmds), 2.0)
+    sh = o.get("shift", 0.0)
+    if isinstance(sh, (int, float)):
+        dx, dz = (0.0, float(sh)) if axis == "x" else (float(sh), 0.0)
+    else:
+        dx, dz = float(sh[0]), float(sh[1])
+    # OPPOSITE-SIDES START: lane 1 is the same loop driven from the far side of the oval. `grid`
+    # is the fraction of a lap the second truck's grid slot sits round the loop from the
+    # start/finish line (0.5 = exactly opposite, which is how a Monster Jam race is started).
+    grid = float(o.get("grid", 0.5)) % 1.0
+    grid_m = round(loop_arc(loop) * grid, 2)
+    start1 = rotate_closed(loop, grid) if grid > 0.0 else loop
+    if grid > 0.0:
+        start1 = resample(start1, 2.0)
+    other = [(x + dx, z + dz) for x, z in start1]
+    # the point of lane 1 that IS on the start/finish line: the shared gate spans the two lanes
+    # there, not the two grid slots (which are half a lap apart)
+    gate1 = [(x + dx, z + dz) for x, z in loop][0]
+    # the loop's LAST point is its first: keep it (a closed path's arc length needs it) and say
+    # `closed: true` in racing.json, which src/racing.ts honours instead of guessing
+    return {"pose": pose, "cmds": cmds, "head": head, "axis": axis, "R": R, "S": S, "L": L,
+            "M": M, "lead": lead, "shift": (dx, dz), "lanes": [loop, other], "grid": grid,
+            "gridM": grid_m, "gate1": gate1}
+
+
+def loop_arc(pts: list) -> float:
+    return sum(math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
+               for i in range(1, len(pts)))
+
+
+def oval_straight_runs(R: float, L: float, M: float, lead: float) -> dict:
+    """Where the two STRAIGHTS sit in arc length round an oval lane, measured from the grid.
+
+    The loop is laid as (L - lead) | corner | M | corner | L | corner | M | corner | lead, so the
+    straight the grid stands on is the FIRST run plus the LAST one (the grid sits part-way down
+    it), and the far straight is the single L-long run between them.
+    """
+    qa = math.pi * R / 2.0
+    total = 2.0 * L + 4.0 * qa + 2.0 * M
+    b0 = (L - lead) + 2.0 * qa + M
+    return {"A": [(0.0, L - lead), (total - lead, total)], "B": [(b0, b0 + L)]}
+
+
 def build_one(track_id: str) -> dict:
     """Write racing.json for one track from its authored control polygon."""
     spec = LAYOUTS[track_id]
     base = load_json(track_id, "racing.json") or {"id": track_id}
     T = Terrain(track_id)
-    boxes = prop_boxes(track_id) + vehicle_boxes(track_id)
+    # SOLID PROPS ONLY. `verify.minClearanceM` is how far the lane keeps from something the truck
+    # CANNOT drive through. Crush cars are not that: src/crush.ts makes them free bodies a monster
+    # truck is meant to drive over (the importer puts 24 of them on Fargo), so they get their own
+    # number (`minCrushCarM`) and never make a lane look like it is inside a wall.
+    solid = [b for i, b in enumerate(prop_boxes(track_id))
+             if i not in _hidden_props(track_id)]
+    cars = vehicle_boxes(track_id)
+    boxes = solid
     gates = level_gates(track_id)
+    oval = spec.get("lane_mode") == "oval"
+    ov = oval_loop(track_id) if oval else None
 
-    if spec.get("lane_mode") == "offset":
+    if oval:
+        ptsL, ptsR = ov["lanes"]
+        headL = (heading_of(ptsL[0], ptsL[1]) + 360.0) % 360.0
+        laneL = {"pts": ptsL, "heading": round(headL, 1)}
+        headR = (heading_of(ptsR[0], ptsR[1]) + 360.0) % 360.0
+    elif spec.get("lane_mode") == "offset":
         # TWO LANES SIDE BY SIDE ON ONE COURSE: `pose`/`cmds` lay the CENTRELINE, and each lane
         # is that line shifted along its own normal by lane_offsets[i] (positive = driver's
         # right). What the field allows: a 54 m deep drag strip (atlanta-25) and a floor with a
@@ -1236,59 +1426,93 @@ def build_one(track_id: str) -> dict:
             "side": "left" if idx == 0 else "right",
             "waypoints": wp,
             "start": [wp[0][0], wp[0][1], round(head, 1)],
-            "gateHeadingDeg": spec["pose"][2],
+            "gateHeadingDeg": ov["head"] if oval else spec["pose"][2],
             "finish": [wp[-1][0], wp[-1][1]],
             "length": round(st["length"], 2),
-            "closed": False,
+            "closed": bool(oval),
             "width": spec["lane_width"],
         })
 
-    fl = spec["finish_line"]
-    sl = dict(base.get("startLine") or {})
     sep_start = round(math.hypot(lanes[0]["start"][0] - lanes[1]["start"][0],
                                 lanes[0]["start"][1] - lanes[1]["start"][1]), 2)
-    if sl:
-        startLine = {
-            "a": list(sl.get("a") or [lanes[0]["start"][0], lanes[0]["start"][1]]),
-            "b": list(sl.get("b") or [lanes[1]["start"][0], lanes[1]["start"][1]]),
-            "headingDeg": float(spec["pose"][2]),
-            "width": float(sl.get("width") or 12.0),
-            "laneWidth": spec["lane_width"],
-            "depthM": float(sl.get("depthM") or 1.0),
-            "from": list(sl.get("from") or ["startTrigL", "startTrigR"]),
-            "note": "the level's own startTrigL/R gate line, unchanged",
-        }
-    else:
-        # an authored start line: one gate spanning both lanes' grid poses (the level has no
-        # start trigger of its own, or - atlanta-25 - only a staging area off the dirt)
-        startLine = {
+    if oval:
+        # START == FINISH. A closed lap race has ONE gate: the line across both lanes at the
+        # start/finish line, which is both the start and the finish. src/raceGuidance.ts draws it
+        # as its combined START-FINISH panel (it recognises the two planes as the same line).
+        # The two GRID slots are not on it: lane 1 starts half a lap away (`grid`), so the gate's
+        # b end is the point of LANE 1 that lies on the line, not lane 1's grid pose.
+        g1 = ov["gate1"]
+        gate_len = round(math.hypot(lanes[0]["start"][0] - g1[0], lanes[0]["start"][1] - g1[1]), 2)
+        gate = {
             "a": [lanes[0]["start"][0], lanes[0]["start"][1]],
-            "b": [lanes[1]["start"][0], lanes[1]["start"][1]],
-            "headingDeg": float(spec["pose"][2]),
-            "width": round(sep_start + 10.0, 2),
+            "b": [round(g1[0], 2), round(g1[1], 2)],
+            "headingDeg": float(ov["head"]),
+            "width": round(gate_len + 10.0, 2),
             "laneWidth": spec["lane_width"],
             "depthM": 1.0,
             "from": ["authored"],
-            "note": "authored start line: the two lanes' grid poses, side by side across the "
-                    "start straight",
+            "note": "authored START/FINISH gate: the oval is a closed circuit, so the start line "
+                    "and the finish line are the SAME line across both lanes. The two GRID slots "
+                    "are NOT both on it - lane 1 starts half a lap away on the opposite side of "
+                    "the oval (see gridOffsetM), which is how a Monster Jam race is started",
         }
-    finishLine = {
-        "a": [round(v, 2) for v in fl["a"]],
-        "b": [round(v, 2) for v in fl["b"]],
-        "headingDeg": float(fl["headingDeg"]),
-        "width": float(fl["width"]),
-        "laneWidth": spec["lane_width"],
-        "depthM": 1.0,
-        "note": "authored finish line: a separate line from the start, on the same circuit, "
-                "facing the way the lanes arrive at it",
-    }
+        startLine = dict(gate)
+        finishLine = dict(gate)
+    else:
+        fl = spec["finish_line"]
+        sl = dict(base.get("startLine") or {})
+        if sl:
+            startLine = {
+                "a": list(sl.get("a") or [lanes[0]["start"][0], lanes[0]["start"][1]]),
+                "b": list(sl.get("b") or [lanes[1]["start"][0], lanes[1]["start"][1]]),
+                "headingDeg": float(spec["pose"][2]),
+                "width": float(sl.get("width") or 12.0),
+                "laneWidth": spec["lane_width"],
+                "depthM": float(sl.get("depthM") or 1.0),
+                "from": list(sl.get("from") or ["startTrigL", "startTrigR"]),
+                "note": "the level's own startTrigL/R gate line, unchanged",
+            }
+        else:
+            # an authored start line: one gate spanning both lanes' grid poses (the level has no
+            # start trigger of its own, or - atlanta-25 - only a staging area off the dirt)
+            startLine = {
+                "a": [lanes[0]["start"][0], lanes[0]["start"][1]],
+                "b": [lanes[1]["start"][0], lanes[1]["start"][1]],
+                "headingDeg": float(spec["pose"][2]),
+                "width": round(sep_start + 10.0, 2),
+                "laneWidth": spec["lane_width"],
+                "depthM": 1.0,
+                "from": ["authored"],
+                "note": "authored start line: the two lanes' grid poses, side by side across the "
+                        "start straight",
+            }
+        finishLine = {
+            "a": [round(v, 2) for v in fl["a"]],
+            "b": [round(v, 2) for v in fl["b"]],
+            "headingDeg": float(fl["headingDeg"]),
+            "width": float(fl["width"]),
+            "laneWidth": spec["lane_width"],
+            "depthM": 1.0,
+            "note": "authored finish line: a separate line from the start, on the same circuit, "
+                    "facing the way the lanes arrive at it",
+        }
 
     spawns = [{"lane": ln["index"], "x": ln["start"][0], "z": ln["start"][1],
-               "headingDeg": ln["start"][2], "gateHeadingDeg": spec["pose"][2]} for ln in lanes]
+               "headingDeg": ln["start"][2],
+               "gateHeadingDeg": ov["head"] if oval else spec["pose"][2]} for ln in lanes]
 
     sep = lane_separation(ptsL, ptsR)
     vL = lane_stats(T, boxes, lanes[0]["waypoints"])
     vR = lane_stats(T, boxes, lanes[1]["waypoints"])
+    carL = min([box_distance(b, x, z) for b in cars for x, z in lanes[0]["waypoints"]] or [999.0])
+    carR = min([box_distance(b, x, z) for b in cars for x, z in lanes[1]["waypoints"]] or [999.0])
+    if oval:
+        # The two lanes are CONGRUENT copies of one loop translated sideways by `shift`, so the
+        # distance between them is the same everywhere; measuring it at the same fraction of the
+        # lap would compare points half a lap apart (lane 1 is rotated, see gridOffsetM).
+        sh = ov["shift"]
+        sp = round(math.hypot(sh[0], sh[1]), 2)
+        sep = {"min": sp, "med": sp, "max": sp}
 
     def vblock(v, wp):
         return {"waypoints": len(wp), "lengthM": round(v["length"], 2),
@@ -1297,13 +1521,85 @@ def build_one(track_id: str) -> dict:
                 "offDirt": v["offDirt"], "minRadiusM": round(v["minRadius"], 2),
                 "levelGates": gate_crossings(wp, gates)}
 
+    def carblock(c):
+        return round(c, 2)
+
     verify = {
         "lane0": vblock(vL, lanes[0]["waypoints"]),
         "lane1": vblock(vR, lanes[1]["waypoints"]),
+        "minClearanceNote": "minClearanceM is the lane centreline's distance to the nearest "
+                            "SOLID PROP (a Jolt collider the truck cannot drive through); "
+                            "minCrushCarM is the same for the crush cars, which are free bodies "
+                            "the truck is meant to drive over (src/crush.ts) and which therefore "
+                            "never gate a lane",
+        "minCrushCarM": {"lane0": carblock(carL), "lane1": carblock(carR)},
         "laneSeparationM": sep,
         "minRadiusTarget": 8.0,
         "truckLockRadiusM": 5.32,
     }
+    if oval:
+        # the numbers the oval was designed on: how high each lane climbs on each straight, over
+        # how many metres, and how much relief it leaves on the table
+        floor = modal_floor(T)
+        runs = oval_straight_runs(ov["R"], ov["L"], ov["M"], ov["lead"])
+        climb = []
+        for ln in lanes:
+            wp = ln["waypoints"]
+            s = [0.0]
+            for i in range(1, len(wp)):
+                s.append(s[-1] + math.hypot(wp[i][0] - wp[i - 1][0], wp[i][1] - wp[i - 1][1]))
+            # RAMP CLIMB IS MEASURED ON THE LOOP, NOT FROM THE GRID: lane 1's waypoints start half
+            # a lap round, so its own arc length is offset by `gridM` from lane 0's.
+            off = ov["gridM"] if ln["index"] == 1 else 0.0
+            hs = [T.height(p[0], p[1]) - floor for p in wp]
+            sides = {}
+            for key in ("A", "B"):
+                idx = []
+                for lo, hi in runs[key]:
+                    idx += [i for i in range(len(s))
+                            if lo - 1e-6 <= s[i] + off <= hi + 1e-6
+                            or lo - 1e-6 <= s[i] + off - loop_arc(ptsL) <= hi + 1e-6]
+                idx = sorted(set(idx))
+                sides[key] = {"maxAboveFloorM": round(max([hs[i] for i in idx] or [0.0]), 2),
+                              "metresAbove0p5M": round(sum(1 for i in idx if hs[i] >= 0.5) * 2.0, 0)}
+            climb.append(sides)
+        # the two GRID slots: how far apart along the loop, and the angle they subtend at the
+        # centre of the oval (0.5 of a lap = 180 deg = opposite sides of the track)
+        cx = sum(p[0] for p in ptsL) / max(1, len(ptsL))
+        cz = sum(p[1] for p in ptsL) / max(1, len(ptsL))
+        a0v = math.atan2(ptsL[0][0] - cx, ptsL[0][1] - cz)
+        a1v = math.atan2(ptsR[0][0] - cx, ptsR[0][1] - cz)
+        ang = abs((math.degrees(a1v - a0v) + 360.0) % 360.0)
+        if ang > 180.0:
+            ang = 360.0 - ang
+        verify["grid"] = {
+            "gridOffsetM": round(ov["gridM"], 2),
+            "gridOffsetFrac": round(ov["grid"], 3),
+            "lane0Spawn": [lanes[0]["start"][0], lanes[0]["start"][1]],
+            "lane1Spawn": [lanes[1]["start"][0], lanes[1]["start"][1]],
+            "spawnDistanceM": round(math.hypot(lanes[0]["start"][0] - lanes[1]["start"][0],
+                                               lanes[0]["start"][1] - lanes[1]["start"][1]), 2),
+            "spawnAngleDeg": round(ang, 1),
+            "note": "the two grid slots sit on OPPOSITE SIDES of the oval (half a lap apart), "
+                    "which is how a Monster Jam two-truck race is started; both lanes are the "
+                    "same length and both run `laps` laps, so the race distance is identical. "
+                    "The START==FINISH gate across both lanes stays the one line at the "
+                    "start/finish (startLine == finishLine): see startLine.b",
+        }
+        verify["rampClimb"] = {
+            "floorM": round(floor, 2),
+            "note": "height of the dirt under each lane on the oval's two straights (m above the "
+                    "floor level), measured from the waypoints that are on the straights. Lane "
+                    "1 is rotated half a lap (see grid), so its straights are measured with that "
+                    "offset applied: A and B are the SAME two straights for both lanes",
+            "lane0": {"straightA": climb[0]["A"], "straightB": climb[0]["B"]},
+            "lane1": {"straightA": climb[1]["A"], "straightB": climb[1]["B"]},
+            "loopClosed": True,
+            "laps": int(spec.get("laps", 1)),
+            "cornerRadiusM": ov["R"],
+            "straightSpanM": ov["S"],
+            "laneShiftM": ov["shift"],
+        }
     if spec.get("grade_report"):
         # The grade the truck actually pulls on each lane, and how far it leans (see lane_profile).
         # Only the layouts that state they want it get the block, so a track without it keeps the
@@ -1313,6 +1609,7 @@ def build_one(track_id: str) -> dict:
             "lane1": lane_profile(T, lanes[1]["waypoints"]),
         }
 
+    laps = int(spec.get("laps", 1)) if oval else 1
     out = dict(base)
     out.update({
         "id": track_id,
@@ -1320,8 +1617,8 @@ def build_one(track_id: str) -> dict:
         "startLine": startLine,
         "finishLine": finishLine,
         "lapLength": round(lanes[0]["length"], 2),
-        "laps": 1,
-        "raceDistance": round(lanes[0]["length"], 2),
+        "laps": laps,
+        "raceDistance": round(lanes[0]["length"] * laps, 2),
         "spawns": spawns,
         "method": "authored",
         "route": spec["route"],
@@ -1339,7 +1636,29 @@ def build_one(track_id: str) -> dict:
         "back into verify. tools/import_track.py will not replace a layout whose method is "
         "'authored', so a re-import cannot undo this route."
     )
-    if spec.get("lane_mode") == "offset":
+    if spec.get("lane_mode") == "oval":
+        out["methodNote"] = (
+            "lanes AUTHORED by hand (tools/build_race_lanes.py) as a Monster Jam two-lane ARENA "
+            "OVAL: ONE closed loop laid as two straights and four corners of an explicit radius, "
+            "with lane 1 the same loop translated sideways by %.1f m so both lanes are the same "
+            "length. THE TWO TRUCKS START ON OPPOSITE SIDES OF THE TRACK, the way a Monster Jam "
+            "race is started: lane 1's waypoints are the loop ROTATED half a lap (rotate_closed), "
+            "so its grid slot is the far side of the oval, and both lanes run `laps` = %d laps "
+            "from their own grid to their own finish - the same race distance for both. The "
+            "START line and the FINISH line are the SAME gate across both lanes at the "
+            "start/finish (`startLine` == `finishLine`, `lanes[].closed` is true, which "
+            "src/racing.ts honours): lane 0 crosses it at the end of its %d laps, lane 1 crosses "
+            "it at its own start/finish point half a lap round (src/racing.ts tests the shared "
+            "plane AND each lane's own finish plane, gated on 90%% of the lane's own length, so a "
+            "half-lap head start cannot steal the heat). The two straights are laid ON the "
+            "level's own sculpted dirt ramps where the floor allows; the drivable dirt, the ramp "
+            "climbs, the grades, the corner radii, the solid-prop clearance and the grid offset "
+            "are all measured back into verify. tools/import_track.py will not replace a layout "
+            "whose method is 'authored', so a re-import cannot undo this route."
+            % (abs(float(spec["oval"]["shift"])) if isinstance(spec["oval"]["shift"], (int, float))
+               else math.hypot(*[float(v) for v in spec["oval"]["shift"]]), laps, laps)
+        )
+    elif spec.get("lane_mode") == "offset":
         out["methodNote"] = (
             "lanes AUTHORED by hand (tools/build_race_lanes.py) as a Monster Jam two-lane "
             "one-lap sprint: ONE course, laid from its grid pose as straight runs and turns of "
@@ -1353,6 +1672,22 @@ def build_one(track_id: str) -> dict:
         )
     if spec.get("meta"):
         out["source"] = (load_json(track_id, "meta.json") or {}).get("sourceLevel") or track_id
+        wp_note = ("CLOSED lane of one lap: waypoints[0] is the grid pose and the last point is "
+                   "the same place, so the polyline is the whole circuit. `lanes[].closed` is "
+                   "true and src/racing.ts unrolls it `laps` times")
+        fin_note = ("the same point as the start (`finish` == `start`): the start line IS the "
+                    "finish line, and the truck has to complete `laps` whole laps before the "
+                    "crossing counts")
+        if spec.get("lane_mode") == "oval":
+            wp_note = ("CLOSED lane of one lap: waypoints[0] is that lane's GRID pose and the "
+                       "last point is the same place, so the polyline is the whole circuit. "
+                       "`lanes[].closed` is true and src/racing.ts unrolls it `laps` times. "
+                       "LANE 1's waypoints are the SAME loop rotated half a lap: the two grid "
+                       "poses are on OPPOSITE SIDES of the oval (see verify.grid)")
+            fin_note = ("the same point as that lane's start (`finish` == `start`): each lane's "
+                        "start line IS its finish line, `laps` whole laps of it make that lane's "
+                        "race distance, and the shared startLine/finishLine gate across both "
+                        "lanes is the one drawn line at lane 0's grid")
         out["convention"] = {
             "frame": "three.js plan: [x, z] with x right and z toward the viewer (BeamNG y = -z)",
             "headingDeg": "the ENGINE's yaw, i.e. three.js Object3D.rotation.y in degrees, which "
@@ -1361,18 +1696,22 @@ def build_one(track_id: str) -> dict:
                           "is its local +Z",
             "start": "[x, z, headingDeg] = the grid pose: headings equal to rotation.y, so "
                      "Euler(0, heading*PI/180, 0) faces the truck down the lane",
-            "waypoints": "OPEN lane, one lap: waypoints[0] is the grid pose on the start line and "
-                         "the last point is the finish line. `lanes[].closed` is false and "
-                         "src/racing.ts honours it, so no closing segment is invented",
-            "finish": "the lane's own last waypoint (where it crosses finishLine); the start "
-                      "line and the finish line are two different places on the course",
+            "waypoints": wp_note,
+            "finish": fin_note,
             "width": "startLine/finishLine `width` is the drawn span a->b in metres (a crossing "
                      "plane built with half = width/2 therefore spans both lanes); `laneWidth` "
                      "is one lane's width at the line",
         }
         out["gates"] = gates_block(track_id)
-        out["laneMode"] = "offset: one centreline, two lanes side by side" \
-            if spec.get("lane_mode") == "offset" else "mirror"
+        if spec.get("lane_mode") == "oval":
+            out["laneMode"] = ("oval: one closed loop, lane 1 shifted %.1f m sideways and started "
+                               "half a lap round (opposite sides of the track), start line == "
+                               "finish line" % (abs(float(spec["oval"]["shift"]))
+                                                if isinstance(spec["oval"]["shift"], (int, float))
+                                                else math.hypot(*[float(v) for v in spec["oval"]["shift"]])))
+        else:
+            out["laneMode"] = "offset: one centreline, two lanes side by side" \
+                if spec.get("lane_mode") == "offset" else "mirror"
     path = os.path.join(TRACKS, track_id, "racing.json")
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(out, fh, indent=1)
@@ -1401,6 +1740,17 @@ def build_tracks(tracks) -> int:
                                   d["maxGrade"], d["minRadiusM"], d["minClearanceM"],
                                   d["offDirt"]))
             print("       level gates: %s" % d["levelGates"])
+        if v.get("rampClimb"):
+            rc = v["rampClimb"]
+            print("  oval: %d laps of %.1f m, corners R %.1f, straights %.1f m apart, shift %s m"
+                  % (rc["laps"], doc["lapLength"], rc["cornerRadiusM"], rc["straightSpanM"],
+                     rc["laneShiftM"]))
+            for k in ("lane0", "lane1"):
+                print("        %s ramp climb: A +%.2f m (%.0f m of ramp)  B +%.2f m (%.0f m of ramp)"
+                      % (k, rc[k]["straightA"]["maxAboveFloorM"],
+                         rc[k]["straightA"]["metresAbove0p5M"],
+                         rc[k]["straightB"]["maxAboveFloorM"],
+                         rc[k]["straightB"]["metresAbove0p5M"]))
         print("  lane separation min/med/max: %.1f / %.1f / %.1f m" %
               (v["laneSeparationM"]["min"], v["laneSeparationM"]["med"],
                v["laneSeparationM"]["max"]))

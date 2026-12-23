@@ -5,7 +5,10 @@
  * box produces (`forward`, `right`, `brake`, `handbrake`), handed to `truck.drive()`. The truck
  * it drives is a full physical `createTruck()` instance — same engine, same gas-shock
  * suspension, same grip and same colliders as the player's. Nothing here adds grip, torque or
- * downforce; the AI wins or loses by how well it takes a corner.
+ * downforce; the AI wins or loses by how well it takes a corner. Everything the truck gets that
+ * is NOT a pedal — `src/racing.ts`'s AI air/attitude assist (its version of the player's
+ * `applyAirPitch`) and `src/rolloverAssist.ts`'s rollover carry — is the same carry the HUMAN
+ * truck gets from `src/main.ts`; neither adds one newton the player does not have.
  *
  * The algorithm is three standard pieces plus two pieces this game needs:
  *
@@ -23,8 +26,8 @@
  *      it the truck brakes, below it the throttle comes in proportionally.
  *   3. STUCK RECOVERY — if the truck has throttle applied and covers no ground (nose in a car,
  *      high-centred in a rut, hung on a ramp), it backs up for a leg with the steering reversed
- *      and then re-aims at the lane. Two legs, then it holds a short cooldown so it cannot
- *      oscillate.
+ *      and then re-aims at the lane. Three legs, then it sits out `stuckCooldown` and gets the
+ *      legs back, so it cannot oscillate and cannot park for the rest of the heat either.
  *
  * The two game-specific pieces:
  *   - RUBBER BAND: `speedScale` multiplies the top speed for this step. The race module sets it
@@ -76,10 +79,25 @@ export interface AiTuning {
   cornerG: number;
   /** Deceleration budget used to plan braking (m/s²). */
   brakeG: number;
+  /** m/s the pedal loop lets the truck run over its planned speed before it brakes. */
+  over: number;
   /** Lookahead distance at a standstill (m) and per m/s of speed (s), and its ceiling (m). */
   lookMin: number;
   lookGain: number;
   lookMax: number;
+  /**
+   * CORNER LOOKAHEAD CAP. Pure pursuit aims at a point on the lane `look` metres ahead, and the
+   * chord to it cuts INSIDE a bend by about `look^2 / (8 R)`. On the arena ovals that is not a
+   * detail: `look` 8 m on a 7 m radius corner aims 4.1 m inside the lane — measured on the WMT
+   * arenas, the AI ran 4-6 m off its lane through every corner (Fargo: it came out of the west
+   * corner on the OTHER lane's line and drove into the truck parked on the grid; Albuquerque: 4.4
+   * m off, straight into a prop the lane itself clears). `cutMax` is the most metres of cut the
+   * driver will accept, so on a corner the lookahead becomes `sqrt(8 * cutMax * R)`; `cutLookMin`
+   * is the shortest it may go (below about one wheelbase the aim wanders). Set cutMax 0 to
+   * disable the cap.
+   */
+  cutMax: number;
+  cutLookMin: number;
   /** How hard the driver follows the steering angle it asked for (1 = exactly). */
   steerGain: number;
   /** Steering units per second the pedal may move (a human cannot snap the wheel either). */
@@ -96,6 +114,13 @@ export interface AiTuning {
   reverseTime: number;
   /** Distance the truck must cover per `stuckTime` window to count as moving (m). */
   stuckDist: number;
+  /**
+   * s of sitting still with every reverse leg already spent before the legs are handed back.
+   * The 3-leg cap stops the driver oscillating, but with no way back it also parks a truck that
+   * is genuinely wedged (measured: the AI sat at 0 m/s for 120 s against a prop once all three
+   * legs were gone). After this cooldown it gets a fresh set and tries again.
+   */
+  stuckCooldown: number;
 }
 
 export const AI_TUNING: AiTuning = {
@@ -105,13 +130,20 @@ export const AI_TUNING: AiTuning = {
    * dirt, and the AI plans `v = sqrt(cornerG / k)` with `k` clamped to a 2.2 m radius, so the
    * margin below the real grip is what decides whether it holds the lane or slides wide: at
    * 5.2 m/s² it arrived at 8.4 m/s into Allegiant's 9 m-radius sweep (7.1 m/s² needed), pushed
-   * 12 m off its lane and took 40 m to rejoin. 4.2 m/s² keeps the demand under the grip.
+   * 12 m off its lane and took 40 m to rejoin. 4.2 m/s² was still too much: the pedal loop
+   * settles `over` m/s above the plan (see `over`), so the truck went through the WMT arena
+   * 9 m corners at 6.8 m/s — 0.52 g, 86 % of the grip — slid 2.8 m up the road and drove into
+   * the truck on the other lane. 3.4 m/s² puts that corner at 5.5 m/s and 0.35 g.
    */
-  cornerG: 4.2,
+  cornerG: 3.4,
   brakeG: 4.6,
+  /** m/s the pedal loop lets the truck run over its planned speed before it brakes. */
+  over: 0.3,
   lookMin: 6.0,
   lookGain: 0.26,
   lookMax: 10.5,
+  cutMax: 0.5,
+  cutLookMin: 4.0,
   steerGain: 1.0,
   steerRate: 3.2,
   steerFade: 0.5,
@@ -120,6 +152,7 @@ export const AI_TUNING: AiTuning = {
   stuckTime: 0.9,
   reverseTime: 1.5,
   stuckDist: 0.5,
+  stuckCooldown: 2.5,
 };
 
 /** Truck geometry the steering maths needs (defaults match truck.ts TRUCK). */
@@ -328,6 +361,8 @@ export class AiDriver {
   private reverseSteer = 0;
   /** Reverse legs used since the truck last made real progress. */
   private reverseLegs = 0;
+  /** Seconds spent sitting still with every reverse leg already spent. */
+  private deadT = 0;
   /** Where the truck was at the last progress check. */
   private probeX = 0;
   private probeZ = 0;
@@ -345,6 +380,7 @@ export class AiDriver {
     this.reverseT = 0;
     this.reverseSteer = 0;
     this.reverseLegs = 0;
+    this.deadT = 0;
     this.probeT = 0;
     this.airT = 0;
     this.info.mode = 'hold';
@@ -394,12 +430,23 @@ export class AiDriver {
         this.probeZ = pose.z;
         this.probeT = 0;
         this.stuckT = 0;
+        this.deadT = 0;
         if (this.reverseT <= 0) this.reverseLegs = 0;
       } else if (this.reverseT <= 0) {
         this.stuckT += this.probeT;
         this.probeT = 0;
         this.probeX = pose.x;
         this.probeZ = pose.z;
+        // every reverse leg is spent and it still has not moved: sit out the cooldown, then
+        // hand the legs back so a wedged truck keeps trying instead of parking for the heat
+        if (this.reverseLegs >= 3) {
+          this.deadT += T.stuckTime;
+          if (this.deadT >= T.stuckCooldown) {
+            this.deadT = 0;
+            this.reverseLegs = 0;
+            this.stuckT = 0;
+          }
+        }
       }
     }
 
@@ -444,7 +491,19 @@ export class AiDriver {
     }
 
     // ---- pure pursuit ----
-    const look = clamp(T.lookMin + Math.max(0, pose.speed) * T.lookGain, T.lookMin, T.lookMax);
+    let look = clamp(T.lookMin + Math.max(0, pose.speed) * T.lookGain, T.lookMin, T.lookMax);
+    // ...but a bend shortens it: pure pursuit's chord cuts inside by look^2 / (8 R), so cap the
+    // lookahead at whatever keeps that cut under `cutMax` metres (see AiTuning.cutMax)
+    if (T.cutMax > 0) {
+      let kNear = 0;
+      for (let d = 0; d <= look + 4; d += 2) {
+        kNear = Math.max(kNear, Math.abs(curvatureAt(this.path, s + d)));
+      }
+      if (kNear > 1e-3) {
+        const lookCut = Math.sqrt((8 * T.cutMax) / kNear);
+        look = Math.max(T.cutLookMin, Math.min(look, lookCut));
+      }
+    }
     const tgt = pointAt(this.path, s + look);
     const dx = tgt.x - pose.x, dz = tgt.z - pose.z;
     const dist = Math.max(1.0, Math.hypot(dx, dz));
@@ -479,8 +538,8 @@ export class AiDriver {
 
     // ---- pedals ----
     let forward = 0, brake = 0;
-    if (pose.speed > target + 0.6) {
-      brake = clamp((pose.speed - target) / 2.0, 0, 1);
+    if (pose.speed > target + T.over) {
+      brake = clamp((pose.speed - target - T.over) / 1.6, 0, 1);
       forward = 0;
     } else {
       const gain = clamp((target - pose.speed) / 1.4, 0, 1);

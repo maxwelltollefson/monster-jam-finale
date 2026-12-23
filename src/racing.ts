@@ -71,6 +71,335 @@ const BAND_MAX = 1.07;
 const AI_RESpotAfter = 2.4;
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
+const smoothstep01 = (x: number, lo: number, hi: number): number => {
+  if (!(x > lo)) return 0;
+  if (x >= hi) return 1;
+  const t = (x - lo) / (hi - lo);
+  return t * t * (3 - 2 * t);
+};
+
+// ---------------------------------------------------------------- AI air assist ---
+/**
+ * THE AI'S AIR / ATTITUDE ASSIST — the same carry the HUMAN gets, on the AI truck.
+ *
+ * WHY IT EXISTS. The player's truck has had an air-pitch control (`applyAirPitch`) and the
+ * rollover carry (`rolloverAssistStep`) since the start: `src/main.ts` hands it a body torque
+ * about its own X axis so throttle lifts the nose and brake drops it, and `src/rolloverAssist.ts`
+ * carries a roll that is already going over. NOTHING did that for the AI truck — `preStep` only
+ * ever produced pedals (`forward/right/brake/handbrake`) and `applyAirPitch` is called on the
+ * player's truck alone. On a stadium lap that does not matter (there is no air). On the 2026
+ * arena ovals it is the whole race: the ramps are table-top slabs whose crests drop 0.5-1.0 m/m,
+ * the front axle leaves the crest first and the rear axle's last push pitches the nose DOWN, so
+ * an AI that cannot use the air lands nose-first on a descending face, endos and ends on its
+ * lid — measured BEFORE this assist: upY -1.000 at the landing, and 1-8 re-spots per heat
+ * (Nashville 8). A driver with a throttle does not do that: they stay on the gas, hold the nose
+ * up, land rear-wheels-first and drive out. This is that.
+ *
+ * WHAT IT DOES, while the AI truck has NO wheel contact and is genuinely off the dirt:
+ *   1. PITCH TO A LANDING ATTITUDE. It predicts where the truck will come down (three fixed
+ *      point iterations of the ballistic fall onto `groundY`, so a ramp face or a bank is in the
+ *      prediction, not just the ground under the truck), measures the SLOPE of the dirt there
+ *      along the direction of travel, and asks for `slope * slopeGain + noseUpBias` of nose-up
+ *      pitch, clamped: `minPitch` never lets the nose go below level, `maxPitch` stops it
+ *      pointing at the sky. A PD loop on the pitch angle and the pitch RATE (the same quantity
+ *      `applyAirPitch` drives: the spin about the body's own X axis) turns that into a torque in
+ *      N·m using the chassis pitch inertia main.ts's AIR_PITCH_TORQUE is sized on.
+ *   2. DAMP THE ROLL RATE. A pure damper about the body's forward axis (torque opposing the roll
+ *      rate), so a truck that leaves a crest with a lean lands on four wheels instead of on a
+ *      corner. It can only ever take energy out of the roll — it can never start one.
+ *
+ * WHAT IT IS NOT. It never touches a truck with a wheel on the ground (`pose.grounded`), it is
+ * faded in over `armT` seconds so a bump-hop is not a jump, and it needs `minHeight` metres of
+ * air under the chassis. It is a torque, not a teleport: the pedals, the engine, the grip and
+ * the colliders are the AI truck's own, exactly as before. Nothing here is available to the
+ * player's truck (main.ts keeps its own, human-driven version).
+ */
+export const AI_AIR_ASSIST = {
+  enabled: true,
+  /** s of continuous air before the assist starts (a wheel hop off a rut is not a jump). */
+  armT: 0.08,
+  /**
+   * m the chassis origin must be above the dirt under it (TRUCK.originHeight is 1.39 m on its
+   * wheels, ~0.95 m lying on its flank): a truck dragging itself along the dirt is never "in
+   * the air", whatever its wheel rays say.
+   */
+  minHeight: 1.0,
+  /**
+   * Body up-axis y the assist stands down below: a truck that has ALREADY gone over is the
+   * rollover carry's business (for the AI, the respot's), not this — nothing here may pick a
+   * crashed truck up off its side. 0.5 was too strict: a truck standing on its tail with its
+   * nose 75 deg up (upY 0.26) is NOT over — it is a wheelie the air control can still drop back
+   * onto four wheels, and blocking it there is what let Albuquerque's centre mound put the AI on
+   * its back. Below ~81 deg of tilt (upY 0.15) it is a flip and this stands down.
+   */
+  minUpY: 0.15,
+  /** s the assist takes to fade in after arming. */
+  fadeT: 0.12,
+  /**
+   * rad/s of nose-up pitch rate the loop may ask for. The player's own air control is capped at
+   * AIR_PITCH_RATE_CAP 4.0 rad/s; the AI only ever needs to hold an attitude, not flip.
+   */
+  rateCap: 3.0,
+  /** rad/s² of nose-up pitch acceleration per rad of attitude error, and per rad/s of rate. */
+  pitchKp: 16.0,
+  pitchKd: 6.0,
+  /** rad/s² ceiling on that acceleration. */
+  pitchAccelMax: 7.0,
+  /** kg·m² — chassis pitch inertia (the figure main.ts's AIR_PITCH_TORQUE 22 kN·m is sized on). */
+  pitchInertia: 6100,
+  /** rad of nose-up bias over the landing slope: land rear-wheels-first, never nose-first. */
+  noseUpBias: 0.15,
+  /** fraction of the landing slope's pitch the nose is asked to follow (1 = pinned to the face). */
+  slopeGain: 0.5,
+  /** rad — the nose is never asked below this (level), nor above this (0.55 rad = 31 deg). */
+  minPitch: -0.02,
+  maxPitch: 0.55,
+  /** m either side of the predicted touchdown the landing slope is measured over. */
+  slopeSpan: 1.6,
+  /**
+   * ROLL: level the truck laterally and kill the roll rate. `rollKp` rad/s² of roll acceleration
+   * per rad of roll angle, `rollKd` per rad/s of roll rate, `rollAccelMax` the ceiling. Measured
+   * before it: a pure roll-rate damper still let the AI land at 55-60 deg of tilt off
+   * Albuquerque's west mound (upY 0.49) and go over. A truck landing on a corner goes over; one
+   * landing flat on four wheels does not.
+   */
+  rollKp: 16.0,
+  rollKd: 7.0,
+  rollAccelMax: 8.0,
+  /** kg·m² — chassis roll inertia about its own forward axis (3.8 m wide, 1.4 m CG height). */
+  rollInertia: 5200,
+};
+
+/** One step's worth of what the AI air assist did (probes read this). */
+export interface AiAirInfo {
+  /** True on a step where a torque actually went to Jolt. */
+  active: boolean;
+  /** s of continuous air. */
+  airT: number;
+  /** m the chassis origin is above the dirt under it. */
+  height: number;
+  /** rad, + = nose up, and its rate (rad/s). */
+  pitch: number;
+  pitchRate: number;
+  /** rad the nose was asked for (the landing attitude) and the slope it was built from. */
+  target: number;
+  slope: number;
+  /** N·m handed to Jolt about the body's lateral axis (pitch) and its forward axis (roll). */
+  pitchTorque: number;
+  rollTorque: number;
+  /** s until touchdown, and how high the dirt it lands on is. */
+  timeToLand: number;
+  landY: number;
+  /** How many steps the assist has fired since the last reset. */
+  steps: number;
+}
+
+/** Live state of the AI air assist (module-scope, like rolloverAssist's `S`). */
+const A = {
+  airT: 0,
+  fade: 0,
+  pitch: 0,
+  pitchRate: 0,
+  target: 0,
+  slope: 0,
+  pitchTorque: 0,
+  rollTorque: 0,
+  height: 0,
+  timeToLand: 0,
+  landY: 0,
+  active: false,
+  steps: 0,
+};
+
+/** Zero every clock (a heat start, a re-spot, the probes between scenarios). */
+export function resetAiAirAssist(): void {
+  A.airT = 0;
+  A.fade = 0;
+  A.pitch = 0;
+  A.pitchRate = 0;
+  A.target = 0;
+  A.slope = 0;
+  A.pitchTorque = 0;
+  A.rollTorque = 0;
+  A.height = 0;
+  A.timeToLand = 0;
+  A.landY = 0;
+  A.active = false;
+  A.steps = 0;
+}
+
+/** What the assist is doing right now (a copy — safe to JSON it). */
+export function aiAirAssistInfo(): AiAirInfo {
+  return {
+    active: A.active, airT: A.airT, height: A.height, pitch: A.pitch, pitchRate: A.pitchRate,
+    target: A.target, slope: A.slope, pitchTorque: A.pitchTorque, rollTorque: A.rollTorque,
+    timeToLand: A.timeToLand, landY: A.landY, steps: A.steps,
+  };
+}
+
+/** Reused Jolt Vec3 (one WASM object for the whole session, like main.ts's air-pitch torque). */
+let aiTorqueVec: any = null;
+
+/**
+ * One fixed step of the AI's air/attitude assist. Call it from `preStep`, right after
+ * `ai.drive(...)` — the same place main.ts calls `applyAirPitch` for the player.
+ *
+ * @param dt      fixed step (s)
+ * @param body    the AI truck's Jolt body (read + torque only)
+ * @param grounded true when ANY wheel is in contact (the assist then does nothing at all)
+ * @param groundY dirt height under a world x/z
+ * @param Jolt    the Jolt module, for the reused Vec3
+ */
+export function aiAirAssistStep(
+  dt: number,
+  body: any,
+  grounded: boolean,
+  groundY: ((x: number, z: number) => number) | null,
+  Jolt: any,
+): void {
+  A.active = false;
+  A.pitchTorque = 0;
+  A.rollTorque = 0;
+  if (!AI_AIR_ASSIST.enabled || !(dt > 0) || !body || !Jolt || grounded) {
+    // on the ground (or no body): the clock restarts, nothing else is touched
+    A.airT = 0;
+    A.fade = 0;
+    return;
+  }
+
+  // ---- body frame, straight off the Jolt rotation (no allocations, no Three objects) ----
+  const bq = body.GetRotation();
+  const qx = bq.GetX(), qy = bq.GetY(), qz = bq.GetZ(), qw = bq.GetW();
+  // the truck's own axes in world space (local +Z is the nose, +X the right flank, +Y up)
+  const fx = 2 * (qx * qz + qw * qy);
+  const fy = 2 * (qy * qz - qw * qx);
+  const fz = 1 - 2 * (qx * qx + qy * qy);
+  const xx = 1 - 2 * (qy * qy + qz * qz);
+  const xy = 2 * (qx * qy + qw * qz);
+  const xz = 2 * (qx * qz - qw * qy);
+  const fLen = Math.hypot(fx, fy, fz);
+  const xLen = Math.hypot(xx, xy, xz);
+  if (!(fLen > 1e-6) || !(xLen > 1e-6)) return;      // a degenerate rotation: touch nothing
+  const nfx = fx / fLen, nfy = fy / fLen, nfz = fz / fLen;
+  const nxx = xx / xLen, nxy = xy / xLen, nxz = xz / xLen;
+
+  const bp = body.GetPosition();
+  const px = bp.GetX(), py = bp.GetY(), pz = bp.GetZ();
+  const ground = groundY ? groundY(px, pz) : 0;
+  A.height = py - ground;
+
+  const lv = body.GetLinearVelocity();
+  const vx = lv.GetX(), vy = lv.GetY(), vz = lv.GetZ();
+  const av = body.GetAngularVelocity();
+  const wx = av.GetX(), wy = av.GetY(), wz = av.GetZ();
+  // nose-up pitch rate: a positive spin about the body's +X axis pushes the nose DOWN
+  // (right-handed rotation about +X takes +Z towards -Y), so nose-up is -(w . X)
+  A.pitchRate = -(wx * nxx + wy * nxy + wz * nxz);
+  // pitch angle of the nose off the horizon (rad, + = nose up)
+  A.pitch = Math.atan2(nfy, Math.hypot(nfx, nfz));
+
+  // ---- is this actually a jump? (a wheel hop or a scrape is not) ----
+  const upY = 1 - 2 * (qx * qx + qz * qz);
+  if (A.height < AI_AIR_ASSIST.minHeight || upY < AI_AIR_ASSIST.minUpY) {
+    A.airT = 0;
+    A.fade = 0;
+    return;
+  }
+  A.airT += dt;
+  if (A.airT < AI_AIR_ASSIST.armT) return;
+  A.fade = clamp(A.fade + dt / Math.max(1e-3, AI_AIR_ASSIST.fadeT), 0, 1);
+  const fade = smoothstep01(A.fade, 0, 1);
+
+  // ---- where will it come down, and what does the dirt there lean like? ----
+  // Three fixed-point passes of the ballistic fall onto the ACTUAL dirt: the first guess is
+  // this instant's ground, the next two walk the touchdown point out along the velocity and
+  // re-solve, so a truck dropping onto a ramp face or a bank predicts that face.
+  const G = 9.81;
+  let tf = 0.35;
+  let lx = px, lz = pz, ly = ground;
+  for (let i = 0; i < 3; i++) {
+    lx = px + vx * tf;
+    lz = pz + vz * tf;
+    ly = groundY ? groundY(lx, lz) : 0;
+    const drop = py - ly;
+    tf = clamp((vy + Math.sqrt(Math.max(0, vy * vy + 2 * G * Math.max(0, drop)))) / G, 0.05, 2.5);
+  }
+  A.timeToLand = tf;
+  A.landY = ly;
+  const vh = Math.hypot(vx, vz);
+  let slope = 0;
+  if (groundY && vh > 0.6) {
+    const ux = vx / vh, uz = vz / vh;
+    const d = AI_AIR_ASSIST.slopeSpan;
+    const h1 = groundY(lx - ux * d, lz - uz * d);
+    const h2 = groundY(lx + ux * d, lz + uz * d);
+    slope = (h2 - h1) / (2 * d);
+  }
+  A.slope = slope;
+  // the attitude to land on: follow the face a little, but never point the nose at the dirt
+  const want = clamp(Math.atan(slope) * AI_AIR_ASSIST.slopeGain + AI_AIR_ASSIST.noseUpBias,
+    AI_AIR_ASSIST.minPitch, AI_AIR_ASSIST.maxPitch);
+  A.target = want;
+
+  // ---- pitch: a PD loop on the attitude, in N·m ----
+  const err = want - A.pitch;
+  let accel = AI_AIR_ASSIST.pitchKp * err - AI_AIR_ASSIST.pitchKd * A.pitchRate;
+  accel = clamp(accel, -AI_AIR_ASSIST.pitchAccelMax, AI_AIR_ASSIST.pitchAccelMax);
+  // ...and never ask for a rate beyond rateCap: fade the command out as the rate arrives
+  const noseUp = A.pitchRate;
+  if (accel > 0) {
+    const headroom = clamp(1 - noseUp / AI_AIR_ASSIST.rateCap, 0, 1);
+    accel *= headroom;
+  } else {
+    const headroom = clamp(1 + noseUp / AI_AIR_ASSIST.rateCap, 0, 1);
+    accel *= headroom;
+  }
+  // a positive accel is nose-UP, which is a NEGATIVE torque about the body's +X axis
+  const tauPitch = -AI_AIR_ASSIST.pitchInertia * accel * fade;
+
+  // ---- roll: level the truck laterally and kill the roll rate (a PD about the nose axis) ----
+  const rollRate = wx * nfx + wy * nfy + wz * nfz;
+  // the body's up axis in world space
+  const bux = 2 * (qx * qy - qw * qz);
+  const buy = 1 - 2 * (qx * qx + qz * qz);
+  const buz = 2 * (qy * qz + qw * qx);
+  // world-up projected perpendicular to the nose: the "wings level" reference for this attitude
+  let lxr = -nfx * nfy, lyr = 1 - nfy * nfy, lzr = -nfz * nfy;
+  const lrLen = Math.hypot(lxr, lyr, lzr);
+  let tauRoll = 0;
+  if (lrLen > 0.3) {
+    lxr /= lrLen; lyr /= lrLen; lzr /= lrLen;
+    // signed bank about the nose: sin = (F x L) . U, cos = L . U
+    const sx = nfy * lzr - nfz * lyr;
+    const sy = nfz * lxr - nfx * lzr;
+    const sz = nfx * lyr - nfy * lxr;
+    const roll = Math.atan2(sx * bux + sy * buy + sz * buz, lxr * bux + lyr * buy + lzr * buz);
+    let rollAccel = -(AI_AIR_ASSIST.rollKp * roll + AI_AIR_ASSIST.rollKd * rollRate);
+    rollAccel = clamp(rollAccel, -AI_AIR_ASSIST.rollAccelMax, AI_AIR_ASSIST.rollAccelMax);
+    tauRoll = AI_AIR_ASSIST.rollInertia * rollAccel * fade;
+  }
+
+  // ---- hand it to Jolt (one reused Vec3, the same shape as main.ts's air pitch) ----
+  const hasTorque = typeof body.AddTorque === 'function';
+  const hasImpulse = typeof body.AddAngularImpulse === 'function';
+  if (!hasTorque && !hasImpulse) return;
+  if (!aiTorqueVec) aiTorqueVec = new Jolt.Vec3(0, 0, 0);
+  const ax = nxx * tauPitch + nfx * tauRoll;
+  const ay = nxy * tauPitch + nfy * tauRoll;
+  const az = nxz * tauPitch + nfz * tauRoll;
+  if (!Number.isFinite(ax) || !Number.isFinite(ay) || !Number.isFinite(az)) return;
+  if (hasTorque) {
+    aiTorqueVec.Set(ax, ay, az);
+    body.AddTorque(aiTorqueVec);
+  } else {
+    aiTorqueVec.Set(ax * dt, ay * dt, az * dt);
+    body.AddAngularImpulse(aiTorqueVec);
+  }
+  A.active = true;
+  A.steps++;
+  A.pitchTorque = tauPitch;
+  A.rollTorque = tauRoll;
+}
 
 // ---------------------------------------------------------------- layout types ---
 
@@ -1082,6 +1411,7 @@ export class Race {
     this.placeOnGrid();
     if (this.ai) {
       this.aiDriver?.reset();
+      resetAiAirAssist();
       this.aiInvertedT = 0;
       await this.mountOpponent(opp);
     }
@@ -1292,6 +1622,10 @@ export class Race {
       ? this.aiDriver.update(dt, pose, r.s, this.aiBand)
       : { forward: 0, right: 0, brake: 1, handbrake: 0 };
     ai.drive(out.forward, out.right, out.brake, out.handbrake);
+    // THE AI'S AIR / ATTITUDE ASSIST (racing.ts, right where main.ts runs the player's
+    // applyAirPitch): a truck with a wheel on the dirt is never touched; one that is off it
+    // gets a torque about its own lateral axis holding the landing attitude and a roll damper.
+    aiAirAssistStep(dt, ai.body, pose.grounded, this.h.groundY, this.h.ctx.Jolt);
     this.diag.aiSteps++;
   }
 
@@ -1381,13 +1715,22 @@ export class Race {
       x: fin.px, z: fin.pz, nx: fnx, nz: fnz, tx: ftx, tz: ftz,
       half: Math.max(4, fin.half),
     };
-    // how far apart the two lanes' finish points are, measured ALONG the finish line: the
-    // panel is sized to cover both lanes plus a margin, never just the player's lane
+    // how far apart the two lanes are AT THE FINISH LINE, measured ALONG the finish line: the
+    // panel is sized to cover both lanes plus a margin. NOT the two lanes' finish POINTS: on a
+    // closed arena oval lane 1 starts (and so finishes) half a lap away on the OTHER SIDE of the
+    // circuit (tools/build_race_lanes.py `grid`), and its own finish point would size the gate
+    // for a 50 m panel. The candidate points are lane 1's own finish and every waypoint of it:
+    // the one NEAREST the line is what the panel has to cover. On an open start -> finish layout
+    // that is exactly lane 1's finish point, so the panel is unchanged there.
     let laneSpan = 0;
     if (lane1 && lane1 !== lane0) {
-      const dx = lane1.def.finish[0] - lane0.def.finish[0];
-      const dz = lane1.def.finish[1] - lane0.def.finish[1];
-      laneSpan = Math.abs(dx * finish.tx + dz * finish.tz);
+      let bx = lane1.def.finish[0], bz = lane1.def.finish[1];
+      let best = Math.hypot(bx - finish.x, bz - finish.z);
+      for (const p of lane1.path.pts) {
+        const d = Math.hypot(p.x - finish.x, p.z - finish.z);
+        if (d < best) { best = d; bx = p.x; bz = p.z; }
+      }
+      laneSpan = Math.abs((bx - finish.x) * finish.tx + (bz - finish.z) * finish.tz);
     }
     // the start line as a plane (heading 0 = +Z, 90 = +X, the engine's yaw convention)
     let start: GuidancePlane | null = null;
@@ -1924,6 +2267,17 @@ export class Race {
     const bp = ai.body.GetPosition();
     const x = bp.GetX(), y = bp.GetY(), z = bp.GetZ();
     const ground = this.h.groundY(x, z);
+    // THE AI IS HOME: the heat is decided and everything it does after the flag is cosmetic. It
+    // brakes to a stop on whatever slope it finished on (measured on Tacoma: a slow roll onto
+    // its flank 1.4 s after the flag) — counting that as a respot reports a crash in a heat the
+    // driver had already finished. No respot, no counter, no teleport once its time is in.
+    if (this.aiTime !== null) {
+      const donePose = this.aiPoseNow ?? this.poseOf(ai);
+      const doneSpeed = Math.abs(donePose.speed);
+      if (doneSpeed > this.diag.aiMaxSpeed) this.diag.aiMaxSpeed = doneSpeed;
+      if (doneSpeed > this.runners[1].maxSpeed) this.runners[1].maxSpeed = doneSpeed;
+      return;
+    }
     if (!Number.isFinite(y) || y < ground - 0.6 || y < -8) {
       // fell through / out of the world: back onto its lane at its current progress
       const lane = this.lanes[Math.min(1, this.lanes.length - 1)];
@@ -1945,6 +2299,7 @@ export class Race {
         this.teleport(ai, p.x, p.z, head);
         this.aiDriver?.reset();
         this.aiDriver?.seedSteer(0);
+        resetAiAirAssist();
         this.runners[1].respots++;
         this.diag.aiRespos++;
         this.aiInvertedT = 0;
@@ -2228,6 +2583,8 @@ export class Race {
         maxSpeedMps: +this.runners[1].maxSpeed.toFixed(2), maxSpeedMph: +(this.runners[1].maxSpeed * 2.23694).toFixed(1),
         checkpoints: this.runners[1].checkpoints.slice(), respots: this.runners[1].respots,
         driver: this.aiDriver ? { ...this.aiDriver.info } : null,
+        /** The AI's air/attitude assist: pitch, the attitude it is holding, the torques. */
+        air: aiAirAssistInfo(),
         band: +this.aiBand.toFixed(3),
       } : null,
       band: +this.aiBand.toFixed(3),
@@ -2318,6 +2675,8 @@ export interface RaceApi {
   layout(): any;
   /** The on-track guidance: what it built, how many draw calls it costs, and the next gate. */
   guidance(): any;
+  /** The AI's air/attitude assist: its constants (optionally patched) and its live state. */
+  airAssist(patch?: Record<string, number | boolean>): any;
 }
 
 /** Wire the `__RACE` debug handle (main.ts calls this once at boot). */
@@ -2396,6 +2755,14 @@ export function installRaceHandle(race: Race, helpers: {
     layout() { return race.layout; },
     guidance() {
       return { ...race.guidanceStats(), next: race.nextGateNow(), view: race.view() };
+    },
+    airAssist(patch?: Record<string, number | boolean>) {
+      if (patch && typeof patch === 'object') {
+        for (const k of Object.keys(patch)) {
+          if (k in AI_AIR_ASSIST) (AI_AIR_ASSIST as any)[k] = patch[k];
+        }
+      }
+      return { tuning: { ...AI_AIR_ASSIST }, info: aiAirAssistInfo() };
     },
   };
   return api;
