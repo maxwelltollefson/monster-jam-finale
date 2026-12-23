@@ -272,6 +272,15 @@
     border-color: rgba(255,212,0,.72); }
   #garageBtn:active { transform: translateY(1px); }
 
+  /* ---------- menu: career entry (src/careerUi.ts owns every career screen) ---------- */
+  #careerBtn { display: block; width: 100%; margin: 2px 0 4px; padding: 12px 14px; border-radius: 12px;
+    border: 1px solid rgba(126,240,162,.45); background: linear-gradient(90deg, rgba(52,199,89,.16), rgba(255,212,0,.08));
+    color: #8ef0a8; font: inherit; font-size: 12px; font-weight: 800; letter-spacing: 3px; text-transform: uppercase;
+    cursor: pointer; transition: background .18s, border-color .18s, transform .14s; }
+  #careerBtn:hover { background: linear-gradient(90deg, rgba(52,199,89,.28), rgba(255,212,0,.16));
+    border-color: rgba(126,240,162,.82); }
+  #careerBtn:active { transform: translateY(1px); }
+
   /* ---------- menu: multiplayer entry (src/netplayUi.ts owns the lobby itself) ---------- */
   #multiBtn { display: block; width: 100%; margin: 2px 0 4px; padding: 12px 14px; border-radius: 12px;
     border: 1px solid rgba(0,194,255,.45); background: linear-gradient(90deg, rgba(0,194,255,.16), rgba(123,44,255,.10));
@@ -287,8 +296,24 @@
      zone) and sets its own 44 px min-height, so this sheet only has to keep the menu controls in
      line with it. */
   @media (max-width: 860px) {
-    .pill, .cta, #garageBtn, #multiBtn, .name, #mj-track-btn { min-height: 44px; }
+    .pill, .cta, #garageBtn, #multiBtn, #careerBtn, .name, #mj-track-btn { min-height: 44px; }
     .name { font-size: 16px; }
+  }
+
+  /* short landscape phones (844x390, 667x375): the menu ran past the fold before the CAREER pill
+     existed — MULTIPLAYER and START FREESTYLE were already only reachable by scrolling. Buy the
+     height back from the chrome (padding, the brand line, the h1, and one row of name fields
+     instead of two) so every mode pill and every entry button fits on screen without a scroll. */
+  @media (orientation: landscape) and (max-height: 560px) {
+    #menu .card { padding: 12px 18px; max-height: 96vh; }
+    #menu .card .brand { display: none; }
+    #menu .card h1 { font-size: 21px; margin: 0; }
+    #menu .card .sub { margin-bottom: 6px; font-size: 10px; }
+    #menu .row { margin: 6px 0; }
+    #names { grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 6px 0; }
+    #garageBtn, #careerBtn, #multiBtn { padding: 9px 12px; margin: 1px 0 3px; }
+    #menu .cta { margin-top: 6px; padding: 11px; }
+    #menu .lb { display: none; }
   }
 
   /* ---------- garage: truck selection ---------- */
@@ -864,6 +889,7 @@
       <input class="name" placeholder="Driver 4" maxlength="14" />
     </div>
     <button id="garageBtn">GARAGE</button>
+    <button id="careerBtn">CAREER · SEASON MODE</button>
     <button id="multiBtn">MULTIPLAYER · PAIRING CODE</button>
     <button id="startBtn" class="cta">START FREESTYLE</button>
     <div class="lb">
