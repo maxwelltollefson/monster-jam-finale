@@ -217,10 +217,12 @@
   },
   "source": "ATL25Racing.zip",
   "level": "ATL25",
-  "racing": false,
+  "racing": true,
   "venue": "atlanta-2025",
   "tier": "stadium",
-  "mode": "racing"
+  "mode": "racing",
+  "lapLength": 354.19,
+  "laps": 1
  },
  {
   "id": "glendale-wf-freestyle",
@@ -250,10 +252,12 @@
   },
   "source": "GlendaleWFCustomRacing.zip",
   "level": "GlendaleWFCustom",
-  "racing": false,
+  "racing": true,
   "venue": "glendale-wf",
   "tier": "world-finals",
-  "mode": "racing"
+  "mode": "racing",
+  "lapLength": 457.89,
+  "laps": 1
  },
  {
   "id": "sunrise-2026-freestyle",
@@ -288,7 +292,7 @@
   "mode": "racing",
   "racing": true,
   "racingLanes": 2,
-  "lapLength": 146.98,
+  "lapLength": 146.75,
   "laps": 2,
   "method": "authored"
  },
@@ -338,7 +342,7 @@
   "level": "WMTAlbequerque2026R",
   "racing": true,
   "racingLanes": 2,
-  "lapLength": 178.93,
+  "lapLength": 178.71,
   "laps": 2,
   "venue": "wmt-albuquerque-2026",
   "tier": "arena",
@@ -412,7 +416,7 @@
   "level": "WMTNashville2026R",
   "racing": true,
   "racingLanes": 2,
-  "lapLength": 193.31,
+  "lapLength": 193.3,
   "laps": 2,
   "venue": "wmt-nashville-2026",
   "tier": "arena",
@@ -449,7 +453,7 @@
   "level": "WMTTacoma2026R",
   "racing": true,
   "racingLanes": 2,
-  "lapLength": 145.32,
+  "lapLength": 253.06,
   "laps": 2,
   "venue": "wmt-tacoma-2026",
   "tier": "arena",

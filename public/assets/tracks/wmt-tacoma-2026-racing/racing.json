@@ -6,313 +6,529 @@
    "side": "left",
    "waypoints": [
     [
-     11.6,
+     7.0,
      -1.0
     ],
     [
-     13.59,
+     5.01,
      -1.0
     ],
     [
-     15.58,
+     3.01,
      -1.0
     ],
     [
-     17.58,
+     1.02,
      -1.0
     ],
     [
-     19.57,
+     -0.98,
      -1.0
     ],
     [
-     21.55,
-     -0.9
-    ],
-    [
-     23.5,
-     -0.48
-    ],
-    [
-     25.35,
-     0.26
-    ],
-    [
-     27.05,
-     1.29
-    ],
-    [
-     28.56,
-     2.59
-    ],
-    [
-     29.83,
-     4.12
-    ],
-    [
-     30.83,
-     5.83
-    ],
-    [
-     31.54,
-     7.7
-    ],
-    [
-     31.92,
-     9.65
-    ],
-    [
-     32.0,
-     11.64
-    ],
-    [
-     32.0,
-     13.63
-    ],
-    [
-     32.0,
-     15.62
-    ],
-    [
-     32.0,
-     17.61
-    ],
-    [
-     31.89,
-     19.6
-    ],
-    [
-     31.47,
-     21.54
-    ],
-    [
-     30.72,
-     23.39
-    ],
-    [
-     29.69,
-     25.08
-    ],
-    [
-     28.38,
-     26.59
-    ],
-    [
-     26.85,
-     27.85
-    ],
-    [
-     25.13,
-     28.85
-    ],
-    [
-     23.26,
-     29.55
-    ],
-    [
-     21.31,
-     29.93
-    ],
-    [
-     19.32,
-     30.0
-    ],
-    [
-     17.33,
-     30.0
-    ],
-    [
-     15.34,
-     30.0
-    ],
-    [
-     13.35,
-     30.0
-    ],
-    [
-     11.35,
-     30.0
-    ],
-    [
-     9.36,
-     30.0
-    ],
-    [
-     7.37,
-     30.0
-    ],
-    [
-     5.38,
-     30.0
-    ],
-    [
-     3.39,
-     30.0
-    ],
-    [
-     1.4,
-     30.0
-    ],
-    [
-     -0.6,
-     30.0
-    ],
-    [
-     -2.59,
-     30.0
-    ],
-    [
-     -4.58,
-     30.0
-    ],
-    [
-     -6.57,
-     30.0
-    ],
-    [
-     -8.56,
-     29.99
-    ],
-    [
-     -10.54,
-     29.73
-    ],
-    [
-     -12.44,
-     29.15
-    ],
-    [
-     -14.22,
-     28.26
-    ],
-    [
-     -15.83,
-     27.09
-    ],
-    [
-     -17.22,
-     25.68
-    ],
-    [
-     -18.37,
-     24.05
-    ],
-    [
-     -19.22,
-     22.25
-    ],
-    [
-     -19.77,
-     20.34
-    ],
-    [
-     -19.99,
-     18.36
-    ],
-    [
-     -20.0,
-     16.37
-    ],
-    [
-     -20.0,
-     14.38
-    ],
-    [
-     -20.0,
-     12.39
-    ],
-    [
-     -19.98,
-     10.39
-    ],
-    [
-     -19.72,
-     8.42
-    ],
-    [
-     -19.13,
-     6.52
-    ],
-    [
-     -18.24,
-     4.74
-    ],
-    [
-     -17.07,
-     3.14
-    ],
-    [
-     -15.64,
-     1.75
-    ],
-    [
-     -14.01,
-     0.61
-    ],
-    [
-     -12.21,
-     -0.24
-    ],
-    [
-     -10.3,
-     -0.78
-    ],
-    [
-     -8.32,
+     -2.97,
      -1.0
     ],
     [
-     -6.33,
+     -4.97,
      -1.0
     ],
     [
-     -4.33,
+     -6.96,
      -1.0
     ],
     [
-     -2.34,
+     -8.96,
      -1.0
     ],
     [
-     -0.35,
+     -10.95,
      -1.0
     ],
     [
-     1.64,
+     -12.94,
+     -0.92
+    ],
+    [
+     -14.9,
+     -0.6
+    ],
+    [
+     -16.79,
+     0.04
+    ],
+    [
+     -18.54,
+     0.99
+    ],
+    [
+     -20.1,
+     2.21
+    ],
+    [
+     -21.45,
+     3.67
+    ],
+    [
+     -22.53,
+     5.34
+    ],
+    [
+     -23.33,
+     7.16
+    ],
+    [
+     -23.8,
+     9.09
+    ],
+    [
+     -23.98,
+     11.07
+    ],
+    [
+     -24.0,
+     13.06
+    ],
+    [
+     -24.0,
+     15.06
+    ],
+    [
+     -24.0,
+     17.05
+    ],
+    [
+     -24.0,
+     19.05
+    ],
+    [
+     -24.0,
+     21.04
+    ],
+    [
+     -24.0,
+     23.04
+    ],
+    [
+     -23.91,
+     25.03
+    ],
+    [
+     -23.58,
+     26.99
+    ],
+    [
+     -22.93,
+     28.86
+    ],
+    [
+     -21.97,
+     30.61
+    ],
+    [
+     -20.74,
+     32.17
+    ],
+    [
+     -19.26,
+     33.5
+    ],
+    [
+     -17.59,
+     34.57
+    ],
+    [
+     -15.76,
+     35.35
+    ],
+    [
+     -13.83,
+     35.82
+    ],
+    [
+     -11.85,
+     35.98
+    ],
+    [
+     -9.85,
+     36.0
+    ],
+    [
+     -7.86,
+     36.0
+    ],
+    [
+     -5.86,
+     36.0
+    ],
+    [
+     -3.87,
+     36.0
+    ],
+    [
+     -1.87,
+     36.0
+    ],
+    [
+     0.12,
+     36.0
+    ],
+    [
+     2.12,
+     36.0
+    ],
+    [
+     4.11,
+     36.0
+    ],
+    [
+     6.11,
+     36.0
+    ],
+    [
+     8.1,
+     36.0
+    ],
+    [
+     10.09,
+     36.0
+    ],
+    [
+     12.09,
+     36.0
+    ],
+    [
+     14.08,
+     36.0
+    ],
+    [
+     16.08,
+     36.0
+    ],
+    [
+     18.07,
+     36.0
+    ],
+    [
+     20.07,
+     36.0
+    ],
+    [
+     22.06,
+     36.0
+    ],
+    [
+     24.06,
+     36.0
+    ],
+    [
+     26.05,
+     36.0
+    ],
+    [
+     28.05,
+     36.0
+    ],
+    [
+     30.04,
+     36.0
+    ],
+    [
+     32.04,
+     36.0
+    ],
+    [
+     34.03,
+     36.0
+    ],
+    [
+     36.02,
+     36.0
+    ],
+    [
+     38.02,
+     36.0
+    ],
+    [
+     40.01,
+     36.0
+    ],
+    [
+     42.01,
+     36.0
+    ],
+    [
+     44.0,
+     36.0
+    ],
+    [
+     46.0,
+     36.0
+    ],
+    [
+     47.99,
+     36.0
+    ],
+    [
+     49.99,
+     36.0
+    ],
+    [
+     51.98,
+     36.0
+    ],
+    [
+     53.98,
+     36.0
+    ],
+    [
+     55.97,
+     36.0
+    ],
+    [
+     57.96,
+     36.0
+    ],
+    [
+     59.96,
+     36.0
+    ],
+    [
+     61.95,
+     36.0
+    ],
+    [
+     63.95,
+     35.98
+    ],
+    [
+     65.93,
+     35.8
+    ],
+    [
+     67.86,
+     35.32
+    ],
+    [
+     69.68,
+     34.52
+    ],
+    [
+     71.34,
+     33.44
+    ],
+    [
+     72.81,
+     32.09
+    ],
+    [
+     74.02,
+     30.52
+    ],
+    [
+     74.97,
+     28.77
+    ],
+    [
+     75.61,
+     26.89
+    ],
+    [
+     75.92,
+     24.93
+    ],
+    [
+     76.0,
+     22.93
+    ],
+    [
+     76.0,
+     20.94
+    ],
+    [
+     76.0,
+     18.94
+    ],
+    [
+     76.0,
+     16.95
+    ],
+    [
+     76.0,
+     14.96
+    ],
+    [
+     76.0,
+     12.96
+    ],
+    [
+     75.98,
+     10.97
+    ],
+    [
+     75.79,
+     8.99
+    ],
+    [
+     75.29,
+     7.06
+    ],
+    [
+     74.48,
+     5.25
+    ],
+    [
+     73.39,
+     3.59
+    ],
+    [
+     72.03,
+     2.14
+    ],
+    [
+     70.45,
+     0.93
+    ],
+    [
+     68.69,
+     0.0
+    ],
+    [
+     66.8,
+     -0.62
+    ],
+    [
+     64.84,
+     -0.93
+    ],
+    [
+     62.85,
      -1.0
     ],
     [
-     3.63,
+     60.85,
      -1.0
     ],
     [
-     5.62,
+     58.86,
      -1.0
     ],
     [
-     7.62,
+     56.86,
      -1.0
     ],
     [
-     9.61,
+     54.87,
      -1.0
     ],
     [
-     11.6,
+     52.88,
+     -1.0
+    ],
+    [
+     50.88,
+     -1.0
+    ],
+    [
+     48.89,
+     -1.0
+    ],
+    [
+     46.89,
+     -1.0
+    ],
+    [
+     44.9,
+     -1.0
+    ],
+    [
+     42.9,
+     -1.0
+    ],
+    [
+     40.91,
+     -1.0
+    ],
+    [
+     38.91,
+     -1.0
+    ],
+    [
+     36.92,
+     -1.0
+    ],
+    [
+     34.92,
+     -1.0
+    ],
+    [
+     32.93,
+     -1.0
+    ],
+    [
+     30.94,
+     -1.0
+    ],
+    [
+     28.94,
+     -1.0
+    ],
+    [
+     26.95,
+     -1.0
+    ],
+    [
+     24.95,
+     -1.0
+    ],
+    [
+     22.96,
+     -1.0
+    ],
+    [
+     20.96,
+     -1.0
+    ],
+    [
+     18.97,
+     -1.0
+    ],
+    [
+     16.97,
+     -1.0
+    ],
+    [
+     14.98,
+     -1.0
+    ],
+    [
+     12.98,
+     -1.0
+    ],
+    [
+     10.99,
+     -1.0
+    ],
+    [
+     8.99,
+     -1.0
+    ],
+    [
+     7.0,
      -1.0
     ]
    ],
    "start": [
-    11.6,
+    7.0,
     -1.0,
-    90.0
+    270.0
    ],
-   "gateHeadingDeg": 90.0,
+   "gateHeadingDeg": 270.0,
    "finish": [
-    11.6,
+    7.0,
     -1.0
    ],
-   "length": 145.32,
+   "length": 253.06,
    "closed": true,
    "width": 6.0
   },
@@ -321,327 +537,543 @@
    "side": "right",
    "waypoints": [
     [
-     0.4,
-     35.0
+     45.0,
+     31.0
     ],
     [
-     -1.59,
-     35.0
+     46.99,
+     31.0
     ],
     [
-     -3.58,
-     35.0
+     48.99,
+     31.0
     ],
     [
-     -5.57,
-     35.0
+     50.98,
+     31.0
     ],
     [
-     -7.56,
-     34.99
+     52.97,
+     31.0
     ],
     [
-     -9.55,
-     34.86
+     54.96,
+     31.0
     ],
     [
-     -11.48,
-     34.44
+     56.96,
+     31.0
     ],
     [
-     -13.33,
-     33.71
+     58.95,
+     31.0
     ],
     [
-     -15.02,
-     32.68
+     60.94,
+     31.0
     ],
     [
-     -16.53,
-     31.38
+     62.93,
+     30.99
     ],
     [
-     -17.8,
-     29.86
+     64.92,
+     30.89
     ],
     [
-     -18.79,
-     28.15
+     66.88,
+     30.56
     ],
     [
-     -19.5,
-     26.29
+     68.76,
+     29.92
     ],
     [
-     -19.88,
-     24.34
+     70.51,
+     28.98
     ],
     [
-     -20.0,
-     22.36
+     72.08,
+     27.76
     ],
     [
-     -20.0,
-     20.37
+     73.42,
+     26.3
     ],
     [
-     -20.0,
-     18.38
+     74.5,
+     24.63
     ],
     [
-     -19.99,
-     16.39
+     75.29,
+     22.81
     ],
     [
-     -19.85,
-     14.41
+     75.77,
+     20.89
     ],
     [
-     -19.43,
-     12.47
+     75.96,
+     18.91
     ],
     [
-     -18.68,
-     10.63
+     76.0,
+     16.91
     ],
     [
-     -17.65,
+     76.0,
+     14.92
+    ],
+    [
+     76.0,
+     12.93
+    ],
+    [
+     76.0,
+     10.94
+    ],
+    [
+     76.0,
      8.94
     ],
     [
-     -16.35,
-     7.44
+     75.99,
+     6.95
     ],
     [
-     -14.82,
-     6.18
+     75.88,
+     4.96
     ],
     [
-     -13.1,
-     5.18
+     75.54,
+     3.01
     ],
     [
-     -11.24,
-     4.49
+     74.88,
+     1.13
     ],
     [
-     -9.3,
-     4.11
+     73.92,
+     -0.61
     ],
     [
-     -7.31,
-     4.0
+     72.68,
+     -2.16
     ],
     [
-     -5.32,
-     4.0
+     71.21,
+     -3.49
     ],
     [
-     -3.33,
-     4.0
+     69.53,
+     -4.55
     ],
     [
-     -1.34,
-     4.0
+     67.7,
+     -5.33
     ],
     [
-     0.65,
-     4.0
+     65.77,
+     -5.78
     ],
     [
-     2.64,
-     4.0
+     63.79,
+     -5.97
     ],
     [
-     4.63,
-     4.0
+     61.8,
+     -6.0
     ],
     [
-     6.62,
-     4.0
+     59.81,
+     -6.0
     ],
     [
-     8.61,
-     4.0
+     57.81,
+     -6.0
     ],
     [
-     10.6,
-     4.0
+     55.82,
+     -6.0
     ],
     [
-     12.6,
-     4.0
+     53.83,
+     -6.0
     ],
     [
-     14.59,
-     4.0
+     51.83,
+     -6.0
     ],
     [
-     16.58,
-     4.0
+     49.84,
+     -6.0
     ],
     [
-     18.57,
-     4.0
+     47.85,
+     -6.0
     ],
     [
-     20.56,
-     4.05
+     45.86,
+     -6.0
     ],
     [
-     22.52,
-     4.31
+     43.86,
+     -6.0
     ],
     [
-     24.42,
-     4.89
+     41.87,
+     -6.0
     ],
     [
-     26.2,
-     5.77
+     39.88,
+     -6.0
     ],
     [
-     27.8,
-     6.94
+     37.89,
+     -6.0
     ],
     [
-     29.19,
-     8.35
+     35.89,
+     -6.0
     ],
     [
-     30.33,
-     9.98
+     33.9,
+     -6.0
     ],
     [
-     31.18,
-     11.77
+     31.91,
+     -6.0
     ],
     [
-     31.73,
-     13.68
+     29.92,
+     -6.0
     ],
     [
-     31.96,
-     15.65
+     27.92,
+     -6.0
     ],
     [
-     32.0,
-     17.64
+     25.93,
+     -6.0
     ],
     [
-     32.0,
-     19.63
+     23.94,
+     -6.0
     ],
     [
-     32.0,
-     21.62
+     21.94,
+     -6.0
     ],
     [
-     31.95,
-     23.61
+     19.95,
+     -6.0
     ],
     [
-     31.68,
-     25.57
+     17.96,
+     -6.0
     ],
     [
-     31.09,
-     27.47
+     15.97,
+     -6.0
     ],
     [
-     30.2,
-     29.24
+     13.97,
+     -6.0
     ],
     [
-     29.03,
-     30.84
+     11.98,
+     -6.0
     ],
     [
-     27.61,
-     32.23
+     9.99,
+     -6.0
     ],
     [
-     25.98,
-     33.36
+     8.0,
+     -6.0
     ],
     [
-     24.19,
-     34.2
+     6.0,
+     -6.0
     ],
     [
-     22.28,
-     34.74
+     4.01,
+     -6.0
     ],
     [
-     20.3,
-     34.96
+     2.02,
+     -6.0
     ],
     [
-     18.31,
-     35.0
+     0.03,
+     -6.0
     ],
     [
-     16.32,
-     35.0
+     -1.97,
+     -6.0
     ],
     [
-     14.33,
-     35.0
+     -3.96,
+     -6.0
     ],
     [
-     12.34,
-     35.0
+     -5.95,
+     -6.0
     ],
     [
-     10.35,
-     35.0
+     -7.94,
+     -6.0
     ],
     [
-     8.36,
-     35.0
+     -9.94,
+     -6.0
     ],
     [
-     6.37,
-     35.0
+     -11.93,
+     -5.96
     ],
     [
-     4.38,
-     35.0
+     -13.91,
+     -5.76
     ],
     [
-     2.39,
-     35.0
+     -15.84,
+     -5.28
     ],
     [
-     0.4,
-     35.0
+     -17.66,
+     -4.49
+    ],
+    [
+     -19.32,
+     -3.4
+    ],
+    [
+     -20.78,
+     -2.06
+    ],
+    [
+     -22.0,
+     -0.49
+    ],
+    [
+     -22.93,
+     1.26
+    ],
+    [
+     -23.57,
+     3.14
+    ],
+    [
+     -23.9,
+     5.1
+    ],
+    [
+     -23.99,
+     7.09
+    ],
+    [
+     -24.0,
+     9.08
+    ],
+    [
+     -24.0,
+     11.08
+    ],
+    [
+     -24.0,
+     13.07
+    ],
+    [
+     -24.0,
+     15.06
+    ],
+    [
+     -24.0,
+     17.05
+    ],
+    [
+     -23.96,
+     19.05
+    ],
+    [
+     -23.74,
+     21.02
+    ],
+    [
+     -23.25,
+     22.94
+    ],
+    [
+     -22.43,
+     24.76
+    ],
+    [
+     -21.33,
+     26.41
+    ],
+    [
+     -19.97,
+     27.86
+    ],
+    [
+     -18.39,
+     29.06
+    ],
+    [
+     -16.63,
+     29.98
+    ],
+    [
+     -14.75,
+     30.6
+    ],
+    [
+     -12.78,
+     30.91
+    ],
+    [
+     -10.79,
+     30.99
+    ],
+    [
+     -8.8,
+     31.0
+    ],
+    [
+     -6.81,
+     31.0
+    ],
+    [
+     -4.82,
+     31.0
+    ],
+    [
+     -2.82,
+     31.0
+    ],
+    [
+     -0.83,
+     31.0
+    ],
+    [
+     1.16,
+     31.0
+    ],
+    [
+     3.15,
+     31.0
+    ],
+    [
+     5.15,
+     31.0
+    ],
+    [
+     7.14,
+     31.0
+    ],
+    [
+     9.13,
+     31.0
+    ],
+    [
+     11.13,
+     31.0
+    ],
+    [
+     13.12,
+     31.0
+    ],
+    [
+     15.11,
+     31.0
+    ],
+    [
+     17.1,
+     31.0
+    ],
+    [
+     19.1,
+     31.0
+    ],
+    [
+     21.09,
+     31.0
+    ],
+    [
+     23.08,
+     31.0
+    ],
+    [
+     25.07,
+     31.0
+    ],
+    [
+     27.07,
+     31.0
+    ],
+    [
+     29.06,
+     31.0
+    ],
+    [
+     31.05,
+     31.0
+    ],
+    [
+     33.04,
+     31.0
+    ],
+    [
+     35.04,
+     31.0
+    ],
+    [
+     37.03,
+     31.0
+    ],
+    [
+     39.02,
+     31.0
+    ],
+    [
+     41.01,
+     31.0
+    ],
+    [
+     43.01,
+     31.0
+    ],
+    [
+     45.0,
+     31.0
     ]
    ],
    "start": [
-    0.4,
-    35.0,
-    270.0
+    45.0,
+    31.0,
+    90.0
    ],
-   "gateHeadingDeg": 90.0,
+   "gateHeadingDeg": 270.0,
    "finish": [
-    0.4,
-    35.0
+    45.0,
+    31.0
    ],
-   "length": 145.07,
+   "length": 252.82,
    "closed": true,
    "width": 6.0
   }
  ],
  "startLine": {
   "a": [
-   11.6,
+   7.0,
    -1.0
   ],
   "b": [
-   11.6,
-   4.0
+   7.0,
+   -6.0
   ],
-  "headingDeg": 90.0,
+  "headingDeg": 270.0,
   "width": 15.0,
   "laneWidth": 6.0,
   "depthM": 1.0,
@@ -652,14 +1084,14 @@
  },
  "finishLine": {
   "a": [
-   11.6,
+   7.0,
    -1.0
   ],
   "b": [
-   11.6,
-   4.0
+   7.0,
+   -6.0
   ],
-  "headingDeg": 90.0,
+  "headingDeg": 270.0,
   "width": 15.0,
   "laneWidth": 6.0,
   "depthM": 1.0,
@@ -668,100 +1100,112 @@
   ],
   "note": "authored START/FINISH gate: the oval is a closed circuit, so the start line and the finish line are the SAME line across both lanes. The two GRID slots are NOT both on it - lane 1 starts half a lap away on the opposite side of the oval (see gridOffsetM), which is how a Monster Jam race is started"
  },
- "lapLength": 145.32,
+ "lapLength": 253.06,
  "laps": 2,
- "raceDistance": 290.64,
+ "raceDistance": 506.12,
  "spawns": [
   {
    "lane": 0,
-   "x": 11.6,
+   "x": 7.0,
    "z": -1.0,
-   "headingDeg": 90.0,
-   "gateHeadingDeg": 90.0
+   "headingDeg": 270.0,
+   "gateHeadingDeg": 270.0
   },
   {
    "lane": 1,
-   "x": 0.4,
-   "z": 35.0,
-   "headingDeg": 270.0,
-   "gateHeadingDeg": 90.0
+   "x": 45.0,
+   "z": 31.0,
+   "headingDeg": 90.0,
+   "gateHeadingDeg": 270.0
   }
  ],
  "method": "authored",
- "route": "WMTTacoma2026R (Tacoma Dome): a 120.5 x 68.5 m floor with the big WEST RAMP (x -7.5..6.5, z -6.5..11, 1.75 m), the SOUTH-WEST MOUND (x 5..23, z 14.5..37.5, 1.55 m) and an EAST RAMP (x 28.5..56, z -14.5..13, 1.69 m). The oval runs EAST along z = -1 / 4 straight up the west ramp (1.72 / 1.09 m of climb), a 12 m corner at the east end, WEST along z = 30 / 35 over the south-west mound (1.26 / 1.67 m), a 12 m corner at the west end, back to the START/FINISH line at (11.6, -1) - 11.2 m east of where it used to stand, on the flat dirt east of the ramp. Lane 1 is the same loop 5 m south, rotated half a lap, so it grids at (0.4, 35) on the opposite side. Both lanes are the same length (145.32 / 145.07 m - 0.25 m off, the resample grid), 7.5-10.4 m clear of every solid prop, 11-12 m inside the dirt edge, and NEVER touch the soft boundary (0 boundary steps in a full 2-lap AI run). THE GRID IS FLAT: 0.000 m of footprint relief at both slots, flat for 10 m of both lanes, so src/racing.ts's flatness rule keeps the authored slots (grid shift 0 m). Every number is measured in verify.",
+ "route": "WMTTacoma2026R (Tacoma Dome): a 120.5 x 68.5 m floor (x -32..88.5, z -22.5..46) whose relief is three features: the WEST RAMP - a 1.79 m ridge on a DIAGONAL, centred near (1, 1) and running from (-2, 8) to (3, 0) - the SOUTH-WEST MOUND (x 5..23, z 14.5..37.5, 0.9-1.55 m) and the EAST TABLE-TOP (x 34..46, z -13..11, 1.7 m). THE LOOP IS NEARLY TWICE THE SIZE IT WAS AND IT RUNS THE OTHER WAY ROUND, WITH THE GRID ON THE WEST RAMP. The user: 'For Tacoma the circle needs to be so much bigger. We should start in the middle of the ramps on the side going the opposite direction we are going now.' The lap went 145.32 -> 253.06 m (1.74x) and the race distance 290.6 -> 506.1 m: a0 -8 -> -12 and a1 20 -> 64 stretch the loop from x -24..32 to x -24..76 (the whole floor's band-free width) and s2 30 -> 36 drops the south leg 6 m further out. `dir: -1` mirrors the loop so every leg is driven the opposite way, `shift` -5 puts the AI's lane 5 m NORTH, and `gate_at` puts lane 0's grid at (7.0, -1.0) - the WEST RAMP'S EAST TOE, heading WEST, so the truck LAUNCHES OVER THE WEST RAMP STRAIGHT OFF THE LINE. Lane 0: START/FINISH at (7.0, -1.0) heading west, over the west ramp (x 5 -> -2, 0.13 -> 1.78 m of climb), west along z -1 to x -12, a 12 m radius corner at the x -24 end, SOUTH down x -24, a 12 m corner, EAST along z 36 (the south-west mound's 0.25 m skirt), a 12 m corner at the x 76 end, NORTH up x 76, a 12 m corner and WEST along z -1 to the gate - 40 m of which is the EAST TABLE-TOP (x 46 -> 34, 0.82 -> 1.56 -> 0.55 m, with the level's three crush cars at (38.79, -1.04), (40.75, -1.14) and (42.91, -1.04) parked on its top, which is what minCrushCarM -1.04 records) - one CLOSED lap of 253.06 m, run 2 times (506.1 m). Lane 1 is the same loop 5 m NORTH, rotated half a lap, so it grids at (45.0, 31.0) heading east on the opposite side, 126.53 m round the lap. THE AI'S LINE IS THE GENTLE ONE: it runs z -6 (the east table-top's low 0.55-0.72 m northern ledge) and z 31 (the mound's 0.90 m plateau), 0.69 m and 1.27 m of climb against lane 0's 1.75 m and 0.25 m, and it clears the crush-car rows at z -1.04 and z 25.6. THE GRID IS FLAT: the footprint relief is 0.194 m at (7.0, -1.0) (the truck's front axle sits ON the ramp's toe; over the 0.35 m threshold at the crest - 1.74 m there - the pad cannot be started on) and 0.000 m at (45.0, 31.0), so src/racing.ts keeps BOTH authored slots (grid shift 0 m). Measured: corners 12 m authored (10.51 / 10.47 m sampled) against the 5.32 m lock; 2.56 / 4.09 m clear of the nearest SOLID prop; 8.0 m inside the dirt edge and 2.1 m outside the resistance band for the whole lap; lane lengths 253.06 / 252.82 m (0.24 m apart); lane 0 crosses the level's own checkpoint1L / checkpoint3L doors at x -24 and x 76 and lane 1 crosses startTrigR at (19.62, 31.0) and checkpoint2R. WHAT IT TOOK TO BE CLEAN: the first big candidate (a 209.07 m loop with the AI on z 4, the ridge's wavy shoulder, and the east table-top's west drop) flipped on 2 of 5 runs and dipped to upY 0.544; with the pair swapped so the AI is on z -6 it is 0 resposts on 5 of 5 at 48.45-48.58 s, upY min 0.873-0.884, devMean 0.90 m, devMax 3.06 m. A 221.07 m variant of the same shape (a1 48) also ran 0 resposts on 6 of 6 at 44.46-44.93 s, upY min 0.808-0.859. Every number is measured in verify.(x -7.5..6.5, z -6.5..11, 1.75 m), the SOUTH-WEST MOUND (x 5..23, z 14.5..37.5, 1.55 m) and an EAST RAMP (x 28.5..56, z -14.5..13, 1.69 m). The oval runs EAST along z = -1 / 4 straight up the west ramp (1.72 / 1.09 m of climb), a 12 m corner at the east end, WEST along z = 30 / 35 over the south-west mound (1.26 / 1.67 m), a 12 m corner at the west end, back to the START/FINISH line at (11.6, -1) - 11.2 m east of where it used to stand, on the flat dirt east of the ramp. Lane 1 is the same loop 5 m south, rotated half a lap, so it grids at (0.4, 35) on the opposite side. Both lanes are the same length (145.32 / 145.07 m - 0.25 m off, the resample grid), 7.5-10.4 m clear of every solid prop, 11-12 m inside the dirt edge, and NEVER touch the soft boundary (0 boundary steps in a full 2-lap AI run). THE GRID IS FLAT: 0.000 m of footprint relief at both slots, flat for 10 m of both lanes, so src/racing.ts's flatness rule keeps the authored slots (grid shift 0 m). Every number is measured in verify.",
  "verify": {
   "lane0": {
-   "waypoints": 74,
-   "lengthM": 145.32,
+   "waypoints": 128,
+   "lengthM": 253.06,
    "terrainMinM": 0.05,
-   "terrainMaxM": 1.69,
-   "maxGrade": 0.711,
-   "minClearanceM": 9.09,
+   "terrainMaxM": 1.8,
+   "maxGrade": 0.62,
+   "minClearanceM": 2.56,
    "offDirt": 0,
-   "minRadiusM": 10.63,
+   "minRadiusM": 10.51,
    "levelGates": {
     "L.start": null,
     "L.cp1": [
-     -19.99,
+     -23.99,
      11.87
     ],
     "L.cp2": [
      26.89,
-     27.82
+     36.0
     ],
-    "L.cp3": null,
-    "R.start": [
-     19.62,
-     29.99
+    "L.cp3": [
+     75.99,
+     11.91
     ],
-    "R.cp1": null,
+    "R.start": null,
+    "R.cp1": [
+     75.99,
+     11.87
+    ],
     "R.cp2": null,
     "R.cp3": [
-     -19.99,
+     -23.99,
      11.85
     ]
    }
   },
   "lane1": {
-   "waypoints": 74,
-   "lengthM": 145.07,
+   "waypoints": 128,
+   "lengthM": 252.82,
    "terrainMinM": 0.05,
-   "terrainMaxM": 1.69,
-   "maxGrade": 0.792,
-   "minClearanceM": 6.66,
+   "terrainMaxM": 1.32,
+   "maxGrade": 0.551,
+   "minClearanceM": 4.09,
    "offDirt": 0,
-   "minRadiusM": 10.6,
+   "minRadiusM": 10.47,
    "levelGates": {
     "L.start": null,
     "L.cp1": [
-     -19.19,
+     -24.0,
      11.87
     ],
     "L.cp2": [
      26.89,
-     32.73
+     31.0
     ],
-    "L.cp3": null,
+    "L.cp3": [
+     76.0,
+     11.91
+    ],
     "R.start": [
      19.62,
-     34.97
+     31.0
     ],
-    "R.cp1": null,
-    "R.cp2": null,
+    "R.cp1": [
+     76.0,
+     11.87
+    ],
+    "R.cp2": [
+     26.98,
+     -6.0
+    ],
     "R.cp3": [
-     -19.18,
+     -24.0,
      11.85
     ]
    }
   },
   "minClearanceNote": "minClearanceM is the lane centreline's distance to the nearest SOLID PROP that STANDS UP out of the dirt (a Jolt collider the truck cannot drive through: 0.5 m or more above the terrain under it, see wall_vs_bump in tools/build_race_lanes.py); 999 means there is no such prop in reach (sunrise-2026-racing's only props are its island's blue ramp, tires and pipes, all flush with the 1.47 m island top - their distances are in minLowPropM); minCrushCarM is the same for the crush cars, which are free bodies the truck is meant to drive over (src/crush.ts) and which therefore never gate a lane, and minLowPropM is the same for the level's own furniture that is planted flush with or under the dirt (Fargo's two pipes lie 0.13 m under the lip of the 0.91 m table-top) - a kerb the truck rolls over, not a wall",
   "minCrushCarM": {
-   "lane0": 1.31,
-   "lane1": 3.14
+   "lane0": -1.04,
+   "lane1": 0.67
   },
   "minLowPropM": {
-   "lane0": 10.4,
-   "lane1": 14.6
+   "lane0": 5.91,
+   "lane1": 0.88
   },
   "laneSeparationM": {
    "min": 5.0,
@@ -771,18 +1215,18 @@
   "minRadiusTarget": 8.0,
   "truckLockRadiusM": 5.32,
   "grid": {
-   "gridOffsetM": 72.66,
+   "gridOffsetM": 126.53,
    "gridOffsetFrac": 0.5,
    "lane0Spawn": [
-    11.6,
+    7.0,
     -1.0
    ],
    "lane1Spawn": [
-    0.4,
-    35.0
+    45.0,
+    31.0
    ],
-   "spawnDistanceM": 37.7,
-   "spawnAngleDeg": 175.5,
+   "spawnDistanceM": 49.68,
+   "spawnAngleDeg": 171.2,
    "note": "the two grid slots sit on OPPOSITE SIDES of the oval (half a lap apart), which is how a Monster Jam two-truck race is started; both lanes are the same length and both run `laps` laps, so the race distance is identical. The START==FINISH gate across both lanes stays the one line at the start/finish (startLine == finishLine): see startLine.b"
   },
   "rampClimb": {
@@ -790,38 +1234,38 @@
    "note": "height of the dirt under each lane on the oval's two straights (m above the floor level), measured from the waypoints that are on the straights. Lane 1 is rotated half a lap (see grid), so its straights are measured with that offset applied: A and B are the SAME two straights for both lanes",
    "lane0": {
     "straightA": {
-     "maxAboveFloorM": 1.64,
-     "metresAbove0p5M": 4.0
+     "maxAboveFloorM": 1.75,
+     "metresAbove0p5M": 16.0
     },
     "straightB": {
-     "maxAboveFloorM": 1.26,
-     "metresAbove0p5M": 12.0
+     "maxAboveFloorM": 0.25,
+     "metresAbove0p5M": 0.0
     }
    },
    "lane1": {
     "straightA": {
-     "maxAboveFloorM": 1.64,
+     "maxAboveFloorM": 0.69,
      "metresAbove0p5M": 4.0
     },
     "straightB": {
-     "maxAboveFloorM": 1.06,
+     "maxAboveFloorM": 1.27,
      "metresAbove0p5M": 12.0
     }
    },
    "loopClosed": true,
    "laps": 2,
    "cornerRadiusM": 12.0,
-   "straightSpanM": 31.0,
+   "straightSpanM": 37.0,
    "laneShiftM": [
     0.0,
-    5.0
+    -5.0
    ]
   },
   "gradeProfile": {
    "lane0": {
-    "climbGrade": 0.643,
-    "descentGrade": -0.557,
-    "crossSlopeMax": 0.532,
+    "climbGrade": 0.565,
+    "descentGrade": -0.532,
+    "crossSlopeMax": 0.517,
     "bankClimbGrade": 0.0,
     "bankDescentGrade": 0.0,
     "bankCrossSlopeMax": 0.0,
@@ -829,9 +1273,9 @@
     "bankNote": "the part of the lane more than 3.0 m above the field (the raised bank)"
    },
    "lane1": {
-    "climbGrade": 0.76,
-    "descentGrade": -0.522,
-    "crossSlopeMax": 0.447,
+    "climbGrade": 0.29,
+    "descentGrade": -0.489,
+    "crossSlopeMax": 0.476,
     "bankClimbGrade": 0.0,
     "bankDescentGrade": 0.0,
     "bankCrossSlopeMax": 0.0,
@@ -840,7 +1284,7 @@
    }
   }
  },
- "laneSeparationM": 37.7,
+ "laneSeparationM": 49.68,
  "generatedBy": "tools/build_race_lanes.py",
  "methodNote": "lanes AUTHORED by hand (tools/build_race_lanes.py) as a Monster Jam two-lane ARENA OVAL: ONE closed loop laid as two straights and four corners of an explicit radius, with lane 1 the same loop translated sideways by 5.0 m so both lanes are the same length. THE TWO TRUCKS START ON OPPOSITE SIDES OF THE TRACK, the way a Monster Jam race is started: lane 1's waypoints are the loop ROTATED half a lap (rotate_closed), so its grid slot is the far side of the oval, and both lanes run `laps` = 2 laps from their own grid to their own finish - the same race distance for both. The START line and the FINISH line are the SAME gate across both lanes at the start/finish (`startLine` == `finishLine`, `lanes[].closed` is true, which src/racing.ts honours): lane 0 crosses it at the end of its 2 laps, lane 1 crosses it at its own start/finish point half a lap round (src/racing.ts tests the shared plane AND each lane's own finish plane, gated on 90% of the lane's own length, so a half-lap head start cannot steal the heat). The two straights are laid ON the level's own sculpted dirt ramps where the floor allows; the drivable dirt, the ramp climbs, the grades, the corner radii, the solid-prop clearance and the grid offset are all measured back into verify. tools/import_track.py will not replace a layout whose method is 'authored', so a re-import cannot undo this route.",
  "source": "WMTTacoma2026R",

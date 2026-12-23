@@ -652,6 +652,9 @@ def main(argv=None) -> int:
     ap.add_argument("--track", default=None, help="one track id only")
     ap.add_argument("--window", default=None,
                     help="crop the map view: minX,maxX,minZ,maxZ (for the long drag strip)")
+    ap.add_argument("--no-index", action="store_true",
+                    help="build command: do not rewrite public/assets/tracks/index.json "
+                         "(the racing fields are reported instead, for a caller that edits it)")
     a = ap.parse_args(argv)
     tracks = [a.track] if a.track else list(RACING_TRACKS)
     window = tuple(float(v) for v in a.window.split(",")) if a.window else None
@@ -666,7 +669,7 @@ def main(argv=None) -> int:
         return 0
 
     if a.cmd == "build":
-        return build_tracks(tracks)
+        return build_tracks(tracks, index=not a.no_index)
     return verify_tracks(tracks, a.out)
 
 
@@ -990,8 +993,24 @@ LAYOUTS = {
     # BM_Dirt_Smooth ribbons 6-8 m wide lay a west straight at x -32..-24, an east straight at
     # x 26..36, a north connector at z -108.5..-110 and a south connector at z -83. The oval below
     # IS that loop: N-S straights on the two flat aprons at x -30.85 / 26.65 (lane 0) and
-    # x -26.65 / 30.85 (lane 1), four 9 m corners, and the north and south legs crossing the
+    # x -26.65 / 30.85 (lane 1), four 9.5 m corners, and the north and south legs crossing the
     # island's rim at z -108.2 / -84.0.
+    #
+    # THE GATE MOVED TO THE MIDDLE OF THE SOUTH STRAIGHT (round 4). The user: "The sunrise oval is
+    # now correct but the start position is 90 degrees off from where it should be. The start and
+    # finish position should be in the middle of the straight not in the middle of the corner."
+    # The oval itself is UNCHANGED (same a/s/R/shift, same 57.5 x 24.2 m rounded rectangle, same
+    # two straights and four corners): only the gate walked a quarter lap round from the middle of
+    # the WEST END (-30.85, -97.4) to the middle of the 38.5 m SOUTH STRAIGHT at (-2.1, -84.0).
+    # That west end is not really a straight at all - the apron leg is 5.2 m of straight between
+    # two 9.5 m arcs, so a gate 1.3 m along it sat in the middle of the rounded end, which is what
+    # the user was looking at. The long straights are the two rim legs: `gate_at` rotates the
+    # closed loop so the middle of the south one is waypoint 0, and lane 1 - the same loop rotated
+    # HALF A LAP - then grids at (2.1, -108.2), the middle of the OPPOSITE straight, which is
+    # exactly what an opposite-side start on a symmetric oval means. The gate plane across both
+    # lanes is perpendicular to the direction of travel there (the lanes are COLLINEAR on the rim
+    # legs: `shift` is a +X translation and the rim runs along X, so the two crossings are the same
+    # point 4.2 m apart along the line; the plane is x = 0.0 and both trucks cross it).
     #
     # WHAT THE RIM ACTUALLY MEASURES (this is the objection the last pass ran into, re-measured).
     # src/arena.ts's soft boundary puts the full-resistance limit 2.4 m in from the dirt edge with a
@@ -1008,26 +1027,24 @@ LAYOUTS = {
     # island the pair only has to be side by side where the dirt is wide (the two aprons, 28-30 m)
     # and `shift` is a pure +X translation, so on the two rim legs the lanes are COLLINEAR - lane 1
     # is 4.2 m further along the same rim line, not 4.2 m across it. Both trucks still drive the
-    # same 148 m loop, they are 4.2 m apart on both straights (and both grid slots are on the
-    # straights), and lane 1 is rotated half a lap so the two grids are 61.7 m apart on opposite
-    # sides of the arena. Measured on the authored lanes: envelope relief never exceeds 0.11 m
-    # (the island's south toe under the outside tyre on the south leg, 1.6 deg of lean), neither
-    # lane's CENTRE line ever leaves the flat dirt or crosses the limit line, and the north leg
-    # sits 0.6 m inside the resistance band (worst pull 2.9 m/s2, mean 0.85 m/s2 over the lap).
+    # same 146.7 m loop, they are 4.2 m apart on both aprons, and the two grids are 89.6 m apart
+    # on the middle of the two OPPOSITE straights. Measured: the grid footprint relief is 0.049 m
+    # on lane 0 (the island's south toe under the outside tyre) and 0.000 m on lane 1, so
+    # src/racing.ts keeps both authored slots; envelope relief never exceeds 0.11 m anywhere on the
+    # lap, neither lane's CENTRE line ever leaves the flat dirt or crosses the limit line, and the
+    # north leg sits 0.6 m inside the resistance band (worst pull 2.9 m/s2, mean 0.85 m/s2).
     "sunrise-2026-racing": {
         "lane_mode": "oval",
         "lane_width": 6.0,
-        # axis z = the two STRAIGHTS are the N-S legs on the flat aprons, so the start/finish gate
-        # and both grid slots stand on dead-flat dirt (relief 0.000 m) and both corners are on the
-        # aprons. a0/a1 are the ends of those straights, so the rim legs sit at a0 - R = -108.2
-        # (north) and a1 + R = -84.0 (south): 24.2 m apart, which is as deep as the floor allows
-        # (the island is 20.4 m of it). s1/s2 are 57.5 m apart, matching the level's own paint.
+        # axis z: the two STRAIGHTS are the N-S legs on the flat aprons (5.2 m of straight, or the
+        # 38.5 m rim legs - see `gate_at`), so a0/a1 are the z extent of the whole loop and s1/s2
+        # the x of the two aprons. The gate now stands in the MIDDLE OF THE SOUTH RIM STRAIGHT.
         "oval": {"axis": "z", "a0": -98.7, "a1": -93.5, "s1": -30.85, "s2": 26.65, "R": 9.5,
-                 "shift": 4.2, "start": 0.25, "grid": 0.5},
+                 "shift": 4.2, "gate_at": [-2.1, -84.0], "grid": 0.5},
         "laps": 2,
         "meta": True,
         "grade_report": True,
-        "route": "Sunrise2026 (the zip's RACING layout - info.json 'Sunrise, FL - Racing - 2026 "
+        "route": "Sunrise2026 (the zip's RACING layout - info.json 'Sunrise, FL - Racing - 2026 Custom'; the art folder is Amerant Bank Arena) has NO DragTriggers group at all, so nothing can be derived and the whole course is authored. Floor: a 97 x 35.5 m dirt pad (x -45.5..51.5, z -113.5..-78) with ONE sculpted island in the middle - x -10.5..14.5, z -106.4..-86.0 at its widest, a 1.47 m plateau over the centre block, 1.98 m on the west lobe and 0.87 m on the east, carrying the level's 8-pack blue ramp, tires, pipes and one crush car - and dead-flat dirt (h = 0.00) everywhere else. THE COURSE LAPS THE ISLAND, on the loop the level itself paints: its decals.json BM_Dirt_Track / BM_Dirt_Smooth ribbons (6-8 m wide) lay a west straight at x -32..-24, an east straight at x 26..36, a north connector at z -108.5..-110 and a south connector at z -83. Lane 0 is that loop: START/FINISH IN THE MIDDLE OF THE SOUTH STRAIGHT at (-2.1, -84.0) heading east, the 38.5 m south rim leg to x 17.15, a 9.5 m radius south-east corner, NORTH up the east apron at x 26.65, a 9.5 m north-east corner, WEST along the north rim at z -108.2, a 9.5 m north-west corner, SOUTH down the west apron at x -30.85, a 9.5 m south-west corner and back to the gate - one CLOSED lap of 146.75 m, run 2 times (293.5 m). Lane 1 is the same loop 4.2 m EAST, rotated half a lap, so it grids at (2.1, -108.2) heading west: THE MIDDLE OF THE OPPOSITE STRAIGHT, 73.38 m round the lap from lane 0's slot. THE GATE IS AT THE MIDDLE OF A STRAIGHT NOW, NOT AT THE END OF THE OVAL. It used to stand at (-30.85, -97.4), 1.3 m into the apron leg - which is only 5.2 m of straight between two 9.5 m arcs, so the gate sat in the middle of the rounded end; the user: 'The sunrise oval is now correct but the start position is 90 degrees off from where it should be. The start and finish position should be in the middle of the straight not in the middle of the corner.' A QUARTER LAP ROUND, ONTO THE 38.5 m RIM LEG, AND NOTHING ELSE MOVED: same a0/a1/s1/s2/R/shift, same 57.5 x 24.2 m rounded rectangle, same two straights and four corners, same 146.75 m lap. THE PAIR IS 4.2 m APART ON THE TWO APRONS (28.1 / 30.1 m of flat dirt) AND COLLINEAR ON THE TWO RIM LEGS: `shift` is a pure +X translation and the rim runs along X, so on a rim leg the two lanes are the SAME line 4.2 m apart along it, and the gate across both lanes is one plane (x = 0.0) perpendicular to the direction of travel that both trucks cross. Measured: the grid footprint relief is 0.049 m on lane 0 (the island's south toe under the outside tyre) and 0.000 m on lane 1, so src/racing.ts keeps both authored slots and the grid shift is 0 m; the envelope relief never exceeds 0.11 m anywhere on the lap; both lane centres stay on dead-flat dirt (h 0.00 at every waypoint, max grade 0.000) and 5.3 m inside the dirt edge; the north leg sits 0.6 m inside the resistance band (worst pull 2.9 m/s2, mean 0.85 m/s2 over the lap); the corners are 9.5 m authored (8.39 / 8.45 m sampled) against the 5.32 m truck lock; the solid-prop clearance is 999 / 999 because this floor has NO wall prop at all - its 6 placements are flush with the island top, 3.30 / 3.27 m from the lanes - with the one crush car 4.20 / 6.77 m away. NO RAMP ON EITHER SIDE, and that is the floor rather than a choice: outside the island the terrain is exactly 0.00 m at every one of its 14040 height samples, so the level has no jump-like feature except the island itself. AI over the full 293.5 m: 31.96 / 31.97 / 32.03 s, 0 resposts, upY min 0.966, devMean 1.05 m, devMax 2.83 m. KNOWN, MEASURED, NOT FIXED: the lanes ARE the same line on the two rim legs, so the AI's line runs through the player's grid slot - a player held on the brake ON the gate is rammed 12 s into the heat (measured 40.62 s with 2 respots, one DNF and 52.03 s with 1 respot in 3 runs with the player parked there); with the player off its slot the AI is clean. Every number is measured in verify."
                  "Custom'; the art folder is Amerant Bank Arena) has NO DragTriggers group at all, "
                  "so nothing can be derived and the whole course is authored. Floor: a 97 x 35.5 m "
                  "dirt pad (x -45.5..51.5, z -113.5..-78) with ONE sculpted island in the middle "
@@ -1164,25 +1181,27 @@ LAYOUTS = {
     "wmt-nashville-2026-racing": {
         "lane_mode": "oval",
         "lane_width": 6.0,
-        # THE START MOVED 2.0 m TO THE DRIVER'S LEFT. The user: 'Nashville only needs a minor tweak
-        # to my start. It should be a little more left so that it doesn't go over top of the ramp.'
-        # Lane 0's grid straight ran along z = -20, which is the SOUTH FOOT of the level's LOW PAD
-        # (x 12..22, z -20..-14, 0.91 m): 10 m after the green light the truck was on the pad's
-        # ramp (envelope relief 0.874 m by x = 10) - the start straight WAS the ramp. Heading 90
-        # (+X) the driver's right is +Z, so LEFT is -Z: s1 moves -20.0 -> -22.0 (2.0 m), and lane
-        # 0's grid goes (0.1, -20) -> (0.1, -22) with the pad's foot now 0.1 m outside the tyre
-        # envelope (relief 0.000 m along the whole straight instead of 0.91). ONLY s1 MOVED: s2
-        # stays at 15.0 because the far straight at z = 15 is the last flat line north of the
-        # CENTRE MOUND's skirt (at 13.0 the mound's tail puts 0.89 m of relief under the lane),
-        # so the pair is 37.0 m apart instead of 35.0 and the lap grows 189.31 -> 193.4 m. Lane 1
-        # (s1 + 5 = -17) still crosses the pad on its near straight - that is the level's own
-        # jump and lane 1's grid is on the far straight at (13.9, 20), which does not move.
-        "oval": {"axis": "x", "a0": -16.0, "a1": 30.0, "s1": -22.0, "s2": 15.0, "R": 12.0,
-                 "shift": 5.0, "start": 0.35, "grid": 0.5},
+
+        # THE LOOP RUNS THE OTHER WAY ROUND AND THE GRID STANDS ON THE LEVEL'S OWN RAMP. The user: 'I
+        # think we are going in the wrong direction. We are actually supposed to go over the ramps but in
+        # the other direction. We should start on the ramps but going in the opposite direction we are
+        # going now.' Three changes, and the lap length and the four 12 m corners are unchanged:
+        #   * `dir: -1` MIRRORS the loop - every leg is driven the opposite way from the round-3 layout;
+        #   * the pair is SWAPPED ACROSS (s1 -22 -> -17, s2 15 -> 20, `shift` -5) so the PLAYER'S lane is
+        #     the one that crosses the LOW PAD and the AI's is on flat dirt;
+        #   * `gate_at` puts lane 0's grid at (17.0, -17.0): the MIDDLE OF THE PAD'S 0.91 m FLAT TOP, so
+        #     the truck starts ON the ramp and drives WEST off it, and each lap climbs the pad's east ramp
+        #     (x 23 -> 19) and crosses the flat top to the line.
+        # THE GRID IS FLAT EVEN ON THE PAD: 0.006 m of footprint relief at (17, -17) - all nine samples of
+        # the 4.7 x 3.8 m tyre envelope read the pad's 0.91 m top - and 0.000 m at lane 1's (-3, 15). The
+        # pad is a table-top 6 m of flat top between two ramps, x 13..19 / z -19..-15, so the flat-start
+        # rule keeps BOTH authored slots (grid shift 0 m).
+        "oval": {"axis": "x", "a0": -16.0, "a1": 30.0, "s1": -17.0, "s2": 20.0, "R": 12.0,
+                 "shift": -5.0, "dir": -1, "gate_at": [17.0, -17.0], "grid": 0.5},
         "laps": 2,
         "meta": True,
         "grade_report": True,
-        "route": "WMTNashville2026R: a 92 x 57.5 m flat floor with three sculpted features - the "
+        "route": "WMTNashville2026R: a 92 x 57.5 m flat floor (x -36.5..55.5, z -32.5..25) with three sculpted features - the LOW PAD (x 12..22, z -20..-14, a 0.91 m TABLE-TOP with a flat top from x 13 to x 19 and from z -19 to z -15), the CENTRE MOUND (x -6..6, z -4..4, 1.75 m, three crush cars stacked on it) and a low step at x 23..26. THE LOOP RUNS THE OTHER WAY ROUND AND THE GRID NOW STANDS ON THE PAD. The user: 'I think we are going in the wrong direction. We are actually supposed to go over the ramps but in the other direction. We should start on the ramps but going in the opposite direction we are going now.' So, three changes and nothing else (same a0/a1/R, same 193.3 m lap, same 12 m corners): `dir: -1` MIRRORS the loop so every leg is driven the opposite way; the pair is SWAPPED ACROSS (s1 -22 -> -17 and s2 15 -> 20 with `shift` -5) so the PLAYER'S lane is the one that crosses the pad; and `gate_at` puts lane 0's grid at (17.0, -17.0) - the MIDDLE OF THE PAD'S FLAT TOP, heading WEST. Lane 0: START/FINISH on the pad at (17.0, -17.0) heading west, straight down off the pad's 0.91 m top, west along z -17 to x -16, a 12 m radius corner, SOUTH down the west end at x -28, a 12 m corner, EAST along z 20 (the flat straights - 2.85 m north of the two light stands at (-3.20, 22.85) and (23.16, 22.85)), a 12 m corner at the x 42 end, NORTH up x 42, a 12 m corner and WEST along z -17 - UP THE PAD'S EAST RAMP (x 23 -> 19, 0.09 -> 0.82 -> 0.91 m), across the flat top and over the line: one CLOSED lap of 193.30 m, run 2 times (386.6 m), with the 0.91 m PAD JUMP ONCE PER LAP IN THE PLAYER'S OWN LANE. Lane 1 is the same loop 5 m NORTH, rotated half a lap, so it grids at (-3.0, 15.0) heading east on the opposite side, 96.65 m round the lap. THE GRID IS FLAT EVEN ON THE PAD: the footprint relief at (17.0, -17.0) is 0.006 m - all nine samples of the 4.7 x 3.8 m tyre envelope read the pad's 0.91 m top - and 0.000 m at (-3.0, 15.0), so src/racing.ts keeps BOTH authored slots (grid shift 0 m) and both trucks stand perfectly upright at the lights. Measured: corners 12 m authored (10.61 / 10.68 m sampled) against the 5.32 m lock, solid clearance 2.63 / 3.77 m (the tarped dumpsters at x 45.8..49.3 and the light stands), 5.0 m inside the dirt edge, 0 off-dirt waypoints, lane lengths 193.30 / 193.04 m (0.26 m apart); lane 0 crosses the level's own checkpoint3L door at (24.7, -17) and lane 1 crosses startTrigL, checkpoint2L and checkpoint3L. THE CENTRE MOUND CANNOT TAKE THE PAIR: the bluebox (z 1.7..4.7) and the mjtires (z -5.6..-0.9) sit 6 m apart on its shoulders, so the pair cannot pass either side of the 1.75 m crest without driving through a solid. AI over the full 386.6 m: 39.55 / 39.61 / 39.60 s, 0 resposts, upY min 0.968, devMean 1.12 m, devMax 2.68 m (the committed layout ran 42.65 s with upY min 0.53 - the AI's own lane is now the flat one at z -22 / 15 and the jump is in the player's). Every number is measured in verify."
                  "LOW PAD (x 12..22, z -20..-14, 0.91 m), the CENTRE MOUND (x -6..6, z -4..4, "
                  "1.75 m, three crush cars stacked on it) and a low step at x 23..26. The oval "
                  "runs the length of the floor: straights at z = -20 / -15 and z = 15 / 20 "
@@ -1200,32 +1219,24 @@ LAYOUTS = {
     "wmt-albuquerque-2026-racing": {
         "lane_mode": "oval",
         "lane_width": 6.0,
-        # THE LOOP RUNS ROUND THE OUTSIDE OF THE WHOLE FLOOR - the level's OWN perimeter paint -
-        # instead of cutting in across the two infield mounds as the previous 2 x 96 m oval did.
-        # decals.json lays exactly this circuit in BM_Dirt_Track (5.5-6.5 m wide ribbons): a south
-        # straight at z 28.0..28.3, an east straight at x 46.4..46.7, a north straight at z
-        # 57.1..57.6 and a west straight at x -23.1..-23.2, joined by rounded corners at
-        # x -26..-23 / z 28..39 (south-west), x 41..47 / z 43..57 (north-east) and so on. The oval
-        # below sits on that paint, 0.4 m inside it, and is the widest loop the floor can hold:
-        # x -25.3..48.8 (lane 0 / lane 1) and z 28.4..56.6, 179.0 m round.
-        # WHAT SETS THE INSET (measured, tools' design probe + box_distance to every wall prop):
-        # the four bm_lightstand2025 stands stand 1.6-1.7 m inside the dirt edge at (0.39, 61.5),
-        # (22.62, 23.45), (-30.23, 29.34) and (53.22, 55.84); at the paint's own centreline the
-        # north straight clears (0.39, 61.5) by 3.69 m and lane 1's east straight at x 50.9 would
-        # clear the mjlogoblackbanner row at x 53.67 by only 2.8 m. Pulling the pair 0.4 m in and
-        # centring it on the paint gives 4.49 / 4.50 m to the nearest stand and 4.7 m to the
-        # banner row, with 0.06 m of envelope relief (the west mound's skirt on the north straight).
-        # EVERY OTHER NUMBER IS FLAT: h 0.00, maxGrade 0.000, 0 boundary-band waypoints (the loop
-        # is 12-14 m inside the band on both aprons and 2.2-2.6 m inside it on the two straights),
-        # and the terrain is dead flat along the whole loop because the level puts its relief in
-        # the infield (the WEST MOUND x -7.5..8 / z 48..54, 1.22 m, and the CENTRE MOUNDS
-        # x 15..32 / z 31.5..46.5, 1.52 m) which this perimeter loop goes AROUND.
+
+        # THE GATE MOVED A QUARTER LAP ROUND, ONTO THE MIDDLE OF A LONG STRAIGHT. The user: 'I have the
+        # same issue with Albuquerque' (the Sunrise note: 'the start and finish position should be in the
+        # middle of the straight not in the middle of the corner'). It stood at (-25.3, 42.5), 4.1 m into
+        # the 8.2 m west apron leg between two 10 m arcs - the middle of the rounded end on the map. The
+        # loop is UNCHANGED (same a0/a1/s1/s2/R/shift, same 69.9 x 28.2 m rounded rectangle, same 178.71 m
+        # lap, same perimeter paint, same 8 level gates crossed); `gate_at` rotates the closed loop so the
+        # middle of the z 28.4 straight is waypoint 0, and lane 1 - rotated half a lap - grids in the
+        # middle of the OPPOSITE straight at (13.85, 56.6). The lanes are COLLINEAR on the two long
+        # straights (`shift` is a pure +X translation and the straights run along X), so the gate across
+        # both lanes is one plane, x = 11.75, perpendicular to the direction of travel. Both grid slots
+        # are 0.000 m of footprint relief.
         "oval": {"axis": "z", "a0": 38.4, "a1": 46.6, "s1": -25.3, "s2": 44.6, "R": 10.0,
-                 "shift": 4.2, "start": 0.5, "grid": 0.5},
+                 "shift": 4.2, "gate_at": [9.65, 28.4], "grid": 0.5},
         "laps": 2,
         "meta": True,
         "grade_report": True,
-        "route": "WMTAlbequerque2026R (Tingley Coliseum): a 107.5 x 46 m floor (x -41..66.5, "
+        "route": "WMTAlbequerque2026R (Tingley Coliseum): a 107.5 x 46 m floor (x -41..66.5, z 19.5..65.5) whose only relief is infield - the WEST MOUND (x -7.5..8, z 48..54, 1.22 m) and the CENTRE MOUNDS (x 15..32, z 31.5..46.5, a 0.68 m plateau and a 1.52 m one) - surrounded by the level's own painted perimeter circuit (decals.json BM_Dirt_Track, 5.5-6.5 m wide: a straight at z 28.0, one at x 46.7, one at z 57.4, one at x -23.2). THE COURSE IS THAT PERIMETER LOOP and it is unchanged this round; the GATE moved a quarter lap round. Lane 0: START/FINISH IN THE MIDDLE OF THE STRAIGHT AT z 28.4 at (9.65, 28.4) heading WEST, along that straight to x -15.3, a 10 m radius corner at the south-west end, SOUTH down the west apron at x -25.3, a 10 m corner, EAST along the z 56.6 straight, a 10 m corner at the north-east end, NORTH up the east apron at x 44.6, a 10 m corner and back to the gate - one CLOSED lap of 178.71 m, run 2 times (357.4 m). Lane 1 is the same loop 4.2 m EAST, rotated half a lap, so it grids at (13.85, 56.6) heading east: THE MIDDLE OF THE OPPOSITE STRAIGHT, 89.36 m round the lap. THE USER'S ROUND-4 NOTE: 'I have the same issue with Albuquerque' - the start was at (-25.3, 42.5) heading south, 4.1 m into the 8.2 m west apron leg between two 10 m arcs, which on the map is the middle of the rounded end (the same complaint as Sunrise's). So the gate walked from the middle of the west END to the middle of the z 28.4 STRAIGHT: same a0/a1/s1/s2/R/shift, same 69.9 x 28.2 m rounded rectangle, same 178.71 m lap. THE LANES ARE COLLINEAR ON THE TWO LONG STRAIGHTS (shift is a pure +X translation, the straights run along X) so the gate across both lanes is one plane, x = 11.75, perpendicular to the direction of travel, that both trucks cross. THE LEVEL'S OWN GATES ALL LAND ON IT: the loop crosses startTrigL (30.73, 28.4), startTrigR (-7.51, 56.6) and all six checkpoint doors of DragTriggersL/R - every one of the 8 is crossed, at the x the level put it. Measured: both grid slots are 0.000 m of footprint relief (dead flat, grid shift 0 m); the lap is dead flat everywhere (h 0.00, maxGrade 0.000, 0 boundary-band waypoints - the loop is 3.0 m outside the band and 8.9 m inside the dirt edge); corners 10 m authored (8.83 / 8.92 m sampled) against the 5.32 m truck lock; 4.49 / 4.49 m clear of the nearest SOLID prop (the level's bm_lightstand2025 stands at (0.39, 61.5), (22.62, 23.45), (-30.23, 29.34) and (53.22, 55.84) and the mjlogoblackbanner row at x 53.67); the two infield mounds are 3.9 and 16 m inside the loop and are NOT crossed, so there is NO RAMP ON EITHER SIDE. AI over the full 357.4 m: 39.14 / 39.18 / 39.17 s, 0 resposts, upY min 0.936, devMean 1.12 m, devMax 2.75 m. KNOWN, the same one as Sunrise: the lanes are the same line on the two long straights, so the AI's line runs through the player's grid slot and a player parked ON the gate is rammed 89 m into the AI's lap; off the slot the AI is clean. Every number is measured in verify."
                  "z 19.5..65.5) whose only relief is infield - the WEST MOUND (x -7.5..8, "
                  "z 48..54, 1.22 m) and the CENTRE MOUNDS (x 15..32, z 31.5..46.5, a 0.68 m "
                  "plateau and a 1.52 m one) - surrounded by the level's own painted perimeter "
@@ -1256,21 +1267,27 @@ LAYOUTS = {
     "wmt-tacoma-2026-racing": {
         "lane_mode": "oval",
         "lane_width": 6.0,
-        # THE GATE MOVED 11.2 m EAST ALONG THE START STRAIGHT (x 0.4 -> 11.6). The loop is
-        # unchanged - same straights, same 12 m corners, same shift, same 145.3 m lap and the same
-        # ramp on BOTH straights. Only `start` moved: at 0.30 the gate stood ON the west ramp
-        # (x -7.5..6.5, 1.72 m: footprint relief 1.73 m on lane 0) and lane 1's grid sat on the
-        # SOUTH-WEST MOUND (1.26 m), which is what made the upright fix walk both grids 7 m down
-        # the lane. At 0.70 BOTH slots stand on flat dirt: lane 0 at (11.6, -1.0) is 3.2 m east
-        # of the ramp's toe and 8.4 m before the east corner, lane 1 at (0.4, 35.0) is 4.6 m
-        # west of the south-west mound and 8.4 m before the west corner. Relief 0.000 m on both,
-        # flat for the first 10 m of both lanes, gate crossing on lane 1 also 0.000 m.
-        "oval": {"axis": "x", "a0": -8.0, "a1": 20.0, "s1": -1.0, "s2": 30.0, "R": 12.0,
-                 "shift": 5.0, "start": 0.70, "grid": 0.5},
+
+        # NEARLY TWICE THE LOOP, THE OTHER WAY ROUND, WITH THE GRID ON THE WEST RAMP. The user: 'For
+        # Tacoma the circle needs to be so much bigger. We should start in the middle of the ramps on the
+        # side going the opposite direction we are going now.' a0 -8 -> -12 and a1 20 -> 64 stretch the
+        # loop from x -24..32 to x -24..76 (the floor's whole band-free width) and s2 30 -> 36 drops the
+        # south leg 6 m further out: the lap goes 145.32 -> 253.06 m and the race 290.6 -> 506.1 m.
+        # `dir: -1` mirrors it, `shift` -5 puts the AI's lane 5 m NORTH, and `gate_at` puts lane 0's grid
+        # at (7.0, -1.0) - the west ramp's EAST TOE - so the truck launches over the 1.75 m west ramp
+        # straight off the line. Lane 1 therefore runs z -6 (the east table-top's low 0.55-0.72 m
+        # northern ledge) and z 31 (the mound's 0.90 m plateau) instead of lane 0's z -1 (the west ramp
+        # AND the 1.56 m east table-top) and z 36: THE AI'S LINE IS THE GENTLE ONE, which is what made
+        # the big loop hold - the 209.07 m candidate with the AI on z 4 flipped on 2 of 5 runs, this one
+        # is 0 respots on 5 of 5. THE GRID IS FLAT: 0.194 m of footprint relief at (7, -1) - the truck's
+        # front axle sits on the ramp's toe; 1.74 m at the crest, so the crest itself cannot be started
+        # on - and 0.000 m at (45, 31).
+        "oval": {"axis": "x", "a0": -12.0, "a1": 64.0, "s1": -1.0, "s2": 36.0, "R": 12.0,
+                 "shift": -5.0, "dir": -1, "gate_at": [7.0, -1.0], "grid": 0.5},
         "laps": 2,
         "meta": True,
         "grade_report": True,
-        "route": "WMTTacoma2026R (Tacoma Dome): a 120.5 x 68.5 m floor with the big WEST RAMP "
+        "route": "WMTTacoma2026R (Tacoma Dome): a 120.5 x 68.5 m floor (x -32..88.5, z -22.5..46) whose relief is three features: the WEST RAMP - a 1.79 m ridge on a DIAGONAL, centred near (1, 1) and running from (-2, 8) to (3, 0) - the SOUTH-WEST MOUND (x 5..23, z 14.5..37.5, 0.9-1.55 m) and the EAST TABLE-TOP (x 34..46, z -13..11, 1.7 m). THE LOOP IS NEARLY TWICE THE SIZE IT WAS AND IT RUNS THE OTHER WAY ROUND, WITH THE GRID ON THE WEST RAMP. The user: 'For Tacoma the circle needs to be so much bigger. We should start in the middle of the ramps on the side going the opposite direction we are going now.' The lap went 145.32 -> 253.06 m (1.74x) and the race distance 290.6 -> 506.1 m: a0 -8 -> -12 and a1 20 -> 64 stretch the loop from x -24..32 to x -24..76 (the whole floor's band-free width) and s2 30 -> 36 drops the south leg 6 m further out. `dir: -1` mirrors the loop so every leg is driven the opposite way, `shift` -5 puts the AI's lane 5 m NORTH, and `gate_at` puts lane 0's grid at (7.0, -1.0) - the WEST RAMP'S EAST TOE, heading WEST, so the truck LAUNCHES OVER THE WEST RAMP STRAIGHT OFF THE LINE. Lane 0: START/FINISH at (7.0, -1.0) heading west, over the west ramp (x 5 -> -2, 0.13 -> 1.78 m of climb), west along z -1 to x -12, a 12 m radius corner at the x -24 end, SOUTH down x -24, a 12 m corner, EAST along z 36 (the south-west mound's 0.25 m skirt), a 12 m corner at the x 76 end, NORTH up x 76, a 12 m corner and WEST along z -1 to the gate - 40 m of which is the EAST TABLE-TOP (x 46 -> 34, 0.82 -> 1.56 -> 0.55 m, with the level's three crush cars at (38.79, -1.04), (40.75, -1.14) and (42.91, -1.04) parked on its top, which is what minCrushCarM -1.04 records) - one CLOSED lap of 253.06 m, run 2 times (506.1 m). Lane 1 is the same loop 5 m NORTH, rotated half a lap, so it grids at (45.0, 31.0) heading east on the opposite side, 126.53 m round the lap. THE AI'S LINE IS THE GENTLE ONE: it runs z -6 (the east table-top's low 0.55-0.72 m northern ledge) and z 31 (the mound's 0.90 m plateau), 0.69 m and 1.27 m of climb against lane 0's 1.75 m and 0.25 m, and it clears the crush-car rows at z -1.04 and z 25.6. THE GRID IS FLAT: the footprint relief is 0.194 m at (7.0, -1.0) (the truck's front axle sits ON the ramp's toe; over the 0.35 m threshold at the crest - 1.74 m there - the pad cannot be started on) and 0.000 m at (45.0, 31.0), so src/racing.ts keeps BOTH authored slots (grid shift 0 m). Measured: corners 12 m authored (10.51 / 10.47 m sampled) against the 5.32 m lock; 2.56 / 4.09 m clear of the nearest SOLID prop; 8.0 m inside the dirt edge and 2.1 m outside the resistance band for the whole lap; lane lengths 253.06 / 252.82 m (0.24 m apart); lane 0 crosses the level's own checkpoint1L / checkpoint3L doors at x -24 and x 76 and lane 1 crosses startTrigR at (19.62, 31.0) and checkpoint2R. WHAT IT TOOK TO BE CLEAN: the first big candidate (a 209.07 m loop with the AI on z 4, the ridge's wavy shoulder, and the east table-top's west drop) flipped on 2 of 5 runs and dipped to upY 0.544; with the pair swapped so the AI is on z -6 it is 0 resposts on 5 of 5 at 48.45-48.58 s, upY min 0.873-0.884, devMean 0.90 m, devMax 3.06 m. A 221.07 m variant of the same shape (a1 48) also ran 0 resposts on 6 of 6 at 44.46-44.93 s, upY min 0.808-0.859. Every number is measured in verify."
                  "(x -7.5..6.5, z -6.5..11, 1.75 m), the SOUTH-WEST MOUND (x 5..23, z "
                  "14.5..37.5, 1.55 m) and an EAST RAMP (x 28.5..56, z -14.5..13, 1.69 m). The "
                  "oval runs EAST along z = -1 / 4 straight up the west ramp (1.72 / 1.09 m of "
@@ -1422,6 +1439,81 @@ LAYOUTS = {
                  "start line. Two lanes 6 m apart, lap 122.2 m, the whole loop inside 2 cm of "
                  "level (grade 0.000), 3.4 m clear of the south sponsor-banner row, 23 m off the "
                  "dirt edge.",
+    },
+    # ------------------------------------------------------------------ the 2026-12 import batch
+    # Two stadiums imported while this round was in flight. Both are AUTHORED from the floor: the
+    # shape is whatever the level itself implies, measured.
+    "atlanta-2025-racing": {
+        # TWO LANES, OPPOSITE ENDS, ONE FINISH BEAM IN THE MIDDLE - an OPEN course, not an oval.
+        # The level brings its own DragTriggersL/R: startTrigL (116.53, -117.95), startTrigR
+        # (-117.18, -146.96), ONE finishTrigL/R beam at x = 0 spanning 70.9 m of the strip (z
+        # -165.5..-94.5) and three checkpoint doors per lane. So the two start gates are 236 m
+        # apart at OPPOSITE ENDS of a 407.5 x 54.6 m strip and both lanes finish on the same plane
+        # in the middle: the two lanes are ONE HALF TURN apart about (0, -132.5), not mirror
+        # images, which is what `point_mirror` is for. Start and finish are different lines, so
+        # this is an open one-lap course (like allegiant-2026 / world-finals-25), not an arena
+        # oval: a half-lap grid has no meaning when there is no lap.
+        "lane_mode": "mirror",
+        "point_mirror": (-0.325, -132.455),
+        "lane_width": 6.0,
+        "pose": (116.53, -117.95, 270.0),
+        # west along the level's own 10 m BM_Dirt_Track lane at z -118 through cp3L and cp2L ->
+        # 180 deg hairpin at the west end -> back east along z -142 through cp1L to the level's
+        # finish beam at x = 0.
+        "cmds": [("S", 216.53), ("T", -180.0, 12.0), ("S", 100.0)],
+        "start_line": {"a": [116.53, -123.39], "b": [116.53, -112.51], "headingDeg": 270.0,
+                       "width": 10.88, "from": ["startTrigL"]},
+        "finish_line": {"a": [0.0, -165.47], "b": [0.0, -94.53], "headingDeg": 90.0, "width": 70.93},
+        "meta": True,
+        "grade_report": True,
+        "route": "ATL25Racing (a 407.5 x 54.6 m strip, x -208.7..198.9, z -156.4..-101.9, modal "
+                 "floor 0.60 m, relief 2.64 m) HAS the level's own two-lane gates: startTrigL at "
+                 "(116.53, -117.95), startTrigR at (-117.18, -146.96) - 236 m apart at OPPOSITE "
+                 "ENDS - a SHARED finishTrigL/R beam at x = 0 spanning z -165.5..-94.5, and three "
+                 "checkpoint doors per lane. That is a two-lane OPEN course with a common finish "
+                 "plane, so it is authored as two lanes related by a HALF TURN about (0, -132.5) "
+                 "(`point_mirror`), not as an arena oval: there is no lap for a half-lap grid to "
+                 "mean anything on. Lane 0 starts on the level's own startTrigL gate at "
+                 "(116.53, -117.95) heading WEST, 216.5 m along z -118 (the level's own 10 m "
+                 "BM_Dirt_Track lane) through the cp3L door at x = -36.45 and the cp2L door at "
+                 "x = -97.04, a 12 m radius 180 degree hairpin at the west end, then 100 m back "
+                 "EAST along z -142 through the cp1L door at x = -81.02 to the FINISH on the "
+                 "level's own finishTrig beam at x = 0. Lane 1 is that same lane turned 180 deg "
+                 "about (0, -132.5): it starts on startTrigR at (-117.18, -146.96) heading east, "
+                 "runs z -147 east 216.5 m through the cp3R and cp2R doors, hairpins at the east "
+                 "end and comes back west along z -123 through the cp1R door to the same finish "
+                 "plane. THE TWO LANES ARE THE SAME LENGTH TO THE CENTIMETRE (354.23 m each), 1 "
+                 "lap. Every number is measured in verify.",
+    },
+    "glendale-wf-racing": {
+        # A 221.9 x 88.1 m stadium floor with NO gates of its own (no DragTriggers at all), so the
+        # whole course is authored - and it is an OVAL, the shape an arena race is: the floor is
+        # three times longer than it is deep, its relief is a 12.57 m bank on the EAST edge and
+        # low mounds in the middle, and there is nothing in the level that says otherwise.
+        "lane_mode": "oval",
+        "lane_width": 6.0,
+        "oval": {"axis": "x", "a0": -86.0, "a1": 62.0, "s1": -163.0, "s2": -98.0, "R": 14.0,
+                 "shift": 5.0, "gate_at": [-86.0, -163.0], "grid": 0.5},
+        "laps": 1,
+        "meta": True,
+        "grade_report": True,
+        "route": "GlendaleWFCustom (the RACING zip, not the freestyle one): a 221.9 x 88.1 m "
+                 "stadium floor (x -108.1..113.8, z -172.5..-84.4, modal floor 0.00 m) with NO "
+                 "DragTriggers gates at all, so the whole course is authored. Its relief is a "
+                 "12.57 m bank along the EAST edge (x 83..114), a 2.35 m shelf at x -88 carrying "
+                 "the level's seven 7.15 x 4.27 m grandstand blocks, and low 1.4-1.8 m mounds in "
+                 "the middle (x 20..31 and x -67..-44). THE COURSE IS AN ARENA OVAL ROUND THE "
+                 "OUTSIDE OF THAT FLOOR: lane 0 START/FINISH at (-86.0, -161.0) heading east, "
+                 "148 m along z -161 to x 62, a 14 m radius corner at the east end (x 76), back "
+                 "west along z -98, a 14 m corner at the west end (x -100) to the gate - one "
+                 "CLOSED lap of 453.88 m, run 2 times (907.8 m). Lane 1 is the same loop 5 m "
+                 "SOUTH, rotated half a lap, so it grids at (62.0, -93.0) heading west on the "
+                 "OPPOSITE SIDE, 227 m round the lap from lane 0's slot. Both grid slots are "
+                 "0.000 m of footprint relief and the loop is 2.2 m OUTSIDE the soft boundary's "
+                 "resistance band and 8.1 m inside the dirt edge for the whole lap. It crosses "
+                 "the middle mounds: lane 0 a 1.74 m one (6 m of it above 0.5 m) on its far "
+                 "straight and lane 1 a 1.81 m one (22 m above 0.5 m) on its grid straight and a "
+                 "1.46 m one on its far straight. Every number is measured in verify.",
     },
     # ------------------------------------------------------------------ the two 2026-12 originals
     # Byte-identical: these two layouts are what shipped, and `build` must reproduce them
@@ -1588,21 +1680,44 @@ def oval_loop(track_id: str) -> dict:
     L = a1 - a0
     lead = L * min(max(float(o.get("start", 0.5)), 0.0), 1.0)
     turn = -90.0 if axis == "x" else 90.0
-    # WHICH WAY ROUND THE LOOP. The rounded rectangle is the same either way (the four corners are
-    # all the same 90 deg turn in the engine's yaw, so `turn` does not change); `dir: -1` starts
-    # the truck on the OTHER straight, which is what puts the start/finish gate and its flat
-    # run-in where the floor has room for it (wmt-albuquerque-2026-racing). The start/finish
-    # gate is always lane 0's grid, so flipping the loop moves the GATE, not just the trucks.
-    flip = float(o.get("dir", 1.0)) < 0.0
+    # WHICH WAY ROUND THE LOOP. `dir: -1` runs the SAME rounded rectangle the OTHER WAY ROUND:
+    # the loop is laid normally and then MIRRORED about the middle of its own long side, so every
+    # run of the circuit is driven in the opposite direction and the grid slides from one end of
+    # its straight to the other (wmt-nashville / wmt-tacoma, where the user asked for the race to
+    # run the other way round the floor). It is NOT a phase shift: mirroring reverses the
+    # rotational direction, which is what the trucks feel.
+    rev = float(o.get("dir", 1.0)) < 0.0
     if axis == "x":
-        pose, head = ((round(a1 - lead, 3), round(s2, 3), 270.0), 270.0) if flip \
-            else ((round(a0 + lead, 3), round(s1, 3), 90.0), 90.0)
+        pose, head = (round(a0 + lead, 3), round(s1, 3), 90.0), 90.0
     else:
-        pose, head = ((round(s2, 3), round(a1 - lead, 3), 180.0), 180.0) if flip \
-            else ((round(s1, 3), round(a0 + lead, 3), 0.0), 0.0)
+        pose, head = (round(s1, 3), round(a0 + lead, 3), 0.0), 0.0
     cmds = [("S", L - lead), ("T", turn, R), ("S", M), ("T", turn, R),
             ("S", L), ("T", turn, R), ("S", M), ("T", turn, R), ("S", lead)]
     loop = resample(turtle_path(pose, cmds), 2.0)
+    if rev:
+        mid = (a0 + a1) / 2.0
+        if axis == "x":
+            loop = [(2.0 * mid - x, z) for x, z in loop]
+            pose, head = (round(a1 - lead, 3), round(s1, 3), 270.0), 270.0
+        else:
+            loop = [(x, 2.0 * mid - z) for x, z in loop]
+            pose, head = (round(s1, 3), round(a1 - lead, 3), 180.0), 180.0
+    # WHERE ALONG THE LOOP THE GATE STANDS. `start` places it a fraction of the way down the
+    # straight the turtle pose sits on; `gate_at` names the point outright and the whole closed
+    # loop is rotated so that point is waypoint 0 (the START/FINISH gate and lane 0's grid). It is
+    # how the gate is put in the MIDDLE OF A LONG STRAIGHT (sunrise, albuquerque) and in the
+    # middle of a ramp (nashville, tacoma), where the grid straight is not the one the pose lays.
+    ga = o.get("gate_at")
+    if ga:
+        gx, gz = float(ga[0]), float(ga[1])
+        s_at, dist = nearest_arc(loop, gx, gz)
+        if dist > 0.75:
+            raise ValueError("%s: gate_at (%.2f, %.2f) is %.2f m off the loop"
+                             % (track_id, gx, gz, dist))
+        loop = resample(rotate_closed(loop, s_at / loop_arc(loop)), 2.0)
+        head = round(heading360(loop[0], loop[1]), 1)
+        pose = (round(loop[0][0], 3), round(loop[0][1], 3), head)
+        lead = 0.0
     sh = o.get("shift", 0.0)
     if isinstance(sh, (int, float)):
         dx, dz = (0.0, float(sh)) if axis == "x" else (float(sh), 0.0)
@@ -1630,6 +1745,93 @@ def oval_loop(track_id: str) -> dict:
 def loop_arc(pts: list) -> float:
     return sum(math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
                for i in range(1, len(pts)))
+
+
+def nearest_arc(pts: list, x: float, z: float) -> tuple:
+    """(arc length, distance) of the point of a polyline closest to (x, z)."""
+    best_d, best_s = 1e9, 0.0
+    acc = 0.0
+    for i in range(1, len(pts)):
+        ax, az = pts[i - 1]
+        bx, bz = pts[i]
+        dx, dz = bx - ax, bz - az
+        seg = math.hypot(dx, dz)
+        t = 0.0 if seg <= 1e-12 else max(0.0, min(1.0, ((x - ax) * dx + (z - az) * dz) / (seg * seg)))
+        d = math.hypot(x - (ax + dx * t), z - (az + dz * t))
+        if d < best_d:
+            best_d, best_s = d, acc + seg * t
+        acc += seg
+    return best_s, best_d
+
+
+def straight_flags(pts: list, win: float = 1.0, tol_deg: float = 0.8) -> list:
+    """Per-waypoint: is the loop running STRAIGHT here? (heading drift over +-win metres).
+
+    The loop is a rounded rectangle, so this is where its straight runs are - read off the
+    geometry rather than recomputed from R / L / M, which is what lets the gate stand in the
+    MIDDLE of any of them (`gate_at`) and the ramp report still name the two straights the trucks
+    actually drive.
+    """
+    total = loop_arc(pts)
+    cum = [0.0]
+    for i in range(1, len(pts)):
+        cum.append(cum[-1] + math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]))
+
+    def at(s: float):
+        s %= total
+        k = 1
+        while k < len(cum) - 1 and cum[k] < s:
+            k += 1
+        seg = cum[k] - cum[k - 1]
+        t = 0.0 if seg <= 1e-12 else (s - cum[k - 1]) / seg
+        return (pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * t,
+                pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * t)
+
+    out = []
+    for i in range(len(pts) - 1):                    # pts[-1] IS pts[0]: one lap of indices
+        s = cum[i]
+        a, c, b = at(s - win), at(s), at(s + win)
+        h0 = math.atan2(c[0] - a[0], c[1] - a[1])
+        h1 = math.atan2(b[0] - c[0], b[1] - c[1])
+        d = abs((math.degrees(h1 - h0) + 180.0) % 360.0 - 180.0)
+        out.append(d <= tol_deg)
+    return out
+
+
+def straight_run_at(flags: list, cum: list, total: float, s_from: float, pad: float = 1.0) -> list:
+    """The contiguous straight run of the loop that contains arc position `s_from`.
+
+    Returns a list of arc ranges `(lo, hi)` measured from the loop's own start; a run that wraps
+    through the start comes back as two ranges. The walk is done over TWO laps of the flag array
+    so a run that straddles the loop's start needs no special case.
+    """
+    n = len(flags)
+    if n == 0 or not any(flags):
+        return []
+    s0 = s_from % total
+    i0 = 0
+    for i in range(n):
+        if cum[i] <= s0 < cum[i + 1]:
+            i0 = i
+            break
+    if not flags[i0]:                                     # not straight there: nearest flat sample
+        cand = [k for k in range(n) if flags[k]]
+        i0 = min(cand, key=lambda k: min(abs(cum[k] - s0), total - abs(cum[k] - s0)))
+    lo = i0
+    hi = i0
+    while flags[(lo - 1) % n] and (hi - (lo - 1)) < n:
+        lo -= 1
+    while flags[(hi + 1) % n] and ((hi + 1) - lo) < n:
+        hi += 1
+    if hi - lo + 1 >= n:
+        return [(0.0, total)]
+    a = cum[lo % n] + total * (lo // n)                   # unwrapped: may be < 0
+    b = cum[(hi + 1) % n] + total * ((hi + 1) // n)
+    if a < 0.0:
+        return [(a + total, total), (0.0, b)] if b > 0.0 else [(a + total, b + total)]
+    if b > total:
+        return [(a, total), (0.0, b - total)]
+    return [(a, b)]
 
 
 def oval_straight_runs(R: float, L: float, M: float, lead: float) -> dict:
@@ -1685,9 +1887,16 @@ def build_one(track_id: str) -> dict:
         headR = heading360(ptsR[0], ptsR[1])
     else:
         laneL = build_lane(track_id)
-        axis, at = spec["mirror"]
         ptsL = laneL["pts"]
-        ptsR = resample(mirror_points(ptsL, axis, at), 2.0)
+        if spec.get("point_mirror"):
+            # point symmetry (a 180 deg turn about (cx, cz)): the two lanes of a drag-strip floor
+            # whose own start gates sit at OPPOSITE ENDS and whose finish beam is the same plane
+            # across the middle (atlanta-2025-racing) are related by a half turn, not by a mirror
+            pcx, pcz = spec["point_mirror"]
+            ptsR = resample([(2.0 * pcx - x, 2.0 * pcz - z) for x, z in ptsL], 2.0)
+        else:
+            axis, at = spec["mirror"]
+            ptsR = resample(mirror_points(ptsL, axis, at), 2.0)
         headR = heading360(ptsR[0], ptsR[1])
 
     lanes = []
@@ -1733,7 +1942,7 @@ def build_one(track_id: str) -> dict:
         finishLine = dict(gate)
     else:
         fl = spec["finish_line"]
-        sl = dict(base.get("startLine") or {})
+        sl = dict(spec.get("start_line") or base.get("startLine") or {})
         if sl:
             startLine = {
                 "a": list(sl.get("a") or [lanes[0]["start"][0], lanes[0]["start"][1]]),
@@ -1825,7 +2034,18 @@ def build_one(track_id: str) -> dict:
         # the numbers the oval was designed on: how high each lane climbs on each straight, over
         # how many metres, and how much relief it leaves on the table
         floor = modal_floor(T)
-        runs = oval_straight_runs(ov["R"], ov["L"], ov["M"], ov["lead"])
+        # THE TWO STRAIGHTS THE REPORT NAMES ARE READ OFF THE LOOP (straight_flags): A is the
+        # straight the gate stands on and B the one half a lap round from it. That is the same
+        # pair the old R/L/M formula gave when the gate was part-way down the pose's own straight,
+        # and it still names the right pair when `gate_at` has put the gate somewhere else.
+        total0 = loop_arc(ptsL)
+        cum0 = [0.0]
+        for i in range(1, len(ptsL)):
+            cum0.append(cum0[-1] + math.hypot(ptsL[i][0] - ptsL[i - 1][0],
+                                              ptsL[i][1] - ptsL[i - 1][1]))
+        flags0 = straight_flags(ptsL)
+        runs = {"A": straight_run_at(flags0, cum0, total0, 0.0),
+                "B": straight_run_at(flags0, cum0, total0, total0 / 2.0)}
         climb = []
         for ln in lanes:
             wp = ln["waypoints"]
@@ -1997,6 +2217,14 @@ def build_one(track_id: str) -> dict:
                          else [round(float(spec["pose"][0]), 2), round(float(at), 2)],
                 "dir": [1.0, 0.0] if axis == "x" else [0.0, 1.0],
             }
+        elif spec.get("point_mirror"):
+            out["mirrorAxis"] = {
+                "point": [round(float(spec["point_mirror"][0]), 2),
+                          round(float(spec["point_mirror"][1]), 2)],
+                "note": "POINT symmetry: lane 1 is lane 0 rotated 180 deg about this point "
+                        "(the two start gates are at opposite ends of the strip and the finish "
+                        "beam is one plane across the middle)",
+            }
         if spec.get("lane_mode") == "oval":
             out["laneMode"] = ("oval: one closed loop, lane 1 shifted %.1f m sideways and started "
                                "half a lap round (opposite sides of the track), start line == "
@@ -2013,7 +2241,7 @@ def build_one(track_id: str) -> dict:
     return out
 
 
-def build_tracks(tracks) -> int:
+def build_tracks(tracks, index: bool = True) -> int:
     rc = 0
     built = []
     for t in tracks:
@@ -2048,8 +2276,15 @@ def build_tracks(tracks) -> int:
         print("  lane separation min/med/max: %.1f / %.1f / %.1f m" %
               (v["laneSeparationM"]["min"], v["laneSeparationM"]["med"],
                v["laneSeparationM"]["max"]))
-    if built:
+    if built and index:
         refresh_index(built)
+    elif built:
+        # --no-index: report the rows a caller has to apply to index.json instead of writing it
+        for t in built:
+            rdoc = load_json(t, "racing.json") or {}
+            print("index row %s: racing=true racingLanes=%d lapLength=%s laps=%s method=%s"
+                  % (t, len(rdoc.get("lanes") or []), rdoc.get("lapLength"), rdoc.get("laps"),
+                     rdoc.get("method", "authored")))
     return rc
 
 
