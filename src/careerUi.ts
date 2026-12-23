@@ -77,6 +77,11 @@ import type {
 
 const STYLE_ID = 'mjCareerCss';
 const OVERLAY_ID = 'mjCareer';
+/** The Tuning panel's edge tab (`src/tuningUi.ts` TUNING_TAB_ID): hidden while the career is open. */
+const TAB_ID = 'mj-tune-tab';
+/** sessionStorage: the player closed the career overlay himself in this tab (main.ts reads it at
+ *  boot so his exit is not undone by the next reload — his career event may still be in the save). */
+const CLOSED_KEY = 'mj-career-closed-v1';
 /** How long one revealed competitor takes to land on the board after the player's run. */
 const REVEAL_MS = 700;
 
@@ -109,6 +114,13 @@ export interface CareerHooks {
   runCompetition(kind: CompetitionKind, ctx: CareerRunCtx): Promise<CareerRunResult>;
   loadTrack(trackId: string, trackName: string): Promise<void> | void;
   onClose(): void;
+  /**
+   * The career overlay just took the screen (CLOSE / BACK / Escape reverses it through
+   * `onClose`). main.ts puts the single-player menu away: the career overlay is the screen while
+   * it is open — the menu behind it is a door out of career mode (and a 1 % ghost through the
+   * overlay's near-opaque backdrop). Optional: a host without a menu can ignore it.
+   */
+  onOpen?(): void;
 }
 
 export interface CareerUiApi {
@@ -338,6 +350,12 @@ function css(): string {
 /* the Tuning edge tab (z 118, tuningUi) sits over the right edge of every career screen: the
    briefing keeps its text column clear of it so no line is ever read through the tab */
 #${OVERLAY_ID}[data-screen="briefing"] .cBody { padding-right: 22px; }
+/* …and while the career overlay is OPEN the tab steps aside completely (body.mj-career-open is set
+   by show() below, cleared on close): at z 118 it sat over the career home's team-name field and
+   clipped the right-hand columns of the hub's standings and calendar. It is the tuning panel's own
+   affordance and comes straight back on the menu — and while the panel itself is open it is hidden
+   by its own CSS anyway, so a CLOSE straight from Tune cannot leave it on top of a career screen. */
+body.mj-career-open #${TAB_ID} { display: none; }
 
 @media (min-width: 620px) {
   #${OVERLAY_ID} .cDays { grid-template-columns: repeat(3, minmax(0,1fr)); }
@@ -562,12 +580,27 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
   function show(vis: boolean): void {
     overlay.classList.toggle('hidden', !vis);
     open = vis;
+    // body.mj-career-open: the career overlay owns the screen, so the Tuning edge tab (z 118, over
+    // the overlay's 57) steps aside — see the CSS rule. It comes back the moment the overlay is
+    // closed, which is the only way out of career mode.
+    try { document.body.classList.toggle('mj-career-open', vis); } catch { /* ignore */ }
+  }
+
+  /** Remember the player's own exit for the tab: main.ts reads this at boot so a reload does not
+   *  undo a CLOSE he already made (his career event may still be in the save, half-run). */
+  function setClosedFlag(closed: boolean): void {
+    try {
+      if (closed) sessionStorage.setItem(CLOSED_KEY, '1');
+      else sessionStorage.removeItem(CLOSED_KEY);
+    } catch { /* private mode: the boot falls back to re-opening the career, which is the safe way */ }
   }
 
   function api_open(): void {
     safe(() => C.load(), null);
     closeOtherOverlays();
     setAudioHint(true);
+    setClosedFlag(false);              // the career is open: a reload resumes it (see main.ts)
+    try { hooks.onOpen?.(); } catch { /* never let the host's menu stop the career opening */ }
     // The briefing is an interstitial, never a trap: re-opening the overlay returns to whatever it
     // interrupted (the first run lands on the drawn calendar, the home/hub links go back).
     if (screen === 'briefing') {
@@ -579,8 +612,13 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
   }
 
   function api_close(): void {
+    // Nothing to close: a second CLOSE / an Escape with the overlay already shut must not record an
+    // exit the player never made (the closed flag would then survive a reload he did not ask for)
+    // and must not raise the single-player menu over whatever is on screen.
+    if (!open) return;
     clearRevealTimer();
     busy = false;
+    setClosedFlag(true);               // the player's own exit: a reload stays on the menu
     setAudioHint(false);
     show(false);
     try { hooks.onClose?.(); } catch { /* never let a callback break the close */ }
@@ -1758,6 +1796,11 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
     // clears the engine and closes the overlay): there is nothing left to submit or reveal, so
     // drop the overlay instead of re-opening it on a career that no longer exists.
     if (!hasCareer()) { api_close(); return { res, err }; }
+    // THE PLAYER'S OWN EXIT WHILE THE RUN WAS IN FLIGHT (Escape on the overlay, or main.ts
+    // settling the run as a DNS on close): the overlay STAYS SHUT. Without this the
+    // `remove('hidden')` below put the overlay's last screen back over the single-player menu
+    // with `open` false — a zombie overlay that `isOpen()` denies and nothing can close.
+    if (!open) return { res, err };
     overlay.classList.remove('hidden');
     return { res, err };
   }
@@ -1770,6 +1813,7 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
     const ctx = ctxFor(kind);
     const { res } = await withRun(kind, ctx);
     if (!hasCareer()) return;             // erased mid-run: the engine is gone, nothing to submit
+    if (!open) return;                    // the player closed the career mid-run: it stays closed
     // the damage report first: the engine rules on it and the result screen shows the banner
     reportDamage(res.damage);
     runNote = res.note || '';
@@ -1872,6 +1916,7 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
     const round = b.round + 1;
     const { res } = await withRun('racing', ctxFor('racing', round));
     if (!hasCareer()) return;             // erased mid-run: the engine is gone, nothing to submit
+    if (!open) return;                    // the player closed the career mid-run: it stays closed
     reportDamage(res.damage);
     runNote = res.note || '';
     if (!res.won && res.dnf) runNote = runNote || 'did not finish the heat';
@@ -2010,10 +2055,18 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
       case 'continue': {
         if (current() === 'compResult') { banner = null; lastResult = null; go(null); }
         else if (current() === 'eventResult') {
+          // FINISHING AN EVENT KEEPS THE PLAYER IN CAREER MODE. Nothing here closes the overlay or
+          // shows the menu — the engine's phase picks the next CAREER screen and the only way out
+          // is the career's own CLOSE / BACK / Escape:
+          //   'series'      -> the hub (the next event, or its board)
+          //   'worldfinals' -> the World Finals screen (qualified; it was the last event)
+          //   'offseason' / 'offers' -> the season end (final standings, offers, NEXT SEASON)
           banner = null;
           lastSummary = null;
           const phase = safe(() => C.progress().phase, 'series');
-          go(phase === 'worldfinals' ? 'wf' : null);
+          if (phase === 'worldfinals') go('wf');
+          else if (phase === 'offseason' || phase === 'offers') endSeasonNow();
+          else go(null);
         } else go(null);
         break;
       }

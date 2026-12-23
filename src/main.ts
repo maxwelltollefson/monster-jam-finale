@@ -1501,6 +1501,13 @@ vec3 mjFinite3( vec3 c ) {
    * or a re-run on top of a career competition. Assigned with the career wiring at the bottom.
    */
   let careerMenuBlock: () => string = () => '';
+  /**
+   * The career competition in flight (`runCompetition()`'s pending promise), declared here — with
+   * the other two career hook points — because `game.onChange` below reads it: a career run must
+   * never fall through to the local scorecard (see the run-end block), and `onChange` can fire
+   * before the career wiring at the bottom of main() has run.
+   */
+  let careerPending: CareerPending | null = null;
 
   game.onChange = () => {
     if (game.phase === 'ended' && game.lastResult) {
@@ -1514,6 +1521,11 @@ vec3 mjFinite3( vec3 c ) {
       // NEXT / MENU buttons are a door back into single-player. `careerOnRunEnd` is assigned at
       // the bottom of main() with the career hooks; it returns true when it consumed this run.
       if (careerOnRunEnd && careerOnRunEnd()) return;
+      // CAREER: a career competition still in flight (the two-lane race heat reports through its
+      // own hook, so `careerOnRunEnd` says no for it) must not fall through to the local scorecard
+      // either — NEXT / MENU would be the way out of career mode. The career engine settles the
+      // run and its own screens report it.
+      if (careerPending) return;
       // MULTIPLAYER freestyle: the run belongs to the net match — no local scorecard, the score
       // goes to the other device and the turn swaps (see src/netplay.ts). A 2-WHEEL SKILLS run is
       // never a net run: it always renders its own card.
@@ -2101,7 +2113,8 @@ vec3 mjFinite3( vec3 c ) {
     const careerBlocked = careerMenuBlock();
     if (careerBlocked) {
       console.info(`[career] menu START refused — ${careerBlocked}`);
-      ui.showMenu(true);
+      // the career is the screen: the menu stays DOWN behind it (see careerOwnsScreen)
+      if (!careerOwnsScreen()) ui.showMenu(true);
       try { netplay.ui.toast(careerBlocked, ''); } catch { /* the toast is a nicety */ }
       return;
     }
@@ -2131,7 +2144,8 @@ vec3 mjFinite3( vec3 c ) {
     const careerBlocked = careerMenuBlock();
     if (careerBlocked) {
       console.info(`[career] menu START refused — ${careerBlocked}`);
-      ui.showMenu(true);
+      // the career is the screen: the menu stays DOWN behind it (see careerOwnsScreen)
+      if (!careerOwnsScreen()) ui.showMenu(true);
       try { netplay.ui.toast(careerBlocked, ''); } catch { /* the toast is a nicety */ }
       return;
     }
@@ -3782,9 +3796,54 @@ vec3 mjFinite3( vec3 c ) {
   // A career track switch owns this boot: the venue picker's RACE arm must never fire on it (and
   // a career event that is still in the save is not the menu's race to arm either). The picker
   // writes `mj-race-arm` before its own reload; the flag is consumed here, once.
-  careerOwnsBoot = !!careerResume || careerMidEvent();
+  careerOwnsBoot = !!careerResume || careerMidEvent() || careerSaveMidEvent();
   raceArmCareerKnown = true;
   tryApplyRaceArm();
+
+  // ---- WHO OWNS THIS BOOT: the player's rule is "stay in career mode until you exit it" ---------
+  // Finishing an event must leave the player IN career mode: the overlay stays up (or re-opens),
+  // the career lock stays on, and the single-player menu is never the screen until he closes it
+  // himself (CLOSE / BACK / Escape). Two boots belong to the career:
+  //
+  //   1. a track switch (`mj-career-resume`): the event's venue is another level, so the page
+  //      reloaded and the overlay must re-open on the running event;
+  //   2. an event STILL IN THE SAVE with no note — a plain reload, an iOS tab restore, the tab
+  //      being killed mid-event. There is no note then, and the shipped build left the player on
+  //      the plain multiplayer/single-player menu with his event half-run: the boot's own
+  //      `ui.showMenu(true)` put the mode menu on screen and the career lock was OFF (it only
+  //      knows about a run in flight or an open overlay), so a tap on START opened the garage and
+  //      started a single-player run on top of the career event — out of career mode, with a
+  //      career event in the save and no way back except finding the CAREER tile.
+  //
+  // So for either boot the menu is put AWAY before it is ever painted (measured: the menu was on
+  // screen for 123 ms in dev between `body.ready` and the overlay opening, seconds on a phone),
+  // and the career lock is held (`careerBootHold`) until the overlay has had its chance to open.
+  // His own exit is remembered for the tab, so an explicit CLOSE is not undone by the next reload.
+  const CAREER_CLOSED_KEY = 'mj-career-closed-v1';
+  /** Did the player close the career overlay himself in this tab? (written by src/careerUi.ts) */
+  function careerClosedByPlayer(): boolean {
+    try { return sessionStorage.getItem(CAREER_CLOSED_KEY) === '1'; } catch { return false; }
+  }
+  /** Is a career EVENT in the save right now? Storage-only: nothing has loaded the engine yet. */
+  function careerSaveMidEvent(): boolean {
+    try {
+      const raw = localStorage.getItem(career.SAVE_KEY);
+      if (!raw) return false;
+      const s = JSON.parse(raw) as { v?: number; event?: unknown };
+      return !!s && s.v === 1 && !!s.event;
+    } catch { return false; }
+  }
+  /** This boot belongs to the career: a track switch, or an event in the save he has not closed. */
+  let careerBootOpen = !!careerResume || (careerSaveMidEvent() && !careerClosedByPlayer());
+  /** The menu is down and the career lock is on until the overlay has had its chance to open. */
+  let careerBootHold = careerBootOpen;
+  /** True while this boot itself has put the menu away (so it can be put back on a failure). */
+  let careerBootMenuDown = false;
+  if (careerBootOpen) {
+    careerBootMenuDown = true;
+    try { ui.showMenu(false); } catch { /* the overlay still opens */ }
+    console.info(`[career] this boot belongs to the career (${careerResume ? `track switch to ${careerResume.trackId}` : 'event in the save'}) — the menu stays down until CLOSE`);
+  }
 
   // ---- which level a career event runs on -------------------------------------------------------
 
@@ -3901,8 +3960,8 @@ vec3 mjFinite3( vec3 c ) {
     damageBase: number;
     done: boolean;
   }
-  /** The competition the career overlay is waiting on (one at a time). */
-  let careerPending: CareerPending | null = null;
+  // (`careerPending` itself is declared at the top of main() with the other two hook points,
+  //  because `game.onChange` reads it at the run end — see the note there.)
   /** The overlay's api (`{ open, close, isOpen, refresh }`) once src/careerUi.ts has been created. */
   let careerUiApi: any = null;
 
@@ -3937,6 +3996,7 @@ vec3 mjFinite3( vec3 c ) {
     if (game.phase !== 'menu') game.phase = 'menu';
     forceCareerDamage(false);        // the SETTINGS switch goes back to what the player had
     resetTruck();                    // start line + a fresh truck (damage zeroed, 4-link straight)
+    ui.hideScorecard();              // the local card's NEXT / MENU buttons are a door out of career
     ui.showMenu(false);              // the career overlay is the screen, never the menu
     p.resolve(r);
   }
@@ -4088,9 +4148,22 @@ vec3 mjFinite3( vec3 c ) {
   }
 
   /**
-   * `onClose()` — the overlay closed: hand the game back to the normal menu. A competition that
-   * somehow outlived the overlay is settled as a DNS so no hook is left hanging, the damage
-   * override is released, and the truck goes back on the start line.
+   * `onOpen()` — the career overlay just took the screen: the single-player menu goes DOWN. The
+   * menu behind the career overlay is a door out of career mode (its START / mode tiles are one
+   * tap from a single-player run) and it shows faintly through the overlay's near-opaque
+   * backdrop. `onClose()` is what puts it back — the player's own exit and nothing else.
+   */
+  function careerOnOpen(): void {
+    try { ui.showMenu(false); } catch { /* the overlay is the screen either way */ }
+    requestViewportSync('career-open');
+  }
+
+  /**
+   * `onClose()` — the overlay closed (CLOSE / BACK / Escape: THE PLAYER'S OWN EXIT, and the only
+   * way out of career mode). Hand the game back to the normal menu: a competition that somehow
+   * outlived the overlay is settled as a DNS so no hook is left hanging, the damage override is
+   * released, the truck goes back on the start line, and the boot flags are dropped so a resume
+   * note left in the tab can never re-open a career the player just closed.
    */
   function careerOnClose(): void {
     const p = careerPending;
@@ -4100,6 +4173,10 @@ vec3 mjFinite3( vec3 c ) {
       try { race.onCareerFinish = null; if (p.kind === 'racing') race.stopCareerHeat(); } catch { /* ignore */ }
       p.resolve({ score: null, dnf: true, note: 'the career screen was closed' });
     }
+    careerResume = null;
+    careerBootOpen = false;
+    careerBootHold = false;
+    careerBootMenuDown = false;
     forceCareerDamage(false);
     try { game.careerMode = false; game.raceMode = false; if (game.skillsMode) game.leaveSkills(); } catch { /* ignore */ }
     game.phase = 'menu';
@@ -4111,6 +4188,7 @@ vec3 mjFinite3( vec3 c ) {
   const careerHooks = {
     runCompetition: careerRunCompetition,
     loadTrack: careerLoadTrack,
+    onOpen: careerOnOpen,
     onClose: careerOnClose,
   };
   (window as any).__CAREER_HOOKS = {
@@ -4127,6 +4205,16 @@ vec3 mjFinite3( vec3 c ) {
     trackRows: () => trackRows.map((r) => ({ id: r.id, name: r.name, racing: !!r.racing })),
     /** The competition in flight (its kind and the damage mask it started from), or null. */
     pending: () => (careerPending ? { kind: careerPending.kind, damageBase: careerPending.damageBase } : null),
+    /**
+     * WHO OWNS THIS BOOT — for the "stay in career mode" checks: did this boot belong to the
+     * career, is the career lock still held over the boot, did this boot put the menu away, and
+     * did the player himself close the overlay in this tab?
+     */
+    boot: () => ({
+      ownsBoot: careerBootOpen, hold: careerBootHold, menuDown: careerBootMenuDown,
+      closedByPlayer: careerClosedByPlayer(), midEventSave: careerSaveMidEvent(),
+      resumeNote: careerResume, menuBlock: (() => { try { return careerMenuBlock(); } catch { return ''; } })(),
+    }),
     /** The damage override exactly as a career run applies it (for the SETTINGS A/B). */
     forceDamage: (on: boolean) => forceCareerDamage(!!on),
     damageOverride: () => ({ forced: careerDamagePrev, enabled: damageModel.enabled }),
@@ -4138,35 +4226,63 @@ vec3 mjFinite3( vec3 c ) {
     open: () => { try { careerUiApi?.open?.(); return true; } catch { return false; } },
     close: () => { try { careerUiApi?.close?.(); return true; } catch { return false; } },
   };
-  try { (window as any).__MJ.career = careerHooks; } catch { /* the handle is always there by now */ }
+  // (`__MJ.career` is the same hook object, wired into the __MJ literal below — it has to be, the
+  //  literal replaces the whole handle.)
 
   // ---- the career overlay itself (src/careerUi.ts) ---------------------------------------------
   // Loaded the same optional way as the garage / tuning panel (import.meta.glob in loadSibling),
-  // so a build without src/careerUi.ts still boots and plays single-player. When this boot
-  // followed a career track switch, the overlay is created and OPENED again (CAREER RESUME).
-  /** Re-open the career overlay after a track-switch reload. Returns true when it opened. */
-  function resumeCareerAfterReload(why: string): boolean {
+  // so a build without src/careerUi.ts still boots and plays single-player. When this boot belongs
+  // to the career (CAREER RESUME / WHO OWNS THIS BOOT above) the overlay is created and OPENED
+  // again, and the single-player menu stays down — the player is never dropped on the mode menu
+  // with an event half-run.
+  /** Open the career overlay for a boot that belongs to the career. True when it opened. */
+  function resumeCareerAtBoot(why: string): boolean {
+    if (!careerBootOpen) return false;
     const note = careerResume;
-    if (!note) return false;
     let ok = false;
     try {
       if (careerUiApi && typeof careerUiApi.open === 'function') { careerUiApi.open(); ok = true; }
     } catch (e) { console.warn('[career] could not re-open the career overlay', e); }
-    if (ok) careerResume = null;
+    if (ok) {
+      careerResume = null;
+      try { ui.showMenu(false); } catch { /* the overlay is the screen */ }
+    }
     // anything else listening (the overlay keeps its own state; this is the belt to the braces)
-    try { window.dispatchEvent(new CustomEvent('mj-career-resume', { detail: { ...note, why } })); } catch { /* ignore */ }
-    console.info(`[career] resumed after the ${note.trackId} track switch (${why}, overlay ${ok ? 'open' : 'NOT opened'})`);
+    try { window.dispatchEvent(new CustomEvent('mj-career-resume', { detail: { ...(note || { trackId: '', name: '', at: Date.now() }), why } })); } catch { /* ignore */ }
+    if (note) {
+      console.info(`[career] resumed after the ${note.trackId} track switch (${why}, overlay ${ok ? 'open' : 'NOT opened'})`);
+    } else {
+      console.info(`[career] the running event was still in the save (${why}, overlay ${ok ? 'open' : 'NOT opened'})`);
+    }
     return ok;
+  }
+  /**
+   * The overlay has had its chance: let the career lock go, and put the menu back if this boot had
+   * put it away and no overlay came up (a build without src/careerUi.ts, a module that threw) —
+   * the player is never left on a blank screen, and a missing overlay never locks the menu.
+   */
+  function careerBootRelease(why: string): void {
+    careerBootHold = false;
+    if (!careerBootMenuDown || careerUiOpen()) return;
+    careerBootMenuDown = false;
+    try { ui.showMenu(true); } catch { /* the menu is the fallback, never a dead screen */ }
+    console.warn(`[career] no career overlay (${why}) — the menu is back`);
   }
   async function wireCareerUi(): Promise<void> {
     const mod = await loadSibling('careerUi');
     const create = mod?.createCareerUi;
     if (typeof create !== 'function') {
-      if (careerResume) console.warn('[career] src/careerUi.ts is not in this build — the running event stays in the save');
+      if (careerBootOpen) console.warn('[career] src/careerUi.ts is not in this build — the running event stays in the save');
+      careerBootRelease('careerUi is not in this build');
       return;
     }
-    try { careerUiApi = create(careerHooks) ?? null; } catch (e) { console.warn('[career] the career overlay did not initialise', e); return; }
-    if (careerResume) resumeCareerAfterReload('reload');
+    try { careerUiApi = create(careerHooks) ?? null; } catch (e) {
+      console.warn('[career] the career overlay did not initialise', e);
+      careerBootRelease('the overlay threw on init');
+      return;
+    }
+    if (careerBootOpen) resumeCareerAtBoot('reload');
+    careerBootRelease('overlay wired');
   }
 
   /** Is the career overlay on screen? (src/careerUi.ts owns `window.__CAREER_UI`.) */
@@ -4174,12 +4290,25 @@ vec3 mjFinite3( vec3 c ) {
     try { return (window as any).__CAREER_UI?.isOpen?.() === true; } catch { return false; }
   }
   // THE CAREER LOCK: while a career competition owns the game the menu cannot start a run —
-  // no practice, no fresh event, no re-run of a competition that is already in the books.
+  // no practice, no fresh event, no re-run of a competition that is already in the books. It also
+  // holds while a career boot is still opening its overlay (`careerBootHold`): the window between
+  // the page coming up and the career screen painting is exactly when a tap on START used to slip
+  // through and start a single-player run on top of a career event.
   careerMenuBlock = () => {
     if (careerPending) return 'a career competition is on the screen — finish it first';
     if (careerUiOpen()) return 'CAREER is open — close it to play single-player';
+    if (careerBootHold) return 'the career is opening — one moment';
     return '';
   };
+  /**
+   * Does the career own the screen right now? A refused menu START raises the menu as its
+   * feedback (the player pressed a button on it), but when the CAREER is the screen that menu
+   * must stay down — `ui.showMenu(true)` behind the overlay is still the single-player menu
+   * painted under a career screen (and it is what a later close would uncover).
+   */
+  function careerOwnsScreen(): boolean {
+    return !!careerPending || careerUiOpen() || careerBootHold;
+  }
 
   // ---------- debug / verification handle ----------
   (window as any).__MJ = {
@@ -4192,6 +4321,13 @@ vec3 mjFinite3( vec3 c ) {
     boot() { return { ...bootState(), watchdog: bootGuard()?.state ?? null }; },
     /** RACE mode (src/racing.ts): the live race, its HUD (src/raceHud.ts) and the bracket. */
     race,
+    /**
+     * CAREER MODE: the hook object src/careerUi.ts drives (`runCompetition` / `loadTrack` /
+     * `onClose`). The same object reference the overlay holds, so a probe can swap a hook and the
+     * overlay calls the swap. (It used to be assigned onto `__MJ` BEFORE this literal replaced the
+     * whole object, so `__MJ.career` was silently undefined.)
+     */
+    career: careerHooks,
     /** MULTIPLAYER (src/netplay.ts): the session, the lobby UI and the ghost. */
     net: netplay,
     /** Wheel guard factory for the AI truck (src/racing.ts asks for one when it builds it). */
