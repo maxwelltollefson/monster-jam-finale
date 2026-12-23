@@ -409,6 +409,30 @@ function ramp(x: number, lo: number, hi: number): number {
   return t * t * (3 - 2 * t);
 }
 
+/**
+ * The names of the subsystems a `failed()` bitmask says have FAILED, in the shape the career mode
+ * reports them (`career.reportDamage()` normalises `tieFL` -> `tie`, `wheelFR` -> `wheel`, …).
+ * One mask in, a plain string list out: `lead`/`trail` callers diff two masks
+ * (`after & ~before`) to report only what broke DURING a competition.
+ */
+export function failedSubsystems(mask: number): string[] {
+  const B = DAMAGE.bits;
+  const m = Number(mask) || 0;
+  const out: string[] = [];
+  if (m & B.engine) out.push('engine');
+  if (m & B.trans) out.push('trans');
+  if (m & B.ring) out.push('ring');
+  if (m & B.rear) out.push('rear');
+  if (m & B.link) out.push('link');
+  if (m & B.tieFL) out.push('tieFL');
+  if (m & B.tieFR) out.push('tieFR');
+  if (m & B.wheel[0]) out.push('wheelFL');
+  if (m & B.wheel[1]) out.push('wheelFR');
+  if (m & B.wheel[2]) out.push('wheelBL');
+  if (m & B.wheel[3]) out.push('wheelBR');
+  return out;
+}
+
 /** Stage name from a wear value. */
 export function stageOf(w: number): 'healthy' | 'worn' | 'critical' | 'failed' {
   if (w >= DAMAGE.failed) return 'failed';
@@ -572,6 +596,11 @@ export class DamageModel {
     if (this.wLink >= F) m |= B.link;
     for (let i = 0; i < 4; i++) if (this.wWheel[i] >= F) m |= B.wheel[i];
     return m;
+  }
+
+  /** The FAILED subsystems by name ('engine', 'trans', 'ring', 'rear', 'link', 'tieFL', 'wheelFR', …). */
+  failedNames(): string[] {
+    return failedSubsystems(this.failed());
   }
 
   /** Deterministic 0..1 from the LCG (never Math.random). */

@@ -227,6 +227,14 @@ export class Game {
    * A freestyle event simply leaves this false.
    */
   skillsMode = false;
+  /**
+   * CAREER mode (src/main.ts): a career competition runs through this SAME machine — the same
+   * countdown, rollover rule, tracker and judgement — but its score belongs to the career engine
+   * (`src/career.ts`), so it must not be written into the local freestyle leaderboard the menu
+   * shows. Nothing else about the run changes; main.ts sets it around a career run and clears it
+   * again, so a single-player run is unaffected (false everywhere else).
+   */
+  careerMode = false;
   drivers: string[] = [];
   currentIdx = -1;
   timer = EVENT_TIME;
@@ -513,8 +521,10 @@ export class Game {
     if (!this.practice) {
       this.results.push(result);
       // The local leaderboard is the freestyle one (its rows are labelled as freestyle scores);
-      // a career skills score is stored by the career mode, not here.
-      if (!this.skillsMode) saveLeaderboard({ name: result.driver, total: judgement.total, fan: judgement.fan, when: Date.now() });
+      // a career skills score is stored by the career mode, not here. A career freestyle score
+      // belongs to the career engine too (`careerMode`) — the menu's leaderboard stays the
+      // player's own single-player runs.
+      if (!this.skillsMode && !this.careerMode) saveLeaderboard({ name: result.driver, total: judgement.total, fan: judgement.fan, when: Date.now() });
     }
     this.onChange?.();
   }

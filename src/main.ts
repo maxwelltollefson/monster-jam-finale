@@ -15,6 +15,8 @@ import {
   trackDisplayName,
   loadTrackIndex,
 } from './tracks';
+import type { TrackIndexRow } from './tracks';
+import * as career from './career';
 import { initTrackPicker, TRACKS_HANDLE } from './trackPicker';
 import { createNetplay } from './netplay';
 import { getSelectedTruckId, onTruckChange } from './trucks';
@@ -51,7 +53,8 @@ import { batchWheels, mergeStaticByMaterial, mergeSummary, weldMirrorMaterials }
 import type { WheelBatch } from './truckMerge';
 import { Race, installRaceHandle } from './racing';
 import { bootElapsed, bootStage, bootSoftBeat, installBootHeartbeat, keepAlive, bootState } from './bootProgress';
-import { DamageModel, newDamageInput, loadDamageEnabled, saveDamageEnabled, DAMAGE, onDamageEnabledChange } from './damage';
+import { DamageModel, newDamageInput, loadDamageEnabled, saveDamageEnabled, DAMAGE, onDamageEnabledChange,
+  failedSubsystems } from './damage';
 
 const FIXED_DT = 1 / 120;
 /**
@@ -429,11 +432,12 @@ const SIBLING = {
   tuningUi: './tuningUi.ts',
   garage: './garage.ts',
   trucks: './trucks.ts',
+  careerUi: './careerUi.ts',
 } as const;
 type SiblingKey = keyof typeof SIBLING;
 
 const siblingLoaders = import.meta.glob([
-  './tuning.ts', './tuningUi.ts', './garage.ts', './trucks.ts',
+  './tuning.ts', './tuningUi.ts', './garage.ts', './trucks.ts', './careerUi.ts',
 ]) as Record<string, () => Promise<any>>;
 
 /** Resolved modules (null = looked up and absent, so we never ask twice). */
@@ -1420,6 +1424,20 @@ vec3 mjFinite3( vec3 c ) {
   document.addEventListener('freeze', () => audio.suspendForHide('freeze'));
   document.addEventListener('resume', () => audio.resumeForShow('resume'));
 
+  /**
+   * CAREER MODE hook point (assigned at the bottom of main(), where the career wiring lives): it
+   * is asked first for every finished run and returns true when the run belonged to a career
+   * competition — the career engine scores it and the local scorecard stays shut.
+   */
+  let careerOnRunEnd: (() => boolean) | null = null;
+  /**
+   * CAREER MODE guard for the menu: returns a reason when a career competition currently owns the
+   * game (a run in flight, or the career overlay open) and '' when the menu is free. It is what
+   * keeps the menu's START (and the garage behind it) from starting a practice run, a fresh event
+   * or a re-run on top of a career competition. Assigned with the career wiring at the bottom.
+   */
+  let careerMenuBlock: () => string = () => '';
+
   game.onChange = () => {
     if (game.phase === 'ended' && game.lastResult) {
       audio.cheer(0.085, 2.2);
@@ -1427,6 +1445,11 @@ vec3 mjFinite3( vec3 c ) {
       for (let i = 0; i < 4; i++) {
         setTimeout(() => fireworks.burst(-14 + i * 10, 26 + Math.random() * 8, -6 + Math.random() * 12, cols[i % cols.length], 240, 17), i * 320);
       }
+      // CAREER: a finished career competition is scored by the career engine, not by the local
+      // scorecard — the career overlay is the screen the player is on, and the scorecard's own
+      // NEXT / MENU buttons are a door back into single-player. `careerOnRunEnd` is assigned at
+      // the bottom of main() with the career hooks; it returns true when it consumed this run.
+      if (careerOnRunEnd && careerOnRunEnd()) return;
       // MULTIPLAYER freestyle: the run belongs to the net match — no local scorecard, the score
       // goes to the other device and the turn swaps (see src/netplay.ts). A 2-WHEEL SKILLS run is
       // never a net run: it always renders its own card.
@@ -1450,10 +1473,19 @@ vec3 mjFinite3( vec3 c ) {
   // drives through prop boxes and up 0.4-0.8 grades on every track that lacks one), so a track
   // without an authored layout is FREESTYLE ONLY and the RACE pill is disabled for it.
   let trackHasRace = false;
+  /** The tracks index rows (id / name / `racing`) — RACE gating AND the career's venue binding. */
+  let trackRows: TrackIndexRow[] = [];
+  /** What `career.setTrackIndex(rows)` bound at boot ({ bound, unbound } venue ids). */
+  let careerTrackBinding: { bound: string[]; unbound: string[] } | null = null;
   void loadTrackIndex().then((rows) => {
+    trackRows = rows;
     const row = rows.find((r) => r.id === trackId);
     trackHasRace = !!row?.racing;
     if (typeof ui.setRaceAvailable === 'function') ui.setRaceAvailable(trackHasRace);
+    // CAREER: bind the calendar's arena venues to the levels that are ACTUALLY on disk (the
+    // engine matches them by their `match` tokens), so `trackFor()` stops falling back to
+    // ARENA_FALLBACK_TRACK for any venue the user has uploaded a level for.
+    try { careerTrackBinding = career.setTrackIndex(rows); } catch (e) { console.warn('[career] setTrackIndex skipped', e); }
   }).catch(() => { /* index unavailable: leave the pill as-is */ });
 
   // ---------- RACE mode (src/racing.ts): the two-lane bracket ----------
@@ -1919,6 +1951,15 @@ vec3 mjFinite3( vec3 c ) {
 
   /** The classic start path: audio, back to the start line, clock starts. */
   function beginRun(drivers: string[], practice: boolean, raceMode = false) {
+    // CAREER: a career competition owns the game while it is on screen — there is no path from
+    // the menu into practice, a fresh event or a re-run of a competition from here.
+    const careerBlocked = careerMenuBlock();
+    if (careerBlocked) {
+      console.info(`[career] menu START refused — ${careerBlocked}`);
+      ui.showMenu(true);
+      try { netplay.ui.toast(careerBlocked, ''); } catch { /* the toast is a nicety */ }
+      return;
+    }
     audio.start();
     audio.resume();
     // The HUD becomes visible now and the menu overlay stops covering the canvas: re-run the
@@ -1941,6 +1982,14 @@ vec3 mjFinite3( vec3 c ) {
    * start-immediately flow. The run can only be started once per button press.
    */
   async function startFlow(drivers: string[], practice: boolean, raceMode = false) {
+    // CAREER: the menu's START must not open the garage over a career competition
+    const careerBlocked = careerMenuBlock();
+    if (careerBlocked) {
+      console.info(`[career] menu START refused — ${careerBlocked}`);
+      ui.showMenu(true);
+      try { netplay.ui.toast(careerBlocked, ''); } catch { /* the toast is a nicety */ }
+      return;
+    }
     if (raceMode && !trackHasRace) {
       // no authored course here: fall back to freestyle rather than racing a straight line
       raceMode = false;
@@ -3481,6 +3530,459 @@ vec3 mjFinite3( vec3 c ) {
   (window as any).__TRACKS = TRACKS_HANDLE;
   try { initTrackPicker(); } catch (e) { console.warn('[tracks] picker did not initialise', e); }
 
+  // =============================================================================================
+  // CAREER MODE — the three hooks src/careerUi.ts drives (`createCareerUi(hooks)`)
+  // =============================================================================================
+  // The engine (src/career.ts) is committed and DOM-free; the screens (src/careerUi.ts) are the
+  // other agent's. THIS is the wiring between them and the real game: every competition is a real
+  // run the player drives (a 60 s 2-Wheel Skills run, the judged 2:00 freestyle, or one heat of
+  // the two-lane race against the opponent the engine drew), and what it measures goes straight
+  // back to the career engine through the result the UI submits.
+  //
+  //   runCompetition(kind, ctx)  one real run, resolved when the flag drops, with `score` (/30) or
+  //                              `won` + `timeMs`, the `damage` list of what FAILED during it, and
+  //                              `dnf` when there is no score to report.
+  //   loadTrack(trackId, name)   the event's venue: ONE reload per event, resumed automatically.
+  //   onClose()                  the overlay closed: the normal menu, career lock off, fresh truck.
+  //
+  // ---------------------------------------------------------------------------------------------
+  // CAREER RESUME — how a track switch survives a reload
+  // ---------------------------------------------------------------------------------------------
+  // The arena, its colliders, its wrecks and its paint are built ONCE at boot (src/tracks.ts
+  // selectTrack() writes localStorage['mj-track-id'] and reloads), so a career event that is not on
+  // the level this page was built on costs exactly one reload — and it must come back:
+  //
+  //   1. `loadTrack()` (or `runCompetition()` on a level that is not loaded: the hook loads its
+  //      own, the UI never has to) resolves the level in `careerEventTrack()`. When it differs
+  //      from `loadedTrackId()`, `careerSwitchTrack()` writes sessionStorage['mj-career-resume']
+  //      and calls selectTrack() → the page reloads. The promise it returned never settles: it
+  //      dies with the page.
+  //   2. The reloaded page reads that note ONCE, at boot (clearing it), and after the splash is
+  //      down it creates the overlay — `createCareerUi(careerHooks)` — and calls `.open()` on it.
+  //      The career save (localStorage['mj-career-v1']) carries the whole event, so the overlay
+  //      lands back on the running event's board with every score already in it. Nothing is re-run
+  //      and no competition is repeated.
+  //   3. Inside one event there is never a second switch: `careerEventTrack()` maps every
+  //      competition of an event onto ONE level (see the comment there).
+  //   4. Anything else listening can use the `mj-career-resume` window event (detail = the note),
+  //      and `__CAREER_HOOKS.resumeNote()` reports the note until it is consumed.
+
+  /** sessionStorage: this reload was a career track switch, so the career overlay must re-open. */
+  const CAREER_RESUME_KEY = 'mj-career-resume';
+  interface CareerResumeNote { trackId: string; name: string; at: number; kind?: string; }
+  function writeCareerResume(note: CareerResumeNote): void {
+    try { sessionStorage.setItem(CAREER_RESUME_KEY, JSON.stringify(note)); } catch { /* private mode */ }
+  }
+  function clearCareerResume(): void {
+    try { sessionStorage.removeItem(CAREER_RESUME_KEY); } catch { /* ignore */ }
+  }
+  function readCareerResume(): CareerResumeNote | null {
+    try {
+      const raw = sessionStorage.getItem(CAREER_RESUME_KEY);
+      if (!raw) return null;
+      const n = JSON.parse(raw) as CareerResumeNote;
+      return n && typeof n.trackId === 'string' && n.trackId ? n : null;
+    } catch { return null; }
+  }
+  /** The note the boot BEFORE this one left behind (a career track switch), read once. */
+  let careerResume: CareerResumeNote | null = readCareerResume();
+  if (careerResume) clearCareerResume();
+
+  // ---- which level a career event runs on -------------------------------------------------------
+
+  /** The track id this page was actually built on. */
+  const loadedTrackId = (): string => (track?.id ?? trackId);
+  /** The tracks-index row for an id (null when this build has no such level). */
+  const trackRow = (id: string): TrackIndexRow | null => trackRows.find((r) => r.id === id) ?? null;
+  /** True when the level has an AUTHORED racing.json — RACE is gated on it (the RACE pill too). */
+  const trackCanRace = (id: string): boolean => !!trackRow(id)?.racing;
+
+  /**
+   * A race-capable level for a career venue: the engine's own choice first (`trackFor('racing')`,
+   * which already knows Allegiant's `allegiant-2026-racing` and the World Finals pair), then the
+   * `-freestyle` → `-racing` twin by name of every track the running event names (that is what the
+   * arena fallback atlanta-2009-freestyle needs), then any racing level on disk. `id` itself is
+   * only returned when it can race.
+   */
+  function careerRaceTrackFor(id: string): string | null {
+    const cands: string[] = [];
+    // the running event's own tracks, racing first (the engine is the authority on a venue)
+    for (const k of ['racing', 'freestyle', 'skills'] as const) {
+      try { const t = career.trackFor(k); if (t && !cands.includes(t)) cands.push(t); } catch { /* no event */ }
+    }
+    if (id && !cands.includes(id)) cands.push(id);
+    for (const c of cands.slice()) {
+      if (c.endsWith('-freestyle')) {
+        const twin = `${c.slice(0, -'-freestyle'.length)}-racing`;
+        if (!cands.includes(twin)) cands.push(twin);
+      }
+    }
+    for (const c of cands) if (c !== id && trackCanRace(c)) return c;
+    if (trackCanRace(id)) return id;
+    const any = trackRows.find((r) => r.racing);
+    return any ? any.id : null;
+  }
+
+  /**
+   * WHICH TRACK A CAREER EVENT RUNS ON — one level for all nine competitions.
+   *
+   * The engine names a track per competition kind (`trackFor(kind)`), and RACE is gated on an
+   * authored racing.json. Two consequences the wiring has to deal with:
+   *   - a venue whose freestyle level has no racing.json (Allegiant: `allegiant2026`) has a
+   *     separate racing level (`allegiant-2026-racing`) — racing on the freestyle level is
+   *     refused by RACE, so the event has to run on the race level;
+   *   - an arena venue with no uploaded level resolves to ARENA_FALLBACK_TRACK
+   *     (`atlanta-2009-freestyle`), whose race twin `atlanta-2009-racing` DOES have a course.
+   * Both are solved by one rule: take the requested level, but when it cannot race and the venue
+   * has a race-capable level, run the WHOLE event on that one. One level per event = one reload at
+   * the start of the event and none afterwards; and skills / freestyle on a race level are the same
+   * arena (same terrain, same props — only the gates and the paint differ), which is the same
+   * assumption the engine's own shared `raceTrackId === fsTrackId` venues already make.
+   *
+   * An id with no level on disk leaves the page where it is (never a reload onto a 404), and a
+   * career with no racing level anywhere keeps the requested level: the race hook then reports
+   * `dnf` with the reason instead of pretending to race a layout that does not exist.
+   */
+  function careerEventTrack(requested: string | null): { id: string; switched: boolean; note: string } {
+    const cur = loadedTrackId();
+    let want = String(requested || '').trim();
+    let note = '';
+    if (!want || (want !== cur && !trackRow(want))) {
+      if (want) note = `no level '${want}' on disk — staying on ${cur}`;
+      want = cur;
+    }
+    if (!trackCanRace(want)) {
+      const race = careerRaceTrackFor(want);
+      if (race && race !== want) { note = `racing needs an authored course — ${want} → ${race}`; want = race; }
+    }
+    return { id: want, switched: want !== cur, note };
+  }
+
+  /** Switch level: remember that a career competition is in progress, then reload onto it. */
+  function careerSwitchTrack(want: { id: string; note?: string }, trackName?: string, kind?: string): void {
+    writeCareerResume({ trackId: want.id, name: String(trackName || want.id), at: Date.now(), kind });
+    console.info(`[career] track switch ${loadedTrackId()} → ${want.id}`
+      + `${want.note ? ` (${want.note})` : ''} — reloading; the career overlay re-opens itself`);
+    selectTrack(want.id);          // localStorage['mj-track-id'] + location.reload()
+  }
+
+  // ---- the damage rule: career damage is FORCED (`careerDamageForced`) -------------------------
+
+  /**
+   * The career's mechanical damage is always on: the run is driven with the damage model ENABLED
+   * even when the player switched it off in SETTINGS, and the switch is put back exactly as it was
+   * when the run ends. `saveDamageEnabled()` is deliberately never called here — the player's own
+   * setting on disk is untouched, only the live model is overridden for the run.
+   */
+  let careerDamagePrev: boolean | null = null;
+  function forceCareerDamage(on: boolean): boolean {
+    if (on) {
+      if (careerDamagePrev === null) careerDamagePrev = damageModel.enabled;
+      if (!damageModel.enabled) damageModel.setEnabled(true);
+    } else if (careerDamagePrev !== null) {
+      const prev = careerDamagePrev;
+      careerDamagePrev = null;
+      if (damageModel.enabled !== prev) damageModel.setEnabled(prev);
+    }
+    return damageModel.enabled;
+  }
+
+  // ---- the run in flight -----------------------------------------------------------------------
+
+  interface CareerRunResult {
+    score?: number | null; won?: boolean; timeMs?: number;
+    damage?: string[]; dnf?: boolean; note?: string;
+  }
+  interface CareerRunCtx {
+    day?: number; round?: number; trackId?: string; trackName?: string; playerPos?: number; field?: number;
+  }
+  interface CareerPending {
+    kind: 'skills' | 'freestyle' | 'racing';
+    resolve: (r: CareerRunResult) => void;
+    /** The damage bitmask when the run started: only what FAILS after it is reported. */
+    damageBase: number;
+    done: boolean;
+  }
+  /** The competition the career overlay is waiting on (one at a time). */
+  let careerPending: CareerPending | null = null;
+  /** The overlay's api (`{ open, close, isOpen, refresh }`) once src/careerUi.ts has been created. */
+  let careerUiApi: any = null;
+
+  /** The career's name for the player — his TEAM NAME — on the scorecard and the race HUD. */
+  function careerDriverName(): string {
+    try {
+      const pv: any = career.playerView();
+      const n = String(pv?.teamName || '').trim();
+      if (n) return n.slice(0, 14).toUpperCase();
+    } catch { /* no career loaded */ }
+    return 'YOU';
+  }
+
+  /** What FAILED during this competition: the mask diff, by name (the shape reportDamage wants). */
+  function careerRunDamage(base: number): string[] {
+    try { return failedSubsystems(damageModel.failed() & ~base); } catch { return []; }
+  }
+
+  /**
+   * Close the career run in flight: put the game back in a neutral state — a fresh truck on the
+   * start line, the damage model zeroed for the next competition, the player's own damage setting
+   * restored, the menu shut, the career flag off — and hand the result to the waiting hook.
+   */
+  function settleCareerRun(r: CareerRunResult): void {
+    const p = careerPending;
+    if (!p || p.done) return;
+    p.done = true;
+    careerPending = null;
+    try { game.careerMode = false; } catch { /* ignore */ }
+    try { game.raceMode = false; } catch { /* ignore */ }
+    try { if (game.skillsMode) game.leaveSkills(); } catch { /* ignore */ }
+    if (game.phase !== 'menu') game.phase = 'menu';
+    forceCareerDamage(false);        // the SETTINGS switch goes back to what the player had
+    resetTruck();                    // start line + a fresh truck (damage zeroed, 4-link straight)
+    ui.showMenu(false);              // the career overlay is the screen, never the menu
+    p.resolve(r);
+  }
+
+  /**
+   * A career skills / freestyle run reached the flag: score it from the judgement the Game just
+   * produced. `qualified` is the game's own rule (30 s minimum for freestyle, 30 s for skills) —
+   * an unqualified run is NO SCORE (`score: null` → the career scores it last), and a skills run
+   * that rolled over keeps whatever it accrued above the minimum.
+   */
+  function careerRunFromJudgement(): boolean {
+    const p = careerPending;
+    const res = game.lastResult;
+    if (!p || p.done || p.kind === 'racing' || !res) return false;
+    const j: any = res.judgement || null;
+    const total = j ? Number(j.total) : NaN;
+    const scored = !!j && j.qualified === true && Number.isFinite(total);
+    const score = scored ? Math.round(total * 10) / 10 : null;
+    settleCareerRun({
+      score,
+      damage: careerRunDamage(p.damageBase),
+      // a skills / freestyle competition is never a "did not finish": a no-score run is `score:
+      // null`, which the career engine scores as last place behind every scored truck
+      dnf: false,
+      note: scored ? '' : String((j && j.noScore) || res.detail || 'no score'),
+    });
+    return true;
+  }
+  careerOnRunEnd = () => careerRunFromJudgement();
+
+  /** CAREER 'racing': ONE heat of the two-lane race against the opponent the engine drew. */
+  async function careerStartRaceHeat(ctx: CareerRunCtx, p: CareerPending): Promise<void> {
+    if (!trackCanRace(loadedTrackId())) {
+      settleCareerRun({
+        won: false, dnf: true, damage: [], note: 'no racing course on this track — the round is lost',
+      });
+      return;
+    }
+    let opp: any = null;
+    let roundName = '';
+    try {
+      const b = career.bracket();
+      opp = b?.opponent ?? null;
+      roundName = String(b?.roundName || '');
+    } catch { /* no bracket (the caller may be driving the hooks directly) */ }
+    // the heat's result arrives here, once (Race.endHeat), before the heat is torn down
+    race.onCareerFinish = (r) => {
+      const cur = careerPending;
+      if (!cur || cur.kind !== 'racing' || cur.done) return;
+      const damage = careerRunDamage(cur.damageBase);
+      race.stopCareerHeat();          // race mode off WITHOUT the menu coming up behind the career
+      settleCareerRun({
+        won: r.won,
+        timeMs: r.timeMs != null ? Math.round(r.timeMs * 1000) : undefined,
+        damage,
+        dnf: r.dnf,                    // no time = a lost round (the career scores it last)
+        note: r.dnf ? 'no time — did not finish the heat' : '',
+      });
+    };
+    ui.showMenu(false);
+    ui.hideScorecard();
+    requestViewportSync('career-race');
+    const res = await race.startCareerHeat({
+      truckId: opp?.truckId ?? null,
+      name: opp?.truckName || opp?.driver || 'Opponent',
+      driver: opp?.driver || '',
+      rating: Number(opp?.rating ?? 0.5),
+      label: roundName || `ROUND ${Math.max(1, Number(ctx?.round) || 1)}`,
+      driverName: careerDriverName(),
+    });
+    if (!res.ok) {
+      race.onCareerFinish = null;
+      settleCareerRun({
+        won: false, dnf: true, damage: [], note: res.error || 'the race could not start',
+      });
+    }
+    void p;
+  }
+
+  /**
+   * `runCompetition(kind, ctx)` — ONE real competition. Nothing here is scripted or simulated: the
+   * player drives the run, and the hook resolves when the flag drops.
+   *
+   *   'skills'     60 s 2-Wheel Skills (game.startSkills) → score is the skills judges' /30
+   *   'freestyle'  the judged 2:00 freestyle (game.beginEvent) → score is the 3-judge /30
+   *   'racing'     one heat of the two-lane race against ctx.round's opponent → won + timeMs
+   *
+   * `damage` is the list of subsystems that FAILED during this competition (a mask diff against
+   * the moment it started) and is handed to the UI, which reports it to `career.reportDamage()`.
+   */
+  function careerRunCompetition(kind: 'skills' | 'freestyle' | 'racing', ctx: CareerRunCtx = {}): Promise<CareerRunResult> {
+    // only the three competitions exist: anything else is refused here rather than silently run
+    // as one of them (the career engine would survive it, the player would not)
+    if (kind !== 'skills' && kind !== 'freestyle' && kind !== 'racing') {
+      console.warn(`[career] unknown competition kind '${String(kind)}'`);
+      return Promise.resolve({ score: null, dnf: true, note: `unknown competition '${String(kind)}'` });
+    }
+    // one competition at a time: a second call supersedes a stale one rather than hanging it
+    if (careerPending) {
+      const stale = careerPending;
+      stale.done = true;
+      careerPending = null;
+      try { race.onCareerFinish = null; if (stale.kind === 'racing') race.stopCareerHeat(); } catch { /* ignore */ }
+      stale.resolve({ score: null, dnf: true, note: 'superseded by the next competition' });
+    }
+    // THE TRACK: the hook loads its own venue. If this page is built on another level the switch
+    // is a reload and this promise dies with the page (see CAREER RESUME).
+    const want = careerEventTrack(ctx?.trackId ?? null);
+    if (want.switched) {
+      careerSwitchTrack(want, ctx?.trackName, kind);
+      return new Promise<CareerRunResult>(() => { /* the page is going away */ });
+    }
+    return new Promise<CareerRunResult>((resolve) => {
+      const k: 'skills' | 'freestyle' | 'racing' = kind === 'racing' ? 'racing' : kind === 'freestyle' ? 'freestyle' : 'skills';
+      // the career's own rule: mechanical damage is ON for the run (restored when it ends)
+      forceCareerDamage(true);
+      // sound, exactly like the menu's own beginRun(): the graph is started/resumed so the player
+      // hears the truck in his competition (a probe that never made a gesture still gets no sound —
+      // the context stays locked, and the mute flag is honoured)
+      try { audio.start(); audio.resume(); } catch { /* audio is optional */ }
+      const pending: CareerPending = {
+        kind: k, resolve, damageBase: damageModel.failed(), done: false,
+      };
+      careerPending = pending;
+      ui.hideScorecard();
+      if (k === 'racing') { void careerStartRaceHeat(ctx ?? {}, pending); return; }
+      // skills / freestyle: the SAME Game machine the menu uses, with the menu and the scorecard
+      // out of the way. The 3-2-1 countdown runs for real and the clock is the player's.
+      ui.showMenu(false);
+      requestViewportSync(k === 'skills' ? 'career-skills' : 'career-freestyle');
+      resetTruck();
+      const name = careerDriverName();
+      game.careerMode = true;          // the career engine owns this score, not the local table
+      if (k === 'skills') game.startSkills(name, false);
+      else game.beginEvent([name], false);
+    });
+  }
+
+  /**
+   * `loadTrack(trackId, trackName)` — put the page on the level this career event runs on. Nothing
+   * to do when it is already the level in memory; otherwise ONE reload and the career overlay
+   * re-opens itself (CAREER RESUME above). Synchronous when no switch is needed.
+   */
+  function careerLoadTrack(trackId: string, trackName: string): Promise<void> | void {
+    const want = careerEventTrack(trackId);
+    if (!want.switched) return;
+    careerSwitchTrack(want, trackName);
+    return new Promise<void>(() => { /* the reload is the load */ });
+  }
+
+  /**
+   * `onClose()` — the overlay closed: hand the game back to the normal menu. A competition that
+   * somehow outlived the overlay is settled as a DNS so no hook is left hanging, the damage
+   * override is released, and the truck goes back on the start line.
+   */
+  function careerOnClose(): void {
+    const p = careerPending;
+    if (p && !p.done) {
+      p.done = true;
+      careerPending = null;
+      try { race.onCareerFinish = null; if (p.kind === 'racing') race.stopCareerHeat(); } catch { /* ignore */ }
+      p.resolve({ score: null, dnf: true, note: 'the career screen was closed' });
+    }
+    forceCareerDamage(false);
+    try { game.careerMode = false; game.raceMode = false; if (game.skillsMode) game.leaveSkills(); } catch { /* ignore */ }
+    game.phase = 'menu';
+    resetTruck();
+    ui.showMenu(true);
+    requestViewportSync('career-close');
+  }
+
+  const careerHooks = {
+    runCompetition: careerRunCompetition,
+    loadTrack: careerLoadTrack,
+    onClose: careerOnClose,
+  };
+  (window as any).__CAREER_HOOKS = {
+    ...careerHooks,
+    /** The note the previous boot left (a track switch in flight), until it is consumed. */
+    resumeNote: () => careerResume,
+    /** The track decision for a career track id WITHOUT switching (headless checks). */
+    eventTrack: (id: string | null) => careerEventTrack(id),
+    loadedTrackId: () => loadedTrackId(),
+    trackCanRace: (id: string) => trackCanRace(id),
+    /** What `career.setTrackIndex()` bound at boot ({ bound, unbound } venue ids), or null. */
+    trackBinding: () => careerTrackBinding,
+    /** The index rows the page loaded (id / name / racing). */
+    trackRows: () => trackRows.map((r) => ({ id: r.id, name: r.name, racing: !!r.racing })),
+    /** The competition in flight (its kind and the damage mask it started from), or null. */
+    pending: () => (careerPending ? { kind: careerPending.kind, damageBase: careerPending.damageBase } : null),
+    /** The damage override exactly as a career run applies it (for the SETTINGS A/B). */
+    forceDamage: (on: boolean) => forceCareerDamage(!!on),
+    damageOverride: () => ({ forced: careerDamagePrev, enabled: damageModel.enabled }),
+    /** The failed-subsystem names for a mask (default: the live mask) — what a run reports. */
+    failedNames: (mask?: number) => failedSubsystems(mask === undefined ? damageModel.failed() : mask),
+    /** The career overlay's api (`{ open, close, isOpen, refresh }`), once it exists. */
+    ui: () => careerUiApi,
+    /** Re-open the career overlay now (the same path the reload-resume takes). */
+    open: () => { try { careerUiApi?.open?.(); return true; } catch { return false; } },
+    close: () => { try { careerUiApi?.close?.(); return true; } catch { return false; } },
+  };
+  try { (window as any).__MJ.career = careerHooks; } catch { /* the handle is always there by now */ }
+
+  // ---- the career overlay itself (src/careerUi.ts) ---------------------------------------------
+  // Loaded the same optional way as the garage / tuning panel (import.meta.glob in loadSibling),
+  // so a build without src/careerUi.ts still boots and plays single-player. When this boot
+  // followed a career track switch, the overlay is created and OPENED again (CAREER RESUME).
+  /** Re-open the career overlay after a track-switch reload. Returns true when it opened. */
+  function resumeCareerAfterReload(why: string): boolean {
+    const note = careerResume;
+    if (!note) return false;
+    let ok = false;
+    try {
+      if (careerUiApi && typeof careerUiApi.open === 'function') { careerUiApi.open(); ok = true; }
+    } catch (e) { console.warn('[career] could not re-open the career overlay', e); }
+    if (ok) careerResume = null;
+    // anything else listening (the overlay keeps its own state; this is the belt to the braces)
+    try { window.dispatchEvent(new CustomEvent('mj-career-resume', { detail: { ...note, why } })); } catch { /* ignore */ }
+    console.info(`[career] resumed after the ${note.trackId} track switch (${why}, overlay ${ok ? 'open' : 'NOT opened'})`);
+    return ok;
+  }
+  async function wireCareerUi(): Promise<void> {
+    const mod = await loadSibling('careerUi');
+    const create = mod?.createCareerUi;
+    if (typeof create !== 'function') {
+      if (careerResume) console.warn('[career] src/careerUi.ts is not in this build — the running event stays in the save');
+      return;
+    }
+    try { careerUiApi = create(careerHooks) ?? null; } catch (e) { console.warn('[career] the career overlay did not initialise', e); return; }
+    if (careerResume) resumeCareerAfterReload('reload');
+  }
+
+  /** Is the career overlay on screen? (src/careerUi.ts owns `window.__CAREER_UI`.) */
+  function careerUiOpen(): boolean {
+    try { return (window as any).__CAREER_UI?.isOpen?.() === true; } catch { return false; }
+  }
+  // THE CAREER LOCK: while a career competition owns the game the menu cannot start a run —
+  // no practice, no fresh event, no re-run of a competition that is already in the books.
+  careerMenuBlock = () => {
+    if (careerPending) return 'a career competition is on the screen — finish it first';
+    if (careerUiOpen()) return 'CAREER is open — close it to play single-player';
+    return '';
+  };
+
   // ---------- debug / verification handle ----------
   (window as any).__MJ = {
     THREE, scene, camera, renderer, ctx, truck, inputs, game, ui, arena, quality, probe, dust,
@@ -3596,6 +4098,11 @@ vec3 mjFinite3( vec3 c ) {
     damage: {
       /** Full snapshot: wear per subsystem, stages, counters, lever positions, failed bitmask. */
       state() { return damageModel.state(); },
+      /** The failed-subsystem bitmask (`DAMAGE.bits`) and its names — what a career run reports. */
+      failed() { return damageModel.failed(); },
+      failedNames() { return failedSubsystems(damageModel.failed()); },
+      /** Names for any mask (the career's per-competition diff: `after & ~before`). */
+      names(mask: number) { return failedSubsystems(mask); },
       /** Zero every wear value and counter (a fresh truck — also straightens a bent 4-link). */
       reset() { damageModel.reset(); return damageModel.state(); },
       /** The SETTINGS switch: persists to localStorage `mj-damage-v1`; OFF = a new truck always. */
@@ -3800,13 +4307,14 @@ vec3 mjFinite3( vec3 c ) {
       return {
         available: {
           tuning: present('tuning'), tuningUi: present('tuningUi'),
-          garage: present('garage'), trucks: present('trucks'),
+          garage: present('garage'), trucks: present('trucks'), careerUi: present('careerUi'),
         },
         loaded: {
           tuning: siblingModules.get(SIBLING.tuning) != null,
           tuningUi: siblingModules.get(SIBLING.tuningUi) != null,
           garage: siblingModules.get(SIBLING.garage) != null,
           trucks: siblingModules.get(SIBLING.trucks) != null,
+          careerUi: siblingModules.get(SIBLING.careerUi) != null,
         },
         tuningStoreAttached: tuningStore != null,
         garageOpen,
@@ -3916,6 +4424,11 @@ vec3 mjFinite3( vec3 c ) {
   // MULTIPLAYER: a pairing saved in sessionStorage means this page load was a track switch (the
   // guest following the host onto its track) or a tab restore — rejoin the same room.
   try { netplay.resume(); } catch (e) { console.warn('[net] could not resume the room', e); }
+
+  // CAREER: build the overlay (src/careerUi.ts) now that the splash is down and the menu is live,
+  // and — when this boot followed a career track switch — RE-OPEN it on the running event (see
+  // CAREER RESUME above). Never awaited: a slow or missing module must not hold the first frame.
+  void wireCareerUi().catch((e) => console.warn('[career] overlay wiring failed', e));
 
   frame();
   // The splash is down and the menu is live: from here on nothing is on the critical path, so the

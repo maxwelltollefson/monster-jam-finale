@@ -454,6 +454,21 @@ export interface BracketTruck {
   isPlayer: boolean;
 }
 
+/**
+ * What a CAREER heat reports (`Race.onCareerFinish`): the career engine only needs who won and the
+ * player's measured time (`timeMs` is ms — `career.submitRaceRound(won, timeMs)`). A heat the
+ * player never finished (rollover on the line, the 150 s timeout, the grace after the AI is home)
+ * is reported with `timeMs: null` and `dnf: true`, which the career scores as a lost round.
+ */
+export interface CareerHeatResult {
+  won: boolean;
+  /** The player's heat time in SECONDS, or null when they did not finish. */
+  timeMs: number | null;
+  /** The AI's heat time in seconds, or null. */
+  aiTimeMs: number | null;
+  dnf: boolean;
+}
+
 export interface BracketHeat {
   a: number;                 // slot index in `trucks` (-1 = not decided yet)
   b: number;
@@ -780,6 +795,12 @@ export class Race {
   private netReported = false;
   /** netplay calls this with the local finish time, or null for a DNF / timeout. */
   onNetFinish: ((time: number | null) => void) | null = null;
+  /**
+   * CAREER (src/main.ts): one heat against the career engine's opponent, reported when it ends.
+   * Set by main.ts's `runCompetition('racing')`, consumed once by `endHeat()`, cleared by
+   * `stopCareerHeat()` — always null in single-player, so the menu's bracket is untouched.
+   */
+  onCareerFinish: ((r: CareerHeatResult) => void) | null = null;
   /** True when netplay owns the second truck's transform (the ghost is not ours to interpolate). */
   private externalGhost = false;
 
@@ -902,6 +923,15 @@ export class Race {
 
   /** End race mode completely: park the AI truck, drop the HUD, let freestyle have the game back. */
   exit(): void {
+    this.teardown();
+    this.h.exitToMenu?.();
+  }
+
+  /**
+   * The race's own state off and the AI truck parked, WITHOUT touching the menu — `exit()` is the
+   * menu's way out (it also calls `exitToMenu`), `stopCareerHeat()` is the career's.
+   */
+  private teardown(): void {
     this.active = false;
     this.phase = 'idle';
     this.netMode = false;
@@ -914,7 +944,76 @@ export class Race {
     this.hud.showBracket(null);
     this.h.game.raceMode = false;
     if (this.h.game.phase === 'countdown' || this.h.game.phase === 'running') this.h.game.phase = 'menu';
-    this.h.exitToMenu?.();
+  }
+
+  // ------------------------------------------------------------------ CAREER heat ---
+
+  /**
+   * CAREER MODE (src/main.ts's `runCompetition('racing')`): ONE heat of this two-lane race, against
+   * the opponent the career engine drew for the round. The career owns the bracket, the round and
+   * the opponent, so nothing here builds a bracket of its own: `this.bracket` stays null, which is
+   * also why a finished heat opens no bracket overlay, saves no bracket and resumes nothing.
+   *
+   * The AI truck wears the opponent's truck when the catalogue has that body (`mountOpponent()`,
+   * the same body-swap path the net ghost uses); an id this build has no body for keeps the truck
+   * that is already mounted and the heat is still run, labelled with the opponent's name.
+   *
+   * Resolves once both trucks are on the grid and the 3-2-1 is running — the result arrives
+   * through `onCareerFinish` when the heat ends (a DNF or the timeout is `dnf: true`, a lost round).
+   */
+  async startCareerHeat(opts: {
+    truckId?: string | null; name?: string; driver?: string; rating?: number;
+    /** Banner label, e.g. 'QUARTERFINALS' (the career round the heat belongs to). */
+    label?: string;
+    /** The name on the HUD / in the game's `drivers` (the career team name). */
+    driverName?: string;
+  } = {}): Promise<{ ok: boolean; error?: string; layout?: RaceLayout | null }> {
+    const trackId = this.h.trackId;
+    let layout: RaceLayout | null = null;
+    try {
+      layout = await resolveRacingLayout(trackId, this.h.track);
+    } catch (e) {
+      return { ok: false, error: String(e), layout: null };
+    }
+    // a career heat is only ever run on an AUTHORED course: the derived sprint is not a race
+    if (!layout || layout.method !== 'authored') {
+      return { ok: false, error: `no authored racing course on ${trackId}`, layout: layout ?? null };
+    }
+    this.layout = layout;
+    this.lanes = buildLaneRuns(layout);
+    this.buildGuidance();
+    this.catalog = await this.loadCatalog();
+    // the career engine owns the bracket: this heat has none of its own (see the header note)
+    this.bracket = null;
+    this.netMode = false;
+    this.externalGhost = false;
+    this.active = true;
+    this.h.game.raceMode = true;
+    this.ensureAi();
+    // The career's rating is a 0..1 roster strength; the race AI is driven at 0.80..1.14 of the
+    // base top speed, so the two scales are mapped onto each other here — a 0.33 arena rookie
+    // drives at 0.91, a 0.94 stadium headliner at 1.16, i.e. inside the band the menu bracket seeds.
+    const cr = Number.isFinite(opts.rating as number) ? Number(opts.rating) : 0.5;
+    const rating = clamp(0.78 + 0.40 * cr, 0.7, 1.3);
+    const opp: BracketTruck = {
+      id: String(opts.truckId || ''),
+      name: String(opts.name || opts.driver || 'Opponent'),
+      driver: String(opts.driver || ''),
+      rating, isPlayer: false,
+    };
+    const label = String(opts.label || 'CAREER HEAT');
+    await this.armHeat(opp, `${label} · ${opp.name}`, label, String(opts.driverName || 'You'));
+    // armHeat clears the latch (the menu bracket wants its overlay): a career heat never opens it
+    this.bracketShown = true;
+    return { ok: true, layout };
+  }
+
+  /** Leave a career heat: race mode off, AI parked, HUD away, and the MENU stays shut — the career
+   *  overlay owns the screen (`exit()` is the menu's own way out and would show it). */
+  stopCareerHeat(): void {
+    this.onCareerFinish = null;
+    this.bracket = null;
+    this.teardown();
   }
 
   /** Start the heat for the current bracket round (the player's heat). */
@@ -951,7 +1050,18 @@ export class Race {
     const heat = round.heats[heatIdx];
     const oppSlot = heat.a === b.playerSlot ? heat.b : heat.a;
     const opp = b.trucks[oppSlot] ?? null;
-    this.heatLabel = `${round.name} · HEAT ${heatIdx + 1}`;
+    await this.armHeat(opp, `${round.name} · HEAT ${heatIdx + 1}`, round?.name ?? '', 'You');
+  }
+
+  /**
+   * ARM ONE HEAT: the shared half of `startHeat()` (the menu bracket) and `startCareerHeat()` (one
+   * heat for the career mode) — the clocks, the runners, the grid, the AI driver and its pace, the
+   * start lights and the guidance. `opp` is who the AI truck is (its rating sets its top speed and
+   * its body is mounted by `mountOpponent`); `driverName` is the name on the HUD.
+   */
+  private async armHeat(opp: BracketTruck | null, label: string, roundName: string, driverName: string): Promise<void> {
+    this.heatLabel = label;
+    this.roundName = roundName;
     this.playerTime = null;
     this.aiTime = null;
     this.winner = null;
@@ -992,7 +1102,7 @@ export class Race {
     this.diag.endT = 0;
     // the 3-2-1 lights: the Game's own countdown machine, held until GO by `raceMode`
     this.h.game.raceMode = true;
-    this.h.game.beginEvent(['You'], false);
+    this.h.game.beginEvent([driverName], false);
     this.hud.setVisible(true);
     this.hud.showBracket(null);
     // the guidance comes up with the lights, so the player can read the lane while they wait
@@ -1920,6 +2030,14 @@ export class Race {
       this.winner === 'player' ? 'win' : 'lose',
     );
     if (this.winner === 'player') this.h.onWin?.(); else this.h.onLose?.();
+    // CAREER: a career heat is reported once, to the hook that started it. A DNF (no time for the
+    // player) is `dnf: true` — the career scores that as a lost round.
+    const careerReport = this.onCareerFinish;
+    if (careerReport) {
+      this.onCareerFinish = null;
+      try { careerReport({ won: this.winner === 'player', timeMs: pt, aiTimeMs: at, dnf: pt == null }); }
+      catch (e) { console.warn('[race] career heat report failed', e); }
+    }
   }
 
   /** Open the bracket overlay (once the FINISH banner has had its moment). */
