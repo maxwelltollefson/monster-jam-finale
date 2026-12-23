@@ -57,7 +57,15 @@ DEFAULT_OUT = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~"
 
 RACING_TRACKS = ("allegiant-2026-racing", "world-finals-25-racing",
                  "mj-detroit-2022-racing", "atlanta-2009-racing",
-                 "atlanta-25-freestyle", "las-vegas-fs-mania")
+                 "atlanta-25-freestyle", "las-vegas-fs-mania",
+                 # the 2026 arena batch: Sunrise's Racing layout carries no DragTriggers at all, so
+                 # it has no derived course to fall back on — this authored oval IS its course.
+                 "sunrise-2026-racing",
+                 # the four Winter Mayhem Tour city arenas: the derived loops were undrivable
+                 # (sub-3 m corners, one lane 30 m against the other's 103 m), so each is an
+                 # authored two-lane straight sprint on its longest clean flat lane.
+                 "wmt-fargo-2026-racing", "wmt-nashville-2026-racing",
+                 "wmt-albuquerque-2026-racing", "wmt-tacoma-2026-racing")
 
 # --------------------------------------------------------------------------- terrain grid
 
@@ -841,6 +849,112 @@ def heading_of(a, b) -> float:
 # reproduces the same field.
 
 LAYOUTS = {
+    # ------------------------------------------------------------------ the 2026 arena batch
+    # Sunrise 2026 Racing: the arena floor is a 97 x 35.5 m pad with ONE sculpted island (x -11..14,
+    # z -105.5..-86.5, up to 1.98 m) in the middle and 8 m of flat apron either side of it. The
+    # level paints its own racing surface around that island (BM_Dirt_Track ribbons 6 m wide,
+    # x -26..33 / z -111..-82.3), so the course is a stadium oval that laps the island on the flat
+    # apron: dead-flat lanes (along-path grade 0.000), 9.1 m minimum radius, 160 m lap.
+    "sunrise-2026-racing": {
+        "lane_mode": "offset",
+        "lane_width": 6.0,
+        "pose": (0.0, -109.6, 90.0),
+        "lane_offsets": (-3.0, 3.0),
+        # east along the start straight (z = -109.6) -> 13.6 m radius sweeper round the east end
+        # -> west along the back straight (z = -82.4) -> 13.6 m sweeper round the west end ->
+        # east again to the FINISH 18 m short of the start line.
+        "cmds": [("S", 28.0), ("T", -180.0, 13.6), ("S", 56.0), ("T", -180.0, 13.6), ("S", 10.0)],
+        "finish_line": {"a": [-18.0, -112.6], "b": [-18.0, -106.6], "headingDeg": 90.0, "width": 16.0},
+        "meta": True,
+        "grade_report": True,
+        "route": "Sunrise2026 (the zip's RACING layout - info.json: 'Sunrise, FL - Racing - 2026 "
+                 "Custom') has NO DragTriggers group at all, so nothing can be derived: its own "
+                 "racing surface is the two BM_Dirt_Track / BM_Dirt_Smooth ribbon bands that lap "
+                 "the sculpted island. The course is authored as that loop: a 56 m start straight "
+                 "at z = -109.6 heading east (lane 0 at z = -106.6, lane 1 at z = -112.6, 6 m "
+                 "apart), a 13.6 m radius sweeper round the east end (apex x = 41.6), the back "
+                 "straight west at z = -82.4, a 13.6 m sweeper round the west end (apex x = -41.6) "
+                 "and the FINISH at x = -18, 18 m short of the start line. The island (the 8-pack "
+                 "blue ramp, tires, pipes and one crush car) stays in the infield. Both lanes are "
+                 "flat to the centimetre (along-path grade 0.000, cross-slope 0.198 at one waypoint "
+                 "on the island's skirt), min radius 9.12 m against the truck's 5.32 m lock, and "
+                 "the lanes sit 0.9 m inside the imported heightmap edge - the same rim the level's "
+                 "own paint runs to (ribbons reach z -112.2 / -80.5).",
+    },
+    # ------------------------------------------------------------------ the WMT 2026 city arenas
+    # Four tight indoor arenas (Fargo's floor is a 82 x 130 m raised plateau with 3.5 m of relief,
+    # the other three are 57-64 m deep with a sculpted infield of 0.5-1.75 m mounds). A stadium
+    # oval does NOT fit any of them: a grid search over every oval the terrain allows found no
+    # candidate with positive prop clearance (measured: best clearances -0.96 m at Nashville,
+    # -0.23 m at Tacoma - the lanes run through the 8-pack ramps and the tech-official posts).
+    # What DOES fit, and what the runtime itself fell back to on Tacoma
+    # (`straight-sprint-long-axis`), is a two-lane straight sprint: hence `lane_mode: offset`, one
+    # straight `cmds: [("S", len)]`, lanes 6 m apart. Each sprint below is the LONGEST straight
+    # pair found inside the level's flat, prop-clear dirt (full sweep of both axes, 2 m steps).
+    "wmt-fargo-2026-racing": {
+        "lane_mode": "offset",
+        "lane_width": 6.0,
+        "pose": (61.5, -13.0, 0.0),
+        "lane_offsets": (-3.0, 3.0),
+        "cmds": [("S", 78.0)],
+        "finish_line": {"a": [58.5, 65.0], "b": [64.5, 65.0], "headingDeg": 0.0, "width": 16.0},
+        "meta": True,
+        "grade_report": True,
+        "route": "WMTFargo2026R is a prop-dense indoor arena: the imported floor is a raised "
+                 "plateau (up to 3.52 m) carrying 136 prop placements and 24 spawned vehicles, and "
+                 "its derived Dijkstra lanes kinked down to 1.12 m radius. Authored instead as the "
+                 "longest clean two-lane sprint on the plateau: north along z from (61.5, -13) to "
+                 "(61.5, 65), lanes at x = 58.5 and x = 64.5, 78 m, dead flat along the path "
+                 "(climb 0.000, cross-slope 0.000), 3.1 m clear of the nearest obstacle, 9.5 m "
+                 "inside the heightmap edge. AI lap measured in game: 6.35 s, 0 respots, upY 0.99.",
+    },
+    "wmt-nashville-2026-racing": {
+        "lane_mode": "offset",
+        "lane_width": 6.0,
+        "pose": (-20.5, -28.0, 0.0),
+        "lane_offsets": (-3.0, 3.0),
+        "cmds": [("S", 48.0)],
+        "finish_line": {"a": [-23.5, 20.0], "b": [-17.5, 20.0], "headingDeg": 0.0, "width": 16.0},
+        "meta": True,
+        "grade_report": True,
+        "route": "WMTNashville2026R: the derived loop could not be driven - the AI oscillated "
+                 "s 11 -> 41 -> 12 -> 39 m, rolled over at t 22 s (upY 0.0), respotted, and never "
+                 "finished a 68.5 m lap in 40 s. Its lanes kinked to 0.64 m radius. Authored as a "
+                 "sprint on the wide flat apron WEST of the ramp complex: north along z from "
+                 "(-20.5, -28) to (-20.5, 20), lanes at x = -23.5 and x = -17.5, 48 m, dead flat "
+                 "(climb 0.000, cross-slope 0.000), 5.9-7.8 m clear of every prop. The finish line "
+                 "is 4.5 m inside the heightmap edge: a longer sprint put it 1.5 m from the rim, "
+                 "where the AI reached z 22.2 of 23.5, stopped, reversed and never crossed.",
+    },
+    "wmt-albuquerque-2026-racing": {
+        "lane_mode": "offset",
+        "lane_width": 6.0,
+        "pose": (9.5, 55.5, 90.0),
+        "lane_offsets": (-3.0, 3.0),
+        "cmds": [("S", 40.0)],
+        "finish_line": {"a": [49.5, 52.5], "b": [49.5, 58.5], "headingDeg": 90.0, "width": 16.0},
+        "meta": True,
+        "grade_report": True,
+        "route": "WMTAlbequerque2026R (Tingley Coliseum): 102 x 39.7 m of floor with the ramp "
+                 "complex filling the middle. Authored as the longest clean sprint: east along x "
+                 "from (9.5, 55.5) to (49.5, 55.5), lanes at z = 52.5 and z = 58.5, 40 m, flat "
+                 "(climb 0.000, cross-slope 0.001), 3.9-4.2 m clear, 7 m inside the heightmap edge.",
+    },
+    "wmt-tacoma-2026-racing": {
+        "lane_mode": "offset",
+        "lane_width": 6.0,
+        "pose": (68.0, -18.0, 0.0),
+        "lane_offsets": (-3.0, 3.0),
+        "cmds": [("S", 58.0)],
+        "finish_line": {"a": [65.0, 40.0], "b": [71.0, 40.0], "headingDeg": 0.0, "width": 16.0},
+        "meta": True,
+        "grade_report": True,
+        "route": "WMTTacoma2026R (Tacoma Dome): 116 x 64 m of floor, 92 obstacle boxes and a "
+                 "derived lane pair whose two lanes were 102.6 m and 30.8 m long (not a pair at "
+                 "all) with 0.77 m radius kinks. Authored as the long clean sprint on the east "
+                 "apron the level leaves open: north along z from (68, -18) to (68, 40), lanes "
+                 "at x = 65 and x = 71, 58 m, flat to 5 cm, 3.7-4.8 m clear, 4.5 m inside the edge.",
+    },
     # ------------------------------------------------------------------ the 2026-12 batch
     # Four more tracks given an authored course. None of these levels has a startTrig gate, so
     # the grid is AUTHORED too: one course, two lanes side by side (`lane_mode: offset`) 6-7 m

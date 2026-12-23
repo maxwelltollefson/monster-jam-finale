@@ -1,0 +1,225 @@
+{
+ "id": "wmt-albuquerque-2026-freestyle",
+ "name": "WMT Albuquerque 2026 Freestyle",
+ "sourceZip": "WMT Albequerque 2026 Freestyle.zip",
+ "sourceLevel": "WMTAlbequerque2026F",
+ "importedAt": "2026-12-23T05:40:58",
+ "floorElevation": 40.0,
+ "cell": 0.5,
+ "cols": 216,
+ "rows": 93,
+ "bounds": {
+  "minX": -41.0,
+  "maxX": 66.5,
+  "minZ": 19.5,
+  "maxZ": 65.5
+ },
+ "spawn": {
+  "x": 12.5,
+  "y": 0.0,
+  "z": 42.5
+ },
+ "relief": {
+  "min": -0.101,
+  "max": 1.525
+ },
+ "terrainBlock": "levels/WMTAlbequerque2026F/main/MissionGroup/BaseAssets/items.level.json",
+ "squareSize": 0.125,
+ "maxHeight": 255.0,
+ "stadium": {
+  "cx": 12.75,
+  "cz": 42.5,
+  "a": 56.25,
+  "b": 25.5,
+  "n": 12,
+  "margin": 2.5,
+  "kind": "superellipse",
+  "generatedBy": "tools/import_track.py",
+  "note": "the arena builds this track's stadium from this block (src/stadium.ts): a superellipse that encloses the dirt footprint, with `margin` metres of apron between the dirt edge and the inner barrier."
+ },
+ "grid": {
+  "cell": 0.5,
+  "vertexBudget": 60000,
+  "cropSamples": [
+   1712,
+   2575,
+   1516,
+   1887
+  ],
+  "clamped": false
+ },
+ "counts": {
+  "props": 61,
+  "propModels": 13,
+  "vehicles": 8,
+  "decals": 148,
+  "decalTiles": 8
+ },
+ "report": {
+  "footprint": "619 of 623 ground-evidence points (decal nodes + vehicles + props on the floor), densest 8 m cluster",
+  "propsConverted": [
+   {
+    "model": "bm_lightstand2025",
+    "tris": 21594,
+    "sizeM": [
+     0.801,
+     1.812,
+     2.2
+    ],
+    "bytes": 916700
+   },
+   {
+    "model": "bm_lightstand2025falsestart_l",
+    "tris": 30,
+    "sizeM": [
+     0.0,
+     0.261,
+     0.913
+    ],
+    "bytes": 5704
+   },
+   {
+    "model": "bm_lightstand2025falsestart_r",
+    "tris": 30,
+    "sizeM": [
+     0.0,
+     0.261,
+     0.913
+    ],
+    "bytes": 5704
+   },
+   {
+    "model": "bm_lightstand2025prestage_l",
+    "tris": 10,
+    "sizeM": [
+     0.0,
+     0.261,
+     0.261
+    ],
+    "bytes": 3548
+   },
+   {
+    "model": "bm_lightstand2025prestage_r",
+    "tris": 10,
+    "sizeM": [
+     0.0,
+     0.261,
+     0.261
+    ],
+    "bytes": 3552
+   },
+   {
+    "model": "bm_lightstand2025redpassive",
+    "tris": 20,
+    "sizeM": [
+     0.0,
+     0.261,
+     0.583
+    ],
+    "bytes": 4628
+   },
+   {
+    "model": "bm_lightstand2025stage_l",
+    "tris": 10,
+    "sizeM": [
+     0.0,
+     0.261,
+     0.261
+    ],
+    "bytes": 3548
+   },
+   {
+    "model": "bm_lightstand2025stage_r",
+    "tris": 10,
+    "sizeM": [
+     0.0,
+     0.261,
+     0.261
+    ],
+    "bytes": 3548
+   },
+   {
+    "model": "bm_lightstand2025start_l",
+    "tris": 30,
+    "sizeM": [
+     0.0,
+     0.261,
+     0.913
+    ],
+    "bytes": 5696
+   },
+   {
+    "model": "bm_lightstand2025start_r",
+    "tris": 30,
+    "sizeM": [
+     0.0,
+     0.261,
+     0.913
+    ],
+    "bytes": 5700
+   },
+   {
+    "model": "mjlogoblackbanner",
+    "tris": 4,
+    "sizeM": [
+     0.01,
+     1.73,
+     5.317
+    ],
+    "bytes": 2212
+   },
+   {
+    "model": "techofficial",
+    "tris": 5902,
+    "sizeM": [
+     0.75,
+     2.018,
+     0.563
+    ],
+    "bytes": 235320
+   },
+   {
+    "model": "utv",
+    "tris": 8239,
+    "sizeM": [
+     1.818,
+     2.078,
+     3.278
+    ],
+    "bytes": 286616
+   }
+  ],
+  "propsFailed": [],
+  "art": [
+   {
+    "shape": "/levels/WMTAlbequerque2026F/art/assets/TingleyColiseum/TingleyColiseum.dae",
+    "status": "skipped: too large to convert",
+    "bytes": 66490865
+   },
+   {
+    "shape": "/levels/WMTAlbequerque2026F/art/background/BlankMap_Backdrop.dae",
+    "status": "16 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_3.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_2.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_3.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_2.dae",
+    "status": "missing from the archive"
+   }
+  ],
+  "decals": {
+   "ok": true,
+   "error": null
+  }
+ }
+}

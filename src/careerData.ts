@@ -14,9 +14,9 @@
  *   - POINTS         the real Monster Jam points scale per tier (see the table comment).
  *   - TIERS          field size, events per season, the World Finals qualification rule.
  *   - VENUES         arena / stadium / World Finals venues, each bound to the track ids in
- *                    `public/assets/tracks/index.json` (arena venues are the small arenas the
- *                    user is uploading — they carry `onDisk: false` until they land, and the
- *                    engine's calendar resolves them by `match` the moment they do).
+ *                    `public/assets/tracks/index.json`. All three tiers now name the ids of levels
+ *                    that exist on disk: the arena pool is Sunrise 2026 + the four Winter Mayhem
+ *                    Tour 2026 city arenas (freestyle / racing / — Sunrise only — skills levels).
  *   - START_BODIES   the blank bodies a new career picks from (the player types his own TEAM NAME
  *                    — he has no truck name and no team).
  *   - TITLE_DEFS     the cosmetic titles the engine can award.
@@ -327,28 +327,70 @@ export interface CareerVenue {
   onDisk: boolean;
   /**
    * Substrings matched against the live index (`id` / `name`, case-insensitive) to BIND a venue
-   * whose track has not landed yet. The small arenas are being uploaded by the user: the moment
-   * a level whose id or name contains one of these tokens shows up in the index, the venue binds
-   * to it and the arena calendar draws it.
+   * whose track ids are not known yet: `setTrackIndex()` falls back to these tokens for an arena
+   * venue with `onDisk: false`. No venue in the table needs them today — every arena venue names
+   * its ids outright — so they are the hook a future uploaded arena would use.
    */
   match?: string[];
   note?: string;
 }
 
 /**
- * ARENA VENUES — the small arenas (a few jumps, 8-truck field). None of these levels are in the
- * tracks index yet: `onDisk: false` and `match` holds the token the importer will produce. Until
- * one lands, the engine's `resolveVenue()` falls back to ARENA_FALLBACK_TRACK (documented there).
+ * ARENA VENUES — the small arenas (a few jumps, 8-truck field), bound to the levels the user
+ * uploaded: the Sunrise 2026 arena (racing / freestyle / TWS layouts) and the four Winter Mayhem
+ * Tour 2026 city arenas (Fargo, Nashville, Albuquerque, Tacoma), each with a freestyle level and
+ * a separate racing level that carries its own `racing.json`. Every id below is in
+ * `public/assets/tracks/index.json`, so the arena calendar runs on real levels and never reaches
+ * the ARENA_FALLBACK_TRACK bridge.
  */
 export const ARENA_VENUES: CareerVenue[] = [
-  { id: 'florence-civic-center', name: 'Florence Civic Center — Florence, SC',  city: 'Florence, SC',  tier: 'arena', fsTrackId: null, raceTrackId: null, onDisk: false, match: ['florence'], note: 'the small arena the user named first' },
-  { id: 'berglund-center',       name: 'Berglund Center — Roanoke, VA',         city: 'Roanoke, VA',   tier: 'arena', fsTrackId: null, raceTrackId: null, onDisk: false, match: ['berglund', 'roanoke'] },
-  { id: 'von-braun-center',      name: 'Von Braun Center — Huntsville, AL',     city: 'Huntsville, AL', tier: 'arena', fsTrackId: null, raceTrackId: null, onDisk: false, match: ['von-braun', 'vonbraun', 'huntsville'] },
-  { id: 'crown-coliseum',        name: 'Crown Coliseum — Fayetteville, NC',     city: 'Fayetteville, NC', tier: 'arena', fsTrackId: null, raceTrackId: null, onDisk: false, match: ['crown', 'fayetteville'] },
-  { id: 'macon-centreplex',      name: 'Macon Centreplex — Macon, GA',          city: 'Macon, GA',     tier: 'arena', fsTrackId: null, raceTrackId: null, onDisk: false, match: ['macon', 'centreplex'] },
-  { id: 'nutter-center',         name: 'Nutter Center — Dayton, OH',            city: 'Dayton, OH',    tier: 'arena', fsTrackId: null, raceTrackId: null, onDisk: false, match: ['nutter', 'dayton'] },
-  { id: 'cajundome',             name: 'Cajundome — Lafayette, LA',             city: 'Lafayette, LA', tier: 'arena', fsTrackId: null, raceTrackId: null, onDisk: false, match: ['cajundome', 'lafayette'] },
-  { id: 'dcu-center',            name: 'DCU Center — Worcester, MA',            city: 'Worcester, MA', tier: 'arena', fsTrackId: null, raceTrackId: null, onDisk: false, match: ['dcu', 'worcester'] },
+  {
+    id: 'sunrise-2026',
+    name: 'Sunrise 2026 — Amerant Bank Arena, Sunrise, FL',
+    city: 'Sunrise, FL',
+    tier: 'arena',
+    fsTrackId: 'sunrise-2026-freestyle',
+    raceTrackId: 'sunrise-2026-racing',
+    skillsTrackId: 'sunrise-2026-skills',
+    onDisk: true,
+    note: 'the only arena venue with its own Two-Wheel Skills level',
+  },
+  {
+    id: 'wmt-fargo-2026',
+    name: 'WMT Fargo 2026 — Fargodome, Fargo, ND',
+    city: 'Fargo, ND',
+    tier: 'arena',
+    fsTrackId: 'wmt-fargo-2026-freestyle',
+    raceTrackId: 'wmt-fargo-2026-racing',
+    onDisk: true,
+  },
+  {
+    id: 'wmt-nashville-2026',
+    name: 'WMT Nashville 2026 — Nashville, TN',
+    city: 'Nashville, TN',
+    tier: 'arena',
+    fsTrackId: 'wmt-nashville-2026-freestyle',
+    raceTrackId: 'wmt-nashville-2026-racing',
+    onDisk: true,
+  },
+  {
+    id: 'wmt-albuquerque-2026',
+    name: 'WMT Albuquerque 2026 — Tingley Coliseum, Albuquerque, NM',
+    city: 'Albuquerque, NM',
+    tier: 'arena',
+    fsTrackId: 'wmt-albuquerque-2026-freestyle',
+    raceTrackId: 'wmt-albuquerque-2026-racing',
+    onDisk: true,
+  },
+  {
+    id: 'wmt-tacoma-2026',
+    name: 'WMT Tacoma 2026 — Tacoma Dome, Tacoma, WA',
+    city: 'Tacoma, WA',
+    tier: 'arena',
+    fsTrackId: 'wmt-tacoma-2026-freestyle',
+    raceTrackId: 'wmt-tacoma-2026-racing',
+    onDisk: true,
+  },
 ];
 
 /**
@@ -394,9 +436,10 @@ export function venuesOfTier(tier: CareerTier): CareerVenue[] {
 }
 
 /**
- * What the UI should load when a venue's own track is not in the tracks index: the smallest
- * stadium layout on disk. This is a TEMPORARY bridge — the arena venues bind themselves to the
- * user's real arena levels the moment those appear (see `CareerVenue.match`).
+ * What the UI should load when an arena venue's own track is NOT in the tracks index: the smallest
+ * stadium layout on disk. Since the 2026 arena levels landed (Sunrise + the four WMT city arenas)
+ * every arena venue names its ids outright, so this bridge is unreachable for a live venue — it
+ * stays for a save whose calendar was drawn before those levels existed (`onDisk: false` entry).
  */
 export const ARENA_FALLBACK_TRACK = 'atlanta-2009-freestyle';
 

@@ -1,0 +1,9496 @@
+{
+ "frame": "beamng_xyz_zup -> three_xyz_yup: (x, z, -y)",
+ "floorElevation": 40.0,
+ "floorSource": "cli --floor",
+ "yawConvention": "Torque rotationMatrix is row-major; row0 = world image of local +X (the long axis of the MJTrackPropPack meshes). yawDeg = degrees(atan2(row0.y, row0.x)) in BeamNG XY, which equals three.js rotation.y under the (x, z, -y) mapping (positive yaw turns +X toward BeamNG +Y = three -Z). Missing/identity matrix -> 0.",
+ "source": {
+  "zip": "WMT Albequerque 2026 Freestyle.zip",
+  "level": "WMTAlbequerque2026F",
+  "groupPrefix": "levels/WMTAlbequerque2026F/main/MissionGroup/"
+ },
+ "propCount": 61,
+ "decalCount": 148,
+ "props": [
+  {
+   "id": "bm_lightstand2025redpassive",
+   "kind": "bm_lightstand2025redpassive",
+   "model": "bm_lightstand2025redpassive",
+   "pos": [
+    22.6233,
+    1.7069,
+    23.4588
+   ],
+   "yawDeg": 90.0,
+   "rot3": [
+    0.0,
+    0.0,
+    -1.0,
+    0.0,
+    1.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025RedPassive.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025redpassive.glb",
+   "collide": true,
+   "tris": 20,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.583
+   ]
+  },
+  {
+   "id": "bm_lightstand2025prestage_l",
+   "kind": "bm_lightstand2025prestage_l",
+   "model": "bm_lightstand2025prestage_l",
+   "pos": [
+    22.6233,
+    1.7069,
+    23.4588
+   ],
+   "yawDeg": 90.0,
+   "rot3": [
+    0.0,
+    0.0,
+    -1.0,
+    0.0,
+    1.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025prestage_l.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025prestage_r",
+   "kind": "bm_lightstand2025prestage_r",
+   "model": "bm_lightstand2025prestage_r",
+   "pos": [
+    22.6233,
+    1.7069,
+    23.4588
+   ],
+   "yawDeg": 90.0,
+   "rot3": [
+    0.0,
+    0.0,
+    -1.0,
+    0.0,
+    1.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025prestage_r.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025stage_r",
+   "kind": "bm_lightstand2025stage_r",
+   "model": "bm_lightstand2025stage_r",
+   "pos": [
+    22.6233,
+    1.7069,
+    23.4588
+   ],
+   "yawDeg": 90.0,
+   "rot3": [
+    0.0,
+    0.0,
+    -1.0,
+    0.0,
+    1.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025stage_r.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025stage_l",
+   "kind": "bm_lightstand2025stage_l",
+   "model": "bm_lightstand2025stage_l",
+   "pos": [
+    22.6233,
+    1.7069,
+    23.4588
+   ],
+   "yawDeg": 90.0,
+   "rot3": [
+    0.0,
+    0.0,
+    -1.0,
+    0.0,
+    1.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025stage_l.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025start_l",
+   "kind": "bm_lightstand2025start_l",
+   "model": "bm_lightstand2025start_l",
+   "pos": [
+    22.6233,
+    1.7069,
+    23.4588
+   ],
+   "yawDeg": 90.0,
+   "rot3": [
+    0.0,
+    0.0,
+    -1.0,
+    0.0,
+    1.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025start_l.glb",
+   "collide": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025start_r",
+   "kind": "bm_lightstand2025start_r",
+   "model": "bm_lightstand2025start_r",
+   "pos": [
+    22.6233,
+    1.7069,
+    23.4588
+   ],
+   "yawDeg": 90.0,
+   "rot3": [
+    0.0,
+    0.0,
+    -1.0,
+    0.0,
+    1.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025start_r.glb",
+   "collide": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025falsestart_r",
+   "kind": "bm_lightstand2025falsestart_r",
+   "model": "bm_lightstand2025falsestart_r",
+   "pos": [
+    22.6233,
+    1.7069,
+    23.4588
+   ],
+   "yawDeg": 90.0,
+   "rot3": [
+    0.0,
+    0.0,
+    -1.0,
+    0.0,
+    1.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025falsestart_r.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025falsestart_l",
+   "kind": "bm_lightstand2025falsestart_l",
+   "model": "bm_lightstand2025falsestart_l",
+   "pos": [
+    22.6233,
+    1.7069,
+    23.4588
+   ],
+   "yawDeg": 90.0,
+   "rot3": [
+    0.0,
+    0.0,
+    -1.0,
+    0.0,
+    1.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025falsestart_l.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025",
+   "kind": "bm_lightstand2025",
+   "model": "bm_lightstand2025",
+   "pos": [
+    22.6233,
+    1.7069,
+    23.4588
+   ],
+   "yawDeg": 90.0,
+   "rot3": [
+    0.0,
+    0.0,
+    -1.0,
+    0.0,
+    1.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025.glb",
+   "collide": true,
+   "tris": 21594,
+   "sizeM": [
+    0.801,
+    1.812,
+    2.2
+   ]
+  },
+  {
+   "id": "bm_lightstand2025redpassive",
+   "kind": "bm_lightstand2025redpassive",
+   "model": "bm_lightstand2025redpassive",
+   "pos": [
+    0.3854,
+    1.7059,
+    61.5124
+   ],
+   "yawDeg": -90.0,
+   "rot3": [
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    1.0,
+    0.0,
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025RedPassive.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025redpassive.glb",
+   "collide": true,
+   "tris": 20,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.583
+   ]
+  },
+  {
+   "id": "bm_lightstand2025prestage_l",
+   "kind": "bm_lightstand2025prestage_l",
+   "model": "bm_lightstand2025prestage_l",
+   "pos": [
+    0.3854,
+    1.7059,
+    61.5124
+   ],
+   "yawDeg": -90.0,
+   "rot3": [
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    1.0,
+    0.0,
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025prestage_l.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025prestage_r",
+   "kind": "bm_lightstand2025prestage_r",
+   "model": "bm_lightstand2025prestage_r",
+   "pos": [
+    0.3854,
+    1.7059,
+    61.5124
+   ],
+   "yawDeg": -90.0,
+   "rot3": [
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    1.0,
+    0.0,
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025prestage_r.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025stage_r",
+   "kind": "bm_lightstand2025stage_r",
+   "model": "bm_lightstand2025stage_r",
+   "pos": [
+    0.3854,
+    1.7059,
+    61.5124
+   ],
+   "yawDeg": -90.0,
+   "rot3": [
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    1.0,
+    0.0,
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025stage_r.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025stage_l",
+   "kind": "bm_lightstand2025stage_l",
+   "model": "bm_lightstand2025stage_l",
+   "pos": [
+    0.3854,
+    1.7059,
+    61.5124
+   ],
+   "yawDeg": -90.0,
+   "rot3": [
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    1.0,
+    0.0,
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025stage_l.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025start_l",
+   "kind": "bm_lightstand2025start_l",
+   "model": "bm_lightstand2025start_l",
+   "pos": [
+    0.3854,
+    1.7059,
+    61.5124
+   ],
+   "yawDeg": -90.0,
+   "rot3": [
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    1.0,
+    0.0,
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025start_l.glb",
+   "collide": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025start_r",
+   "kind": "bm_lightstand2025start_r",
+   "model": "bm_lightstand2025start_r",
+   "pos": [
+    0.3854,
+    1.7059,
+    61.5124
+   ],
+   "yawDeg": -90.0,
+   "rot3": [
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    1.0,
+    0.0,
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025start_r.glb",
+   "collide": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025falsestart_r",
+   "kind": "bm_lightstand2025falsestart_r",
+   "model": "bm_lightstand2025falsestart_r",
+   "pos": [
+    0.3854,
+    1.7059,
+    61.5124
+   ],
+   "yawDeg": -90.0,
+   "rot3": [
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    1.0,
+    0.0,
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025falsestart_r.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025falsestart_l",
+   "kind": "bm_lightstand2025falsestart_l",
+   "model": "bm_lightstand2025falsestart_l",
+   "pos": [
+    0.3854,
+    1.7059,
+    61.5124
+   ],
+   "yawDeg": -90.0,
+   "rot3": [
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    1.0,
+    0.0,
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025falsestart_l.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025",
+   "kind": "bm_lightstand2025",
+   "model": "bm_lightstand2025",
+   "pos": [
+    0.3854,
+    1.7059,
+    61.5124
+   ],
+   "yawDeg": -90.0,
+   "rot3": [
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    1.0,
+    0.0,
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025.glb",
+   "collide": true,
+   "tris": 21594,
+   "sizeM": [
+    0.801,
+    1.812,
+    2.2
+   ]
+  },
+  {
+   "id": "bm_lightstand2025redpassive",
+   "kind": "bm_lightstand2025redpassive",
+   "model": "bm_lightstand2025redpassive",
+   "pos": [
+    -30.2275,
+    1.7071,
+    29.3325
+   ],
+   "yawDeg": 141.54,
+   "rot3": [
+    -0.783075,
+    0.0,
+    -0.621927,
+    0.0,
+    1.0,
+    0.0,
+    0.621927,
+    0.0,
+    -0.783075
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025RedPassive.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025redpassive.glb",
+   "collide": true,
+   "tris": 20,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.583
+   ]
+  },
+  {
+   "id": "bm_lightstand2025prestage_l",
+   "kind": "bm_lightstand2025prestage_l",
+   "model": "bm_lightstand2025prestage_l",
+   "pos": [
+    -30.2275,
+    1.7071,
+    29.3325
+   ],
+   "yawDeg": 141.54,
+   "rot3": [
+    -0.783075,
+    0.0,
+    -0.621927,
+    0.0,
+    1.0,
+    0.0,
+    0.621927,
+    0.0,
+    -0.783075
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025prestage_l.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025prestage_r",
+   "kind": "bm_lightstand2025prestage_r",
+   "model": "bm_lightstand2025prestage_r",
+   "pos": [
+    -30.2275,
+    1.7071,
+    29.3325
+   ],
+   "yawDeg": 141.54,
+   "rot3": [
+    -0.783075,
+    0.0,
+    -0.621927,
+    0.0,
+    1.0,
+    0.0,
+    0.621927,
+    0.0,
+    -0.783075
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025prestage_r.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025stage_r",
+   "kind": "bm_lightstand2025stage_r",
+   "model": "bm_lightstand2025stage_r",
+   "pos": [
+    -30.2275,
+    1.7071,
+    29.3325
+   ],
+   "yawDeg": 141.54,
+   "rot3": [
+    -0.783075,
+    0.0,
+    -0.621927,
+    0.0,
+    1.0,
+    0.0,
+    0.621927,
+    0.0,
+    -0.783075
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025stage_r.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025stage_l",
+   "kind": "bm_lightstand2025stage_l",
+   "model": "bm_lightstand2025stage_l",
+   "pos": [
+    -30.2275,
+    1.7071,
+    29.3325
+   ],
+   "yawDeg": 141.54,
+   "rot3": [
+    -0.783075,
+    0.0,
+    -0.621927,
+    0.0,
+    1.0,
+    0.0,
+    0.621927,
+    0.0,
+    -0.783075
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025stage_l.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025start_l",
+   "kind": "bm_lightstand2025start_l",
+   "model": "bm_lightstand2025start_l",
+   "pos": [
+    -30.2275,
+    1.7071,
+    29.3325
+   ],
+   "yawDeg": 141.54,
+   "rot3": [
+    -0.783075,
+    0.0,
+    -0.621927,
+    0.0,
+    1.0,
+    0.0,
+    0.621927,
+    0.0,
+    -0.783075
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025start_l.glb",
+   "collide": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025start_r",
+   "kind": "bm_lightstand2025start_r",
+   "model": "bm_lightstand2025start_r",
+   "pos": [
+    -30.2275,
+    1.7071,
+    29.3325
+   ],
+   "yawDeg": 141.54,
+   "rot3": [
+    -0.783075,
+    0.0,
+    -0.621927,
+    0.0,
+    1.0,
+    0.0,
+    0.621927,
+    0.0,
+    -0.783075
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025start_r.glb",
+   "collide": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025falsestart_r",
+   "kind": "bm_lightstand2025falsestart_r",
+   "model": "bm_lightstand2025falsestart_r",
+   "pos": [
+    -30.2275,
+    1.7071,
+    29.3325
+   ],
+   "yawDeg": 141.54,
+   "rot3": [
+    -0.783075,
+    0.0,
+    -0.621927,
+    0.0,
+    1.0,
+    0.0,
+    0.621927,
+    0.0,
+    -0.783075
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025falsestart_r.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025falsestart_l",
+   "kind": "bm_lightstand2025falsestart_l",
+   "model": "bm_lightstand2025falsestart_l",
+   "pos": [
+    -30.2275,
+    1.7071,
+    29.3325
+   ],
+   "yawDeg": 141.54,
+   "rot3": [
+    -0.783075,
+    0.0,
+    -0.621927,
+    0.0,
+    1.0,
+    0.0,
+    0.621927,
+    0.0,
+    -0.783075
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025falsestart_l.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025",
+   "kind": "bm_lightstand2025",
+   "model": "bm_lightstand2025",
+   "pos": [
+    -30.2275,
+    1.7071,
+    29.3325
+   ],
+   "yawDeg": 141.54,
+   "rot3": [
+    -0.783075,
+    0.0,
+    -0.621927,
+    0.0,
+    1.0,
+    0.0,
+    0.621927,
+    0.0,
+    -0.783075
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025.glb",
+   "collide": true,
+   "tris": 21594,
+   "sizeM": [
+    0.801,
+    1.812,
+    2.2
+   ]
+  },
+  {
+   "id": "bm_lightstand2025prestage_l",
+   "kind": "bm_lightstand2025prestage_l",
+   "model": "bm_lightstand2025prestage_l",
+   "pos": [
+    53.2276,
+    1.7056,
+    55.8495
+   ],
+   "yawDeg": -39.06,
+   "rot3": [
+    0.776453,
+    0.0,
+    0.630174,
+    0.0,
+    1.0,
+    0.0,
+    -0.630174,
+    0.0,
+    0.776453
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025prestage_l.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025prestage_r",
+   "kind": "bm_lightstand2025prestage_r",
+   "model": "bm_lightstand2025prestage_r",
+   "pos": [
+    53.2276,
+    1.7056,
+    55.8495
+   ],
+   "yawDeg": -39.06,
+   "rot3": [
+    0.776453,
+    0.0,
+    0.630174,
+    0.0,
+    1.0,
+    0.0,
+    -0.630174,
+    0.0,
+    0.776453
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025prestage_r.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025stage_r",
+   "kind": "bm_lightstand2025stage_r",
+   "model": "bm_lightstand2025stage_r",
+   "pos": [
+    53.2276,
+    1.7056,
+    55.8495
+   ],
+   "yawDeg": -39.06,
+   "rot3": [
+    0.776453,
+    0.0,
+    0.630174,
+    0.0,
+    1.0,
+    0.0,
+    -0.630174,
+    0.0,
+    0.776453
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025stage_r.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025stage_l",
+   "kind": "bm_lightstand2025stage_l",
+   "model": "bm_lightstand2025stage_l",
+   "pos": [
+    53.2276,
+    1.7056,
+    55.8495
+   ],
+   "yawDeg": -39.06,
+   "rot3": [
+    0.776453,
+    0.0,
+    0.630174,
+    0.0,
+    1.0,
+    0.0,
+    -0.630174,
+    0.0,
+    0.776453
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025stage_l.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025start_l",
+   "kind": "bm_lightstand2025start_l",
+   "model": "bm_lightstand2025start_l",
+   "pos": [
+    53.2276,
+    1.7056,
+    55.8495
+   ],
+   "yawDeg": -39.06,
+   "rot3": [
+    0.776453,
+    0.0,
+    0.630174,
+    0.0,
+    1.0,
+    0.0,
+    -0.630174,
+    0.0,
+    0.776453
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025start_l.glb",
+   "collide": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025start_r",
+   "kind": "bm_lightstand2025start_r",
+   "model": "bm_lightstand2025start_r",
+   "pos": [
+    53.2276,
+    1.7056,
+    55.8495
+   ],
+   "yawDeg": -39.06,
+   "rot3": [
+    0.776453,
+    0.0,
+    0.630174,
+    0.0,
+    1.0,
+    0.0,
+    -0.630174,
+    0.0,
+    0.776453
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025start_r.glb",
+   "collide": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025falsestart_r",
+   "kind": "bm_lightstand2025falsestart_r",
+   "model": "bm_lightstand2025falsestart_r",
+   "pos": [
+    53.2276,
+    1.7056,
+    55.8495
+   ],
+   "yawDeg": -39.06,
+   "rot3": [
+    0.776453,
+    0.0,
+    0.630174,
+    0.0,
+    1.0,
+    0.0,
+    -0.630174,
+    0.0,
+    0.776453
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025falsestart_r.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025falsestart_l",
+   "kind": "bm_lightstand2025falsestart_l",
+   "model": "bm_lightstand2025falsestart_l",
+   "pos": [
+    53.2276,
+    1.7056,
+    55.8495
+   ],
+   "yawDeg": -39.06,
+   "rot3": [
+    0.776453,
+    0.0,
+    0.630174,
+    0.0,
+    1.0,
+    0.0,
+    -0.630174,
+    0.0,
+    0.776453
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025falsestart_l.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025",
+   "kind": "bm_lightstand2025",
+   "model": "bm_lightstand2025",
+   "pos": [
+    53.2276,
+    1.7056,
+    55.8495
+   ],
+   "yawDeg": -39.06,
+   "rot3": [
+    0.776453,
+    0.0,
+    0.630174,
+    0.0,
+    1.0,
+    0.0,
+    -0.630174,
+    0.0,
+    0.776453
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025.glb",
+   "collide": true,
+   "tris": 21594,
+   "sizeM": [
+    0.801,
+    1.812,
+    2.2
+   ]
+  },
+  {
+   "id": "bm_lightstand2025redpassive",
+   "kind": "bm_lightstand2025redpassive",
+   "model": "bm_lightstand2025redpassive",
+   "pos": [
+    53.2276,
+    1.7056,
+    55.8495
+   ],
+   "yawDeg": -39.06,
+   "rot3": [
+    0.776453,
+    0.0,
+    0.630174,
+    0.0,
+    1.0,
+    0.0,
+    -0.630174,
+    0.0,
+    0.776453
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025RedPassive.dae",
+   "group": "StageingLights_R",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/bm_lightstand2025redpassive.glb",
+   "collide": true,
+   "tris": 20,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.583
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    -37.335,
+    -0.1,
+    43.6751
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    2.0
+   ],
+   "scaleVec": [
+    1.0,
+    2.0,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    -37.335,
+    -0.1,
+    41.0331
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    2.0
+   ],
+   "scaleVec": [
+    1.0,
+    2.0,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    53.6669,
+    -0.1,
+    48.949
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    2.0
+   ],
+   "scaleVec": [
+    1.0,
+    2.0,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    53.6669,
+    -0.1,
+    41.0457
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    2.0
+   ],
+   "scaleVec": [
+    1.0,
+    2.0,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    -37.335,
+    -0.1,
+    46.3339
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    2.0
+   ],
+   "scaleVec": [
+    1.0,
+    2.0,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    53.6669,
+    -0.1,
+    43.6927
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    2.0
+   ],
+   "scaleVec": [
+    1.0,
+    2.0,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    53.6669,
+    -0.1,
+    35.764
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    2.0
+   ],
+   "scaleVec": [
+    1.0,
+    2.0,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    53.6669,
+    -0.1,
+    38.3995
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    2.0
+   ],
+   "scaleVec": [
+    1.0,
+    2.0,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    53.6669,
+    -0.1,
+    46.3173
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    2.0
+   ],
+   "scaleVec": [
+    1.0,
+    2.0,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    -37.335,
+    -0.1,
+    38.3743
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    2.0
+   ],
+   "scaleVec": [
+    1.0,
+    2.0,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "techofficial",
+   "kind": "techofficial",
+   "model": "techofficial",
+   "pos": [
+    60.3794,
+    2.3523,
+    50.0977
+   ],
+   "yawDeg": 84.54,
+   "rot3": [
+    0.095132,
+    -0.000164,
+    -0.995465,
+    0.000568,
+    1.0,
+    -0.000111,
+    0.995464,
+    -0.000555,
+    0.095133
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/assets/TechOfficial/TechOfficial.dae",
+   "group": "Venue/Track Officials",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/techofficial.glb",
+   "collide": true,
+   "tris": 5902,
+   "sizeM": [
+    0.75,
+    2.018,
+    0.563
+   ]
+  },
+  {
+   "id": "techofficial",
+   "kind": "techofficial",
+   "model": "techofficial",
+   "pos": [
+    30.7718,
+    2.3523,
+    63.1133
+   ],
+   "yawDeg": 16.76,
+   "rot3": [
+    0.957528,
+    -0.000164,
+    -0.288341,
+    0.000317,
+    1.0,
+    0.000484,
+    0.288341,
+    -0.000555,
+    0.957528
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/assets/TechOfficial/TechOfficial.dae",
+   "group": "Venue/Track Officials",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/techofficial.glb",
+   "collide": true,
+   "tris": 5902,
+   "sizeM": [
+    0.75,
+    2.018,
+    0.563
+   ]
+  },
+  {
+   "id": "techofficial",
+   "kind": "techofficial",
+   "model": "techofficial",
+   "pos": [
+    -7.6955,
+    2.3523,
+    21.991
+   ],
+   "yawDeg": -164.48,
+   "rot3": [
+    -0.963555,
+    -0.000164,
+    0.267509,
+    -0.000307,
+    1.0,
+    -0.000491,
+    -0.267509,
+    -0.000555,
+    -0.963555
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/assets/TechOfficial/TechOfficial.dae",
+   "group": "Venue/Track Officials",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/techofficial.glb",
+   "collide": true,
+   "tris": 5902,
+   "sizeM": [
+    0.75,
+    2.018,
+    0.563
+   ]
+  },
+  {
+   "id": "techofficial",
+   "kind": "techofficial",
+   "model": "techofficial",
+   "pos": [
+    24.9677,
+    2.3523,
+    21.991
+   ],
+   "yawDeg": -164.48,
+   "rot3": [
+    -0.963555,
+    -0.000164,
+    0.267509,
+    -0.000307,
+    1.0,
+    -0.000491,
+    -0.267509,
+    -0.000555,
+    -0.963555
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/assets/TechOfficial/TechOfficial.dae",
+   "group": "Venue/Track Officials",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/techofficial.glb",
+   "collide": true,
+   "tris": 5902,
+   "sizeM": [
+    0.75,
+    2.018,
+    0.563
+   ]
+  },
+  {
+   "id": "techofficial",
+   "kind": "techofficial",
+   "model": "techofficial",
+   "pos": [
+    63.1457,
+    -0.1025,
+    47.2551
+   ],
+   "yawDeg": 74.33,
+   "rot3": [
+    0.270045,
+    -0.000164,
+    -0.962848,
+    0.000578,
+    1.0,
+    -8e-06,
+    0.962848,
+    -0.000555,
+    0.270045
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/assets/TechOfficial/TechOfficial.dae",
+   "group": "Venue/Track Officials",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/techofficial.glb",
+   "collide": true,
+   "tris": 5902,
+   "sizeM": [
+    0.75,
+    2.018,
+    0.563
+   ]
+  },
+  {
+   "id": "techofficial",
+   "kind": "techofficial",
+   "model": "techofficial",
+   "pos": [
+    64.0153,
+    -0.1025,
+    37.5008
+   ],
+   "yawDeg": 172.63,
+   "rot3": [
+    -0.991743,
+    -0.000164,
+    -0.128242,
+    -9.2e-05,
+    1.0,
+    -0.000571,
+    0.128242,
+    -0.000555,
+    -0.991743
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/assets/TechOfficial/TechOfficial.dae",
+   "group": "Venue/Track Officials",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/techofficial.glb",
+   "collide": true,
+   "tris": 5902,
+   "sizeM": [
+    0.75,
+    2.018,
+    0.563
+   ]
+  },
+  {
+   "id": "techofficial",
+   "kind": "techofficial",
+   "model": "techofficial",
+   "pos": [
+    63.1016,
+    -0.1025,
+    36.599
+   ],
+   "yawDeg": 172.63,
+   "rot3": [
+    -0.991743,
+    -0.000164,
+    -0.128242,
+    -9.2e-05,
+    1.0,
+    -0.000571,
+    0.128242,
+    -0.000555,
+    -0.991743
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/assets/TechOfficial/TechOfficial.dae",
+   "group": "Venue/Track Officials",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/techofficial.glb",
+   "collide": true,
+   "tris": 5902,
+   "sizeM": [
+    0.75,
+    2.018,
+    0.563
+   ]
+  },
+  {
+   "id": "techofficial",
+   "kind": "techofficial",
+   "model": "techofficial",
+   "pos": [
+    -38.6537,
+    2.3523,
+    37.2114
+   ],
+   "yawDeg": -106.49,
+   "rot3": [
+    -0.283907,
+    0.0,
+    0.958852,
+    0.0,
+    1.0,
+    0.0,
+    -0.958852,
+    0.0,
+    -0.283907
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/assets/TechOfficial/TechOfficial.dae",
+   "group": "Venue/Track Officials",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/techofficial.glb",
+   "collide": true,
+   "tris": 5902,
+   "sizeM": [
+    0.75,
+    2.018,
+    0.563
+   ]
+  },
+  {
+   "id": "techofficial",
+   "kind": "techofficial",
+   "model": "techofficial",
+   "pos": [
+    -1.7391,
+    2.3523,
+    63.1133
+   ],
+   "yawDeg": 16.76,
+   "rot3": [
+    0.957528,
+    -0.000164,
+    -0.288341,
+    0.000317,
+    1.0,
+    0.000484,
+    0.288341,
+    -0.000555,
+    0.957528
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/assets/TechOfficial/TechOfficial.dae",
+   "group": "Venue/Track Officials",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/techofficial.glb",
+   "collide": true,
+   "tris": 5902,
+   "sizeM": [
+    0.75,
+    2.018,
+    0.563
+   ]
+  },
+  {
+   "id": "techofficial",
+   "kind": "techofficial",
+   "model": "techofficial",
+   "pos": [
+    -38.8676,
+    2.3523,
+    38.0717
+   ],
+   "yawDeg": -91.72,
+   "rot3": [
+    -0.029955,
+    0.0,
+    0.999551,
+    0.0,
+    1.0,
+    0.0,
+    -0.999551,
+    0.0,
+    -0.029955
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/assets/TechOfficial/TechOfficial.dae",
+   "group": "Venue/Track Officials",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/techofficial.glb",
+   "collide": true,
+   "tris": 5902,
+   "sizeM": [
+    0.75,
+    2.018,
+    0.563
+   ]
+  },
+  {
+   "id": "utv",
+   "kind": "utv",
+   "model": "utv",
+   "pos": [
+    63.5303,
+    -0.1018,
+    45.439
+   ],
+   "yawDeg": 81.52,
+   "rot3": [
+    0.147529,
+    0.0,
+    -0.989058,
+    0.0,
+    1.0,
+    0.0,
+    0.989058,
+    0.0,
+    0.147529
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTAlbequerque2026F/art/assets/Track Props/UtilityProps/UTV/UTV.dae",
+   "group": "Venue/Utilities",
+   "url": "./assets/tracks/wmt-albuquerque-2026-freestyle/props/utv.glb",
+   "collide": true,
+   "tris": 8239,
+   "sizeM": [
+    1.818,
+    2.078,
+    3.278
+   ]
+  }
+ ],
+ "decals": [
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    21.7061,
+    1.0339,
+    32.8852
+   ],
+   "yawDeg": 4.59,
+   "scale": 0.7,
+   "nodes": [
+    [
+     21.7061,
+     1.0339,
+     32.8852
+    ],
+    [
+     22.5158,
+     0.7965,
+     32.8097
+    ],
+    [
+     23.5218,
+     0.6646,
+     32.4569
+    ],
+    [
+     26.3434,
+     0.6125,
+     32.5132
+    ]
+   ],
+   "lengthM": 4.74,
+   "renderPriority": null,
+   "id": "2c7cab9d-8af8-4716-8674-8e9840839b00",
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    29.2165,
+    1.5324,
+    44.8289
+   ],
+   "yawDeg": -179.75,
+   "scale": 0.7,
+   "nodes": [
+    [
+     29.2165,
+     1.5324,
+     44.8289
+    ],
+    [
+     29.7603,
+     1.4066,
+     44.8681
+    ],
+    [
+     31.1518,
+     0.6631,
+     45.2268
+    ],
+    [
+     32.6285,
+     0.0792,
+     45.6561
+    ],
+    [
+     33.173,
+     -0.0006,
+     46.078
+    ],
+    [
+     33.1912,
+     -0.0006,
+     46.7593
+    ],
+    [
+     32.6036,
+     -0.0006,
+     47.2782
+    ],
+    [
+     30.7891,
+     -0.0006,
+     47.379
+    ],
+    [
+     28.1576,
+     -0.0006,
+     47.4112
+    ],
+    [
+     24.96,
+     0.0151,
+     47.4047
+    ],
+    [
+     21.6999,
+     0.0017,
+     47.2598
+    ],
+    [
+     20.7361,
+     0.0019,
+     46.293
+    ],
+    [
+     21.0348,
+     0.1037,
+     45.2659
+    ],
+    [
+     22.1406,
+     0.8228,
+     44.8599
+    ]
+   ],
+   "lengthM": 20.71,
+   "renderPriority": null,
+   "id": "9a04616d-b2bd-49f9-973a-e66ba09e4a5c",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    1.5353,
+    0.9307,
+    49.1436
+   ],
+   "yawDeg": -179.07,
+   "scale": 0.7,
+   "nodes": [
+    [
+     1.5353,
+     0.9307,
+     49.1436
+    ],
+    [
+     0.6287,
+     0.7523,
+     49.0873
+    ],
+    [
+     -0.3074,
+     0.6716,
+     48.7202
+    ],
+    [
+     -3.2284,
+     0.6905,
+     48.7551
+    ],
+    [
+     -4.1035,
+     0.7652,
+     49.2349
+    ]
+   ],
+   "lengthM": 5.86,
+   "renderPriority": null,
+   "id": "c00ff4c7-3715-4791-a071-696107667ec0",
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    1.5326,
+    0.9253,
+    52.8212
+   ],
+   "yawDeg": -174.95,
+   "scale": 0.7,
+   "nodes": [
+    [
+     1.5326,
+     0.9253,
+     52.8212
+    ],
+    [
+     0.576,
+     0.732,
+     52.8571
+    ],
+    [
+     -0.3014,
+     0.664,
+     53.3
+    ],
+    [
+     -3.2059,
+     0.609,
+     53.24
+    ]
+   ],
+   "lengthM": 4.87,
+   "renderPriority": null,
+   "id": "408ae162-5371-4d30-9d85-e0c12ec8d6d8",
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    57.0699,
+    -0.1018,
+    39.3561
+   ],
+   "yawDeg": -162.18,
+   "scale": 0.7,
+   "nodes": [
+    [
+     57.0699,
+     -0.1018,
+     39.3561
+    ],
+    [
+     49.6423,
+     -0.0006,
+     41.7434
+    ]
+   ],
+   "lengthM": 7.8,
+   "renderPriority": null,
+   "id": "d3c1b0cc-d353-4c60-92d3-be052e294bc6",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    49.6245,
+    -0.0006,
+    43.3984
+   ],
+   "yawDeg": -17.54,
+   "scale": 0.7,
+   "nodes": [
+    [
+     49.6245,
+     -0.0006,
+     43.3984
+    ],
+    [
+     57.0075,
+     -0.1018,
+     45.7323
+    ]
+   ],
+   "lengthM": 7.74,
+   "renderPriority": null,
+   "id": "6cb71976-608a-489c-be6e-0b497c3e4db3",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    56.9449,
+    -0.1018,
+    43.2032
+   ],
+   "yawDeg": -164.41,
+   "scale": 0.7,
+   "nodes": [
+    [
+     56.9449,
+     -0.1018,
+     43.2032
+    ],
+    [
+     49.6384,
+     -0.0006,
+     45.2414
+    ]
+   ],
+   "lengthM": 7.59,
+   "renderPriority": null,
+   "id": "b8d662b9-9580-41d2-8e23-194372d105f1",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    57.0385,
+    -0.1018,
+    47.1438
+   ],
+   "yawDeg": -166.32,
+   "scale": 0.7,
+   "nodes": [
+    [
+     57.0385,
+     -0.1018,
+     47.1438
+    ],
+    [
+     49.551,
+     -0.0006,
+     48.9667
+    ]
+   ],
+   "lengthM": 7.71,
+   "renderPriority": null,
+   "id": "1e325a3b-aaa6-44fc-b003-33ded184aab3",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    49.636,
+    -0.0006,
+    32.476
+   ],
+   "yawDeg": -14.08,
+   "scale": 0.7,
+   "nodes": [
+    [
+     49.636,
+     -0.0006,
+     32.476
+    ],
+    [
+     55.2274,
+     -0.0006,
+     33.8783
+    ]
+   ],
+   "lengthM": 5.76,
+   "renderPriority": null,
+   "id": "48f2c463-0cb4-4dc2-8a5a-3440e93db593",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    54.8596,
+    -0.0006,
+    51.466
+   ],
+   "yawDeg": -166.91,
+   "scale": 0.7,
+   "nodes": [
+    [
+     54.8596,
+     -0.0006,
+     51.466
+    ],
+    [
+     49.5856,
+     -0.0006,
+     52.6923
+    ]
+   ],
+   "lengthM": 5.41,
+   "renderPriority": null,
+   "id": "26412783-0398-4c36-862e-23d628791763",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    49.6531,
+    -0.0006,
+    36.1329
+   ],
+   "yawDeg": -15.13,
+   "scale": 0.7,
+   "nodes": [
+    [
+     49.6531,
+     -0.0006,
+     36.1329
+    ],
+    [
+     56.9959,
+     -0.1018,
+     38.1182
+    ]
+   ],
+   "lengthM": 7.61,
+   "renderPriority": null,
+   "id": "a683a4bb-a5dc-4e35-9548-a8b25d2350b5",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    57.11,
+    -0.1018,
+    41.9621
+   ],
+   "yawDeg": 163.98,
+   "scale": 0.7,
+   "nodes": [
+    [
+     57.11,
+     -0.1018,
+     41.9621
+    ],
+    [
+     49.635,
+     -0.0006,
+     39.8163
+    ]
+   ],
+   "lengthM": 7.78,
+   "renderPriority": null,
+   "id": "a3b98039-6a45-4f51-95e0-9e55e2e401c0",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -25.5119,
+    -0.0006,
+    46.8349
+   ],
+   "yawDeg": -159.04,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -25.5119,
+     -0.0006,
+     46.8349
+    ],
+    [
+     -33.2944,
+     -0.0006,
+     49.8153
+    ]
+   ],
+   "lengthM": 8.33,
+   "renderPriority": null,
+   "id": "3ac7176b-47f4-4cef-a3fd-1b5c77f33122",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -25.4013,
+    -0.0006,
+    49.7498
+   ],
+   "yawDeg": -157.13,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -25.4013,
+     -0.0006,
+     49.7498
+    ],
+    [
+     -31.3727,
+     -0.0006,
+     52.2689
+    ]
+   ],
+   "lengthM": 6.48,
+   "renderPriority": null,
+   "id": "52125cc5-6427-4c47-8487-940584da26ff",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -25.2073,
+    -0.0006,
+    52.6635
+   ],
+   "yawDeg": -155.74,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -25.2073,
+     -0.0006,
+     52.6635
+    ],
+    [
+     -29.4872,
+     -0.0006,
+     54.5924
+    ]
+   ],
+   "lengthM": 4.69,
+   "renderPriority": null,
+   "id": "3c970331-643d-43da-b99b-0525e278f9b1",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -25.6734,
+    -0.0006,
+    37.8256
+   ],
+   "yawDeg": 159.2,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -25.6734,
+     -0.0006,
+     37.8256
+    ],
+    [
+     -33.1689,
+     -0.0006,
+     34.9783
+    ]
+   ],
+   "lengthM": 8.02,
+   "renderPriority": null,
+   "id": "9fbc47d3-e5cc-4213-b6ae-fe892582d3e3",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -25.8336,
+    -0.0006,
+    34.8796
+   ],
+   "yawDeg": 158.88,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -25.8336,
+     -0.0006,
+     34.8796
+    ],
+    [
+     -31.363,
+     -0.0006,
+     32.744
+    ]
+   ],
+   "lengthM": 5.93,
+   "renderPriority": null,
+   "id": "e32f2c93-acd4-4247-a4b2-3bb81aa7f068",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -25.9062,
+    -0.0006,
+    31.9368
+   ],
+   "yawDeg": 158.39,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -25.9062,
+     -0.0006,
+     31.9368
+    ],
+    [
+     -29.5419,
+     -0.0006,
+     30.4968
+    ]
+   ],
+   "lengthM": 3.91,
+   "renderPriority": null,
+   "id": "cef2f148-02f0-40e0-99af-6d13dba9af9c",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -25.0913,
+    -0.0006,
+    55.5756
+   ],
+   "yawDeg": -154.47,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -25.0913,
+     -0.0006,
+     55.5756
+    ],
+    [
+     -27.6897,
+     -0.0006,
+     56.8165
+    ]
+   ],
+   "lengthM": 2.88,
+   "renderPriority": null,
+   "id": "8bc71e85-9842-4e80-b426-bccbbd4ef1f7",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    49.3735,
+    -0.0006,
+    31.7666
+   ],
+   "yawDeg": 22.81,
+   "scale": 0.7,
+   "nodes": [
+    [
+     49.3735,
+     -0.0006,
+     31.7666
+    ],
+    [
+     52.6669,
+     -0.0006,
+     30.3815
+    ]
+   ],
+   "lengthM": 3.57,
+   "renderPriority": null,
+   "id": "d6cc2231-776d-4865-8847-bdd8fd9181a8",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    47.4562,
+    -0.0006,
+    26.6421
+   ],
+   "yawDeg": 22.01,
+   "scale": 0.7,
+   "nodes": [
+    [
+     47.4562,
+     -0.0006,
+     26.6421
+    ],
+    [
+     49.04,
+     -0.0006,
+     26.0017
+    ]
+   ],
+   "lengthM": 1.71,
+   "renderPriority": null,
+   "id": "1ed62b53-dbfc-41ad-8e14-311878b5ce8e",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    48.9,
+    -0.0006,
+    29.004
+   ],
+   "yawDeg": 22.51,
+   "scale": 0.7,
+   "nodes": [
+    [
+     48.9,
+     -0.0006,
+     29.004
+    ],
+    [
+     50.8964,
+     -0.0006,
+     28.1767
+    ]
+   ],
+   "lengthM": 2.16,
+   "renderPriority": null,
+   "id": "d5e69dc0-77e8-4d08-8170-f99fc6e70ae7",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    54.6917,
+    -0.0006,
+    32.8561
+   ],
+   "yawDeg": -157.99,
+   "scale": 0.7,
+   "nodes": [
+    [
+     54.6917,
+     -0.0006,
+     32.8561
+    ],
+    [
+     49.5782,
+     -0.0006,
+     34.9234
+    ]
+   ],
+   "lengthM": 5.52,
+   "renderPriority": null,
+   "id": "55f4738e-5ee5-498c-ae81-6ca285cb36cb",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -23.7096,
+    -0.0006,
+    57.9132
+   ],
+   "yawDeg": -152.79,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -23.7096,
+     -0.0006,
+     57.9132
+    ],
+    [
+     -25.8886,
+     -0.0006,
+     59.0335
+    ]
+   ],
+   "lengthM": 2.45,
+   "renderPriority": null,
+   "id": "fe0ceed7-74de-4eeb-a9ef-f01535eb5f22",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    54.6191,
+    -0.0006,
+    52.249
+   ],
+   "yawDeg": 157.16,
+   "scale": 0.7,
+   "nodes": [
+    [
+     54.6191,
+     -0.0006,
+     52.249
+    ],
+    [
+     49.5194,
+     -0.0006,
+     50.1014
+    ]
+   ],
+   "lengthM": 5.53,
+   "renderPriority": null,
+   "id": "4bdcf90b-9131-46e5-80f3-1b79331fe3c2",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -25.6068,
+    -0.0006,
+    29.1696
+   ],
+   "yawDeg": 158.04,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -25.6068,
+     -0.0006,
+     29.1696
+    ],
+    [
+     -27.7661,
+     -0.0006,
+     28.2989
+    ]
+   ],
+   "lengthM": 2.33,
+   "renderPriority": null,
+   "id": "d798a710-d2fd-4716-9bb2-85df0bc15cc2",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    49.3901,
+    -0.0006,
+    53.2058
+   ],
+   "yawDeg": -24.99,
+   "scale": 0.7,
+   "nodes": [
+    [
+     49.3901,
+     -0.0006,
+     53.2058
+    ],
+    [
+     52.6306,
+     -0.0006,
+     54.7162
+    ]
+   ],
+   "lengthM": 3.58,
+   "renderPriority": null,
+   "id": "326db0f5-cf46-4eb2-b288-053da3bc3b1c",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    49.0091,
+    -0.0006,
+    56.1787
+   ],
+   "yawDeg": -28.32,
+   "scale": 0.7,
+   "nodes": [
+    [
+     49.0091,
+     -0.0006,
+     56.1787
+    ],
+    [
+     50.6566,
+     -0.0006,
+     57.0664
+    ]
+   ],
+   "lengthM": 1.87,
+   "renderPriority": null,
+   "id": "71326b54-5e6a-4e53-ad26-d002f1aab2e2",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -24.025,
+    -0.0006,
+    26.7862
+   ],
+   "yawDeg": 156.98,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -24.025,
+     -0.0006,
+     26.7862
+    ],
+    [
+     -25.9504,
+     -0.0006,
+     25.9683
+    ]
+   ],
+   "lengthM": 2.09,
+   "renderPriority": null,
+   "id": "79481b5e-3f74-486b-af52-816c07fc4ae9",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    47.05,
+    -0.0006,
+    58.5016
+   ],
+   "yawDeg": -31.2,
+   "scale": 0.7,
+   "nodes": [
+    [
+     47.05,
+     -0.0006,
+     58.5016
+    ],
+    [
+     48.6967,
+     -0.0006,
+     59.4988
+    ]
+   ],
+   "lengthM": 1.93,
+   "renderPriority": null,
+   "id": "1d036d68-bf43-4b9b-a6d0-0e6f34ea605a",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -25.7119,
+    -0.0006,
+    38.1995
+   ],
+   "yawDeg": -87.66,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -25.7119,
+     -0.0006,
+     38.1995
+    ],
+    [
+     -25.8145,
+     -0.0006,
+     32.9713
+    ],
+    [
+     -25.5705,
+     -0.0006,
+     29.3714
+    ],
+    [
+     -23.9324,
+     -0.0006,
+     26.7656
+    ],
+    [
+     -20.9452,
+     -0.0006,
+     25.5967
+    ],
+    [
+     -15.5451,
+     -0.0006,
+     25.3915
+    ],
+    [
+     -9.3699,
+     -0.0006,
+     25.3812
+    ],
+    [
+     1.5287,
+     -0.0006,
+     25.401
+    ],
+    [
+     14.8697,
+     -0.0006,
+     25.4258
+    ],
+    [
+     27.7226,
+     -0.0006,
+     25.411
+    ],
+    [
+     35.2406,
+     -0.0006,
+     25.3817
+    ],
+    [
+     41.7736,
+     -0.0006,
+     25.3596
+    ],
+    [
+     46.1566,
+     -0.0006,
+     25.945
+    ],
+    [
+     48.4814,
+     -0.0006,
+     28.1351
+    ],
+    [
+     49.3067,
+     -0.0006,
+     31.5962
+    ],
+    [
+     49.4595,
+     -0.0006,
+     36.2707
+    ],
+    [
+     49.4731,
+     -0.0006,
+     44.2437
+    ],
+    [
+     49.3617,
+     -0.0006,
+     52.4742
+    ],
+    [
+     48.969,
+     -0.0006,
+     55.9564
+    ],
+    [
+     47.1335,
+     -0.0006,
+     58.1668
+    ],
+    [
+     44.4519,
+     -0.0006,
+     59.3575
+    ],
+    [
+     40.8644,
+     -0.0006,
+     59.643
+    ],
+    [
+     36.5312,
+     -0.0006,
+     59.6449
+    ],
+    [
+     30.9891,
+     -0.0006,
+     59.6386
+    ],
+    [
+     18.8069,
+     -0.0006,
+     59.5743
+    ],
+    [
+     -1.4672,
+     -0.0006,
+     59.631
+    ],
+    [
+     -9.6861,
+     -0.0006,
+     59.6629
+    ],
+    [
+     -18.5394,
+     -0.0006,
+     59.6081
+    ],
+    [
+     -22.4563,
+     -0.0006,
+     58.8108
+    ],
+    [
+     -24.6692,
+     -0.0006,
+     56.2891
+    ],
+    [
+     -25.1795,
+     -0.0006,
+     51.764
+    ],
+    [
+     -25.3765,
+     -0.0006,
+     46.4097
+    ]
+   ],
+   "lengthM": 199.48,
+   "renderPriority": null,
+   "id": "001d2927-39f5-4461-b3b7-bed76bb1b027",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    56.9521,
+    -0.1018,
+    35.6282
+   ],
+   "yawDeg": -159.95,
+   "scale": 0.7,
+   "nodes": [
+    [
+     56.9521,
+     -0.1018,
+     35.6282
+    ],
+    [
+     49.6763,
+     -0.0006,
+     38.2841
+    ]
+   ],
+   "lengthM": 7.75,
+   "renderPriority": null,
+   "id": "9861ce23-e03f-4426-b5ed-dfddf14a0e67",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    56.9355,
+    -0.1018,
+    49.5277
+   ],
+   "yawDeg": 159.5,
+   "scale": 0.7,
+   "nodes": [
+    [
+     56.9355,
+     -0.1018,
+     49.5277
+    ],
+    [
+     49.5833,
+     -0.0006,
+     46.7795
+    ]
+   ],
+   "lengthM": 7.85,
+   "renderPriority": null,
+   "id": "b79dda4e-907d-4ef8-9ad6-36aa32c63ead",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -26.0883,
+    -0.0006,
+    32.9268
+   ],
+   "yawDeg": -169.14,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -26.0883,
+     -0.0006,
+     32.9268
+    ],
+    [
+     -32.1459,
+     -0.0006,
+     34.0888
+    ]
+   ],
+   "lengthM": 6.17,
+   "renderPriority": null,
+   "id": "b0dfdba6-ad1f-41f7-adba-e2aae17bca88",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -25.4658,
+    -0.0006,
+    51.4144
+   ],
+   "yawDeg": 170.07,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -25.4658,
+     -0.0006,
+     51.4144
+    ],
+    [
+     -32.443,
+     -0.0006,
+     50.1931
+    ]
+   ],
+   "lengthM": 7.08,
+   "renderPriority": null,
+   "id": "36037bbe-f3bc-4dae-a115-f73c5c844a04",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -25.9455,
+    -0.0006,
+    30.0383
+   ],
+   "yawDeg": -170.7,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -25.9455,
+     -0.0006,
+     30.0383
+    ],
+    [
+     -29.4032,
+     -0.0006,
+     30.6046
+    ]
+   ],
+   "lengthM": 3.5,
+   "renderPriority": null,
+   "id": "2a1b9fb8-1966-45a7-bd77-9a6b6d4f28ec",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -26.0882,
+    -0.0006,
+    35.9838
+   ],
+   "yawDeg": -166.81,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -26.0882,
+     -0.0006,
+     35.9838
+    ],
+    [
+     -34.1087,
+     -0.0006,
+     37.8628
+    ]
+   ],
+   "lengthM": 8.24,
+   "renderPriority": null,
+   "id": "66fd238a-0d96-45ed-8a91-40ed81709d1b",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -25.3219,
+    -0.0006,
+    54.3409
+   ],
+   "yawDeg": 170.87,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -25.3219,
+     -0.0006,
+     54.3409
+    ],
+    [
+     -29.8803,
+     -0.0006,
+     53.6084
+    ]
+   ],
+   "lengthM": 4.62,
+   "renderPriority": null,
+   "id": "b61d43d8-5e4a-49a1-bc15-9133671ee60a",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    18.6969,
+    -0.0006,
+    39.0484
+   ],
+   "yawDeg": -27.29,
+   "scale": 0.7,
+   "nodes": [
+    [
+     18.6969,
+     -0.0006,
+     39.0484
+    ],
+    [
+     19.9397,
+     -0.0006,
+     40.1091
+    ],
+    [
+     22.1491,
+     0.8169,
+     40.8297
+    ]
+   ],
+   "lengthM": 4.1,
+   "renderPriority": null,
+   "id": "fb16a51e-7fcc-421a-a188-e9eceb5fbc46",
+   "startEndFade": [
+    3,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    26.8597,
+    -0.0006,
+    30.8377
+   ],
+   "yawDeg": 179.96,
+   "scale": 0.7,
+   "nodes": [
+    [
+     26.8597,
+     -0.0006,
+     30.8377
+    ],
+    [
+     23.7027,
+     -0.0006,
+     30.8354
+    ],
+    [
+     19.2721,
+     -0.0006,
+     30.8324
+    ]
+   ],
+   "lengthM": 7.59,
+   "renderPriority": null,
+   "id": "7725a6c0-c82c-4b24-95ba-d6f7f5bc2a0e",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    32.1091,
+    -0.0006,
+    38.0309
+   ],
+   "yawDeg": -136.06,
+   "scale": 0.7,
+   "nodes": [
+    [
+     32.1091,
+     -0.0006,
+     38.0309
+    ],
+    [
+     32.6287,
+     -0.0006,
+     38.3018
+    ],
+    [
+     33.1093,
+     -0.0006,
+     38.5172
+    ],
+    [
+     33.207,
+     -0.0006,
+     39.0043
+    ],
+    [
+     32.8562,
+     0.0124,
+     39.4581
+    ],
+    [
+     31.8554,
+     0.3387,
+     39.9669
+    ],
+    [
+     30.9013,
+     0.7909,
+     40.391
+    ],
+    [
+     29.8563,
+     1.3589,
+     40.8023
+    ],
+    [
+     29.1928,
+     1.5324,
+     40.8408
+    ]
+   ],
+   "lengthM": 6.44,
+   "renderPriority": null,
+   "id": "61553c7b-2a21-41f5-a695-f6a5993f03b1",
+   "startEndFade": [
+    2,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -2.8174,
+    -0.0006,
+    54.9412
+   ],
+   "yawDeg": -0.01,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -2.8174,
+     -0.0006,
+     54.9412
+    ],
+    [
+     1.8612,
+     -0.0006,
+     54.965
+    ],
+    [
+     4.9544,
+     -0.0006,
+     54.9429
+    ]
+   ],
+   "lengthM": 7.77,
+   "renderPriority": null,
+   "id": "64be09b3-02b6-40f7-bd5d-7ecf8e4d63ea",
+   "startEndFade": [
+    4,
+    4
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -5.099,
+    -0.0006,
+    46.8593
+   ],
+   "yawDeg": 0.18,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -5.099,
+     -0.0006,
+     46.8593
+    ],
+    [
+     0.4464,
+     -0.0006,
+     46.8441
+    ],
+    [
+     4.5726,
+     -0.0006,
+     46.8287
+    ]
+   ],
+   "lengthM": 9.67,
+   "renderPriority": null,
+   "id": "c0435f2c-6cf6-4331-a7d2-28f35179d236",
+   "startEndFade": [
+    5,
+    5
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -25.5395,
+    -0.0006,
+    48.4585
+   ],
+   "yawDeg": 169.02,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -25.5395,
+     -0.0006,
+     48.4585
+    ],
+    [
+     -33.918,
+     -0.0006,
+     46.8326
+    ]
+   ],
+   "lengthM": 8.53,
+   "renderPriority": null,
+   "id": "a9ade82a-b12a-415f-a794-c4d98fab06fa",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    21.7379,
+    1.0241,
+    36.7125
+   ],
+   "yawDeg": 1.62,
+   "scale": 0.7,
+   "nodes": [
+    [
+     21.7379,
+     1.0241,
+     36.7125
+    ],
+    [
+     22.5714,
+     0.7693,
+     36.7925
+    ],
+    [
+     23.5175,
+     0.667,
+     37.1514
+    ],
+    [
+     26.3027,
+     0.6734,
+     37.0576
+    ],
+    [
+     27.2266,
+     0.6708,
+     36.557
+    ]
+   ],
+   "lengthM": 5.73,
+   "renderPriority": null,
+   "id": "409829f6-6a04-4524-820e-664302f0d811",
+   "startEndFade": [
+    1,
+    2
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Base2_ColorA",
+   "pos": [
+    1.5409,
+    0.9205,
+    50.9546
+   ],
+   "yawDeg": -179.98,
+   "scale": 4.0,
+   "nodes": [
+    [
+     1.5409,
+     0.9205,
+     50.9546
+    ],
+    [
+     -0.1849,
+     0.6764,
+     50.9624
+    ],
+    [
+     -3.1771,
+     0.6921,
+     50.956
+    ]
+   ],
+   "lengthM": 4.74,
+   "renderPriority": null,
+   "id": "2e4cea6c-b21a-405b-a3c0-5edf765cf9f9",
+   "widths": [
+    4.0,
+    5.0,
+    5.0
+   ],
+   "textureLength": 4,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Base2_ColorB",
+   "pos": [
+    22.6217,
+    1.3362,
+    42.8949
+   ],
+   "yawDeg": -179.09,
+   "scale": 4.0,
+   "nodes": [
+    [
+     22.6217,
+     1.3362,
+     42.8949
+    ],
+    [
+     20.6905,
+     0.0194,
+     42.9257
+    ]
+   ],
+   "lengthM": 2.34,
+   "renderPriority": null,
+   "id": "1f85f711-17d8-4482-8ade-f8f49fcf2b9e",
+   "widths": [
+    4.0,
+    5.0
+   ],
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Base2_ColorB",
+   "pos": [
+    29.325,
+    1.5324,
+    42.7757
+   ],
+   "yawDeg": 0.52,
+   "scale": 4.0,
+   "nodes": [
+    [
+     29.325,
+     1.5324,
+     42.7757
+    ],
+    [
+     33.2049,
+     -0.0006,
+     42.7406
+    ]
+   ],
+   "lengthM": 4.17,
+   "renderPriority": null,
+   "id": "9fc9616b-64c9-40fa-8a44-4eeb0d4e3a3b",
+   "widths": [
+    4.0,
+    6.5
+   ],
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Side2_ColorA",
+   "pos": [
+    20.8974,
+    0.0153,
+    46.2036
+   ],
+   "yawDeg": -1.88,
+   "scale": 1.75,
+   "nodes": [
+    [
+     20.8974,
+     0.0153,
+     46.2036
+    ],
+    [
+     23.0692,
+     0.6546,
+     46.0232
+    ],
+    [
+     26.2472,
+     0.6856,
+     46.0524
+    ],
+    [
+     29.652,
+     0.7248,
+     46.0943
+    ],
+    [
+     33.0611,
+     -0.0006,
+     46.6033
+    ]
+   ],
+   "lengthM": 12.38,
+   "renderPriority": null,
+   "id": "e44d01e1-3dd2-4711-b5bc-2519716217b5",
+   "widths": [
+    1.75,
+    2.5,
+    2.5,
+    2.5,
+    1.5
+   ],
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Side2_ColorA",
+   "pos": [
+    20.5051,
+    0.5651,
+    32.1487
+   ],
+   "yawDeg": -88.6,
+   "scale": 3.5,
+   "nodes": [
+    [
+     20.5051,
+     0.5651,
+     32.1487
+    ],
+    [
+     20.6325,
+     0.5683,
+     37.3663
+    ]
+   ],
+   "lengthM": 5.22,
+   "renderPriority": null,
+   "id": "3e2f9f18-c0e4-48f7-920d-8a8c33094409",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Side2_ColorA",
+   "pos": [
+    29.3692,
+    1.5324,
+    42.8303
+   ],
+   "yawDeg": -178.84,
+   "scale": 6.0,
+   "nodes": [
+    [
+     29.3692,
+     1.5324,
+     42.8303
+    ],
+    [
+     22.5862,
+     1.3185,
+     42.9677
+    ]
+   ],
+   "lengthM": 6.79,
+   "renderPriority": null,
+   "id": "9598ecf3-984d-4209-9e8e-44f19ee413e6",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Side2_ColorA",
+   "pos": [
+    26.181,
+    0.3837,
+    31.7092
+   ],
+   "yawDeg": -178.09,
+   "scale": 1.75,
+   "nodes": [
+    [
+     26.181,
+     0.3837,
+     31.7092
+    ],
+    [
+     22.9149,
+     0.385,
+     31.6853
+    ],
+    [
+     20.201,
+     0.5011,
+     31.9091
+    ]
+   ],
+   "lengthM": 5.99,
+   "renderPriority": null,
+   "id": "762ab05b-a88f-4b79-9b03-7b477bd72bd0",
+   "widths": [
+    1.75,
+    1.75,
+    2.5
+   ],
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Base2_ColorB",
+   "pos": [
+    25.9754,
+    0.6764,
+    34.7856
+   ],
+   "yawDeg": 179.76,
+   "scale": 5.0,
+   "nodes": [
+    [
+     25.9754,
+     0.6764,
+     34.7856
+    ],
+    [
+     23.2527,
+     0.6764,
+     34.7545
+    ],
+    [
+     21.614,
+     0.9795,
+     34.7671
+    ]
+   ],
+   "lengthM": 4.39,
+   "renderPriority": null,
+   "id": "3222f5ee-f3b2-44fd-a6e6-4a2983829533",
+   "widths": [
+    5.0,
+    5.0,
+    4.0
+   ],
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Side2_ColorA",
+   "pos": [
+    19.1228,
+    0.2799,
+    38.0848
+   ],
+   "yawDeg": -3.31,
+   "scale": 2.5,
+   "nodes": [
+    [
+     19.1228,
+     0.2799,
+     38.0848
+    ],
+    [
+     21.0414,
+     0.0633,
+     38.4778
+    ],
+    [
+     23.1181,
+     0.2507,
+     39.0093
+    ],
+    [
+     26.0565,
+     0.3672,
+     39.0746
+    ],
+    [
+     27.5653,
+     0.2978,
+     38.8655
+    ],
+    [
+     29.3506,
+     0.3043,
+     38.7972
+    ],
+    [
+     31.5046,
+     0.1258,
+     38.8226
+    ],
+    [
+     33.0269,
+     -0.0006,
+     38.8889
+    ]
+   ],
+   "lengthM": 14.07,
+   "renderPriority": null,
+   "id": "0f44b199-8492-4e79-ad1f-3164f0041007",
+   "widths": [
+    2.5,
+    4.5,
+    4.0,
+    4.0,
+    5.0,
+    4.5,
+    2.5,
+    1.0
+   ],
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Side2_ColorB",
+   "pos": [
+    2.7773,
+    0.5766,
+    53.5026
+   ],
+   "yawDeg": 91.88,
+   "scale": 3.5,
+   "nodes": [
+    [
+     2.7773,
+     0.5766,
+     53.5026
+    ],
+    [
+     2.6023,
+     0.5574,
+     48.1754
+    ]
+   ],
+   "lengthM": 5.33,
+   "renderPriority": null,
+   "id": "5bdabc8d-6b5e-4ed9-aed2-431a9fa00ba4",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Side2_ColorB",
+   "pos": [
+    3.9159,
+    0.4366,
+    53.8376
+   ],
+   "yawDeg": -177.58,
+   "scale": 2.5,
+   "nodes": [
+    [
+     3.9159,
+     0.4366,
+     53.8376
+    ],
+    [
+     -0.1724,
+     0.3497,
+     54.1145
+    ],
+    [
+     -3.2028,
+     0.3123,
+     54.1388
+    ]
+   ],
+   "lengthM": 7.13,
+   "renderPriority": null,
+   "id": "28ecfaa8-64fb-4906-87d5-ae63ba97fe81",
+   "widths": [
+    2.5,
+    1.75,
+    1.75
+   ],
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Side2_ColorB",
+   "pos": [
+    -4.2737,
+    0.469,
+    48.0216
+   ],
+   "yawDeg": 0.84,
+   "scale": 2.5,
+   "nodes": [
+    [
+     -4.2737,
+     0.469,
+     48.0216
+    ],
+    [
+     -3.0229,
+     0.3753,
+     47.7696
+    ],
+    [
+     -0.1465,
+     0.4037,
+     47.8039
+    ],
+    [
+     3.7538,
+     0.3937,
+     47.9043
+    ]
+   ],
+   "lengthM": 8.06,
+   "renderPriority": null,
+   "id": "17c17de8-b593-4e13-893d-4c506aad8790",
+   "widths": [
+    2.5,
+    1.75,
+    1.75,
+    2.5
+   ],
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -3.2282,
+    -0.0006,
+    27.7852
+   ],
+   "yawDeg": 0.02,
+   "scale": 5.5,
+   "nodes": [
+    [
+     -3.2282,
+     -0.0006,
+     27.7852
+    ],
+    [
+     7.7335,
+     -0.0006,
+     27.7119
+    ],
+    [
+     21.6807,
+     -0.0006,
+     27.9984
+    ],
+    [
+     34.6309,
+     -0.0006,
+     27.7719
+    ]
+   ],
+   "lengthM": 37.86,
+   "renderPriority": null,
+   "id": "843e33b7-42e5-463c-a9b4-e96de8981c29",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    34.2701,
+    -0.0006,
+    27.8364
+   ],
+   "yawDeg": -38.84,
+   "scale": 5.5,
+   "nodes": [
+    [
+     34.2701,
+     -0.0006,
+     27.8364
+    ],
+    [
+     40.2605,
+     -0.0006,
+     27.7553
+    ],
+    [
+     45.7188,
+     -0.0006,
+     28.75
+    ],
+    [
+     50.4617,
+     -0.0006,
+     31.8767
+    ],
+    [
+     53.158,
+     -0.0006,
+     36.5349
+    ],
+    [
+     53.4465,
+     -0.0006,
+     43.2792
+    ]
+   ],
+   "lengthM": 29.35,
+   "renderPriority": null,
+   "id": "371a85a0-e856-4b9a-a7f0-1659a4ab77ac",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    53.6132,
+    -0.0006,
+    42.9943
+   ],
+   "yawDeg": -143.32,
+   "scale": 5.5,
+   "nodes": [
+    [
+     53.6132,
+     -0.0006,
+     42.9943
+    ],
+    [
+     52.8246,
+     -0.0006,
+     48.7498
+    ],
+    [
+     50.2556,
+     -0.0006,
+     53.2339
+    ],
+    [
+     46.4227,
+     -0.0006,
+     56.4227
+    ],
+    [
+     41.8677,
+     -0.0006,
+     57.291
+    ],
+    [
+     34.4024,
+     -0.0006,
+     57.3057
+    ]
+   ],
+   "lengthM": 28.07,
+   "renderPriority": null,
+   "id": "6c1a013d-fd90-404d-b9cd-de00d5d94d0a",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    2.1825,
+    -0.0006,
+    57.2744
+   ],
+   "yawDeg": -0.16,
+   "scale": 5.5,
+   "nodes": [
+    [
+     2.1825,
+     -0.0006,
+     57.2744
+    ],
+    [
+     20.0099,
+     -0.0006,
+     57.2391
+    ],
+    [
+     34.4503,
+     -0.0006,
+     57.365
+    ]
+   ],
+   "lengthM": 32.27,
+   "renderPriority": null,
+   "id": "b841b8b3-b528-4045-b6e9-8ce12e39e1a9",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    13.6782,
+    -0.0006,
+    32.598
+   ],
+   "yawDeg": -165.66,
+   "scale": 5.5,
+   "nodes": [
+    [
+     13.6782,
+     -0.0006,
+     32.598
+    ],
+    [
+     -0.2968,
+     -0.0006,
+     32.529
+    ],
+    [
+     -11.2801,
+     -0.0006,
+     32.4301
+    ],
+    [
+     -17.3646,
+     -0.0006,
+     32.4958
+    ],
+    [
+     -22.4033,
+     -0.0006,
+     33.3926
+    ],
+    [
+     -25.6457,
+     -0.0006,
+     36.3495
+    ],
+    [
+     -26.6224,
+     -0.0006,
+     42.8977
+    ]
+   ],
+   "lengthM": 47.17,
+   "renderPriority": null,
+   "id": "d071594e-6a2b-41d5-8cd8-a79b95e62de1",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -8.3066,
+    -0.0006,
+    52.8322
+   ],
+   "yawDeg": 151.88,
+   "scale": 5.5,
+   "nodes": [
+    [
+     -8.3066,
+     -0.0006,
+     52.8322
+    ],
+    [
+     -15.0181,
+     -0.0006,
+     52.7752
+    ],
+    [
+     -20.954,
+     -0.0006,
+     52.3985
+    ],
+    [
+     -24.2164,
+     -0.0006,
+     50.9145
+    ],
+    [
+     -25.861,
+     -0.0006,
+     47.704
+    ],
+    [
+     -26.472,
+     -0.0006,
+     43.1254
+    ]
+   ],
+   "lengthM": 24.47,
+   "renderPriority": null,
+   "id": "53a1a88a-c903-4f12-a8e3-d200a75c4902",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -22.5985,
+    -0.0006,
+    42.8481
+   ],
+   "yawDeg": -24.8,
+   "scale": 5.5,
+   "nodes": [
+    [
+     -22.5985,
+     -0.0006,
+     42.8481
+    ],
+    [
+     -21.5525,
+     -0.0006,
+     46.7757
+    ],
+    [
+     -19.207,
+     -0.0006,
+     48.6174
+    ],
+    [
+     -15.7459,
+     -0.0006,
+     49.0495
+    ],
+    [
+     -8.5224,
+     -0.0006,
+     49.3511
+    ]
+   ],
+   "lengthM": 17.76,
+   "renderPriority": null,
+   "id": "5c16e2e7-f462-49ee-90eb-68487b0e7738",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    20.9404,
+    0.0696,
+    45.3841
+   ],
+   "yawDeg": 179.16,
+   "scale": 5.5,
+   "nodes": [
+    [
+     20.9404,
+     0.0696,
+     45.3841
+    ],
+    [
+     8.3291,
+     -0.0006,
+     44.7762
+    ],
+    [
+     -5.6928,
+     -0.0006,
+     44.4211
+    ],
+    [
+     -19.6015,
+     -0.0006,
+     44.7885
+    ]
+   ],
+   "lengthM": 40.57,
+   "renderPriority": null,
+   "id": "322152fd-369d-4060-b217-b31c5f6e8d0e",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    9.9579,
+    -0.0006,
+    53.0558
+   ],
+   "yawDeg": 13.59,
+   "scale": 5.5,
+   "nodes": [
+    [
+     9.9579,
+     -0.0006,
+     53.0558
+    ],
+    [
+     17.5453,
+     -0.0006,
+     53.0836
+    ],
+    [
+     25.6077,
+     -0.0006,
+     53.1797
+    ],
+    [
+     34.364,
+     -0.0006,
+     53.324
+    ],
+    [
+     40.5289,
+     -0.0006,
+     53.1602
+    ],
+    [
+     44.2293,
+     -0.0006,
+     52.4861
+    ],
+    [
+     47.3713,
+     -0.0006,
+     50.7842
+    ],
+    [
+     49.0803,
+     -0.0006,
+     47.9663
+    ],
+    [
+     49.695,
+     -0.0006,
+     43.4461
+    ]
+   ],
+   "lengthM": 45.77,
+   "renderPriority": null,
+   "id": "6eb9263c-ab46-437d-ab53-f9042f76e9ff",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    9.5213,
+    -0.0006,
+    49.4113
+   ],
+   "yawDeg": 10.5,
+   "scale": 5.5,
+   "nodes": [
+    [
+     9.5213,
+     -0.0006,
+     49.4113
+    ],
+    [
+     27.9488,
+     -0.0006,
+     49.5028
+    ],
+    [
+     36.837,
+     -0.0006,
+     49.3478
+    ],
+    [
+     41.688,
+     -0.0006,
+     48.7781
+    ],
+    [
+     44.4258,
+     -0.0006,
+     46.4451
+    ],
+    [
+     45.3671,
+     -0.0006,
+     42.7652
+    ]
+   ],
+   "lengthM": 39.6,
+   "renderPriority": null,
+   "id": "f09d458f-3bfb-4a72-9933-4a16db2a2c19",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    31.532,
+    -0.0006,
+    35.5459
+   ],
+   "yawDeg": -31.92,
+   "scale": 5.5,
+   "nodes": [
+    [
+     31.532,
+     -0.0006,
+     35.5459
+    ],
+    [
+     37.8756,
+     -0.0006,
+     35.9822
+    ],
+    [
+     42.4125,
+     -0.0006,
+     36.9204
+    ],
+    [
+     44.3469,
+     -0.0006,
+     39.0491
+    ],
+    [
+     44.5702,
+     -0.0006,
+     41.8892
+    ],
+    [
+     44.3653,
+     -0.0006,
+     43.541
+    ]
+   ],
+   "lengthM": 18.38,
+   "renderPriority": null,
+   "id": "2490ffd8-fec3-4f28-87fd-7f617105c60b",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    32.7382,
+    0.0494,
+    40.0529
+   ],
+   "yawDeg": -5.47,
+   "scale": 5.5,
+   "nodes": [
+    [
+     32.7382,
+     0.0494,
+     40.0529
+    ],
+    [
+     43.8835,
+     -0.0006,
+     41.12
+    ]
+   ],
+   "lengthM": 11.2,
+   "renderPriority": null,
+   "id": "4d096de1-25c7-46c2-828b-548f80026d21",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    33.0904,
+    -0.0006,
+    44.8508
+   ],
+   "yawDeg": -0.96,
+   "scale": 5.5,
+   "nodes": [
+    [
+     33.0904,
+     -0.0006,
+     44.8508
+    ],
+    [
+     43.1446,
+     -0.0006,
+     45.0198
+    ]
+   ],
+   "lengthM": 10.06,
+   "renderPriority": null,
+   "id": "225306b9-a3a4-46ba-bfb5-1b28dbb4463a",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    31.7298,
+    -0.0006,
+    31.9449
+   ],
+   "yawDeg": -34.22,
+   "scale": 5.5,
+   "nodes": [
+    [
+     31.7298,
+     -0.0006,
+     31.9449
+    ],
+    [
+     37.7415,
+     -0.0006,
+     32.0184
+    ],
+    [
+     42.821,
+     -0.0006,
+     32.4418
+    ],
+    [
+     46.4304,
+     -0.0006,
+     34.0808
+    ],
+    [
+     48.6878,
+     -0.0006,
+     37.2186
+    ],
+    [
+     49.301,
+     -0.0006,
+     43.8958
+    ]
+   ],
+   "lengthM": 25.64,
+   "renderPriority": null,
+   "id": "defdf487-b91c-4b8f-8ff3-d2d477bb4c20",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    13.712,
+    -0.0006,
+    36.0793
+   ],
+   "yawDeg": -168.79,
+   "scale": 5.5,
+   "nodes": [
+    [
+     13.712,
+     -0.0006,
+     36.0793
+    ],
+    [
+     3.8098,
+     -0.0006,
+     36.0783
+    ],
+    [
+     -7.387,
+     -0.0006,
+     36.0627
+    ],
+    [
+     -15.4205,
+     -0.0006,
+     36.5151
+    ],
+    [
+     -19.6881,
+     -0.0006,
+     37.1463
+    ],
+    [
+     -21.8698,
+     -0.0006,
+     39.4798
+    ],
+    [
+     -22.6023,
+     -0.0006,
+     43.2786
+    ]
+   ],
+   "lengthM": 40.52,
+   "renderPriority": null,
+   "id": "7b545f79-be1d-476e-aae4-cf1693325b6a",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    2.2906,
+    -0.0006,
+    57.2068
+   ],
+   "yawDeg": 155.62,
+   "scale": 5.5,
+   "nodes": [
+    [
+     2.2906,
+     -0.0006,
+     57.2068
+    ],
+    [
+     -7.7646,
+     -0.0006,
+     57.2242
+    ],
+    [
+     -16.7036,
+     -0.0006,
+     57.1956
+    ],
+    [
+     -23.741,
+     -0.0006,
+     56.4646
+    ],
+    [
+     -26.7673,
+     -0.0006,
+     54.0135
+    ],
+    [
+     -30.4586,
+     -0.0006,
+     48.3967
+    ],
+    [
+     -31.2496,
+     -0.0006,
+     42.0038
+    ]
+   ],
+   "lengthM": 43.13,
+   "renderPriority": null,
+   "id": "ff466552-bb29-420b-8a46-889fed899303",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    20.7033,
+    0.0218,
+    41.4992
+   ],
+   "yawDeg": 178.77,
+   "scale": 5.5,
+   "nodes": [
+    [
+     20.7033,
+     0.0218,
+     41.4992
+    ],
+    [
+     9.9224,
+     -0.0006,
+     40.399
+    ],
+    [
+     -3.896,
+     -0.0006,
+     40.2122
+    ],
+    [
+     -14.9769,
+     -0.0006,
+     40.4119
+    ],
+    [
+     -20.1406,
+     -0.0006,
+     40.6252
+    ]
+   ],
+   "lengthM": 40.91,
+   "renderPriority": null,
+   "id": "16c08a9e-4cce-492b-9d0d-45d3f43f8110",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -31.2496,
+    -0.0006,
+    42.0038
+   ],
+   "yawDeg": 26.79,
+   "scale": 5.5,
+   "nodes": [
+    [
+     -31.2496,
+     -0.0006,
+     42.0038
+    ],
+    [
+     -29.8365,
+     -0.0006,
+     35.5479
+    ],
+    [
+     -25.6537,
+     -0.0006,
+     30.474
+    ],
+    [
+     -20.4656,
+     -0.0006,
+     27.8236
+    ],
+    [
+     -11.9239,
+     -0.0006,
+     27.6457
+    ],
+    [
+     -3.0879,
+     -0.0006,
+     27.7848
+    ]
+   ],
+   "lengthM": 36.39,
+   "renderPriority": null,
+   "id": "872eaf4f-43c1-402f-9805-0c5e0944caa8",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    6.9756,
+    -0.0006,
+    28.3436
+   ],
+   "yawDeg": -151.93,
+   "scale": 5.5,
+   "nodes": [
+    [
+     6.9756,
+     -0.0006,
+     28.3436
+    ],
+    [
+     -3.0511,
+     -0.0006,
+     28.348
+    ],
+    [
+     -10.4752,
+     -0.0006,
+     28.5007
+    ],
+    [
+     -16.4575,
+     -0.0006,
+     29.4045
+    ],
+    [
+     -20.5869,
+     -0.0006,
+     31.9011
+    ],
+    [
+     -22.8138,
+     -0.0006,
+     35.2065
+    ],
+    [
+     -23.1763,
+     -0.0006,
+     39.2097
+    ],
+    [
+     -23.075,
+     -0.0006,
+     44.3681
+    ]
+   ],
+   "lengthM": 41.49,
+   "renderPriority": null,
+   "id": "18676e16-7d64-45c8-a818-0c8334c3f7b0",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -23.0715,
+    -0.0006,
+    43.4803
+   ],
+   "yawDeg": -42.76,
+   "scale": 5.5,
+   "nodes": [
+    [
+     -23.0715,
+     -0.0006,
+     43.4803
+    ],
+    [
+     -22.4822,
+     -0.0006,
+     50.2005
+    ],
+    [
+     -19.9255,
+     -0.0006,
+     54.4648
+    ],
+    [
+     -14.963,
+     -0.0006,
+     56.9585
+    ],
+    [
+     -8.0281,
+     -0.0006,
+     57.3925
+    ]
+   ],
+   "lengthM": 24.22,
+   "renderPriority": null,
+   "id": "fa546f1a-7cfb-459f-a074-c878670ea122",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    13.1729,
+    -0.0006,
+    34.5038
+   ],
+   "yawDeg": -164.5,
+   "scale": 6.5,
+   "nodes": [
+    [
+     13.1729,
+     -0.0006,
+     34.5038
+    ],
+    [
+     1.2395,
+     -0.0006,
+     34.5865
+    ],
+    [
+     -6.1682,
+     -0.0006,
+     34.6973
+    ],
+    [
+     -12.3985,
+     -0.0006,
+     35.0801
+    ],
+    [
+     -16.6638,
+     -0.0006,
+     36.9654
+    ],
+    [
+     -18.6695,
+     -0.0006,
+     39.7109
+    ],
+    [
+     -19.1095,
+     -0.0006,
+     43.4567
+    ]
+   ],
+   "lengthM": 37.42,
+   "renderPriority": null,
+   "id": "7cb2a6f1-f02b-4111-b528-fb80072d4bb7",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -19.2953,
+    -0.0006,
+    42.4694
+   ],
+   "yawDeg": -39.04,
+   "scale": 6.5,
+   "nodes": [
+    [
+     -19.2953,
+     -0.0006,
+     42.4694
+    ],
+    [
+     -19.1298,
+     -0.0006,
+     44.7525
+    ],
+    [
+     -18.4275,
+     -0.0006,
+     47.7792
+    ],
+    [
+     -16.5215,
+     -0.0006,
+     49.9085
+    ],
+    [
+     -13.3473,
+     -0.0006,
+     51.0018
+    ],
+    [
+     -8.4706,
+     -0.0006,
+     51.2482
+    ]
+   ],
+   "lengthM": 16.49,
+   "renderPriority": null,
+   "id": "edc03906-0482-479c-bd12-4ab3c59e99f6",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -8.5444,
+    -0.0006,
+    57.6003
+   ],
+   "yawDeg": 14.9,
+   "scale": 5.5,
+   "nodes": [
+    [
+     -8.5444,
+     -0.0006,
+     57.6003
+    ],
+    [
+     10.5659,
+     -0.0006,
+     57.1052
+    ],
+    [
+     25.3922,
+     -0.0006,
+     56.2503
+    ],
+    [
+     35.3879,
+     -0.0006,
+     55.0792
+    ],
+    [
+     40.5703,
+     -0.0006,
+     53.1982
+    ],
+    [
+     44.5707,
+     -0.0006,
+     49.8963
+    ],
+    [
+     46.3305,
+     -0.0006,
+     45.7445
+    ],
+    [
+     46.4489,
+     -0.0006,
+     42.9697
+    ]
+   ],
+   "lengthM": 62.02,
+   "renderPriority": null,
+   "id": "484f0579-c4b8-4e68-9d1b-d706ceebca26",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    46.7306,
+    -0.0006,
+    43.3079
+   ],
+   "yawDeg": 159.73,
+   "scale": 5.5,
+   "nodes": [
+    [
+     46.7306,
+     -0.0006,
+     43.3079
+    ],
+    [
+     46.5137,
+     -0.0006,
+     39.0006
+    ],
+    [
+     46.2635,
+     -0.0006,
+     34.4921
+    ],
+    [
+     44.5851,
+     -0.0006,
+     30.7897
+    ],
+    [
+     41.0909,
+     -0.0006,
+     28.2404
+    ],
+    [
+     32.2478,
+     -0.0006,
+     27.9611
+    ],
+    [
+     16.9754,
+     -0.0006,
+     27.9866
+    ],
+    [
+     5.2582,
+     -0.0006,
+     27.9912
+    ]
+   ],
+   "lengthM": 53.06,
+   "renderPriority": null,
+   "id": "2d6b245f-15b5-4e00-915d-9d88820acbb2",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    31.7257,
+    -0.0006,
+    34.7375
+   ],
+   "yawDeg": -37.86,
+   "scale": 6.5,
+   "nodes": [
+    [
+     31.7257,
+     -0.0006,
+     34.7375
+    ],
+    [
+     35.8159,
+     -0.0006,
+     34.9284
+    ],
+    [
+     39.5098,
+     -0.0006,
+     35.7423
+    ],
+    [
+     41.7226,
+     -0.0006,
+     37.7012
+    ],
+    [
+     42.7648,
+     -0.0006,
+     40.5587
+    ],
+    [
+     42.9251,
+     -0.0006,
+     43.4423
+    ]
+   ],
+   "lengthM": 16.76,
+   "renderPriority": null,
+   "id": "9f97df44-74cc-440f-9bdc-3bbca8d1f4fd",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    42.3124,
+    -0.0006,
+    42.3842
+   ],
+   "yawDeg": -164.85,
+   "scale": 6.5,
+   "nodes": [
+    [
+     42.3124,
+     -0.0006,
+     42.3842
+    ],
+    [
+     41.6846,
+     -0.0006,
+     45.8597
+    ],
+    [
+     39.7507,
+     -0.0006,
+     48.251
+    ],
+    [
+     36.5983,
+     -0.0006,
+     49.4682
+    ],
+    [
+     32.4162,
+     -0.0006,
+     50.247
+    ],
+    [
+     25.987,
+     -0.0006,
+     50.8595
+    ],
+    [
+     9.6281,
+     -0.0006,
+     51.2336
+    ]
+   ],
+   "lengthM": 37.06,
+   "renderPriority": null,
+   "id": "bf950469-7348-4278-a9d4-fb9d6ea51c6a",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_MTtreads_ColorB",
+   "pos": [
+    0.6974,
+    0.7887,
+    50.9621
+   ],
+   "yawDeg": 0.3,
+   "scale": 4.0,
+   "nodes": [
+    [
+     0.6974,
+     0.7887,
+     50.9621
+    ],
+    [
+     4.5896,
+     0.536,
+     50.9417
+    ]
+   ],
+   "lengthM": 3.9,
+   "renderPriority": null,
+   "id": "b4213ea2-5943-4404-9904-299782c3d2de",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_MTtreads",
+   "pos": [
+    8.6556,
+    -0.0006,
+    50.8519
+   ],
+   "yawDeg": -0.04,
+   "scale": 5.5,
+   "nodes": [
+    [
+     8.6556,
+     -0.0006,
+     50.8519
+    ],
+    [
+     11.3072,
+     -0.0006,
+     50.8538
+    ]
+   ],
+   "lengthM": 2.65,
+   "renderPriority": null,
+   "id": "5def282e-cac2-4736-915e-b2c10a194b21",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_MTtreads",
+   "pos": [
+    -9.8616,
+    -0.0006,
+    50.9601
+   ],
+   "yawDeg": 0.46,
+   "scale": 5.5,
+   "nodes": [
+    [
+     -9.8616,
+     -0.0006,
+     50.9601
+    ],
+    [
+     -7.6852,
+     0.0755,
+     50.9427
+    ]
+   ],
+   "lengthM": 2.18,
+   "renderPriority": null,
+   "id": "731c849c-40f9-4f8e-8e26-19897849d86b",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_MTtreads",
+   "pos": [
+    14.476,
+    -0.0006,
+    34.8517
+   ],
+   "yawDeg": -179.72,
+   "scale": 5.5,
+   "nodes": [
+    [
+     14.476,
+     -0.0006,
+     34.8517
+    ],
+    [
+     12.0233,
+     -0.0006,
+     34.8636
+    ]
+   ],
+   "lengthM": 2.45,
+   "renderPriority": null,
+   "id": "c6b1ad7e-24b9-4206-9d5a-56babd5c7fdb",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_MTtreads",
+   "pos": [
+    31.0126,
+    -0.0006,
+    34.7611
+   ],
+   "yawDeg": -0.01,
+   "scale": 5.5,
+   "nodes": [
+    [
+     31.0126,
+     -0.0006,
+     34.7611
+    ],
+    [
+     32.7191,
+     -0.0006,
+     34.7615
+    ]
+   ],
+   "lengthM": 1.71,
+   "renderPriority": null,
+   "id": "59c4ff75-de0c-4070-8bdc-79b58931b873",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_MTtreads_ColorA",
+   "pos": [
+    22.3788,
+    0.8766,
+    34.801
+   ],
+   "yawDeg": -179.46,
+   "scale": 4.0,
+   "nodes": [
+    [
+     22.3788,
+     0.8766,
+     34.801
+    ],
+    [
+     18.4811,
+     0.5171,
+     34.8381
+    ]
+   ],
+   "lengthM": 3.91,
+   "renderPriority": null,
+   "id": "39e8f586-c06b-4ddb-9720-3b78ad566efe",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_MTtreads_ColorB",
+   "pos": [
+    27.3144,
+    0.7165,
+    34.3399
+   ],
+   "yawDeg": -175.71,
+   "scale": 5.0,
+   "nodes": [
+    [
+     27.3144,
+     0.7165,
+     34.3399
+    ],
+    [
+     25.9754,
+     0.6764,
+     34.7856
+    ],
+    [
+     23.2527,
+     0.6764,
+     34.7545
+    ],
+    [
+     21.614,
+     0.9795,
+     34.7671
+    ]
+   ],
+   "lengthM": 5.8,
+   "renderPriority": null,
+   "id": "5008a369-70ad-4940-ba39-554c67ac0c98",
+   "widths": [
+    5.0,
+    5.0,
+    5.0,
+    4.0
+   ],
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_MTtreads_ColorA",
+   "pos": [
+    1.5409,
+    0.9205,
+    50.9546
+   ],
+   "yawDeg": -177.42,
+   "scale": 4.0,
+   "nodes": [
+    [
+     1.5409,
+     0.9205,
+     50.9546
+    ],
+    [
+     -0.1849,
+     0.6764,
+     50.9624
+    ],
+    [
+     -3.2172,
+     0.6964,
+     50.9764
+    ],
+    [
+     -4.4676,
+     1.0399,
+     51.2248
+    ]
+   ],
+   "lengthM": 6.1,
+   "renderPriority": null,
+   "id": "07b6f46f-291f-49d1-b796-72765cd95e94",
+   "widths": [
+    4.0,
+    5.0,
+    5.0,
+    5.0
+   ],
+   "textureLength": 4,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -34.4037,
+    -0.0006,
+    41.2436
+   ],
+   "yawDeg": 10.35,
+   "scale": 5.5,
+   "nodes": [
+    [
+     -34.4037,
+     -0.0006,
+     41.2436
+    ],
+    [
+     -19.7803,
+     -0.0006,
+     41.1509
+    ],
+    [
+     0.751,
+     -0.0006,
+     34.8206
+    ]
+   ],
+   "lengthM": 36.11,
+   "renderPriority": null,
+   "id": "7f49e35d-ffd6-43e1-b85b-82da5b9fe7aa",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -12.9434,
+    -0.0006,
+    28.2294
+   ],
+   "yawDeg": -101.99,
+   "scale": 5.5,
+   "nodes": [
+    [
+     -12.9434,
+     -0.0006,
+     28.2294
+    ],
+    [
+     -18.8477,
+     -0.0006,
+     35.3563
+    ],
+    [
+     -21.6944,
+     -0.0006,
+     45.0934
+    ],
+    [
+     -18.9349,
+     -0.0006,
+     56.4515
+    ]
+   ],
+   "lengthM": 31.09,
+   "renderPriority": null,
+   "id": "73fe2d72-e705-48af-860a-60764c48eff0",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    54.0615,
+    -0.0006,
+    35.2753
+   ],
+   "yawDeg": -157.48,
+   "scale": 5.5,
+   "nodes": [
+    [
+     54.0615,
+     -0.0006,
+     35.2753
+    ],
+    [
+     52.322,
+     -0.0006,
+     44.479
+    ],
+    [
+     45.9306,
+     -0.0006,
+     48.3867
+    ],
+    [
+     34.1194,
+     -0.0006,
+     43.5453
+    ]
+   ],
+   "lengthM": 29.62,
+   "renderPriority": null,
+   "id": "c2266e4a-8717-45bf-a30f-bafd15379fa6",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    31.762,
+    -0.0006,
+    34.5953
+   ],
+   "yawDeg": -0.2,
+   "scale": 5.5,
+   "nodes": [
+    [
+     31.762,
+     -0.0006,
+     34.5953
+    ],
+    [
+     45.0967,
+     -0.0006,
+     35.3267
+    ],
+    [
+     51.1134,
+     -0.0006,
+     34.6627
+    ]
+   ],
+   "lengthM": 19.41,
+   "renderPriority": null,
+   "id": "50c393bc-07b6-4140-b335-d5afe3741840",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    50.3691,
+    -0.0006,
+    53.0735
+   ],
+   "yawDeg": 161.94,
+   "scale": 5.5,
+   "nodes": [
+    [
+     50.3691,
+     -0.0006,
+     53.0735
+    ],
+    [
+     37.3489,
+     -0.0006,
+     53.6399
+    ],
+    [
+     21.7396,
+     -0.0006,
+     50.225
+    ],
+    [
+     -3.5464,
+     -0.0006,
+     37.3411
+    ],
+    [
+     -14.8794,
+     -0.0006,
+     31.7968
+    ]
+   ],
+   "lengthM": 70.01,
+   "renderPriority": null,
+   "id": "962d8dc1-68b2-4546-8788-b87cecc0cdc4",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -29.7185,
+    -0.0006,
+    35.9059
+   ],
+   "yawDeg": 6.24,
+   "scale": 5.5,
+   "nodes": [
+    [
+     -29.7185,
+     -0.0006,
+     35.9059
+    ],
+    [
+     -15.6122,
+     -0.0006,
+     31.5418
+    ],
+    [
+     12.2003,
+     -0.0006,
+     28.5188
+    ],
+    [
+     39.0086,
+     -0.0006,
+     28.3938
+    ]
+   ],
+   "lengthM": 69.55,
+   "renderPriority": null,
+   "id": "0947801b-8315-488a-befa-f6fed0c6c21b",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -23.6524,
+    -0.0006,
+    57.0643
+   ],
+   "yawDeg": 93.43,
+   "scale": 5.5,
+   "nodes": [
+    [
+     -23.6524,
+     -0.0006,
+     57.0643
+    ],
+    [
+     -28.6031,
+     -0.0006,
+     50.4937
+    ],
+    [
+     -30.4251,
+     -0.0006,
+     44.4496
+    ],
+    [
+     -29.727,
+     -0.0006,
+     38.0259
+    ],
+    [
+     -25.1837,
+     -0.0006,
+     31.5317
+    ]
+   ],
+   "lengthM": 28.93,
+   "renderPriority": null,
+   "id": "c30b0fac-dab9-4de9-b823-f9580d23f146",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -8.6335,
+    -0.0006,
+    50.7556
+   ],
+   "yawDeg": 176.59,
+   "scale": 5.5,
+   "nodes": [
+    [
+     -8.6335,
+     -0.0006,
+     50.7556
+    ],
+    [
+     -19.2597,
+     -0.0006,
+     50.123
+    ]
+   ],
+   "lengthM": 10.65,
+   "renderPriority": null,
+   "id": "7d48e0c8-d582-48fa-83b9-1c1024d03333",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -22.894,
+    -0.0006,
+    45.9079
+   ],
+   "yawDeg": 4.36,
+   "scale": 5.5,
+   "nodes": [
+    [
+     -22.894,
+     -0.0006,
+     45.9079
+    ],
+    [
+     -14.7302,
+     -0.0006,
+     43.8879
+    ],
+    [
+     -1.5009,
+     -0.0006,
+     42.8142
+    ],
+    [
+     19.5363,
+     -0.0006,
+     42.6738
+    ]
+   ],
+   "lengthM": 42.72,
+   "renderPriority": null,
+   "id": "15bdb75b-8825-4ab4-a796-757d117e6c5f",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    23.5605,
+    -0.0006,
+    56.6782
+   ],
+   "yawDeg": 1.93,
+   "scale": 5.5,
+   "nodes": [
+    [
+     23.5605,
+     -0.0006,
+     56.6782
+    ],
+    [
+     38.4945,
+     -0.0006,
+     56.8566
+    ],
+    [
+     48.8949,
+     -0.0006,
+     55.8224
+    ]
+   ],
+   "lengthM": 25.39,
+   "renderPriority": null,
+   "id": "a683bc1e-7a4c-45e6-a1c0-17462c945153",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    36.8346,
+    -0.0006,
+    37.9753
+   ],
+   "yawDeg": -153.24,
+   "scale": 5.5,
+   "nodes": [
+    [
+     36.8346,
+     -0.0006,
+     37.9753
+    ],
+    [
+     36.9886,
+     -0.0006,
+     45.346
+    ],
+    [
+     32.0864,
+     -0.0006,
+     51.63
+    ],
+    [
+     9.8658,
+     -0.0006,
+     51.5743
+    ]
+   ],
+   "lengthM": 37.56,
+   "renderPriority": null,
+   "id": "d8d53333-1438-4a3a-b5db-70a555bca5e4",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -26.855,
+    -0.0006,
+    53.4876
+   ],
+   "yawDeg": -0.13,
+   "scale": 5.5,
+   "nodes": [
+    [
+     -26.855,
+     -0.0006,
+     53.4876
+    ],
+    [
+     -17.9892,
+     -0.0006,
+     56.3516
+    ],
+    [
+     -9.0638,
+     -0.0006,
+     57.5029
+    ],
+    [
+     -1.4561,
+     -0.0006,
+     57.5837
+    ],
+    [
+     13.7973,
+     -0.0006,
+     57.1738
+    ],
+    [
+     21.0448,
+     -0.0006,
+     53.5947
+    ]
+   ],
+   "lengthM": 49.27,
+   "renderPriority": null,
+   "id": "3c6ffbf3-54c6-40aa-9f7e-8020db816ecd",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    8.6695,
+    -0.0006,
+    27.2359
+   ],
+   "yawDeg": -82.28,
+   "scale": 5.5,
+   "nodes": [
+    [
+     8.6695,
+     -0.0006,
+     27.2359
+    ],
+    [
+     12.4762,
+     -0.0006,
+     43.7389
+    ],
+    [
+     12.7155,
+     -0.0006,
+     57.0714
+    ]
+   ],
+   "lengthM": 30.27,
+   "renderPriority": null,
+   "id": "021dc84b-c9b7-41c8-b5b4-b59700b659f2",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_MTtreads_ColorB",
+   "pos": [
+    20.7395,
+    0.0286,
+    42.9634
+   ],
+   "yawDeg": 0.02,
+   "scale": 5.0,
+   "nodes": [
+    [
+     20.7395,
+     0.0286,
+     42.9634
+    ],
+    [
+     22.958,
+     1.3379,
+     42.9627
+    ]
+   ],
+   "lengthM": 2.58,
+   "renderPriority": null,
+   "id": "4f9089a9-8ea0-4837-98c8-5d8e2e917f16",
+   "widths": [
+    5.0,
+    4.0
+   ],
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_MTtreads",
+   "pos": [
+    27.6927,
+    0.7374,
+    34.4641
+   ],
+   "yawDeg": -169.09,
+   "scale": 5.0,
+   "nodes": [
+    [
+     27.6927,
+     0.7374,
+     34.4641
+    ],
+    [
+     25.3429,
+     0.6764,
+     34.9172
+    ]
+   ],
+   "lengthM": 2.39,
+   "renderPriority": null,
+   "id": "61270c97-7342-460f-b65d-3be59e35a547",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_MTtreads",
+   "pos": [
+    18.3717,
+    0.4287,
+    34.8882
+   ],
+   "yawDeg": 2.01,
+   "scale": 5.0,
+   "nodes": [
+    [
+     18.3717,
+     0.4287,
+     34.8882
+    ],
+    [
+     20.1185,
+     0.6275,
+     34.8267
+    ]
+   ],
+   "lengthM": 1.76,
+   "renderPriority": null,
+   "id": "d11e8465-ca46-40d4-a41e-27bd89e2d092",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_MTtreads_ColorA",
+   "pos": [
+    28.7481,
+    1.4805,
+    42.8762
+   ],
+   "yawDeg": 1.34,
+   "scale": 4.0,
+   "nodes": [
+    [
+     28.7481,
+     1.4805,
+     42.8762
+    ],
+    [
+     29.9526,
+     1.3061,
+     42.8481
+    ]
+   ],
+   "lengthM": 1.22,
+   "renderPriority": null,
+   "id": "3124fd80-b690-44e5-a9f1-7e9b5d494e8e",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_MTtreads",
+   "pos": [
+    -4.5737,
+    1.0839,
+    51.2572
+   ],
+   "yawDeg": 16.65,
+   "scale": 5.0,
+   "nodes": [
+    [
+     -4.5737,
+     1.0839,
+     51.2572
+    ],
+    [
+     -2.6373,
+     0.6764,
+     50.6782
+    ]
+   ],
+   "lengthM": 2.06,
+   "renderPriority": null,
+   "id": "274fc56c-4e97-4f59-af8f-2d442d8bdf0f",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_MTtreads_ColorA",
+   "pos": [
+    23.5551,
+    1.1586,
+    42.9689
+   ],
+   "yawDeg": -178.65,
+   "scale": 4.0,
+   "nodes": [
+    [
+     23.5551,
+     1.1586,
+     42.9689
+    ],
+    [
+     22.2036,
+     0.8958,
+     43.0009
+    ]
+   ],
+   "lengthM": 1.38,
+   "renderPriority": null,
+   "id": "8c35310c-946d-4b87-9de0-7c00e08957b4",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    41.7253,
+    -0.0006,
+    51.4506
+   ],
+   "yawDeg": 114.14,
+   "scale": 4.0,
+   "nodes": [
+    [
+     41.7253,
+     -0.0006,
+     51.4506
+    ],
+    [
+     34.0952,
+     -0.0006,
+     34.4216
+    ]
+   ],
+   "lengthM": 18.66,
+   "renderPriority": null,
+   "id": "f8a12abd-1030-4eb3-9502-0212b5eafca4",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_MTtreads",
+   "pos": [
+    3.078,
+    0.6103,
+    50.935
+   ],
+   "yawDeg": 1.76,
+   "scale": 5.0,
+   "nodes": [
+    [
+     3.078,
+     0.6103,
+     50.935
+    ],
+    [
+     4.7414,
+     0.4113,
+     50.8839
+    ]
+   ],
+   "lengthM": 1.68,
+   "renderPriority": null,
+   "id": "e60049a3-4abd-490c-add0-d3c673fcbde6",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    36.1952,
+    -0.0006,
+    31.9892
+   ],
+   "yawDeg": -82.76,
+   "scale": 4.0,
+   "nodes": [
+    [
+     36.1952,
+     -0.0006,
+     31.9892
+    ],
+    [
+     38.514,
+     -0.0006,
+     50.2414
+    ]
+   ],
+   "lengthM": 18.4,
+   "renderPriority": null,
+   "id": "b82cb7d1-930b-4dd4-bf8a-c322138fe243",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -11.9433,
+    -0.0006,
+    52.9687
+   ],
+   "yawDeg": 104.16,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -11.9433,
+     -0.0006,
+     52.9687
+    ],
+    [
+     -16.5325,
+     -0.0006,
+     34.7764
+    ]
+   ],
+   "lengthM": 18.76,
+   "renderPriority": null,
+   "id": "7762e3ba-c84c-40b3-9e45-f7371650f184",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_MTtreads",
+   "pos": [
+    21.3585,
+    0.2596,
+    42.9053
+   ],
+   "yawDeg": -178.13,
+   "scale": 5.0,
+   "nodes": [
+    [
+     21.3585,
+     0.2596,
+     42.9053
+    ],
+    [
+     19.8193,
+     -0.0006,
+     42.9554
+    ]
+   ],
+   "lengthM": 1.56,
+   "renderPriority": null,
+   "id": "6139910d-540e-4669-b1a1-c43dfcae814d",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_MTtreads",
+   "pos": [
+    32.4129,
+    0.1432,
+    42.7619
+   ],
+   "yawDeg": 0.1,
+   "scale": 6.5,
+   "nodes": [
+    [
+     32.4129,
+     0.1432,
+     42.7619
+    ],
+    [
+     34.2238,
+     -0.0006,
+     42.7589
+    ]
+   ],
+   "lengthM": 1.82,
+   "renderPriority": null,
+   "id": "cfd1d0fd-36a0-4d30-a66f-95961febbdf0",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    25.9419,
+    0.6764,
+    34.9103
+   ],
+   "yawDeg": 10.85,
+   "scale": 6.0,
+   "nodes": [
+    [
+     25.9419,
+     0.6764,
+     34.9103
+    ],
+    [
+     30.7528,
+     -0.0006,
+     33.5219
+    ],
+    [
+     37.1237,
+     -0.0006,
+     32.7674
+    ]
+   ],
+   "lengthM": 11.47,
+   "renderPriority": null,
+   "id": "893b163b-e8c3-4449-9097-4fb675b82828",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_MTtreads_ColorB",
+   "pos": [
+    33.2195,
+    -0.0006,
+    42.7115
+   ],
+   "yawDeg": -179.42,
+   "scale": 6.5,
+   "nodes": [
+    [
+     33.2195,
+     -0.0006,
+     42.7115
+    ],
+    [
+     29.1974,
+     1.5324,
+     42.7522
+    ]
+   ],
+   "lengthM": 4.3,
+   "renderPriority": null,
+   "id": "7f200228-d0e5-45e8-9e8b-2a7f9ed29dd5",
+   "widths": [
+    6.5,
+    4.0
+   ],
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    37.6627,
+    -0.0006,
+    32.4468
+   ],
+   "yawDeg": -167.77,
+   "scale": 6.0,
+   "nodes": [
+    [
+     37.6627,
+     -0.0006,
+     32.4468
+    ],
+    [
+     31.1729,
+     -0.0006,
+     33.616
+    ],
+    [
+     26.772,
+     0.6888,
+     34.8073
+    ]
+   ],
+   "lengthM": 11.21,
+   "renderPriority": null,
+   "id": "f186b030-5d13-414d-b6b7-b382d9371ec6",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    25.7633,
+    0.6764,
+    34.7409
+   ],
+   "yawDeg": 26.58,
+   "scale": 6.0,
+   "nodes": [
+    [
+     25.7633,
+     0.6764,
+     34.7409
+    ],
+    [
+     31.0866,
+     -0.0006,
+     32.8687
+    ],
+    [
+     35.9643,
+     -0.0006,
+     29.636
+    ]
+   ],
+   "lengthM": 11.54,
+   "renderPriority": null,
+   "id": "8d80b89c-2ae8-44b9-af5c-1f3083497383",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    -13.8658,
+    -0.0006,
+    27.6164
+   ],
+   "yawDeg": -42.2,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -13.8658,
+     -0.0006,
+     27.6164
+    ],
+    [
+     -0.4599,
+     -0.0006,
+     31.4496
+    ],
+    [
+     5.4817,
+     -0.0006,
+     39.6728
+    ],
+    [
+     13.8504,
+     -0.0006,
+     45.6564
+    ],
+    [
+     16.6114,
+     -0.0006,
+     51.091
+    ],
+    [
+     16.8802,
+     -0.0006,
+     55.492
+    ]
+   ],
+   "lengthM": 44.88,
+   "renderPriority": null,
+   "id": "73c21ba9-25ee-4614-b004-194dbc8d4227",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    6.26,
+    -0.0006,
+    57.354
+   ],
+   "yawDeg": 60.53,
+   "scale": 6.0,
+   "nodes": [
+    [
+     6.26,
+     -0.0006,
+     57.354
+    ],
+    [
+     6.0847,
+     -0.0006,
+     49.5915
+    ],
+    [
+     6.8132,
+     -0.0006,
+     43.4977
+    ],
+    [
+     10.0832,
+     -0.0006,
+     38.1533
+    ],
+    [
+     15.8605,
+     -0.0006,
+     34.9553
+    ],
+    [
+     19.0612,
+     0.8973,
+     34.7037
+    ]
+   ],
+   "lengthM": 30.1,
+   "renderPriority": null,
+   "id": "8bf153d3-f275-41f8-93e5-1ad4ae9b5cbc",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    17.4533,
+    -0.0006,
+    30.1075
+   ],
+   "yawDeg": -123.64,
+   "scale": 6.0,
+   "nodes": [
+    [
+     17.4533,
+     -0.0006,
+     30.1075
+    ],
+    [
+     17.0547,
+     -0.0006,
+     39.1435
+    ],
+    [
+     14.8047,
+     -0.0006,
+     47.0016
+    ],
+    [
+     11.0569,
+     -0.0006,
+     50.3444
+    ],
+    [
+     6.7896,
+     -0.0006,
+     50.8667
+    ],
+    [
+     3.6556,
+     0.8572,
+     50.8442
+    ]
+   ],
+   "lengthM": 29.79,
+   "renderPriority": null,
+   "id": "a62b0489-9f3a-4f72-9cb1-1851048aa7fc",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -3.2604,
+    -0.0006,
+    42.1262
+   ],
+   "yawDeg": 18.2,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -3.2604,
+     -0.0006,
+     42.1262
+    ],
+    [
+     4.0253,
+     -0.0006,
+     39.9396
+    ],
+    [
+     8.8465,
+     -0.0006,
+     37.4513
+    ],
+    [
+     13.2107,
+     -0.0006,
+     34.5995
+    ],
+    [
+     19.7682,
+     0.7463,
+     34.5558
+    ]
+   ],
+   "lengthM": 24.85,
+   "renderPriority": null,
+   "id": "0c0d251d-716b-49c1-aa25-6ef7383efc37",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    44.549,
+    -0.0006,
+    42.3824
+   ],
+   "yawDeg": -178.47,
+   "scale": 6.0,
+   "nodes": [
+    [
+     44.549,
+     -0.0006,
+     42.3824
+    ],
+    [
+     32.8935,
+     0.006,
+     42.6937
+    ]
+   ],
+   "lengthM": 11.66,
+   "renderPriority": null,
+   "id": "f4899cae-eaf2-41cb-ac46-247ef636689d",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    19.5853,
+    0.8311,
+    34.8244
+   ],
+   "yawDeg": 169.02,
+   "scale": 6.0,
+   "nodes": [
+    [
+     19.5853,
+     0.8311,
+     34.8244
+    ],
+    [
+     12.8192,
+     -0.0006,
+     34.573
+    ],
+    [
+     -2.994,
+     -0.0006,
+     30.4454
+    ]
+   ],
+   "lengthM": 23.16,
+   "renderPriority": null,
+   "id": "9f4a6cc9-2ed4-4d77-aa0a-40345a2bb9ad",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -3.3073,
+    0.7087,
+    50.7344
+   ],
+   "yawDeg": -176.79,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -3.3073,
+     0.7087,
+     50.7344
+    ],
+    [
+     -11.8013,
+     -0.0006,
+     52.8541
+    ],
+    [
+     -21.2772,
+     -0.0006,
+     51.7415
+    ]
+   ],
+   "lengthM": 18.32,
+   "renderPriority": null,
+   "id": "872f305b-3a69-47e5-8e6e-5952a7901348",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -26.5308,
+    -0.0006,
+    43.7572
+   ],
+   "yawDeg": -15.24,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -26.5308,
+     -0.0006,
+     43.7572
+    ],
+    [
+     -17.5566,
+     -0.0006,
+     47.4316
+    ],
+    [
+     -11.7412,
+     -0.0006,
+     51.1754
+    ],
+    [
+     -3.145,
+     0.69,
+     50.1292
+    ]
+   ],
+   "lengthM": 25.3,
+   "renderPriority": null,
+   "id": "7bdc3d7e-2ea2-43c0-96c5-80ebbaf13f03",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -3.575,
+    -0.0006,
+    57.6786
+   ],
+   "yawDeg": 103.38,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -3.575,
+     -0.0006,
+     57.6786
+    ],
+    [
+     -4.9933,
+     0.9724,
+     52.9338
+    ],
+    [
+     -7.2552,
+     -0.0006,
+     42.2032
+    ]
+   ],
+   "lengthM": 16.06,
+   "renderPriority": null,
+   "id": "4c950cff-4baf-4624-9f02-1972bf482287",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    41.0184,
+    -0.0006,
+    37.0273
+   ],
+   "yawDeg": 145.21,
+   "scale": 6.0,
+   "nodes": [
+    [
+     41.0184,
+     -0.0006,
+     37.0273
+    ],
+    [
+     31.8927,
+     -0.0006,
+     36.1954
+    ],
+    [
+     28.386,
+     0.7507,
+     34.5682
+    ],
+    [
+     27.1918,
+     -0.0006,
+     27.4198
+    ]
+   ],
+   "lengthM": 20.39,
+   "renderPriority": null,
+   "id": "ddfa22dd-0ead-4929-b228-fa512afb33a0",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -14.03,
+    -0.0006,
+    56.5956
+   ],
+   "yawDeg": 30.99,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -14.03,
+     -0.0006,
+     56.5956
+    ],
+    [
+     -10.1945,
+     -0.0006,
+     53.5987
+    ],
+    [
+     -4.2108,
+     0.9216,
+     50.6977
+    ]
+   ],
+   "lengthM": 11.58,
+   "renderPriority": null,
+   "id": "b613e440-ff44-45fd-8bd8-9bbe3d1934dd",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -17.9178,
+    -0.0006,
+    31.775
+   ],
+   "yawDeg": -25.37,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -17.9178,
+     -0.0006,
+     31.775
+    ],
+    [
+     -9.2467,
+     -0.0006,
+     35.9064
+    ],
+    [
+     0.7722,
+     -0.0006,
+     42.1299
+    ],
+    [
+     27.8741,
+     -0.0006,
+     53.4846
+    ]
+   ],
+   "lengthM": 50.78,
+   "renderPriority": null,
+   "id": "838c2eb9-1ee8-4cf7-95e5-3d9d7d59557d",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -18.5104,
+    -0.0006,
+    45.9919
+   ],
+   "yawDeg": 4.72,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -18.5104,
+     -0.0006,
+     45.9919
+    ],
+    [
+     -7.8482,
+     -0.0006,
+     44.2859
+    ],
+    [
+     9.6601,
+     -0.0006,
+     42.6912
+    ],
+    [
+     20.9314,
+     0.081,
+     42.7339
+    ]
+   ],
+   "lengthM": 39.65,
+   "renderPriority": null,
+   "id": "edf313e0-01c9-43d4-9067-8c24d6eb5019",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    20.3044,
+    -0.0006,
+    56.6299
+   ],
+   "yawDeg": 109.63,
+   "scale": 6.0,
+   "nodes": [
+    [
+     20.3044,
+     -0.0006,
+     56.6299
+    ],
+    [
+     15.2649,
+     -0.0006,
+     48.3641
+    ],
+    [
+     9.9197,
+     -0.0006,
+     36.582
+    ],
+    [
+     10.8147,
+     -0.0006,
+     30.0194
+    ]
+   ],
+   "lengthM": 29.24,
+   "renderPriority": null,
+   "id": "e3faafcb-8e6e-476b-819a-fe6164360c41",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    -32.082,
+    -0.0006,
+    46.0146
+   ],
+   "yawDeg": -25.91,
+   "scale": 5.5,
+   "nodes": [
+    [
+     -32.082,
+     -0.0006,
+     46.0146
+    ],
+    [
+     -20.4969,
+     -0.0006,
+     52.0899
+    ],
+    [
+     -10.5507,
+     -0.0006,
+     56.4734
+    ]
+   ],
+   "lengthM": 23.95,
+   "renderPriority": null,
+   "id": "4c227d08-f37d-4ba9-a8e7-be47a7a656d9",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    -12.7429,
+    -0.0006,
+    51.7155
+   ],
+   "yawDeg": 77.32,
+   "scale": 5.5,
+   "nodes": [
+    [
+     -12.7429,
+     -0.0006,
+     51.7155
+    ],
+    [
+     -9.5817,
+     -0.0006,
+     37.6675
+    ]
+   ],
+   "lengthM": 14.4,
+   "renderPriority": null,
+   "id": "0171f6e6-12df-4d19-9ae5-53878695ec76",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    10.6001,
+    -0.0006,
+    57.262
+   ],
+   "yawDeg": 10.6,
+   "scale": 5.5,
+   "nodes": [
+    [
+     10.6001,
+     -0.0006,
+     57.262
+    ],
+    [
+     27.8603,
+     -0.0006,
+     54.9196
+    ],
+    [
+     45.2456,
+     -0.0006,
+     50.7772
+    ]
+   ],
+   "lengthM": 35.29,
+   "renderPriority": null,
+   "id": "c96b0e59-308d-4cf5-ae81-e39c143447e8",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    50.9623,
+    -0.0006,
+    52.1692
+   ],
+   "yawDeg": 130.31,
+   "scale": 5.5,
+   "nodes": [
+    [
+     50.9623,
+     -0.0006,
+     52.1692
+    ],
+    [
+     46.7771,
+     -0.0006,
+     39.5505
+    ],
+    [
+     37.344,
+     -0.0006,
+     31.157
+    ],
+    [
+     30.7326,
+     -0.0006,
+     28.3207
+    ]
+   ],
+   "lengthM": 33.12,
+   "renderPriority": null,
+   "id": "9d86507f-8d47-40c8-8b5f-4ab17a5da54d",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    36.8145,
+    -0.0006,
+    50.893
+   ],
+   "yawDeg": 70.34,
+   "scale": 5.5,
+   "nodes": [
+    [
+     36.8145,
+     -0.0006,
+     50.893
+    ],
+    [
+     41.7963,
+     -0.0006,
+     46.4721
+    ],
+    [
+     44.1903,
+     -0.0006,
+     39.8215
+    ],
+    [
+     43.6156,
+     -0.0006,
+     31.8616
+    ]
+   ],
+   "lengthM": 21.71,
+   "renderPriority": null,
+   "id": "28676734-d777-4be8-af27-0baa26bfc65d",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    -17.8199,
+    -0.0006,
+    37.6597
+   ],
+   "yawDeg": -17.97,
+   "scale": 5.5,
+   "nodes": [
+    [
+     -17.8199,
+     -0.0006,
+     37.6597
+    ],
+    [
+     0.3325,
+     -0.0006,
+     39.8936
+    ],
+    [
+     23.3972,
+     -0.0006,
+     51.0263
+    ]
+   ],
+   "lengthM": 43.9,
+   "renderPriority": null,
+   "id": "e7db5f5a-ff67-4416-9eeb-30b9c58345bb",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    -34.1998,
+    -0.0006,
+    42.0227
+   ],
+   "yawDeg": 9.13,
+   "scale": 5.5,
+   "nodes": [
+    [
+     -34.1998,
+     -0.0006,
+     42.0227
+    ],
+    [
+     -18.8692,
+     -0.0006,
+     43.3681
+    ],
+    [
+     -6.8144,
+     -0.0006,
+     43.851
+    ],
+    [
+     10.9813,
+     -0.0006,
+     34.7655
+    ]
+   ],
+   "lengthM": 47.43,
+   "renderPriority": null,
+   "id": "6aac1097-a931-4a2e-b1db-0dc1c1192436",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    19.9385,
+    -0.0006,
+    41.8869
+   ],
+   "yawDeg": -178.98,
+   "scale": 5.5,
+   "nodes": [
+    [
+     19.9385,
+     -0.0006,
+     41.8869
+    ],
+    [
+     1.9319,
+     -0.0006,
+     42.873
+    ],
+    [
+     -22.4707,
+     -0.0006,
+     42.6401
+    ]
+   ],
+   "lengthM": 42.44,
+   "renderPriority": null,
+   "id": "ee7eed84-1418-43df-8d44-48d46e47e2fc",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    10.699,
+    -0.0006,
+    57.6664
+   ],
+   "yawDeg": 178.44,
+   "scale": 5.5,
+   "nodes": [
+    [
+     10.699,
+     -0.0006,
+     57.6664
+    ],
+    [
+     -10.3783,
+     -0.0006,
+     57.0909
+    ]
+   ],
+   "lengthM": 21.09,
+   "renderPriority": null,
+   "id": "b2254c10-b19e-4a91-b248-6b8d21d35475",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    -16.169,
+    -0.0006,
+    28.9357
+   ],
+   "yawDeg": -85.53,
+   "scale": 5.5,
+   "nodes": [
+    [
+     -16.169,
+     -0.0006,
+     28.9357
+    ],
+    [
+     -20.639,
+     -0.0006,
+     39.801
+    ],
+    [
+     -19.4769,
+     -0.0006,
+     48.6609
+    ],
+    [
+     -14.0566,
+     -0.0006,
+     55.9504
+    ]
+   ],
+   "lengthM": 29.77,
+   "renderPriority": null,
+   "id": "e055804e-3f34-440e-af1f-902a97a907db",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    -26.5693,
+    -0.0006,
+    55.2721
+   ],
+   "yawDeg": 16.93,
+   "scale": 5.5,
+   "nodes": [
+    [
+     -26.5693,
+     -0.0006,
+     55.2721
+    ],
+    [
+     -25.4588,
+     -0.0006,
+     51.4067
+    ],
+    [
+     -21.9748,
+     -0.0006,
+     49.0643
+    ],
+    [
+     -10.7069,
+     -0.0006,
+     50.4434
+    ]
+   ],
+   "lengthM": 19.57,
+   "renderPriority": null,
+   "id": "4b017065-0ed9-49f2-a929-4464ddccb4ad",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    32.976,
+    -0.0006,
+    28.1356
+   ],
+   "yawDeg": -158.54,
+   "scale": 5.5,
+   "nodes": [
+    [
+     32.976,
+     -0.0006,
+     28.1356
+    ],
+    [
+     15.5774,
+     -0.0006,
+     28.0851
+    ],
+    [
+     7.1302,
+     -0.0006,
+     31.0234
+    ],
+    [
+     4.2125,
+     -0.0006,
+     39.4436
+    ]
+   ],
+   "lengthM": 35.25,
+   "renderPriority": null,
+   "id": "bc4338e9-073b-41da-8369-345556a87ca5",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    10.649,
+    -0.0006,
+    28.7606
+   ],
+   "yawDeg": -168.27,
+   "scale": 5.5,
+   "nodes": [
+    [
+     10.649,
+     -0.0006,
+     28.7606
+    ],
+    [
+     -2.8841,
+     -0.0006,
+     30.1373
+    ],
+    [
+     -15.3658,
+     -0.0006,
+     29.5694
+    ],
+    [
+     -30.4764,
+     -0.0006,
+     37.2968
+    ]
+   ],
+   "lengthM": 43.07,
+   "renderPriority": null,
+   "id": "6f4924c7-2116-4c60-b2e9-fde09c8443ef",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    36.2706,
+    -0.0006,
+    49.2801
+   ],
+   "yawDeg": 94.39,
+   "scale": 5.5,
+   "nodes": [
+    [
+     36.2706,
+     -0.0006,
+     49.2801
+    ],
+    [
+     34.9873,
+     -0.0006,
+     32.5583
+    ]
+   ],
+   "lengthM": 16.77,
+   "renderPriority": null,
+   "id": "40a01500-477b-41d8-a5ad-38f0ad6a3f3a",
+   "startEndFade": [
+    1,
+    1
+   ]
+  }
+ ],
+ "decalsOther": [],
+ "decalGroupCounts": {
+  "Chalk": 45,
+  "Ramp Paint": 12,
+  "Track Detail": 91
+ },
+ "otherTSStatic": [
+  {
+   "group": "",
+   "name": "tingleycoliseum",
+   "shape": "TingleyColiseum/TingleyColiseum.dae",
+   "pos": [
+    11.4888,
+    -0.9227,
+    42.4942
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "BaseAssets",
+   "name": "blankmap_backdrop",
+   "shape": "levels/WMTAlbequerque2026F/art/background/BlankMap_Backdrop.dae",
+   "pos": [
+    1.0,
+    0.0,
+    -1.0
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Center Lane Scoreboard",
+   "name": "timeDispC2",
+   "shape": "art/shapes/quarter_mile_display/display_3.dae",
+   "pos": [
+    58.6668,
+    11.9338,
+    40.3935
+   ],
+   "yawDeg": 90.7,
+   "scaleVec": [
+    26.3984,
+    15.1339,
+    40.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Center Lane Scoreboard",
+   "name": "timeDispC3",
+   "shape": "art/shapes/quarter_mile_display/display_2.dae",
+   "pos": [
+    58.6979,
+    11.9338,
+    42.9396
+   ],
+   "yawDeg": 90.7,
+   "scaleVec": [
+    26.3984,
+    15.1339,
+    40.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Left Lane Scoreboard",
+   "name": "timeDispL2",
+   "shape": "art/shapes/quarter_mile_display/display_3.dae",
+   "pos": [
+    -34.1091,
+    11.9637,
+    45.3579
+   ],
+   "yawDeg": -90.12,
+   "scaleVec": [
+    27.5251,
+    14.3097,
+    40.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Left Lane Scoreboard",
+   "name": "timeDispL3",
+   "shape": "art/shapes/quarter_mile_display/display_2.dae",
+   "pos": [
+    -34.1032,
+    11.9637,
+    42.5589
+   ],
+   "yawDeg": -90.12,
+   "scaleVec": [
+    27.5251,
+    14.3097,
+    40.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "bm_lightstand2025",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025.dae",
+   "pos": [
+    22.6233,
+    1.7069,
+    23.4588
+   ],
+   "yawDeg": 90.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "bm_lightstand2025",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025.dae",
+   "pos": [
+    0.3854,
+    1.7059,
+    61.5124
+   ],
+   "yawDeg": -90.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "bm_lightstand2025",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025.dae",
+   "pos": [
+    -30.2275,
+    1.7071,
+    29.3325
+   ],
+   "yawDeg": 141.54,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "bm_lightstand2025",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025.dae",
+   "pos": [
+    53.2276,
+    1.7056,
+    55.8495
+   ],
+   "yawDeg": -39.06,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "bm_lightstand2025redpassive",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025RedPassive.dae",
+   "pos": [
+    22.6233,
+    1.7069,
+    23.4588
+   ],
+   "yawDeg": 90.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "bm_lightstand2025redpassive",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025RedPassive.dae",
+   "pos": [
+    0.3854,
+    1.7059,
+    61.5124
+   ],
+   "yawDeg": -90.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "bm_lightstand2025redpassive",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025RedPassive.dae",
+   "pos": [
+    -30.2275,
+    1.7071,
+    29.3325
+   ],
+   "yawDeg": 141.54,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "bm_lightstand2025redpassive",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025RedPassive.dae",
+   "pos": [
+    53.2276,
+    1.7056,
+    55.8495
+   ],
+   "yawDeg": -39.06,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightGreenL",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+   "pos": [
+    22.6233,
+    1.7069,
+    23.4588
+   ],
+   "yawDeg": 90.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightGreenL2",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+   "pos": [
+    -30.2275,
+    1.7071,
+    29.3325
+   ],
+   "yawDeg": 141.54,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightGreenL3",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+   "pos": [
+    53.2276,
+    1.7056,
+    55.8495
+   ],
+   "yawDeg": -39.06,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightGreenL4",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+   "pos": [
+    0.3854,
+    1.7059,
+    61.5124
+   ],
+   "yawDeg": -90.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightGreenR",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+   "pos": [
+    22.6233,
+    1.7069,
+    23.4588
+   ],
+   "yawDeg": 90.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightGreenR2",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+   "pos": [
+    -30.2275,
+    1.7071,
+    29.3325
+   ],
+   "yawDeg": 141.54,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightGreenR3",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+   "pos": [
+    53.2276,
+    1.7056,
+    55.8495
+   ],
+   "yawDeg": -39.06,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightGreenR4",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+   "pos": [
+    0.3854,
+    1.7059,
+    61.5124
+   ],
+   "yawDeg": -90.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightPrestageL",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+   "pos": [
+    22.6233,
+    1.7069,
+    23.4588
+   ],
+   "yawDeg": 90.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightPrestageL2",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+   "pos": [
+    -30.2275,
+    1.7071,
+    29.3325
+   ],
+   "yawDeg": 141.54,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightPrestageL3",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+   "pos": [
+    53.2276,
+    1.7056,
+    55.8495
+   ],
+   "yawDeg": -39.06,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightPrestageL4",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+   "pos": [
+    0.3854,
+    1.7059,
+    61.5124
+   ],
+   "yawDeg": -90.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightPrestageR",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+   "pos": [
+    22.6233,
+    1.7069,
+    23.4588
+   ],
+   "yawDeg": 90.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightPrestageR2",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+   "pos": [
+    -30.2275,
+    1.7071,
+    29.3325
+   ],
+   "yawDeg": 141.54,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightPrestageR3",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+   "pos": [
+    53.2276,
+    1.7056,
+    55.8495
+   ],
+   "yawDeg": -39.06,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightPrestageR4",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+   "pos": [
+    0.3854,
+    1.7059,
+    61.5124
+   ],
+   "yawDeg": -90.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightRedL",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+   "pos": [
+    22.6233,
+    1.7069,
+    23.4588
+   ],
+   "yawDeg": 90.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightRedL2",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+   "pos": [
+    -30.2275,
+    1.7071,
+    29.3325
+   ],
+   "yawDeg": 141.54,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightRedL3",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+   "pos": [
+    53.2276,
+    1.7056,
+    55.8495
+   ],
+   "yawDeg": -39.06,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightRedL4",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+   "pos": [
+    0.3854,
+    1.7059,
+    61.5124
+   ],
+   "yawDeg": -90.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightRedR",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+   "pos": [
+    22.6233,
+    1.7069,
+    23.4588
+   ],
+   "yawDeg": 90.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightRedR2",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+   "pos": [
+    -30.2275,
+    1.7071,
+    29.3325
+   ],
+   "yawDeg": 141.54,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightRedR3",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+   "pos": [
+    53.2276,
+    1.7056,
+    55.8495
+   ],
+   "yawDeg": -39.06,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightRedR4",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+   "pos": [
+    0.3854,
+    1.7059,
+    61.5124
+   ],
+   "yawDeg": -90.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightStageL",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+   "pos": [
+    22.6233,
+    1.7069,
+    23.4588
+   ],
+   "yawDeg": 90.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightStageL2",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+   "pos": [
+    -30.2275,
+    1.7071,
+    29.3325
+   ],
+   "yawDeg": 141.54,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightStageL3",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+   "pos": [
+    53.2276,
+    1.7056,
+    55.8495
+   ],
+   "yawDeg": -39.06,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightStageL4",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+   "pos": [
+    0.3854,
+    1.7059,
+    61.5124
+   ],
+   "yawDeg": -90.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightStageR",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+   "pos": [
+    22.6233,
+    1.7069,
+    23.4588
+   ],
+   "yawDeg": 90.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightStageR2",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+   "pos": [
+    -30.2275,
+    1.7071,
+    29.3325
+   ],
+   "yawDeg": 141.54,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightStageR3",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+   "pos": [
+    53.2276,
+    1.7056,
+    55.8495
+   ],
+   "yawDeg": -39.06,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "StageingLights_R",
+   "name": "lightStageR4",
+   "shape": "levels/WMTAlbequerque2026F/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+   "pos": [
+    0.3854,
+    1.7059,
+    61.5124
+   ],
+   "yawDeg": -90.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    -37.335,
+    -0.1,
+    43.6751
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    2.0,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    -37.335,
+    -0.1,
+    41.0331
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    2.0,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    53.6669,
+    -0.1,
+    48.949
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    2.0,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    53.6669,
+    -0.1,
+    41.0457
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    2.0,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    -37.335,
+    -0.1,
+    46.3339
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    2.0,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    53.6669,
+    -0.1,
+    43.6927
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    2.0,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    53.6669,
+    -0.1,
+    35.764
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    2.0,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    53.6669,
+    -0.1,
+    38.3995
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    2.0,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    53.6669,
+    -0.1,
+    46.3173
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    2.0,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    -37.335,
+    -0.1,
+    38.3743
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    2.0,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Track Officials",
+   "name": "techofficial",
+   "shape": "TechOfficial/TechOfficial.dae",
+   "pos": [
+    60.3794,
+    2.3523,
+    50.0977
+   ],
+   "yawDeg": 84.54,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Track Officials",
+   "name": "techofficial",
+   "shape": "TechOfficial/TechOfficial.dae",
+   "pos": [
+    30.7718,
+    2.3523,
+    63.1133
+   ],
+   "yawDeg": 16.76,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Track Officials",
+   "name": "techofficial",
+   "shape": "TechOfficial/TechOfficial.dae",
+   "pos": [
+    -7.6955,
+    2.3523,
+    21.991
+   ],
+   "yawDeg": -164.48,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Track Officials",
+   "name": "techofficial",
+   "shape": "TechOfficial/TechOfficial.dae",
+   "pos": [
+    24.9677,
+    2.3523,
+    21.991
+   ],
+   "yawDeg": -164.48,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Track Officials",
+   "name": "techofficial",
+   "shape": "TechOfficial/TechOfficial.dae",
+   "pos": [
+    63.1457,
+    -0.1025,
+    47.2551
+   ],
+   "yawDeg": 74.33,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Track Officials",
+   "name": "techofficial",
+   "shape": "TechOfficial/TechOfficial.dae",
+   "pos": [
+    64.0153,
+    -0.1025,
+    37.5008
+   ],
+   "yawDeg": 172.63,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Track Officials",
+   "name": "techofficial",
+   "shape": "TechOfficial/TechOfficial.dae",
+   "pos": [
+    63.1016,
+    -0.1025,
+    36.599
+   ],
+   "yawDeg": 172.63,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Track Officials",
+   "name": "techofficial",
+   "shape": "TechOfficial/TechOfficial.dae",
+   "pos": [
+    -38.6537,
+    2.3523,
+    37.2114
+   ],
+   "yawDeg": -106.49,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Track Officials",
+   "name": "techofficial",
+   "shape": "TechOfficial/TechOfficial.dae",
+   "pos": [
+    -1.7391,
+    2.3523,
+    63.1133
+   ],
+   "yawDeg": 16.76,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Track Officials",
+   "name": "techofficial",
+   "shape": "TechOfficial/TechOfficial.dae",
+   "pos": [
+    -38.8676,
+    2.3523,
+    38.0717
+   ],
+   "yawDeg": -91.72,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Utilities",
+   "name": "utv",
+   "shape": "Track Props/UtilityProps/UTV/UTV.dae",
+   "pos": [
+    63.5303,
+    -0.1018,
+    45.439
+   ],
+   "yawDeg": 81.52,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  }
+ ],
+ "bbox": {
+  "props": null,
+  "decals": {
+   "min": [
+    -34.4037,
+    -0.1018,
+    26.6421
+   ],
+   "max": [
+    57.11,
+    1.5324,
+    58.5016
+   ],
+   "size": [
+    91.5137,
+    1.6342,
+    31.8595
+   ],
+   "center": [
+    11.3531,
+    0.7153,
+    42.5718
+   ]
+  },
+  "propsAndDecals": {
+   "min": [
+    -34.4037,
+    -0.1018,
+    26.6421
+   ],
+   "max": [
+    57.11,
+    1.5324,
+    58.5016
+   ],
+   "size": [
+    91.5137,
+    1.6342,
+    31.8595
+   ],
+   "center": [
+    11.3531,
+    0.7153,
+    42.5718
+   ]
+  }
+ },
+ "countsByGroup": {
+  "": {
+   "SimGroup": 14,
+   "SFXEmitter": 6,
+   "TSStatic": 1
+  },
+  "BaseAssets": {
+   "TerrainBlock": 1,
+   "TSStatic": 1,
+   "LevelInfo": 1,
+   "SimGroup": 6
+  },
+  "BaseAssets/Audio": {
+   "SFXEmitter": 25,
+   "SFXSpace": 1
+  },
+  "BaseAssets/CameraBookmarks": {
+   "CameraBookmark": 1
+  },
+  "BaseAssets/PlayerDropPoints": {
+   "SpawnSphere": 1
+  },
+  "BaseAssets/Sky": {},
+  "BaseAssets/Vegetation": {
+   "Forest": 1,
+   "GroundCover": 6
+  },
+  "BaseAssets/Water": {},
+  "Center Lane Scoreboard": {
+   "TSStatic": 2
+  },
+  "Chalk": {
+   "DecalRoad": 45
+  },
+  "Crush Cars": {
+   "BeamNGVehicle": 8
+  },
+  "DragTriggers": {
+   "BeamNGTrigger": 7
+  },
+  "Left Lane Scoreboard": {
+   "TSStatic": 2
+  },
+  "LevelObjects": {
+   "CloudLayer": 1,
+   "TimeOfDay": 1
+  },
+  "Obstacle Props": {},
+  "Obstacles": {},
+  "Ramp Paint": {
+   "DecalRoad": 12
+  },
+  "StageingLights_R": {
+   "TSStatic": 40
+  },
+  "Track Detail": {
+   "DecalRoad": 91
+  },
+  "Venue": {
+   "SimGroup": 6
+  },
+  "Venue/Crowd Props": {},
+  "Venue/Dumpsters": {},
+  "Venue/Floor Panels": {
+   "TSStatic": 10
+  },
+  "Venue/Lights": {
+   "SpotLight": 8,
+   "PointLight": 14
+  },
+  "Venue/Track Officials": {
+   "TSStatic": 10
+  },
+  "Venue/Utilities": {
+   "TSStatic": 1
+  },
+  "sunSkyGroup": {
+   "ScatterSky": 1
+  }
+ },
+ "generatedBy": "tools/import_track.py (placements from tools/parse_level.py)",
+ "convertedGlb": [
+  {
+   "key": "bm_lightstand2025",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\wmt-albuquerque-2026-freestyle\\BM_LightStand2025.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\wmt-albuquerque-2026-freestyle\\props\\bm_lightstand2025.glb",
+   "ok": true,
+   "tris": 21594,
+   "trisBefore": 21594,
+   "sizeM": [
+    0.801,
+    1.812,
+    2.2
+   ],
+   "objects": 1,
+   "bytes": 916700,
+   "materials": [
+    "BM_LightStand2025",
+    "BM_MJDragLights_off"
+   ]
+  },
+  {
+   "key": "bm_lightstand2025falsestart_l",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\wmt-albuquerque-2026-freestyle\\BM_LightStand2025FalseStart_L.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\wmt-albuquerque-2026-freestyle\\props\\bm_lightstand2025falsestart_l.glb",
+   "ok": true,
+   "tris": 30,
+   "trisBefore": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ],
+   "objects": 1,
+   "bytes": 5704,
+   "materials": [
+    "BM_MJDragLights"
+   ]
+  },
+  {
+   "key": "bm_lightstand2025falsestart_r",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\wmt-albuquerque-2026-freestyle\\BM_LightStand2025FalseStart_R.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\wmt-albuquerque-2026-freestyle\\props\\bm_lightstand2025falsestart_r.glb",
+   "ok": true,
+   "tris": 30,
+   "trisBefore": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ],
+   "objects": 1,
+   "bytes": 5704,
+   "materials": [
+    "BM_MJDragLights"
+   ]
+  },
+  {
+   "key": "bm_lightstand2025prestage_l",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\wmt-albuquerque-2026-freestyle\\BM_LightStand2025PreStage_L.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\wmt-albuquerque-2026-freestyle\\props\\bm_lightstand2025prestage_l.glb",
+   "ok": true,
+   "tris": 10,
+   "trisBefore": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ],
+   "objects": 1,
+   "bytes": 3548,
+   "materials": [
+    "BM_MJDragLights"
+   ]
+  },
+  {
+   "key": "bm_lightstand2025prestage_r",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\wmt-albuquerque-2026-freestyle\\BM_LightStand2025PreStage_R.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\wmt-albuquerque-2026-freestyle\\props\\bm_lightstand2025prestage_r.glb",
+   "ok": true,
+   "tris": 10,
+   "trisBefore": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ],
+   "objects": 1,
+   "bytes": 3552,
+   "materials": [
+    "BM_MJDragLights"
+   ]
+  },
+  {
+   "key": "bm_lightstand2025redpassive",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\wmt-albuquerque-2026-freestyle\\BM_LightStand2025RedPassive.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\wmt-albuquerque-2026-freestyle\\props\\bm_lightstand2025redpassive.glb",
+   "ok": true,
+   "tris": 20,
+   "trisBefore": 20,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.583
+   ],
+   "objects": 1,
+   "bytes": 4628,
+   "materials": [
+    "BM_MJDragLights"
+   ]
+  },
+  {
+   "key": "bm_lightstand2025stage_l",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\wmt-albuquerque-2026-freestyle\\BM_LightStand2025Stage_L.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\wmt-albuquerque-2026-freestyle\\props\\bm_lightstand2025stage_l.glb",
+   "ok": true,
+   "tris": 10,
+   "trisBefore": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ],
+   "objects": 1,
+   "bytes": 3548,
+   "materials": [
+    "BM_MJDragLights"
+   ]
+  },
+  {
+   "key": "bm_lightstand2025stage_r",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\wmt-albuquerque-2026-freestyle\\BM_LightStand2025Stage_R.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\wmt-albuquerque-2026-freestyle\\props\\bm_lightstand2025stage_r.glb",
+   "ok": true,
+   "tris": 10,
+   "trisBefore": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ],
+   "objects": 1,
+   "bytes": 3548,
+   "materials": [
+    "BM_MJDragLights"
+   ]
+  },
+  {
+   "key": "bm_lightstand2025start_l",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\wmt-albuquerque-2026-freestyle\\BM_LightStand2025Start_L.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\wmt-albuquerque-2026-freestyle\\props\\bm_lightstand2025start_l.glb",
+   "ok": true,
+   "tris": 30,
+   "trisBefore": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ],
+   "objects": 1,
+   "bytes": 5696,
+   "materials": [
+    "BM_MJDragLights"
+   ]
+  },
+  {
+   "key": "bm_lightstand2025start_r",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\wmt-albuquerque-2026-freestyle\\BM_LightStand2025Start_R.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\wmt-albuquerque-2026-freestyle\\props\\bm_lightstand2025start_r.glb",
+   "ok": true,
+   "tris": 30,
+   "trisBefore": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ],
+   "objects": 1,
+   "bytes": 5700,
+   "materials": [
+    "BM_MJDragLights"
+   ]
+  },
+  {
+   "key": "mjlogoblackbanner",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\wmt-albuquerque-2026-freestyle\\MJLogoBlackBanner.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\wmt-albuquerque-2026-freestyle\\props\\mjlogoblackbanner.glb",
+   "ok": true,
+   "tris": 4,
+   "trisBefore": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ],
+   "objects": 1,
+   "bytes": 2212,
+   "materials": [
+    "DumpsterBanners"
+   ]
+  },
+  {
+   "key": "techofficial",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\wmt-albuquerque-2026-freestyle\\TechOfficial.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\wmt-albuquerque-2026-freestyle\\props\\techofficial.glb",
+   "ok": true,
+   "tris": 5902,
+   "trisBefore": 5902,
+   "sizeM": [
+    0.75,
+    2.018,
+    0.563
+   ],
+   "objects": 1,
+   "bytes": 235320,
+   "materials": [
+    "TechOfficial"
+   ]
+  },
+  {
+   "key": "utv",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\wmt-albuquerque-2026-freestyle\\UTV.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\wmt-albuquerque-2026-freestyle\\props\\utv.glb",
+   "ok": true,
+   "tris": 8239,
+   "trisBefore": 8239,
+   "sizeM": [
+    1.818,
+    2.078,
+    3.278
+   ],
+   "objects": 1,
+   "bytes": 286616,
+   "materials": [
+    "Ve_WorkUTV.mo"
+   ]
+  }
+ ],
+ "propsNote": "converted props carry a `url` (this track's props/ folder) and a `rot3` 3x3 rotation in the three.js frame plus a `scaleVec` when the level scales them non-uniformly; `collide` says whether the arena should build static colliders from the mesh; `levelHidden` means the level itself does NOT draw that placement \u2014 either the TSStatic carries hidden:true or it sits in a SimGroup the author named for the job (`hidden`, `hidden/Blocks`, ...), and `hiddenGroup` records that path; it is not part of the level's art (the level's sculpted dirt supersedes it), so it is neither drawn nor collided"
+}

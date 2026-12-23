@@ -1,0 +1,5085 @@
+{
+ "frame": "beamng_xyz_zup -> three_xyz_yup: (x, z, -y)",
+ "floorElevation": 40.0,
+ "floorSource": "cli --floor",
+ "yawConvention": "Torque rotationMatrix is row-major; row0 = world image of local +X (the long axis of the MJTrackPropPack meshes). yawDeg = degrees(atan2(row0.y, row0.x)) in BeamNG XY, which equals three.js rotation.y under the (x, z, -y) mapping (positive yaw turns +X toward BeamNG +Y = three -Z). Missing/identity matrix -> 0.",
+ "source": {
+  "zip": "SunriseTWS2026.zip",
+  "level": "SunriseTWS2026",
+  "groupPrefix": "levels/SunriseTWS2026/main/MissionGroup/"
+ },
+ "propCount": 6,
+ "decalCount": 127,
+ "props": [
+  {
+   "id": "mjtires",
+   "kind": "mjtires",
+   "model": "mjtires",
+   "pos": [
+    7.9742,
+    0.7007,
+    -89.6047
+   ],
+   "yawDeg": 53.4,
+   "rot3": [
+    0.596265,
+    0.001903,
+    -0.802785,
+    -0.174857,
+    0.976296,
+    -0.12756,
+    0.783513,
+    0.216433,
+    0.582464
+   ],
+   "scale": 1.0,
+   "shape": "levels/SunriseTWS2026/art/assets/Pipe&Tires/MJTires.dae",
+   "group": "",
+   "url": "./assets/tracks/sunrise-2026-skills/props/mjtires.glb",
+   "collide": true,
+   "tris": 2276,
+   "sizeM": [
+    4.032,
+    0.568,
+    1.353
+   ]
+  },
+  {
+   "id": "mjpipe",
+   "kind": "mjpipe",
+   "model": "mjpipe",
+   "pos": [
+    8.1712,
+    0.7153,
+    -102.925
+   ],
+   "yawDeg": -52.84,
+   "rot3": [
+    0.603995,
+    0.0,
+    0.796988,
+    0.0,
+    1.0,
+    0.0,
+    -0.796988,
+    0.0,
+    0.603995
+   ],
+   "scale": 1.0,
+   "shape": "levels/SunriseTWS2026/art/assets/Pipe&Tires/MJPipe.dae",
+   "group": "",
+   "url": "./assets/tracks/sunrise-2026-skills/props/mjpipe.glb",
+   "collide": true,
+   "tris": 256,
+   "sizeM": [
+    4.589,
+    0.342,
+    0.339
+   ]
+  },
+  {
+   "id": "mjpipe",
+   "kind": "mjpipe",
+   "model": "mjpipe",
+   "pos": [
+    8.0716,
+    0.8562,
+    -102.8495
+   ],
+   "yawDeg": -52.84,
+   "rot3": [
+    0.603995,
+    0.0,
+    0.796988,
+    0.0,
+    1.0,
+    0.0,
+    -0.796988,
+    0.0,
+    0.603995
+   ],
+   "scale": 1.0,
+   "shape": "levels/SunriseTWS2026/art/assets/Pipe&Tires/MJPipe.dae",
+   "group": "",
+   "url": "./assets/tracks/sunrise-2026-skills/props/mjpipe.glb",
+   "collide": true,
+   "tris": 256,
+   "sizeM": [
+    4.589,
+    0.342,
+    0.339
+   ]
+  },
+  {
+   "id": "mjpipe",
+   "kind": "mjpipe",
+   "model": "mjpipe",
+   "pos": [
+    8.2943,
+    0.58,
+    -103.0183
+   ],
+   "yawDeg": -52.84,
+   "rot3": [
+    0.603995,
+    0.0,
+    0.796988,
+    0.0,
+    1.0,
+    0.0,
+    -0.796988,
+    0.0,
+    0.603995
+   ],
+   "scale": 1.0,
+   "shape": "levels/SunriseTWS2026/art/assets/Pipe&Tires/MJPipe.dae",
+   "group": "",
+   "url": "./assets/tracks/sunrise-2026-skills/props/mjpipe.glb",
+   "collide": true,
+   "tris": 256,
+   "sizeM": [
+    4.589,
+    0.342,
+    0.339
+   ]
+  },
+  {
+   "id": "mjpipe",
+   "kind": "mjpipe",
+   "model": "mjpipe",
+   "pos": [
+    -3.2818,
+    0.8562,
+    -89.4925
+   ],
+   "yawDeg": -52.84,
+   "rot3": [
+    0.603995,
+    0.0,
+    0.796988,
+    0.0,
+    1.0,
+    0.0,
+    -0.796988,
+    0.0,
+    0.603995
+   ],
+   "scale": 1.0,
+   "shape": "levels/SunriseTWS2026/art/assets/Pipe&Tires/MJPipe.dae",
+   "group": "",
+   "url": "./assets/tracks/sunrise-2026-skills/props/mjpipe.glb",
+   "collide": true,
+   "tris": 256,
+   "sizeM": [
+    4.589,
+    0.342,
+    0.339
+   ]
+  },
+  {
+   "id": "8pack_blue",
+   "kind": "8pack_blue",
+   "model": "8pack_blue",
+   "pos": [
+    -6.1709,
+    -0.0006,
+    -102.4544
+   ],
+   "yawDeg": 90.0,
+   "rot3": [
+    0.0,
+    0.0,
+    -1.0,
+    0.0,
+    1.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0
+   ],
+   "scale": 1.0,
+   "shape": "levels/SunriseTWS2026/art/assets/8pack/8Pack(Blue).dae",
+   "group": "",
+   "url": "./assets/tracks/sunrise-2026-skills/props/8pack_blue.glb",
+   "collide": true,
+   "tris": 24800,
+   "sizeM": [
+    3.92,
+    1.453,
+    2.044
+   ]
+  }
+ ],
+ "decals": [
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    2.6975,
+    -0.0006,
+    -80.7165
+   ],
+   "yawDeg": 90.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     2.6975,
+     -0.0006,
+     -80.7165
+    ],
+    [
+     2.697,
+     1.4702,
+     -93.3359
+    ]
+   ],
+   "lengthM": 12.7,
+   "renderPriority": 7,
+   "id": "cb8c98ec-729f-473e-86b6-bfac280c5f5c",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -2.5908,
+    1.473,
+    -98.161
+   ],
+   "yawDeg": 180.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -2.5908,
+     1.473,
+     -98.161
+    ],
+    [
+     -10.4977,
+     0.1479,
+     -98.161
+    ]
+   ],
+   "lengthM": 8.02,
+   "renderPriority": 7,
+   "id": "9a7ca5f3-3862-413a-bf4e-1a373429a32b",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -2.5908,
+    1.4691,
+    -93.9339
+   ],
+   "yawDeg": 180.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -2.5908,
+     1.4691,
+     -93.9339
+    ],
+    [
+     -10.6609,
+     0.1044,
+     -93.934
+    ]
+   ],
+   "lengthM": 8.18,
+   "renderPriority": 7,
+   "id": "29fdc7a8-24e0-491c-b59e-c3d7ac14ca74",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -6.1355,
+    -0.0006,
+    -106.7659
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -6.1355,
+     -0.0006,
+     -106.7659
+    ],
+    [
+     6.1672,
+     -0.0006,
+     -106.7657
+    ]
+   ],
+   "lengthM": 12.3,
+   "renderPriority": 7,
+   "id": "88459688-3f0c-423d-a904-158d2c19ea9b",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -1.1626,
+    -0.0006,
+    -85.3368
+   ],
+   "yawDeg": 0.99,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -1.1626,
+     -0.0006,
+     -85.3368
+    ],
+    [
+     5.6245,
+     -0.0006,
+     -85.4545
+    ]
+   ],
+   "lengthM": 6.79,
+   "renderPriority": 7,
+   "id": "c5c7387b-9b5b-4ad9-8798-6adb1fddd696",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    20.281,
+    -0.0006,
+    -97.4231
+   ],
+   "yawDeg": 13.4,
+   "scale": 0.8,
+   "nodes": [
+    [
+     20.281,
+     -0.0006,
+     -97.4231
+    ],
+    [
+     21.3033,
+     -0.0006,
+     -97.7223
+    ],
+    [
+     21.7951,
+     -0.0006,
+     -98.4608
+    ],
+    [
+     21.7843,
+     -0.0006,
+     -99.313
+    ],
+    [
+     21.2224,
+     -0.0006,
+     -99.9709
+    ],
+    [
+     20.3826,
+     -0.0006,
+     -100.1748
+    ],
+    [
+     19.5727,
+     -0.0006,
+     -99.6931
+    ],
+    [
+     19.3004,
+     -0.0006,
+     -99.0079
+    ],
+    [
+     19.4691,
+     -0.0006,
+     -98.1232
+    ],
+    [
+     20.1425,
+     -0.0006,
+     -97.5259
+    ],
+    [
+     21.1768,
+     -0.0006,
+     -97.6364
+    ]
+   ],
+   "lengthM": 9.05,
+   "renderPriority": 7,
+   "id": "721f090a-458f-41f8-8be7-f1bd0beca04a",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    11.0723,
+    -0.0006,
+    -102.7548
+   ],
+   "yawDeg": -142.66,
+   "scale": 0.8,
+   "nodes": [
+    [
+     11.0723,
+     -0.0006,
+     -102.7548
+    ],
+    [
+     8.4065,
+     1.4662,
+     -100.7207
+    ]
+   ],
+   "lengthM": 3.66,
+   "renderPriority": 7,
+   "id": "0948bf65-5183-425e-8d47-de8f9d899ec7",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    6.5954,
+    1.3999,
+    -104.0723
+   ],
+   "yawDeg": 37.98,
+   "scale": 0.8,
+   "nodes": [
+    [
+     6.5954,
+     1.3999,
+     -104.0723
+    ],
+    [
+     8.7521,
+     -0.0006,
+     -105.756
+    ]
+   ],
+   "lengthM": 3.07,
+   "renderPriority": 7,
+   "id": "42821698-a632-40a1-a4c2-fdefb91825e4",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    7.4998,
+    0.4396,
+    -104.7609
+   ],
+   "yawDeg": 134.88,
+   "scale": 0.8,
+   "nodes": [
+    [
+     7.4998,
+     0.4396,
+     -104.7609
+    ],
+    [
+     8.7723,
+     -0.0006,
+     -105.8963
+    ],
+    [
+     8.1569,
+     -0.0006,
+     -106.667
+    ],
+    [
+     5.5061,
+     -0.0006,
+     -106.7629
+    ]
+   ],
+   "lengthM": 5.4,
+   "renderPriority": 7,
+   "id": "f1ec465d-48a5-4c18-af46-7462cc5831cc",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -2.8674,
+    1.5006,
+    -100.742
+   ],
+   "yawDeg": 180.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -2.8674,
+     1.5006,
+     -100.742
+    ],
+    [
+     -8.8874,
+     -0.0006,
+     -100.7422
+    ]
+   ],
+   "lengthM": 6.2,
+   "renderPriority": 7,
+   "id": "af6b3920-32be-488a-9071-8a4efc92f278",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -2.308,
+    1.4702,
+    -104.212
+   ],
+   "yawDeg": -180.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -2.308,
+     1.4702,
+     -104.212
+    ],
+    [
+     -7.6246,
+     0.0123,
+     -104.212
+    ]
+   ],
+   "lengthM": 5.51,
+   "renderPriority": 7,
+   "id": "e74b013e-45b1-4e4e-9b1c-db822de7a9b6",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -3.9354,
+    1.4415,
+    -91.7119
+   ],
+   "yawDeg": -145.17,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -3.9354,
+     1.4415,
+     -91.7119
+    ],
+    [
+     -6.0611,
+     0.035,
+     -90.2331
+    ]
+   ],
+   "lengthM": 2.95,
+   "renderPriority": 7,
+   "id": "5350d0c0-92cf-40f6-94eb-a5a0e3d7e5e1",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -3.4457,
+    0.0184,
+    -86.6568
+   ],
+   "yawDeg": 39.33,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -3.4457,
+     0.0184,
+     -86.6568
+    ],
+    [
+     -1.5919,
+     1.3795,
+     -88.1758
+    ]
+   ],
+   "lengthM": 2.76,
+   "renderPriority": 7,
+   "id": "6670f07c-364a-404c-a296-e7188e582767",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    8.387,
+    0.0478,
+    -86.8412
+   ],
+   "yawDeg": 142.07,
+   "scale": 0.8,
+   "nodes": [
+    [
+     8.387,
+     0.0478,
+     -86.8412
+    ],
+    [
+     6.6036,
+     1.4173,
+     -88.2309
+    ]
+   ],
+   "lengthM": 2.64,
+   "renderPriority": 7,
+   "id": "487d2c02-c4db-43f5-b59f-9e6153448fea",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    11.1164,
+    -0.0006,
+    -89.6855
+   ],
+   "yawDeg": 144.15,
+   "scale": 0.8,
+   "nodes": [
+    [
+     11.1164,
+     -0.0006,
+     -89.6855
+    ],
+    [
+     8.6183,
+     1.4623,
+     -91.4902
+    ]
+   ],
+   "lengthM": 3.41,
+   "renderPriority": 7,
+   "id": "2140c5ba-a235-4305-8cf0-44b495d67f5e",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    15.7127,
+    0.0006,
+    -93.9339
+   ],
+   "yawDeg": 180.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     15.7127,
+     0.0006,
+     -93.9339
+    ],
+    [
+     9.7551,
+     1.1849,
+     -93.934
+    ]
+   ],
+   "lengthM": 6.07,
+   "renderPriority": 7,
+   "id": "e574b5cb-2cee-4294-83e5-8d2a1ce9f525",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    15.7127,
+    0.0006,
+    -98.161
+   ],
+   "yawDeg": 180.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     15.7127,
+     0.0006,
+     -98.161
+    ],
+    [
+     8.9267,
+     1.3928,
+     -98.161
+    ]
+   ],
+   "lengthM": 6.93,
+   "renderPriority": 7,
+   "id": "b4461288-f888-49b9-975a-1f6198536bf1",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    5.4758,
+    -0.0006,
+    -85.4464
+   ],
+   "yawDeg": 46.22,
+   "scale": 0.8,
+   "nodes": [
+    [
+     5.4758,
+     -0.0006,
+     -85.4464
+    ],
+    [
+     8.2837,
+     -0.0006,
+     -85.5904
+    ],
+    [
+     8.7583,
+     -0.0006,
+     -86.374
+    ],
+    [
+     7.4747,
+     0.4916,
+     -87.5322
+    ]
+   ],
+   "lengthM": 5.53,
+   "renderPriority": 7,
+   "id": "f5b36512-9fa4-4649-8128-ed62563875ed",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    9.2206,
+    0.982,
+    -101.3805
+   ],
+   "yawDeg": -65.99,
+   "scale": 0.8,
+   "nodes": [
+    [
+     9.2206,
+     0.982,
+     -101.3805
+    ],
+    [
+     8.0019,
+     1.4702,
+     -100.1601
+    ],
+    [
+     8.3922,
+     1.4671,
+     -98.3107
+    ],
+    [
+     10.6597,
+     0.9529,
+     -98.1497
+    ]
+   ],
+   "lengthM": 6.01,
+   "renderPriority": 7,
+   "id": "4beec4f9-ed19-44fc-ab09-dfca84891682",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    6.0827,
+    1.4637,
+    -88.436
+   ],
+   "yawDeg": 179.96,
+   "scale": 0.8,
+   "nodes": [
+    [
+     6.0827,
+     1.4637,
+     -88.436
+    ],
+    [
+     -0.9178,
+     1.4645,
+     -88.441
+    ]
+   ],
+   "lengthM": 7.0,
+   "renderPriority": 7,
+   "id": "e1cc9715-8397-4aab-98a3-86ae1c49f60b",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -3.9234,
+    1.9046,
+    -93.9252
+   ],
+   "yawDeg": -108.2,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -3.9234,
+     1.9046,
+     -93.9252
+    ],
+    [
+     -2.1093,
+     1.4697,
+     -93.8036
+    ],
+    [
+     -2.0,
+     1.4702,
+     -92.5685
+    ],
+    [
+     -3.6587,
+     1.4646,
+     -91.853
+    ],
+    [
+     -4.8595,
+     0.7099,
+     -91.0782
+    ]
+   ],
+   "lengthM": 6.53,
+   "renderPriority": 7,
+   "id": "9f8ab6e7-9b56-43a3-92d5-b40d6d6d0609",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -3.6733,
+    1.6798,
+    -100.7385
+   ],
+   "yawDeg": -88.46,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -3.6733,
+     1.6798,
+     -100.7385
+    ],
+    [
+     -2.3169,
+     1.4896,
+     -100.5977
+    ],
+    [
+     -1.7526,
+     1.4846,
+     -99.4624
+    ],
+    [
+     -2.2324,
+     1.4702,
+     -98.2767
+    ],
+    [
+     -3.6034,
+     1.7551,
+     -98.1281
+    ]
+   ],
+   "lengthM": 5.33,
+   "renderPriority": 7,
+   "id": "a6e66ee6-6a8a-45ac-becd-f573bd903add",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -2.0639,
+    0.919,
+    -87.8342
+   ],
+   "yawDeg": 17.54,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -2.0639,
+     0.919,
+     -87.8342
+    ],
+    [
+     -1.2094,
+     1.4526,
+     -88.3542
+    ],
+    [
+     -0.2076,
+     1.4702,
+     -88.4208
+    ]
+   ],
+   "lengthM": 2.14,
+   "renderPriority": 7,
+   "id": "3047502b-8698-4eeb-9119-b1e8cd40191e",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    7.1354,
+    0.8356,
+    -87.8183
+   ],
+   "yawDeg": 164.91,
+   "scale": 0.8,
+   "nodes": [
+    [
+     7.1354,
+     0.8356,
+     -87.8183
+    ],
+    [
+     6.349,
+     1.4514,
+     -88.3461
+    ],
+    [
+     4.8607,
+     1.4702,
+     -88.4314
+    ]
+   ],
+   "lengthM": 2.62,
+   "renderPriority": 7,
+   "id": "d5ac5810-b1b2-49d7-8b36-2c4975d11dd6",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -2.3999,
+    0.5798,
+    -87.5058
+   ],
+   "yawDeg": -55.98,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -2.3999,
+     0.5798,
+     -87.5058
+    ],
+    [
+     -3.6963,
+     -0.0006,
+     -86.359
+    ],
+    [
+     -3.0932,
+     -0.0006,
+     -85.546
+    ],
+    [
+     -0.9376,
+     -0.0006,
+     -85.3396
+    ]
+   ],
+   "lengthM": 5.0,
+   "renderPriority": 7,
+   "id": "ae9eb0ec-f726-48da-afe5-1db58495b9cd",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -5.6118,
+    -0.0006,
+    -106.7901
+   ],
+   "yawDeg": -106.08,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -5.6118,
+     -0.0006,
+     -106.7901
+    ],
+    [
+     -7.1443,
+     -0.0006,
+     -106.54
+    ],
+    [
+     -8.0816,
+     -0.0006,
+     -105.3332
+    ],
+    [
+     -7.7711,
+     0.0065,
+     -104.3218
+    ],
+    [
+     -6.3496,
+     0.627,
+     -104.2296
+    ]
+   ],
+   "lengthM": 5.69,
+   "renderPriority": 7,
+   "id": "c4292972-59cd-42ab-acab-3a98b3395996",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -8.6648,
+    -0.0006,
+    -100.7489
+   ],
+   "yawDeg": -114.57,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -8.6648,
+     -0.0006,
+     -100.7489
+    ],
+    [
+     -10.5204,
+     -0.0006,
+     -100.6168
+    ],
+    [
+     -12.2341,
+     -0.0006,
+     -99.865
+    ],
+    [
+     -12.1782,
+     -0.0006,
+     -98.3294
+    ],
+    [
+     -9.8486,
+     0.3422,
+     -98.1604
+    ]
+   ],
+   "lengthM": 7.63,
+   "renderPriority": 7,
+   "id": "4fc1d1e9-bc6f-43b6-8c9e-99ae20f7dfbc",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -9.7682,
+    0.3673,
+    -93.9297
+   ],
+   "yawDeg": -37.35,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -9.7682,
+     0.3673,
+     -93.9297
+    ],
+    [
+     -12.2548,
+     -0.0006,
+     -93.7301
+    ],
+    [
+     -11.8223,
+     -0.0006,
+     -90.8842
+    ],
+    [
+     -7.3634,
+     -0.0006,
+     -89.9421
+    ],
+    [
+     -5.4442,
+     0.2923,
+     -90.6301
+    ]
+   ],
+   "lengthM": 12.02,
+   "renderPriority": 7,
+   "id": "0d506d26-1d16-4bdf-9539-ca2b0bcf186d",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    8.9964,
+    1.3802,
+    -91.1917
+   ],
+   "yawDeg": 63.99,
+   "scale": 0.8,
+   "nodes": [
+    [
+     8.9964,
+     1.3802,
+     -91.1917
+    ],
+    [
+     8.1177,
+     1.4702,
+     -92.1253
+    ],
+    [
+     8.5024,
+     1.4621,
+     -93.597
+    ],
+    [
+     10.3515,
+     1.0325,
+     -93.9688
+    ]
+   ],
+   "lengthM": 4.74,
+   "renderPriority": 7,
+   "id": "a513f97f-0494-4338-9182-064fe1e90c33",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -2.5684,
+    1.4896,
+    -104.1992
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -2.5684,
+     1.4896,
+     -104.1992
+    ],
+    [
+     5.1393,
+     1.4702,
+     -104.199
+    ]
+   ],
+   "lengthM": 7.71,
+   "renderPriority": 7,
+   "id": "977af8e3-46e2-4820-b378-39dfad427803",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    14.0427,
+    0.208,
+    -98.1414
+   ],
+   "yawDeg": 135.11,
+   "scale": 0.8,
+   "nodes": [
+    [
+     14.0427,
+     0.208,
+     -98.1414
+    ],
+    [
+     16.0045,
+     -0.0006,
+     -98.3062
+    ],
+    [
+     16.1279,
+     -0.0006,
+     -100.065
+    ],
+    [
+     13.9477,
+     -0.0006,
+     -102.0188
+    ],
+    [
+     11.8709,
+     -0.0006,
+     -102.9882
+    ],
+    [
+     10.1426,
+     0.2451,
+     -102.0261
+    ]
+   ],
+   "lengthM": 10.96,
+   "renderPriority": 7,
+   "id": "1baf4e81-611d-4bba-a5ef-ab7e5ef5efaf",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    9.9629,
+    0.3997,
+    -90.4917
+   ],
+   "yawDeg": 39.17,
+   "scale": 0.8,
+   "nodes": [
+    [
+     9.9629,
+     0.3997,
+     -90.4917
+    ],
+    [
+     11.7956,
+     -0.0006,
+     -89.5393
+    ],
+    [
+     14.3956,
+     -0.0006,
+     -90.6199
+    ],
+    [
+     16.0423,
+     -0.0006,
+     -92.1395
+    ],
+    [
+     16.0602,
+     -0.0006,
+     -93.7369
+    ],
+    [
+     14.2123,
+     0.171,
+     -93.9534
+    ]
+   ],
+   "lengthM": 10.63,
+   "renderPriority": 7,
+   "id": "251b82e9-1dae-45fb-bcc2-bcc0728cd91a",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    29.7117,
+    -0.0006,
+    -111.417
+   ],
+   "yawDeg": 180.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     29.7117,
+     -0.0006,
+     -111.417
+    ],
+    [
+     -24.6415,
+     -0.0006,
+     -111.4172
+    ]
+   ],
+   "lengthM": 54.35,
+   "renderPriority": 7,
+   "id": "aa543b0e-3ccb-40ac-97ba-b3cbbd0e0d90",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    30.0414,
+    -0.0006,
+    -81.066
+   ],
+   "yawDeg": 180.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     30.0414,
+     -0.0006,
+     -81.066
+    ],
+    [
+     -24.599,
+     -0.0006,
+     -81.066
+    ]
+   ],
+   "lengthM": 54.64,
+   "renderPriority": 7,
+   "id": "0df1f7fe-6d4e-42db-afa7-0cd9ee4e6b33",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    7.5676,
+    0.395,
+    -104.8161
+   ],
+   "yawDeg": -167.3,
+   "scale": 0.8,
+   "nodes": [
+    [
+     7.5676,
+     0.395,
+     -104.8161
+    ],
+    [
+     6.504,
+     1.4075,
+     -104.1622
+    ],
+    [
+     4.9009,
+     1.4702,
+     -104.2151
+    ]
+   ],
+   "lengthM": 3.21,
+   "renderPriority": 7,
+   "id": "17d9ffb9-4dd8-4902-8579-5b847cb576ba",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -24.0253,
+    -0.0006,
+    -111.4597
+   ],
+   "yawDeg": -88.98,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -24.0253,
+     -0.0006,
+     -111.4597
+    ],
+    [
+     -30.7768,
+     -0.0006,
+     -110.4021
+    ],
+    [
+     -33.9677,
+     -0.0006,
+     -105.1937
+    ],
+    [
+     -34.8514,
+     -0.0006,
+     -96.6997
+    ],
+    [
+     -34.1272,
+     -0.0006,
+     -88.8588
+    ],
+    [
+     -30.1172,
+     -0.0006,
+     -82.1975
+    ],
+    [
+     -23.4848,
+     -0.0006,
+     -81.0491
+    ]
+   ],
+   "lengthM": 43.86,
+   "renderPriority": 7,
+   "id": "140d8938-19ab-4d2d-aa32-d6069a63414e",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    29.1515,
+    -0.0006,
+    -81.028
+   ],
+   "yawDeg": 91.73,
+   "scale": 0.8,
+   "nodes": [
+    [
+     29.1515,
+     -0.0006,
+     -81.028
+    ],
+    [
+     34.2594,
+     -0.0006,
+     -82.121
+    ],
+    [
+     38.6037,
+     -0.0006,
+     -88.2927
+    ],
+    [
+     40.2254,
+     -0.0006,
+     -95.9445
+    ],
+    [
+     38.775,
+     -0.0006,
+     -104.8671
+    ],
+    [
+     33.9201,
+     -0.0006,
+     -110.5747
+    ],
+    [
+     28.2348,
+     -0.0006,
+     -111.4161
+    ]
+   ],
+   "lengthM": 42.87,
+   "renderPriority": 7,
+   "id": "ca04ec43-a5d9-47b9-ab3c-5d1a80834ac8",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    6.5734,
+    -0.0006,
+    -106.7989
+   ],
+   "yawDeg": -86.13,
+   "scale": 0.8,
+   "nodes": [
+    [
+     6.5734,
+     -0.0006,
+     -106.7989
+    ],
+    [
+     14.928,
+     -0.0006,
+     -106.1579
+    ],
+    [
+     19.1837,
+     -0.0006,
+     -103.9607
+    ],
+    [
+     21.8666,
+     -0.0006,
+     -99.0427
+    ],
+    [
+     20.334,
+     -0.0006,
+     -91.4742
+    ],
+    [
+     14.3441,
+     -0.0006,
+     -86.8921
+    ],
+    [
+     8.0137,
+     -0.0006,
+     -85.5241
+    ]
+   ],
+   "lengthM": 40.51,
+   "renderPriority": 7,
+   "id": "403ae527-5c41-4fa3-bcb9-6d2d78310740",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_MonsterJamLogo",
+   "pos": [
+    2.7182,
+    1.4702,
+    -91.7136
+   ],
+   "yawDeg": 90.0,
+   "scale": 8.0,
+   "nodes": [
+    [
+     2.7182,
+     1.4702,
+     -91.7136
+    ],
+    [
+     2.7185,
+     1.4702,
+     -100.529
+    ]
+   ],
+   "lengthM": 8.82,
+   "renderPriority": 6,
+   "id": "e7ec8b65-0bf3-4280-985b-327b344ecd52",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    2.702,
+    1.4702,
+    -98.4606
+   ],
+   "yawDeg": 90.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     2.702,
+     1.4702,
+     -98.4606
+    ],
+    [
+     2.702,
+     1.4702,
+     -104.2285
+    ]
+   ],
+   "lengthM": 5.77,
+   "renderPriority": 7,
+   "id": "3a6c65cf-e67f-47ae-9867-3b77748c1445",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_ColorB",
+   "pos": [
+    -12.5159,
+    -0.0006,
+    -96.0463
+   ],
+   "yawDeg": 0.0,
+   "scale": 5.0,
+   "nodes": [
+    [
+     -12.5159,
+     -0.0006,
+     -96.0463
+    ],
+    [
+     -2.0819,
+     1.4663,
+     -96.046
+    ]
+   ],
+   "lengthM": 10.54,
+   "renderPriority": 11,
+   "id": "515e4c08-46dd-4c9d-b4e0-cd60e923452e",
+   "startEndFade": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_ColorB",
+   "pos": [
+    16.2024,
+    -0.0006,
+    -96.0681
+   ],
+   "yawDeg": 180.0,
+   "scale": 5.0,
+   "nodes": [
+    [
+     16.2024,
+     -0.0006,
+     -96.0681
+    ],
+    [
+     7.9297,
+     1.4698,
+     -96.0682
+    ]
+   ],
+   "lengthM": 8.4,
+   "renderPriority": 11,
+   "id": "a14fa07a-3266-496f-a274-508940de5f92",
+   "startEndFade": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_ColorB",
+   "pos": [
+    10.0597,
+    -0.0006,
+    -88.0107
+   ],
+   "yawDeg": 143.5,
+   "scale": 4.5,
+   "nodes": [
+    [
+     10.0597,
+     -0.0006,
+     -88.0107
+    ],
+    [
+     7.4192,
+     1.461,
+     -89.9642
+    ]
+   ],
+   "lengthM": 3.6,
+   "renderPriority": 11,
+   "id": "102b629e-dee5-4620-a228-8d1cbc9f42fd",
+   "startEndFade": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_ColorB",
+   "pos": [
+    7.2292,
+    1.4666,
+    -102.2398
+   ],
+   "yawDeg": 36.35,
+   "scale": 4.5,
+   "nodes": [
+    [
+     7.2292,
+     1.4666,
+     -102.2398
+    ],
+    [
+     10.3829,
+     -0.0006,
+     -104.5609
+    ]
+   ],
+   "lengthM": 4.18,
+   "renderPriority": 11,
+   "id": "a65775be-7851-4c5c-9900-5ed6ace8bc52",
+   "startEndFade": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_ColorB",
+   "pos": [
+    -7.876,
+    0.0071,
+    -102.4411
+   ],
+   "yawDeg": 0.0,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -7.876,
+     0.0071,
+     -102.4411
+    ],
+    [
+     -2.2997,
+     1.4702,
+     -102.441
+    ]
+   ],
+   "lengthM": 5.77,
+   "renderPriority": 11,
+   "id": "2d57330f-0035-4204-8f63-0e02ca96c9b3",
+   "startEndFade": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_ColorB",
+   "pos": [
+    -5.4037,
+    -0.0006,
+    -87.9293
+   ],
+   "yawDeg": 36.52,
+   "scale": 5.0,
+   "nodes": [
+    [
+     -5.4037,
+     -0.0006,
+     -87.9293
+    ],
+    [
+     -2.2291,
+     1.4672,
+     -90.2801
+    ]
+   ],
+   "lengthM": 4.21,
+   "renderPriority": 11,
+   "id": "d70ba7bb-9533-4ac1-8590-06837ee3164c",
+   "startEndFade": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Paint_Side_ColorB",
+   "pos": [
+    15.7328,
+    -0.0001,
+    -96.0765
+   ],
+   "yawDeg": -179.23,
+   "scale": 5.0,
+   "nodes": [
+    [
+     15.7328,
+     -0.0001,
+     -96.0765
+    ],
+    [
+     8.3061,
+     1.4702,
+     -95.9768
+    ]
+   ],
+   "lengthM": 7.57,
+   "renderPriority": null,
+   "id": "61484928-adc9-4ab5-bd30-65ff17457745",
+   "textureLength": 8,
+   "startEndFade": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Paint_Side_ColorB",
+   "pos": [
+    10.156,
+    -0.0006,
+    -104.3921
+   ],
+   "yawDeg": -143.5,
+   "scale": 4.5,
+   "nodes": [
+    [
+     10.156,
+     -0.0006,
+     -104.3921
+    ],
+    [
+     7.4448,
+     1.4535,
+     -102.3862
+    ]
+   ],
+   "lengthM": 3.67,
+   "renderPriority": null,
+   "id": "da86e1f4-7249-4d7f-a05a-f381dcc0ed70",
+   "textureLength": 8,
+   "startEndFade": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Paint_Side_ColorB",
+   "pos": [
+    9.8753,
+    -0.0006,
+    -88.2173
+   ],
+   "yawDeg": 142.5,
+   "scale": 4.5,
+   "nodes": [
+    [
+     9.8753,
+     -0.0006,
+     -88.2173
+    ],
+    [
+     7.6344,
+     1.4462,
+     -89.937
+    ]
+   ],
+   "lengthM": 3.17,
+   "renderPriority": null,
+   "id": "ac3e5c85-f2d4-4b2d-a9e5-145f15a929c9",
+   "textureLength": 8,
+   "startEndFade": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Paint_Side_ColorB",
+   "pos": [
+    -5.0877,
+    -0.0006,
+    -88.3202
+   ],
+   "yawDeg": 36.97,
+   "scale": 4.5,
+   "nodes": [
+    [
+     -5.0877,
+     -0.0006,
+     -88.3202
+    ],
+    [
+     -2.53,
+     1.4612,
+     -90.2455
+    ]
+   ],
+   "lengthM": 3.52,
+   "renderPriority": null,
+   "id": "c49514df-ad6f-4f4a-8428-1e430cc436a9",
+   "textureLength": 8,
+   "startEndFade": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Paint_Side_ColorB",
+   "pos": [
+    -12.2512,
+    -0.0006,
+    -96.0223
+   ],
+   "yawDeg": -0.17,
+   "scale": 4.5,
+   "nodes": [
+    [
+     -12.2512,
+     -0.0006,
+     -96.0223
+    ],
+    [
+     -2.3538,
+     1.4672,
+     -95.9933
+    ]
+   ],
+   "lengthM": 10.01,
+   "renderPriority": null,
+   "id": "0a3c5b74-1cad-41c3-8c50-cef96c776972",
+   "textureLength": 8,
+   "startEndFade": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Paint_Side_ColorB",
+   "pos": [
+    -7.7257,
+    0.0126,
+    -102.5206
+   ],
+   "yawDeg": -0.79,
+   "scale": 4.5,
+   "nodes": [
+    [
+     -7.7257,
+     0.0126,
+     -102.5206
+    ],
+    [
+     -2.3939,
+     1.4731,
+     -102.4469
+    ]
+   ],
+   "lengthM": 5.53,
+   "renderPriority": null,
+   "id": "afc5ef2c-a996-4528-9fbe-5ed70e63df73",
+   "textureLength": 8,
+   "startEndFade": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Paint_Side",
+   "pos": [
+    0.1866,
+    -0.0006,
+    -85.0365
+   ],
+   "yawDeg": 91.34,
+   "scale": 8.0,
+   "nodes": [
+    [
+     0.1866,
+     -0.0006,
+     -85.0365
+    ],
+    [
+     -0.3257,
+     -0.0006,
+     -107.0191
+    ]
+   ],
+   "lengthM": 21.99,
+   "renderPriority": 12,
+   "id": "65b28461-d042-4405-a3a3-7d91a582f64b",
+   "textureLength": 8,
+   "startEndFade": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Paint_Side",
+   "pos": [
+    4.969,
+    -0.0006,
+    -85.2273
+   ],
+   "yawDeg": 90.55,
+   "scale": 8.0,
+   "nodes": [
+    [
+     4.969,
+     -0.0006,
+     -85.2273
+    ],
+    [
+     4.7601,
+     -0.0006,
+     -106.944
+    ]
+   ],
+   "lengthM": 21.72,
+   "renderPriority": 12,
+   "id": "e574f594-1b1b-4e71-9254-7a31a4d3a388",
+   "textureLength": 8,
+   "startEndFade": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Paint_Side",
+   "pos": [
+    -4.893,
+    0.2744,
+    -89.839
+   ],
+   "yawDeg": 93.02,
+   "scale": 8.0,
+   "nodes": [
+    [
+     -4.893,
+     0.2744,
+     -89.839
+    ],
+    [
+     -5.485,
+     1.844,
+     -101.0554
+    ]
+   ],
+   "lengthM": 11.34,
+   "renderPriority": 12,
+   "id": "39b54af4-6ad3-4b02-bb40-37c18254df6d",
+   "textureLength": 8,
+   "startEndFade": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Paint_Side",
+   "pos": [
+    -7.8256,
+    0.0004,
+    -90.5156
+   ],
+   "yawDeg": 90.37,
+   "scale": 8.0,
+   "nodes": [
+    [
+     -7.8256,
+     0.0004,
+     -90.5156
+    ],
+    [
+     -7.8919,
+     0.0072,
+     -100.8202
+    ]
+   ],
+   "lengthM": 10.3,
+   "renderPriority": 12,
+   "id": "4bc45750-9cf4-40af-bc34-5e87b5bf6a85",
+   "textureLength": 8,
+   "startEndFade": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Paint_Side",
+   "pos": [
+    -8.8269,
+    -0.0006,
+    -90.4142
+   ],
+   "yawDeg": 90.09,
+   "scale": 8.0,
+   "nodes": [
+    [
+     -8.8269,
+     -0.0006,
+     -90.4142
+    ],
+    [
+     -8.8441,
+     -0.0006,
+     -100.8343
+    ]
+   ],
+   "lengthM": 10.42,
+   "renderPriority": 12,
+   "id": "924f4e88-c1fa-462d-b835-89c72f3933f6",
+   "textureLength": 8,
+   "startEndFade": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Paint_Side",
+   "pos": [
+    9.7243,
+    0.3051,
+    -102.3121
+   ],
+   "yawDeg": -87.66,
+   "scale": 8.0,
+   "nodes": [
+    [
+     9.7243,
+     0.3051,
+     -102.3121
+    ],
+    [
+     10.2067,
+     0.3107,
+     -90.4935
+    ]
+   ],
+   "lengthM": 11.83,
+   "renderPriority": 12,
+   "id": "e34f80ab-cbab-4519-a320-1cd1bea8a7a7",
+   "textureLength": 8,
+   "startEndFade": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Paint_Side",
+   "pos": [
+    12.962,
+    -0.0006,
+    -101.2056
+   ],
+   "yawDeg": -98.53,
+   "scale": 8.0,
+   "nodes": [
+    [
+     12.962,
+     -0.0006,
+     -101.2056
+    ],
+    [
+     11.3097,
+     0.0015,
+     -90.1858
+    ]
+   ],
+   "lengthM": 11.14,
+   "renderPriority": 12,
+   "id": "8b375aea-95c2-4775-a653-6ddbd68363cf",
+   "textureLength": 8,
+   "startEndFade": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Paint_Side",
+   "pos": [
+    -3.7498,
+    -0.0006,
+    -106.617
+   ],
+   "yawDeg": -88.95,
+   "scale": 8.0,
+   "nodes": [
+    [
+     -3.7498,
+     -0.0006,
+     -106.617
+    ],
+    [
+     -3.5732,
+     1.7401,
+     -96.9804
+    ]
+   ],
+   "lengthM": 9.79,
+   "renderPriority": 12,
+   "id": "bdda383e-a6a3-4516-8513-99cf9403ca5d",
+   "textureLength": 8,
+   "startEndFade": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -2.7489,
+    -0.0006,
+    -82.9732
+   ],
+   "yawDeg": 53.38,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -2.7489,
+     -0.0006,
+     -82.9732
+    ],
+    [
+     9.4129,
+     -0.0006,
+     -83.4554
+    ],
+    [
+     21.6861,
+     -0.0006,
+     -87.1861
+    ],
+    [
+     29.0413,
+     -0.0006,
+     -96.3692
+    ],
+    [
+     25.5182,
+     -0.0006,
+     -104.1337
+    ],
+    [
+     16.732,
+     -0.0006,
+     -109.1819
+    ]
+   ],
+   "lengthM": 55.42,
+   "renderPriority": 6,
+   "id": "4591bc90-8cea-48fc-9de4-7e5c30cc0d9a",
+   "textureLength": 15,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -15.6546,
+    -0.0006,
+    -103.0017
+   ],
+   "yawDeg": 6.97,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -15.6546,
+     -0.0006,
+     -103.0017
+    ],
+    [
+     -8.4074,
+     -0.0006,
+     -108.001
+    ],
+    [
+     5.1394,
+     -0.0006,
+     -108.6245
+    ],
+    [
+     22.6596,
+     -0.0006,
+     -107.6849
+    ]
+   ],
+   "lengthM": 39.91,
+   "renderPriority": 6,
+   "id": "143362a3-d0eb-418b-b7d0-6ff641ba5b39",
+   "textureLength": 15,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -11.3113,
+    -0.0006,
+    -109.3696
+   ],
+   "yawDeg": -61.74,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -11.3113,
+     -0.0006,
+     -109.3696
+    ],
+    [
+     -16.6735,
+     -0.0006,
+     -101.6969
+    ],
+    [
+     -15.6755,
+     -0.0006,
+     -91.6481
+    ],
+    [
+     -9.6219,
+     -0.0006,
+     -85.0607
+    ],
+    [
+     3.4536,
+     -0.0006,
+     -81.9023
+    ]
+   ],
+   "lengthM": 41.86,
+   "renderPriority": 6,
+   "id": "4f805c5d-7bd0-4f4d-aac5-32e2138330f7",
+   "textureLength": 15,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -7.0054,
+    -0.0006,
+    -108.9055
+   ],
+   "yawDeg": -92.96,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -7.0054,
+     -0.0006,
+     -108.9055
+    ],
+    [
+     -16.7577,
+     -0.0006,
+     -109.2628
+    ],
+    [
+     -28.386,
+     -0.0006,
+     -101.538
+    ],
+    [
+     -24.6135,
+     -0.0006,
+     -87.3663
+    ],
+    [
+     -8.2946,
+     -0.0006,
+     -83.9512
+    ]
+   ],
+   "lengthM": 55.06,
+   "renderPriority": 6,
+   "id": "b3d04c0f-4fac-4ee8-9ede-0ed187baa767",
+   "textureLength": 15,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -10.1363,
+    -0.0006,
+    -109.4308
+   ],
+   "yawDeg": -96.06,
+   "scale": 8.0,
+   "nodes": [
+    [
+     -10.1363,
+     -0.0006,
+     -109.4308
+    ],
+    [
+     -19.8415,
+     -0.0006,
+     -102.7446
+    ],
+    [
+     -21.2816,
+     -0.0006,
+     -93.6083
+    ],
+    [
+     -12.7354,
+     -0.0006,
+     -84.9561
+    ]
+   ],
+   "lengthM": 33.2,
+   "renderPriority": 6,
+   "id": "f1bdf5bc-b93a-450f-a59e-9255d8ca4dba",
+   "textureLength": 15,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -7.4593,
+    -0.0006,
+    -110.0869
+   ],
+   "yawDeg": -94.51,
+   "scale": 8.0,
+   "nodes": [
+    [
+     -7.4593,
+     -0.0006,
+     -110.0869
+    ],
+    [
+     -15.0444,
+     -0.0006,
+     -102.3174
+    ],
+    [
+     -16.2071,
+     -0.0006,
+     -92.6924
+    ],
+    [
+     -9.5592,
+     -0.0006,
+     -83.4768
+    ]
+   ],
+   "lengthM": 31.92,
+   "renderPriority": 6,
+   "id": "683cd8f7-302a-4d0e-a8fe-b515410a4a46",
+   "textureLength": 15,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -15.4447,
+    -0.0006,
+    -83.6338
+   ],
+   "yawDeg": 81.46,
+   "scale": 8.0,
+   "nodes": [
+    [
+     -15.4447,
+     -0.0006,
+     -83.6338
+    ],
+    [
+     -23.2509,
+     -0.0006,
+     -88.9554
+    ],
+    [
+     -23.9401,
+     -0.0006,
+     -101.6941
+    ],
+    [
+     -11.3537,
+     -0.0006,
+     -110.8771
+    ]
+   ],
+   "lengthM": 37.79,
+   "renderPriority": 6,
+   "id": "d93ee5e8-8c3b-480f-b3ad-6a3483d0b53f",
+   "textureLength": 15,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -12.0663,
+    -0.0006,
+    -111.0474
+   ],
+   "yawDeg": -119.38,
+   "scale": 8.0,
+   "nodes": [
+    [
+     -12.0663,
+     -0.0006,
+     -111.0474
+    ],
+    [
+     -26.9449,
+     -0.0006,
+     -107.2309
+    ],
+    [
+     -31.9513,
+     -0.0006,
+     -96.7365
+    ],
+    [
+     -27.4593,
+     -0.0006,
+     -83.7035
+    ]
+   ],
+   "lengthM": 40.77,
+   "renderPriority": 6,
+   "id": "8b375316-2e8a-4c7c-a278-d3b756d50d54",
+   "textureLength": 15,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -5.2107,
+    -0.0006,
+    -82.4381
+   ],
+   "yawDeg": 136.74,
+   "scale": 8.0,
+   "nodes": [
+    [
+     -5.2107,
+     -0.0006,
+     -82.4381
+    ],
+    [
+     -19.9868,
+     -0.0006,
+     -83.5767
+    ],
+    [
+     -29.9531,
+     -0.0006,
+     -88.6744
+    ],
+    [
+     -30.0326,
+     -0.0006,
+     -105.7927
+    ]
+   ],
+   "lengthM": 43.13,
+   "renderPriority": 6,
+   "id": "ad147016-f0dd-44af-bb1d-d953bc00f018",
+   "textureLength": 15,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -3.2739,
+    -0.0006,
+    -83.0583
+   ],
+   "yawDeg": 146.48,
+   "scale": 8.0,
+   "nodes": [
+    [
+     -3.2739,
+     -0.0006,
+     -83.0583
+    ],
+    [
+     -13.4164,
+     -0.0006,
+     -89.776
+    ]
+   ],
+   "lengthM": 12.17,
+   "renderPriority": 6,
+   "id": "adcf7480-a17e-45cd-a565-57c83b4383ad",
+   "textureLength": 15,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    11.4271,
+    -0.0006,
+    -109.4502
+   ],
+   "yawDeg": -58.99,
+   "scale": 8.0,
+   "nodes": [
+    [
+     11.4271,
+     -0.0006,
+     -109.4502
+    ],
+    [
+     21.5298,
+     -0.0006,
+     -108.633
+    ],
+    [
+     28.6177,
+     -0.0006,
+     -99.3333
+    ],
+    [
+     24.5911,
+     -0.0006,
+     -87.5544
+    ]
+   ],
+   "lengthM": 34.28,
+   "renderPriority": 6,
+   "id": "acfcb36c-0254-466f-bafa-e394629e3051",
+   "textureLength": 15,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    6.5809,
+    -0.0006,
+    -82.3188
+   ],
+   "yawDeg": 42.13,
+   "scale": 8.0,
+   "nodes": [
+    [
+     6.5809,
+     -0.0006,
+     -82.3188
+    ],
+    [
+     21.5922,
+     -0.0006,
+     -85.5758
+    ],
+    [
+     30.7586,
+     -0.0006,
+     -92.8841
+    ],
+    [
+     30.6532,
+     -0.0006,
+     -104.0901
+    ]
+   ],
+   "lengthM": 38.29,
+   "renderPriority": 6,
+   "id": "0990b1d5-0bba-4217-bce2-bb6538279c8d",
+   "textureLength": 15,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    15.0425,
+    -0.0006,
+    -110.1604
+   ],
+   "yawDeg": -65.8,
+   "scale": 8.0,
+   "nodes": [
+    [
+     15.0425,
+     -0.0006,
+     -110.1604
+    ],
+    [
+     29.5168,
+     -0.0006,
+     -108.5144
+    ],
+    [
+     34.604,
+     -0.0006,
+     -97.7902
+    ],
+    [
+     25.1022,
+     -0.0006,
+     -87.7771
+    ]
+   ],
+   "lengthM": 40.24,
+   "renderPriority": 6,
+   "id": "beb0cc77-0024-46b4-907d-b342dee0f46c",
+   "textureLength": 15,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    10.503,
+    -0.0006,
+    -82.6958
+   ],
+   "yawDeg": 48.28,
+   "scale": 8.0,
+   "nodes": [
+    [
+     10.503,
+     -0.0006,
+     -82.6958
+    ],
+    [
+     21.2076,
+     -0.0006,
+     -90.5533
+    ],
+    [
+     27.5178,
+     -0.0006,
+     -101.7822
+    ]
+   ],
+   "lengthM": 26.16,
+   "renderPriority": 6,
+   "id": "1ba454dc-85c9-4d1d-88ce-2399093784c3",
+   "textureLength": 15,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    9.6267,
+    -0.0006,
+    -110.2012
+   ],
+   "yawDeg": -46.52,
+   "scale": 8.0,
+   "nodes": [
+    [
+     9.6267,
+     -0.0006,
+     -110.2012
+    ],
+    [
+     21.9197,
+     -0.0006,
+     -105.5675
+    ],
+    [
+     28.6508,
+     -0.0006,
+     -90.1378
+    ]
+   ],
+   "lengthM": 29.97,
+   "renderPriority": 6,
+   "id": "3ace997d-0e73-4a4f-9913-95a9fa61aab5",
+   "textureLength": 15,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    10.8015,
+    -0.0006,
+    -80.4888
+   ],
+   "yawDeg": 29.41,
+   "scale": 8.0,
+   "nodes": [
+    [
+     10.8015,
+     -0.0006,
+     -80.4888
+    ],
+    [
+     28.3578,
+     -0.0006,
+     -85.1821
+    ],
+    [
+     36.1843,
+     -0.0006,
+     -94.7943
+    ]
+   ],
+   "lengthM": 30.57,
+   "renderPriority": 6,
+   "id": "b9b673d2-8385-48ce-9d24-5e2a311672d5",
+   "textureLength": 15,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    20.3998,
+    -0.0006,
+    -112.1944
+   ],
+   "yawDeg": -72.71,
+   "scale": 8.0,
+   "nodes": [
+    [
+     20.3998,
+     -0.0006,
+     -112.1944
+    ],
+    [
+     32.3067,
+     -0.0006,
+     -107.0181
+    ],
+    [
+     36.1462,
+     -0.0006,
+     -97.2952
+    ],
+    [
+     29.091,
+     -0.0006,
+     -84.2816
+    ]
+   ],
+   "lengthM": 38.24,
+   "renderPriority": 6,
+   "id": "1cd1b39d-5d13-4045-b335-f5710b510244",
+   "textureLength": 15,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    21.9203,
+    -0.0006,
+    -108.872
+   ],
+   "yawDeg": -84.4,
+   "scale": 8.0,
+   "nodes": [
+    [
+     21.9203,
+     -0.0006,
+     -108.872
+    ],
+    [
+     29.3147,
+     -0.0006,
+     -96.2335
+    ],
+    [
+     24.1645,
+     -0.0006,
+     -86.0036
+    ]
+   ],
+   "lengthM": 26.1,
+   "renderPriority": 6,
+   "id": "e7abdf93-d20d-48a2-b2f4-2c2cfcdd5955",
+   "textureLength": 15,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    27.2769,
+    -0.0006,
+    -105.3009
+   ],
+   "yawDeg": 175.72,
+   "scale": 8.0,
+   "nodes": [
+    [
+     27.2769,
+     -0.0006,
+     -105.3009
+    ],
+    [
+     9.8008,
+     -0.0006,
+     -110.0142
+    ],
+    [
+     -14.8088,
+     -0.0006,
+     -108.45
+    ]
+   ],
+   "lengthM": 42.76,
+   "renderPriority": 6,
+   "id": "3bfd5fe8-b506-4ec4-bcc8-c7ff80a3b1dc",
+   "textureLength": 15,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    34.9705,
+    -0.0006,
+    -105.1461
+   ],
+   "yawDeg": -121.76,
+   "scale": 8.0,
+   "nodes": [
+    [
+     34.9705,
+     -0.0006,
+     -105.1461
+    ],
+    [
+     38.0874,
+     -0.0006,
+     -94.4077
+    ],
+    [
+     35.2048,
+     -0.0006,
+     -85.1961
+    ],
+    [
+     21.1573,
+     -0.0006,
+     -82.8363
+    ]
+   ],
+   "lengthM": 35.08,
+   "renderPriority": 6,
+   "id": "ddcab06f-1252-47ea-a1ac-2ac1e614a030",
+   "textureLength": 15,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    30.3376,
+    -0.0006,
+    -88.5064
+   ],
+   "yawDeg": 108.61,
+   "scale": 8.0,
+   "nodes": [
+    [
+     30.3376,
+     -0.0006,
+     -88.5064
+    ],
+    [
+     30.7797,
+     -0.0006,
+     -99.4249
+    ],
+    [
+     23.5753,
+     -0.0006,
+     -108.5922
+    ]
+   ],
+   "lengthM": 22.59,
+   "renderPriority": 6,
+   "id": "aa4d2567-8940-44c2-b3d2-46dfee8ff137",
+   "textureLength": 15,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    40.8361,
+    -0.0006,
+    -107.4684
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     40.8361,
+     -0.0006,
+     -107.4684
+    ],
+    [
+     48.289,
+     -0.0006,
+     -107.4687
+    ]
+   ],
+   "lengthM": 7.45,
+   "renderPriority": 7,
+   "id": "a3f44b65-c039-42cb-a3df-d7ee51b0921a",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    41.5504,
+    -0.0006,
+    -101.8923
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     41.5504,
+     -0.0006,
+     -101.8923
+    ],
+    [
+     49.0033,
+     -0.0006,
+     -101.8926
+    ]
+   ],
+   "lengthM": 7.45,
+   "renderPriority": 7,
+   "id": "8995470e-fe4a-486c-8106-8cd39687f777",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    41.4742,
+    -0.0006,
+    -96.2967
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     41.4742,
+     -0.0006,
+     -96.2967
+    ],
+    [
+     48.9271,
+     -0.0006,
+     -96.297
+    ]
+   ],
+   "lengthM": 7.45,
+   "renderPriority": 7,
+   "id": "823b74f9-3cf3-4f00-a1df-e08281cab6b7",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    41.5316,
+    -0.0006,
+    -90.7271
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     41.5316,
+     -0.0006,
+     -90.7271
+    ],
+    [
+     48.9845,
+     -0.0006,
+     -90.7275
+    ]
+   ],
+   "lengthM": 7.45,
+   "renderPriority": 7,
+   "id": "865adaf2-d88e-4bf3-82fe-f137730ac8c5",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    40.7542,
+    -0.0006,
+    -85.1493
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     40.7542,
+     -0.0006,
+     -85.1493
+    ],
+    [
+     48.207,
+     -0.0006,
+     -85.1496
+    ]
+   ],
+   "lengthM": 7.45,
+   "renderPriority": 7,
+   "id": "8072941c-9543-46b0-a171-9fe4a53dd200",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -42.6704,
+    -0.0006,
+    -107.4684
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -42.6704,
+     -0.0006,
+     -107.4684
+    ],
+    [
+     -35.2175,
+     -0.0006,
+     -107.4687
+    ]
+   ],
+   "lengthM": 7.45,
+   "renderPriority": 7,
+   "id": "15bdd699-e4a1-472b-8b77-430b18755cbe",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -43.4131,
+    -0.0006,
+    -101.8923
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -43.4131,
+     -0.0006,
+     -101.8923
+    ],
+    [
+     -35.9602,
+     -0.0006,
+     -101.8926
+    ]
+   ],
+   "lengthM": 7.45,
+   "renderPriority": 7,
+   "id": "feea1a91-81dd-4c5d-83f3-c20367795640",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -43.4519,
+    -0.0006,
+    -96.2967
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -43.4519,
+     -0.0006,
+     -96.2967
+    ],
+    [
+     -35.999,
+     -0.0006,
+     -96.297
+    ]
+   ],
+   "lengthM": 7.45,
+   "renderPriority": 7,
+   "id": "8306b14e-ffcc-4b5a-af5e-72cd58de5550",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -43.3945,
+    -0.0006,
+    -90.7271
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -43.3945,
+     -0.0006,
+     -90.7271
+    ],
+    [
+     -35.9416,
+     -0.0006,
+     -90.7275
+    ]
+   ],
+   "lengthM": 7.45,
+   "renderPriority": 7,
+   "id": "6541d041-c4f7-47f9-8ecc-1cc615784506",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -42.6219,
+    -0.0006,
+    -85.1493
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -42.6219,
+     -0.0006,
+     -85.1493
+    ],
+    [
+     -35.169,
+     -0.0006,
+     -85.1496
+    ]
+   ],
+   "lengthM": 7.45,
+   "renderPriority": 7,
+   "id": "55987637-1ec2-4909-b127-571bee311799",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    3.8046,
+    -0.0006,
+    -83.076
+   ],
+   "yawDeg": 177.42,
+   "scale": 6.0,
+   "nodes": [
+    [
+     3.8046,
+     -0.0006,
+     -83.076
+    ],
+    [
+     -10.2097,
+     -0.0006,
+     -83.7064
+    ]
+   ],
+   "lengthM": 14.03,
+   "renderPriority": 5,
+   "id": "1c7a373b-f583-48c8-893f-ed890f3176dd",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    7.2791,
+    -0.0006,
+    -83.6254
+   ],
+   "yawDeg": -177.03,
+   "scale": 6.0,
+   "nodes": [
+    [
+     7.2791,
+     -0.0006,
+     -83.6254
+    ],
+    [
+     -4.7394,
+     -0.0006,
+     -83.0013
+    ]
+   ],
+   "lengthM": 12.03,
+   "renderPriority": 5,
+   "id": "6ffc40a4-feff-40cd-b6aa-ff4e842a3918",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    3.1033,
+    -0.0006,
+    -82.7849
+   ],
+   "yawDeg": 42.04,
+   "scale": 6.0,
+   "nodes": [
+    [
+     3.1033,
+     -0.0006,
+     -82.7849
+    ],
+    [
+     15.4121,
+     -0.0006,
+     -83.8805
+    ],
+    [
+     22.8127,
+     -0.0006,
+     -90.7573
+    ],
+    [
+     25.3819,
+     -0.0006,
+     -102.8718
+    ]
+   ],
+   "lengthM": 34.84,
+   "renderPriority": 5,
+   "id": "e720b412-86cc-4fc9-a619-fd650bcf9763",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    9.9583,
+    -0.0006,
+    -83.2416
+   ],
+   "yawDeg": 66.28,
+   "scale": 6.0,
+   "nodes": [
+    [
+     9.9583,
+     -0.0006,
+     -83.2416
+    ],
+    [
+     17.9312,
+     -0.0006,
+     -89.1174
+    ],
+    [
+     25.1766,
+     -0.0006,
+     -99.0129
+    ],
+    [
+     20.7206,
+     -0.0006,
+     -107.7362
+    ]
+   ],
+   "lengthM": 31.96,
+   "renderPriority": 5,
+   "id": "603bc465-ed9f-4a74-a017-b62e78f7a498",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    12.8409,
+    -0.0006,
+    -83.57
+   ],
+   "yawDeg": 89.22,
+   "scale": 8.0,
+   "nodes": [
+    [
+     12.8409,
+     -0.0006,
+     -83.57
+    ],
+    [
+     22.8638,
+     -0.0006,
+     -85.5245
+    ],
+    [
+     29.0096,
+     -0.0006,
+     -92.541
+    ],
+    [
+     25.8024,
+     -0.0006,
+     -105.7439
+    ],
+    [
+     13.2016,
+     -0.0006,
+     -110.0788
+    ]
+   ],
+   "lengthM": 46.45,
+   "renderPriority": 5,
+   "id": "ddae902a-82f8-4a05-9404-6b0ed213f701",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    15.8035,
+    -0.0006,
+    -82.6616
+   ],
+   "yawDeg": 89.55,
+   "scale": 8.0,
+   "nodes": [
+    [
+     15.8035,
+     -0.0006,
+     -82.6616
+    ],
+    [
+     30.8349,
+     -0.0006,
+     -88.3187
+    ],
+    [
+     33.2044,
+     -0.0006,
+     -98.8451
+    ],
+    [
+     26.5673,
+     -0.0006,
+     -106.3329
+    ],
+    [
+     16.0102,
+     -0.0006,
+     -109.2136
+    ]
+   ],
+   "lengthM": 47.8,
+   "renderPriority": 5,
+   "id": "dd10accf-1ad2-43cb-bc63-f60ad3cb7ee9",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    27.9029,
+    -0.0006,
+    -104.9716
+   ],
+   "yawDeg": 160.73,
+   "scale": 8.0,
+   "nodes": [
+    [
+     27.9029,
+     -0.0006,
+     -104.9716
+    ],
+    [
+     10.5294,
+     -0.0006,
+     -111.0459
+    ]
+   ],
+   "lengthM": 18.4,
+   "renderPriority": 5,
+   "id": "a215b586-e1ba-4200-8b1a-69bf5846de6d",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    19.0917,
+    -0.0006,
+    -84.3346
+   ],
+   "yawDeg": 86.02,
+   "scale": 8.0,
+   "nodes": [
+    [
+     19.0917,
+     -0.0006,
+     -84.3346
+    ],
+    [
+     21.5815,
+     -0.0006,
+     -95.2279
+    ],
+    [
+     20.693,
+     -0.0006,
+     -107.3682
+    ]
+   ],
+   "lengthM": 23.35,
+   "renderPriority": 6,
+   "id": "b0f50cfb-b689-4104-8fc4-726c5b612472",
+   "textureLength": 15,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    17.8828,
+    -0.0006,
+    -108.9265
+   ],
+   "yawDeg": 178.34,
+   "scale": 6.0,
+   "nodes": [
+    [
+     17.8828,
+     -0.0006,
+     -108.9265
+    ],
+    [
+     -4.0282,
+     -0.0006,
+     -109.5602
+    ]
+   ],
+   "lengthM": 21.92,
+   "renderPriority": 5,
+   "id": "4a8513c4-6181-4901-bd79-d1d24b0b6fa3",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    2.9286,
+    -0.0006,
+    -109.8219
+   ],
+   "yawDeg": -137.45,
+   "scale": 6.0,
+   "nodes": [
+    [
+     2.9286,
+     -0.0006,
+     -109.8219
+    ],
+    [
+     -11.3928,
+     -0.0006,
+     -108.4039
+    ],
+    [
+     -16.5701,
+     -0.0006,
+     -101.4193
+    ],
+    [
+     -14.414,
+     -0.0006,
+     -93.9028
+    ]
+   ],
+   "lengthM": 30.91,
+   "renderPriority": 5,
+   "id": "9e5f9cb2-f14e-4e6e-8001-09a660f603a2",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -11.1449,
+    0.0254,
+    -96.1483
+   ],
+   "yawDeg": 59.98,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -11.1449,
+     0.0254,
+     -96.1483
+    ],
+    [
+     -20.0025,
+     -0.0006,
+     -97.7608
+    ],
+    [
+     -21.4575,
+     -0.0006,
+     -103.5546
+    ],
+    [
+     -17.4799,
+     -0.0006,
+     -109.0924
+    ],
+    [
+     -3.5839,
+     -0.0006,
+     -109.234
+    ]
+   ],
+   "lengthM": 35.69,
+   "renderPriority": 5,
+   "id": "0d01687e-6c01-4f32-80e7-3ed73b2578d6",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -8.5059,
+    -0.0006,
+    -110.0552
+   ],
+   "yawDeg": -131.95,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -8.5059,
+     -0.0006,
+     -110.0552
+    ],
+    [
+     -15.8127,
+     -0.0006,
+     -107.2796
+    ],
+    [
+     -19.5617,
+     -0.0006,
+     -97.7537
+    ]
+   ],
+   "lengthM": 18.05,
+   "renderPriority": 5,
+   "id": "3c972134-6612-4159-a3ee-69dbb520a99a",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -9.8779,
+    -0.0006,
+    -109.6671
+   ],
+   "yawDeg": -89.82,
+   "scale": 8.0,
+   "nodes": [
+    [
+     -9.8779,
+     -0.0006,
+     -109.6671
+    ],
+    [
+     -20.9294,
+     -0.0006,
+     -106.3842
+    ],
+    [
+     -24.4447,
+     -0.0006,
+     -94.3585
+    ],
+    [
+     -9.7964,
+     -0.0006,
+     -83.9226
+    ]
+   ],
+   "lengthM": 42.04,
+   "renderPriority": 5,
+   "id": "c2d520c2-e508-4769-a11d-44bffd8b087b",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -5.925,
+    -0.0006,
+    -83.1124
+   ],
+   "yawDeg": 112.6,
+   "scale": 8.0,
+   "nodes": [
+    [
+     -5.925,
+     -0.0006,
+     -83.1124
+    ],
+    [
+     -17.6067,
+     -0.0006,
+     -87.0
+    ],
+    [
+     -24.8987,
+     -0.0006,
+     -92.6271
+    ],
+    [
+     -26.1372,
+     -0.0006,
+     -100.9485
+    ],
+    [
+     -16.8488,
+     -0.0006,
+     -109.3486
+    ]
+   ],
+   "lengthM": 42.46,
+   "renderPriority": 5,
+   "id": "e7347205-4b9c-416e-ae3c-f900ef7b5005",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -10.8942,
+    -0.0006,
+    -82.3389
+   ],
+   "yawDeg": 93.88,
+   "scale": 8.0,
+   "nodes": [
+    [
+     -10.8942,
+     -0.0006,
+     -82.3389
+    ],
+    [
+     -17.8782,
+     -0.0006,
+     -90.0586
+    ],
+    [
+     -20.2274,
+     -0.0006,
+     -100.0318
+    ],
+    [
+     -12.7314,
+     -0.0006,
+     -109.4234
+    ]
+   ],
+   "lengthM": 32.67,
+   "renderPriority": 5,
+   "id": "06e4b7ae-04fb-4185-9cd8-60b529236d57",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    0.3033,
+    -0.0006,
+    -109.5457
+   ],
+   "yawDeg": -149.39,
+   "scale": 8.0,
+   "nodes": [
+    [
+     0.3033,
+     -0.0006,
+     -109.5457
+    ],
+    [
+     -10.0078,
+     -0.0006,
+     -106.3011
+    ],
+    [
+     -17.0968,
+     -0.0006,
+     -99.2513
+    ]
+   ],
+   "lengthM": 20.81,
+   "renderPriority": 5,
+   "id": "9e72aa1f-ffe9-4170-b0d8-420316c2f23b",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    7.5235,
+    -0.0006,
+    -109.3834
+   ],
+   "yawDeg": -27.24,
+   "scale": 8.0,
+   "nodes": [
+    [
+     7.5235,
+     -0.0006,
+     -109.3834
+    ],
+    [
+     24.3791,
+     -0.0006,
+     -100.7042
+    ]
+   ],
+   "lengthM": 18.96,
+   "renderPriority": 5,
+   "id": "7c8f3160-a2d6-4bb1-88c2-281971983a23",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    15.9843,
+    -0.0006,
+    -108.3547
+   ],
+   "yawDeg": -145.0,
+   "scale": 6.0,
+   "nodes": [
+    [
+     15.9843,
+     -0.0006,
+     -108.3547
+    ],
+    [
+     -1.7563,
+     1.4663,
+     -95.9336
+    ]
+   ],
+   "lengthM": 21.71,
+   "renderPriority": 5,
+   "id": "ac6bc99e-0c5d-4056-85b6-8e96405a08a7",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -19.3056,
+    -0.0006,
+    -96.3674
+   ],
+   "yawDeg": -0.34,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -19.3056,
+     -0.0006,
+     -96.3674
+    ],
+    [
+     18.4274,
+     -0.0006,
+     -96.1427
+    ]
+   ],
+   "lengthM": 37.73,
+   "renderPriority": 5,
+   "id": "d37d2ef7-addc-4127-85b2-e6254e3b2eef",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -26.6506,
+    -0.0006,
+    -94.1034
+   ],
+   "yawDeg": 2.21,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -26.6506,
+     -0.0006,
+     -94.1034
+    ],
+    [
+     24.0167,
+     -0.0006,
+     -96.058
+    ]
+   ],
+   "lengthM": 50.7,
+   "renderPriority": 5,
+   "id": "7cf9a7ce-54f2-4544-aa2c-3e216342c2c8",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    26.5659,
+    -0.0006,
+    -100.5065
+   ],
+   "yawDeg": -165.14,
+   "scale": 6.0,
+   "nodes": [
+    [
+     26.5659,
+     -0.0006,
+     -100.5065
+    ],
+    [
+     8.7577,
+     1.4296,
+     -95.7828
+    ]
+   ],
+   "lengthM": 18.48,
+   "renderPriority": 5,
+   "id": "3347016c-26c2-4b52-aede-f9599f5d6fa7",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    15.3412,
+    -0.0006,
+    -85.109
+   ],
+   "yawDeg": 145.31,
+   "scale": 6.0,
+   "nodes": [
+    [
+     15.3412,
+     -0.0006,
+     -85.109
+    ],
+    [
+     -0.3754,
+     1.4667,
+     -95.9874
+    ]
+   ],
+   "lengthM": 19.17,
+   "renderPriority": 5,
+   "id": "92ee8253-c39a-4926-b31c-a470c8f3b57b",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    5.3992,
+    1.4663,
+    -97.1786
+   ],
+   "yawDeg": -139.1,
+   "scale": 6.0,
+   "nodes": [
+    [
+     5.3992,
+     1.4663,
+     -97.1786
+    ],
+    [
+     -7.525,
+     -0.0006,
+     -85.9824
+    ]
+   ],
+   "lengthM": 17.16,
+   "renderPriority": 5,
+   "id": "cbfbf032-d4c7-4cc4-ab8e-85eb4adb4a46",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -24.8728,
+    -0.0006,
+    -96.2217
+   ],
+   "yawDeg": 4.1,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -24.8728,
+     -0.0006,
+     -96.2217
+    ],
+    [
+     -16.5049,
+     -0.0006,
+     -91.064
+    ],
+    [
+     19.9289,
+     -0.0006,
+     -99.4312
+    ]
+   ],
+   "lengthM": 47.21,
+   "renderPriority": 5,
+   "id": "d99f4208-8994-4d7f-9732-7ae1ab9bb2bf",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -19.3693,
+    -0.0006,
+    -102.7998
+   ],
+   "yawDeg": -23.49,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -19.3693,
+     -0.0006,
+     -102.7998
+    ],
+    [
+     0.0099,
+     1.4663,
+     -94.3763
+    ]
+   ],
+   "lengthM": 21.18,
+   "renderPriority": 5,
+   "id": "c0f6a879-0b9b-4b44-84a0-9f5afde0b572",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -19.9541,
+    -0.0006,
+    -95.9474
+   ],
+   "yawDeg": -0.32,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -19.9541,
+     -0.0006,
+     -95.9474
+    ],
+    [
+     -2.9321,
+     1.5024,
+     -95.8517
+    ]
+   ],
+   "lengthM": 17.09,
+   "renderPriority": 5,
+   "id": "49d83ede-adbf-4aac-968b-7c48421c07b1",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -21.7623,
+    -0.0006,
+    -96.187
+   ],
+   "yawDeg": -4.06,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -21.7623,
+     -0.0006,
+     -96.187
+    ],
+    [
+     -1.2281,
+     1.467,
+     -94.7294
+    ]
+   ],
+   "lengthM": 20.64,
+   "renderPriority": 5,
+   "id": "47dc4d3d-a22b-4650-a024-5b4fa6f8fc48",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    0.4007,
+    1.4663,
+    -95.1831
+   ],
+   "yawDeg": 41.23,
+   "scale": 6.0,
+   "nodes": [
+    [
+     0.4007,
+     1.4663,
+     -95.1831
+    ],
+    [
+     14.8584,
+     -0.0006,
+     -107.855
+    ]
+   ],
+   "lengthM": 19.28,
+   "renderPriority": 5,
+   "id": "db529759-bd77-43c9-86ee-179a98468d85",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    17.5121,
+    -0.0006,
+    -85.6967
+   ],
+   "yawDeg": 151.9,
+   "scale": 6.0,
+   "nodes": [
+    [
+     17.5121,
+     -0.0006,
+     -85.6967
+    ],
+    [
+     3.896,
+     1.4702,
+     -92.9665
+    ]
+   ],
+   "lengthM": 15.51,
+   "renderPriority": 5,
+   "id": "6f19883c-10e4-46dd-8bb2-65efae7b5bdc",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    11.4991,
+    -0.0006,
+    -108.5184
+   ],
+   "yawDeg": -125.32,
+   "scale": 6.0,
+   "nodes": [
+    [
+     11.4991,
+     -0.0006,
+     -108.5184
+    ],
+    [
+     4.6917,
+     1.4684,
+     -98.9094
+    ]
+   ],
+   "lengthM": 11.87,
+   "renderPriority": 5,
+   "id": "122a8e0f-a933-4e2f-8b97-1575b08c7b6d",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    15.176,
+    -0.0006,
+    -87.623
+   ],
+   "yawDeg": 153.4,
+   "scale": 6.0,
+   "nodes": [
+    [
+     15.176,
+     -0.0006,
+     -87.623
+    ],
+    [
+     0.9652,
+     1.4663,
+     -94.7396
+    ]
+   ],
+   "lengthM": 15.96,
+   "renderPriority": 5,
+   "id": "1fd9c56c-2393-4efb-b465-21ebb1e7cba3",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -9.1602,
+    -0.0006,
+    -85.381
+   ],
+   "yawDeg": 42.77,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -9.1602,
+     -0.0006,
+     -85.381
+    ],
+    [
+     1.1739,
+     1.4663,
+     -94.9394
+    ]
+   ],
+   "lengthM": 14.15,
+   "renderPriority": 5,
+   "id": "127c3df5-1652-41d8-8de5-fc2f65f39c19",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    24.073,
+    -0.0006,
+    -93.7547
+   ],
+   "yawDeg": 171.67,
+   "scale": 6.0,
+   "nodes": [
+    [
+     24.073,
+     -0.0006,
+     -93.7547
+    ],
+    [
+     5.161,
+     1.4663,
+     -96.5225
+    ]
+   ],
+   "lengthM": 19.17,
+   "renderPriority": 5,
+   "id": "444b5f9c-dd9b-4498-bbc8-828ff2e78008",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    25.8004,
+    -0.0006,
+    -89.4265
+   ],
+   "yawDeg": 157.27,
+   "scale": 6.0,
+   "nodes": [
+    [
+     25.8004,
+     -0.0006,
+     -89.4265
+    ],
+    [
+     3.9005,
+     1.4663,
+     -98.6025
+    ]
+   ],
+   "lengthM": 23.79,
+   "renderPriority": 5,
+   "id": "b52453f4-3dce-4f6d-831b-984a8af6e64b",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    26.3861,
+    -0.0006,
+    -101.5842
+   ],
+   "yawDeg": -161.8,
+   "scale": 6.0,
+   "nodes": [
+    [
+     26.3861,
+     -0.0006,
+     -101.5842
+    ],
+    [
+     4.4121,
+     1.4702,
+     -94.3601
+    ]
+   ],
+   "lengthM": 23.18,
+   "renderPriority": 5,
+   "id": "6497aae3-4b92-4cff-a791-4fa978ae8997",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -16.1721,
+    -0.0006,
+    -100.835
+   ],
+   "yawDeg": -8.55,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -16.1721,
+     -0.0006,
+     -100.835
+    ],
+    [
+     8.9611,
+     1.3853,
+     -97.0576
+    ]
+   ],
+   "lengthM": 25.45,
+   "renderPriority": 5,
+   "id": "d1aac802-2c7b-4a14-b81c-2f6e0f1eef81",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  }
+ ],
+ "decalsOther": [],
+ "decalGroupCounts": {
+  "": 127
+ },
+ "otherTSStatic": [
+  {
+   "group": "",
+   "name": "8pack(blue)",
+   "shape": "8pack/8Pack(Blue).dae",
+   "pos": [
+    -6.1709,
+    -0.0006,
+    -102.4544
+   ],
+   "yawDeg": 90.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "mjpipe",
+   "shape": "Pipe&Tires/MJPipe.dae",
+   "pos": [
+    8.1712,
+    0.7153,
+    -102.925
+   ],
+   "yawDeg": -52.84,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "mjpipe",
+   "shape": "Pipe&Tires/MJPipe.dae",
+   "pos": [
+    8.0716,
+    0.8562,
+    -102.8495
+   ],
+   "yawDeg": -52.84,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "mjpipe",
+   "shape": "Pipe&Tires/MJPipe.dae",
+   "pos": [
+    8.2943,
+    0.58,
+    -103.0183
+   ],
+   "yawDeg": -52.84,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "mjpipe",
+   "shape": "Pipe&Tires/MJPipe.dae",
+   "pos": [
+    -3.2818,
+    0.8562,
+    -89.4925
+   ],
+   "yawDeg": -52.84,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "mjtires",
+   "shape": "Pipe&Tires/MJTires.dae",
+   "pos": [
+    7.9742,
+    0.7007,
+    -89.6047
+   ],
+   "yawDeg": 53.4,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "sunrise",
+   "shape": "AmerantBankArena/Sunrise.dae",
+   "pos": [
+    3.6459,
+    -0.9799,
+    -96.6062
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "sunrisepod",
+   "shape": "RampPack/SunrisePod.dae",
+   "pos": [
+    -2.3188,
+    -0.0652,
+    -96.2943
+   ],
+   "yawDeg": 90.0,
+   "scaleVec": [
+    1.1297,
+    1.0771,
+    1.1503
+   ],
+   "hidden": true
+  },
+  {
+   "group": "BaseAssets",
+   "name": "blankmap_backdrop",
+   "shape": "levels/SunriseTWS2026/art/background/BlankMap_Backdrop.dae",
+   "pos": [
+    1.0,
+    0.0,
+    -1.0
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  }
+ ],
+ "bbox": {
+  "props": null,
+  "decals": {
+   "min": [
+    -43.4519,
+    -0.0006,
+    -112.1944
+   ],
+   "max": [
+    41.5504,
+    1.9046,
+    -80.4888
+   ],
+   "size": [
+    85.0023,
+    1.9052,
+    31.7056
+   ],
+   "center": [
+    -0.9507,
+    0.952,
+    -96.3416
+   ]
+  },
+  "propsAndDecals": {
+   "min": [
+    -43.4519,
+    -0.0006,
+    -112.1944
+   ],
+   "max": [
+    41.5504,
+    1.9046,
+    -80.4888
+   ],
+   "size": [
+    85.0023,
+    1.9052,
+    31.7056
+   ],
+   "center": [
+    -0.9507,
+    0.952,
+    -96.3416
+   ]
+  }
+ },
+ "countsByGroup": {
+  "": {
+   "SimGroup": 4,
+   "TSStatic": 8,
+   "DecalRoad": 127
+  },
+  "BaseAssets": {
+   "TerrainBlock": 1,
+   "TSStatic": 1,
+   "LevelInfo": 1,
+   "SimGroup": 5
+  },
+  "BaseAssets/CameraBookmarks": {
+   "CameraBookmark": 1
+  },
+  "BaseAssets/PlayerDropPoints": {
+   "SpawnSphere": 1
+  },
+  "BaseAssets/Sky": {},
+  "BaseAssets/Vegetation": {
+   "Forest": 1,
+   "GroundCover": 6
+  },
+  "BaseAssets/Water": {},
+  "LevelObjects": {
+   "CloudLayer": 1,
+   "TimeOfDay": 1
+  },
+  "Lighting": {
+   "PointLight": 48
+  },
+  "sunSkyGroup": {
+   "ScatterSky": 1
+  }
+ },
+ "generatedBy": "tools/import_track.py (placements from tools/parse_level.py)",
+ "convertedGlb": [
+  {
+   "key": "8pack_blue",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\sunrise-2026-skills\\8Pack(Blue).dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\sunrise-2026-skills\\props\\8pack_blue.glb",
+   "ok": true,
+   "tris": 24800,
+   "trisBefore": 24800,
+   "sizeM": [
+    3.92,
+    1.453,
+    2.044
+   ],
+   "objects": 1,
+   "bytes": 793856,
+   "materials": [
+    "8Pack_Tires",
+    "8Pack_Ramps"
+   ]
+  },
+  {
+   "key": "mjpipe",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\sunrise-2026-skills\\MJPipe.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\sunrise-2026-skills\\props\\mjpipe.glb",
+   "ok": true,
+   "tris": 256,
+   "trisBefore": 256,
+   "sizeM": [
+    4.589,
+    0.342,
+    0.339
+   ],
+   "objects": 1,
+   "bytes": 14828,
+   "materials": [
+    "MJMetalPipe"
+   ]
+  },
+  {
+   "key": "mjtires",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\sunrise-2026-skills\\MJTires.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\sunrise-2026-skills\\props\\mjtires.glb",
+   "ok": true,
+   "tris": 2276,
+   "trisBefore": 2276,
+   "sizeM": [
+    4.032,
+    0.568,
+    1.353
+   ],
+   "objects": 1,
+   "bytes": 78004,
+   "materials": [
+    "MJTireTexture1",
+    "MJTireTexture2"
+   ]
+  },
+  {
+   "key": "sunrisepod",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\sunrise-2026-skills\\SunrisePod.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\sunrise-2026-skills\\props\\sunrisepod.glb",
+   "ok": true,
+   "tris": 5796,
+   "trisBefore": 5796,
+   "sizeM": [
+    40.113,
+    1.872,
+    86.353
+   ],
+   "objects": 1,
+   "bytes": 157516,
+   "materials": [
+    "Material_001"
+   ]
+  }
+ ],
+ "propsNote": "converted props carry a `url` (this track's props/ folder) and a `rot3` 3x3 rotation in the three.js frame plus a `scaleVec` when the level scales them non-uniformly; `collide` says whether the arena should build static colliders from the mesh; `levelHidden` means the level itself does NOT draw that placement \u2014 either the TSStatic carries hidden:true or it sits in a SimGroup the author named for the job (`hidden`, `hidden/Blocks`, ...), and `hiddenGroup` records that path; it is not part of the level's art (the level's sculpted dirt supersedes it), so it is neither drawn nor collided"
+}

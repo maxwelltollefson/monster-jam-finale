@@ -1,0 +1,12279 @@
+{
+ "frame": "beamng_xyz_zup -> three_xyz_yup: (x, z, -y)",
+ "floorElevation": 40.0,
+ "floorSource": "cli --floor",
+ "yawConvention": "Torque rotationMatrix is row-major; row0 = world image of local +X (the long axis of the MJTrackPropPack meshes). yawDeg = degrees(atan2(row0.y, row0.x)) in BeamNG XY, which equals three.js rotation.y under the (x, z, -y) mapping (positive yaw turns +X toward BeamNG +Y = three -Z). Missing/identity matrix -> 0.",
+ "source": {
+  "zip": "WMT Tacoma 2026 Racing.zip",
+  "level": "WMTTacoma2026R",
+  "groupPrefix": "levels/WMTTacoma2026R/main/MissionGroup/"
+ },
+ "propCount": 74,
+ "decalCount": 154,
+ "props": [
+  {
+   "id": "8packramp",
+   "kind": "other",
+   "model": "8packramp",
+   "pos": [
+    17.7376,
+    0.4623,
+    19.6618
+   ],
+   "yawDeg": 90.0,
+   "scale": 1.0,
+   "shape": "Track Props/MJTrackPropPack/8pack&Tires/8PackRamp.dae",
+   "group": "Obstacle Props",
+   "forward": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "renderEnabled": false,
+   "yawAltDeg": {
+    "row0_yaw": 90.0,
+    "row1_yaw": 180.0,
+    "col0_yaw": -90.0,
+    "col1_yaw": 0.0
+   },
+   "collide": true
+  },
+  {
+   "id": "8packtires",
+   "kind": "other",
+   "model": "8packtires",
+   "pos": [
+    16.7775,
+    1.0137,
+    19.6761
+   ],
+   "yawDeg": -90.0,
+   "scale": 1.0,
+   "shape": "Track Props/MJTrackPropPack/8pack&Tires/8PackTires.dae",
+   "group": "Obstacle Props",
+   "forward": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "renderEnabled": false,
+   "yawAltDeg": {
+    "row0_yaw": -90.0,
+    "row1_yaw": 0.0,
+    "col0_yaw": 90.0,
+    "col1_yaw": -180.0
+   },
+   "collide": true
+  },
+  {
+   "id": "mjpipe",
+   "kind": "pipe",
+   "model": "pipe",
+   "pos": [
+    33.8632,
+    0.7342,
+    -9.1777
+   ],
+   "yawDeg": -90.0,
+   "scale": 1.0,
+   "shape": "Track Props/MJTrackPropPack/Pipe/MJPipe.dae",
+   "group": "Obstacle Props",
+   "forward": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "renderEnabled": false,
+   "yawAltDeg": {
+    "row0_yaw": -90.0,
+    "row1_yaw": 0.0,
+    "col0_yaw": 90.0,
+    "col1_yaw": -180.0
+   },
+   "collide": true
+  },
+  {
+   "id": "mjpipe",
+   "kind": "pipe",
+   "model": "pipe",
+   "pos": [
+    33.6568,
+    0.5309,
+    -9.1777
+   ],
+   "yawDeg": -90.0,
+   "scale": 1.0,
+   "shape": "Track Props/MJTrackPropPack/Pipe/MJPipe.dae",
+   "group": "Obstacle Props",
+   "forward": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "renderEnabled": false,
+   "yawAltDeg": {
+    "row0_yaw": -90.0,
+    "row1_yaw": 0.0,
+    "col0_yaw": 90.0,
+    "col1_yaw": -180.0
+   },
+   "collide": true
+  },
+  {
+   "id": "bm_lightstand2025",
+   "kind": "bm_lightstand2025",
+   "model": "bm_lightstand2025",
+   "pos": [
+    26.7506,
+    2.1465,
+    41.9808
+   ],
+   "yawDeg": -90.69,
+   "rot3": [
+    -0.012067,
+    0.0,
+    0.999927,
+    0.0,
+    1.0,
+    0.0,
+    -0.999927,
+    0.0,
+    -0.012067
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025.glb",
+   "collide": true,
+   "tris": 21594,
+   "sizeM": [
+    0.801,
+    1.812,
+    2.2
+   ]
+  },
+  {
+   "id": "bm_lightstand2025falsestart_l",
+   "kind": "bm_lightstand2025falsestart_l",
+   "model": "bm_lightstand2025falsestart_l",
+   "pos": [
+    26.7506,
+    2.1465,
+    41.9808
+   ],
+   "yawDeg": -90.69,
+   "rot3": [
+    -0.012067,
+    0.0,
+    0.999927,
+    0.0,
+    1.0,
+    0.0,
+    -0.999927,
+    0.0,
+    -0.012067
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025falsestart_l.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025falsestart_r",
+   "kind": "bm_lightstand2025falsestart_r",
+   "model": "bm_lightstand2025falsestart_r",
+   "pos": [
+    26.7506,
+    2.1465,
+    41.9808
+   ],
+   "yawDeg": -90.69,
+   "rot3": [
+    -0.012067,
+    0.0,
+    0.999927,
+    0.0,
+    1.0,
+    0.0,
+    -0.999927,
+    0.0,
+    -0.012067
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025falsestart_r.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025prestage_l",
+   "kind": "bm_lightstand2025prestage_l",
+   "model": "bm_lightstand2025prestage_l",
+   "pos": [
+    26.7506,
+    2.1465,
+    41.9808
+   ],
+   "yawDeg": -90.69,
+   "rot3": [
+    -0.012067,
+    0.0,
+    0.999927,
+    0.0,
+    1.0,
+    0.0,
+    -0.999927,
+    0.0,
+    -0.012067
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025prestage_l.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025prestage_r",
+   "kind": "bm_lightstand2025prestage_r",
+   "model": "bm_lightstand2025prestage_r",
+   "pos": [
+    26.7506,
+    2.1465,
+    41.9808
+   ],
+   "yawDeg": -90.69,
+   "rot3": [
+    -0.012067,
+    0.0,
+    0.999927,
+    0.0,
+    1.0,
+    0.0,
+    -0.999927,
+    0.0,
+    -0.012067
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025prestage_r.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025stage_l",
+   "kind": "bm_lightstand2025stage_l",
+   "model": "bm_lightstand2025stage_l",
+   "pos": [
+    26.7506,
+    2.1465,
+    41.9808
+   ],
+   "yawDeg": -90.69,
+   "rot3": [
+    -0.012067,
+    0.0,
+    0.999927,
+    0.0,
+    1.0,
+    0.0,
+    -0.999927,
+    0.0,
+    -0.012067
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025stage_l.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025stage_r",
+   "kind": "bm_lightstand2025stage_r",
+   "model": "bm_lightstand2025stage_r",
+   "pos": [
+    26.7506,
+    2.1465,
+    41.9808
+   ],
+   "yawDeg": -90.69,
+   "rot3": [
+    -0.012067,
+    0.0,
+    0.999927,
+    0.0,
+    1.0,
+    0.0,
+    -0.999927,
+    0.0,
+    -0.012067
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025stage_r.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025start_l",
+   "kind": "bm_lightstand2025start_l",
+   "model": "bm_lightstand2025start_l",
+   "pos": [
+    26.7506,
+    2.1465,
+    41.9808
+   ],
+   "yawDeg": -90.69,
+   "rot3": [
+    -0.012067,
+    0.0,
+    0.999927,
+    0.0,
+    1.0,
+    0.0,
+    -0.999927,
+    0.0,
+    -0.012067
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025start_l.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025start_r",
+   "kind": "bm_lightstand2025start_r",
+   "model": "bm_lightstand2025start_r",
+   "pos": [
+    26.7506,
+    2.1465,
+    41.9808
+   ],
+   "yawDeg": -90.69,
+   "rot3": [
+    -0.012067,
+    0.0,
+    0.999927,
+    0.0,
+    1.0,
+    0.0,
+    -0.999927,
+    0.0,
+    -0.012067
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025start_r.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025",
+   "kind": "bm_lightstand2025",
+   "model": "bm_lightstand2025",
+   "pos": [
+    26.7477,
+    2.1465,
+    -18.8206
+   ],
+   "yawDeg": 90.07,
+   "rot3": [
+    -0.001222,
+    0.0,
+    -0.999999,
+    0.0,
+    1.0,
+    0.0,
+    0.999999,
+    0.0,
+    -0.001222
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025.glb",
+   "collide": true,
+   "tris": 21594,
+   "sizeM": [
+    0.801,
+    1.812,
+    2.2
+   ]
+  },
+  {
+   "id": "bm_lightstand2025falsestart_l",
+   "kind": "bm_lightstand2025falsestart_l",
+   "model": "bm_lightstand2025falsestart_l",
+   "pos": [
+    26.7477,
+    2.1465,
+    -18.8206
+   ],
+   "yawDeg": 90.07,
+   "rot3": [
+    -0.001222,
+    0.0,
+    -0.999999,
+    0.0,
+    1.0,
+    0.0,
+    0.999999,
+    0.0,
+    -0.001222
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025falsestart_l.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025falsestart_r",
+   "kind": "bm_lightstand2025falsestart_r",
+   "model": "bm_lightstand2025falsestart_r",
+   "pos": [
+    26.7477,
+    2.1465,
+    -18.8206
+   ],
+   "yawDeg": 90.07,
+   "rot3": [
+    -0.001222,
+    0.0,
+    -0.999999,
+    0.0,
+    1.0,
+    0.0,
+    0.999999,
+    0.0,
+    -0.001222
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025falsestart_r.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025prestage_l",
+   "kind": "bm_lightstand2025prestage_l",
+   "model": "bm_lightstand2025prestage_l",
+   "pos": [
+    26.7477,
+    2.1465,
+    -18.8206
+   ],
+   "yawDeg": 90.07,
+   "rot3": [
+    -0.001222,
+    0.0,
+    -0.999999,
+    0.0,
+    1.0,
+    0.0,
+    0.999999,
+    0.0,
+    -0.001222
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025prestage_l.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025prestage_r",
+   "kind": "bm_lightstand2025prestage_r",
+   "model": "bm_lightstand2025prestage_r",
+   "pos": [
+    26.7477,
+    2.1465,
+    -18.8206
+   ],
+   "yawDeg": 90.07,
+   "rot3": [
+    -0.001222,
+    0.0,
+    -0.999999,
+    0.0,
+    1.0,
+    0.0,
+    0.999999,
+    0.0,
+    -0.001222
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025prestage_r.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025stage_l",
+   "kind": "bm_lightstand2025stage_l",
+   "model": "bm_lightstand2025stage_l",
+   "pos": [
+    26.7477,
+    2.1465,
+    -18.8206
+   ],
+   "yawDeg": 90.07,
+   "rot3": [
+    -0.001222,
+    0.0,
+    -0.999999,
+    0.0,
+    1.0,
+    0.0,
+    0.999999,
+    0.0,
+    -0.001222
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025stage_l.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025stage_r",
+   "kind": "bm_lightstand2025stage_r",
+   "model": "bm_lightstand2025stage_r",
+   "pos": [
+    26.7477,
+    2.1465,
+    -18.8206
+   ],
+   "yawDeg": 90.07,
+   "rot3": [
+    -0.001222,
+    0.0,
+    -0.999999,
+    0.0,
+    1.0,
+    0.0,
+    0.999999,
+    0.0,
+    -0.001222
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025stage_r.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025start_l",
+   "kind": "bm_lightstand2025start_l",
+   "model": "bm_lightstand2025start_l",
+   "pos": [
+    26.7477,
+    2.1465,
+    -18.8206
+   ],
+   "yawDeg": 90.07,
+   "rot3": [
+    -0.001222,
+    0.0,
+    -0.999999,
+    0.0,
+    1.0,
+    0.0,
+    0.999999,
+    0.0,
+    -0.001222
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025start_l.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025start_r",
+   "kind": "bm_lightstand2025start_r",
+   "model": "bm_lightstand2025start_r",
+   "pos": [
+    26.7477,
+    2.1465,
+    -18.8206
+   ],
+   "yawDeg": 90.07,
+   "rot3": [
+    -0.001222,
+    0.0,
+    -0.999999,
+    0.0,
+    1.0,
+    0.0,
+    0.999999,
+    0.0,
+    -0.001222
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025start_r.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025",
+   "kind": "bm_lightstand2025",
+   "model": "bm_lightstand2025",
+   "pos": [
+    79.7708,
+    1.8179,
+    31.8725
+   ],
+   "yawDeg": -0.71,
+   "rot3": [
+    0.999923,
+    0.0,
+    0.012441,
+    0.0,
+    1.0,
+    0.0,
+    -0.012441,
+    0.0,
+    0.999923
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025.glb",
+   "collide": true,
+   "tris": 21594,
+   "sizeM": [
+    0.801,
+    1.812,
+    2.2
+   ]
+  },
+  {
+   "id": "bm_lightstand2025falsestart_l",
+   "kind": "bm_lightstand2025falsestart_l",
+   "model": "bm_lightstand2025falsestart_l",
+   "pos": [
+    79.7708,
+    1.8179,
+    31.8725
+   ],
+   "yawDeg": -0.71,
+   "rot3": [
+    0.999923,
+    0.0,
+    0.012441,
+    0.0,
+    1.0,
+    0.0,
+    -0.012441,
+    0.0,
+    0.999923
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025falsestart_l.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025falsestart_r",
+   "kind": "bm_lightstand2025falsestart_r",
+   "model": "bm_lightstand2025falsestart_r",
+   "pos": [
+    79.7708,
+    1.8179,
+    31.8725
+   ],
+   "yawDeg": -0.71,
+   "rot3": [
+    0.999923,
+    0.0,
+    0.012441,
+    0.0,
+    1.0,
+    0.0,
+    -0.012441,
+    0.0,
+    0.999923
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025falsestart_r.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025prestage_l",
+   "kind": "bm_lightstand2025prestage_l",
+   "model": "bm_lightstand2025prestage_l",
+   "pos": [
+    79.7708,
+    1.8179,
+    31.8725
+   ],
+   "yawDeg": -0.71,
+   "rot3": [
+    0.999923,
+    0.0,
+    0.012441,
+    0.0,
+    1.0,
+    0.0,
+    -0.012441,
+    0.0,
+    0.999923
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025prestage_l.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025prestage_r",
+   "kind": "bm_lightstand2025prestage_r",
+   "model": "bm_lightstand2025prestage_r",
+   "pos": [
+    79.7708,
+    1.8179,
+    31.8725
+   ],
+   "yawDeg": -0.71,
+   "rot3": [
+    0.999923,
+    0.0,
+    0.012441,
+    0.0,
+    1.0,
+    0.0,
+    -0.012441,
+    0.0,
+    0.999923
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025prestage_r.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025stage_l",
+   "kind": "bm_lightstand2025stage_l",
+   "model": "bm_lightstand2025stage_l",
+   "pos": [
+    79.7708,
+    1.8179,
+    31.8725
+   ],
+   "yawDeg": -0.71,
+   "rot3": [
+    0.999923,
+    0.0,
+    0.012441,
+    0.0,
+    1.0,
+    0.0,
+    -0.012441,
+    0.0,
+    0.999923
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025stage_l.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025stage_r",
+   "kind": "bm_lightstand2025stage_r",
+   "model": "bm_lightstand2025stage_r",
+   "pos": [
+    79.7708,
+    1.8179,
+    31.8725
+   ],
+   "yawDeg": -0.71,
+   "rot3": [
+    0.999923,
+    0.0,
+    0.012441,
+    0.0,
+    1.0,
+    0.0,
+    -0.012441,
+    0.0,
+    0.999923
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025stage_r.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025start_l",
+   "kind": "bm_lightstand2025start_l",
+   "model": "bm_lightstand2025start_l",
+   "pos": [
+    79.7708,
+    1.8179,
+    31.8725
+   ],
+   "yawDeg": -0.71,
+   "rot3": [
+    0.999923,
+    0.0,
+    0.012441,
+    0.0,
+    1.0,
+    0.0,
+    -0.012441,
+    0.0,
+    0.999923
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025start_l.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025start_r",
+   "kind": "bm_lightstand2025start_r",
+   "model": "bm_lightstand2025start_r",
+   "pos": [
+    79.7708,
+    1.8179,
+    31.8725
+   ],
+   "yawDeg": -0.71,
+   "rot3": [
+    0.999923,
+    0.0,
+    0.012441,
+    0.0,
+    1.0,
+    0.0,
+    -0.012441,
+    0.0,
+    0.999923
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025start_r.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025",
+   "kind": "bm_lightstand2025",
+   "model": "bm_lightstand2025",
+   "pos": [
+    -25.9189,
+    1.8179,
+    -7.8955
+   ],
+   "yawDeg": 179.85,
+   "rot3": [
+    -0.999996,
+    0.0,
+    -0.002603,
+    0.0,
+    1.0,
+    0.0,
+    0.002603,
+    0.0,
+    -0.999996
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025.glb",
+   "collide": true,
+   "tris": 21594,
+   "sizeM": [
+    0.801,
+    1.812,
+    2.2
+   ]
+  },
+  {
+   "id": "bm_lightstand2025falsestart_l",
+   "kind": "bm_lightstand2025falsestart_l",
+   "model": "bm_lightstand2025falsestart_l",
+   "pos": [
+    -25.9189,
+    1.8179,
+    -7.8955
+   ],
+   "yawDeg": 179.85,
+   "rot3": [
+    -0.999996,
+    0.0,
+    -0.002603,
+    0.0,
+    1.0,
+    0.0,
+    0.002603,
+    0.0,
+    -0.999996
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025falsestart_l.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025falsestart_r",
+   "kind": "bm_lightstand2025falsestart_r",
+   "model": "bm_lightstand2025falsestart_r",
+   "pos": [
+    -25.9189,
+    1.8179,
+    -7.8955
+   ],
+   "yawDeg": 179.85,
+   "rot3": [
+    -0.999996,
+    0.0,
+    -0.002603,
+    0.0,
+    1.0,
+    0.0,
+    0.002603,
+    0.0,
+    -0.999996
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025falsestart_r.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025prestage_l",
+   "kind": "bm_lightstand2025prestage_l",
+   "model": "bm_lightstand2025prestage_l",
+   "pos": [
+    -25.9189,
+    1.8179,
+    -7.8955
+   ],
+   "yawDeg": 179.85,
+   "rot3": [
+    -0.999996,
+    0.0,
+    -0.002603,
+    0.0,
+    1.0,
+    0.0,
+    0.002603,
+    0.0,
+    -0.999996
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025prestage_l.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025prestage_r",
+   "kind": "bm_lightstand2025prestage_r",
+   "model": "bm_lightstand2025prestage_r",
+   "pos": [
+    -25.9189,
+    1.8179,
+    -7.8955
+   ],
+   "yawDeg": 179.85,
+   "rot3": [
+    -0.999996,
+    0.0,
+    -0.002603,
+    0.0,
+    1.0,
+    0.0,
+    0.002603,
+    0.0,
+    -0.999996
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025prestage_r.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025stage_l",
+   "kind": "bm_lightstand2025stage_l",
+   "model": "bm_lightstand2025stage_l",
+   "pos": [
+    -25.9189,
+    1.8179,
+    -7.8955
+   ],
+   "yawDeg": 179.85,
+   "rot3": [
+    -0.999996,
+    0.0,
+    -0.002603,
+    0.0,
+    1.0,
+    0.0,
+    0.002603,
+    0.0,
+    -0.999996
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025stage_l.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025stage_r",
+   "kind": "bm_lightstand2025stage_r",
+   "model": "bm_lightstand2025stage_r",
+   "pos": [
+    -25.9189,
+    1.8179,
+    -7.8955
+   ],
+   "yawDeg": 179.85,
+   "rot3": [
+    -0.999996,
+    0.0,
+    -0.002603,
+    0.0,
+    1.0,
+    0.0,
+    0.002603,
+    0.0,
+    -0.999996
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025stage_r.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ]
+  },
+  {
+   "id": "bm_lightstand2025start_l",
+   "kind": "bm_lightstand2025start_l",
+   "model": "bm_lightstand2025start_l",
+   "pos": [
+    -25.9189,
+    1.8179,
+    -7.8955
+   ],
+   "yawDeg": 179.85,
+   "rot3": [
+    -0.999996,
+    0.0,
+    -0.002603,
+    0.0,
+    1.0,
+    0.0,
+    0.002603,
+    0.0,
+    -0.999996
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025start_l.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "bm_lightstand2025start_r",
+   "kind": "bm_lightstand2025start_r",
+   "model": "bm_lightstand2025start_r",
+   "pos": [
+    -25.9189,
+    1.8179,
+    -7.8955
+   ],
+   "yawDeg": 179.85,
+   "rot3": [
+    -0.999996,
+    0.0,
+    -0.002603,
+    0.0,
+    1.0,
+    0.0,
+    0.002603,
+    0.0,
+    -0.999996
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+   "group": "LightStands",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/bm_lightstand2025start_r.glb",
+   "collide": true,
+   "levelHidden": true,
+   "tris": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    78.9683,
+    0.036,
+    -6.8887
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    -0.000345,
+    0.0,
+    -1.0,
+    1.0,
+    0.0,
+    -0.000345
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    1.5
+   ],
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    78.9683,
+    0.036,
+    -9.4654
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    -0.000345,
+    0.0,
+    -1.0,
+    1.0,
+    0.0,
+    -0.000345
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    1.5
+   ],
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    -20.9992,
+    0.036,
+    43.0922
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    -0.000345,
+    0.0,
+    -1.0,
+    1.0,
+    0.0,
+    -0.000345
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    1.5
+   ],
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    78.9683,
+    0.036,
+    -14.623
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    -0.000345,
+    0.0,
+    -1.0,
+    1.0,
+    0.0,
+    -0.000345
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    1.5
+   ],
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    77.3723,
+    0.036,
+    -17.1871
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    -0.000345,
+    0.0,
+    -1.0,
+    1.0,
+    0.0,
+    -0.000345
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    1.5
+   ],
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    -25.1528,
+    0.036,
+    -13.4992
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    -0.000345,
+    0.0,
+    -1.0,
+    1.0,
+    0.0,
+    -0.000345
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    1.5
+   ],
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    74.7239,
+    0.036,
+    -17.1871
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    -0.000345,
+    0.0,
+    -1.0,
+    1.0,
+    0.0,
+    -0.000345
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    1.5
+   ],
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    -25.1528,
+    0.036,
+    -10.9184
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    -0.000345,
+    0.0,
+    -1.0,
+    1.0,
+    0.0,
+    -0.000345
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    1.5
+   ],
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    -25.1528,
+    0.036,
+    -8.3416
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    -0.000345,
+    0.0,
+    -1.0,
+    1.0,
+    0.0,
+    -0.000345
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    1.5
+   ],
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    -25.1528,
+    0.036,
+    32.7937
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    -0.000345,
+    0.0,
+    -1.0,
+    1.0,
+    0.0,
+    -0.000345
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    1.5
+   ],
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    -19.866,
+    0.036,
+    -16.1017
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    -0.000345,
+    0.0,
+    -1.0,
+    1.0,
+    0.0,
+    -0.000345
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    1.5
+   ],
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    77.5154,
+    0.036,
+    43.9655
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    -0.000345,
+    0.0,
+    -1.0,
+    1.0,
+    0.0,
+    -0.000345
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    1.5
+   ],
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    -22.5043,
+    0.036,
+    -15.1591
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    -0.000345,
+    0.0,
+    -1.0,
+    1.0,
+    0.0,
+    -0.000345
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    1.5
+   ],
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    78.9683,
+    0.036,
+    41.3888
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    -0.000345,
+    0.0,
+    -1.0,
+    1.0,
+    0.0,
+    -0.000345
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    1.5
+   ],
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    78.9683,
+    0.036,
+    38.8079
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    -0.000345,
+    0.0,
+    -1.0,
+    1.0,
+    0.0,
+    -0.000345
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    1.5
+   ],
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    -25.1528,
+    0.036,
+    -5.7546
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    -0.000345,
+    0.0,
+    -1.0,
+    1.0,
+    0.0,
+    -0.000345
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    1.5
+   ],
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    78.9683,
+    0.036,
+    33.667
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    -0.000345,
+    0.0,
+    -1.0,
+    1.0,
+    0.0,
+    -0.000345
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    1.5
+   ],
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    78.9683,
+    0.036,
+    36.2312
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    -0.000345,
+    0.0,
+    -1.0,
+    1.0,
+    0.0,
+    -0.000345
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    1.5
+   ],
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    74.867,
+    0.036,
+    43.572
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    -0.000345,
+    0.0,
+    -1.0,
+    1.0,
+    0.0,
+    -0.000345
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    1.5
+   ],
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    -25.1528,
+    0.036,
+    35.3579
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    -0.000345,
+    0.0,
+    -1.0,
+    1.0,
+    0.0,
+    -0.000345
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    1.5
+   ],
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    -23.6375,
+    0.036,
+    43.0922
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    -0.000345,
+    0.0,
+    -1.0,
+    1.0,
+    0.0,
+    -0.000345
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    1.5
+   ],
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    -25.1528,
+    0.036,
+    37.9346
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    -0.000345,
+    0.0,
+    -1.0,
+    1.0,
+    0.0,
+    -0.000345
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    1.5
+   ],
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    -25.1528,
+    0.036,
+    40.5155
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    -0.000345,
+    0.0,
+    -1.0,
+    1.0,
+    0.0,
+    -0.000345
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    1.5
+   ],
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "mjlogoblackbanner",
+   "kind": "mjlogoblackbanner",
+   "model": "mjlogoblackbanner",
+   "pos": [
+    78.9683,
+    0.036,
+    -12.0463
+   ],
+   "yawDeg": 0.0,
+   "rot3": [
+    0.0,
+    -1.0,
+    0.0,
+    -0.000345,
+    0.0,
+    -1.0,
+    1.0,
+    0.0,
+    -0.000345
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "group": "Venue/Floor Panels",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/mjlogoblackbanner.glb",
+   "collide": true,
+   "scaleRaw": [
+    1.0,
+    0.5,
+    1.5
+   ],
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "tris": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ]
+  },
+  {
+   "id": "techofficial",
+   "kind": "techofficial",
+   "model": "techofficial",
+   "pos": [
+    -29.1187,
+    0.0237,
+    37.9078
+   ],
+   "yawDeg": -62.65,
+   "rot3": [
+    0.459353,
+    0.0,
+    0.888254,
+    0.0,
+    1.0,
+    0.0,
+    -0.888254,
+    0.0,
+    0.459353
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/TechOfficial/TechOfficial.dae",
+   "group": "Venue/Track Officials",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/techofficial.glb",
+   "collide": true,
+   "tris": 5902,
+   "sizeM": [
+    0.75,
+    2.018,
+    0.563
+   ]
+  },
+  {
+   "id": "techofficial",
+   "kind": "techofficial",
+   "model": "techofficial",
+   "pos": [
+    -29.8279,
+    0.0237,
+    -11.2885
+   ],
+   "yawDeg": -83.76,
+   "rot3": [
+    0.108697,
+    0.0,
+    0.994075,
+    0.0,
+    1.0,
+    0.0,
+    -0.994075,
+    0.0,
+    0.108697
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/TechOfficial/TechOfficial.dae",
+   "group": "Venue/Track Officials",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/techofficial.glb",
+   "collide": true,
+   "tris": 5902,
+   "sizeM": [
+    0.75,
+    2.018,
+    0.563
+   ]
+  },
+  {
+   "id": "techofficial",
+   "kind": "techofficial",
+   "model": "techofficial",
+   "pos": [
+    -29.2228,
+    0.0237,
+    -14.5979
+   ],
+   "yawDeg": -83.76,
+   "rot3": [
+    0.108697,
+    0.0,
+    0.994075,
+    0.0,
+    1.0,
+    0.0,
+    -0.994075,
+    0.0,
+    0.108697
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/TechOfficial/TechOfficial.dae",
+   "group": "Venue/Track Officials",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/techofficial.glb",
+   "collide": true,
+   "tris": 5902,
+   "sizeM": [
+    0.75,
+    2.018,
+    0.563
+   ]
+  },
+  {
+   "id": "techofficial",
+   "kind": "techofficial",
+   "model": "techofficial",
+   "pos": [
+    84.8246,
+    0.0237,
+    42.0838
+   ],
+   "yawDeg": 67.24,
+   "rot3": [
+    0.386828,
+    0.0,
+    -0.922152,
+    0.0,
+    1.0,
+    0.0,
+    0.922152,
+    0.0,
+    0.386828
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/TechOfficial/TechOfficial.dae",
+   "group": "Venue/Track Officials",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/techofficial.glb",
+   "collide": true,
+   "tris": 5902,
+   "sizeM": [
+    0.75,
+    2.018,
+    0.563
+   ]
+  },
+  {
+   "id": "techofficial",
+   "kind": "techofficial",
+   "model": "techofficial",
+   "pos": [
+    -29.2228,
+    0.0237,
+    36.692
+   ],
+   "yawDeg": -62.65,
+   "rot3": [
+    0.459353,
+    0.0,
+    0.888254,
+    0.0,
+    1.0,
+    0.0,
+    -0.888254,
+    0.0,
+    0.459353
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/TechOfficial/TechOfficial.dae",
+   "group": "Venue/Track Officials",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/techofficial.glb",
+   "collide": true,
+   "tris": 5902,
+   "sizeM": [
+    0.75,
+    2.018,
+    0.563
+   ]
+  },
+  {
+   "id": "techofficial",
+   "kind": "techofficial",
+   "model": "techofficial",
+   "pos": [
+    86.295,
+    0.0237,
+    34.9898
+   ],
+   "yawDeg": 86.26,
+   "rot3": [
+    0.065185,
+    0.0,
+    -0.997873,
+    0.0,
+    1.0,
+    0.0,
+    0.997873,
+    0.0,
+    0.065185
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/TechOfficial/TechOfficial.dae",
+   "group": "Venue/Track Officials",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/techofficial.glb",
+   "collide": true,
+   "tris": 5902,
+   "sizeM": [
+    0.75,
+    2.018,
+    0.563
+   ]
+  },
+  {
+   "id": "techofficial",
+   "kind": "techofficial",
+   "model": "techofficial",
+   "pos": [
+    -29.6088,
+    0.0237,
+    -18.53
+   ],
+   "yawDeg": -102.78,
+   "rot3": [
+    -0.221201,
+    0.0,
+    0.975228,
+    0.0,
+    1.0,
+    0.0,
+    -0.975228,
+    0.0,
+    -0.221201
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/TechOfficial/TechOfficial.dae",
+   "group": "Venue/Track Officials",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/techofficial.glb",
+   "collide": true,
+   "tris": 5902,
+   "sizeM": [
+    0.75,
+    2.018,
+    0.563
+   ]
+  },
+  {
+   "id": "techofficial",
+   "kind": "techofficial",
+   "model": "techofficial",
+   "pos": [
+    85.1257,
+    0.0237,
+    38.1443
+   ],
+   "yawDeg": 86.26,
+   "rot3": [
+    0.065185,
+    0.0,
+    -0.997873,
+    0.0,
+    1.0,
+    0.0,
+    0.997873,
+    0.0,
+    0.065185
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/TechOfficial/TechOfficial.dae",
+   "group": "Venue/Track Officials",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/techofficial.glb",
+   "collide": true,
+   "tris": 5902,
+   "sizeM": [
+    0.75,
+    2.018,
+    0.563
+   ]
+  },
+  {
+   "id": "utv",
+   "kind": "utv",
+   "model": "utv",
+   "pos": [
+    85.6482,
+    0.0237,
+    36.6335
+   ],
+   "yawDeg": 79.12,
+   "rot3": [
+    0.188709,
+    0.0,
+    -0.982033,
+    0.0,
+    1.0,
+    0.0,
+    0.982033,
+    0.0,
+    0.188709
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/Track Props/UtilityProps/UTV/UTV.dae",
+   "group": "Venue/Utilities",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/utv.glb",
+   "collide": true,
+   "tris": 8239,
+   "sizeM": [
+    1.818,
+    2.078,
+    3.278
+   ]
+  },
+  {
+   "id": "utv",
+   "kind": "utv",
+   "model": "utv",
+   "pos": [
+    -29.4756,
+    0.0237,
+    -13.0195
+   ],
+   "yawDeg": -90.9,
+   "rot3": [
+    -0.015703,
+    0.0,
+    0.999877,
+    0.0,
+    1.0,
+    0.0,
+    -0.999877,
+    0.0,
+    -0.015703
+   ],
+   "scale": 1.0,
+   "shape": "levels/WMTTacoma2026R/art/assets/Track Props/UtilityProps/UTV/UTV.dae",
+   "group": "Venue/Utilities",
+   "url": "./assets/tracks/wmt-tacoma-2026-racing/props/utv.glb",
+   "collide": true,
+   "tris": 8239,
+   "sizeM": [
+    1.818,
+    2.078,
+    3.278
+   ]
+  }
+ ],
+ "decals": [
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    78.9877,
+    0.05,
+    33.245
+   ],
+   "yawDeg": 90.24,
+   "scale": 0.7,
+   "nodes": [
+    [
+     78.9877,
+     0.05,
+     33.245
+    ],
+    [
+     78.8066,
+     0.05,
+     -9.5988
+    ]
+   ],
+   "lengthM": 42.84,
+   "renderPriority": null,
+   "id": "8f7c06ac-b469-4882-bdc7-17c15846dd62",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    76.7475,
+    0.05,
+    -17.7852
+   ],
+   "yawDeg": -179.95,
+   "scale": 0.7,
+   "nodes": [
+    [
+     76.7475,
+     0.05,
+     -17.7852
+    ],
+    [
+     -19.0468,
+     0.05,
+     -17.6971
+    ]
+   ],
+   "lengthM": 95.79,
+   "renderPriority": null,
+   "id": "41c5ca0b-2cf3-494f-bcba-85de62060749",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    72.1053,
+    0.05,
+    40.8413
+   ],
+   "yawDeg": -179.94,
+   "scale": 0.7,
+   "nodes": [
+    [
+     72.1053,
+     0.05,
+     40.8413
+    ],
+    [
+     -19.0468,
+     0.05,
+     40.9399
+    ]
+   ],
+   "lengthM": 91.15,
+   "renderPriority": null,
+   "id": "cb1cc7d4-20a7-4742-a17e-065ffb755684",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -17.4999,
+    0.05,
+    -17.6923
+   ],
+   "yawDeg": -129.42,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -17.4999,
+     0.05,
+     -17.6923
+    ],
+    [
+     -19.1261,
+     0.05,
+     -17.618
+    ],
+    [
+     -20.7233,
+     0.05,
+     -17.2713
+    ],
+    [
+     -22.1601,
+     0.05,
+     -16.5471
+    ],
+    [
+     -23.316,
+     0.05,
+     -15.5441
+    ],
+    [
+     -24.1833,
+     0.05,
+     -14.2003
+    ],
+    [
+     -24.6841,
+     0.05,
+     -12.6045
+    ],
+    [
+     -24.8938,
+     0.05,
+     -10.9483
+    ],
+    [
+     -25.0309,
+     0.05,
+     -8.5306
+    ]
+   ],
+   "lengthM": 13.76,
+   "renderPriority": null,
+   "id": "9bea1143-cf0b-4e88-ba7d-e6a858494446",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -24.8517,
+    0.05,
+    32.0536
+   ],
+   "yawDeg": -52.24,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -24.8517,
+     0.05,
+     32.0536
+    ],
+    [
+     -24.8269,
+     0.05,
+     33.8918
+    ],
+    [
+     -24.6793,
+     0.05,
+     35.7404
+    ],
+    [
+     -24.3535,
+     0.05,
+     37.4886
+    ],
+    [
+     -23.6716,
+     0.05,
+     39.0289
+    ],
+    [
+     -22.5688,
+     0.05,
+     40.1111
+    ],
+    [
+     -21.2361,
+     0.05,
+     40.7506
+    ],
+    [
+     -19.9255,
+     0.05,
+     40.9271
+    ],
+    [
+     -17.9664,
+     0.05,
+     40.9418
+    ]
+   ],
+   "lengthM": 13.46,
+   "renderPriority": null,
+   "id": "1155dd67-fa73-4e87-b9ab-71aba24444c7",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    71.0336,
+    0.05,
+    40.8641
+   ],
+   "yawDeg": 46.66,
+   "scale": 0.7,
+   "nodes": [
+    [
+     71.0336,
+     0.05,
+     40.8641
+    ],
+    [
+     73.0764,
+     0.05,
+     40.8137
+    ],
+    [
+     74.7175,
+     0.05,
+     40.5062
+    ],
+    [
+     76.1122,
+     0.05,
+     39.8719
+    ],
+    [
+     77.304,
+     0.05,
+     38.7952
+    ],
+    [
+     78.213,
+     0.05,
+     37.4342
+    ],
+    [
+     78.7172,
+     0.05,
+     35.9185
+    ],
+    [
+     78.9077,
+     0.05,
+     34.3801
+    ],
+    [
+     78.9676,
+     0.05,
+     32.4563
+    ]
+   ],
+   "lengthM": 13.56,
+   "renderPriority": null,
+   "id": "e665c780-0245-4e3b-85cf-9f9880966e37",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -24.8516,
+    0.05,
+    33.245
+   ],
+   "yawDeg": 90.24,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -24.8516,
+     0.05,
+     33.245
+    ],
+    [
+     -25.0328,
+     0.05,
+     -9.5988
+    ]
+   ],
+   "lengthM": 42.84,
+   "renderPriority": null,
+   "id": "c72d8860-3704-484f-9f46-4d68e095b713",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    57.2248,
+    0.05,
+    -0.9742
+   ],
+   "yawDeg": 122.44,
+   "scale": 0.7,
+   "nodes": [
+    [
+     57.2248,
+     0.05,
+     -0.9742
+    ],
+    [
+     56.191,
+     0.05,
+     -0.2264
+    ],
+    [
+     54.9349,
+     0.05,
+     0.0618
+    ],
+    [
+     53.4893,
+     0.05,
+     -1.9932
+    ],
+    [
+     52.2965,
+     0.05,
+     -4.4455
+    ],
+    [
+     53.0304,
+     0.05,
+     -5.4589
+    ],
+    [
+     54.0975,
+     0.05,
+     -5.8946
+    ]
+   ],
+   "lengthM": 10.21,
+   "renderPriority": null,
+   "id": "b289aef4-1c4c-498c-b1c0-a0863c4910f6",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    58.8212,
+    0.05,
+    21.4233
+   ],
+   "yawDeg": 69.95,
+   "scale": 0.7,
+   "nodes": [
+    [
+     58.8212,
+     0.05,
+     21.4233
+    ],
+    [
+     57.3104,
+     0.05,
+     21.067
+    ],
+    [
+     56.2736,
+     0.05,
+     20.1039
+    ],
+    [
+     57.0652,
+     0.05,
+     17.5488
+    ],
+    [
+     58.0981,
+     0.05,
+     15.259
+    ],
+    [
+     59.4487,
+     0.05,
+     15.2552
+    ],
+    [
+     60.8101,
+     0.05,
+     15.9729
+    ]
+   ],
+   "lengthM": 11.04,
+   "renderPriority": null,
+   "id": "3ff36683-56f6-49c9-9a24-78c624dc34c0",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    60.9293,
+    0.05,
+    7.9747
+   ],
+   "yawDeg": 109.55,
+   "scale": 0.7,
+   "nodes": [
+    [
+     60.9293,
+     0.05,
+     7.9747
+    ],
+    [
+     59.5427,
+     0.05,
+     8.7081
+    ],
+    [
+     58.3567,
+     0.05,
+     8.6337
+    ],
+    [
+     57.2698,
+     0.05,
+     6.3445
+    ],
+    [
+     56.5186,
+     0.05,
+     3.7376
+    ],
+    [
+     57.4852,
+     0.05,
+     2.8768
+    ],
+    [
+     58.9877,
+     0.05,
+     2.5084
+    ]
+   ],
+   "lengthM": 10.85,
+   "renderPriority": null,
+   "id": "e2396035-1f08-4680-84d4-e247f2976a13",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    19.5325,
+    1.2212,
+    34.8246
+   ],
+   "yawDeg": 90.06,
+   "scale": 0.7,
+   "nodes": [
+    [
+     19.5325,
+     1.2212,
+     34.8246
+    ],
+    [
+     19.5277,
+     1.2212,
+     29.9018
+    ]
+   ],
+   "lengthM": 4.92,
+   "renderPriority": null,
+   "id": "a92c7402-0742-4b3e-aae3-de4a98a380df",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    34.7034,
+    1.2212,
+    -6.7515
+   ],
+   "yawDeg": 90.06,
+   "scale": 0.7,
+   "nodes": [
+    [
+     34.7034,
+     1.2212,
+     -6.7515
+    ],
+    [
+     34.6986,
+     1.2212,
+     -11.6743
+    ]
+   ],
+   "lengthM": 4.92,
+   "renderPriority": null,
+   "id": "e5b745f4-d059-45e6-9dc6-dbd0c3654ace",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -6.3738,
+    0.05,
+    7.2546
+   ],
+   "yawDeg": -58.51,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -6.3738,
+     0.05,
+     7.2546
+    ],
+    [
+     -6.6623,
+     0.05,
+     14.4891
+    ],
+    [
+     -4.8284,
+     0.05,
+     20.5058
+    ],
+    [
+     -2.9793,
+     0.05,
+     24.3696
+    ],
+    [
+     -1.2202,
+     0.05,
+     27.5885
+    ],
+    [
+     0.047,
+     0.05,
+     28.8969
+    ],
+    [
+     2.622,
+     0.05,
+     29.4819
+    ],
+    [
+     7.5196,
+     0.37,
+     29.9363
+    ]
+   ],
+   "lengthM": 30.87,
+   "renderPriority": null,
+   "id": "4f831ff4-202b-4f2c-905e-8477c3882bd3",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    47.0994,
+    0.2626,
+    -6.6923
+   ],
+   "yawDeg": -71.58,
+   "scale": 0.7,
+   "nodes": [
+    [
+     47.0994,
+     0.2626,
+     -6.6923
+    ],
+    [
+     51.7483,
+     0.05,
+     -6.3091
+    ],
+    [
+     54.1898,
+     0.05,
+     -5.7052
+    ],
+    [
+     55.7381,
+     0.05,
+     -3.669
+    ],
+    [
+     57.7679,
+     0.05,
+     0.2801
+    ],
+    [
+     59.2753,
+     0.05,
+     3.6784
+    ],
+    [
+     60.7354,
+     0.05,
+     8.1091
+    ],
+    [
+     60.8596,
+     0.05,
+     12.0134
+    ],
+    [
+     60.5217,
+     0.05,
+     16.2138
+    ],
+    [
+     58.7867,
+     0.05,
+     20.8506
+    ],
+    [
+     56.9627,
+     0.05,
+     24.4929
+    ],
+    [
+     55.663,
+     0.05,
+     26.8199
+    ],
+    [
+     54.4743,
+     0.05,
+     28.6
+    ],
+    [
+     53.1612,
+     0.05,
+     28.3729
+    ],
+    [
+     52.1787,
+     0.05,
+     27.2755
+    ],
+    [
+     53.3585,
+     0.05,
+     24.8287
+    ],
+    [
+     54.833,
+     0.05,
+     22.763
+    ],
+    [
+     56.2589,
+     0.05,
+     23.1393
+    ],
+    [
+     57.3604,
+     0.05,
+     24.1196
+    ]
+   ],
+   "lengthM": 55.52,
+   "renderPriority": null,
+   "id": "2c421fb9-59d6-45d5-a8f9-178f1a0a4484",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    0.386,
+    1.797,
+    1.0991
+   ],
+   "yawDeg": 155.46,
+   "scale": 0.7,
+   "nodes": [
+    [
+     0.386,
+     1.797,
+     1.0991
+    ],
+    [
+     -1.0521,
+     1.051,
+     0.4668
+    ],
+    [
+     -2.4971,
+     0.2241,
+     -0.0883
+    ],
+    [
+     -3.3644,
+     0.05,
+     0.0413
+    ],
+    [
+     -3.9683,
+     0.05,
+     1.1509
+    ],
+    [
+     -4.5863,
+     0.05,
+     1.6332
+    ],
+    [
+     -4.7483,
+     0.05,
+     2.2785
+    ],
+    [
+     -4.3922,
+     0.1542,
+     2.8305
+    ],
+    [
+     -3.1433,
+     1.0482,
+     3.2413
+    ],
+    [
+     -1.4315,
+     1.7231,
+     3.7081
+    ],
+    [
+     1.1745,
+     0.0737,
+     4.3681
+    ],
+    [
+     2.0349,
+     0.0554,
+     4.1448
+    ],
+    [
+     2.6113,
+     0.05,
+     4.0824
+    ],
+    [
+     3.0665,
+     0.05,
+     3.7061
+    ],
+    [
+     3.2464,
+     0.05,
+     3.1763
+    ],
+    [
+     3.064,
+     0.0739,
+     2.5057
+    ],
+    [
+     1.9429,
+     0.657,
+     1.8714
+    ],
+    [
+     -0.3352,
+     1.7047,
+     0.7698
+    ]
+   ],
+   "lengthM": 21.88,
+   "renderPriority": null,
+   "id": "95d1ede8-2833-4c9e-9be3-5617c4863ea0",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    2.3479,
+    1.7327,
+    -2.4999
+   ],
+   "yawDeg": 157.82,
+   "scale": 0.7,
+   "nodes": [
+    [
+     2.3479,
+     1.7327,
+     -2.4999
+    ],
+    [
+     0.518,
+     0.9396,
+     -3.3048
+    ],
+    [
+     -0.9455,
+     0.1197,
+     -4.0467
+    ],
+    [
+     -1.2752,
+     0.05,
+     -4.5854
+    ],
+    [
+     -1.1158,
+     0.05,
+     -5.2206
+    ],
+    [
+     -0.6278,
+     0.05,
+     -5.6826
+    ],
+    [
+     0.124,
+     0.0627,
+     -5.6137
+    ],
+    [
+     1.4697,
+     0.2186,
+     -5.0018
+    ],
+    [
+     3.4392,
+     0.2664,
+     -4.0826
+    ],
+    [
+     5.344,
+     0.05,
+     -3.1963
+    ],
+    [
+     5.8141,
+     0.05,
+     -2.6921
+    ],
+    [
+     5.7297,
+     0.05,
+     -2.1123
+    ],
+    [
+     5.3252,
+     0.05,
+     -1.5508
+    ],
+    [
+     4.5875,
+     0.2018,
+     -1.5432
+    ],
+    [
+     3.311,
+     0.9054,
+     -2.0566
+    ],
+    [
+     1.7251,
+     1.7901,
+     -2.7538
+    ]
+   ],
+   "lengthM": 18.69,
+   "renderPriority": null,
+   "id": "bb68f81f-2bc4-4f13-893c-662e731a2a0c",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -2.3403,
+    1.7231,
+    7.4589
+   ],
+   "yawDeg": 163.95,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -2.3403,
+     1.7231,
+     7.4589
+    ],
+    [
+     -4.0591,
+     1.1284,
+     7.0062
+    ],
+    [
+     -5.593,
+     0.0863,
+     6.6673
+    ],
+    [
+     -6.1977,
+     0.05,
+     6.9749
+    ],
+    [
+     -6.4055,
+     0.05,
+     7.6849
+    ],
+    [
+     -6.0165,
+     0.0533,
+     8.3086
+    ],
+    [
+     -4.6859,
+     0.226,
+     8.7231
+    ],
+    [
+     -1.9335,
+     0.3138,
+     9.4265
+    ],
+    [
+     -0.3886,
+     0.05,
+     9.7862
+    ],
+    [
+     0.2247,
+     0.05,
+     9.5032
+    ],
+    [
+     0.4463,
+     0.05,
+     8.928
+    ],
+    [
+     0.2518,
+     0.05,
+     8.3228
+    ],
+    [
+     -0.4761,
+     0.3851,
+     7.9879
+    ],
+    [
+     -2.6719,
+     1.7231,
+     7.3635
+    ]
+   ],
+   "lengthM": 17.21,
+   "renderPriority": null,
+   "id": "00a4d253-0640-4390-892a-395bbcd62b43",
+   "startEndFade": [
+    0.400000006,
+    0.400000006
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    37.6634,
+    1.6433,
+    4.6974
+   ],
+   "yawDeg": -2.33,
+   "scale": 0.7,
+   "nodes": [
+    [
+     37.6634,
+     1.6433,
+     4.6974
+    ],
+    [
+     38.8624,
+     1.4669,
+     4.6439
+    ],
+    [
+     39.8679,
+     0.8803,
+     4.237
+    ],
+    [
+     41.0377,
+     0.5043,
+     3.8806
+    ],
+    [
+     43.1534,
+     0.5278,
+     4.0299
+    ],
+    [
+     44.5169,
+     0.9999,
+     4.5826
+    ],
+    [
+     45.4559,
+     1.5619,
+     4.9511
+    ],
+    [
+     46.4178,
+     1.7008,
+     5.054
+    ]
+   ],
+   "lengthM": 9.52,
+   "renderPriority": null,
+   "id": "d312814c-4ec3-415a-8a3a-4d778f744321",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    37.3788,
+    1.6154,
+    8.335
+   ],
+   "yawDeg": -3.03,
+   "scale": 0.7,
+   "nodes": [
+    [
+     37.3788,
+     1.6154,
+     8.335
+    ],
+    [
+     38.7032,
+     1.4946,
+     8.51
+    ],
+    [
+     39.559,
+     0.974,
+     8.9094
+    ],
+    [
+     40.7101,
+     0.5419,
+     9.385
+    ],
+    [
+     42.7426,
+     0.4662,
+     9.5166
+    ],
+    [
+     44.1181,
+     0.8853,
+     9.0612
+    ],
+    [
+     45.3142,
+     1.5702,
+     8.8144
+    ],
+    [
+     46.1452,
+     1.7217,
+     8.7989
+    ]
+   ],
+   "lengthM": 9.53,
+   "renderPriority": null,
+   "id": "fcbeb6e6-27da-4c5d-a15c-be16b2b5c1f9",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    44.1572,
+    1.5639,
+    0.2997
+   ],
+   "yawDeg": -39.18,
+   "scale": 0.7,
+   "nodes": [
+    [
+     44.1572,
+     1.5639,
+     0.2997
+    ],
+    [
+     44.9461,
+     1.3536,
+     0.3344
+    ],
+    [
+     46.3579,
+     0.6343,
+     0.7417
+    ],
+    [
+     47.9586,
+     0.05,
+     1.3181
+    ],
+    [
+     48.6517,
+     0.0548,
+     2.2599
+    ],
+    [
+     50.5238,
+     0.0506,
+     2.3849
+    ],
+    [
+     52.8111,
+     0.05,
+     2.3855
+    ],
+    [
+     54.3039,
+     0.05,
+     2.4156
+    ],
+    [
+     54.9147,
+     0.05,
+     2.8132
+    ],
+    [
+     54.9867,
+     0.05,
+     3.5426
+    ],
+    [
+     54.604,
+     0.05,
+     4.2767
+    ],
+    [
+     53.2843,
+     0.5027,
+     4.7812
+    ],
+    [
+     51.4369,
+     1.5172,
+     5.2714
+    ],
+    [
+     50.3276,
+     1.647,
+     5.3281
+    ]
+   ],
+   "lengthM": 18.13,
+   "renderPriority": null,
+   "id": "7ec54712-74f9-4628-b2b6-ff68316fa214",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    44.1799,
+    1.602,
+    -3.551
+   ],
+   "yawDeg": 179.73,
+   "scale": 0.7,
+   "nodes": [
+    [
+     44.1799,
+     1.602,
+     -3.551
+    ],
+    [
+     45.1262,
+     1.2875,
+     -3.5977
+    ],
+    [
+     46.3814,
+     0.6176,
+     -3.9638
+    ],
+    [
+     47.5505,
+     0.1315,
+     -4.3923
+    ],
+    [
+     48.2066,
+     0.05,
+     -4.8319
+    ],
+    [
+     48.5227,
+     0.05,
+     -5.3748
+    ],
+    [
+     48.4855,
+     0.05,
+     -6.0202
+    ],
+    [
+     47.8558,
+     0.097,
+     -6.5395
+    ],
+    [
+     45.8248,
+     0.5932,
+     -6.8476
+    ],
+    [
+     42.7963,
+     1.3262,
+     -7.0836
+    ],
+    [
+     35.7746,
+     0.9193,
+     -7.0785
+    ],
+    [
+     33.5338,
+     0.5142,
+     -7.0192
+    ],
+    [
+     32.6277,
+     0.05,
+     -6.7316
+    ],
+    [
+     32.4106,
+     0.05,
+     -5.8444
+    ],
+    [
+     32.8625,
+     0.05,
+     -5.1971
+    ],
+    [
+     34.2036,
+     0.0663,
+     -5.0686
+    ],
+    [
+     34.9566,
+     0.1337,
+     -4.4937
+    ],
+    [
+     36.3148,
+     0.7062,
+     -4.0092
+    ],
+    [
+     37.5715,
+     1.3499,
+     -3.6588
+    ],
+    [
+     38.2216,
+     1.5493,
+     -3.5789
+    ]
+   ],
+   "lengthM": 29.99,
+   "renderPriority": null,
+   "id": "f97c9a95-3eab-499f-9081-a258fcfc62b3",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    10.2067,
+    1.1402,
+    18.2267
+   ],
+   "yawDeg": 2.24,
+   "scale": 0.7,
+   "nodes": [
+    [
+     10.2067,
+     1.1402,
+     18.2267
+    ],
+    [
+     8.9468,
+     1.0368,
+     18.1862
+    ],
+    [
+     7.461,
+     0.3895,
+     17.9085
+    ],
+    [
+     6.2633,
+     0.0524,
+     17.526
+    ],
+    [
+     5.8813,
+     0.05,
+     16.9931
+    ],
+    [
+     5.8964,
+     0.05,
+     16.251
+    ],
+    [
+     6.2837,
+     0.05,
+     15.6216
+    ],
+    [
+     7.3658,
+     0.05,
+     15.4352
+    ],
+    [
+     10.639,
+     0.0661,
+     15.4732
+    ],
+    [
+     14.2671,
+     0.0672,
+     15.4764
+    ],
+    [
+     16.864,
+     0.0503,
+     15.4896
+    ],
+    [
+     18.1946,
+     0.05,
+     15.5757
+    ],
+    [
+     18.9844,
+     0.05,
+     15.9018
+    ],
+    [
+     19.2132,
+     0.05,
+     16.5785
+    ],
+    [
+     19.0961,
+     0.05,
+     17.3069
+    ],
+    [
+     18.7179,
+     0.05,
+     17.7973
+    ],
+    [
+     18.2236,
+     0.0873,
+     17.9237
+    ],
+    [
+     17.3548,
+     0.7715,
+     17.9474
+    ]
+   ],
+   "lengthM": 22.82,
+   "renderPriority": null,
+   "id": "eecb8da3-80ab-4001-aed7-09842cb1bd26",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    19.0105,
+    1.2013,
+    23.4645
+   ],
+   "yawDeg": 128.78,
+   "scale": 0.7,
+   "nodes": [
+    [
+     19.0105,
+     1.2013,
+     23.4645
+    ],
+    [
+     20.4425,
+     0.4674,
+     23.4224
+    ],
+    [
+     21.5586,
+     0.0541,
+     23.3575
+    ],
+    [
+     21.9252,
+     0.05,
+     22.8942
+    ],
+    [
+     21.9748,
+     0.05,
+     22.2407
+    ],
+    [
+     21.7219,
+     0.05,
+     21.6253
+    ],
+    [
+     20.9901,
+     0.05,
+     21.3643
+    ],
+    [
+     19.4866,
+     0.05,
+     21.3467
+    ],
+    [
+     17.3285,
+     0.8092,
+     21.3707
+    ]
+   ],
+   "lengthM": 9.28,
+   "renderPriority": null,
+   "id": "c78c2391-fe70-463b-8c78-41e4ddfde4f2",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    10.2432,
+    1.0345,
+    26.6008
+   ],
+   "yawDeg": -2.37,
+   "scale": 0.7,
+   "nodes": [
+    [
+     10.2432,
+     1.0345,
+     26.6008
+    ],
+    [
+     9.1625,
+     1.0967,
+     26.6139
+    ],
+    [
+     7.5807,
+     0.4342,
+     26.9009
+    ],
+    [
+     6.2032,
+     0.05,
+     27.2732
+    ],
+    [
+     5.7394,
+     0.05,
+     27.792
+    ],
+    [
+     5.6248,
+     0.05,
+     28.5165
+    ],
+    [
+     5.7562,
+     0.05,
+     29.1979
+    ],
+    [
+     6.4276,
+     0.1198,
+     29.7085
+    ],
+    [
+     8.7548,
+     0.705,
+     30.081
+    ],
+    [
+     11.1438,
+     1.3262,
+     30.2288
+    ],
+    [
+     15.8831,
+     0.9021,
+     30.2655
+    ],
+    [
+     19.631,
+     1.2212,
+     30.2775
+    ],
+    [
+     20.9595,
+     0.267,
+     30.1967
+    ],
+    [
+     21.5644,
+     0.05,
+     29.9563
+    ],
+    [
+     21.8826,
+     0.05,
+     29.3651
+    ],
+    [
+     21.9587,
+     0.05,
+     28.5806
+    ],
+    [
+     21.8121,
+     0.05,
+     27.7205
+    ],
+    [
+     21.2035,
+     0.1462,
+     27.1567
+    ],
+    [
+     20.2949,
+     0.5501,
+     26.987
+    ],
+    [
+     18.9998,
+     1.2157,
+     26.9633
+    ]
+   ],
+   "lengthM": 28.65,
+   "renderPriority": null,
+   "id": "53084b8e-475c-4ef0-86d4-1b252ef9ff6e",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    38.178,
+    1.571,
+    0.4009
+   ],
+   "yawDeg": -136.48,
+   "scale": 0.7,
+   "nodes": [
+    [
+     38.178,
+     1.571,
+     0.4009
+    ],
+    [
+     37.384,
+     1.2782,
+     0.4377
+    ],
+    [
+     36.0563,
+     0.5755,
+     0.7688
+    ],
+    [
+     34.7314,
+     0.0632,
+     1.1848
+    ],
+    [
+     34.097,
+     0.0673,
+     1.8843
+    ],
+    [
+     32.4357,
+     0.0592,
+     1.8355
+    ],
+    [
+     30.9067,
+     0.05,
+     1.7045
+    ],
+    [
+     30.0297,
+     0.05,
+     1.6634
+    ],
+    [
+     29.5079,
+     0.05,
+     1.9268
+    ],
+    [
+     29.3153,
+     0.05,
+     2.4606
+    ],
+    [
+     29.4562,
+     0.05,
+     2.9836
+    ],
+    [
+     29.9722,
+     0.1114,
+     3.4176
+    ],
+    [
+     31.3668,
+     0.7227,
+     3.9356
+    ],
+    [
+     32.7819,
+     1.5479,
+     4.3592
+    ],
+    [
+     33.8653,
+     1.6634,
+     4.4968
+    ]
+   ],
+   "lengthM": 15.65,
+   "renderPriority": null,
+   "id": "26cab16e-3e23-4a74-ad8b-00e5d6d8b41e",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    33.5838,
+    1.6915,
+    8.2771
+   ],
+   "yawDeg": -2.4,
+   "scale": 0.7,
+   "nodes": [
+    [
+     33.5838,
+     1.6915,
+     8.2771
+    ],
+    [
+     32.7587,
+     1.6181,
+     8.2643
+    ],
+    [
+     31.431,
+     0.8682,
+     8.4746
+    ],
+    [
+     29.7256,
+     0.1067,
+     8.8417
+    ],
+    [
+     29.1965,
+     0.05,
+     9.2017
+    ],
+    [
+     29.0421,
+     0.05,
+     9.883
+    ],
+    [
+     29.3016,
+     0.05,
+     10.6176
+    ],
+    [
+     30.3715,
+     0.05,
+     10.8836
+    ],
+    [
+     34.0217,
+     0.0564,
+     11.0731
+    ],
+    [
+     40.4098,
+     0.0538,
+     11.3754
+    ],
+    [
+     46.8712,
+     0.0586,
+     11.6745
+    ],
+    [
+     52.4571,
+     0.0526,
+     11.9156
+    ],
+    [
+     54.011,
+     0.05,
+     11.9245
+    ],
+    [
+     54.5188,
+     0.05,
+     11.5619
+    ],
+    [
+     54.625,
+     0.05,
+     10.9302
+    ],
+    [
+     54.3721,
+     0.05,
+     10.3236
+    ],
+    [
+     53.4622,
+     0.326,
+     9.8744
+    ],
+    [
+     52.2315,
+     0.9745,
+     9.3999
+    ],
+    [
+     50.7991,
+     1.6893,
+     9.0202
+    ],
+    [
+     50.0794,
+     1.6321,
+     8.9695
+    ]
+   ],
+   "lengthM": 37.97,
+   "renderPriority": null,
+   "id": "53646fa1-c69e-43f0-9175-32c39f70dd05",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -6.6858,
+    0.05,
+    15.8016
+   ],
+   "yawDeg": -70.65,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -6.6858,
+     0.05,
+     15.8016
+    ],
+    [
+     -5.4514,
+     0.05,
+     15.0983
+    ],
+    [
+     -4.1367,
+     0.05,
+     15.1379
+    ],
+    [
+     -3.0431,
+     0.05,
+     17.4625
+    ],
+    [
+     -2.3347,
+     0.05,
+     19.8972
+    ],
+    [
+     -3.3672,
+     0.05,
+     20.8515
+    ],
+    [
+     -4.8254,
+     0.05,
+     21.0979
+    ]
+   ],
+   "lengthM": 10.73,
+   "renderPriority": null,
+   "id": "a8bd12f0-cfc6-4303-aff1-a963886e4072",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -3.3366,
+    0.05,
+    24.0847
+   ],
+   "yawDeg": -57.86,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -3.3366,
+     0.05,
+     24.0847
+    ],
+    [
+     -2.3356,
+     0.05,
+     23.2048
+    ],
+    [
+     -0.9095,
+     0.05,
+     22.9016
+    ],
+    [
+     0.5486,
+     0.05,
+     24.903
+    ],
+    [
+     1.7513,
+     0.05,
+     27.3848
+    ],
+    [
+     0.9247,
+     0.05,
+     28.3904
+    ],
+    [
+     -0.3618,
+     0.05,
+     28.8186
+    ]
+   ],
+   "lengthM": 10.68,
+   "renderPriority": null,
+   "id": "006735ac-6484-4830-844f-35228f578168",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    26.992,
+    0.05,
+    41.1629
+   ],
+   "yawDeg": 90.02,
+   "scale": 0.7,
+   "nodes": [
+    [
+     26.992,
+     0.05,
+     41.1629
+    ],
+    [
+     26.97,
+     0.05,
+     -18.0617
+    ]
+   ],
+   "lengthM": 59.22,
+   "renderPriority": null,
+   "id": "faf8083a-0900-40f0-bd0e-5b756fa4c222",
+   "startEndFade": [
+    0.400000006,
+    0.400000006
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    43.8059,
+    0.05,
+    -13.8864
+   ],
+   "yawDeg": -179.82,
+   "scale": 0.7,
+   "nodes": [
+    [
+     43.8059,
+     0.05,
+     -13.8864
+    ],
+    [
+     37.6896,
+     0.05,
+     -13.8089
+    ],
+    [
+     34.5428,
+     0.05,
+     -13.7266
+    ],
+    [
+     33.0836,
+     0.05,
+     -13.572
+    ],
+    [
+     32.4863,
+     0.05,
+     -12.8749
+    ],
+    [
+     32.5399,
+     0.05,
+     -12.0082
+    ],
+    [
+     33.4049,
+     0.4088,
+     -11.435
+    ],
+    [
+     36.1496,
+     0.9052,
+     -11.3568
+    ],
+    [
+     40.2565,
+     0.9021,
+     -11.3997
+    ],
+    [
+     44.5603,
+     0.9573,
+     -11.4412
+    ],
+    [
+     46.9902,
+     0.2895,
+     -11.7235
+    ],
+    [
+     48.0745,
+     0.0578,
+     -11.9802
+    ],
+    [
+     48.4983,
+     0.05,
+     -12.5734
+    ],
+    [
+     48.4685,
+     0.05,
+     -13.3598
+    ],
+    [
+     47.8428,
+     0.05,
+     -13.8336
+    ],
+    [
+     46.0774,
+     0.05,
+     -13.8901
+    ],
+    [
+     43.3983,
+     0.05,
+     -13.8852
+    ]
+   ],
+   "lengthM": 35.24,
+   "renderPriority": null,
+   "id": "1e0a5ef3-dd00-4c71-ab69-42acf1a4d283",
+   "startEndFade": [
+    0.400000006,
+    0.400000006
+   ]
+  },
+  {
+   "group": "Chalk",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    17.1311,
+    0.9021,
+    34.4556
+   ],
+   "yawDeg": -179.82,
+   "scale": 0.7,
+   "nodes": [
+    [
+     17.1311,
+     0.9021,
+     34.4556
+    ],
+    [
+     11.0148,
+     1.3262,
+     34.5331
+    ],
+    [
+     7.6014,
+     0.3904,
+     34.7536
+    ],
+    [
+     6.287,
+     0.0892,
+     34.9906
+    ],
+    [
+     5.7839,
+     0.05,
+     35.525
+    ],
+    [
+     5.7918,
+     0.05,
+     36.3326
+    ],
+    [
+     6.7302,
+     0.05,
+     36.907
+    ],
+    [
+     9.4749,
+     0.05,
+     36.9852
+    ],
+    [
+     13.5817,
+     0.05,
+     36.9423
+    ],
+    [
+     17.8855,
+     0.05,
+     36.9008
+    ],
+    [
+     20.7992,
+     0.05,
+     36.8306
+    ],
+    [
+     21.6975,
+     0.05,
+     36.4763
+    ],
+    [
+     21.9588,
+     0.05,
+     35.7181
+    ],
+    [
+     21.8062,
+     0.05,
+     34.9567
+    ],
+    [
+     21.168,
+     0.1165,
+     34.5084
+    ],
+    [
+     19.4026,
+     1.2181,
+     34.4519
+    ],
+    [
+     16.7236,
+     0.9021,
+     34.4568
+    ]
+   ],
+   "lengthM": 35.87,
+   "renderPriority": null,
+   "id": "5214454f-53fd-406a-beeb-8af2ab72fd5b",
+   "startEndFade": [
+    0.400000006,
+    0.400000006
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Base2_ColorB",
+   "pos": [
+    16.7108,
+    1.5136,
+    19.7531
+   ],
+   "yawDeg": 1.55,
+   "scale": 4.0,
+   "nodes": [
+    [
+     16.7108,
+     1.5136,
+     19.7531
+    ],
+    [
+     18.2872,
+     0.0664,
+     19.7105
+    ]
+   ],
+   "lengthM": 2.14,
+   "renderPriority": null,
+   "id": "32615d62-2d0c-44af-905d-06cec066be05",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Base2_ColorB",
+   "pos": [
+    -2.3621,
+    0.05,
+    -2.4229
+   ],
+   "yawDeg": -24.68,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -2.3621,
+     0.05,
+     -2.4229
+    ],
+    [
+     4.5231,
+     0.05,
+     0.7418
+    ]
+   ],
+   "lengthM": 7.58,
+   "renderPriority": null,
+   "id": "639e99f5-42ad-4984-bc8d-1bfa61541f98",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Base2_ColorB",
+   "pos": [
+    1.0951,
+    0.05,
+    6.3883
+   ],
+   "yawDeg": 164.8,
+   "scale": 4.0,
+   "nodes": [
+    [
+     1.0951,
+     0.05,
+     6.3883
+    ],
+    [
+     -5.6445,
+     0.05,
+     4.557
+    ]
+   ],
+   "lengthM": 6.98,
+   "renderPriority": null,
+   "id": "ab6f08d6-6054-4ec1-b594-476fb0839155",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Side2_ColorA",
+   "pos": [
+    0.1732,
+    0.05,
+    9.0876
+   ],
+   "yawDeg": 164.7,
+   "scale": 2.0,
+   "nodes": [
+    [
+     0.1732,
+     0.05,
+     9.0876
+    ],
+    [
+     -6.0269,
+     0.05,
+     7.3912
+    ]
+   ],
+   "lengthM": 6.43,
+   "renderPriority": null,
+   "id": "4169c607-a655-441a-be22-bd7860b904f3",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Side2_ColorA",
+   "pos": [
+    5.5178,
+    0.05,
+    -2.1068
+   ],
+   "yawDeg": 155.45,
+   "scale": 2.0,
+   "nodes": [
+    [
+     5.5178,
+     0.05,
+     -2.1068
+    ],
+    [
+     -0.94,
+     0.05,
+     -5.0573
+    ]
+   ],
+   "lengthM": 7.1,
+   "renderPriority": null,
+   "id": "cfe80561-9e8b-4913-94ec-c9f62a5ace06",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Side2_ColorA",
+   "pos": [
+    -4.0641,
+    0.05,
+    1.0365
+   ],
+   "yawDeg": -17.41,
+   "scale": 3.0,
+   "nodes": [
+    [
+     -4.0641,
+     0.05,
+     1.0365
+    ],
+    [
+     -2.8128,
+     0.4572,
+     1.6301
+    ],
+    [
+     1.5965,
+     0.4899,
+     2.9611
+    ],
+    [
+     3.1149,
+     0.05,
+     3.2871
+    ]
+   ],
+   "lengthM": 7.66,
+   "renderPriority": null,
+   "id": "ba3f1995-9c25-48d8-a597-3743a1fce84b",
+   "widths": [
+    3.0,
+    3.5,
+    2.5,
+    1.0
+   ],
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Base2_ColorA",
+   "pos": [
+    37.5238,
+    1.6459,
+    6.5078
+   ],
+   "yawDeg": -2.49,
+   "scale": 4.0,
+   "nodes": [
+    [
+     37.5238,
+     1.6459,
+     6.5078
+    ],
+    [
+     39.2412,
+     1.2441,
+     6.5645
+    ],
+    [
+     40.8839,
+     0.683,
+     6.6381
+    ],
+    [
+     43.3953,
+     0.7029,
+     6.753
+    ],
+    [
+     44.7891,
+     1.2224,
+     6.7973
+    ],
+    [
+     46.3013,
+     1.7197,
+     6.8892
+    ]
+   ],
+   "lengthM": 9.1,
+   "renderPriority": null,
+   "id": "e690ab3d-7db6-473a-95c2-64b38bf36004",
+   "widths": [
+    4.0,
+    5.0,
+    6.0,
+    6.0,
+    5.0,
+    4.0
+   ],
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Base2_ColorB",
+   "pos": [
+    21.3635,
+    0.0507,
+    32.3764
+   ],
+   "yawDeg": -179.84,
+   "scale": 4.0,
+   "nodes": [
+    [
+     21.3635,
+     0.0507,
+     32.3764
+    ],
+    [
+     10.0798,
+     1.0942,
+     32.3809
+    ],
+    [
+     5.8317,
+     0.05,
+     32.42
+    ]
+   ],
+   "lengthM": 15.71,
+   "renderPriority": null,
+   "id": "67f022fc-8225-43a5-b7a0-2c8bc6211b87",
+   "widths": [
+    4.0,
+    4.0,
+    5.0
+   ],
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Base2_ColorB",
+   "pos": [
+    10.1539,
+    1.0865,
+    22.4786
+   ],
+   "yawDeg": 179.77,
+   "scale": 8.5,
+   "nodes": [
+    [
+     10.1539,
+     1.0865,
+     22.4786
+    ],
+    [
+     6.1554,
+     0.05,
+     22.4629
+    ]
+   ],
+   "lengthM": 4.13,
+   "renderPriority": null,
+   "id": "91c658b1-d4cf-4a27-a26a-70a63a7dd4cb",
+   "widths": [
+    8.5,
+    10.0
+   ],
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Base2_ColorB",
+   "pos": [
+    19.0859,
+    1.2185,
+    25.199
+   ],
+   "yawDeg": -0.29,
+   "scale": 4.0,
+   "nodes": [
+    [
+     19.0859,
+     1.2185,
+     25.199
+    ],
+    [
+     21.5279,
+     0.056,
+     25.2112
+    ]
+   ],
+   "lengthM": 2.7,
+   "renderPriority": null,
+   "id": "eca9c8a3-920c-47f4-802e-c2086d7cd07e",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Side2_ColorA",
+   "pos": [
+    22.1004,
+    0.05,
+    35.6216
+   ],
+   "yawDeg": -178.99,
+   "scale": 2.5,
+   "nodes": [
+    [
+     22.1004,
+     0.05,
+     35.6216
+    ],
+    [
+     13.3246,
+     0.372,
+     35.7302
+    ],
+    [
+     5.8899,
+     0.05,
+     35.9061
+    ]
+   ],
+   "lengthM": 16.23,
+   "renderPriority": null,
+   "id": "f14ed21a-f8a0-40ce-a266-92c272bc863e",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Side2_ColorA",
+   "pos": [
+    19.283,
+    0.05,
+    16.7716
+   ],
+   "yawDeg": 178.43,
+   "scale": 2.5,
+   "nodes": [
+    [
+     19.283,
+     0.05,
+     16.7716
+    ],
+    [
+     9.2566,
+     0.6348,
+     16.8934
+    ],
+    [
+     5.9949,
+     0.05,
+     16.4065
+    ]
+   ],
+   "lengthM": 13.39,
+   "renderPriority": null,
+   "id": "ae27070f-20b3-43c8-a0bd-41b1f4770219",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Side2_ColorA",
+   "pos": [
+    21.8422,
+    0.05,
+    28.6559
+   ],
+   "yawDeg": 179.67,
+   "scale": 4.0,
+   "nodes": [
+    [
+     21.8422,
+     0.05,
+     28.6559
+    ],
+    [
+     13.9178,
+     0.3133,
+     28.4919
+    ],
+    [
+     9.7824,
+     0.3767,
+     28.4754
+    ],
+    [
+     5.9036,
+     0.05,
+     28.5641
+    ]
+   ],
+   "lengthM": 15.96,
+   "renderPriority": null,
+   "id": "8bd0d250-e0c9-4730-8d12-43be38d0d788",
+   "widths": [
+    4.0,
+    4.0,
+    4.0,
+    3.0
+   ],
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Base2_ColorA",
+   "pos": [
+    19.0615,
+    1.2192,
+    24.6845
+   ],
+   "yawDeg": 179.92,
+   "scale": 6.0,
+   "nodes": [
+    [
+     19.0615,
+     1.2192,
+     24.6845
+    ],
+    [
+     9.7274,
+     1.1727,
+     24.6712
+    ]
+   ],
+   "lengthM": 9.33,
+   "renderPriority": null,
+   "id": "02cf5691-bafc-4921-9310-b15e338c526a",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Base2_ColorA",
+   "pos": [
+    16.68,
+    1.5385,
+    20.3606
+   ],
+   "yawDeg": 179.38,
+   "scale": 6.0,
+   "nodes": [
+    [
+     16.68,
+     1.5385,
+     20.3606
+    ],
+    [
+     9.8928,
+     1.1739,
+     20.2876
+    ]
+   ],
+   "lengthM": 6.8,
+   "renderPriority": null,
+   "id": "338ec4d5-1ed9-4e49-bb02-3a178a3ad1a5",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Base2_ColorB",
+   "pos": [
+    44.2674,
+    1.5374,
+    -1.6213
+   ],
+   "yawDeg": 179.58,
+   "scale": 6.0,
+   "nodes": [
+    [
+     44.2674,
+     1.5374,
+     -1.6213
+    ],
+    [
+     38.0723,
+     1.5556,
+     -1.6666
+    ]
+   ],
+   "lengthM": 6.2,
+   "renderPriority": null,
+   "id": "ba28b6df-1e6c-42c1-a612-3a74fb62e141",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Base2_ColorB",
+   "pos": [
+    37.5713,
+    1.6655,
+    6.6156
+   ],
+   "yawDeg": 176.05,
+   "scale": 6.0,
+   "nodes": [
+    [
+     37.5713,
+     1.6655,
+     6.6156
+    ],
+    [
+     33.6743,
+     1.718,
+     6.3463
+    ]
+   ],
+   "lengthM": 3.91,
+   "renderPriority": null,
+   "id": "40d71947-9f4d-4355-8a22-90cb70b3f68f",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Base2_ColorB",
+   "pos": [
+    50.2193,
+    1.6795,
+    7.2237
+   ],
+   "yawDeg": 176.17,
+   "scale": 6.0,
+   "nodes": [
+    [
+     50.2193,
+     1.6795,
+     7.2237
+    ],
+    [
+     46.3248,
+     1.7146,
+     6.963
+    ]
+   ],
+   "lengthM": 3.9,
+   "renderPriority": null,
+   "id": "7e225f6b-549e-437a-8ced-5c1ed88c3894",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Side2_ColorB",
+   "pos": [
+    29.4534,
+    0.05,
+    9.8931
+   ],
+   "yawDeg": -2.69,
+   "scale": 2.5,
+   "nodes": [
+    [
+     29.4534,
+     0.05,
+     9.8931
+    ],
+    [
+     33.8469,
+     0.9968,
+     9.5828
+    ],
+    [
+     37.6799,
+     1.0044,
+     9.7748
+    ],
+    [
+     41.6436,
+     0.2145,
+     10.3829
+    ],
+    [
+     46.2884,
+     0.9726,
+     10.1931
+    ],
+    [
+     50.3367,
+     0.943,
+     10.3906
+    ],
+    [
+     54.4688,
+     0.05,
+     11.07
+    ]
+   ],
+   "lengthM": 25.48,
+   "renderPriority": null,
+   "id": "78341eb5-f63b-41e2-b398-671442757442",
+   "widths": [
+    2.5,
+    3.0,
+    3.0,
+    2.0,
+    3.0,
+    3.0,
+    2.5
+   ],
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Side2_ColorB",
+   "pos": [
+    54.8188,
+    0.05,
+    3.3191
+   ],
+   "yawDeg": 177.89,
+   "scale": 2.5,
+   "nodes": [
+    [
+     54.8188,
+     0.05,
+     3.3191
+    ],
+    [
+     51.0066,
+     0.9196,
+     3.9134
+    ],
+    [
+     47.9361,
+     0.8414,
+     3.731
+    ],
+    [
+     44.7313,
+     0.4055,
+     2.334
+    ],
+    [
+     38.5816,
+     0.6086,
+     2.1388
+    ],
+    [
+     35.604,
+     0.6699,
+     2.9776
+    ],
+    [
+     33.4054,
+     0.9064,
+     3.1264
+    ],
+    [
+     29.4772,
+     0.05,
+     2.384
+    ]
+   ],
+   "lengthM": 26.11,
+   "renderPriority": null,
+   "id": "03ab4112-518c-445d-8cbf-d0aeb37ca451",
+   "widths": [
+    2.5,
+    3.0,
+    4.0,
+    5.0,
+    5.0,
+    4.0,
+    3.0,
+    2.5
+   ],
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Side2_ColorB",
+   "pos": [
+    32.4708,
+    0.05,
+    -6.1015
+   ],
+   "yawDeg": -1.31,
+   "scale": 2.5,
+   "nodes": [
+    [
+     32.4708,
+     0.05,
+     -6.1015
+    ],
+    [
+     35.1941,
+     0.5144,
+     -5.9376
+    ],
+    [
+     38.4672,
+     0.5,
+     -5.3113
+    ],
+    [
+     43.7621,
+     0.6022,
+     -5.1803
+    ],
+    [
+     48.3465,
+     0.05,
+     -5.737
+    ]
+   ],
+   "lengthM": 16.05,
+   "renderPriority": null,
+   "id": "ad4c6bb2-d04a-4da2-895f-fe3552cdf3f4",
+   "widths": [
+    2.5,
+    3.0,
+    4.0,
+    4.0,
+    2.5
+   ],
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Base2_ColorA",
+   "pos": [
+    48.1932,
+    0.05,
+    -9.2416
+   ],
+   "yawDeg": 179.85,
+   "scale": 5.0,
+   "nodes": [
+    [
+     48.1932,
+     0.05,
+     -9.2416
+    ],
+    [
+     42.0148,
+     1.0983,
+     -9.2082
+    ],
+    [
+     32.7752,
+     0.05,
+     -9.2808
+    ]
+   ],
+   "lengthM": 15.57,
+   "renderPriority": null,
+   "id": "0ce34c87-d46c-4791-b020-d2362437c59c",
+   "widths": [
+    5.0,
+    4.0,
+    4.0
+   ],
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Side2_ColorA",
+   "pos": [
+    21.8727,
+    0.05,
+    22.4036
+   ],
+   "yawDeg": -179.63,
+   "scale": 2.5,
+   "nodes": [
+    [
+     21.8727,
+     0.05,
+     22.4036
+    ],
+    [
+     17.0771,
+     0.894,
+     22.4342
+    ]
+   ],
+   "lengthM": 4.87,
+   "renderPriority": null,
+   "id": "4e45c89b-0ebb-47bd-8460-0f6e9b86c3c5",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Base2_ColorA",
+   "pos": [
+    44.3538,
+    1.5231,
+    -1.5934
+   ],
+   "yawDeg": -0.81,
+   "scale": 4.0,
+   "nodes": [
+    [
+     44.3538,
+     1.5231,
+     -1.5934
+    ],
+    [
+     47.8545,
+     0.0525,
+     -1.5442
+    ]
+   ],
+   "lengthM": 3.8,
+   "renderPriority": null,
+   "id": "b9ccf801-89e6-4911-b5ac-7ca47a4c030c",
+   "widths": [
+    4.0,
+    6.0
+   ],
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Base2_ColorA",
+   "pos": [
+    38.0241,
+    1.5447,
+    -1.7008
+   ],
+   "yawDeg": 179.54,
+   "scale": 4.0,
+   "nodes": [
+    [
+     38.0241,
+     1.5447,
+     -1.7008
+    ],
+    [
+     34.5209,
+     0.05,
+     -1.7291
+    ]
+   ],
+   "lengthM": 3.81,
+   "renderPriority": null,
+   "id": "265d47df-fb78-4fab-8396-6508ec62da7f",
+   "widths": [
+    4.0,
+    6.0
+   ],
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Base2_ColorA",
+   "pos": [
+    50.2696,
+    1.6944,
+    7.0755
+   ],
+   "yawDeg": -3.75,
+   "scale": 4.0,
+   "nodes": [
+    [
+     50.2696,
+     1.6944,
+     7.0755
+    ],
+    [
+     54.6303,
+     0.05,
+     7.3611
+    ]
+   ],
+   "lengthM": 4.67,
+   "renderPriority": null,
+   "id": "c422c065-5926-4417-a750-7239b2e82514",
+   "widths": [
+    4.0,
+    6.0
+   ],
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Base2_ColorA",
+   "pos": [
+    33.6398,
+    1.7267,
+    6.3813
+   ],
+   "yawDeg": 177.25,
+   "scale": 4.0,
+   "nodes": [
+    [
+     33.6398,
+     1.7267,
+     6.3813
+    ],
+    [
+     29.2847,
+     0.05,
+     6.1717
+    ]
+   ],
+   "lengthM": 4.67,
+   "renderPriority": null,
+   "id": "f3b96d7d-a430-4528-b1e7-d69baaa158fb",
+   "widths": [
+    4.0,
+    6.0
+   ],
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Ramp Paint",
+   "decal": "BM_Paint_Side2_ColorB",
+   "pos": [
+    32.6038,
+    0.05,
+    -12.5663
+   ],
+   "yawDeg": 0.94,
+   "scale": 3.0,
+   "nodes": [
+    [
+     32.6038,
+     0.05,
+     -12.5663
+    ],
+    [
+     41.6416,
+     0.3891,
+     -12.6793
+    ],
+    [
+     48.3725,
+     0.05,
+     -12.8242
+    ]
+   ],
+   "lengthM": 15.79,
+   "renderPriority": null,
+   "id": "4aa1f459-673f-4d0f-945e-0e4411993932",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    29.2148,
+    0.05,
+    -6.3889
+   ],
+   "yawDeg": -100.8,
+   "scale": 6.0,
+   "nodes": [
+    [
+     29.2148,
+     0.05,
+     -6.3889
+    ],
+    [
+     25.8305,
+     0.05,
+     1.8639
+    ],
+    [
+     26.2925,
+     0.05,
+     8.9324
+    ]
+   ],
+   "lengthM": 16.0,
+   "renderPriority": null,
+   "id": "5f424957-dd5e-4f08-b53a-12c2364b9dad",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    41.5812,
+    0.05,
+    -16.2929
+   ],
+   "yawDeg": 172.51,
+   "scale": 6.0,
+   "nodes": [
+    [
+     41.5812,
+     0.05,
+     -16.2929
+    ],
+    [
+     32.7999,
+     0.05,
+     -16.3095
+    ],
+    [
+     20.4515,
+     0.05,
+     -15.9368
+    ],
+    [
+     9.9388,
+     -0.0006,
+     -20.4552
+    ]
+   ],
+   "lengthM": 32.58,
+   "renderPriority": null,
+   "id": "c5f02959-70e0-453e-a96d-48a95ce0d2a9",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    75.8932,
+    0.05,
+    36.6827
+   ],
+   "yawDeg": 107.37,
+   "scale": 6.0,
+   "nodes": [
+    [
+     75.8932,
+     0.05,
+     36.6827
+    ],
+    [
+     73.8433,
+     0.05,
+     24.6847
+    ],
+    [
+     69.3398,
+     0.05,
+     15.7267
+    ]
+   ],
+   "lengthM": 22.2,
+   "renderPriority": null,
+   "id": "4f585395-d2c4-4d07-be27-a270b68f6acf",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    -14.9726,
+    0.05,
+    -14.0561
+   ],
+   "yawDeg": 5.76,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -14.9726,
+     0.05,
+     -14.0561
+    ],
+    [
+     -4.7778,
+     0.05,
+     -13.7646
+    ],
+    [
+     6.4103,
+     0.05,
+     -16.2133
+    ]
+   ],
+   "lengthM": 21.65,
+   "renderPriority": null,
+   "id": "8273cc43-3c9f-4c4d-936d-32ecec173910",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    71.167,
+    0.05,
+    -16.1965
+   ],
+   "yawDeg": -88.53,
+   "scale": 6.0,
+   "nodes": [
+    [
+     71.167,
+     0.05,
+     -16.1965
+    ],
+    [
+     72.7253,
+     0.05,
+     -9.031
+    ],
+    [
+     71.582,
+     0.05,
+     -0.0501
+    ]
+   ],
+   "lengthM": 16.39,
+   "renderPriority": null,
+   "id": "1cd3ef74-e28f-40fa-9d7f-295d993c3abf",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    15.1693,
+    0.05,
+    39.3818
+   ],
+   "yawDeg": 23.98,
+   "scale": 6.0,
+   "nodes": [
+    [
+     15.1693,
+     0.05,
+     39.3818
+    ],
+    [
+     21.5282,
+     0.05,
+     39.7762
+    ],
+    [
+     27.7495,
+     0.05,
+     37.3754
+    ],
+    [
+     30.9288,
+     0.05,
+     32.3716
+    ]
+   ],
+   "lengthM": 18.97,
+   "renderPriority": null,
+   "id": "8c785bce-e13b-4636-852a-cce2ba478383",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    63.6489,
+    0.05,
+    24.598
+   ],
+   "yawDeg": -152.67,
+   "scale": 6.0,
+   "nodes": [
+    [
+     63.6489,
+     0.05,
+     24.598
+    ],
+    [
+     60.4252,
+     0.05,
+     34.0771
+    ],
+    [
+     50.8132,
+     0.05,
+     36.4763
+    ],
+    [
+     41.4953,
+     0.05,
+     36.0462
+    ]
+   ],
+   "lengthM": 29.25,
+   "renderPriority": null,
+   "id": "b493b9ef-3dd9-433f-b948-946ea0960cd2",
+   "textureLength": 20,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    3.3058,
+    0.05,
+    38.4626
+   ],
+   "yawDeg": 124.41,
+   "scale": 6.0,
+   "nodes": [
+    [
+     3.3058,
+     0.05,
+     38.4626
+    ],
+    [
+     -4.3344,
+     0.05,
+     32.2883
+    ],
+    [
+     -7.1455,
+     0.05,
+     23.2029
+    ]
+   ],
+   "lengthM": 19.33,
+   "renderPriority": null,
+   "id": "d6c845ca-c180-468c-8155-b330e7e4dfaa",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    48.7475,
+    0.05,
+    -1.9542
+   ],
+   "yawDeg": 23.54,
+   "scale": 6.0,
+   "nodes": [
+    [
+     48.7475,
+     0.05,
+     -1.9542
+    ],
+    [
+     56.1303,
+     0.05,
+     -2.2393
+    ],
+    [
+     61.132,
+     0.05,
+     -7.349
+    ]
+   ],
+   "lengthM": 14.54,
+   "renderPriority": null,
+   "id": "b21ba768-96a7-4e9b-beba-d30a131d941f",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    50.3711,
+    0.05,
+    24.4075
+   ],
+   "yawDeg": 74.1,
+   "scale": 6.0,
+   "nodes": [
+    [
+     50.3711,
+     0.05,
+     24.4075
+    ],
+    [
+     46.5094,
+     0.05,
+     21.0625
+    ],
+    [
+     47.0541,
+     0.05,
+     15.6675
+    ],
+    [
+     53.1005,
+     0.05,
+     14.825
+    ]
+   ],
+   "lengthM": 16.64,
+   "renderPriority": null,
+   "id": "a0674212-55cb-4aa7-aa5f-7b6fb094e327",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -22.2623,
+    0.05,
+    -0.0058
+   ],
+   "yawDeg": 42.89,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -22.2623,
+     0.05,
+     -0.0058
+    ],
+    [
+     -15.5613,
+     0.05,
+     -9.0585
+    ],
+    [
+     -7.1216,
+     0.05,
+     -14.0697
+    ]
+   ],
+   "lengthM": 21.08,
+   "renderPriority": null,
+   "id": "f5278df8-b18d-42cb-b1ee-0b5cbba1a70e",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    11.8743,
+    0.05,
+    12.5196
+   ],
+   "yawDeg": -7.5,
+   "scale": 6.0,
+   "nodes": [
+    [
+     11.8743,
+     0.05,
+     12.5196
+    ],
+    [
+     20.0661,
+     0.05,
+     12.3551
+    ],
+    [
+     25.4117,
+     0.05,
+     15.0571
+    ],
+    [
+     33.7348,
+     0.05,
+     15.3992
+    ]
+   ],
+   "lengthM": 22.51,
+   "renderPriority": null,
+   "id": "bdfb61ce-553d-4001-84d0-5098ea1f3874",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    0.889,
+    0.05,
+    38.0782
+   ],
+   "yawDeg": 151.07,
+   "scale": 6.0,
+   "nodes": [
+    [
+     0.889,
+     0.05,
+     38.0782
+    ],
+    [
+     -14.6553,
+     0.05,
+     34.1564
+    ],
+    [
+     -20.8034,
+     0.05,
+     26.0901
+    ]
+   ],
+   "lengthM": 26.17,
+   "renderPriority": null,
+   "id": "4c960bbf-2df8-4f12-a07f-e2a83a08089b",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    34.2354,
+    0.05,
+    -1.1604
+   ],
+   "yawDeg": 160.88,
+   "scale": 6.0,
+   "nodes": [
+    [
+     34.2354,
+     0.05,
+     -1.1604
+    ],
+    [
+     25.2968,
+     0.05,
+     -4.26
+    ]
+   ],
+   "lengthM": 9.46,
+   "renderPriority": null,
+   "id": "b95c8ed3-e707-4530-b339-85fcf6ccd89b",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    11.5589,
+    0.05,
+    5.5378
+   ],
+   "yawDeg": -112.5,
+   "scale": 6.0,
+   "nodes": [
+    [
+     11.5589,
+     0.05,
+     5.5378
+    ],
+    [
+     3.3093,
+     0.05,
+     11.8008
+    ],
+    [
+     1.7345,
+     0.05,
+     20.6006
+    ],
+    [
+     1.6265,
+     0.05,
+     29.5223
+    ]
+   ],
+   "lengthM": 28.22,
+   "renderPriority": null,
+   "id": "536028c3-601c-4585-816f-86cf92cc054d",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    -0.4863,
+    0.05,
+    -12.1651
+   ],
+   "yawDeg": -37.94,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -0.4863,
+     0.05,
+     -12.1651
+    ],
+    [
+     6.8006,
+     0.05,
+     -6.1204
+    ],
+    [
+     14.9873,
+     0.05,
+     -2.6447
+    ],
+    [
+     19.5753,
+     0.05,
+     3.4763
+    ]
+   ],
+   "lengthM": 26.01,
+   "renderPriority": null,
+   "id": "08647ce2-c05f-4030-a2aa-fbeb341dac16",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    3.5686,
+    0.05,
+    26.2565
+   ],
+   "yawDeg": 116.43,
+   "scale": 6.0,
+   "nodes": [
+    [
+     3.5686,
+     0.05,
+     26.2565
+    ],
+    [
+     2.1266,
+     0.05,
+     17.7162
+    ],
+    [
+     -3.1686,
+     0.05,
+     12.6996
+    ]
+   ],
+   "lengthM": 15.96,
+   "renderPriority": null,
+   "id": "9785fb66-f542-4c53-80b4-6d58129305ed",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    -19.8858,
+    0.05,
+    -11.2217
+   ],
+   "yawDeg": -63.9,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -19.8858,
+     0.05,
+     -11.2217
+    ],
+    [
+     -18.765,
+     0.05,
+     -0.6152
+    ],
+    [
+     -14.703,
+     0.05,
+     9.5029
+    ],
+    [
+     -5.7938,
+     0.05,
+     17.5476
+    ]
+   ],
+   "lengthM": 33.57,
+   "renderPriority": null,
+   "id": "d31e572a-85dc-4960-acba-592936e7f118",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    -17.9836,
+    0.05,
+    36.1184
+   ],
+   "yawDeg": 79.08,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -17.9836,
+     0.05,
+     36.1184
+    ],
+    [
+     -17.1127,
+     0.05,
+     28.4188
+    ],
+    [
+     -15.7759,
+     0.05,
+     24.6758
+    ]
+   ],
+   "lengthM": 11.72,
+   "renderPriority": null,
+   "id": "e3022366-4133-4fb6-a9f3-a0860bad43c1",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    78.9837,
+    0.0346,
+    38.701
+   ],
+   "yawDeg": 154.68,
+   "scale": 6.0,
+   "nodes": [
+    [
+     78.9837,
+     0.0346,
+     38.701
+    ],
+    [
+     64.1523,
+     0.05,
+     34.2333
+    ],
+    [
+     51.0827,
+     0.05,
+     25.5011
+    ]
+   ],
+   "lengthM": 31.21,
+   "renderPriority": null,
+   "id": "9c0f70f1-d4d9-4d48-ab4a-efa0a2efc658",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterA",
+   "pos": [
+    22.073,
+    0.05,
+    25.5222
+   ],
+   "yawDeg": -13.78,
+   "scale": 6.0,
+   "nodes": [
+    [
+     22.073,
+     0.05,
+     25.5222
+    ],
+    [
+     29.1374,
+     0.05,
+     25.7228
+    ],
+    [
+     39.8413,
+     0.05,
+     27.675
+    ],
+    [
+     52.2907,
+     0.05,
+     32.934
+    ]
+   ],
+   "lengthM": 31.46,
+   "renderPriority": null,
+   "id": "215c4404-84f0-4497-83cb-91760ab1a0b0",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    30.6291,
+    0.05,
+    -16.613
+   ],
+   "yawDeg": -20.24,
+   "scale": 6.0,
+   "nodes": [
+    [
+     30.6291,
+     0.05,
+     -16.613
+    ],
+    [
+     47.9366,
+     0.05,
+     -16.612
+    ],
+    [
+     58.1942,
+     0.05,
+     -12.9644
+    ],
+    [
+     61.1542,
+     0.05,
+     -5.3577
+    ]
+   ],
+   "lengthM": 36.36,
+   "renderPriority": null,
+   "id": "93d204f2-ab75-4c82-8976-6cb2cd08584e",
+   "textureLength": 20,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -1.159,
+    0.05,
+    -11.2331
+   ],
+   "yawDeg": -39.7,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -1.159,
+     0.05,
+     -11.2331
+    ],
+    [
+     6.964,
+     0.05,
+     -7.0445
+    ],
+    [
+     11.4329,
+     0.05,
+     -0.7797
+    ]
+   ],
+   "lengthM": 16.83,
+   "renderPriority": null,
+   "id": "13ae02a7-32d2-47d5-9af5-bb630c6f8a28",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    75.2016,
+    0.05,
+    -15.8636
+   ],
+   "yawDeg": -101.69,
+   "scale": 6.0,
+   "nodes": [
+    [
+     75.2016,
+     0.05,
+     -15.8636
+    ],
+    [
+     74.6194,
+     0.05,
+     -4.5757
+    ],
+    [
+     71.8041,
+     0.05,
+     0.5568
+    ]
+   ],
+   "lengthM": 17.16,
+   "renderPriority": null,
+   "id": "3e419229-7a2b-4bee-9fb6-7dcf4a11b03f",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    25.5216,
+    0.05,
+    32.2797
+   ],
+   "yawDeg": 88.22,
+   "scale": 6.0,
+   "nodes": [
+    [
+     25.5216,
+     0.05,
+     32.2797
+    ],
+    [
+     24.8094,
+     0.05,
+     24.5003
+    ],
+    [
+     25.9776,
+     0.05,
+     17.6349
+    ]
+   ],
+   "lengthM": 14.78,
+   "renderPriority": null,
+   "id": "5e61895e-5be2-491c-bccd-bd5eae5dafeb",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    75.4641,
+    0.05,
+    8.1576
+   ],
+   "yawDeg": -147.4,
+   "scale": 6.0,
+   "nodes": [
+    [
+     75.4641,
+     0.05,
+     8.1576
+    ],
+    [
+     73.3888,
+     0.05,
+     14.129
+    ],
+    [
+     67.7543,
+     0.05,
+     18.1383
+    ],
+    [
+     55.1849,
+     0.05,
+     21.1246
+    ]
+   ],
+   "lengthM": 26.16,
+   "renderPriority": null,
+   "id": "6291886c-1005-49c2-8f0a-1db987b49505",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    14.4142,
+    0.05,
+    39.5661
+   ],
+   "yawDeg": -2.91,
+   "scale": 6.0,
+   "nodes": [
+    [
+     14.4142,
+     0.05,
+     39.5661
+    ],
+    [
+     28.5563,
+     0.05,
+     38.5595
+    ],
+    [
+     40.1342,
+     0.05,
+     40.872
+    ]
+   ],
+   "lengthM": 25.98,
+   "renderPriority": null,
+   "id": "d000c5b1-69da-4d54-883e-cf7ea0a77ee6",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    44.1204,
+    0.05,
+    34.7642
+   ],
+   "yawDeg": 172.07,
+   "scale": 6.0,
+   "nodes": [
+    [
+     44.1204,
+     0.05,
+     34.7642
+    ],
+    [
+     33.0126,
+     0.05,
+     33.2169
+    ]
+   ],
+   "lengthM": 11.22,
+   "renderPriority": null,
+   "id": "b9977719-3068-43fa-bfaa-bea6c9389b96",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    51.0575,
+    0.05,
+    14.1938
+   ],
+   "yawDeg": -157.97,
+   "scale": 6.0,
+   "nodes": [
+    [
+     51.0575,
+     0.05,
+     14.1938
+    ],
+    [
+     44.5411,
+     0.05,
+     14.8352
+    ],
+    [
+     39.135,
+     0.05,
+     17.1841
+    ],
+    [
+     34.2882,
+     0.05,
+     20.9805
+    ]
+   ],
+   "lengthM": 18.6,
+   "renderPriority": null,
+   "id": "7a6651d4-9aab-4411-a1a2-e17489f05ee8",
+   "textureLength": 20,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    49.4515,
+    0.05,
+    -1.91
+   ],
+   "yawDeg": -18.94,
+   "scale": 6.0,
+   "nodes": [
+    [
+     49.4515,
+     0.05,
+     -1.91
+    ],
+    [
+     56.1319,
+     0.05,
+     -0.8614
+    ],
+    [
+     61.6509,
+     0.05,
+     2.2751
+    ]
+   ],
+   "lengthM": 13.11,
+   "renderPriority": null,
+   "id": "d8572723-bcc9-410f-a4c1-5ff7d362a59b",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    15.1553,
+    0.05,
+    -14.9568
+   ],
+   "yawDeg": -66.24,
+   "scale": 6.0,
+   "nodes": [
+    [
+     15.1553,
+     0.05,
+     -14.9568
+    ],
+    [
+     19.6447,
+     0.05,
+     -9.6505
+    ],
+    [
+     22.4855,
+     0.05,
+     4.0854
+    ],
+    [
+     28.747,
+     0.05,
+     15.9188
+    ]
+   ],
+   "lengthM": 34.37,
+   "renderPriority": null,
+   "id": "68e05216-6391-4409-bd5a-2c338fc7eaf0",
+   "textureLength": 20,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -21.8985,
+    0.05,
+    9.5487
+   ],
+   "yawDeg": -7.18,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -21.8985,
+     0.05,
+     9.5487
+    ],
+    [
+     -18.3102,
+     0.05,
+     14.7463
+    ],
+    [
+     -13.7457,
+     0.05,
+     16.3807
+    ],
+    [
+     -8.1625,
+     0.05,
+     15.5041
+    ],
+    [
+     -3.7091,
+     0.05,
+     11.8385
+    ]
+   ],
+   "lengthM": 22.58,
+   "renderPriority": null,
+   "id": "d526bc57-69ea-4c46-a73c-9ca6fe4341ab",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    73.0704,
+    0.05,
+    10.9623
+   ],
+   "yawDeg": -108.99,
+   "scale": 6.0,
+   "nodes": [
+    [
+     73.0704,
+     0.05,
+     10.9623
+    ],
+    [
+     72.8976,
+     0.05,
+     18.9474
+    ],
+    [
+     71.4935,
+     0.05,
+     26.839
+    ],
+    [
+     68.1923,
+     0.05,
+     33.935
+    ],
+    [
+     63.4907,
+     0.05,
+     38.7928
+    ]
+   ],
+   "lengthM": 30.59,
+   "renderPriority": null,
+   "id": "6fdb0236-a626-4211-9594-901e1616a30b",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    69.6658,
+    0.05,
+    37.9781
+   ],
+   "yawDeg": 67.52,
+   "scale": 6.0,
+   "nodes": [
+    [
+     69.6658,
+     0.05,
+     37.9781
+    ],
+    [
+     74.4285,
+     0.05,
+     26.4707
+    ]
+   ],
+   "lengthM": 12.45,
+   "renderPriority": null,
+   "id": "933bfbe1-8c76-41b0-b207-4b6e72a987f5",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    75.3236,
+    0.05,
+    -4.9935
+   ],
+   "yawDeg": 107.63,
+   "scale": 6.0,
+   "nodes": [
+    [
+     75.3236,
+     0.05,
+     -4.9935
+    ],
+    [
+     71.9795,
+     0.05,
+     -15.5156
+    ]
+   ],
+   "lengthM": 11.04,
+   "renderPriority": null,
+   "id": "dae23fbe-217f-464a-8242-13592bf74253",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    66.1688,
+    0.05,
+    -15.6307
+   ],
+   "yawDeg": -76.22,
+   "scale": 6.0,
+   "nodes": [
+    [
+     66.1688,
+     0.05,
+     -15.6307
+    ],
+    [
+     71.6346,
+     0.05,
+     -5.2394
+    ],
+    [
+     73.0935,
+     0.05,
+     5.4906
+    ],
+    [
+     72.9131,
+     0.05,
+     11.8635
+    ]
+   ],
+   "lengthM": 28.95,
+   "renderPriority": null,
+   "id": "8d4918bb-69c3-4d71-bc85-ee22c5c05bf4",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    69.0562,
+    0.05,
+    12.4488
+   ],
+   "yawDeg": 109.25,
+   "scale": 6.0,
+   "nodes": [
+    [
+     69.0562,
+     0.05,
+     12.4488
+    ],
+    [
+     69.2467,
+     0.05,
+     1.3834
+    ],
+    [
+     66.8679,
+     0.05,
+     -6.4583
+    ],
+    [
+     63.5465,
+     0.05,
+     -12.8868
+    ],
+    [
+     58.9122,
+     0.05,
+     -16.6003
+    ]
+   ],
+   "lengthM": 32.44,
+   "renderPriority": null,
+   "id": "1e4fa1a0-cd16-4887-9018-02b540ed1fe7",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    21.1553,
+    0.1256,
+    31.8286
+   ],
+   "yawDeg": 10.45,
+   "scale": 6.0,
+   "nodes": [
+    [
+     21.1553,
+     0.1256,
+     31.8286
+    ],
+    [
+     37.1495,
+     0.05,
+     31.7575
+    ],
+    [
+     49.6823,
+     0.05,
+     31.2425
+    ],
+    [
+     56.2824,
+     0.05,
+     29.788
+    ],
+    [
+     60.3425,
+     0.05,
+     24.5982
+    ]
+   ],
+   "lengthM": 41.89,
+   "renderPriority": null,
+   "id": "27853084-d550-44a8-b870-b5d76a365815",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    56.8533,
+    0.05,
+    38.68
+   ],
+   "yawDeg": 65.63,
+   "scale": 6.0,
+   "nodes": [
+    [
+     56.8533,
+     0.05,
+     38.68
+    ],
+    [
+     64.2536,
+     0.05,
+     33.4235
+    ],
+    [
+     68.2452,
+     0.05,
+     23.6055
+    ],
+    [
+     69.1958,
+     0.05,
+     11.4387
+    ]
+   ],
+   "lengthM": 31.88,
+   "renderPriority": null,
+   "id": "b0e498ca-e21a-4a3b-ae9f-ab636d798db1",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    48.0169,
+    0.0668,
+    -9.3259
+   ],
+   "yawDeg": -63.65,
+   "scale": 6.0,
+   "nodes": [
+    [
+     48.0169,
+     0.0668,
+     -9.3259
+    ],
+    [
+     53.9856,
+     0.05,
+     -8.7243
+    ],
+    [
+     57.8662,
+     0.05,
+     -5.3059
+    ],
+    [
+     60.7858,
+     0.05,
+     0.6399
+    ],
+    [
+     62.0244,
+     0.05,
+     7.3641
+    ],
+    [
+     61.6203,
+     0.05,
+     18.1366
+    ]
+   ],
+   "lengthM": 35.41,
+   "renderPriority": null,
+   "id": "8a376160-93c7-4b8e-b0ec-9ec5c40349fe",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    66.0263,
+    0.05,
+    12.5773
+   ],
+   "yawDeg": 124.68,
+   "scale": 6.0,
+   "nodes": [
+    [
+     66.0263,
+     0.05,
+     12.5773
+    ],
+    [
+     65.9684,
+     0.05,
+     6.9582
+    ],
+    [
+     65.0643,
+     0.05,
+     -0.2621
+    ],
+    [
+     62.4677,
+     0.05,
+     -6.9465
+    ],
+    [
+     58.8391,
+     0.05,
+     -11.1499
+    ],
+    [
+     54.2466,
+     0.05,
+     -13.3848
+    ],
+    [
+     48.0729,
+     0.05,
+     -13.3734
+    ]
+   ],
+   "lengthM": 36.9,
+   "renderPriority": null,
+   "id": "1718a397-051f-4ed1-83a3-99df50722405",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    21.9148,
+    0.05,
+    35.5308
+   ],
+   "yawDeg": 28.15,
+   "scale": 6.0,
+   "nodes": [
+    [
+     21.9148,
+     0.05,
+     35.5308
+    ],
+    [
+     36.9661,
+     0.05,
+     35.4019
+    ],
+    [
+     54.4624,
+     0.05,
+     34.1912
+    ],
+    [
+     61.3699,
+     0.05,
+     30.8266
+    ],
+    [
+     65.3888,
+     0.05,
+     20.8329
+    ],
+    [
+     66.1642,
+     0.05,
+     11.8573
+    ]
+   ],
+   "lengthM": 60.05,
+   "renderPriority": null,
+   "id": "b081740a-3f44-45e6-87d9-95cfdf1f55a5",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    6.525,
+    0.1068,
+    27.872
+   ],
+   "yawDeg": 143.8,
+   "scale": 6.0,
+   "nodes": [
+    [
+     6.525,
+     0.1068,
+     27.872
+    ],
+    [
+     -0.3542,
+     0.05,
+     27.7605
+    ],
+    [
+     -13.1521,
+     0.05,
+     27.2583
+    ],
+    [
+     -15.1243,
+     0.05,
+     17.6722
+    ],
+    [
+     -15.1732,
+     0.05,
+     11.9925
+    ]
+   ],
+   "lengthM": 35.15,
+   "renderPriority": null,
+   "id": "c7bd1903-9f39-475f-b0de-b3913ec8be78",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -15.1044,
+    0.05,
+    13.2336
+   ],
+   "yawDeg": 52.09,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -15.1044,
+     0.05,
+     13.2336
+    ],
+    [
+     -14.5429,
+     0.05,
+     4.6247
+    ],
+    [
+     -14.2357,
+     0.05,
+     -1.0964
+    ],
+    [
+     -10.0823,
+     0.05,
+     -4.1366
+    ],
+    [
+     -3.7829,
+     0.05,
+     -4.6225
+    ],
+    [
+     -1.7276,
+     0.05,
+     -3.9435
+    ]
+   ],
+   "lengthM": 27.99,
+   "renderPriority": null,
+   "id": "0ed5e889-c9e0-4280-b4f3-5a55eeef189b",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -3.9359,
+    0.05,
+    -5.5162
+   ],
+   "yawDeg": -90.66,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -3.9359,
+     0.05,
+     -5.5162
+    ],
+    [
+     -7.3701,
+     0.05,
+     0.6634
+    ],
+    [
+     -9.3783,
+     0.05,
+     9.4667
+    ],
+    [
+     -8.8003,
+     0.05,
+     18.0648
+    ],
+    [
+     -4.3243,
+     0.05,
+     28.1681
+    ]
+   ],
+   "lengthM": 35.77,
+   "renderPriority": null,
+   "id": "b61c87ef-abad-4164-8e12-b4b6681a2f9d",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -9.8711,
+    0.05,
+    -3.4229
+   ],
+   "yawDeg": -87.29,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -9.8711,
+     0.05,
+     -3.4229
+    ],
+    [
+     -12.9457,
+     0.05,
+     13.6434
+    ],
+    [
+     -8.4011,
+     0.05,
+     27.6594
+    ]
+   ],
+   "lengthM": 32.08,
+   "renderPriority": null,
+   "id": "16afad23-b1c5-4942-bb2d-1dac4c127b0a",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    3.5013,
+    0.05,
+    27.3573
+   ],
+   "yawDeg": 79.49,
+   "scale": 6.0,
+   "nodes": [
+    [
+     3.5013,
+     0.05,
+     27.3573
+    ],
+    [
+     3.3389,
+     0.05,
+     21.4652
+    ],
+    [
+     1.3628,
+     0.05,
+     16.6825
+    ],
+    [
+     1.4544,
+     0.05,
+     11.8222
+    ],
+    [
+     4.4119,
+     0.05,
+     5.8149
+    ],
+    [
+     8.9809,
+     0.05,
+     -2.1932
+    ]
+   ],
+   "lengthM": 31.85,
+   "renderPriority": null,
+   "id": "70f9638f-62af-466a-be9b-b4212e2364f9",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    0.4868,
+    0.05,
+    -8.4136
+   ],
+   "yawDeg": -8.58,
+   "scale": 6.0,
+   "nodes": [
+    [
+     0.4868,
+     0.05,
+     -8.4136
+    ],
+    [
+     6.8256,
+     0.05,
+     -5.8019
+    ],
+    [
+     13.5171,
+     0.05,
+     -3.9438
+    ],
+    [
+     21.3793,
+     0.05,
+     -3.7783
+    ],
+    [
+     29.7356,
+     0.05,
+     -3.9957
+    ],
+    [
+     32.8767,
+     0.05,
+     -3.2985
+    ],
+    [
+     34.5684,
+     0.05,
+     -3.2737
+    ]
+   ],
+   "lengthM": 34.93,
+   "renderPriority": null,
+   "id": "8b268064-0fff-4f76-bc9a-bcb58750c65a",
+   "widths": [
+    6.0,
+    6.0,
+    6.0,
+    6.0,
+    6.0,
+    4.0,
+    3.0
+   ],
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    3.485,
+    0.05,
+    22.9668
+   ],
+   "yawDeg": 37.56,
+   "scale": 6.0,
+   "nodes": [
+    [
+     3.485,
+     0.05,
+     22.9668
+    ],
+    [
+     3.7508,
+     0.05,
+     16.3055
+    ],
+    [
+     7.6303,
+     0.05,
+     6.7164
+    ],
+    [
+     12.1052,
+     0.05,
+     1.5244
+    ],
+    [
+     20.7937,
+     0.05,
+     0.2813
+    ],
+    [
+     30.9255,
+     0.05,
+     -0.9625
+    ],
+    [
+     34.5599,
+     0.05,
+     -0.9261
+    ]
+   ],
+   "lengthM": 46.48,
+   "renderPriority": null,
+   "id": "d4dc9681-7359-41e0-b261-b2708707a057",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    10.9592,
+    0.05,
+    13.1816
+   ],
+   "yawDeg": -2.03,
+   "scale": 6.0,
+   "nodes": [
+    [
+     10.9592,
+     0.05,
+     13.1816
+    ],
+    [
+     28.2376,
+     0.05,
+     13.4986
+    ],
+    [
+     42.9501,
+     0.05,
+     14.2522
+    ],
+    [
+     55.6822,
+     0.05,
+     14.7635
+    ]
+   ],
+   "lengthM": 44.76,
+   "renderPriority": null,
+   "id": "31579292-1457-4175-9e23-14e45176eb83",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    47.9241,
+    0.05,
+    -4.3834
+   ],
+   "yawDeg": -61.28,
+   "scale": 6.0,
+   "nodes": [
+    [
+     47.9241,
+     0.05,
+     -4.3834
+    ],
+    [
+     52.5497,
+     0.05,
+     -3.7404
+    ],
+    [
+     56.2857,
+     0.05,
+     -0.6273
+    ],
+    [
+     57.2796,
+     0.05,
+     6.1732
+    ],
+    [
+     57.1867,
+     0.05,
+     12.5192
+    ]
+   ],
+   "lengthM": 22.75,
+   "renderPriority": null,
+   "id": "3ef1d7c5-a0a3-4c02-9103-7916fed8b0bb",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    27.6569,
+    0.05,
+    39.2843
+   ],
+   "yawDeg": -179.62,
+   "scale": 6.0,
+   "nodes": [
+    [
+     27.6569,
+     0.05,
+     39.2843
+    ],
+    [
+     10.4853,
+     0.05,
+     39.7306
+    ],
+    [
+     -2.3969,
+     0.05,
+     39.6439
+    ],
+    [
+     -14.3847,
+     0.05,
+     39.5658
+    ]
+   ],
+   "lengthM": 42.05,
+   "renderPriority": null,
+   "id": "0d0fd5c0-6f74-4972-821d-5bae50b58b6c",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    47.8949,
+    0.05,
+    -0.5089
+   ],
+   "yawDeg": 2.22,
+   "scale": 6.0,
+   "nodes": [
+    [
+     47.8949,
+     0.05,
+     -0.5089
+    ],
+    [
+     55.2209,
+     0.05,
+     -0.7928
+    ]
+   ],
+   "lengthM": 7.33,
+   "renderPriority": null,
+   "id": "8a22e1cc-ff08-444d-9bb4-ed077cf946d8",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -3.4974,
+    0.3219,
+    9.1354
+   ],
+   "yawDeg": -73.12,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -3.4974,
+     0.3219,
+     9.1354
+    ],
+    [
+     -4.1557,
+     0.05,
+     14.3485
+    ],
+    [
+     -2.6355,
+     0.05,
+     19.2598
+    ],
+    [
+     -0.02,
+     0.05,
+     24.3808
+    ],
+    [
+     2.5243,
+     0.05,
+     27.873
+    ],
+    [
+     3.0266,
+     0.05,
+     30.6415
+    ]
+   ],
+   "lengthM": 23.29,
+   "renderPriority": null,
+   "id": "0c9461b0-7f68-45d1-b0b1-2dda9302cab9",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -12.2973,
+    0.05,
+    39.8207
+   ],
+   "yawDeg": 108.79,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -12.2973,
+     0.05,
+     39.8207
+    ],
+    [
+     -19.1498,
+     0.05,
+     39.0593
+    ],
+    [
+     -22.3719,
+     0.05,
+     35.684
+    ],
+    [
+     -23.0123,
+     0.05,
+     30.5217
+    ],
+    [
+     -22.693,
+     0.05,
+     23.7207
+    ],
+    [
+     -22.1901,
+     0.05,
+     10.7426
+    ]
+   ],
+   "lengthM": 36.56,
+   "renderPriority": null,
+   "id": "5608a89e-a980-4edf-bdf4-f23ffdd07595",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    29.1492,
+    0.05,
+    4.4594
+   ],
+   "yawDeg": -151.23,
+   "scale": 6.0,
+   "nodes": [
+    [
+     29.1492,
+     0.05,
+     4.4594
+    ],
+    [
+     20.5149,
+     0.05,
+     4.468
+    ],
+    [
+     13.8454,
+     0.05,
+     5.6342
+    ],
+    [
+     10.7853,
+     0.05,
+     8.7166
+    ],
+    [
+     9.118,
+     0.05,
+     12.1842
+    ],
+    [
+     8.845,
+     0.079,
+     15.6085
+    ]
+   ],
+   "lengthM": 27.03,
+   "renderPriority": null,
+   "id": "347e4350-7b42-41d2-a104-921e52dbe788",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -11.3692,
+    0.05,
+    -16.3621
+   ],
+   "yawDeg": 0.09,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -11.3692,
+     0.05,
+     -16.3621
+    ],
+    [
+     9.9458,
+     0.05,
+     -16.3455
+    ],
+    [
+     30.4801,
+     0.05,
+     -16.3948
+    ],
+    [
+     52.7247,
+     0.05,
+     -16.6856
+    ],
+    [
+     68.256,
+     0.05,
+     -16.4832
+    ]
+   ],
+   "lengthM": 79.63,
+   "renderPriority": null,
+   "id": "d7c4417f-2b6e-4f40-b622-107640f217a7",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    21.8074,
+    0.05,
+    27.3371
+   ],
+   "yawDeg": 22.64,
+   "scale": 6.0,
+   "nodes": [
+    [
+     21.8074,
+     0.05,
+     27.3371
+    ],
+    [
+     34.4072,
+     0.05,
+     27.2544
+    ],
+    [
+     45.5709,
+     0.05,
+     27.2897
+    ],
+    [
+     52.3694,
+     0.05,
+     26.1725
+    ],
+    [
+     55.9309,
+     0.05,
+     20.8639
+    ],
+    [
+     57.5796,
+     0.05,
+     16.7664
+    ],
+    [
+     57.9601,
+     0.05,
+     12.2578
+    ]
+   ],
+   "lengthM": 45.99,
+   "renderPriority": null,
+   "id": "73f83114-ab5f-4022-9265-befa65d9a853",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    66.4047,
+    0.05,
+    -16.359
+   ],
+   "yawDeg": -70.13,
+   "scale": 6.0,
+   "nodes": [
+    [
+     66.4047,
+     0.05,
+     -16.359
+    ],
+    [
+     74.3758,
+     0.05,
+     -16.2451
+    ],
+    [
+     77.2086,
+     0.05,
+     -12.5008
+    ],
+    [
+     76.5079,
+     0.05,
+     -2.7551
+    ],
+    [
+     76.7037,
+     0.05,
+     12.1374
+    ]
+   ],
+   "lengthM": 37.33,
+   "renderPriority": null,
+   "id": "4b1b4f68-57fa-4198-a075-6edd8f3af965",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    18.6901,
+    0.05,
+    17.3019
+   ],
+   "yawDeg": -2.5,
+   "scale": 6.0,
+   "nodes": [
+    [
+     18.6901,
+     0.05,
+     17.3019
+    ],
+    [
+     34.6065,
+     0.05,
+     17.7385
+    ],
+    [
+     49.4128,
+     0.05,
+     18.2765
+    ],
+    [
+     55.1437,
+     0.05,
+     18.8905
+    ]
+   ],
+   "lengthM": 36.5,
+   "renderPriority": null,
+   "id": "b24400fe-e1bc-426c-8861-2188c690c127",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    76.6134,
+    0.05,
+    10.4499
+   ],
+   "yawDeg": -110.31,
+   "scale": 6.0,
+   "nodes": [
+    [
+     76.6134,
+     0.05,
+     10.4499
+    ],
+    [
+     76.7332,
+     0.05,
+     21.6348
+    ],
+    [
+     76.649,
+     0.05,
+     29.9853
+    ],
+    [
+     75.1789,
+     0.05,
+     37.2877
+    ],
+    [
+     66.12,
+     0.05,
+     38.7959
+    ]
+   ],
+   "lengthM": 36.17,
+   "renderPriority": null,
+   "id": "0eba9ab1-d3e6-4fb1-b22a-95e0bd8d2354",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    29.22,
+    0.05,
+    9.8808
+   ],
+   "yawDeg": -179.2,
+   "scale": 6.0,
+   "nodes": [
+    [
+     29.22,
+     0.05,
+     9.8808
+    ],
+    [
+     20.8422,
+     0.05,
+     9.9237
+    ],
+    [
+     15.6035,
+     0.05,
+     10.0631
+    ],
+    [
+     11.998,
+     0.05,
+     10.121
+    ]
+   ],
+   "lengthM": 17.22,
+   "renderPriority": null,
+   "id": "f45b5b3c-d7e5-47a0-8d6a-efb89514a891",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    18.2047,
+    0.0973,
+    18.6733
+   ],
+   "yawDeg": -6.04,
+   "scale": 6.0,
+   "nodes": [
+    [
+     18.2047,
+     0.0973,
+     18.6733
+    ],
+    [
+     31.8773,
+     0.05,
+     19.0991
+    ],
+    [
+     44.9245,
+     0.05,
+     21.3384
+    ],
+    [
+     53.4682,
+     0.05,
+     22.4027
+    ]
+   ],
+   "lengthM": 35.53,
+   "renderPriority": null,
+   "id": "01b8876c-e71a-46a2-ab8c-65d502b9ae52",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    24.9076,
+    0.05,
+    39.2728
+   ],
+   "yawDeg": 0.71,
+   "scale": 6.0,
+   "nodes": [
+    [
+     24.9076,
+     0.05,
+     39.2728
+    ],
+    [
+     51.243,
+     0.05,
+     38.8298
+    ],
+    [
+     67.6281,
+     0.05,
+     38.7406
+    ]
+   ],
+   "lengthM": 42.72,
+   "renderPriority": null,
+   "id": "112785a3-c5d5-44bf-ad8f-0be408ade083",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    21.4881,
+    0.0611,
+    22.9779
+   ],
+   "yawDeg": -3.16,
+   "scale": 6.0,
+   "nodes": [
+    [
+     21.4881,
+     0.0611,
+     22.9779
+    ],
+    [
+     34.9009,
+     0.05,
+     23.4535
+    ],
+    [
+     51.3486,
+     0.05,
+     24.6255
+    ]
+   ],
+   "lengthM": 29.91,
+   "renderPriority": null,
+   "id": "e5077e86-6c97-4b31-b59b-ec0d590bd113",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -22.2631,
+    0.05,
+    11.9206
+   ],
+   "yawDeg": 65.43,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -22.2631,
+     0.05,
+     11.9206
+    ],
+    [
+     -22.5094,
+     0.05,
+     3.7356
+    ],
+    [
+     -22.7826,
+     0.05,
+     -4.1324
+    ],
+    [
+     -21.3492,
+     0.05,
+     -11.2695
+    ],
+    [
+     -16.5882,
+     0.05,
+     -15.1511
+    ],
+    [
+     -9.4685,
+     0.05,
+     -16.0592
+    ]
+   ],
+   "lengthM": 36.66,
+   "renderPriority": null,
+   "id": "37adae70-4a65-40eb-ada5-eae7f4edd3a1",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    70.386,
+    -0.0006,
+    42.5466
+   ],
+   "yawDeg": 31.07,
+   "scale": 6.0,
+   "nodes": [
+    [
+     70.386,
+     -0.0006,
+     42.5466
+    ],
+    [
+     80.155,
+     -0.0006,
+     36.6611
+    ]
+   ],
+   "lengthM": 11.4,
+   "renderPriority": null,
+   "id": "b5af8c5e-7f92-410b-b2d6-e1c0786bbba8",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    6.3014,
+    0.05,
+    35.9113
+   ],
+   "yawDeg": 135.7,
+   "scale": 6.0,
+   "nodes": [
+    [
+     6.3014,
+     0.05,
+     35.9113
+    ],
+    [
+     -5.6946,
+     0.05,
+     35.6488
+    ],
+    [
+     -17.0456,
+     0.05,
+     35.2319
+    ],
+    [
+     -18.3429,
+     0.05,
+     24.5346
+    ],
+    [
+     -18.6236,
+     0.05,
+     11.5906
+    ]
+   ],
+   "lengthM": 47.08,
+   "renderPriority": null,
+   "id": "e089304a-729d-4035-a0ec-98ccbd28ef9f",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -26.6037,
+    -0.0006,
+    33.6063
+   ],
+   "yawDeg": -57.8,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -26.6037,
+     -0.0006,
+     33.6063
+    ],
+    [
+     -21.065,
+     -0.0006,
+     42.4025
+    ]
+   ],
+   "lengthM": 10.39,
+   "renderPriority": null,
+   "id": "250c763a-cfe9-48a7-b15c-e99d72ec38cb",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    6.1355,
+    0.0597,
+    32.5754
+   ],
+   "yawDeg": 175.9,
+   "scale": 6.0,
+   "nodes": [
+    [
+     6.1355,
+     0.0597,
+     32.5754
+    ],
+    [
+     -8.8472,
+     0.05,
+     32.0479
+    ],
+    [
+     -16.7243,
+     0.05,
+     30.9374
+    ]
+   ],
+   "lengthM": 22.95,
+   "renderPriority": null,
+   "id": "bb685de8-eb51-46f6-a6e9-0a2249044118",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    32.988,
+    0.1027,
+    -12.1591
+   ],
+   "yawDeg": -154.49,
+   "scale": 6.0,
+   "nodes": [
+    [
+     32.988,
+     0.1027,
+     -12.1591
+    ],
+    [
+     14.6232,
+     0.05,
+     -12.3579
+    ],
+    [
+     -9.2543,
+     0.05,
+     -12.1496
+    ],
+    [
+     -17.5696,
+     0.05,
+     -9.6899
+    ],
+    [
+     -18.6384,
+     0.05,
+     0.1086
+    ],
+    [
+     -18.4103,
+     0.05,
+     12.3676
+    ]
+   ],
+   "lengthM": 73.03,
+   "renderPriority": null,
+   "id": "10caacc3-2a46-4b23-ae45-e70fa144b51c",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    33.072,
+    0.1598,
+    -8.4706
+   ],
+   "yawDeg": -178.76,
+   "scale": 6.0,
+   "nodes": [
+    [
+     33.072,
+     0.1598,
+     -8.4706
+    ],
+    [
+     -0.7914,
+     0.05,
+     -8.0662
+    ],
+    [
+     -15.8866,
+     0.05,
+     -7.4127
+    ]
+   ],
+   "lengthM": 48.98,
+   "renderPriority": null,
+   "id": "0f5cf117-f022-4ec5-bce0-998a665e8b62",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -16.5481,
+    0.0056,
+    -20.1065
+   ],
+   "yawDeg": -137.79,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -16.5481,
+     0.0056,
+     -20.1065
+    ],
+    [
+     -25.7898,
+     -0.0006,
+     -11.7246
+    ]
+   ],
+   "lengthM": 12.48,
+   "renderPriority": null,
+   "id": "9f1260c7-c8a7-47e5-92e6-7a132dbbd015",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    21.2114,
+    0.0854,
+    32.4158
+   ],
+   "yawDeg": 0.23,
+   "scale": 6.0,
+   "nodes": [
+    [
+     21.2114,
+     0.0854,
+     32.4158
+    ],
+    [
+     29.085,
+     0.05,
+     32.3383
+    ],
+    [
+     36.9065,
+     0.05,
+     32.3072
+    ],
+    [
+     46.7866,
+     0.05,
+     32.2664
+    ],
+    [
+     54.097,
+     0.05,
+     32.2857
+    ]
+   ],
+   "lengthM": 32.89,
+   "renderPriority": null,
+   "id": "0a0beba2-fdf1-42d2-a4d0-d785b51ace91",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    52.0647,
+    0.05,
+    32.4873
+   ],
+   "yawDeg": 59.35,
+   "scale": 6.0,
+   "nodes": [
+    [
+     52.0647,
+     0.05,
+     32.4873
+    ],
+    [
+     55.7804,
+     0.05,
+     31.5481
+    ],
+    [
+     58.6739,
+     0.05,
+     29.3425
+    ],
+    [
+     60.884,
+     0.05,
+     26.3135
+    ],
+    [
+     62.626,
+     0.05,
+     22.1868
+    ],
+    [
+     63.8953,
+     0.05,
+     17.6219
+    ],
+    [
+     64.3357,
+     0.05,
+     11.7827
+    ]
+   ],
+   "lengthM": 26.29,
+   "renderPriority": null,
+   "id": "f53b4b63-784c-4344-a986-8ddf2684471f",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    64.2751,
+    0.05,
+    13.4026
+   ],
+   "yawDeg": 125.73,
+   "scale": 6.0,
+   "nodes": [
+    [
+     64.2751,
+     0.05,
+     13.4026
+    ],
+    [
+     64.3206,
+     0.05,
+     9.5224
+    ],
+    [
+     64.0907,
+     0.05,
+     5.9549
+    ],
+    [
+     63.3346,
+     0.05,
+     2.0378
+    ],
+    [
+     61.509,
+     0.05,
+     -2.2568
+    ],
+    [
+     58.8591,
+     0.05,
+     -6.0406
+    ],
+    [
+     55.5177,
+     0.05,
+     -8.3652
+    ],
+    [
+     51.4108,
+     0.05,
+     -9.1756
+    ],
+    [
+     47.8733,
+     0.0932,
+     -9.3939
+    ]
+   ],
+   "lengthM": 32.53,
+   "renderPriority": null,
+   "id": "6aa46f45-934e-465b-a0a6-6cacf9efb674",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    54.1848,
+    0.05,
+    32.3425
+   ],
+   "yawDeg": 56.34,
+   "scale": 6.0,
+   "nodes": [
+    [
+     54.1848,
+     0.05,
+     32.3425
+    ],
+    [
+     59.9337,
+     0.05,
+     31.9039
+    ],
+    [
+     64.5288,
+     0.05,
+     27.8998
+    ],
+    [
+     67.2102,
+     0.05,
+     20.4261
+    ],
+    [
+     68.0761,
+     0.05,
+     11.478
+    ]
+   ],
+   "lengthM": 28.79,
+   "renderPriority": null,
+   "id": "98d5fd6f-dfd7-4e30-ad28-a0a7eee95a26",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    67.7903,
+    0.05,
+    13.2048
+   ],
+   "yawDeg": 122.63,
+   "scale": 6.0,
+   "nodes": [
+    [
+     67.7903,
+     0.05,
+     13.2048
+    ],
+    [
+     67.7494,
+     0.05,
+     6.6029
+    ],
+    [
+     66.7589,
+     0.05,
+     0.3301
+    ],
+    [
+     64.7378,
+     0.05,
+     -4.938
+    ],
+    [
+     61.2702,
+     0.05,
+     -7.8013
+    ],
+    [
+     56.7018,
+     0.05,
+     -9.1232
+    ],
+    [
+     53.663,
+     0.05,
+     -8.8563
+    ]
+   ],
+   "lengthM": 30.9,
+   "renderPriority": null,
+   "id": "31cf0fb4-dd4b-4534-a573-83ca163d8392",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    51.9626,
+    0.05,
+    32.5067
+   ],
+   "yawDeg": 60.12,
+   "scale": 6.0,
+   "nodes": [
+    [
+     51.9626,
+     0.05,
+     32.5067
+    ],
+    [
+     56.5102,
+     0.05,
+     29.7568
+    ],
+    [
+     59.899,
+     0.05,
+     24.5433
+    ],
+    [
+     62.5735,
+     0.05,
+     18.8467
+    ],
+    [
+     63.6143,
+     0.05,
+     12.2235
+    ]
+   ],
+   "lengthM": 24.53,
+   "renderPriority": null,
+   "id": "15e1827f-46ea-42bb-8438-507101469948",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    63.3348,
+    0.05,
+    13.3853
+   ],
+   "yawDeg": 110.1,
+   "scale": 6.0,
+   "nodes": [
+    [
+     63.3348,
+     0.05,
+     13.3853
+    ],
+    [
+     63.3531,
+     0.05,
+     7.8157
+    ],
+    [
+     61.4701,
+     0.05,
+     2.3766
+    ],
+    [
+     59.4045,
+     0.05,
+     -2.3888
+    ],
+    [
+     55.3252,
+     0.05,
+     -8.5009
+    ]
+   ],
+   "lengthM": 23.87,
+   "renderPriority": null,
+   "id": "9f4590a0-a44d-4db2-8c43-e06064695584",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -0.5341,
+    0.05,
+    -9.4543
+   ],
+   "yawDeg": -122.52,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -0.5341,
+     0.05,
+     -9.4543
+    ],
+    [
+     -4.8296,
+     0.05,
+     -9.2429
+    ],
+    [
+     -9.4799,
+     0.05,
+     -6.2592
+    ],
+    [
+     -13.5146,
+     0.05,
+     1.6608
+    ],
+    [
+     -14.4346,
+     0.05,
+     12.3514
+    ]
+   ],
+   "lengthM": 29.44,
+   "renderPriority": null,
+   "id": "284b53cd-6201-4a6a-a7c0-95f1dc9de180",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    1.1913,
+    0.05,
+    -10.2186
+   ],
+   "yawDeg": -115.97,
+   "scale": 6.0,
+   "nodes": [
+    [
+     1.1913,
+     0.05,
+     -10.2186
+    ],
+    [
+     -1.8316,
+     0.05,
+     -7.9877
+    ],
+    [
+     -4.8896,
+     0.05,
+     -2.8684
+    ],
+    [
+     -7.473,
+     0.05,
+     1.9549
+    ],
+    [
+     -8.9756,
+     0.05,
+     7.6582
+    ],
+    [
+     -9.4547,
+     0.05,
+     11.6418
+    ]
+   ],
+   "lengthM": 25.1,
+   "renderPriority": null,
+   "id": "9f4e104b-ec9b-4ded-9b72-ea4c9a282e08",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -14.1421,
+    0.05,
+    11.2404
+   ],
+   "yawDeg": -54.6,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -14.1421,
+     0.05,
+     11.2404
+    ],
+    [
+     -14.1721,
+     0.05,
+     17.7713
+    ],
+    [
+     -12.7378,
+     0.05,
+     24.0071
+    ],
+    [
+     -9.3961,
+     0.05,
+     29.7859
+    ],
+    [
+     -3.6997,
+     0.05,
+     32.0598
+    ],
+    [
+     0.8464,
+     0.05,
+     32.3297
+    ]
+   ],
+   "lengthM": 30.29,
+   "renderPriority": null,
+   "id": "c1d10e81-0461-42aa-aa11-7bcc6fcba3c7",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -9.1743,
+    0.05,
+    10.4983
+   ],
+   "yawDeg": -68.02,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -9.1743,
+     0.05,
+     10.4983
+    ],
+    [
+     -8.9268,
+     0.05,
+     16.6225
+    ],
+    [
+     -6.5734,
+     0.05,
+     22.9141
+    ],
+    [
+     -3.0974,
+     0.05,
+     29.206
+    ],
+    [
+     -0.5487,
+     0.05,
+     31.8656
+    ]
+   ],
+   "lengthM": 23.72,
+   "renderPriority": null,
+   "id": "30cbfca4-a567-4364-97d7-2acb6ee6e9f2",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    33.0508,
+    0.1447,
+    -9.1316
+   ],
+   "yawDeg": -179.35,
+   "scale": 6.0,
+   "nodes": [
+    [
+     33.0508,
+     0.1447,
+     -9.1316
+    ],
+    [
+     21.2038,
+     0.05,
+     -9.1216
+    ],
+    [
+     9.5351,
+     0.05,
+     -9.0376
+    ],
+    [
+     -0.325,
+     0.05,
+     -8.7526
+    ]
+   ],
+   "lengthM": 33.38,
+   "renderPriority": null,
+   "id": "b6bbab62-7d8f-470c-b307-aae0d803246f",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    0.4453,
+    0.05,
+    -8.8971
+   ],
+   "yawDeg": -117.25,
+   "scale": 6.0,
+   "nodes": [
+    [
+     0.4453,
+     0.05,
+     -8.8971
+    ],
+    [
+     -2.4727,
+     0.05,
+     -8.0242
+    ],
+    [
+     -4.6938,
+     0.05,
+     -6.4232
+    ],
+    [
+     -6.8667,
+     0.05,
+     -3.6439
+    ],
+    [
+     -9.1631,
+     0.05,
+     0.7555
+    ],
+    [
+     -10.4047,
+     0.05,
+     7.7352
+    ],
+    [
+     -10.7534,
+     0.05,
+     12.8429
+    ]
+   ],
+   "lengthM": 26.48,
+   "renderPriority": null,
+   "id": "3256842e-ae6a-46bb-8ede-07f8edbacb80",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -10.6693,
+    0.05,
+    11.6644
+   ],
+   "yawDeg": -50.17,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -10.6693,
+     0.05,
+     11.6644
+    ],
+    [
+     -10.3893,
+     0.05,
+     15.3414
+    ],
+    [
+     -9.7378,
+     0.05,
+     19.4966
+    ],
+    [
+     -8.4829,
+     0.05,
+     23.0957
+    ],
+    [
+     -6.4921,
+     0.05,
+     26.5402
+    ],
+    [
+     -4.2099,
+     0.05,
+     29.3163
+    ],
+    [
+     -1.0179,
+     0.05,
+     31.4589
+    ],
+    [
+     2.4986,
+     0.05,
+     32.2128
+    ],
+    [
+     6.5951,
+     0.1533,
+     32.3606
+    ]
+   ],
+   "lengthM": 30.82,
+   "renderPriority": null,
+   "id": "21076008-e06d-4cc4-8c35-c2a5c2ec7b18",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_MTtreads",
+   "pos": [
+    34.408,
+    1.2154,
+    -9.2474
+   ],
+   "yawDeg": 0.19,
+   "scale": 4.0,
+   "nodes": [
+    [
+     34.408,
+     1.2154,
+     -9.2474
+    ],
+    [
+     40.5726,
+     0.9021,
+     -9.2674
+    ]
+   ],
+   "lengthM": 6.17,
+   "renderPriority": null,
+   "id": "a351ace2-9018-4358-adc9-a03db081e392",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_MTtreads",
+   "pos": [
+    19.7393,
+    1.2212,
+    32.3524
+   ],
+   "yawDeg": -179.88,
+   "scale": 4.0,
+   "nodes": [
+    [
+     19.7393,
+     1.2212,
+     32.3524
+    ],
+    [
+     13.403,
+     0.9021,
+     32.3651
+    ]
+   ],
+   "lengthM": 6.34,
+   "renderPriority": null,
+   "id": "9bf68d2e-6fee-40c1-a729-1ec08f992308",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_MTtreads",
+   "pos": [
+    20.4053,
+    0.7269,
+    32.3368
+   ],
+   "yawDeg": 0.59,
+   "scale": 4.0,
+   "nodes": [
+    [
+     20.4053,
+     0.7269,
+     32.3368
+    ],
+    [
+     22.5952,
+     0.05,
+     32.3141
+    ]
+   ],
+   "lengthM": 2.29,
+   "renderPriority": null,
+   "id": "d6666e9b-3c29-4622-9952-a3a71f39c3f5",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_MTtreads",
+   "pos": [
+    7.3625,
+    0.3309,
+    32.3617
+   ],
+   "yawDeg": -179.66,
+   "scale": 5.0,
+   "nodes": [
+    [
+     7.3625,
+     0.3309,
+     32.3617
+    ],
+    [
+     4.7901,
+     0.05,
+     32.3769
+    ]
+   ],
+   "lengthM": 2.59,
+   "renderPriority": null,
+   "id": "1515ca47-3ef0-46d8-acc0-808e399d711c",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_MTtreads_ColorB",
+   "pos": [
+    21.4445,
+    0.05,
+    32.3183
+   ],
+   "yawDeg": -179.61,
+   "scale": 4.0,
+   "nodes": [
+    [
+     21.4445,
+     0.05,
+     32.3183
+    ],
+    [
+     10.3485,
+     1.1709,
+     32.4126
+    ],
+    [
+     5.949,
+     0.05,
+     32.4224
+    ]
+   ],
+   "lengthM": 15.69,
+   "renderPriority": null,
+   "id": "73658ebb-a234-4c0e-b1a2-e73604eea196",
+   "widths": [
+    4.0,
+    4.0,
+    5.0
+   ],
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_MTtreads",
+   "pos": [
+    46.3647,
+    0.4455,
+    -9.1584
+   ],
+   "yawDeg": -0.6,
+   "scale": 5.0,
+   "nodes": [
+    [
+     46.3647,
+     0.4455,
+     -9.1584
+    ],
+    [
+     49.6648,
+     0.05,
+     -9.124
+    ]
+   ],
+   "lengthM": 3.32,
+   "renderPriority": null,
+   "id": "b36110a2-0a40-4234-954c-35e86adc4496",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_MTtreads",
+   "pos": [
+    33.8147,
+    0.7641,
+    -9.2439
+   ],
+   "yawDeg": 179.44,
+   "scale": 4.0,
+   "nodes": [
+    [
+     33.8147,
+     0.7641,
+     -9.2439
+    ],
+    [
+     31.5737,
+     0.05,
+     -9.2657
+    ]
+   ],
+   "lengthM": 2.35,
+   "renderPriority": null,
+   "id": "59d34b37-d118-4bca-a7e6-6ca87c92e84d",
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Track Detail",
+   "decal": "BM_MTtreads_ColorA",
+   "pos": [
+    32.7791,
+    0.05,
+    -9.2618
+   ],
+   "yawDeg": -0.18,
+   "scale": 4.0,
+   "nodes": [
+    [
+     32.7791,
+     0.05,
+     -9.2618
+    ],
+    [
+     43.6876,
+     1.2133,
+     -9.2001
+    ],
+    [
+     48.2197,
+     0.05,
+     -9.2144
+    ]
+   ],
+   "lengthM": 15.65,
+   "renderPriority": null,
+   "id": "e8dd0fc1-87a3-440b-a1e1-29be27dd6b4f",
+   "widths": [
+    4.0,
+    4.0,
+    5.0
+   ],
+   "startEndFade": [
+    1,
+    1
+   ]
+  }
+ ],
+ "decalsOther": [],
+ "decalGroupCounts": {
+  "Chalk": 31,
+  "Ramp Paint": 28,
+  "Track Detail": 95
+ },
+ "otherTSStatic": [
+  {
+   "group": "",
+   "name": "tacoma",
+   "shape": "Tacoma24/Tacoma.dae",
+   "pos": [
+    29.161,
+    -0.0706,
+    13.3105
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "BaseAssets",
+   "name": "blankmap_backdrop",
+   "shape": "levels/WMTTacoma2026R/art/background/BlankMap_Backdrop.dae",
+   "pos": [
+    1.0,
+    0.0,
+    -1.0
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Left Lane Scoreboard",
+   "name": "speedDispL1",
+   "shape": "art/shapes/quarter_mile_display/display_0.dae",
+   "pos": [
+    86.1549,
+    22.2979,
+    14.3044
+   ],
+   "yawDeg": 89.88,
+   "scaleVec": [
+    3.719,
+    3.2884,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "Left Lane Scoreboard",
+   "name": "speedDispL2",
+   "shape": "art/shapes/quarter_mile_display/display_3.dae",
+   "pos": [
+    86.1541,
+    22.2979,
+    14.7765
+   ],
+   "yawDeg": 89.88,
+   "scaleVec": [
+    3.719,
+    3.2884,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "Left Lane Scoreboard",
+   "name": "speedDispL3",
+   "shape": "art/shapes/quarter_mile_display/display_1.dae",
+   "pos": [
+    86.1529,
+    22.2979,
+    15.2691
+   ],
+   "yawDeg": 89.88,
+   "scaleVec": [
+    3.719,
+    3.2884,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "Left Lane Scoreboard",
+   "name": "speedDispL4",
+   "shape": "art/shapes/quarter_mile_display/display_6.dae",
+   "pos": [
+    86.1515,
+    22.2979,
+    15.9762
+   ],
+   "yawDeg": 89.88,
+   "scaleVec": [
+    3.719,
+    3.2884,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "Left Lane Scoreboard",
+   "name": "speedDispL5",
+   "shape": "art/shapes/quarter_mile_display/display_8.dae",
+   "pos": [
+    86.1502,
+    22.2979,
+    16.486
+   ],
+   "yawDeg": 89.88,
+   "scaleVec": [
+    3.719,
+    3.2884,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "Left Lane Scoreboard",
+   "name": "speedDispLDot",
+   "shape": "art/shapes/quarter_mile_display/display_period.dae",
+   "pos": [
+    86.1519,
+    22.2827,
+    15.8008
+   ],
+   "yawDeg": 89.88,
+   "scaleVec": [
+    4.1005,
+    3.0165,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "Left Lane Scoreboard",
+   "name": "timeDispL1",
+   "shape": "art/shapes/quarter_mile_display/display_1.dae",
+   "pos": [
+    86.1726,
+    22.2902,
+    6.0786
+   ],
+   "yawDeg": 89.88,
+   "scaleVec": [
+    12.2035,
+    10.7811,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "Left Lane Scoreboard",
+   "name": "timeDispL2",
+   "shape": "art/shapes/quarter_mile_display/display_8.dae",
+   "pos": [
+    86.1694,
+    22.2902,
+    7.5336
+   ],
+   "yawDeg": 89.88,
+   "scaleVec": [
+    12.2035,
+    10.7811,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "Left Lane Scoreboard",
+   "name": "timeDispL3",
+   "shape": "art/shapes/quarter_mile_display/display_3.dae",
+   "pos": [
+    86.1636,
+    22.2902,
+    10.1757
+   ],
+   "yawDeg": 89.88,
+   "scaleVec": [
+    12.2035,
+    10.7811,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "Left Lane Scoreboard",
+   "name": "timeDispL4",
+   "shape": "art/shapes/quarter_mile_display/display_4.dae",
+   "pos": [
+    86.1611,
+    22.2902,
+    11.5171
+   ],
+   "yawDeg": 89.88,
+   "scaleVec": [
+    12.2035,
+    10.7811,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "Left Lane Scoreboard",
+   "name": "timeDispL5",
+   "shape": "art/shapes/quarter_mile_display/display_0.dae",
+   "pos": [
+    86.1575,
+    22.2902,
+    13.0979
+   ],
+   "yawDeg": 89.88,
+   "scaleVec": [
+    12.2035,
+    10.7811,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "Left Lane Scoreboard",
+   "name": "timeDispLDot",
+   "shape": "art/shapes/quarter_mile_display/display_period.dae",
+   "pos": [
+    86.165,
+    22.2398,
+    9.6075
+   ],
+   "yawDeg": 89.88,
+   "scaleVec": [
+    13.3657,
+    9.9726,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "FalseStart_L4",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+   "pos": [
+    26.7506,
+    2.1465,
+    41.9808
+   ],
+   "yawDeg": -90.69,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "FalseStart_L5",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+   "pos": [
+    26.7477,
+    2.1465,
+    -18.8206
+   ],
+   "yawDeg": 90.07,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "FalseStart_L6",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+   "pos": [
+    79.7708,
+    1.8179,
+    31.8725
+   ],
+   "yawDeg": -0.71,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "FalseStart_L7",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025FalseStart_L.dae",
+   "pos": [
+    -25.9189,
+    1.8179,
+    -7.8955
+   ],
+   "yawDeg": 179.85,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "FalseStart_R4",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+   "pos": [
+    26.7506,
+    2.1465,
+    41.9808
+   ],
+   "yawDeg": -90.69,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "FalseStart_R5",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+   "pos": [
+    26.7477,
+    2.1465,
+    -18.8206
+   ],
+   "yawDeg": 90.07,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "FalseStart_R6",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+   "pos": [
+    79.7708,
+    1.8179,
+    31.8725
+   ],
+   "yawDeg": -0.71,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "FalseStart_R7",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025FalseStart_R.dae",
+   "pos": [
+    -25.9189,
+    1.8179,
+    -7.8955
+   ],
+   "yawDeg": 179.85,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "PreStage_L4",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+   "pos": [
+    26.7506,
+    2.1465,
+    41.9808
+   ],
+   "yawDeg": -90.69,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "PreStage_L5",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+   "pos": [
+    26.7477,
+    2.1465,
+    -18.8206
+   ],
+   "yawDeg": 90.07,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "PreStage_L6",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+   "pos": [
+    79.7708,
+    1.8179,
+    31.8725
+   ],
+   "yawDeg": -0.71,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "PreStage_L7",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025PreStage_L.dae",
+   "pos": [
+    -25.9189,
+    1.8179,
+    -7.8955
+   ],
+   "yawDeg": 179.85,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "PreStage_R4",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+   "pos": [
+    26.7506,
+    2.1465,
+    41.9808
+   ],
+   "yawDeg": -90.69,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "PreStage_R5",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+   "pos": [
+    26.7477,
+    2.1465,
+    -18.8206
+   ],
+   "yawDeg": 90.07,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "PreStage_R6",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+   "pos": [
+    79.7708,
+    1.8179,
+    31.8725
+   ],
+   "yawDeg": -0.71,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "PreStage_R7",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025PreStage_R.dae",
+   "pos": [
+    -25.9189,
+    1.8179,
+    -7.8955
+   ],
+   "yawDeg": 179.85,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "Stage_L4",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+   "pos": [
+    26.7506,
+    2.1465,
+    41.9808
+   ],
+   "yawDeg": -90.69,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "Stage_L5",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+   "pos": [
+    26.7477,
+    2.1465,
+    -18.8206
+   ],
+   "yawDeg": 90.07,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "Stage_L6",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+   "pos": [
+    79.7708,
+    1.8179,
+    31.8725
+   ],
+   "yawDeg": -0.71,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "Stage_L7",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Stage_L.dae",
+   "pos": [
+    -25.9189,
+    1.8179,
+    -7.8955
+   ],
+   "yawDeg": 179.85,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "Stage_R4",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+   "pos": [
+    26.7506,
+    2.1465,
+    41.9808
+   ],
+   "yawDeg": -90.69,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "Stage_R5",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+   "pos": [
+    26.7477,
+    2.1465,
+    -18.8206
+   ],
+   "yawDeg": 90.07,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "Stage_R6",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+   "pos": [
+    79.7708,
+    1.8179,
+    31.8725
+   ],
+   "yawDeg": -0.71,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "Stage_R7",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Stage_R.dae",
+   "pos": [
+    -25.9189,
+    1.8179,
+    -7.8955
+   ],
+   "yawDeg": 179.85,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "Start_L4",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+   "pos": [
+    26.7506,
+    2.1465,
+    41.9808
+   ],
+   "yawDeg": -90.69,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "Start_L5",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+   "pos": [
+    26.7477,
+    2.1465,
+    -18.8206
+   ],
+   "yawDeg": 90.07,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "Start_L6",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+   "pos": [
+    79.7708,
+    1.8179,
+    31.8725
+   ],
+   "yawDeg": -0.71,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "Start_L7",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Start_L.dae",
+   "pos": [
+    -25.9189,
+    1.8179,
+    -7.8955
+   ],
+   "yawDeg": 179.85,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "Start_R4",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+   "pos": [
+    26.7506,
+    2.1465,
+    41.9808
+   ],
+   "yawDeg": -90.69,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "Start_R5",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+   "pos": [
+    26.7477,
+    2.1465,
+    -18.8206
+   ],
+   "yawDeg": 90.07,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "Start_R6",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+   "pos": [
+    79.7708,
+    1.8179,
+    31.8725
+   ],
+   "yawDeg": -0.71,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "Start_R7",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025Start_R.dae",
+   "pos": [
+    -25.9189,
+    1.8179,
+    -7.8955
+   ],
+   "yawDeg": 179.85,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "LightStands",
+   "name": "bm_lightstand2025",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025.dae",
+   "pos": [
+    26.7506,
+    2.1465,
+    41.9808
+   ],
+   "yawDeg": -90.69,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "LightStands",
+   "name": "bm_lightstand2025",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025.dae",
+   "pos": [
+    26.7477,
+    2.1465,
+    -18.8206
+   ],
+   "yawDeg": 90.07,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "LightStands",
+   "name": "bm_lightstand2025",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025.dae",
+   "pos": [
+    79.7708,
+    1.8179,
+    31.8725
+   ],
+   "yawDeg": -0.71,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "LightStands",
+   "name": "bm_lightstand2025",
+   "shape": "levels/WMTTacoma2026R/art/shapes/DragTree/BM_LightStand2025.dae",
+   "pos": [
+    -25.9189,
+    1.8179,
+    -7.8955
+   ],
+   "yawDeg": 179.85,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Right Lane Scoreboard",
+   "name": "speedDispR1",
+   "shape": "art/shapes/quarter_mile_display/display_0.dae",
+   "pos": [
+    86.2362,
+    19.4154,
+    14.2987
+   ],
+   "yawDeg": 90.02,
+   "scaleVec": [
+    3.7164,
+    3.583,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "Right Lane Scoreboard",
+   "name": "speedDispR2",
+   "shape": "art/shapes/quarter_mile_display/display_3.dae",
+   "pos": [
+    86.2363,
+    19.4154,
+    14.7703
+   ],
+   "yawDeg": 90.02,
+   "scaleVec": [
+    3.7164,
+    3.583,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "Right Lane Scoreboard",
+   "name": "speedDispR3",
+   "shape": "art/shapes/quarter_mile_display/display_4.dae",
+   "pos": [
+    86.2365,
+    19.4154,
+    15.2627
+   ],
+   "yawDeg": 90.02,
+   "scaleVec": [
+    3.7164,
+    3.583,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "Right Lane Scoreboard",
+   "name": "speedDispR4",
+   "shape": "art/shapes/quarter_mile_display/display_6.dae",
+   "pos": [
+    86.2367,
+    19.4154,
+    15.9688
+   ],
+   "yawDeg": 90.02,
+   "scaleVec": [
+    3.7164,
+    3.583,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "Right Lane Scoreboard",
+   "name": "speedDispR5",
+   "shape": "art/shapes/quarter_mile_display/display_8.dae",
+   "pos": [
+    86.2368,
+    19.4154,
+    16.4787
+   ],
+   "yawDeg": 90.02,
+   "scaleVec": [
+    3.7164,
+    3.583,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "Right Lane Scoreboard",
+   "name": "speedDispRDot",
+   "shape": "art/shapes/quarter_mile_display/display_period.dae",
+   "pos": [
+    86.2366,
+    19.3967,
+    15.8303
+   ],
+   "yawDeg": 90.02,
+   "scaleVec": [
+    4.0974,
+    3.287,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "Right Lane Scoreboard",
+   "name": "timeDispR1",
+   "shape": "art/shapes/quarter_mile_display/display_1.dae",
+   "pos": [
+    86.2339,
+    19.4282,
+    6.0783
+   ],
+   "yawDeg": 90.02,
+   "scaleVec": [
+    12.1948,
+    11.7472,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "Right Lane Scoreboard",
+   "name": "timeDispR2",
+   "shape": "art/shapes/quarter_mile_display/display_7.dae",
+   "pos": [
+    86.2341,
+    19.4282,
+    7.5324
+   ],
+   "yawDeg": 90.02,
+   "scaleVec": [
+    12.1948,
+    11.7472,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "Right Lane Scoreboard",
+   "name": "timeDispR3",
+   "shape": "art/shapes/quarter_mile_display/display_6.dae",
+   "pos": [
+    86.2349,
+    19.4282,
+    10.1723
+   ],
+   "yawDeg": 90.02,
+   "scaleVec": [
+    12.1948,
+    11.7472,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "Right Lane Scoreboard",
+   "name": "timeDispR4",
+   "shape": "art/shapes/quarter_mile_display/display_5.dae",
+   "pos": [
+    86.2353,
+    19.4282,
+    11.5125
+   ],
+   "yawDeg": 90.02,
+   "scaleVec": [
+    12.1948,
+    11.7472,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "Right Lane Scoreboard",
+   "name": "timeDispR5",
+   "shape": "art/shapes/quarter_mile_display/display_0.dae",
+   "pos": [
+    86.2358,
+    19.4282,
+    13.092
+   ],
+   "yawDeg": 90.02,
+   "scaleVec": [
+    12.1948,
+    11.7472,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "Right Lane Scoreboard",
+   "name": "timeDispRDot",
+   "shape": "art/shapes/quarter_mile_display/display_period.dae",
+   "pos": [
+    86.2347,
+    19.394,
+    9.6043
+   ],
+   "yawDeg": 90.02,
+   "scaleVec": [
+    13.3562,
+    10.8662,
+    1.0
+   ],
+   "hidden": true
+  },
+  {
+   "group": "Venue/Crowd Props",
+   "name": "crowd",
+   "shape": "Track Props/Props/Props/crowd/crowd.dae",
+   "pos": [
+    39.8668,
+    11.9213,
+    -51.4275
+   ],
+   "yawDeg": 180.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Crowd Props",
+   "name": "crowd",
+   "shape": "Track Props/Props/Props/crowd/crowd.dae",
+   "pos": [
+    17.4749,
+    11.9213,
+    76.1409
+   ],
+   "yawDeg": 180.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Crowd Props",
+   "name": "crowd2",
+   "shape": "Track Props/Props/Props/crowd 2/crowd2.dae",
+   "pos": [
+    41.761,
+    11.5694,
+    75.1953
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Crowd Props",
+   "name": "crowd2",
+   "shape": "Track Props/Props/Props/crowd 2/crowd2.dae",
+   "pos": [
+    11.4796,
+    11.5694,
+    -50.9317
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Crowd Props",
+   "name": "crowdscattered",
+   "shape": "Track Props/Props/Props/crowd scattered/crowdscattered.dae",
+   "pos": [
+    96.3719,
+    11.8554,
+    -19.4293
+   ],
+   "yawDeg": 129.86,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Crowd Props",
+   "name": "crowdscattered",
+   "shape": "Track Props/Props/Props/crowd scattered/crowdscattered.dae",
+   "pos": [
+    93.3709,
+    11.8554,
+    -23.6602
+   ],
+   "yawDeg": -77.72,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Crowd Props",
+   "name": "crowdscattered",
+   "shape": "Track Props/Props/Props/crowd scattered/crowdscattered.dae",
+   "pos": [
+    77.5688,
+    11.8554,
+    -44.524
+   ],
+   "yawDeg": 162.77,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Crowd Props",
+   "name": "crowdscattered",
+   "shape": "Track Props/Props/Props/crowd scattered/crowdscattered.dae",
+   "pos": [
+    72.7509,
+    11.8554,
+    -46.4461
+   ],
+   "yawDeg": -44.82,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Crowd Props",
+   "name": "crowdscattered",
+   "shape": "Track Props/Props/Props/crowd scattered/crowdscattered.dae",
+   "pos": [
+    -13.4532,
+    11.5694,
+    67.7741
+   ],
+   "yawDeg": -152.42,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Crowd Props",
+   "name": "crowdscattered",
+   "shape": "Track Props/Props/Props/crowd scattered/crowdscattered.dae",
+   "pos": [
+    67.8449,
+    11.5694,
+    -44.2713
+   ],
+   "yawDeg": 27.23,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Crowd Props",
+   "name": "crowdscattered",
+   "shape": "Track Props/Props/Props/crowd scattered/crowdscattered.dae",
+   "pos": [
+    71.9141,
+    11.8554,
+    72.2393
+   ],
+   "yawDeg": 56.19,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Crowd Props",
+   "name": "crowdscattered",
+   "shape": "Track Props/Props/Props/crowd scattered/crowdscattered.dae",
+   "pos": [
+    72.6298,
+    11.5694,
+    -46.2741
+   ],
+   "yawDeg": 179.64,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Crowd Props",
+   "name": "crowdscattered",
+   "shape": "Track Props/Props/Props/crowd scattered/crowdscattered.dae",
+   "pos": [
+    75.1311,
+    11.8554,
+    68.1701
+   ],
+   "yawDeg": -151.4,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Crowd Props",
+   "name": "crowdscattered",
+   "shape": "Track Props/Props/Props/crowd scattered/crowdscattered.dae",
+   "pos": [
+    -13.3264,
+    11.5694,
+    -47.5644
+   ],
+   "yawDeg": 179.64,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Crowd Props",
+   "name": "crowdscattered",
+   "shape": "Track Props/Props/Props/crowd scattered/crowdscattered.dae",
+   "pos": [
+    71.12,
+    11.5694,
+    68.4036
+   ],
+   "yawDeg": -152.42,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Crowd Props",
+   "name": "crowdscattered",
+   "shape": "Track Props/Props/Props/crowd scattered/crowdscattered.dae",
+   "pos": [
+    66.3476,
+    11.5694,
+    70.4361
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Crowd Props",
+   "name": "crowdscattered",
+   "shape": "Track Props/Props/Props/crowd scattered/crowdscattered.dae",
+   "pos": [
+    -18.2256,
+    11.5694,
+    69.8066
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Crowd Props",
+   "name": "crowdscattered",
+   "shape": "Track Props/Props/Props/crowd scattered/crowdscattered.dae",
+   "pos": [
+    94.07,
+    11.8554,
+    49.1238
+   ],
+   "yawDeg": 87.33,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Crowd Props",
+   "name": "crowdscattered",
+   "shape": "Track Props/Props/Props/crowd scattered/crowdscattered.dae",
+   "pos": [
+    -18.1114,
+    11.5694,
+    -45.5617
+   ],
+   "yawDeg": 27.23,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Crowd Props",
+   "name": "crowdscattered",
+   "shape": "Track Props/Props/Props/crowd scattered/crowdscattered.dae",
+   "pos": [
+    94.7186,
+    11.8554,
+    43.9773
+   ],
+   "yawDeg": -120.25,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    78.9683,
+    0.036,
+    -6.8887
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    78.9683,
+    0.036,
+    -9.4654
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    -20.9992,
+    0.036,
+    43.0922
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    78.9683,
+    0.036,
+    -14.623
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    77.3723,
+    0.036,
+    -17.1871
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    -25.1528,
+    0.036,
+    -13.4992
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    74.7239,
+    0.036,
+    -17.1871
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    -25.1528,
+    0.036,
+    -10.9184
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    -25.1528,
+    0.036,
+    -8.3416
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    -25.1528,
+    0.036,
+    32.7937
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    -19.866,
+    0.036,
+    -16.1017
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    77.5154,
+    0.036,
+    43.9655
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    -22.5043,
+    0.036,
+    -15.1591
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    78.9683,
+    0.036,
+    41.3888
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    78.9683,
+    0.036,
+    38.8079
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    -25.1528,
+    0.036,
+    -5.7546
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    78.9683,
+    0.036,
+    33.667
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    78.9683,
+    0.036,
+    36.2312
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    74.867,
+    0.036,
+    43.572
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    -25.1528,
+    0.036,
+    35.3579
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    -23.6375,
+    0.036,
+    43.0922
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    -25.1528,
+    0.036,
+    37.9346
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    -25.1528,
+    0.036,
+    40.5155
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Floor Panels",
+   "name": "mjlogoblackbanner",
+   "shape": "Track Props/Dumpster/DumpsterBanners/MJLogoBlackBanner.dae",
+   "pos": [
+    78.9683,
+    0.036,
+    -12.0463
+   ],
+   "yawDeg": null,
+   "scaleVec": [
+    1.0,
+    1.5,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Track Officials",
+   "name": "techofficial",
+   "shape": "TechOfficial/TechOfficial.dae",
+   "pos": [
+    -29.1187,
+    0.0237,
+    37.9078
+   ],
+   "yawDeg": -62.65,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Track Officials",
+   "name": "techofficial",
+   "shape": "TechOfficial/TechOfficial.dae",
+   "pos": [
+    -29.8279,
+    0.0237,
+    -11.2885
+   ],
+   "yawDeg": -83.76,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Track Officials",
+   "name": "techofficial",
+   "shape": "TechOfficial/TechOfficial.dae",
+   "pos": [
+    -29.2228,
+    0.0237,
+    -14.5979
+   ],
+   "yawDeg": -83.76,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Track Officials",
+   "name": "techofficial",
+   "shape": "TechOfficial/TechOfficial.dae",
+   "pos": [
+    84.8246,
+    0.0237,
+    42.0838
+   ],
+   "yawDeg": 67.24,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Track Officials",
+   "name": "techofficial",
+   "shape": "TechOfficial/TechOfficial.dae",
+   "pos": [
+    -29.2228,
+    0.0237,
+    36.692
+   ],
+   "yawDeg": -62.65,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Track Officials",
+   "name": "techofficial",
+   "shape": "TechOfficial/TechOfficial.dae",
+   "pos": [
+    86.295,
+    0.0237,
+    34.9898
+   ],
+   "yawDeg": 86.26,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Track Officials",
+   "name": "techofficial",
+   "shape": "TechOfficial/TechOfficial.dae",
+   "pos": [
+    -29.6088,
+    0.0237,
+    -18.53
+   ],
+   "yawDeg": -102.78,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Track Officials",
+   "name": "techofficial",
+   "shape": "TechOfficial/TechOfficial.dae",
+   "pos": [
+    85.1257,
+    0.0237,
+    38.1443
+   ],
+   "yawDeg": 86.26,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Utilities",
+   "name": "utv",
+   "shape": "Track Props/UtilityProps/UTV/UTV.dae",
+   "pos": [
+    85.6482,
+    0.0237,
+    36.6335
+   ],
+   "yawDeg": 79.12,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Venue/Utilities",
+   "name": "utv",
+   "shape": "Track Props/UtilityProps/UTV/UTV.dae",
+   "pos": [
+    -29.4756,
+    0.0237,
+    -13.0195
+   ],
+   "yawDeg": -90.9,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  }
+ ],
+ "bbox": {
+  "props": {
+   "min": [
+    16.7775,
+    0.4623,
+    -9.1777
+   ],
+   "max": [
+    33.8632,
+    1.0137,
+    19.6761
+   ],
+   "size": [
+    17.0857,
+    0.5514,
+    28.8538
+   ],
+   "center": [
+    25.3203,
+    0.738,
+    5.2492
+   ]
+  },
+  "decals": {
+   "min": [
+    -26.6037,
+    -0.0006,
+    -20.1065
+   ],
+   "max": [
+    78.9877,
+    1.797,
+    42.5466
+   ],
+   "size": [
+    105.5914,
+    1.7976,
+    62.6531
+   ],
+   "center": [
+    26.192,
+    0.8982,
+    11.22
+   ]
+  },
+  "propsAndDecals": {
+   "min": [
+    -26.6037,
+    -0.0006,
+    -20.1065
+   ],
+   "max": [
+    78.9877,
+    1.797,
+    42.5466
+   ],
+   "size": [
+    105.5914,
+    1.7976,
+    62.6531
+   ],
+   "center": [
+    26.192,
+    0.8982,
+    11.22
+   ]
+  }
+ },
+ "countsByGroup": {
+  "": {
+   "SimGroup": 15,
+   "SFXEmitter": 6,
+   "TSStatic": 1
+  },
+  "BaseAssets": {
+   "TerrainBlock": 1,
+   "TSStatic": 1,
+   "LevelInfo": 1,
+   "SimGroup": 6
+  },
+  "BaseAssets/Audio": {
+   "SFXEmitter": 16,
+   "SFXSpace": 1
+  },
+  "BaseAssets/CameraBookmarks": {
+   "CameraBookmark": 1
+  },
+  "BaseAssets/PlayerDropPoints": {
+   "SpawnSphere": 1
+  },
+  "BaseAssets/Sky": {},
+  "BaseAssets/Vegetation": {
+   "Forest": 1,
+   "GroundCover": 6
+  },
+  "BaseAssets/Water": {},
+  "Chalk": {
+   "DecalRoad": 31
+  },
+  "Crush Cars": {
+   "BeamNGVehicle": 18
+  },
+  "DragTriggersL": {
+   "BeamNGTrigger": 8
+  },
+  "DragTriggersR": {
+   "BeamNGTrigger": 8
+  },
+  "Left Lane Scoreboard": {
+   "TSStatic": 12
+  },
+  "LevelObjects": {
+   "CloudLayer": 1,
+   "TimeOfDay": 1
+  },
+  "LightStands": {
+   "TSStatic": 36
+  },
+  "Obstacle Props": {
+   "TSStatic": 4
+  },
+  "Obstacles": {},
+  "Ramp Paint": {
+   "DecalRoad": 28
+  },
+  "Right Lane Scoreboard": {
+   "TSStatic": 12
+  },
+  "Track Detail": {
+   "DecalRoad": 95
+  },
+  "Venue": {
+   "SimGroup": 6
+  },
+  "Venue/Crowd Props": {
+   "TSStatic": 20
+  },
+  "Venue/Dumpsters": {},
+  "Venue/Floor Panels": {
+   "TSStatic": 24
+  },
+  "Venue/Lights": {
+   "SpotLight": 6,
+   "PointLight": 34
+  },
+  "Venue/Track Officials": {
+   "TSStatic": 8
+  },
+  "Venue/Utilities": {
+   "TSStatic": 2
+  },
+  "sunSkyGroup": {
+   "ScatterSky": 1
+  }
+ },
+ "generatedBy": "tools/import_track.py (placements from tools/parse_level.py)",
+ "convertedGlb": [
+  {
+   "key": "blankmap_backdrop",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\wmt-tacoma-2026-racing\\BlankMap_Backdrop.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\wmt-tacoma-2026-racing\\props\\blankmap_backdrop.glb",
+   "ok": true,
+   "tris": 14100,
+   "trisBefore": 14100,
+   "sizeM": [
+    4776.013,
+    71.155,
+    4776.012
+   ],
+   "objects": 1,
+   "bytes": 402048,
+   "materials": [
+    "backdrop"
+   ]
+  },
+  {
+   "key": "bm_lightstand2025",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\wmt-tacoma-2026-racing\\BM_LightStand2025.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\wmt-tacoma-2026-racing\\props\\bm_lightstand2025.glb",
+   "ok": true,
+   "tris": 21594,
+   "trisBefore": 21594,
+   "sizeM": [
+    0.801,
+    1.812,
+    2.2
+   ],
+   "objects": 1,
+   "bytes": 916700,
+   "materials": [
+    "BM_LightStand2025",
+    "BM_MJDragLights_off"
+   ]
+  },
+  {
+   "key": "bm_lightstand2025falsestart_l",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\wmt-tacoma-2026-racing\\BM_LightStand2025FalseStart_L.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\wmt-tacoma-2026-racing\\props\\bm_lightstand2025falsestart_l.glb",
+   "ok": true,
+   "tris": 30,
+   "trisBefore": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ],
+   "objects": 1,
+   "bytes": 5704,
+   "materials": [
+    "BM_MJDragLights"
+   ]
+  },
+  {
+   "key": "bm_lightstand2025falsestart_r",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\wmt-tacoma-2026-racing\\BM_LightStand2025FalseStart_R.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\wmt-tacoma-2026-racing\\props\\bm_lightstand2025falsestart_r.glb",
+   "ok": true,
+   "tris": 30,
+   "trisBefore": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ],
+   "objects": 1,
+   "bytes": 5704,
+   "materials": [
+    "BM_MJDragLights"
+   ]
+  },
+  {
+   "key": "bm_lightstand2025prestage_l",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\wmt-tacoma-2026-racing\\BM_LightStand2025PreStage_L.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\wmt-tacoma-2026-racing\\props\\bm_lightstand2025prestage_l.glb",
+   "ok": true,
+   "tris": 10,
+   "trisBefore": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ],
+   "objects": 1,
+   "bytes": 3548,
+   "materials": [
+    "BM_MJDragLights"
+   ]
+  },
+  {
+   "key": "bm_lightstand2025prestage_r",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\wmt-tacoma-2026-racing\\BM_LightStand2025PreStage_R.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\wmt-tacoma-2026-racing\\props\\bm_lightstand2025prestage_r.glb",
+   "ok": true,
+   "tris": 10,
+   "trisBefore": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ],
+   "objects": 1,
+   "bytes": 3552,
+   "materials": [
+    "BM_MJDragLights"
+   ]
+  },
+  {
+   "key": "bm_lightstand2025stage_l",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\wmt-tacoma-2026-racing\\BM_LightStand2025Stage_L.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\wmt-tacoma-2026-racing\\props\\bm_lightstand2025stage_l.glb",
+   "ok": true,
+   "tris": 10,
+   "trisBefore": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ],
+   "objects": 1,
+   "bytes": 3548,
+   "materials": [
+    "BM_MJDragLights"
+   ]
+  },
+  {
+   "key": "bm_lightstand2025stage_r",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\wmt-tacoma-2026-racing\\BM_LightStand2025Stage_R.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\wmt-tacoma-2026-racing\\props\\bm_lightstand2025stage_r.glb",
+   "ok": true,
+   "tris": 10,
+   "trisBefore": 10,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.261
+   ],
+   "objects": 1,
+   "bytes": 3548,
+   "materials": [
+    "BM_MJDragLights"
+   ]
+  },
+  {
+   "key": "bm_lightstand2025start_l",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\wmt-tacoma-2026-racing\\BM_LightStand2025Start_L.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\wmt-tacoma-2026-racing\\props\\bm_lightstand2025start_l.glb",
+   "ok": true,
+   "tris": 30,
+   "trisBefore": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ],
+   "objects": 1,
+   "bytes": 5696,
+   "materials": [
+    "BM_MJDragLights"
+   ]
+  },
+  {
+   "key": "bm_lightstand2025start_r",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\wmt-tacoma-2026-racing\\BM_LightStand2025Start_R.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\wmt-tacoma-2026-racing\\props\\bm_lightstand2025start_r.glb",
+   "ok": true,
+   "tris": 30,
+   "trisBefore": 30,
+   "sizeM": [
+    0.0,
+    0.261,
+    0.913
+   ],
+   "objects": 1,
+   "bytes": 5700,
+   "materials": [
+    "BM_MJDragLights"
+   ]
+  },
+  {
+   "key": "mjlogoblackbanner",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\wmt-tacoma-2026-racing\\MJLogoBlackBanner.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\wmt-tacoma-2026-racing\\props\\mjlogoblackbanner.glb",
+   "ok": true,
+   "tris": 4,
+   "trisBefore": 4,
+   "sizeM": [
+    0.01,
+    1.73,
+    5.317
+   ],
+   "objects": 1,
+   "bytes": 2212,
+   "materials": [
+    "DumpsterBanners"
+   ]
+  },
+  {
+   "key": "techofficial",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\wmt-tacoma-2026-racing\\TechOfficial.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\wmt-tacoma-2026-racing\\props\\techofficial.glb",
+   "ok": true,
+   "tris": 5902,
+   "trisBefore": 5902,
+   "sizeM": [
+    0.75,
+    2.018,
+    0.563
+   ],
+   "objects": 1,
+   "bytes": 235320,
+   "materials": [
+    "TechOfficial"
+   ]
+  },
+  {
+   "key": "utv",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\wmt-tacoma-2026-racing\\UTV.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\wmt-tacoma-2026-racing\\props\\utv.glb",
+   "ok": true,
+   "tris": 8239,
+   "trisBefore": 8239,
+   "sizeM": [
+    1.818,
+    2.078,
+    3.278
+   ],
+   "objects": 1,
+   "bytes": 286616,
+   "materials": [
+    "Ve_WorkUTV.mo"
+   ]
+  }
+ ],
+ "propsNote": "converted props carry a `url` (this track's props/ folder) and a `rot3` 3x3 rotation in the three.js frame plus a `scaleVec` when the level scales them non-uniformly; `collide` says whether the arena should build static colliders from the mesh; `levelHidden` means the level itself does NOT draw that placement \u2014 either the TSStatic carries hidden:true or it sits in a SimGroup the author named for the job (`hidden`, `hidden/Blocks`, ...), and `hiddenGroup` records that path; it is not part of the level's art (the level's sculpted dirt supersedes it), so it is neither drawn nor collided"
+}

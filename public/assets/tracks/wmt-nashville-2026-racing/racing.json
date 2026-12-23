@@ -1,0 +1,489 @@
+{
+ "id": "wmt-nashville-2026-racing",
+ "lanes": [
+  {
+   "index": 0,
+   "side": "left",
+   "waypoints": [
+    [
+     -23.5,
+     -28.0
+    ],
+    [
+     -23.5,
+     -26.0
+    ],
+    [
+     -23.5,
+     -24.0
+    ],
+    [
+     -23.5,
+     -22.0
+    ],
+    [
+     -23.5,
+     -20.0
+    ],
+    [
+     -23.5,
+     -18.0
+    ],
+    [
+     -23.5,
+     -16.0
+    ],
+    [
+     -23.5,
+     -14.0
+    ],
+    [
+     -23.5,
+     -12.0
+    ],
+    [
+     -23.5,
+     -10.0
+    ],
+    [
+     -23.5,
+     -8.0
+    ],
+    [
+     -23.5,
+     -6.0
+    ],
+    [
+     -23.5,
+     -4.0
+    ],
+    [
+     -23.5,
+     -2.0
+    ],
+    [
+     -23.5,
+     0.0
+    ],
+    [
+     -23.5,
+     2.0
+    ],
+    [
+     -23.5,
+     4.0
+    ],
+    [
+     -23.5,
+     6.0
+    ],
+    [
+     -23.5,
+     8.0
+    ],
+    [
+     -23.5,
+     10.0
+    ],
+    [
+     -23.5,
+     12.0
+    ],
+    [
+     -23.5,
+     14.0
+    ],
+    [
+     -23.5,
+     16.0
+    ],
+    [
+     -23.5,
+     18.0
+    ],
+    [
+     -23.5,
+     20.0
+    ]
+   ],
+   "start": [
+    -23.5,
+    -28.0,
+    0.0
+   ],
+   "gateHeadingDeg": 0.0,
+   "finish": [
+    -23.5,
+    20.0
+   ],
+   "length": 48.0,
+   "closed": false,
+   "width": 6.0
+  },
+  {
+   "index": 1,
+   "side": "right",
+   "waypoints": [
+    [
+     -17.5,
+     -28.0
+    ],
+    [
+     -17.5,
+     -26.0
+    ],
+    [
+     -17.5,
+     -24.0
+    ],
+    [
+     -17.5,
+     -22.0
+    ],
+    [
+     -17.5,
+     -20.0
+    ],
+    [
+     -17.5,
+     -18.0
+    ],
+    [
+     -17.5,
+     -16.0
+    ],
+    [
+     -17.5,
+     -14.0
+    ],
+    [
+     -17.5,
+     -12.0
+    ],
+    [
+     -17.5,
+     -10.0
+    ],
+    [
+     -17.5,
+     -8.0
+    ],
+    [
+     -17.5,
+     -6.0
+    ],
+    [
+     -17.5,
+     -4.0
+    ],
+    [
+     -17.5,
+     -2.0
+    ],
+    [
+     -17.5,
+     0.0
+    ],
+    [
+     -17.5,
+     2.0
+    ],
+    [
+     -17.5,
+     4.0
+    ],
+    [
+     -17.5,
+     6.0
+    ],
+    [
+     -17.5,
+     8.0
+    ],
+    [
+     -17.5,
+     10.0
+    ],
+    [
+     -17.5,
+     12.0
+    ],
+    [
+     -17.5,
+     14.0
+    ],
+    [
+     -17.5,
+     16.0
+    ],
+    [
+     -17.5,
+     18.0
+    ],
+    [
+     -17.5,
+     20.0
+    ]
+   ],
+   "start": [
+    -17.5,
+    -28.0,
+    0.0
+   ],
+   "gateHeadingDeg": 0.0,
+   "finish": [
+    -17.5,
+    20.0
+   ],
+   "length": 48.0,
+   "closed": false,
+   "width": 6.0
+  }
+ ],
+ "startLine": {
+  "a": [
+   -23.5,
+   -30.5
+  ],
+  "b": [
+   -17.5,
+   -30.5
+  ],
+  "headingDeg": 0.0,
+  "width": 16.0,
+  "laneWidth": 6.0,
+  "depthM": 1.0,
+  "from": [
+   "authored"
+  ],
+  "note": "the level's own startTrigL/R gate line, unchanged"
+ },
+ "finishLine": {
+  "a": [
+   -23.5,
+   20.0
+  ],
+  "b": [
+   -17.5,
+   20.0
+  ],
+  "headingDeg": 0.0,
+  "width": 16.0,
+  "laneWidth": 6.0,
+  "depthM": 1.0,
+  "note": "authored finish line: a separate line from the start, on the same circuit, facing the way the lanes arrive at it"
+ },
+ "lapLength": 48.0,
+ "laps": 1,
+ "raceDistance": 48.0,
+ "spawns": [
+  {
+   "lane": 0,
+   "x": -23.5,
+   "z": -28.0,
+   "headingDeg": 0.0,
+   "gateHeadingDeg": 0.0
+  },
+  {
+   "lane": 1,
+   "x": -17.5,
+   "z": -28.0,
+   "headingDeg": 0.0,
+   "gateHeadingDeg": 0.0
+  }
+ ],
+ "method": "authored",
+ "route": "WMTNashville2026R: the derived loop could not be driven - the AI oscillated s 11 -> 41 -> 12 -> 39 m, rolled over at t 22 s (upY 0.0), respotted, and never finished a 68.5 m lap in 40 s. Its lanes kinked to 0.64 m radius. Authored as a sprint on the wide flat apron WEST of the ramp complex: north along z from (-20.5, -28) to (-20.5, 20), lanes at x = -23.5 and x = -17.5, 48 m, dead flat (climb 0.000, cross-slope 0.000), 5.9-7.8 m clear of every prop. The finish line is 4.5 m inside the heightmap edge: a longer sprint put it 1.5 m from the rim, where the AI reached z 22.2 of 23.5, stopped, reversed and never crossed.",
+ "verify": {
+  "lane0": {
+   "waypoints": 25,
+   "lengthM": 48.0,
+   "terrainMinM": 0.0,
+   "terrainMaxM": 0.0,
+   "maxGrade": 0.0,
+   "minClearanceM": 7.84,
+   "offDirt": 0,
+   "minRadiusM": 999.0,
+   "levelGates": {
+    "L.start": null,
+    "L.cp1": [
+     -23.5,
+     -4.19
+    ],
+    "L.cp2": null,
+    "L.cp3": null,
+    "R.start": null,
+    "R.cp1": null,
+    "R.cp2": [
+     -23.5,
+     -4.1
+    ],
+    "R.cp3": null
+   }
+  },
+  "lane1": {
+   "waypoints": 25,
+   "lengthM": 48.0,
+   "terrainMinM": 0.0,
+   "terrainMaxM": 0.0,
+   "maxGrade": 0.0,
+   "minClearanceM": 5.89,
+   "offDirt": 0,
+   "minRadiusM": 999.0,
+   "levelGates": {
+    "L.start": null,
+    "L.cp1": [
+     -17.5,
+     -4.19
+    ],
+    "L.cp2": null,
+    "L.cp3": null,
+    "R.start": null,
+    "R.cp1": null,
+    "R.cp2": [
+     -17.5,
+     -4.1
+    ],
+    "R.cp3": null
+   }
+  },
+  "laneSeparationM": {
+   "min": 6.0,
+   "med": 6.0,
+   "max": 6.0
+  },
+  "minRadiusTarget": 8.0,
+  "truckLockRadiusM": 5.32,
+  "gradeProfile": {
+   "lane0": {
+    "climbGrade": 0.0,
+    "descentGrade": 0.0,
+    "crossSlopeMax": 0.0,
+    "bankClimbGrade": 0.0,
+    "bankDescentGrade": 0.0,
+    "bankCrossSlopeMax": 0.0,
+    "bankPeakHeightM": 0.0,
+    "bankNote": "the part of the lane more than 3.0 m above the field (the raised bank)"
+   },
+   "lane1": {
+    "climbGrade": 0.0,
+    "descentGrade": 0.0,
+    "crossSlopeMax": 0.0,
+    "bankClimbGrade": 0.0,
+    "bankDescentGrade": 0.0,
+    "bankCrossSlopeMax": 0.0,
+    "bankPeakHeightM": 0.0,
+    "bankNote": "the part of the lane more than 3.0 m above the field (the raised bank)"
+   }
+  }
+ },
+ "laneSeparationM": 6.0,
+ "generatedBy": "tools/build_race_lanes.py",
+ "methodNote": "lanes AUTHORED by hand (tools/build_race_lanes.py) as a Monster Jam two-lane one-lap sprint: ONE course, laid from its grid pose as straight runs and turns of an explicit radius, and the two lanes are that centreline shifted sideways along its own normal by 3.0 m either side, so the trucks race wheel to wheel the whole way round and the inner lane's corners keep an authored radius. Each lane is an OPEN path from the start line to a SEPARATE finish line; the drivable dirt, the grades, the corner radii and the prop clearance are measured back into verify. tools/import_track.py will not replace a layout whose method is 'authored', so a re-import cannot undo this route.",
+ "source": "WMTNashville2026R",
+ "convention": {
+  "frame": "three.js plan: [x, z] with x right and z toward the viewer (BeamNG y = -z)",
+  "headingDeg": "the ENGINE's yaw, i.e. three.js Object3D.rotation.y in degrees, which is what src/racing.ts headingOf() returns: 0 = +Z, 90 = +X, 180 = -Z, 270 = -X, forward = (sin h, 0, cos h) because the truck's forward axis is its local +Z",
+  "start": "[x, z, headingDeg] = the grid pose: headings equal to rotation.y, so Euler(0, heading*PI/180, 0) faces the truck down the lane",
+  "waypoints": "OPEN lane, one lap: waypoints[0] is the grid pose on the start line and the last point is the finish line. `lanes[].closed` is false and src/racing.ts honours it, so no closing segment is invented",
+  "finish": "the lane's own last waypoint (where it crosses finishLine); the start line and the finish line are two different places on the course",
+  "width": "startLine/finishLine `width` is the drawn span a->b in metres (a crossing plane built with half = width/2 therefore spans both lanes); `laneWidth` is one lane's width at the line"
+ },
+ "gates": {
+  "L": {
+   "start": {
+    "name": "startTrigL",
+    "centre": [
+     22.99,
+     -23.78
+    ],
+    "halfExtents": [
+     0.55,
+     3.01
+    ]
+   },
+   "checkpoints": [
+    {
+     "name": "checkpoint1L",
+     "centre": [
+      -18.75,
+      -4.19
+     ]
+    },
+    {
+     "name": "checkpoint2L",
+     "centre": [
+      38.5,
+      -4.36
+     ]
+    },
+    {
+     "name": "checkpoint3L",
+     "centre": [
+      24.7,
+      -15.9
+     ]
+    }
+   ],
+   "finishBeam": {
+    "name": "finishTrigL",
+    "centre": [
+     9.32,
+     -11.13
+    ],
+    "halfExtents": [
+     0.3,
+     15.0
+    ]
+   }
+  },
+  "R": {
+   "start": {
+    "name": "startTrigR",
+    "centre": [
+     -2.67,
+     15.37
+    ],
+    "halfExtents": [
+     0.52,
+     3.0
+    ]
+   },
+   "checkpoints": [
+    {
+     "name": "checkpoint1R",
+     "centre": [
+      38.5,
+      -4.43
+     ]
+    },
+    {
+     "name": "checkpoint2R",
+     "centre": [
+      -18.81,
+      -4.1
+     ]
+    },
+    {
+     "name": "checkpoint3R",
+     "centre": [
+      -4.4,
+      9.06
+     ]
+    }
+   ],
+   "finishBeam": {
+    "name": "finishTrigR",
+    "centre": [
+     9.21,
+     3.45
+    ],
+    "halfExtents": [
+     0.25,
+     15.0
+    ]
+   }
+  }
+ },
+ "laneMode": "offset: one centreline, two lanes side by side"
+}

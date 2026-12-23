@@ -1,0 +1,446 @@
+{
+ "frame": "beamng_xyz_zup -> three_xyz_yup: (x, z, -y)",
+ "floorElevation": 40.0,
+ "floorSource": "cli --floor",
+ "yawConvention": "Torque rotationMatrix is row-major; row0 = world image of local +X (the long axis of the MJTrackPropPack meshes). yawDeg = degrees(atan2(row0.y, row0.x)) in BeamNG XY, which equals three.js rotation.y under the (x, z, -y) mapping (positive yaw turns +X toward BeamNG +Y = three -Z). Missing/identity matrix -> 0.",
+ "source": {
+  "zip": "WMT Albequerque 2026 Racing.zip",
+  "level": "WMTAlbequerque2026R",
+  "groupPrefix": "levels/WMTAlbequerque2026R/main/MissionGroup/"
+ },
+ "count": 8,
+ "byModel": {
+  "CookiesCrushCars": 6,
+  "simple_traffic": 2
+ },
+ "heroCount": 0,
+ "vehicles": [
+  {
+   "pos": [
+    28.6146,
+    0.6352,
+    42.5867
+   ],
+   "yawDeg": 180.0,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.01,
+    0.38,
+    0.41
+   ],
+   "idx": 0,
+   "name": "Van 1",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.0999,
+    0.65,
+    0.6726
+   ],
+   "colorRaw": [
+    0.01,
+    0.38,
+    0.41,
+    1.0
+   ],
+   "forward": [
+    -1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    24.3965,
+    0.6352,
+    42.606
+   ],
+   "yawDeg": 180.0,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.01,
+    0.38,
+    0.41
+   ],
+   "idx": 1,
+   "name": "Van 2",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.0999,
+    0.65,
+    0.6726
+   ],
+   "colorRaw": [
+    0.01,
+    0.38,
+    0.41,
+    1.0
+   ],
+   "forward": [
+    -1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    26.517,
+    0.139,
+    41.5739
+   ],
+   "yawDeg": 180.0,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.01,
+    0.38,
+    0.41
+   ],
+   "idx": 2,
+   "name": "Bus",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.0999,
+    0.65,
+    0.6726
+   ],
+   "colorRaw": [
+    0.01,
+    0.38,
+    0.41,
+    1.0
+   ],
+   "forward": [
+    -1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    2.2506,
+    0.299,
+    51.3785
+   ],
+   "yawDeg": -0.03,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.14,
+    0.11,
+    0.29
+   ],
+   "idx": 3,
+   "name": "Car 1",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.41,
+    0.3656,
+    0.5749
+   ],
+   "colorRaw": [
+    0.14,
+    0.11,
+    0.29,
+    1.0
+   ],
+   "forward": [
+    0.9999,
+    -0.0005,
+    -0.0151
+   ]
+  },
+  {
+   "pos": [
+    20.8918,
+    0.299,
+    34.4367
+   ],
+   "yawDeg": 180.0,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.01,
+    0.38,
+    0.41
+   ],
+   "idx": 4,
+   "name": "Car 2",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.0999,
+    0.65,
+    0.6726
+   ],
+   "colorRaw": [
+    0.01,
+    0.38,
+    0.41,
+    1.0
+   ],
+   "forward": [
+    -1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    23.1165,
+    0.6234,
+    42.5794
+   ],
+   "yawDeg": 180.0,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.14,
+    0.11,
+    0.29
+   ],
+   "idx": 5,
+   "name": "Car 3",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.41,
+    0.3656,
+    0.5749
+   ],
+   "colorRaw": [
+    0.14,
+    0.11,
+    0.29,
+    1.0
+   ],
+   "forward": [
+    -0.5928,
+    0.0,
+    -0.8053
+   ]
+  },
+  {
+   "pos": [
+    -15.073,
+    0.0594,
+    42.9172
+   ],
+   "yawDeg": -0.03,
+   "model": "simple_traffic",
+   "color": [
+    0.14,
+    0.11,
+    0.29
+   ],
+   "idx": 6,
+   "name": "Car 4",
+   "hero": false,
+   "variant": "suspension_F_strut",
+   "palette": [
+    [
+     0.663,
+     0.594,
+     0.533
+    ],
+    [
+     0.663,
+     0.594,
+     0.533
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.41,
+    0.3656,
+    0.5749
+   ],
+   "colorRaw": [
+    0.14,
+    0.11,
+    0.29,
+    1.0
+   ],
+   "forward": [
+    0.9999,
+    -0.0005,
+    -0.0151
+   ]
+  },
+  {
+   "pos": [
+    38.185,
+    0.0594,
+    42.9602
+   ],
+   "yawDeg": -0.03,
+   "model": "simple_traffic",
+   "color": [
+    0.14,
+    0.11,
+    0.29
+   ],
+   "idx": 7,
+   "name": "Car 5",
+   "hero": false,
+   "variant": "suspension_F_strut",
+   "palette": [
+    [
+     0.663,
+     0.594,
+     0.533
+    ],
+    [
+     0.663,
+     0.594,
+     0.533
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.41,
+    0.3656,
+    0.5749
+   ],
+   "colorRaw": [
+    0.14,
+    0.11,
+    0.29,
+    1.0
+   ],
+   "forward": [
+    0.9999,
+    -0.0005,
+    -0.0151
+   ]
+  }
+ ],
+ "bbox": {
+  "min": [
+   -15.073,
+   0.0594,
+   34.4367
+  ],
+  "max": [
+   38.185,
+   0.6352,
+   51.3785
+  ],
+  "size": [
+   53.2581,
+   0.5758,
+   16.9417
+  ],
+  "center": [
+   11.556,
+   0.3473,
+   42.9076
+  ]
+ },
+ "bboxPropsAndVehicles": {
+  "min": [
+   -15.073,
+   0.0594,
+   34.4367
+  ],
+  "max": [
+   38.185,
+   0.6352,
+   51.3785
+  ],
+  "size": [
+   53.2581,
+   0.5758,
+   16.9417
+  ],
+  "center": [
+   11.556,
+   0.3473,
+   42.9076
+  ]
+ },
+ "bboxProps": null,
+ "notes": [
+  "'pos' is the authored BeamNG origin with the 40.0000 m floor elevation subtracted, so y is height above the dirt plane and NOT necessarily 0 (cars sit up to ~1.1 m above it on the banks). The converted crush-car GLBs have their base at y = 0, so use y = 0 (or sample the terrain) if the base is already at ground level.",
+  "'color' is the authored BeamNG paint (linear RGB, 0..1 clamped); 'colorSrgb' is the sRGB-encoded equivalent for direct use as a three.js material color.",
+  "'hero' marks non-wreck vehicles; skip those when instancing crush cars. Nothing in this level is tagged hero (all 4 are simple_traffic, MonsterTruckAssets is empty).",
+  "'idx' is the 0-based order in SpawnedVehicles/items.level.json."
+ ]
+}

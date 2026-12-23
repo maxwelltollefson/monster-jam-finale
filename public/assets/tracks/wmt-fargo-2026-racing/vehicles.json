@@ -1,0 +1,1219 @@
+{
+ "frame": "beamng_xyz_zup -> three_xyz_yup: (x, z, -y)",
+ "floorElevation": 40.0,
+ "floorSource": "cli --floor",
+ "yawConvention": "Torque rotationMatrix is row-major; row0 = world image of local +X (the long axis of the MJTrackPropPack meshes). yawDeg = degrees(atan2(row0.y, row0.x)) in BeamNG XY, which equals three.js rotation.y under the (x, z, -y) mapping (positive yaw turns +X toward BeamNG +Y = three -Z). Missing/identity matrix -> 0.",
+ "source": {
+  "zip": "WMT Fargo 2026 Racing.zip",
+  "level": "WMTFargo2026R",
+  "groupPrefix": "levels/WMTFargo2026R/main/MissionGroup/"
+ },
+ "count": 24,
+ "byModel": {
+  "CookiesCrushCars": 17,
+  "simple_traffic": 7
+ },
+ "heroCount": 0,
+ "vehicles": [
+  {
+   "pos": [
+    51.9695,
+    1.989,
+    11.1914
+   ],
+   "yawDeg": 90.0,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.14,
+    0.11,
+    0.29
+   ],
+   "idx": 0,
+   "name": "Van 3",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.41,
+    0.3656,
+    0.5749
+   ],
+   "colorRaw": [
+    0.14,
+    0.11,
+    0.29,
+    1.0
+   ],
+   "forward": [
+    0.0,
+    0.9999,
+    0.0162
+   ]
+  },
+  {
+   "pos": [
+    20.0274,
+    1.5782,
+    8.0258
+   ],
+   "yawDeg": 90.0,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.01,
+    0.38,
+    0.41
+   ],
+   "idx": 1,
+   "name": "Van 2",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.0999,
+    0.65,
+    0.6726
+   ],
+   "colorRaw": [
+    0.01,
+    0.38,
+    0.41,
+    1.0
+   ],
+   "forward": [
+    0.0,
+    0.9999,
+    0.0162
+   ]
+  },
+  {
+   "pos": [
+    13.7008,
+    1.5782,
+    7.1152
+   ],
+   "yawDeg": -90.0,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.01,
+    0.38,
+    0.41
+   ],
+   "idx": 2,
+   "name": "Van 1",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.0999,
+    0.65,
+    0.6726
+   ],
+   "colorRaw": [
+    0.01,
+    0.38,
+    0.41,
+    1.0
+   ],
+   "forward": [
+    0.0,
+    -0.9999,
+    -0.0162
+   ]
+  },
+  {
+   "pos": [
+    14.1709,
+    1.486,
+    4.8666
+   ],
+   "yawDeg": -90.0,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.0078,
+    0.3843,
+    0.4118
+   ],
+   "idx": 3,
+   "name": "Bus 1",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.0846,
+    0.6533,
+    0.674
+   ],
+   "colorRaw": [
+    0.0078,
+    0.3843,
+    0.4118,
+    1.0
+   ],
+   "forward": [
+    0.0,
+    -0.9999,
+    -0.0167
+   ]
+  },
+  {
+   "pos": [
+    47.1654,
+    1.5528,
+    6.4499
+   ],
+   "yawDeg": 180.0,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.1373,
+    0.1098,
+    0.2902
+   ],
+   "idx": 4,
+   "name": "Bus 2",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.4063,
+    0.3652,
+    0.5751
+   ],
+   "colorRaw": [
+    0.1373,
+    0.1098,
+    0.2902,
+    1.0
+   ],
+   "forward": [
+    -1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    44.5738,
+    1.5528,
+    6.4499
+   ],
+   "yawDeg": 180.0,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.1373,
+    0.1098,
+    0.2902
+   ],
+   "idx": 5,
+   "name": "Bus 3",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.4063,
+    0.3652,
+    0.5751
+   ],
+   "colorRaw": [
+    0.1373,
+    0.1098,
+    0.2902,
+    1.0
+   ],
+   "forward": [
+    -1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    20.3377,
+    1.8745,
+    10.0762
+   ],
+   "yawDeg": 90.0,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.0078,
+    0.3843,
+    0.4118
+   ],
+   "idx": 6,
+   "name": "Car 1",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.0846,
+    0.6533,
+    0.674
+   ],
+   "colorRaw": [
+    0.0078,
+    0.3843,
+    0.4118,
+    1.0
+   ],
+   "forward": [
+    0.0,
+    1.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    19.5231,
+    2.8756,
+    51.5627
+   ],
+   "yawDeg": 180.0,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.14,
+    0.11,
+    0.29
+   ],
+   "idx": 7,
+   "name": "Car 2",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.41,
+    0.3656,
+    0.5749
+   ],
+   "colorRaw": [
+    0.14,
+    0.11,
+    0.29,
+    1.0
+   ],
+   "forward": [
+    0.0,
+    0.0,
+    -1.0
+   ]
+  },
+  {
+   "pos": [
+    19.5231,
+    2.1107,
+    52.0021
+   ],
+   "yawDeg": 135.0,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.14,
+    0.11,
+    0.29
+   ],
+   "idx": 8,
+   "name": "Car 3",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.41,
+    0.3656,
+    0.5749
+   ],
+   "colorRaw": [
+    0.14,
+    0.11,
+    0.29,
+    1.0
+   ],
+   "forward": [
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "pos": [
+    52.1214,
+    2.123,
+    13.1726
+   ],
+   "yawDeg": 90.02,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.14,
+    0.11,
+    0.29
+   ],
+   "idx": 9,
+   "name": "Car 4",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.41,
+    0.3656,
+    0.5749
+   ],
+   "colorRaw": [
+    0.14,
+    0.11,
+    0.29,
+    1.0
+   ],
+   "forward": [
+    -0.0004,
+    0.9999,
+    0.0166
+   ]
+  },
+  {
+   "pos": [
+    52.1214,
+    2.169,
+    8.9918
+   ],
+   "yawDeg": 90.02,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.14,
+    0.11,
+    0.29
+   ],
+   "idx": 10,
+   "name": "Car 5",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.41,
+    0.3656,
+    0.5749
+   ],
+   "colorRaw": [
+    0.14,
+    0.11,
+    0.29,
+    1.0
+   ],
+   "forward": [
+    -0.0004,
+    0.9999,
+    0.0166
+   ]
+  },
+  {
+   "pos": [
+    45.9428,
+    3.0016,
+    4.8072
+   ],
+   "yawDeg": 90.02,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.14,
+    0.11,
+    0.29
+   ],
+   "idx": 11,
+   "name": "Car 6",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.41,
+    0.3656,
+    0.5749
+   ],
+   "colorRaw": [
+    0.14,
+    0.11,
+    0.29,
+    1.0
+   ],
+   "forward": [
+    -0.0004,
+    0.9775,
+    -0.2108
+   ]
+  },
+  {
+   "pos": [
+    45.9428,
+    2.787,
+    11.3308
+   ],
+   "yawDeg": 180.0,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.14,
+    0.11,
+    0.29
+   ],
+   "idx": 12,
+   "name": "Car 7",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.41,
+    0.3656,
+    0.5749
+   ],
+   "colorRaw": [
+    0.14,
+    0.11,
+    0.29,
+    1.0
+   ],
+   "forward": [
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "pos": [
+    52.1214,
+    2.169,
+    27.7861
+   ],
+   "yawDeg": 90.02,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.14,
+    0.11,
+    0.29
+   ],
+   "idx": 13,
+   "name": "Car 8",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.41,
+    0.3656,
+    0.5749
+   ],
+   "colorRaw": [
+    0.14,
+    0.11,
+    0.29,
+    1.0
+   ],
+   "forward": [
+    -0.0004,
+    0.9999,
+    0.0166
+   ]
+  },
+  {
+   "pos": [
+    52.1214,
+    2.169,
+    29.7866
+   ],
+   "yawDeg": 90.02,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.14,
+    0.11,
+    0.29
+   ],
+   "idx": 14,
+   "name": "Car 9",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.41,
+    0.3656,
+    0.5749
+   ],
+   "colorRaw": [
+    0.14,
+    0.11,
+    0.29,
+    1.0
+   ],
+   "forward": [
+    -0.0004,
+    0.9999,
+    0.0166
+   ]
+  },
+  {
+   "pos": [
+    13.9658,
+    1.984,
+    2.7404
+   ],
+   "yawDeg": -90.0,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.01,
+    0.38,
+    0.41
+   ],
+   "idx": 15,
+   "name": "Car 10",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.0999,
+    0.65,
+    0.6726
+   ],
+   "colorRaw": [
+    0.01,
+    0.38,
+    0.41,
+    1.0
+   ],
+   "forward": [
+    0.0,
+    -1.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    19.8633,
+    1.984,
+    3.4283
+   ],
+   "yawDeg": 90.0,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.0078,
+    0.3843,
+    0.4118
+   ],
+   "idx": 16,
+   "name": "Car 11",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.0846,
+    0.6533,
+    0.674
+   ],
+   "colorRaw": [
+    0.0078,
+    0.3843,
+    0.4118,
+    1.0
+   ],
+   "forward": [
+    0.0,
+    1.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    21.1103,
+    1.5244,
+    -9.257
+   ],
+   "yawDeg": 45.0,
+   "model": "simple_traffic",
+   "color": [
+    0.14,
+    0.11,
+    0.29
+   ],
+   "idx": 17,
+   "name": "Car 12",
+   "hero": false,
+   "variant": "fullsize_trim",
+   "palette": [
+    [
+     0.83,
+     0.83,
+     0.83
+    ],
+    [
+     0.83,
+     0.83,
+     0.83
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.41,
+    0.3656,
+    0.5749
+   ],
+   "colorRaw": [
+    0.14,
+    0.11,
+    0.29,
+    1.0
+   ],
+   "forward": [
+    0.7071,
+    0.7071,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    44.1105,
+    1.5244,
+    53.5589
+   ],
+   "yawDeg": -90.0,
+   "model": "simple_traffic",
+   "color": [
+    0.01,
+    0.38,
+    0.41
+   ],
+   "idx": 18,
+   "name": "Car 13",
+   "hero": false,
+   "variant": "fullsize_trim",
+   "palette": [
+    [
+     0.83,
+     0.83,
+     0.83
+    ],
+    [
+     0.83,
+     0.83,
+     0.83
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.0999,
+    0.65,
+    0.6726
+   ],
+   "colorRaw": [
+    0.01,
+    0.38,
+    0.41,
+    1.0
+   ],
+   "forward": [
+    0.0,
+    -1.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    52.7154,
+    1.5244,
+    51.1761
+   ],
+   "yawDeg": 134.41,
+   "model": "simple_traffic",
+   "color": [
+    0.01,
+    0.38,
+    0.41
+   ],
+   "idx": 19,
+   "name": "Car 14",
+   "hero": false,
+   "variant": "fullsize_trim",
+   "palette": [
+    [
+     0.83,
+     0.83,
+     0.83
+    ],
+    [
+     0.83,
+     0.83,
+     0.83
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.0999,
+    0.65,
+    0.6726
+   ],
+   "colorRaw": [
+    0.01,
+    0.38,
+    0.41,
+    1.0
+   ],
+   "forward": [
+    -0.6997,
+    0.7144,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    44.4333,
+    1.5244,
+    -8.7855
+   ],
+   "yawDeg": -45.0,
+   "model": "simple_traffic",
+   "color": [
+    0.01,
+    0.38,
+    0.41
+   ],
+   "idx": 20,
+   "name": "Car 15",
+   "hero": false,
+   "variant": "fullsize_trim",
+   "palette": [
+    [
+     0.83,
+     0.83,
+     0.83
+    ],
+    [
+     0.83,
+     0.83,
+     0.83
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.0999,
+    0.65,
+    0.6726
+   ],
+   "colorRaw": [
+    0.01,
+    0.38,
+    0.41,
+    1.0
+   ],
+   "forward": [
+    0.7071,
+    -0.7071,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    52.9243,
+    1.5244,
+    -9.2666
+   ],
+   "yawDeg": 45.0,
+   "model": "simple_traffic",
+   "color": [
+    0.01,
+    0.38,
+    0.41
+   ],
+   "idx": 21,
+   "name": "Car 16",
+   "hero": false,
+   "variant": "fullsize_trim",
+   "palette": [
+    [
+     0.83,
+     0.83,
+     0.83
+    ],
+    [
+     0.83,
+     0.83,
+     0.83
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.0999,
+    0.65,
+    0.6726
+   ],
+   "colorRaw": [
+    0.01,
+    0.38,
+    0.41,
+    1.0
+   ],
+   "forward": [
+    0.7071,
+    0.7071,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    12.0751,
+    1.5244,
+    51.6906
+   ],
+   "yawDeg": -135.59,
+   "model": "simple_traffic",
+   "color": [
+    0.14,
+    0.11,
+    0.29
+   ],
+   "idx": 22,
+   "name": "Car 17",
+   "hero": false,
+   "variant": "fullsize_trim",
+   "palette": [
+    [
+     0.83,
+     0.83,
+     0.83
+    ],
+    [
+     0.83,
+     0.83,
+     0.83
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.41,
+    0.3656,
+    0.5749
+   ],
+   "colorRaw": [
+    0.14,
+    0.11,
+    0.29,
+    1.0
+   ],
+   "forward": [
+    -0.7144,
+    -0.6997,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    12.6551,
+    1.5244,
+    -8.7998
+   ],
+   "yawDeg": -45.0,
+   "model": "simple_traffic",
+   "color": [
+    0.14,
+    0.11,
+    0.29
+   ],
+   "idx": 23,
+   "name": "Car 18",
+   "hero": false,
+   "variant": "fullsize_trim",
+   "palette": [
+    [
+     0.83,
+     0.83,
+     0.83
+    ],
+    [
+     0.83,
+     0.83,
+     0.83
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.41,
+    0.3656,
+    0.5749
+   ],
+   "colorRaw": [
+    0.14,
+    0.11,
+    0.29,
+    1.0
+   ],
+   "forward": [
+    0.7071,
+    -0.7071,
+    0.0
+   ]
+  }
+ ],
+ "bbox": {
+  "min": [
+   12.0751,
+   1.486,
+   -9.2666
+  ],
+  "max": [
+   52.9243,
+   3.0016,
+   53.5589
+  ],
+  "size": [
+   40.8492,
+   1.5156,
+   62.8255
+  ],
+  "center": [
+   32.4997,
+   2.2438,
+   22.1462
+  ]
+ },
+ "bboxPropsAndVehicles": {
+  "min": [
+   10.9323,
+   -0.0892,
+   -9.2666
+  ],
+  "max": [
+   52.9243,
+   3.0016,
+   77.5416
+  ],
+  "size": [
+   41.992,
+   3.0908,
+   86.8082
+  ],
+  "center": [
+   31.9283,
+   1.4562,
+   34.1375
+  ]
+ },
+ "bboxProps": {
+  "min": [
+   10.9323,
+   -0.0892,
+   3.5297
+  ],
+  "max": [
+   38.9638,
+   2.5763,
+   77.5416
+  ],
+  "size": [
+   28.0315,
+   2.6655,
+   74.0119
+  ],
+  "center": [
+   24.948,
+   1.2435,
+   40.5357
+  ]
+ },
+ "notes": [
+  "'pos' is the authored BeamNG origin with the 40.0000 m floor elevation subtracted, so y is height above the dirt plane and NOT necessarily 0 (cars sit up to ~1.1 m above it on the banks). The converted crush-car GLBs have their base at y = 0, so use y = 0 (or sample the terrain) if the base is already at ground level.",
+  "'color' is the authored BeamNG paint (linear RGB, 0..1 clamped); 'colorSrgb' is the sRGB-encoded equivalent for direct use as a three.js material color.",
+  "'hero' marks non-wreck vehicles; skip those when instancing crush cars. Nothing in this level is tagged hero (all 4 are simple_traffic, MonsterTruckAssets is empty).",
+  "'idx' is the 0-based order in SpawnedVehicles/items.level.json."
+ ]
+}

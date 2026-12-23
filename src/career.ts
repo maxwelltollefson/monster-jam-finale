@@ -748,9 +748,9 @@ function calendarEntry(index: number, v: CareerVenue): CalendarEvent {
  * again, so three stadiums get visited twice.
  */
 function drawCalendar(tier: CareerTier, count: number): CalendarEvent[] {
-  // Once enough of a tier's levels exist on disk (4+), the calendar is drawn from THOSE only, so
-  // every event runs on a real level. Below that the whole tier table is used: the arena venues
-  // are named before their levels land and fall back to ARENA_FALLBACK_TRACK.
+  // Once enough of a tier's venues name levels that exist on disk (4+), the calendar is drawn from
+  // THOSE only, so every event runs on a real level. Below that the whole tier table is used and
+  // an arena venue with no level falls back to ARENA_FALLBACK_TRACK.
   const all = venuesOfTier(tier).slice();
   const bound = all.filter((v) => !!v.fsTrackId);
   const venues = bound.length >= 4 ? bound : all;
@@ -1279,7 +1279,7 @@ function resolvedTrack(ev: ActiveEvent, kind: CompetitionKind): string | null {
   };
   const id = trackForKind(v, kind);
   if (id) return id;
-  // An arena level the user has not uploaded yet: the documented temporary bridge.
+  // An arena venue whose level is not in the tracks index: the documented bridge track.
   return ev.tier === 'arena' ? ARENA_FALLBACK_TRACK : null;
 }
 
@@ -2598,19 +2598,52 @@ export function history(): SeasonRecord[] {
 }
 
 /**
- * Bind the calendar's venues to the tracks that are actually on disk (optional, for the wiring
- * agent: call it with the ids in `public/assets/tracks/index.json` after the arena levels land —
- * the small arenas bind themselves by `match` token and the fallback stops being used).
+ * The ids each venue NAMES in `careerData.ts`, captured once at module load so `setTrackIndex()`
+ * is idempotent: a degraded index can never permanently strip a venue's racing level, the next
+ * call with the real index restores it.
+ */
+const DECLARED_IDS = new Map<string, { fs: string | null; race: string | null; skills: string | null }>();
+for (const v of VENUES) DECLARED_IDS.set(v.id, { fs: v.fsTrackId, race: v.raceTrackId, skills: v.skillsTrackId ?? null });
+
+/**
+ * Bind the calendar's venues to the tracks that are actually on disk. Call it with the rows of
+ * `public/assets/tracks/index.json` right after boot (`main.ts` does): every venue names its ids
+ * outright now, so this is a VERIFICATION pass — an arena venue whose freestyle level is missing
+ * from the index is reported `unbound` (and its `onDisk` goes false, so `resolveTrack()` falls back
+ * to ARENA_FALLBACK_TRACK), a racing id only survives when the index row says the level carries a
+ * `racing.json`, and a stale row is repaired on the saved calendar. `match` tokens remain as the
+ * hook for a venue that has no ids yet.
  */
 export function setTrackIndex(rows: Array<{ id: string; name?: string; racing?: boolean }>): { bound: string[]; unbound: string[] } {
   const bound: string[] = [];
   const unbound: string[] = [];
   const list = Array.isArray(rows) ? rows : [];
+  const row = (id: string | null | undefined) => (id ? list.find((r) => r.id === id) : undefined);
   for (const v of VENUES) {
     if (v.tier !== 'arena') {
-      const hit = list.find((r) => r.id === v.fsTrackId);
+      const hit = !!row(v.fsTrackId);
       if (hit) bound.push(v.id); else if (v.fsTrackId) unbound.push(v.id);
-      v.onDisk = !!hit;
+      v.onDisk = hit;
+      continue;
+    }
+    const decl = DECLARED_IDS.get(v.id) ?? { fs: v.fsTrackId, race: v.raceTrackId, skills: v.skillsTrackId ?? null };
+    if (decl.fs) {
+      // The arena venues name their own levels. Freestyle is the anchor: without it the venue is
+      // not playable and the documented bridge track takes over.
+      v.fsTrackId = decl.fs;
+      if (!row(decl.fs)) {
+        v.raceTrackId = decl.race;
+        v.skillsTrackId = decl.skills;
+        v.onDisk = false;
+        unbound.push(v.id);
+        continue;
+      }
+      // A racing id must be a level that really carries a race course, or racing falls back to the
+      // freestyle level (never to a level with no racing.json).
+      v.raceTrackId = decl.race && row(decl.race)?.racing ? decl.race : (row(decl.fs)?.racing ? decl.fs : null);
+      v.skillsTrackId = decl.skills && row(decl.skills) ? decl.skills : null;
+      v.onDisk = true;
+      bound.push(v.id);
       continue;
     }
     if (v.onDisk) {

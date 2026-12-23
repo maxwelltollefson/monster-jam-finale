@@ -869,17 +869,24 @@ def _uv_remap(js: dict, bin_: bytearray, acc: int, rect, box) -> None:
 
 
 def level_materials(zf: zipfile.ZipFile, idx: dict, shape: str) -> dict:
-    """The level's own material definitions beside `shape`: {name: {color, alphaTest, ...}}."""
+    """The level's own material definitions beside `shape`: {name: {color, alphaTest, ...}}.
+
+    Two conventions, both used by the WMT 2026 levels:
+      * `main.materials.json` beside the shape names a colour map per material (the usual one);
+      * a prop shipped as `<name>.dae` + `<name>.png` with NO material file at all — the artwork
+        IS the prop (Nashville's brand boxes: 8 x 3 m slabs that rendered as flat taupe panels).
+        That returns one wildcard entry `"*"` so every material in the GLB takes the image.
+    """
     folder = shape.replace("\\", "/").lstrip("/").rsplit("/", 1)[0]
     member = idx.get((folder + "/main.materials.json").lower())
     if not member:
-        return {}
+        return _sibling_tex_materials(idx, folder, shape)
     try:
         doc = json.loads(zf.read(member).decode("utf-8-sig", "replace"))
     except Exception:                                              # noqa: BLE001
-        return {}
+        return _sibling_tex_materials(idx, folder, shape)
     if not isinstance(doc, dict):
-        return {}
+        return _sibling_tex_materials(idx, folder, shape)
     out = {}
     for key, defn in doc.items():
         if not isinstance(defn, dict):
@@ -905,6 +912,22 @@ def level_materials(zf: zipfile.ZipFile, idx: dict, shape: str) -> dict:
             if name:
                 out[str(name).lower()] = rec
     return out
+
+
+def _sibling_tex_materials(idx: dict, folder: str, shape: str) -> dict:
+    """`<name>.dae` + `<name>.png` in the same folder -> {"*": {color}} (see level_materials)."""
+    stem = os.path.splitext(os.path.basename(shape.replace("\\", "/")))[0].lower()
+    if not stem:
+        return {}
+    for k in sorted(idx):
+        if not k.startswith(folder.lower().rstrip("/") + "/"):
+            continue
+        if os.path.splitext(os.path.basename(k))[0] != stem:
+            continue
+        if k.rsplit(".", 1)[-1].lower() not in ("png", "jpg", "jpeg", "dds", "tga", "bmp"):
+            continue
+        return {"*": {"color": idx[k], "source": "%s beside the shape" % os.path.basename(idx[k])}}
+    return {}
 
 
 def resolve_level_tex(idx: dict, folder: str, raw: str) -> str | None:
@@ -1012,7 +1035,7 @@ def apply_level_textures(glb_path: str, mats: dict, zf: zipfile.ZipFile) -> dict
         if pbr.get("baseColorTexture") is not None:
             out["skipped"].append(name + " (already textured)")
             continue
-        rec = mats.get(name)
+        rec = mats.get(name) or mats.get("*")
         if not rec:
             out["skipped"].append(name + " (the level defines no map)")
             continue
@@ -2144,6 +2167,97 @@ def merge_index(entry: dict) -> list:
     return rows
 
 
+# --------------------------------------------------------------------------- row tags (picker)
+# The track picker groups the index into WORLD FINALS / LARGE STADIUMS / SMALL ARENAS and shows
+# ONE row per venue, so every index row carries three more fields (src/tracks.ts TrackIndexRow
+# reads them as `venue?` / `tier?` / `mode?`):
+#   venue  a key shared by the mode variants of ONE place ('sunrise-2026', 'wmt-tacoma-2026',
+#          'allegiant-2026', 'detroit-2022', ...) — the picker collapses rows on it
+#   tier   'world-finals' | 'stadium' | 'arena'
+#   mode   'freestyle' | 'racing' | 'skills'
+# MODES are read off the id's own suffix; a known id takes its venue + tier from TAG_TABLE (a
+# hand-kept table, because a venue's real name is not derivable from a slug); anything else is
+# derived: the venue is the id minus the mode suffix, and the tier from the DIRT FOOTPRINT AREA —
+# an 8-truck arena bowl has ~6-10 k m2 of dirt, a stadium floor 11.5-29 k m2 (see the numbers in
+# TAG_TABLE's comment).
+TAG_MODE_SUFFIXES = ("freestyle", "racing", "skills")
+
+#: id -> (venue, tier, mode). Footprint rect the tiers were decided on (m2):
+#:   arenas   wmt-nashville 6.1 k · wmt-fargo 8.6 k · sunrise ~7-9 k · wmt-albuquerque / tacoma
+#:   stadiums allegiant 11.5 k · atlanta-2009 13.9 k · detroit 13.8 k · world-finals-25 14.7 k ·
+#:            glendale-wf 21.7 k · atlanta-2025 28.2 k · las-vegas 28.8 k
+TAG_TABLE = {
+    "allegiant2026":            ("allegiant-2026",   "stadium",      "freestyle"),
+    "allegiant-2026-racing":    ("allegiant-2026",   "stadium",      "racing"),
+    "world-finals-25-freestyle": ("world-finals-25", "world-finals", "freestyle"),
+    "world-finals-25-racing":   ("world-finals-25", "world-finals", "racing"),
+    "glendale-wf-custom-skills": ("glendale-wf",     "world-finals", "skills"),
+    "atlanta-2009-freestyle":   ("atlanta-2009",     "stadium",      "freestyle"),
+    "atlanta-2009-racing":      ("atlanta-2009",     "stadium",      "racing"),
+    "atlanta-25-freestyle":     ("atlanta-2025",     "stadium",      "freestyle"),
+    "las-vegas-fs-mania":       ("las-vegas",        "stadium",      "freestyle"),
+    "mj-detroit-2022-freestyle": ("detroit-2022",    "stadium",      "freestyle"),
+    "mj-detroit-2022-racing":   ("detroit-2022",     "stadium",      "racing"),
+    # the 2026 small arenas: the Sunrise arena (racing / freestyle / two-wheel-skills layouts) and
+    # the four Winter Mayhem Tour city arenas (a freestyle and a racing layout each)
+    "sunrise-2026-racing":      ("sunrise-2026",     "arena",        "racing"),
+    "sunrise-2026-freestyle":   ("sunrise-2026",     "arena",        "freestyle"),
+    "sunrise-2026-skills":      ("sunrise-2026",     "arena",        "skills"),
+    "wmt-fargo-2026-freestyle": ("wmt-fargo-2026",   "arena",        "freestyle"),
+    "wmt-fargo-2026-racing":    ("wmt-fargo-2026",   "arena",        "racing"),
+    "wmt-nashville-2026-freestyle": ("wmt-nashville-2026", "arena",  "freestyle"),
+    "wmt-nashville-2026-racing": ("wmt-nashville-2026", "arena",     "racing"),
+    "wmt-albuquerque-2026-freestyle": ("wmt-albuquerque-2026", "arena", "freestyle"),
+    "wmt-albuquerque-2026-racing": ("wmt-albuquerque-2026", "arena",  "racing"),
+    "wmt-tacoma-2026-freestyle": ("wmt-tacoma-2026",  "arena",       "freestyle"),
+    "wmt-tacoma-2026-racing":   ("wmt-tacoma-2026",   "arena",        "racing"),
+}
+
+#: Dirt footprint rect (m2) at or below which a level the table does not know is an arena bowl.
+ARENA_FOOTPRINT_MAX = 10000.0
+
+
+def row_tags(track_id: str, footprint_area: float | None = None) -> dict:
+    """`{venue, tier, mode}` for an index row — the fields the picker groups on."""
+    if track_id in TAG_TABLE:
+        venue, tier, mode = TAG_TABLE[track_id]
+    else:
+        mode = next((s for s in TAG_MODE_SUFFIXES if track_id.endswith("-" + s)), None) or "freestyle"
+        venue = track_id[: -len(mode) - 1] if track_id.endswith("-" + mode) else track_id
+        if footprint_area is None:
+            tier = "stadium"
+        else:
+            tier = "arena" if footprint_area <= ARENA_FOOTPRINT_MAX else "stadium"
+        log("  ! %s is not in TAG_TABLE: tagged venue=%s tier=%s mode=%s (add it to make it exact)"
+            % (track_id, venue, tier, mode))
+    return {"venue": venue, "tier": tier, "mode": mode}
+
+
+def tag_rows(refresh: bool = True) -> int:
+    """Idempotently (re)tag every row in index.json with venue/tier/mode. No re-import."""
+    rows = read_index()
+    changed = 0
+    for row in rows:
+        area = None
+        if row["id"] not in TAG_TABLE:
+            try:
+                with open(os.path.join(TRACKS_DIR, row["id"], "meta.json"), "r", encoding="utf-8") as fh:
+                    area = json.load(fh).get("footprintArea")
+            except Exception:
+                area = None
+        tags = row_tags(row["id"], area)
+        if any(row.get(k) != v for k, v in tags.items()):
+            row.update(tags)
+            changed += 1
+        elif refresh:
+            row.update(tags)
+    write_index(rows)
+    log("tagged %d index rows (%d changed): venue / tier / mode" % (len(rows), changed))
+    for row in sorted(rows, key=lambda r_: (r_.get("tier") or "", r_.get("venue") or "", r_["id"])):
+        log("  %-13s %-22s %-10s %s" % (row.get("tier"), row.get("venue"), row.get("mode"), row["id"]))
+    return len(rows)
+
+
 # --------------------------------------------------------------------------- one level
 
 def import_level(zip_path: str, level: str, ter_name: str, track_id: str | None,
@@ -2153,6 +2267,7 @@ def import_level(zip_path: str, level: str, ter_name: str, track_id: str | None,
     out_id = track_id or kebab(level)
     out_dir = os.path.join(TRACKS_DIR, out_id)
     summary = {"id": out_id, "level": level, "zip": os.path.basename(zip_path), "report": []}
+    fp_area = None
     log("\n=== %s  (level %s, id %s)" % (os.path.basename(zip_path), level, out_id))
     with zipfile.ZipFile(zip_path) as zf:
         try:
@@ -2182,8 +2297,9 @@ def import_level(zip_path: str, level: str, ter_name: str, track_id: str | None,
             log("  ! no footprint: the heightmap is flat and the level places nothing")
             return {"ok": False, "error": "no footprint", **summary}
         x0, x1, y0, y1 = cluster
-        log("  footprint: x %.2f..%.2f  y %.2f..%.2f  (%.1f x %.1f m) - %s"
-            % (x0, x1, y0, y1, x1 - x0, y1 - y0, fp_src))
+        fp_area = round((x1 - x0) * (y1 - y0), 1)
+        log("  footprint: x %.2f..%.2f  y %.2f..%.2f  (%.1f x %.1f m = %.0f m2) - %s"
+            % (x0, x1, y0, y1, x1 - x0, y1 - y0, fp_area, fp_src))
 
     # ---- placements (parse_level.py) ------------------------------------------------
     props_doc, vehicles_doc, report, bad, prop_groups = parse_level_docs(zip_path, level, floor)
@@ -2513,6 +2629,9 @@ def import_level(zip_path: str, level: str, ter_name: str, track_id: str | None,
         "stadium": stadium_block(doc),
         "grid": {"cell": cell, "vertexBudget": VERT_BUDGET,
                  "cropSamples": doc["cropSamples"], "clamped": doc["clamped"]},
+        # the dirt footprint rectangle's area: what the picker tier tag is decided from
+        # (an 8-truck arena bowl is 6-10 k m2, a stadium floor 11.5-29 k m2)
+        "footprintArea": fp_area,
         "counts": {"props": len(props), "propModels": len(glb_urls),
                    "vehicles": vehicles_doc["count"], "decals": decal_res.get("roads") or 0,
                    "decalTiles": decal_res.get("tiles") or 0},
@@ -2561,6 +2680,8 @@ def import_level(zip_path: str, level: str, ter_name: str, track_id: str | None,
         entry["racingLanes"] = len(racing_doc["lanes"])
         entry["lapLength"] = racing_doc["lapLength"]
         entry["laps"] = racing_doc["laps"]
+    # the picker groups rows on venue / tier / mode (see TAG_TABLE above)
+    entry.update(row_tags(out_id, fp_area))
     merge_index(entry)
 
     # ---- summary -------------------------------------------------------------------------
@@ -2652,7 +2773,7 @@ def adopt_legacy(force: bool = False) -> dict:
     with open(os.path.join(out_dir, "meta.json"), "w", encoding="utf-8") as fh:
         json.dump(meta, fh, indent=1)
         fh.write("\n")
-    merge_index({"id": out_id, "name": meta["name"], "date": meta["importedAt"][:10],
+    merge_index({**row_tags(out_id), "id": out_id, "name": meta["name"], "date": meta["importedAt"][:10],
                  "bounds": meta["bounds"], "source": meta["sourceZip"],
                  "level": meta["sourceLevel"]})
     log("adopted the baked Allegiant track -> %s (spawn x %.2f z %.2f)" % (out_dir, spawn["x"], spawn["z"]))
@@ -2853,6 +2974,9 @@ def main(argv=None) -> int:
                     help="copy the baked Allegiant track into tracks/allegiant2026")
     ap.add_argument("--stadium", action="store_true",
                     help="recompute meta.json[\"stadium\"] for every track already on disk")
+    ap.add_argument("--tag-rows", action="store_true",
+                    help="(re)write the picker's venue / tier / mode fields on every index row "
+                         "(idempotent, no re-import — TAG_TABLE owns the ids it knows)")
     ap.add_argument("--racing", action="store_true",
                     help="(re)derive racing.json for every racing track already on disk "
                          "(terrain + the level's DragTriggers only; --force rebuilds existing)")
@@ -2890,6 +3014,10 @@ def main(argv=None) -> int:
         return 0
     if a.stadium:
         refresh_stadium()
+        return 0
+    if a.tag_rows:
+        tag_rows()
+        print_index()
         return 0
     if a.racing:
         refresh_racing(a.force, a.force_racing)

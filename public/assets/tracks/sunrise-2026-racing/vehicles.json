@@ -1,0 +1,91 @@
+{
+ "frame": "beamng_xyz_zup -> three_xyz_yup: (x, z, -y)",
+ "floorElevation": 40.0,
+ "floorSource": "cli --floor",
+ "yawConvention": "Torque rotationMatrix is row-major; row0 = world image of local +X (the long axis of the MJTrackPropPack meshes). yawDeg = degrees(atan2(row0.y, row0.x)) in BeamNG XY, which equals three.js rotation.y under the (x, z, -y) mapping (positive yaw turns +X toward BeamNG +Y = three -Z). Missing/identity matrix -> 0.",
+ "source": {
+  "zip": "Sunrise2026.zip",
+  "level": "Sunrise2026",
+  "groupPrefix": "levels/Sunrise2026/main/MissionGroup/"
+ },
+ "count": 1,
+ "byModel": {
+  "MJ_Turnpole": 1
+ },
+ "heroCount": 1,
+ "vehicles": [
+  {
+   "pos": [
+    20.5853,
+    0.6264,
+    -98.7666
+   ],
+   "yawDeg": -178.34,
+   "model": "MJ_Turnpole",
+   "color": null,
+   "idx": 0,
+   "name": "Balloon",
+   "hero": true,
+   "variant": "",
+   "palette": [],
+   "group": "",
+   "forward": [
+    -0.9996,
+    -0.029,
+    0.0001
+   ],
+   "heroReason": "jBeam 'MJ_Turnpole' is not a known wreck model (cookiescrushcars, simple_traffic) -> assuming a hero/driveable truck"
+  }
+ ],
+ "bbox": {
+  "min": [
+   20.5853,
+   0.6264,
+   -98.7666
+  ],
+  "max": [
+   20.5853,
+   0.6264,
+   -98.7666
+  ],
+  "size": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "center": [
+   20.5853,
+   0.6264,
+   -98.7666
+  ]
+ },
+ "bboxPropsAndVehicles": {
+  "min": [
+   20.5853,
+   0.6264,
+   -98.7666
+  ],
+  "max": [
+   20.5853,
+   0.6264,
+   -98.7666
+  ],
+  "size": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "center": [
+   20.5853,
+   0.6264,
+   -98.7666
+  ]
+ },
+ "bboxProps": null,
+ "notes": [
+  "'pos' is the authored BeamNG origin with the 40.0000 m floor elevation subtracted, so y is height above the dirt plane and NOT necessarily 0 (cars sit up to ~1.1 m above it on the banks). The converted crush-car GLBs have their base at y = 0, so use y = 0 (or sample the terrain) if the base is already at ground level.",
+  "'color' is the authored BeamNG paint (linear RGB, 0..1 clamped); 'colorSrgb' is the sRGB-encoded equivalent for direct use as a three.js material color.",
+  "'hero' marks non-wreck vehicles; skip those when instancing crush cars. Nothing in this level is tagged hero (all 4 are simple_traffic, MonsterTruckAssets is empty).",
+  "'idx' is the 0-based order in SpawnedVehicles/items.level.json."
+ ]
+}

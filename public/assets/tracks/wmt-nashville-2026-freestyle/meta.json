@@ -1,0 +1,271 @@
+{
+ "id": "wmt-nashville-2026-freestyle",
+ "name": "WMT Nashville 2026 Freestyle",
+ "sourceZip": "WMT Nashville 2026 Freestyle.zip",
+ "sourceLevel": "WMTNashville2026F",
+ "importedAt": "2026-12-23T05:40:15",
+ "floorElevation": 40.0,
+ "cell": 0.5,
+ "cols": 185,
+ "rows": 116,
+ "bounds": {
+  "minX": -36.5,
+  "maxX": 55.5,
+  "minZ": -32.5,
+  "maxZ": 25.0
+ },
+ "spawn": {
+  "x": 9.5,
+  "y": 0.0,
+  "z": -4.0
+ },
+ "relief": {
+  "min": 0.0,
+  "max": 1.751
+ },
+ "terrainBlock": "levels/WMTNashville2026F/main/MissionGroup/BaseAssets/items.level.json",
+ "squareSize": 0.125,
+ "maxHeight": 255.0,
+ "stadium": {
+  "cx": 9.5,
+  "cz": -3.75,
+  "a": 48.5,
+  "b": 31.25,
+  "n": 12,
+  "margin": 2.5,
+  "kind": "superellipse",
+  "generatedBy": "tools/import_track.py",
+  "note": "the arena builds this track's stadium from this block (src/stadium.ts): a superellipse that encloses the dirt footprint, with `margin` metres of apron between the dirt edge and the inner barrier."
+ },
+ "grid": {
+  "cell": 0.5,
+  "vertexBudget": 60000,
+  "cropSamples": [
+   1748,
+   2487,
+   1840,
+   2303
+  ],
+  "clamped": false
+ },
+ "counts": {
+  "props": 57,
+  "propModels": 14,
+  "vehicles": 7,
+  "decals": 140,
+  "decalTiles": 8
+ },
+ "report": {
+  "footprint": "586 of 596 ground-evidence points (decal nodes + vehicles + props on the floor), densest 8 m cluster",
+  "propsConverted": [
+   {
+    "model": "blankmap_backdrop",
+    "tris": 14100,
+    "sizeM": [
+     4776.013,
+     71.155,
+     4776.012
+    ],
+    "bytes": 402052
+   },
+   {
+    "model": "bluebox",
+    "tris": 12,
+    "sizeM": [
+     2.0,
+     2.0,
+     2.0
+    ],
+    "bytes": 1980
+   },
+   {
+    "model": "bm_lightstand2025",
+    "tris": 21594,
+    "sizeM": [
+     0.801,
+     1.812,
+     2.2
+    ],
+    "bytes": 916700
+   },
+   {
+    "model": "bm_lightstand2025falsestart_l",
+    "tris": 30,
+    "sizeM": [
+     0.0,
+     0.261,
+     0.913
+    ],
+    "bytes": 5704
+   },
+   {
+    "model": "bm_lightstand2025falsestart_r",
+    "tris": 30,
+    "sizeM": [
+     0.0,
+     0.261,
+     0.913
+    ],
+    "bytes": 5704
+   },
+   {
+    "model": "bm_lightstand2025prestage_l",
+    "tris": 10,
+    "sizeM": [
+     0.0,
+     0.261,
+     0.261
+    ],
+    "bytes": 3548
+   },
+   {
+    "model": "bm_lightstand2025prestage_r",
+    "tris": 10,
+    "sizeM": [
+     0.0,
+     0.261,
+     0.261
+    ],
+    "bytes": 3552
+   },
+   {
+    "model": "bm_lightstand2025redpassive",
+    "tris": 20,
+    "sizeM": [
+     0.0,
+     0.261,
+     0.583
+    ],
+    "bytes": 4628
+   },
+   {
+    "model": "bm_lightstand2025stage_l",
+    "tris": 10,
+    "sizeM": [
+     0.0,
+     0.261,
+     0.261
+    ],
+    "bytes": 3548
+   },
+   {
+    "model": "bm_lightstand2025stage_r",
+    "tris": 10,
+    "sizeM": [
+     0.0,
+     0.261,
+     0.261
+    ],
+    "bytes": 3548
+   },
+   {
+    "model": "bm_lightstand2025start_l",
+    "tris": 30,
+    "sizeM": [
+     0.0,
+     0.261,
+     0.913
+    ],
+    "bytes": 5696
+   },
+   {
+    "model": "bm_lightstand2025start_r",
+    "tris": 30,
+    "sizeM": [
+     0.0,
+     0.261,
+     0.913
+    ],
+    "bytes": 5700
+   },
+   {
+    "model": "mjbox",
+    "tris": 12,
+    "sizeM": [
+     2.0,
+     2.0,
+     2.0
+    ],
+    "bytes": 1972
+   },
+   {
+    "model": "tarpeddumpster",
+    "tris": 600,
+    "sizeM": [
+     3.511,
+     2.358,
+     7.372
+    ],
+    "bytes": 24904
+   },
+   {
+    "model": "techofficial",
+    "tris": 5902,
+    "sizeM": [
+     0.75,
+     2.018,
+     0.563
+    ],
+    "bytes": 235320
+   }
+  ],
+  "propsFailed": [],
+  "art": [
+   {
+    "shape": "/levels/WMTNashville2026F/art/assets/Arena_Nashville/Arena_Nashville.dae",
+    "status": "skipped: too large to convert",
+    "bytes": 86165613
+   },
+   {
+    "shape": "/levels/WMTNashville2026F/art/assets/Arena_Nashville/Arena_Nashville_Col.dae",
+    "status": "parked 6.4 m under the floor (not placed)"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_2.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_9.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_2.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_9.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/WMTNashville2026F/art/assets/TechOfficial/TechOfficial.dae",
+    "status": "5 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/WMTNashville2026F/art/assets/TechOfficial/TechOfficial.dae",
+    "status": "8 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/WMTNashville2026F/art/assets/Track Props/UtilityProps/Loader/Loader.dae",
+    "status": "skipped: too large to convert",
+    "bytes": 22135042
+   },
+   {
+    "shape": "/levels/WMTNashville2026F/art/assets/Track Props/UtilityProps/Loader/LoaderPuller.dae",
+    "status": "skipped: too large to convert",
+    "bytes": 22247481
+   },
+   {
+    "shape": "/levels/WMTNashville2026F/art/assets/Track Props/UtilityProps/UTV/UTV.dae",
+    "status": "6 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "blankmap_backdrop",
+    "status": "level art (14100 tris, [4776.013, 71.155, 4776.012] m) - converted, not placed"
+   }
+  ],
+  "decals": {
+   "ok": true,
+   "error": null
+  }
+ }
+}

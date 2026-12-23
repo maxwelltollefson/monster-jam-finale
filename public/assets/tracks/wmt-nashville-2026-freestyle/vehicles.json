@@ -1,0 +1,421 @@
+{
+ "frame": "beamng_xyz_zup -> three_xyz_yup: (x, z, -y)",
+ "floorElevation": 40.0,
+ "floorSource": "cli --floor",
+ "yawConvention": "Torque rotationMatrix is row-major; row0 = world image of local +X (the long axis of the MJTrackPropPack meshes). yawDeg = degrees(atan2(row0.y, row0.x)) in BeamNG XY, which equals three.js rotation.y under the (x, z, -y) mapping (positive yaw turns +X toward BeamNG +Y = three -Z). Missing/identity matrix -> 0.",
+ "source": {
+  "zip": "WMT Nashville 2026 Freestyle.zip",
+  "level": "WMTNashville2026F",
+  "groupPrefix": "levels/WMTNashville2026F/main/MissionGroup/"
+ },
+ "count": 7,
+ "byModel": {
+  "CookiesCrushCars": 3,
+  "simple_traffic": 4
+ },
+ "heroCount": 0,
+ "vehicles": [
+  {
+   "pos": [
+    -0.9586,
+    0.7873,
+    1.7685
+   ],
+   "yawDeg": 0.0,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.01,
+    0.38,
+    0.41
+   ],
+   "idx": 0,
+   "name": "Van 1",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.0999,
+    0.65,
+    0.6726
+   ],
+   "colorRaw": [
+    0.01,
+    0.38,
+    0.41,
+    1.0
+   ],
+   "forward": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "yawNote": "no rotationMatrix -> identity"
+  },
+  {
+   "pos": [
+    -2.9298,
+    0.9935,
+    1.6902
+   ],
+   "yawDeg": 0.0,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.01,
+    0.38,
+    0.41
+   ],
+   "idx": 1,
+   "name": "Car 1",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.0999,
+    0.65,
+    0.6726
+   ],
+   "colorRaw": [
+    0.01,
+    0.38,
+    0.41,
+    1.0
+   ],
+   "forward": [
+    1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    1.0128,
+    0.9935,
+    1.6902
+   ],
+   "yawDeg": 0.0,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.01,
+    0.38,
+    0.41
+   ],
+   "idx": 2,
+   "name": "Car 2",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.0999,
+    0.65,
+    0.6726
+   ],
+   "colorRaw": [
+    0.01,
+    0.38,
+    0.41,
+    1.0
+   ],
+   "forward": [
+    1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    28.9069,
+    0.0771,
+    5.2429
+   ],
+   "yawDeg": -20.81,
+   "model": "simple_traffic",
+   "color": [
+    0.14,
+    0.11,
+    0.29
+   ],
+   "idx": 3,
+   "name": "Car 3",
+   "hero": false,
+   "variant": "fullsize_trim",
+   "palette": [
+    [
+     0.83,
+     0.83,
+     0.83
+    ],
+    [
+     0.83,
+     0.83,
+     0.83
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.41,
+    0.3656,
+    0.5749
+   ],
+   "colorRaw": [
+    0.14,
+    0.11,
+    0.29,
+    1.0
+   ],
+   "forward": [
+    0.9348,
+    -0.3552,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    14.6112,
+    1.0241,
+    -17.351
+   ],
+   "yawDeg": 180.0,
+   "model": "simple_traffic",
+   "color": [
+    0.14,
+    0.11,
+    0.29
+   ],
+   "idx": 4,
+   "name": "Car 4",
+   "hero": false,
+   "variant": "fullsize_trim",
+   "palette": [
+    [
+     0.83,
+     0.83,
+     0.83
+    ],
+    [
+     0.83,
+     0.83,
+     0.83
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.41,
+    0.3656,
+    0.5749
+   ],
+   "colorRaw": [
+    0.14,
+    0.11,
+    0.29,
+    1.0
+   ],
+   "forward": [
+    -1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    30.7645,
+    0.0768,
+    6.0042
+   ],
+   "yawDeg": -20.81,
+   "model": "simple_traffic",
+   "color": [
+    0.14,
+    0.11,
+    0.29
+   ],
+   "idx": 5,
+   "name": "Car 5",
+   "hero": false,
+   "variant": "fullsize_trim",
+   "palette": [
+    [
+     0.83,
+     0.83,
+     0.83
+    ],
+    [
+     0.83,
+     0.83,
+     0.83
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.41,
+    0.3656,
+    0.5749
+   ],
+   "colorRaw": [
+    0.14,
+    0.11,
+    0.29,
+    1.0
+   ],
+   "forward": [
+    0.9348,
+    -0.3552,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    16.6154,
+    1.0178,
+    -17.2677
+   ],
+   "yawDeg": 180.0,
+   "model": "simple_traffic",
+   "color": [
+    0.14,
+    0.11,
+    0.29
+   ],
+   "idx": 6,
+   "name": "Car 6",
+   "hero": false,
+   "variant": "fullsize_trim",
+   "palette": [
+    [
+     0.83,
+     0.83,
+     0.83
+    ],
+    [
+     0.83,
+     0.83,
+     0.83
+    ]
+   ],
+   "group": "Crush Cars",
+   "colorSrgb": [
+    0.41,
+    0.3656,
+    0.5749
+   ],
+   "colorRaw": [
+    0.14,
+    0.11,
+    0.29,
+    1.0
+   ],
+   "forward": [
+    -1.0,
+    0.0,
+    0.0
+   ]
+  }
+ ],
+ "bbox": {
+  "min": [
+   -2.9298,
+   0.0768,
+   -17.351
+  ],
+  "max": [
+   30.7645,
+   1.0241,
+   6.0042
+  ],
+  "size": [
+   33.6943,
+   0.9473,
+   23.3552
+  ],
+  "center": [
+   13.9173,
+   0.5505,
+   -5.6734
+  ]
+ },
+ "bboxPropsAndVehicles": {
+  "min": [
+   -2.9298,
+   0.0768,
+   -17.351
+  ],
+  "max": [
+   30.7645,
+   1.0241,
+   8.6819
+  ],
+  "size": [
+   33.6943,
+   0.9473,
+   26.0329
+  ],
+  "center": [
+   13.9173,
+   0.5505,
+   -4.3346
+  ]
+ },
+ "bboxProps": {
+  "min": [
+   2.5946,
+   0.2862,
+   -10.4979
+  ],
+  "max": [
+   23.529,
+   0.958,
+   8.6819
+  ],
+  "size": [
+   20.9344,
+   0.6718,
+   19.1798
+  ],
+  "center": [
+   13.0618,
+   0.6221,
+   -0.908
+  ]
+ },
+ "notes": [
+  "'pos' is the authored BeamNG origin with the 40.0000 m floor elevation subtracted, so y is height above the dirt plane and NOT necessarily 0 (cars sit up to ~1.1 m above it on the banks). The converted crush-car GLBs have their base at y = 0, so use y = 0 (or sample the terrain) if the base is already at ground level.",
+  "'color' is the authored BeamNG paint (linear RGB, 0..1 clamped); 'colorSrgb' is the sRGB-encoded equivalent for direct use as a three.js material color.",
+  "'hero' marks non-wreck vehicles; skip those when instancing crush cars. Nothing in this level is tagged hero (all 4 are simple_traffic, MonsterTruckAssets is empty).",
+  "'idx' is the 0-based order in SpawnedVehicles/items.level.json."
+ ]
+}
