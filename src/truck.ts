@@ -1363,6 +1363,14 @@ export interface Truck {
   prevQuat: THREE.Quaternion;
   currQuat: THREE.Quaternion;
   setSteerMode(m: SteerMode): void;
+  /**
+   * INDEPENDENT REAR STEER — the driver's own rear-axle command (-1..+1, + = the rear wheels point
+   * right, the same physical direction a +1 on `right` points the front wheels). While it is set
+   * (non-null) the rear pair follows THIS, not `right` and not the selected steer mode, so the
+   * driver can steer the rear axle on its own (fronts straight) or counter-steer it against the
+   * fronts for a crab walk. Pass null to hand the rear axle back to the R-selected mode.
+   */
+  setRearSteer(u: number | null): void;
   steerMode: SteerMode;
   drive(forward: number, right: number, brake: number, handbrake: number): void;
   updateWheels(): void;
@@ -2346,6 +2354,11 @@ export function createTruck(
    * step so the lock the driver gets is trimmed with road speed (see STEER_* above).
    */
   const steerBase = [TRUCK.frontSteer, TRUCK.frontSteer, 0, 0];
+  /**
+   * INDEPENDENT REAR STEER override (setRearSteer): null = the rear pair follows the steer mode's
+   * steerBase, a number -1..+1 = the rear pair points that way (see updateSteering).
+   */
+  let rearSteerOverride: number | null = null;
   for (const d of wheelDefs) {
     const w = new Jolt.WheelSettingsWV();
     // wheelDefs is FL, FR, BL, BR, so the front axle is the pair with z > 0
@@ -2939,7 +2952,14 @@ export function createTruck(
     const rearSkew = damage.linkSteer;
     for (let i = 0; i < 4; i++) {
       const skew = i >= WHEEL_BL ? rearSkew : 0;
-      const angle = -right * steerBase[i] * scale + damage.steerOffset[i] + skew;
+      // INDEPENDENT REAR STEER: while the driver holds a rear command the rear pair follows it and
+      // nothing else — same sign convention as the front (a + command turns right, i.e. the same
+      // physical direction -right does), scaled by the speed trim like every other steer angle.
+      // Fronts straight + rear commanded = rear-only steering; rear opposite the fronts = crab.
+      const cmd = (i >= WHEEL_BL && rearSteerOverride !== null)
+        ? -rearSteerOverride * TRUCK.rearSteer
+        : -right * steerBase[i];
+      const angle = cmd * scale + damage.steerOffset[i] + skew;
       wheelSettings[i].mMaxSteerAngle = -angle;
     }
   }
@@ -3154,6 +3174,12 @@ export function createTruck(
       s.right = truck.lastInput.right;
       s.limiterCut = limiterCutActive;
       s.steerMode = truck.steerMode === '4WS' ? 1 : truck.steerMode === 'CRAB' ? 2 : 0;
+      // with an independent rear command held, report what the truck is actually doing: rear
+      // pointing the same way as the fronts is a crab, the other way is a four-wheel steer
+      if (rearSteerOverride !== null) {
+        const fr = truck.lastInput ? truck.lastInput.right : 0;
+        s.steerMode = (Math.abs(fr) > 0.02 && Math.sign(fr) === Math.sign(rearSteerOverride)) ? 2 : 1;
+      }
       s.clutch = transmission ? transmission.GetClutchFriction() : 1;
       for (let i = 0; i < 4; i++) {
         const w = constraint.GetWheel(i);
@@ -3175,6 +3201,16 @@ export function createTruck(
       steerBase[WHEEL_BL] = rearAngle;
       steerBase[WHEEL_BR] = rearAngle;
       for (const wi of [WHEEL_BL, WHEEL_BR]) wheelSettings[wi].mMaxSteerAngle = rearAngle;
+    },
+
+    /**
+     * INDEPENDENT REAR STEER: u is the driver's rear command, -1..+1 (+ = rear wheels point right),
+     * or null to give the rear axle back to the R-selected steer mode. See updateSteering.
+     */
+    setRearSteer(u: number | null) {
+      if (u === null) { rearSteerOverride = null; return; }
+      const v = Math.max(-1, Math.min(1, Number.isFinite(u) ? u : 0));
+      rearSteerOverride = v === 0 ? null : v;
     },
 
     /**

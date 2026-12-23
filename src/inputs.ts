@@ -172,9 +172,10 @@ export class Inputs {
         this.gpPrev[i] = now;
       }
       const fwd = (rt > 0.02 ? rt : 0) - (lt > 0.02 ? lt : 0);
-      // RIGHT STICK = quick-turn rear steer, the same temporary 4WS the keyboard's A/D hold gives.
-      // Standard XInput mapping: axes[0/1] left stick, axes[2/3] right stick. Deadzone 0.18 so a
-      // resting stick never drops the truck into 4WS.
+      // RIGHT STICK = the REAR axle's own steer, independent of the left stick: push it right and
+      // the rear wheels point right while the fronts stay where the left stick has them (rear-only
+      // steering, or a crab walk when the two sticks disagree). Standard XInput mapping: axes[0/1]
+      // left stick, axes[2/3] right stick. Deadzone 0.18 so a resting stick never adds rear lock.
       const rxRaw = p.axes[2] ?? 0;
       const rear = Math.abs(rxRaw) > 0.18 ? rxRaw : 0;
       const brake = (p.buttons[0]?.pressed ? 0.0 : 0) || 0;
@@ -188,15 +189,19 @@ export class Inputs {
     // ---- target steering ----
     const k = this.keys;
     let steerTarget = 0;
-    // Desktop layout: LEFT/RIGHT ARROWS steer the front axle; A/D are the quick-turn REAR steer —
-    // hold A or D and the truck drops into 4WS (rear counter-steers) for as long as it is held,
-    // then snaps back to the mode R last selected. R still cycles the steer modes.
+    // Desktop layout: LEFT/RIGHT ARROWS steer the front axle. A/D drive the REAR axle's own steer,
+    // independently of the fronts (rearSteer below is the rear wheels' physical direction, +1 =
+    // right). A is also a front-left key, so its rear command is the counter-steer (+1 = rear
+    // right) which is what makes A a tight left quick-turn; D mirrors it. A/D held with the fronts
+    // straight steers the rear axle on its own, and an arrow plus the opposite A/D is a crab walk.
+    // R still cycles the steer modes for when A/D is idle.
     if (k.has('arrowleft')) steerTarget -= 1;
     if (k.has('arrowright')) steerTarget += 1;
     if (k.has('a')) steerTarget -= 1;
     if (k.has('d')) steerTarget += 1;
     if (steerTarget > 1) steerTarget = 1; else if (steerTarget < -1) steerTarget = -1;
-    let rearSteer = (k.has('d') ? 1 : 0) - (k.has('a') ? 1 : 0);
+    // A → +1 (rear points right: the counter-steer of a left quick-turn), D → -1.
+    let rearSteer = (k.has('a') ? 1 : 0) - (k.has('d') ? 1 : 0);
     if (this.touchSteerActive) steerTarget = this.steerPad;
 
     // ---- target throttle / brake ----

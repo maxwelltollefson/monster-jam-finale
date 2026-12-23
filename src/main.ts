@@ -1975,6 +1975,9 @@ vec3 mjFinite3( vec3 c ) {
     syncVisualToBody();
     // the invariant: the truck is on its wheels the moment it is placed (see checkUpright)
     checkUpright('place');
+    // a placement hands the rear axle back to the R-selected steer mode (no held rear command
+    // survives a respot: the driver is not holding the key after a teleport)
+    try { rearSteerQuick = false; truck.setRearSteer(null); } catch { /* truck not built yet */ }
     // Boot-time call happens before `assist` exists (it is declared below): the flag, not a
     // try/catch, keeps that first reset from being a TDZ throw.
     if (assistReady) resetAssist();
@@ -2694,13 +2697,19 @@ vec3 mjFinite3( vec3 c ) {
     const speedMps = tel.speedMph * 0.44704;
     // signed: inputs.ts compares this against the reverse input (>0.8 m/s rolling forward → brake)
     inputs.lastSpeed = tel.fwdMps ?? speedMps;
-    // Quick-turn rear steer (A/D held): drop into 4WS while held, restore the R-selected mode
-    // the moment it is released. Only the physics-side steer mode changes.
-    if ((inp.rearSteer ?? 0) !== 0) {
-      if (!rearSteerQuick) { rearSteerQuick = true; truck.setSteerMode('4WS'); }
-    } else if (rearSteerQuick) {
-      rearSteerQuick = false;
-      truck.setSteerMode(steerModes[steerModeIdx]);
+    // Independent rear steer (A/D on the keyboard, the right stick on a pad): while it is held the
+    // rear axle follows the driver's own command — steering the rear on its own, or counter-
+    // steering the fronts for a crab walk — and the moment it is released the rear axle goes back
+    // to the R-selected steer mode (FWD = straight, 4WS = counter-steer, CRAB = same way).
+    {
+      const rs = inp.rearSteer ?? 0;
+      if (Math.abs(rs) > 0.02) {
+        if (!rearSteerQuick) rearSteerQuick = true;
+        truck.setRearSteer(rs);
+      } else if (rearSteerQuick) {
+        rearSteerQuick = false;
+        truck.setRearSteer(null);
+      }
     }
     if (game.phase === 'running') {
       // the assist only reshapes the drive values; inputs stays untouched for HUD and audio
