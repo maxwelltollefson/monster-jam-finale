@@ -36,6 +36,14 @@ export interface TrackIndexRow {
   source?: string;
   /** True when the track ships an AUTHORED racing.json (tools/build_race_lanes.py). RACE is gated on this. */
   racing?: boolean;
+  /** OPTIONAL (tools/import_track.py): the shared PLACE this level belongs to, e.g. `allegiant-2026`. */
+  venue?: string;
+  /** OPTIONAL (tools/import_track.py): which bowl the place is. Derived when absent — see venueTier(). */
+  tier?: TrackTier;
+  /** OPTIONAL (tools/import_track.py): the discipline this physical level IS. Derived when absent. */
+  mode?: TrackMode;
+  /** OPTIONAL (tools/import_track.py): a pretty place name (else derived from the row name). */
+  venueName?: string;
 }
 
 /**
@@ -170,6 +178,285 @@ export function trackDisplayName(def: TrackDef | null | undefined, id: string): 
   return n || id || 'Allegiant 2026 Freestyle';
 }
 
+// ---------------------------------------------------------------- venues (places, not levels)
+
+/**
+ * VENUES — the picker lists PLACES, the mode picks the level.
+ *
+ * `index.json` lists physical LEVELS, and one place is often two of them: Allegiant 2026 ships
+ * `allegiant2026` (freestyle) + `allegiant-2026-racing` (racing), World Finals 25 / Atlanta 2009 /
+ * Detroit 2022 the same way. Listing those as separate rows made the picker a wall of "… Freestyle"
+ * / "… Racing" pairs and asked the player the wrong question (which build?) instead of the one
+ * they care about (where?). A TrackVenue is one place:
+ *
+ *   { key, name, tier, freestyle?, racing?, skills?, levels[] }
+ *
+ * `freestyle` / `racing` / `skills` are the track IDs to LOAD for that mode:
+ *   - `racing` is the venue's racing build when it has one, and the freestyle build itself when
+ *     that build ships its own authored racing.json (atlanta-25-freestyle, las-vegas-fs-mania) —
+ *     so "does this place race, and on what?" is one lookup;
+ *   - `freestyle` is the level a venue loads by default (picking a place never decides the mode).
+ *
+ * HOW A VENUE KEY IS FOUND (deterministic, in this order):
+ *   1. the row's own `venue` field (tools/import_track.py writes it);
+ *   2. a legacy id alias (`allegiant2026` is the same place as `allegiant-2026-racing`);
+ *   3. the row id with its mode suffix stripped: `-freestyle`, `-racing`, `-skills`, `-race`,
+ *      `-fs-mania`, `-fs`, and a trailing `-custom` left behind by `-custom-skills`.
+ * HOW THE TIER IS FOUND (deterministic, in this order):
+ *   1. the row's own `tier` field (tools/import_track.py writes it — always wins);
+ *   2. the place is named "World Finals …" or carries the `wf` token (Glendale WF) → world-finals;
+ *   3. the place is one of the LARGE STADIUMS by name (`STADIUM_NAME_RE`: Allegiant, Las Vegas,
+ *      Atlanta 2009 / 2025, Detroit, … any "stadium" / "dome" / "speedway") → stadium;
+ *   4. the dirt footprint is stadium-sized on its own — longest side ≥ 200 m or area ≥ 15 000 m²
+ *      → stadium;
+ *   5. otherwise → arena.
+ * Rule 3 exists because a footprint CANNOT tell the two apart: Allegiant's dirt is 80 × 130 m and
+ * the imported WMT Fargo arena is 130 m across, so a threshold that made Allegiant a stadium put
+ * an arena floor beside it. Unknown imports below a full stadium footprint land in SMALL ARENAS,
+ * and an explicit `tier` overrides every one of these rules.
+ */
+export type TrackTier = 'world-finals' | 'stadium' | 'arena';
+export type TrackMode = 'freestyle' | 'racing' | 'skills';
+
+/** The picker's group order, top to bottom. */
+export const TIER_ORDER: readonly TrackTier[] = ['world-finals', 'stadium', 'arena'];
+/** Group headers as the player reads them. */
+export const TIER_LABEL: Record<TrackTier, string> = {
+  'world-finals': 'World Finals',
+  stadium: 'Large Stadiums',
+  arena: 'Small Arenas',
+};
+
+/** The places that ARE large stadiums by name (their footprints are arena-sized — see above). */
+const STADIUM_NAME_RE = new RegExp(
+  '\\b(?:stadium|speedway|dome|superdome|coliseum)\\b'
+  + '|allegiant|\\bvegas\\b|atlanta 2009|atlanta 25|atlanta 2025|detroit',
+);
+
+/** A dirt footprint big enough to read as a stadium with no name or field to go on. */
+export const STADIUM_MIN_SPAN = 200;
+export const STADIUM_MIN_AREA = 15000;
+
+export interface TrackVenue {
+  /** Stable, storage-safe place id (`mj-venue-id`). */
+  key: string;
+  /** What the picker prints: 'Allegiant 2026', 'World Finals 25', … */
+  name: string;
+  tier: TrackTier;
+  /** The level to load for freestyle (the venue's default load). */
+  freestyle?: string;
+  /** The level to load for racing (=== freestyle when that build ships racing.json). */
+  racing?: string;
+  /** The level to load for a 2-Wheel Skills run, when the place has one. */
+  skills?: string;
+  /** The index rows behind the place (freestyle, racing, skills). */
+  levels: TrackIndexRow[];
+}
+
+function slug(s: unknown): string {
+  return String(s ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+/** Ids whose place key is not `<key>-<mode>` (the shipped Allegiant pair). */
+const VENUE_ALIAS: Record<string, string> = {
+  allegiant2026: 'allegiant-2026',
+  'allegiant-2026': 'allegiant-2026',
+};
+
+const MODE_SUFFIXES = ['-freestyle', '-racing', '-skills', '-fs-mania', '-race', '-fs'];
+
+/** The place a row belongs to (see the VENUES note: explicit field, alias, then suffix strip). */
+export function venueKeyFor(row: TrackIndexRow): string {
+  const explicit = slug(row.venue);
+  if (explicit) return explicit;
+  let id = slug(row.id);
+  const alias = VENUE_ALIAS[id];
+  if (alias) return alias;
+  for (let i = 0; i < 4; i++) {
+    const hit = MODE_SUFFIXES.find((suf) => id.endsWith(suf) && id.length > suf.length);
+    if (!hit) break;
+    id = id.slice(0, -hit.length);
+  }
+  // 'glendale-wf-custom-skills' → 'glendale-wf-custom' → 'glendale-wf'
+  if (id.endsWith('-custom') && id.length > '-custom'.length) id = id.slice(0, -'-custom'.length);
+  return id || slug(row.id);
+}
+
+/** Which discipline a level is the physical build of (explicit field, else the id/name suffix). */
+export function modeForRow(row: TrackIndexRow): TrackMode {
+  if (row.mode === 'freestyle' || row.mode === 'racing' || row.mode === 'skills') return row.mode;
+  const id = String(row.id || '').toLowerCase();
+  const name = String(row.name || '').toLowerCase();
+  if (id.endsWith('-racing') || id.endsWith('-race') || /\bracing\s*$/.test(name)) return 'racing';
+  if (id.endsWith('-skills') || /\bskills\s*$/.test(name)) return 'skills';
+  if (id.endsWith('-freestyle') || id.includes('-fs-mania') || id.endsWith('-fs')
+    || /\bfreestyle\b/.test(name)) return 'freestyle';
+  // the shipped default (`allegiant2026`) and any unsuffixed single-mode level is a freestyle arena
+  return 'freestyle';
+}
+
+const VENUE_NAME_TAIL = /\s+(?:freestyle\s+mania|freestyle|racing|skills|custom\s+skills)\s*$/i;
+
+/** The place name shown in the picker: `venueName`, else the row name minus its mode words. */
+export function venueDisplayName(key: string, rows: TrackIndexRow[]): string {
+  const explicit = rows.map((r) => String(r.venueName || '').trim()).find((n) => n.length > 0);
+  if (explicit) return explicit;
+  // the freestyle build names the place best — a racing build is the same words plus 'Racing'
+  const pick = rows.find((r) => modeForRow(r) === 'freestyle') || rows[0];
+  let s = String(pick?.name || '').trim();
+  for (let i = 0; i < 3 && VENUE_NAME_TAIL.test(s); i++) s = s.replace(VENUE_NAME_TAIL, '').trim();
+  s = s.replace(/^mj\s+/i, '').trim();          // 'MJ Detroit 2022' → 'Detroit 2022'
+  if (s) return s;
+  return key.split('-').filter(Boolean).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ') || key;
+}
+
+/** Longest side of a dirt footprint, in metres (0 when the row has no usable bounds). */
+export function dirtSpan(b: TrackBounds | undefined): number {
+  if (!b) return 0;
+  const w = Number(b.maxX) - Number(b.minX), d = Number(b.maxZ) - Number(b.minZ);
+  if (!Number.isFinite(w) || !Number.isFinite(d) || w <= 0 || d <= 0) return 0;
+  return Math.max(w, d);
+}
+
+/** Dirt footprint area, in square metres (0 when the row has no usable bounds). */
+export function dirtArea(b: TrackBounds | undefined): number {
+  if (!b) return 0;
+  const w = Number(b.maxX) - Number(b.minX), d = Number(b.maxZ) - Number(b.minZ);
+  if (!Number.isFinite(w) || !Number.isFinite(d) || w <= 0 || d <= 0) return 0;
+  return w * d;
+}
+
+/** Which group a place belongs to (see the VENUES note for the rule and its order). */
+export function venueTier(key: string, name: string, rows: TrackIndexRow[]): TrackTier {
+  const explicit = rows.map((r) => r.tier)
+    .find((t): t is TrackTier => t === 'world-finals' || t === 'stadium' || t === 'arena');
+  if (explicit) return explicit;
+  const hay = `${key} ${name}`.toLowerCase().replace(/[-_]+/g, ' ');
+  if (/\bworld finals\b/.test(hay) || /\bwf\b/.test(hay)) return 'world-finals';
+  if (STADIUM_NAME_RE.test(hay)) return 'stadium';
+  let span = 0, area = 0;
+  for (const r of rows) { span = Math.max(span, dirtSpan(r.bounds)); area = Math.max(area, dirtArea(r.bounds)); }
+  if (span >= STADIUM_MIN_SPAN || area >= STADIUM_MIN_AREA) return 'stadium';
+  return 'arena';
+}
+
+/**
+ * Group index rows into places. Deterministic: venues come out in display order (tier top to
+ * bottom, then a venue literally named "World Finals …" first inside its tier, then by name), and
+ * `levels` is sorted by id so nothing depends on the order tools/import_track.py wrote the file in.
+ */
+export function buildVenues(rows: TrackIndexRow[]): TrackVenue[] {
+  const groups = new Map<string, TrackIndexRow[]>();
+  for (const r of rows) {
+    if (!r || !r.id) continue;
+    const k = venueKeyFor(r);
+    const list = groups.get(k);
+    if (list) list.push(r); else groups.set(k, [r]);
+  }
+  const out: TrackVenue[] = [];
+  for (const [key, list] of groups) {
+    const levels = list.slice().sort((a, b) => a.id.localeCompare(b.id));
+    const v: TrackVenue = { key, name: '', tier: 'arena', levels };
+    for (const r of levels) {
+      const m = modeForRow(r);
+      if (m === 'freestyle' && !v.freestyle) v.freestyle = r.id;
+      else if (m === 'racing' && !v.racing) v.racing = r.id;
+      else if (m === 'skills' && !v.skills) v.skills = r.id;
+    }
+    // A freestyle build that ships its own authored racing.json races where it stands.
+    if (!v.racing) {
+      const canRace = levels.find((r) => r.racing === true);
+      if (canRace) v.racing = canRace.id;
+    }
+    // Every place can be freestyled on; a skills-only or racing-only place falls back to its build.
+    if (!v.freestyle) v.freestyle = v.skills || v.racing || levels[0]?.id;
+    v.name = venueDisplayName(key, levels);
+    v.tier = venueTier(key, v.name, levels);
+    out.push(v);
+  }
+  out.sort((a, b) => {
+    const t = TIER_ORDER.indexOf(a.tier) - TIER_ORDER.indexOf(b.tier);
+    if (t !== 0) return t;
+    const aw = /^world finals\b/i.test(a.name) ? 0 : 1;
+    const bw = /^world finals\b/i.test(b.name) ? 0 : 1;
+    if (aw !== bw) return aw - bw;
+    return a.name.localeCompare(b.name) || a.key.localeCompare(b.key);
+  });
+  return out;
+}
+
+/** The place a track id belongs to, or null when the id is unknown. */
+export function venueForTrack(venues: TrackVenue[], trackId: string): TrackVenue | null {
+  if (!trackId) return null;
+  return venues.find((v) => v.levels.some((r) => r.id === trackId)) ?? null;
+}
+
+/** The level a venue loads when it is picked: freestyle first — the mode decides the rest. */
+export function venueDefaultLevel(v: TrackVenue): string {
+  return v.freestyle || v.skills || v.racing || v.levels[0]?.id || '';
+}
+
+// ---------------------------------------------------------------- the chosen place (localStorage)
+
+/** localStorage key: the place the player picked (the level lives in `mj-track-id`). */
+export const VENUE_ID_KEY = 'mj-venue-id';
+
+/** The place the player picked, or ''. Never invents a key. */
+export function selectedVenueKey(): string {
+  const s = store();
+  const raw = s ? s.getItem(VENUE_ID_KEY) : null;
+  return raw && /^[a-z0-9][a-z0-9._-]*$/i.test(raw) ? raw : '';
+}
+
+/** Remember the place without reloading (the picker reloads onto its level). */
+export function setSelectedVenueKey(key: string): void {
+  const s = store();
+  const k = slug(key);
+  if (s && k) s.setItem(VENUE_ID_KEY, k);
+}
+
+// ---------------------------------------------------------------- RACE-arm flag (sessionStorage)
+
+/**
+ * Pressing RACE on a venue whose freestyle build has no authored racing.json switches to the
+ * venue's racing build (`selectTrack` → reload). This one-shot flag is what makes the page come
+ * back with the RACE pill ARMED instead of in freestyle: the picker writes it just before the
+ * reload, the boot consumes it once the tracks index proves the level can race. It is per-tab,
+ * consumed on every boot that sees it (a stale flag can never arm a later boot), and the career
+ * drops it — a career track switch owns its own boot.
+ */
+export const RACE_ARM_KEY = 'mj-race-arm';
+
+let raceArmMemory = false;
+
+/** Ask the next boot to arm the RACE pill (the picker calls this right before a RACE switch). */
+export function armRaceOnNextBoot(): void {
+  raceArmMemory = true;
+  const s = session();
+  try { if (s) s.setItem(RACE_ARM_KEY, '1'); } catch { /* ignore */ }
+}
+
+/** Read the flag WITHOUT consuming it. */
+export function raceArmed(): boolean {
+  const s = session();
+  try { if (s && s.getItem(RACE_ARM_KEY) === '1') return true; } catch { /* ignore */ }
+  return raceArmMemory;
+}
+
+/** Read and clear the flag — one boot, one arm. */
+export function consumeRaceArm(): boolean {
+  const on = raceArmed();
+  clearRaceArm();
+  return on;
+}
+
+/** Forget the flag (a fresh place pick lands in freestyle; the mode pill decides after that). */
+export function clearRaceArm(): void {
+  raceArmMemory = false;
+  const s = session();
+  try { if (s) s.removeItem(RACE_ARM_KEY); } catch { /* ignore */ }
+}
+
 // ---------------------------------------------------------------- urls
 
 export function trackBase(id: string): string { return `./assets/tracks/${id}`; }
@@ -215,6 +502,14 @@ export function loadTrackIndex(force = false): Promise<TrackIndexRow[]> {
           id: String(r.id), name: String(r.name || r.id), date: r.date ? String(r.date) : undefined,
           bounds: r.bounds, source: r.source ? String(r.source) : undefined,
           racing: r.racing === true,          // authored racing.json present -> RACE allowed
+          // The venue fields are OPTIONAL: tools/import_track.py writes them, and everything
+          // degrades to the derived values in buildVenues()/venueTier() when it has not.
+          venue: r.venue ? String(r.venue) : undefined,
+          tier: r.tier === 'world-finals' || r.tier === 'stadium' || r.tier === 'arena'
+            ? (r.tier as TrackTier) : undefined,
+          mode: r.mode === 'freestyle' || r.mode === 'racing' || r.mode === 'skills'
+            ? (r.mode as TrackMode) : undefined,
+          venueName: r.venueName ? String(r.venueName) : undefined,
         })) as TrackIndexRow[];
     });
   }

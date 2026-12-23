@@ -1,21 +1,34 @@
 /**
- * src/trackPicker.ts - the track picker overlay. Self-contained: it injects its own <style> and
+ * src/trackPicker.ts — the venue picker overlay. Self-contained: it injects its own <style> and
  * DOM, so index.html and garage.ts stay untouched.
  *
- * It lists `public/assets/tracks/index.json` (name + import date + field size), remembers the
- * choice in localStorage under `mj-track-id` (src/tracks.ts owns that key) and reloads the page:
- * the arena, its terrain mesh, its Jolt height field, its paint and its prop colliders are all
- * built once at boot, so a reload is the honest way to switch track.
+ * It lists PLACES, not levels. `public/assets/tracks/index.json` holds physical levels and one
+ * place is often two of them (Allegiant 2026 = `allegiant2026` freestyle + `allegiant-2026-racing`
+ * racing); `buildVenues()` in src/tracks.ts groups them, so the sheet shows ONE row per place in
+ * three groups — WORLD FINALS at the top, LARGE STADIUMS, SMALL ARENAS at the bottom — with what
+ * the place offers under its name ('FREESTYLE · RACING · 80 × 130 m').
  *
- *   window.__TRACKS = { list(), selected(), select(id), open() }
+ * WHICH LEVEL LOADS IS THE MODE'S DECISION, NEVER THE ROW'S:
+ *   - picking a place stores it (`localStorage['mj-venue-id']`) and loads its FREESTYLE build;
+ *   - pressing RACE on a place whose freestyle build ships no authored racing.json but which HAS a
+ *     racing build switches to that build (`selectTrack` → reload) and arms the RACE pill on the
+ *     next boot (`sessionStorage['mj-race-arm']`, consumed by main.ts once the index proves the
+ *     level can race) — the player lands on the racing level with RACE armed and presses START;
+ *   - pressing EVENT while on a racing build needs no reload: freestyle runs on the same arena;
+ *   - a place with no racing build keeps the old behaviour (RACE pill disabled).
+ *
+ *   window.__TRACKS = { list(), venues(), selected(), select(id), selectVenue(key), open(), close() }
  *
  * Styling follows index.html: dark glass panels, gold CTA, letter-spaced uppercase labels and the
  * iPhone safe-area insets.
  */
 import {
-  DEFAULT_TRACK_ID, TrackIndexRow, listTracks, loadTrackIndex, readTrackFailure, selectTrack,
-  selectedTrackId,
+  DEFAULT_TRACK_ID, TIER_LABEL, TIER_ORDER, TrackIndexRow, TrackTier, TrackVenue,
+  armRaceOnNextBoot, buildVenues, clearRaceArm, listTracks, loadTrackIndex, readTrackFailure,
+  selectTrack, selectedTrackId, selectedVenueKey, setSelectedVenueKey, venueDefaultLevel,
+  venueForTrack,
 } from './tracks';
+import type { TrackFailure } from './tracks';
 
 const STYLE_ID = 'mj-track-picker-style';
 const BTN_ID = 'mj-track-btn';
@@ -34,7 +47,7 @@ const CSS = `
      race       body.mj-racing hides #title/#chassis/#scoreBadge and lays the #mjRaceHud strip
                 across the screen at y 92..191, so on a phone in portrait the pill moves up into
                 the empty top-right corner beside the clock (118 px wide, label over name).
-   min-height 44 px, padded by var(--safe-*), and it still shows the track name. */
+   min-height 44 px, padded by var(--safe-*), and it still shows the place name. */
 #${BTN_ID} {
   position: fixed; z-index: 46; display: flex; align-items: center; gap: 8px; overflow: hidden;
   top: calc(126px + var(--safe-t, 0px)); right: calc(12px + var(--safe-r, 0px));
@@ -49,7 +62,7 @@ const CSS = `
 #${BTN_ID} .mj-tr-dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: #ffd400;
   box-shadow: 0 0 10px rgba(255,212,0,.8); }
 #${BTN_ID} .mj-tr-txt { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; }
-/* The label never shrinks: when the pill has to give up width it is the track name that
+/* The label never shrinks: when the pill has to give up width it is the place name that
    ellipsises, never "TRACKS" (flex-shrink on both split the shortfall and the label lost half its
    letters on a 667 px landscape screen). */
 #${BTN_ID} .mj-tr-lbl { flex: 0 0 auto; white-space: nowrap; }
@@ -76,33 +89,70 @@ const CSS = `
   body.mj-racing #${BTN_ID} .mj-tr-cur { max-width: 100%; font-size: 9px; letter-spacing: 1.2px; }
 }
 
+/* ---- the sheet ---------------------------------------------------------------------------- */
 #${OVERLAY_ID} {
   position: fixed; inset: 0; z-index: 48; display: flex; align-items: center; justify-content: center;
-  padding: calc(18px + var(--safe-t, 0px)) calc(14px + var(--safe-r, 0px))
-           calc(18px + var(--safe-b, 0px)) calc(14px + var(--safe-l, 0px));
+  padding: calc(12px + var(--safe-t, 0px)) calc(12px + var(--safe-r, 0px))
+           calc(12px + var(--safe-b, 0px)) calc(12px + var(--safe-l, 0px));
   background: rgba(4,6,10,.72); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
 }
 #${OVERLAY_ID}.mj-tr-hidden { display: none; }
+/* The card is a flex column: the header (brand / title / close) and the import hint stay put and
+   the GROUPED LIST is what scrolls, so a phone in landscape scrolls rows under a fixed title. */
 #${OVERLAY_ID} .mj-tr-card {
-  width: min(620px, 100%); max-height: 100%; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  width: min(620px, 100%); max-height: 100%; display: flex; flex-direction: column; overflow: hidden;
   background: rgba(8,10,14,.9); border: 1px solid rgba(255,255,255,.12); border-radius: 18px;
-  padding: 20px 20px 16px; box-shadow: 0 30px 90px rgba(0,0,0,.6); position: relative;
+  padding: 18px 18px 12px; box-shadow: 0 30px 90px rgba(0,0,0,.6); position: relative;
 }
 #${OVERLAY_ID} .mj-tr-brand { font-size: 10px; letter-spacing: 5px; text-transform: uppercase;
   opacity: .5; }
-#${OVERLAY_ID} h2 { margin: 6px 0 2px; font-size: clamp(22px, 3vw, 30px); font-weight: 900;
-  letter-spacing: 1px; }
-#${OVERLAY_ID} .mj-tr-sub { font-size: 10px; letter-spacing: 2.4px; text-transform: uppercase;
-  opacity: .55; margin-bottom: 14px; }
+/* The title and the close button share one row, so the list can never scroll under the button
+   (an absolutely-positioned close overlapped the first group header by 6 px at 844x390). */
+#${OVERLAY_ID} .mj-tr-title { display: flex; align-items: center; gap: 12px; margin: 6px 0 2px; }
+#${OVERLAY_ID} h2 { flex: 1 1 auto; min-width: 0; margin: 0; font-size: clamp(22px, 3vw, 30px);
+  font-weight: 900; letter-spacing: 1px; }
+#${OVERLAY_ID} .mj-tr-sub { font-size: 10px; letter-spacing: 2.2px; text-transform: uppercase;
+  opacity: .55; }
+/* 44 px (it was 34): every control in this sheet has to clear the same target minimum */
 #${OVERLAY_ID} .mj-tr-close {
-  position: absolute; right: 12px; top: 12px; width: 34px; height: 34px; border-radius: 10px;
+  flex: 0 0 auto; width: 44px; height: 44px; border-radius: 12px;
   border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.06); color: #fff;
-  font: inherit; font-size: 16px; font-weight: 700; line-height: 1; cursor: pointer;
+  font: inherit; font-size: 18px; font-weight: 700; line-height: 1; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
 }
 #${OVERLAY_ID} .mj-tr-close:hover { background: rgba(255,255,255,.14); }
+#${OVERLAY_ID} .mj-tr-list {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  margin-top: 6px; padding-right: 2px; overscroll-behavior: contain;
+}
+
+/* one group per tier, each with its own accent so which is which reads at a glance */
+#${OVERLAY_ID} .mj-tr-group { --mj-tier: rgba(255,255,255,.62); }
+#${OVERLAY_ID} .mj-tr-group + .mj-tr-group { margin-top: 8px; }
+#${OVERLAY_ID} .mj-tr-group[data-tier="world-finals"] { --mj-tier: #ffd400; }
+#${OVERLAY_ID} .mj-tr-group[data-tier="stadium"] { --mj-tier: #6cc7ff; }
+#${OVERLAY_ID} .mj-tr-group[data-tier="arena"] { --mj-tier: #c79bff; }
+#${OVERLAY_ID} .mj-tr-head {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 2px;
+  margin: 0; background: none; border: 0; border-radius: 10px; color: var(--mj-tier); font: inherit;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+#${OVERLAY_ID} .mj-tr-head:hover { background: rgba(255,255,255,.04); }
+#${OVERLAY_ID} .mj-tr-head-lbl { flex: 0 0 auto; font-size: 10px; font-weight: 900; letter-spacing: 3.4px;
+  text-transform: uppercase; white-space: nowrap; }
+#${OVERLAY_ID} .mj-tr-head-rule { flex: 1 1 auto; height: 1px;
+  background: linear-gradient(90deg, var(--mj-tier), rgba(255,255,255,0)); opacity: .45; }
+#${OVERLAY_ID} .mj-tr-head-n { flex: 0 0 auto; color: #fff; font-size: 9px; font-weight: 800;
+  letter-spacing: 1.6px; opacity: .45; }
+#${OVERLAY_ID} .mj-tr-head-chev { flex: 0 0 auto; width: 14px; text-align: center; color: #fff;
+  font-size: 10px; opacity: .5; transition: transform .15s; }
+#${OVERLAY_ID} .mj-tr-group.mj-tr-collapsed .mj-tr-head-chev { transform: rotate(-90deg); }
+#${OVERLAY_ID} .mj-tr-group.mj-tr-collapsed .mj-tr-rows { display: none; }
+#${OVERLAY_ID} .mj-tr-rows { display: flex; flex-direction: column; gap: 8px; padding: 2px 0 6px; }
+
 #${OVERLAY_ID} .mj-tr-row {
-  display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; margin: 8px 0;
-  padding: 13px 14px; border-radius: 13px; border: 1px solid rgba(255,255,255,.10);
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; text-align: left;
+  margin: 0; padding: 12px 14px; border-radius: 13px; border: 1px solid rgba(255,255,255,.10);
   background: rgba(255,255,255,.05); color: #fff; font: inherit; cursor: pointer;
   transition: background .15s, border-color .15s;
 }
@@ -113,22 +163,54 @@ const CSS = `
 #${OVERLAY_ID} .mj-tr-main { min-width: 0; flex: 1 1 auto; }
 #${OVERLAY_ID} .mj-tr-name { display: block; font-size: 15px; font-weight: 800;
   letter-spacing: .3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#${OVERLAY_ID} .mj-tr-meta { display: block; margin-top: 3px; font-size: 9px;
-  letter-spacing: 2.2px; text-transform: uppercase; opacity: .55; }
+/* what the place offers: the mode chips, then the dirt footprint */
+#${OVERLAY_ID} .mj-tr-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 5px;
+  margin-top: 5px; }
+#${OVERLAY_ID} .mj-tr-sep { font-size: 9px; opacity: .28; }
+#${OVERLAY_ID} .mj-tr-chip { display: inline-block; padding: 2px 7px; border-radius: 999px;
+  border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.07); color: rgba(255,255,255,.82);
+  font-size: 8.5px; font-weight: 800; letter-spacing: 1.6px; text-transform: uppercase;
+  white-space: nowrap; }
+#${OVERLAY_ID} .mj-tr-chip-only { color: rgba(255,255,255,.58); border-color: rgba(255,255,255,.12); }
+#${OVERLAY_ID} .mj-tr-chip-bad { color: #ff9a9a; border-color: rgba(255,107,107,.45);
+  background: rgba(255,107,107,.10); }
+#${OVERLAY_ID} .mj-tr-size { font-size: 9px; font-weight: 700; letter-spacing: 1.8px;
+  text-transform: uppercase; opacity: .45; white-space: nowrap; }
 #${OVERLAY_ID} .mj-tr-go { flex: 0 0 auto; padding: 8px 13px; border-radius: 999px;
   font-size: 9px; font-weight: 900; letter-spacing: 2px; text-transform: uppercase;
   color: #14110a; background: rgba(255,255,255,.34); }
 #${OVERLAY_ID} .mj-tr-row.mj-tr-on .mj-tr-go,
 #${OVERLAY_ID} .mj-tr-row:hover .mj-tr-go { background: linear-gradient(90deg,#ffd400,#ff8a00); }
-#${OVERLAY_ID} .mj-tr-foot { margin-top: 12px; font-size: 9px; letter-spacing: 2px;
-  text-transform: uppercase; opacity: .4; line-height: 1.7; }
+#${OVERLAY_ID} .mj-tr-empty { padding: 4px 4px 10px; font-size: 9px; letter-spacing: 2px;
+  text-transform: uppercase; opacity: .35; }
+#${OVERLAY_ID} .mj-tr-foot { flex: 0 0 auto; margin-top: 8px; font-size: 9px; letter-spacing: 2px;
+  text-transform: uppercase; opacity: .4; line-height: 1.6; }
 #${OVERLAY_ID} .mj-tr-err { font-size: 11px; color: #ff6b6b; letter-spacing: .5px;
   line-height: 1.6; }
+@media (max-width: 430px) {
+  #${OVERLAY_ID} .mj-tr-card { padding: 14px 12px 10px; }
+  #${OVERLAY_ID} .mj-tr-name { font-size: 14px; }
+  #${OVERLAY_ID} .mj-tr-chip { font-size: 8px; letter-spacing: 1.2px; padding: 2px 6px; }
+  #${OVERLAY_ID} .mj-tr-row { padding: 11px 12px; gap: 10px; }
+}
+/* landscape phone: the sheet is ~366 px tall — spend it on rows, not on the import hint */
+@media (orientation: landscape) and (max-height: 430px) {
+  #${OVERLAY_ID} .mj-tr-card { padding: 10px 14px 10px; }
+  #${OVERLAY_ID} .mj-tr-brand { display: none; }
+  #${OVERLAY_ID} .mj-tr-title { margin: 0 0 2px; gap: 10px; }
+  #${OVERLAY_ID} h2 { font-size: 17px; }
+  #${OVERLAY_ID} .mj-tr-foot { display: none; }
+  #${OVERLAY_ID} .mj-tr-list { margin-top: 2px; }
+}
 `;
 
 let rows: TrackIndexRow[] = [];
+let venues: TrackVenue[] = [];
 let overlay: HTMLDivElement | null = null;
 let btn: HTMLButtonElement | null = null;
+/** Group headers the player folded away (per page). */
+const collapsed = new Set<TrackTier>();
+let racePillHooked = false;
 
 function ensureStyle(): void {
   if (typeof document === 'undefined' || document.getElementById(STYLE_ID)) return;
@@ -147,20 +229,166 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return n;
 }
 
-function trackLabel(id: string): string {
+// ---------------------------------------------------------------- the venue model, live
+
+function rebuild(): void { venues = buildVenues(rows); }
+
+/** The level this page was actually built on (`__MJ.track.id`, else the stored choice). */
+function loadedTrackId(): string {
+  const active = TRACKS_HANDLE.active;
+  return (typeof active === 'string' && active) ? active : selectedTrackId();
+}
+
+/** What the pill and the sheet call a level: its PLACE, never the "… Freestyle" level name. */
+function venueLabel(id: string): string {
+  const v = venueForTrack(venues, id);
+  if (v) return v.name;
   const hit = rows.find((r) => r.id === id);
   return hit ? hit.name : id;
 }
 
-function metaLine(r: TrackIndexRow): string {
-  const bits: string[] = [];
-  if (r.date) bits.push(`imported ${r.date}`);
-  const b = r.bounds;
-  if (b && Number.isFinite(b.maxX - b.minX) && Number.isFinite(b.maxZ - b.minZ)) {
-    bits.push(`${Math.round(b.maxX - b.minX)} x ${Math.round(b.maxZ - b.minZ)} m`);
+/** The place the player is on: the loaded level names it, the stored choice is the fallback. */
+function currentVenue(): TrackVenue | null {
+  const byTrack = venueForTrack(venues, loadedTrackId());
+  if (byTrack) return byTrack;
+  const stored = selectedVenueKey();
+  return stored ? venues.find((v) => v.key === stored) ?? null : null;
+}
+
+function refreshPill(): void {
+  if (!btn) return;
+  const id = loadedTrackId();
+  const cur = btn.querySelector('.mj-tr-cur');
+  if (cur) cur.textContent = venueLabel(id);
+  const hit = rows.find((r) => r.id === id);
+  btn.setAttribute('title', hit ? `Driving ${hit.name}` : 'Tracks');
+}
+
+/** What the place offers, as the chips under its name: FREESTYLE · RACING · SKILLS. */
+function modeWords(v: TrackVenue): string[] {
+  const w = ['Freestyle'];
+  if (v.racing) w.push('Racing');
+  if (v.skills) w.push('Skills');
+  return w;
+}
+
+/** The dirt footprint of the place (its default build), e.g. '80 × 130 m'. */
+function sizeText(v: TrackVenue): string {
+  const def = venueDefaultLevel(v);
+  const row = v.levels.find((r) => r.id === def) || v.levels.find((r) => r.bounds) || v.levels[0];
+  const b = row?.bounds;
+  if (!b) return '';
+  const w = Math.round(Number(b.maxX) - Number(b.minX));
+  const d = Math.round(Number(b.maxZ) - Number(b.minZ));
+  if (!(w > 0 && d > 0)) return '';
+  return `${w} × ${d} m`;
+}
+
+// ---------------------------------------------------------------- picking a place
+
+/**
+ * Load a place: remember it, then load its FREESTYLE build (`venueDefaultLevel`). The mode is the
+ * pill's business — `onRacePressed` switches to the racing build when the player asks for RACE.
+ */
+function pickVenue(v: TrackVenue): void {
+  const target = venueDefaultLevel(v);
+  setSelectedVenueKey(v.key);
+  // A fresh place pick always lands in freestyle: the RACE arm belongs to a RACE press.
+  clearRaceArm();
+  if (target && target !== loadedTrackId()) { selectTrack(target); return; }   // stores + reloads
+  close();
+}
+
+/**
+ * Pressing RACE must not be refused just because this page was built on the freestyle level.
+ * The MODE decides the level: when the place HAS a racing build and the loaded build has no
+ * authored racing.json, switch to it and let the next boot arm the pill (`armRaceOnNextBoot`).
+ * Nothing happens when the build already races in place (atlanta-25, las-vegas, …) and nothing
+ * happens on a single-mode place — src/ui.ts keeps the pill disabled there with its own title.
+ */
+async function onRacePressed(): Promise<void> {
+  const pill = document.getElementById('modeRace');
+  if (pill && (pill.classList.contains('off') || pill.getAttribute('aria-disabled') === 'true')) return;
+  if (!rows.length) {
+    try { rows = await listTracks(); rebuild(); } catch { return; }
   }
-  if (r.source) bits.push(r.source);
-  return bits.join(' · ') || r.id;
+  const loaded = loadedTrackId();
+  const v = venueForTrack(venues, loaded);
+  if (!v || !v.racing || v.racing === loaded) return;      // this build races where it stands
+  const row = rows.find((r) => r.id === loaded);
+  if (row?.racing === true) return;                        // an authored course is already here
+  console.info(`[tracks] RACE on ${v.name}: ${loaded} has no racing.json — switching to ${v.racing}`);
+  setSelectedVenueKey(v.key);
+  armRaceOnNextBoot();                                     // main.ts arms the pill on the reload
+  selectTrack(v.racing);                                   // stores mj-track-id + reloads the page
+}
+
+/** The pill's own listener (src/ui.ts) is registered first, so RACE is already armed here. */
+function wireRacePill(): void {
+  if (racePillHooked || typeof document === 'undefined') return;
+  const pill = document.getElementById('modeRace');
+  if (!pill) return;
+  racePillHooked = true;
+  pill.addEventListener('click', () => { void onRacePressed(); });
+}
+
+// ---------------------------------------------------------------- rendering
+
+function venueRow(v: TrackVenue, cur: TrackVenue | null, failed: TrackFailure | null): HTMLElement {
+  const on = !!cur && cur.key === v.key;
+  const row = el('button', 'mj-tr-row' + (on ? ' mj-tr-on' : ''));
+  row.setAttribute('type', 'button');
+  row.setAttribute('data-venue', v.key);
+  row.setAttribute('data-track-id', venueDefaultLevel(v));
+  row.setAttribute('data-tier', v.tier);
+  row.setAttribute('data-modes', modeWords(v).join(',').toLowerCase());
+  if (on) row.setAttribute('aria-current', 'true');
+
+  const main = el('span', 'mj-tr-main');
+  main.appendChild(el('span', 'mj-tr-name', v.name));
+  const meta = el('span', 'mj-tr-meta');
+  const words = modeWords(v);
+  const items: HTMLElement[] = [];
+  if (words.length === 1) {
+    items.push(el('span', 'mj-tr-chip mj-tr-chip-only', `${words[0]} only`));
+  } else {
+    for (const w of words) items.push(el('span', 'mj-tr-chip', w));
+  }
+  const size = sizeText(v);
+  if (size) items.push(el('span', 'mj-tr-size', size));
+  // A level that failed to build on the previous boot is named, so the list never invites the
+  // player to walk into the same wall unknowingly (main.ts wrote the note before falling back).
+  if (failed && v.levels.some((r) => r.id === failed.id)) {
+    items.push(el('span', 'mj-tr-chip mj-tr-chip-bad', 'failed to load last time'));
+  }
+  // '·' between the items, so the line reads FREESTYLE · RACING · 80 × 130 m in the DOM too
+  items.forEach((node, i) => {
+    if (i) meta.appendChild(el('span', 'mj-tr-sep', '·'));
+    meta.appendChild(node);
+  });
+  main.appendChild(meta);
+  row.appendChild(main);
+
+  const go = el('span', 'mj-tr-go', on ? 'Driving' : 'Drive');
+  row.appendChild(go);
+  row.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (on) { close(); return; }        // already here (either build of this place)
+    // Say what is happening before the reload: the arena is built from scratch on the next page
+    // load, which is a visible wait on a phone.
+    go.textContent = 'loading…';
+    setTimeout(() => { pickVenue(v); }, 60);
+  });
+  return row;
+}
+
+function toggleGroup(tier: TrackTier, group: HTMLElement, head: HTMLElement, count: number): void {
+  if (!count) return;                   // nothing to fold away in an empty group
+  if (collapsed.has(tier)) collapsed.delete(tier); else collapsed.add(tier);
+  const shut = collapsed.has(tier);
+  group.classList.toggle('mj-tr-collapsed', shut);
+  head.setAttribute('aria-expanded', shut ? 'false' : 'true');
 }
 
 function render(): void {
@@ -168,37 +396,40 @@ function render(): void {
   const list = overlay.querySelector('.mj-tr-list');
   if (!list) return;
   list.textContent = '';
-  const sel = selectedTrackId();
   if (!rows.length) {
-    const err = el('div', 'mj-tr-err',
-      'No tracks found in ./assets/tracks/index.json — run  python tools/import_track.py --auto');
-    list.appendChild(err);
+    list.appendChild(el('div', 'mj-tr-err',
+      'No tracks found in ./assets/tracks/index.json — run  python tools/import_track.py --auto'));
     return;
   }
-  // A track that failed to build on the previous boot is labelled, so the list never invites the
-  // player to walk into the same wall unknowingly (main.ts wrote the note before falling back).
   const failed = readTrackFailure();
-  for (const r of rows) {
-    const row = el('button', 'mj-tr-row' + (r.id === sel ? ' mj-tr-on' : ''));
-    row.setAttribute('type', 'button');
-    row.setAttribute('data-track-id', r.id);
-    const main = el('span', 'mj-tr-main');
-    main.appendChild(el('span', 'mj-tr-name', r.name));
-    const meta = metaLine(r) + (failed && failed.id === r.id ? ' · failed to load last time' : '');
-    main.appendChild(el('span', 'mj-tr-meta', meta));
-    row.appendChild(main);
-    const go = el('span', 'mj-tr-go', r.id === sel ? 'Driving' : 'Drive');
-    row.appendChild(go);
-    row.addEventListener('click', (e) => {
+  const cur = currentVenue();
+  for (const tier of TIER_ORDER) {
+    const inTier = venues.filter((v) => v.tier === tier);
+    const group = el('section', 'mj-tr-group' + (collapsed.has(tier) ? ' mj-tr-collapsed' : ''));
+    group.setAttribute('data-tier', tier);
+    const head = el('button', 'mj-tr-head');
+    head.setAttribute('type', 'button');
+    head.setAttribute('data-tier', tier);
+    head.setAttribute('aria-expanded', collapsed.has(tier) ? 'false' : 'true');
+    head.appendChild(el('span', 'mj-tr-head-lbl', TIER_LABEL[tier]));
+    head.appendChild(el('span', 'mj-tr-head-rule'));
+    head.appendChild(el('span', 'mj-tr-head-n', inTier.length ? String(inTier.length) : '—'));
+    head.appendChild(el('span', 'mj-tr-head-chev', '▾'));
+    head.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      if (r.id === sel) { close(); return; }
-      // Say what is happening before the reload: the arena is built from scratch on the next
-      // page load, which is a visible wait on a phone.
-      go.textContent = 'loading…';
-      setTimeout(() => { selectTrack(r.id); }, 60);   // stores mj-track-id and reloads the page
+      toggleGroup(tier, group, head, inTier.length);
     });
-    list.appendChild(row);
+    group.appendChild(head);
+
+    const rowsEl = el('div', 'mj-tr-rows');
+    if (!inTier.length) {
+      rowsEl.appendChild(el('div', 'mj-tr-empty',
+        tier === 'arena' ? 'no arena levels uploaded yet — import one' : 'nothing in this group yet'));
+    }
+    for (const v of inTier) rowsEl.appendChild(venueRow(v, cur, failed));
+    group.appendChild(rowsEl);
+    list.appendChild(group);
   }
 }
 
@@ -210,11 +441,11 @@ function build(): void {
   btn.id = BTN_ID;
   btn.setAttribute('type', 'button');
   btn.appendChild(el('span', 'mj-tr-dot'));
-  // The label and the track name share one wrapper so the narrow top-corner variant (portrait,
+  // The label and the place name share one wrapper so the narrow top-corner variant (portrait,
   // race) can stack them under 118 px; `.mj-tr-cur` is still the node the refresh paths look up.
   const txt = el('span', 'mj-tr-txt');
   txt.appendChild(el('span', 'mj-tr-lbl', 'Tracks'));
-  txt.appendChild(el('span', 'mj-tr-cur', trackLabel(selectedTrackId())));
+  txt.appendChild(el('span', 'mj-tr-cur', venueLabel(loadedTrackId())));
   btn.appendChild(txt);
   // NOT `open()`: a bare `open()` is the global `window.open`, so the button opened a new BLANK
   // TAB instead of the picker — the "the tracks button ... just opens a blank page" report.
@@ -226,13 +457,15 @@ function build(): void {
   overlay.className = 'mj-tr-hidden';
   const card = el('div', 'mj-tr-card');
   card.appendChild(el('div', 'mj-tr-brand', 'Monster Jam · The Real Finale'));
-  card.appendChild(el('h2', undefined, 'Select Track'));
-  card.appendChild(el('div', 'mj-tr-sub', 'picked track loads on the next reload'));
+  const title = el('div', 'mj-tr-title');
+  title.appendChild(el('h2', undefined, 'Select Venue'));
   const closeBtn = el('button', 'mj-tr-close', '×');
   closeBtn.setAttribute('type', 'button');
-  closeBtn.setAttribute('aria-label', 'Close track picker');
+  closeBtn.setAttribute('aria-label', 'Close venue picker');
   closeBtn.addEventListener('click', (e) => { e.stopPropagation(); close(); });
-  card.appendChild(closeBtn);
+  title.appendChild(closeBtn);
+  card.appendChild(title);
+  card.appendChild(el('div', 'mj-tr-sub', 'one row per place · the mode picks the layout'));
   card.appendChild(el('div', 'mj-tr-list'));
   card.appendChild(el('div', 'mj-tr-foot',
     'Add a level: drop the BeamNG zip in Downloads, run  python tools/import_track.py --auto, reload.'));
@@ -243,6 +476,7 @@ function build(): void {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && overlay && !overlay.classList.contains('mj-tr-hidden')) close();
   });
+  wireRacePill();
 }
 
 function close(): void {
@@ -269,42 +503,61 @@ export async function openTrackPicker(): Promise<void> {
     }
     return;
   }
-  if (btn) {
-    const cur = btn.querySelector('.mj-tr-cur');
-    if (cur) cur.textContent = trackLabel(selectedTrackId());
-  }
+  rebuild();
+  refreshPill();
   render();
   if (overlay) overlay.classList.remove('mj-tr-hidden');
 }
 
-/** Boot hook: build the button and warm the track list. Safe to call more than once. */
+/** Load a place by key: its freestyle build (the mode decides racing — see `pickVenue`). */
+export function selectVenue(key: string): boolean {
+  const v = venues.find((x) => x.key === key);
+  if (!v) return false;
+  pickVenue(v);
+  return true;
+}
+
+/** Boot hook: build the button and warm the list. Safe to call more than once. */
 export function initTrackPicker(): void {
   build();
+  wireRacePill();
   void loadTrackIndex()
-    .then((r) => {
-      rows = r;
-      if (btn) {
-        const cur = btn.querySelector('.mj-tr-cur');
-        if (cur) cur.textContent = trackLabel(selectedTrackId());
-      }
-    })
+    .then((r) => { rows = r; rebuild(); refreshPill(); })
     .catch(() => { /* the overlay shows the error itself when it is opened */ });
 }
 
-/** `window.__TRACKS` - the handle the probes and the console use. */
+/** `window.__TRACKS` — the handle the probes and the console use. */
 export const TRACKS_HANDLE = {
   /** Rows from assets/tracks/index.json (fetches them if the cache is cold). */
   async list(): Promise<TrackIndexRow[]> {
-    if (!rows.length) rows = await listTracks();
+    if (!rows.length) { rows = await listTracks(); rebuild(); }
     return rows.map((r) => ({ ...r }));
+  },
+  /** The places the picker shows, in display order (one per place, never one per level). */
+  async venues(): Promise<Array<{
+    key: string; name: string; tier: TrackTier;
+    freestyle?: string; racing?: string; skills?: string; levels: string[];
+  }>> {
+    if (!rows.length) { rows = await listTracks(); rebuild(); }
+    return venues.map((v) => ({
+      key: v.key, name: v.name, tier: v.tier,
+      freestyle: v.freestyle, racing: v.racing, skills: v.skills,
+      levels: v.levels.map((r) => r.id),
+    }));
   },
   /** The track id this page loaded (localStorage `mj-track-id`, default allegiant2026). */
   selected(): string { return selectedTrackId(); },
-  /** Store the choice and reload the page onto that track. */
+  /** The place the loaded level belongs to (its venue key), or null. */
+  current(): string | null { return currentVenue()?.key ?? null; },
+  /** Store the choice and reload the page onto that level. */
   select(id: string): void {
     if (!id || id === selectedTrackId()) return;
+    const v = venueForTrack(venues, id);
+    if (v) setSelectedVenueKey(v.key);
     selectTrack(id);
   },
+  /** Store the place and reload onto its FREESTYLE build (RACE then switches builds itself). */
+  selectVenue(key: string): boolean { return selectVenue(key); },
   /** Open the overlay. */
   open(): Promise<void> { return openTrackPicker(); },
   /** Close the overlay. */

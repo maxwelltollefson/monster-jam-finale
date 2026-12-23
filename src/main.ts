@@ -5,7 +5,9 @@ import { createArena } from './arena';
 import type { Arena } from './arena';
 import {
   DEFAULT_TRACK_ID,
+  buildVenues,
   clearTrackFailure,
+  consumeRaceArm,
   loadTrackDef,
   readTrackFailure,
   rememberTrackFailure,
@@ -14,6 +16,7 @@ import {
   setSelectedTrackId,
   trackDisplayName,
   loadTrackIndex,
+  venueForTrack,
 } from './tracks';
 import type { TrackIndexRow } from './tracks';
 import * as career from './career';
@@ -1473,15 +1476,61 @@ vec3 mjFinite3( vec3 c ) {
   // drives through prop boxes and up 0.4-0.8 grades on every track that lacks one), so a track
   // without an authored layout is FREESTYLE ONLY and the RACE pill is disabled for it.
   let trackHasRace = false;
+  /** The PLACE's racing build when it is a different level than this one (else ''). */
+  let venueRaceBuild = '';
   /** The tracks index rows (id / name / `racing`) — RACE gating AND the career's venue binding. */
   let trackRows: TrackIndexRow[] = [];
   /** What `career.setTrackIndex(rows)` bound at boot ({ bound, unbound } venue ids). */
   let careerTrackBinding: { bound: string[]; unbound: string[] } | null = null;
+  // ---- the venue picker's RACE switch (src/trackPicker.ts + src/tracks.ts) ----------------------
+  // The picker lists PLACES and loads a place's FREESTYLE build; pressing RACE on a place whose
+  // freestyle build has no authored racing.json reloads onto the place's RACING build with a
+  // one-shot flag in sessionStorage. Arming the RACE pill again on that reload needs two facts
+  // that arrive at different moments: `trackHasRace` when the index answers (here) and whether
+  // this boot belongs to the CAREER (its resume note is read further down — a career track switch
+  // must never start with RACE armed). Both call `tryApplyRaceArm()`, which consumes the flag
+  // exactly once, so a stale flag can never arm a later boot.
+  let raceArmIndexKnown = false;
+  let raceArmCareerKnown = false;
+  let raceArmDone = false;
+  let careerOwnsBoot = false;
+  /** Is a career event in the save right now? (null career = the UI has not loaded it yet) */
+  const careerMidEvent = (): boolean => { try { return !!career.peek()?.event; } catch { return false; } };
+  function tryApplyRaceArm(): void {
+    if (raceArmDone || !raceArmIndexKnown || !raceArmCareerKnown) return;
+    raceArmDone = true;
+    const wanted = consumeRaceArm();       // consumed on every boot, armed or not
+    if (!wanted) return;
+    if (careerOwnsBoot || careerMidEvent()) {
+      console.info('[tracks] venue RACE arm dropped — the career owns this boot');
+      return;
+    }
+    if (!trackHasRace) {
+      console.info('[tracks] venue RACE arm dropped — no authored racing.json on this level');
+      return;
+    }
+    // The RACE pill's own click path (src/ui.ts) is what arms it; `raceOk` is already true here.
+    const pill = document.getElementById('modeRace');
+    if (pill && !pill.classList.contains('off')) pill.click();
+    else { try { (ui as any).setMode?.(false, true); } catch { /* the pill is the path that matters */ } }
+    console.info('[tracks] venue RACE arm applied — RACE is armed on the racing level');
+  }
   void loadTrackIndex().then((rows) => {
     trackRows = rows;
     const row = rows.find((r) => r.id === trackId);
     trackHasRace = !!row?.racing;
-    if (typeof ui.setRaceAvailable === 'function') ui.setRaceAvailable(trackHasRace);
+    // RACE IS AVAILABLE ON THIS LEVEL, OR ON THE PLACE'S RACING BUILD. `trackHasRace` stays the
+    // hard gate for anything that has to race WHERE IT STANDS (netplay's raceOk, the career's
+    // level choice); the PILL is also live when the venue has a separate racing build, because
+    // src/trackPicker.ts switches to that level when it is pressed (`venueRaceBuild`).
+    try {
+      const here = row?.id ?? trackId;
+      const v = venueForTrack(buildVenues(rows), here);
+      venueRaceBuild = v && v.racing && v.racing !== here ? v.racing : '';
+    } catch { venueRaceBuild = ''; }
+    if (typeof ui.setRaceAvailable === 'function') ui.setRaceAvailable(trackHasRace || !!venueRaceBuild);
+    raceArmIndexKnown = true;
+    tryApplyRaceArm();
     // CAREER: bind the calendar's arena venues to the levels that are ACTUALLY on disk (the
     // engine matches them by their `match` tokens), so `trackFor()` stops falling back to
     // ARENA_FALLBACK_TRACK for any venue the user has uploaded a level for.
@@ -3587,6 +3636,12 @@ vec3 mjFinite3( vec3 c ) {
   /** The note the boot BEFORE this one left behind (a career track switch), read once. */
   let careerResume: CareerResumeNote | null = readCareerResume();
   if (careerResume) clearCareerResume();
+  // A career track switch owns this boot: the venue picker's RACE arm must never fire on it (and
+  // a career event that is still in the save is not the menu's race to arm either). The picker
+  // writes `mj-race-arm` before its own reload; the flag is consumed here, once.
+  careerOwnsBoot = !!careerResume || careerMidEvent();
+  raceArmCareerKnown = true;
+  tryApplyRaceArm();
 
   // ---- which level a career event runs on -------------------------------------------------------
 
