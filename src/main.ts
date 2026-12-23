@@ -1907,7 +1907,13 @@ vec3 mjFinite3( vec3 c ) {
    */
   function checkUpright(where: string): boolean {
     const upY = truckUpY(truck);
-    const ok = upY >= 0.99;
+    // A SLOPE GRID (an authored hill start — Glendale WF racing) is upright ON ITS WHEELS at ~0.75+
+    // the flat check would call a truck parked on a 29 deg bank "flipped". The race knows whether
+    // its grid is a slope grid (Race.uprightReport().slope), so borrow that floor; everything else
+    // keeps the flat 0.99 invariant. `race` is built after this function, hence the try.
+    let floor = 0.99;
+    try { if (race && race.uprightReport && race.uprightReport().slope) floor = Race.UPRIGHT_SLOPE_MIN; } catch { /* boot */ }
+    const ok = upY >= floor;
     uprightLog.push({ where, ok, upY: +upY.toFixed(4) });
     if (uprightLog.length > 12) uprightLog.shift();
     if (!ok) {
