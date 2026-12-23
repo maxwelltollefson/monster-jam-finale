@@ -3,8 +3,16 @@ import {
   loadLeaderboard, endReasonText, QUALIFY_TIME, EVENT_TIME, FINISH_WINDOW,
   SKILL_ATTEMPTS, maneuverName,
 } from './game';
+import { installMenuChrome, refreshMenuChrome } from './menuUi';
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement | null;
+
+/** The one-line explanation under the menu's mode control — what the chosen mode actually is. */
+const MODE_NOTE = {
+  event: 'Four drivers, two minutes of freestyle each; three judges score every run.',
+  practice: 'One truck, no clock, no judges — learn the venue.',
+  race: 'Two-lane bracket. Win your heat to move on.',
+} as const;
 
 export interface UiHooks {
   onStart: (drivers: string[], practice: boolean, race?: boolean) => void;
@@ -180,6 +188,7 @@ export class Ui {
 
   constructor(private hooks: UiHooks) {
     ensureScorecardCss();
+    installMenuChrome();
     $('modeEvent')?.addEventListener('click', () => this.setMode(false));
     $('modePractice')?.addEventListener('click', () => this.setMode(true));
     $('modeRace')?.addEventListener('click', () => { if (!this.raceOk) return; this.setMode(false, true); });
@@ -188,6 +197,7 @@ export class Ui {
     $('scMenu')?.addEventListener('click', () => { this.hideScorecard(); this.hooks.onMenu(); });
     this.bindCamButton();
     this.restoreNames();
+    this.setMode(false);
   }
 
   /**
@@ -215,18 +225,34 @@ export class Ui {
    * The three menu modes: EVENT (4 drivers, judged freestyle), PRACTICE (untimed) and RACE
    * (the two-lane bracket, src/racing.ts). Exactly one is active; RACE clears PRACTICE and vice
    * versa, so the existing EVENT/PRACTICE pills and the flows behind them are untouched.
+   * The CTA says what will actually happen (START FREESTYLE / START PRACTICE / START RACE) and
+   * the one-line note under the segmented control explains the choice — nothing has to be
+   * guessed and nothing is signalled by colour alone (aria-pressed + the note carry it too).
    */
   private setMode(practice: boolean, race = false) {
     this.practice = practice && !race;
     this.race = !!race;
-    $('modeEvent')?.classList.toggle('on', !this.practice && !this.race);
-    $('modePractice')?.classList.toggle('on', this.practice);
-    $('modeRace')?.classList.toggle('on', this.race);
+    const mode: 'event' | 'practice' | 'race' = this.race ? 'race' : (this.practice ? 'practice' : 'event');
+    const menu = $('menu');
+    if (menu) menu.dataset.mode = mode;
+    const seg: Array<[string, boolean]> = [
+      ['modeEvent', mode === 'event'], ['modePractice', mode === 'practice'], ['modeRace', mode === 'race'],
+    ];
+    for (const [id, on] of seg) {
+      const b = $(id);
+      if (!b) continue;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
     // the driver-name boxes belong to the 4-driver EVENT; practice and race drive one truck
     const names = $('names');
     if (names) names.style.opacity = (this.practice || this.race) ? '0.35' : '1';
     const start = $('startBtn');
-    if (start) start.textContent = this.race ? 'START RACE' : 'START FREESTYLE';
+    if (start) {
+      start.textContent = this.race ? 'START RACE' : (this.practice ? 'START PRACTICE' : 'START FREESTYLE');
+    }
+    const note = $('modeNote');
+    if (note) note.textContent = MODE_NOTE[mode];
   }
 
   private restoreNames() {
@@ -238,6 +264,7 @@ export class Ui {
         inputs.forEach((inp, i) => { inp.value = this.names[i] ?? ''; });
       }
     } catch { /* ignore */ }
+    refreshMenuChrome();
   }
 
   private start() {
@@ -252,7 +279,9 @@ export class Ui {
 
   /** True while the menu's RACE pill is the selected mode (the probes read this). */
   /** False when the loaded track has no authored racing layout: the RACE pill is disabled and
-   *  the mode falls back to EVENT, so nobody can start a bracket on a course that does not exist. */
+   *  the mode falls back to EVENT, so nobody can start a bracket on a course that does not exist.
+   *  The REASON is printed on the menu (#raceWhy) as well as in the pill's title — a `title` is a
+   *  hover tooltip and a phone never shows one, so the state has to be real text. */
   private raceOk = true;
   setRaceAvailable(ok: boolean): void {
     this.raceOk = !!ok;
@@ -261,7 +290,11 @@ export class Ui {
       btn.classList.toggle('off', !this.raceOk);
       btn.setAttribute('aria-disabled', this.raceOk ? 'false' : 'true');
       btn.title = this.raceOk ? '' : 'no race course on this track — freestyle only';
+      const sub = btn.querySelector('i');
+      if (sub) sub.textContent = this.raceOk ? 'bracket' : 'no course';
     }
+    const why = $('raceWhy');
+    if (why) why.hidden = this.raceOk;
     if (!this.raceOk && this.race) this.setMode(false, false);
   }
   get raceAvailable(): boolean { return this.raceOk; }
@@ -269,11 +302,24 @@ export class Ui {
   get raceSelected(): boolean { return this.race; }
   get practiceSelected(): boolean { return this.practice; }
 
+  /**
+   * Show / hide the main menu. `body.mj-menu-open` is the flag index.html's CSS hangs the
+   * layout off (it reserves the top band for the mute button and moves the TRACKS pill up into
+   * it, so neither can ever sit on top of the menu), and every summary line on the menu is
+   * refreshed on the way in — the career save, the truck, the driver names, the records.
+   */
   showMenu(show: boolean) {
     const m = $('menu');
     if (!m) return;
+    const wasHidden = m.classList.contains('hidden');
     m.classList.toggle('hidden', !show);
-    if (show) this.renderLeaderboard();
+    document.body.classList.toggle('mj-menu-open', show);
+    if (show) {
+      this.renderLeaderboard();
+      refreshMenuChrome();
+      // keyboard parity: coming back from a run / the scorecard, focus lands on the primary action
+      if (wasHidden) { try { $('startBtn')?.focus({ preventScroll: true }); } catch { /* old browsers */ } }
+    }
   }
 
   /**
@@ -674,6 +720,15 @@ export class Ui {
     list.innerHTML = entries.length
       ? entries.map((e) => `<li><span>${e.name}</span><b>${e.total.toFixed(1)}</b></li>`).join('')
       : `<li class="empty">no scores yet — run a freestyle</li>`;
+    // the collapsed RECORDS row on the menu: the top score + how many there are, or the empty
+    // state, so the leaderboard is readable without opening it (progressive disclosure)
+    const sum = $('recSum');
+    if (sum) {
+      const top = entries[0];
+      sum.textContent = top
+        ? `${top.name} ${top.total.toFixed(1)}${entries.length > 1 ? ` · ${entries.length} scores` : ''}`
+        : 'No scores yet';
+    }
   }
 }
 

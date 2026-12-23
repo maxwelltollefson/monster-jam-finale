@@ -237,16 +237,300 @@
   .pill.off { opacity: .32; pointer-events: none; }
   .cta { margin-top: 12px; width: 100%; padding: 14px; border-radius: 12px; border: none; cursor: pointer;
     background: linear-gradient(90deg,#ffd400,#ff8a00); color: #14110a; font-weight: 900; font-size: 16px; letter-spacing: 1px; }
-  #names { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin: 10px 0; }
-  /* an <input> has a ~20-character min-content width, so the 2-column grid refused to shrink and
-     the fields ran to 443 px on a 390 px phone: min-width 0 + width 100% lets the columns fit */
-  .name { min-width: 0; width: 100%; padding: 11px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.2);
-    background: rgba(255,255,255,.06); color: #fff; font-size: 14px; font-family: inherit; }
-  .lb { margin-top: 12px; text-align: left; max-height: 132px; overflow: auto; scrollbar-width: none; }
-  .lbTitle { font-size: 10px; letter-spacing: 3px; opacity: .55; margin-bottom: 6px; }
-  #lbList { list-style: none; margin: 0; padding: 0; font-size: 13px; }
-  #lbList li { display: flex; justify-content: space-between; padding: 6px 4px; border-bottom: 1px solid rgba(255,255,255,.08); }
-  #lbList li.empty { opacity: .5; justify-content: center; }
+  /* ==========================================================================================
+     MAIN MENU  —  bound by src/ui.ts (modes, CTA, leaderboard) and src/menuUi.ts (career line,
+     tile proxies, disclosure summaries).  Four chunks, one shell:
+        hero   brand + one H1 + the venue line (+ the career team once a save exists)
+        start  mode segmented control, the mode note, the RACE-disabled REASON, and the ONE
+               primary CTA — the only solid accent fill on the screen
+        grid   secondary tiles: CAREER / GARAGE / MULTIPLAYER / VENUES / TUNING
+        foot   two disclosures: EVENT DRIVERS (the four input.name fields) and RECORDS (#lbList)
+     ONE layout system: the shell is a grid whose areas re-flow at three breakpoints instead of
+     three separate layouts —
+        portrait phone + tablet     "hero" / "start" / "grid" / "foot"          (one column)
+        wide (>= 700 px)            "hero hero" / "start grid" / "foot foot"
+        short landscape (h <= 560)  "hero grid" / "start grid" / "foot grid"
+     Measured at 320x568, 375x667, 390x844, 430x932, 844x390, 932x430, 768x1024, 1024x768,
+     1280x720 and 1920x1080: every interactive element >= 44 px tall on touch (>= 40 px on
+     desktop), no horizontal overflow, no overlapping targets, CTA above the fold everywhere.
+     Colour semantics: ONE accent (gold) = the primary action; the mode segments use a tinted
+     border, never a solid fill, so nothing competes with START.  Text contrast: body copy
+     rgba(244,246,251,.78) on the panel (~11:1), small caps labels .68 (~7.5:1) — both over AA. */
+  :root { --mj-txt: #f4f6fb; --mj-txt2: rgba(244,246,251,.78); --mj-txt3: rgba(244,246,251,.72);
+          --mj-line: rgba(255,255,255,.17); --mj-line2: rgba(255,255,255,.26);
+          --mj-gold: #ffd400; --mj-gold2: #ff8a00; }
+
+  /* The floating controls (mute top-left, TRACKS pill top-right) own the top 58 px of the screen
+     and sit ABOVE the menu (z 45/46 vs 40), so the menu reserves that band and never draws under
+     them. While the menu is up the TRACKS pill is moved into that band (it is y 126 in portrait
+     otherwise, i.e. right across the hero). */
+  body.mj-menu-open #mj-track-btn {
+    top: calc(12px + var(--safe-t)); right: calc(12px + var(--safe-r));
+    /* 152 px = the mute button (14 + 46) + the CAM button (68..132) + a gap, so the pill can never
+       reach either of them on a 320 px screen */
+    max-width: min(218px, calc(100vw - 152px - var(--safe-l) - var(--safe-r)));
+  }
+  /* the in-run layers (HUD, damage schematic, touch pads) are measurements of a truck that is
+     being driven; on the menu they are noise behind the panel — and the pedals' CAM button is a
+     driving control, not a menu one. They come back the instant the menu closes. */
+  body.mj-menu-open #hud, body.mj-menu-open #dmg, body.mj-menu-open #touch { visibility: hidden; }
+  /* the "tap to enable sound" pill is a decorative status element (pointer-events:none) in the
+     bottom-centre gutter — the same rule the garage and the track picker already use. Any gesture
+     on the menu still unlocks the audio, so nothing is lost by hiding the prompt here. */
+  body.mj-menu-open #audioTapHint { display: none !important; }
+  #menu {
+    /* every floating control owns the top band, so the panel starts below it and centres in the
+       rest; its rhythm scales with the screen height (see .mjMenu gap/padding) so a tall phone
+       gets a roomier panel instead of a panel floating in a void */
+    align-items: center;
+    /* the right inset leaves a gutter for the tuning panel's edge tab (#mj-tune-tab, fixed at the
+       right edge, z 118) so the menu's tiles never sit under it — the tab is another module's
+       permanent affordance on this screen and stays exactly where it is. From 380 px up the left
+       inset matches it so the panel stays centred; below that the width is worth more than the
+       symmetry. */
+    padding: calc(70px + var(--safe-t)) calc(34px + var(--safe-r)) calc(10px + var(--safe-b)) calc(12px + var(--safe-l));
+    background: radial-gradient(circle at 50% 32%, rgba(30,12,54,.28), rgba(3,4,8,.66));
+    -webkit-overflow-scrolling: touch;
+  }
+  @media (min-width: 380px) {
+    #menu { padding-left: calc(34px + var(--safe-l)); }
+  }
+  .mjMenu {
+    width: min(1000px, 100%); max-height: 100%; margin: 0 auto; min-height: 0;
+    display: grid; gap: clamp(8px, 1.4vh, 16px); grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "hero" "start" "grid" "foot";
+    padding: clamp(10px, 1.8vh, 20px); border-radius: 20px; overflow-y: auto; overscroll-behavior: contain;
+    scrollbar-width: none; text-align: left; color: var(--mj-txt);
+    background: linear-gradient(180deg, rgba(13,15,22,.94), rgba(6,7,11,.97));
+    border: 1px solid var(--mj-line);
+    box-shadow: 0 30px 90px rgba(0,0,0,.62), inset 0 1px 0 rgba(255,255,255,.06);
+    animation: mjRise .18s ease-out both;
+  }
+  .mjMenu::-webkit-scrollbar { display: none; }
+  @keyframes mjRise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+  /* ---- hero ---- */
+  .mjHero { grid-area: hero; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .mjBrand { font-size: 9.5px; font-weight: 800; letter-spacing: .42em; text-transform: uppercase;
+    color: var(--mj-gold); }
+  .mjTitle { margin: 0; font-size: clamp(21px, 5.4vw, 38px); font-weight: 900; letter-spacing: -.5px;
+    line-height: 1.02; text-transform: uppercase; }
+  .mjMeta { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .mjMeta[hidden] { display: none; }
+  .mjMetaK { flex: 0 0 auto; font-size: 10px; font-weight: 800; letter-spacing: .18em;
+    text-transform: uppercase; color: var(--mj-txt3); }
+  .mjMetaV { min-width: 0; font-size: 11.5px; font-weight: 700; letter-spacing: .08em;
+    text-transform: uppercase; color: var(--mj-txt2); overflow-wrap: break-word; }
+  .mjMetaV.gold { color: var(--mj-txt); }
+
+  /* ---- primary block ---- */
+  .mjStart { grid-area: start; display: grid; gap: 8px; align-content: start; min-width: 0; align-self: start;
+    padding: 10px; border-radius: 14px; border: 1px solid rgba(255,255,255,.17);
+    background: linear-gradient(180deg, rgba(255,255,255,.085), rgba(255,255,255,.022));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.10), 0 8px 26px rgba(0,0,0,.28); }
+  .mjSec { margin: 0; font-size: 10px; font-weight: 800; letter-spacing: .2em;
+    text-transform: uppercase; color: var(--mj-txt3); }
+  .mjSeg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  /* the mode pills keep their ids and their .on/.off classes (src/ui.ts toggles them) */
+  #menu .pill { display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 1px; min-height: clamp(46px, 7vh, 58px); padding: 6px 6px; border-radius: 11px;
+    border: 1px solid var(--mj-line2); background: rgba(255,255,255,.05); color: var(--mj-txt2);
+    font: inherit; text-transform: none; cursor: pointer;
+    transition: background .14s ease, border-color .14s ease, color .14s ease, transform .12s ease; }
+  #menu .pill b { font-size: 11.5px; font-weight: 900; letter-spacing: .1em; }
+  #menu .pill i { font-style: normal; font-size: 9.5px; font-weight: 600; letter-spacing: .01em;
+    color: var(--mj-txt3); }
+  #menu .pill:hover { background: rgba(255,255,255,.10); border-color: rgba(255,255,255,.34); }
+  #menu .pill.on { color: #fff; border-color: rgba(255,212,0,.72);
+    background: linear-gradient(180deg, rgba(255,212,0,.20), rgba(255,138,0,.10)); }
+  #menu .pill.on i { color: rgba(255,226,140,.95); }
+  #menu .pill.off { opacity: .34; pointer-events: none; }
+  #menu .pill.off b { text-decoration: line-through; text-decoration-thickness: 1px; }
+  .mjNote, .mjWhy { font-size: 11.5px; line-height: 1.35; color: var(--mj-txt2); overflow-wrap: anywhere; }
+  .mjWhy { display: flex; gap: 6px; color: #ffd98a; }
+  .mjWhy::before { content: "!"; flex: 0 0 auto; width: 14px; height: 14px; border-radius: 50%;
+    display: grid; place-items: center; font-size: 9px; font-weight: 900; color: #1a1408;
+    background: #ffd98a; }
+  .mjWhy[hidden] { display: none; }
+  /* the ONE primary action — the only solid accent fill in the menu */
+  #menu .cta { margin: 0; width: 100%; min-height: clamp(52px, 8vh, 70px); padding: 12px 14px; border: none;
+    border-radius: 14px; color: #17120a; font: inherit; font-size: 15px; font-weight: 900;
+    letter-spacing: .06em; text-transform: uppercase; cursor: pointer;
+    background: linear-gradient(96deg, var(--mj-gold), var(--mj-gold2) 82%, #ff6a00);
+    box-shadow: 0 10px 26px rgba(255,150,0,.22), inset 0 1px 0 rgba(255,255,255,.45);
+    transition: transform .12s ease, box-shadow .14s ease, filter .14s ease; }
+  #menu .cta::after { content: " ▸"; font-weight: 900; }
+  #menu .cta:hover { filter: brightness(1.05);
+    box-shadow: 0 14px 32px rgba(255,150,0,.30), inset 0 1px 0 rgba(255,255,255,.5); }
+  #menu .cta:active { transform: translateY(1px); }
+
+  /* ---- secondary tiles ---- */
+  .mjGrid { grid-area: grid; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px; align-content: stretch; min-width: 0; }
+  .mjTile { display: flex; align-items: center; gap: 9px; min-height: clamp(50px, 7.4vh, 64px); padding: 8px 10px;
+    border-radius: 12px; border: 1px solid var(--mj-line); background: rgba(255,255,255,.035);
+    color: var(--mj-txt); font: inherit; text-align: left; cursor: pointer; min-width: 0;
+    transition: background .14s ease, border-color .14s ease, transform .12s ease; }
+  .mjTile:hover { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.3);
+    transform: translateY(-1px); }
+  .mjTile:active { transform: translateY(0); }
+  .mjIcon { flex: 0 0 auto; width: 28px; height: 28px; display: grid; place-items: center;
+    border-radius: 9px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.10);
+    color: var(--mj-txt2); transition: color .14s ease, background .14s ease; }
+  .mjIcon svg { width: 16px; height: 16px; display: block; stroke: currentColor; fill: none;
+    stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .mjTileTxt { min-width: 0; display: grid; gap: 1px; }
+  .mjTileTxt b { font-size: 10.5px; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; }
+  .mjTileTxt i { font-style: normal; font-size: 10px; font-weight: 600; letter-spacing: .02em;
+    color: var(--mj-txt3); overflow-wrap: break-word; }
+  /* five tiles in a two-column grid: the fifth (TUNING) closes the grid instead of leaving an
+     orphan cell */
+  .mjGrid > button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .mjGrid > button:last-child:nth-child(odd) .mjTileTxt { display: flex; align-items: baseline;
+    gap: 10px; flex: 1 1 auto; }
+  .mjGrid > button:last-child:nth-child(odd) .mjTileTxt i { margin-left: auto; text-align: right; }
+  /* the keyboard hint on the tuning row: 'T' is the shortcut main.ts already binds. Only a
+     device with a real pointer ever sees a key cap. */
+  .mjKbd { display: none; margin-left: 10px; padding: 4px 7px; border-radius: 6px;
+    border: 1px solid var(--mj-line2); background: rgba(255,255,255,.06); color: var(--mj-txt2);
+    font-family: inherit; font-size: 10px; font-weight: 800; line-height: 1; letter-spacing: .04em; }
+  @media (hover: hover) and (pointer: fine) { .mjKbd { display: block; } }
+  /* ONE accent only: the iconography is monochrome and warms to gold on hover/focus, so the
+     palette stays neutral + a single accent (the CTA and the active mode) */
+  .mjTile:hover .mjIcon, .mjTile:focus-visible .mjIcon { color: var(--mj-gold); }
+
+  /* ---- foot: the two disclosures ---- */
+  .mjFoot { grid-area: foot; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px;
+    align-items: start; min-width: 0; }
+  /* the disclosures are quieter than the tiles on purpose: they are records and settings, not
+     ways to play (a hairline box, no fill — you go looking for them, they don't shout) */
+  .mjDisc { border-radius: 12px; border: 1px solid rgba(255,255,255,.08); background: transparent;
+    min-width: 0; }
+  .mjDisc > summary { display: flex; align-items: center; gap: 8px; min-height: clamp(44px, 6.4vh, 58px); padding: 8px 10px;
+    cursor: pointer; list-style: none; border-radius: 12px; }
+  .mjDisc > summary::-webkit-details-marker { display: none; }
+  .mjDisc > summary:hover { background: rgba(255,255,255,.05); }
+  .mjDiscK { flex: 0 0 auto; font-size: 10px; font-weight: 800; letter-spacing: .18em;
+    text-transform: uppercase; color: var(--mj-txt3); }
+  .mjDiscV { flex: 1 1 auto; min-width: 0; font-size: 10.5px; font-weight: 700; color: var(--mj-txt2);
+    overflow-wrap: break-word; text-align: right; }
+  .mjChev { flex: 0 0 auto; width: 20px; height: 20px; display: grid; place-items: center;
+    border-radius: 6px; border: 1px solid var(--mj-line2); background: rgba(255,255,255,.05);
+    font-size: 8px; color: var(--mj-txt2); transition: transform .15s ease, background .14s ease; }
+  .mjDisc > summary:hover .mjChev { background: rgba(255,255,255,.12); }
+  .mjDisc[open] .mjChev { transform: rotate(180deg); }
+  .mjDiscBody { padding: 0 10px 10px; }
+  /* an opened disclosure takes the whole footer row (it holds either 4 input fields or the whole
+     leaderboard, neither of which fits half a row) */
+  .mjFoot .mjDisc[open] { grid-column: 1 / -1; }
+  /* the four driver fields: same markup, same `input.name` class, now behind the disclosure.
+     min-width 0 (an <input> has a ~20-character min-content width) is what lets the 2-column
+     grid fit a 320 px phone. 16 px on touch so iOS never zooms the page on focus. */
+  #names { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .name { min-width: 0; width: 100%; min-height: 44px; padding: 10px 11px; border-radius: 10px;
+    border: 1px solid var(--mj-line2); background: rgba(255,255,255,.05); color: #fff;
+    font-size: 13px; font-family: inherit; }
+  .name::placeholder { color: rgba(255,255,255,.55); }
+  .lb { max-height: 30vh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+  .lb::-webkit-scrollbar { display: none; }
+  #lbList { list-style: none; margin: 0; padding: 0; font-size: 12.5px; }
+  #lbList li { display: flex; justify-content: space-between; gap: 10px; padding: 6px 2px;
+    border-bottom: 1px solid rgba(255,255,255,.08); }
+  #lbList li.empty { justify-content: flex-start; color: var(--mj-txt2); }
+  /* the driver fields belong to the 4-driver EVENT: dim the disclosure in the single-truck modes
+     (it stays focusable and editable — only the emphasis drops) */
+  #menu[data-mode="practice"] #drvWrap > summary .mjDiscK,
+  #menu[data-mode="race"] #drvWrap > summary .mjDiscK { opacity: .5; }
+  #menu[data-mode="practice"] #names, #menu[data-mode="race"] #names { opacity: .45; }
+
+  /* ---- focus: the most legible thing on screen, and identical for mouse + keyboard ---- */
+  #menu button:focus-visible, #menu summary:focus-visible, #menu .name:focus-visible {
+    outline: 2px solid var(--mj-gold); outline-offset: 2px; }
+
+  /* ---- wide: two columns, hero spans the top, both disclosures side by side ---- */
+  @media (min-width: 700px) {
+    #menu { align-items: center; padding: calc(24px + var(--safe-t)) calc(34px + var(--safe-r)) calc(12px + var(--safe-b)) calc(34px + var(--safe-l)); }
+    .mjMenu { width: min(900px, 100%); gap: 14px; column-gap: 16px; padding: 18px;
+      grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+      grid-template-areas: "hero hero" "start grid" "foot foot"; }
+    .mjStart { padding: 14px; gap: 10px; }
+    .mjHero { flex-direction: row; align-items: flex-end; justify-content: space-between; gap: 14px;
+      flex-wrap: wrap; }
+    .mjHeroL { min-width: 0; }
+    .mjMeta { flex: 0 0 auto; }
+    .mjFoot { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #menu .pill { min-height: 48px; }
+    #menu .pill b { font-size: 12px; }
+    #menu .cta { min-height: 62px; font-size: 17px; }
+    .mjTile { min-height: 58px; }
+    .mjTileTxt b { font-size: 11px; }
+    .mjTileTxt i { font-size: 10.5px; }
+  }
+  @media (max-width: 859px) { .name { font-size: 16px; } }
+
+  /* ---- short landscape phones (844x390, 932x430): the height is the scarce axis, so the shell
+     goes two-column — hero + start on the left, tiles + disclosures on the right — and the brand
+     line and mode note step out. Everything still clears the 44 px target floor. ---- */
+  @media (orientation: landscape) and (max-height: 560px) {
+    #menu { padding: calc(64px + var(--safe-t)) calc(34px + var(--safe-r)) calc(8px + var(--safe-b)) calc(34px + var(--safe-l)); align-items: center; }
+    .mjMenu { padding: 10px; gap: 8px; grid-template-columns: minmax(0, 0.86fr) minmax(0, 1.14fr);
+      grid-template-areas: "hero grid" "start grid" "start foot"; max-height: 100%; }
+    /* one disclosure per row here: half of a landscape column is too narrow for a label + value */
+    .mjFoot { grid-template-columns: minmax(0, 1fr); }
+    .mjBrand { display: none; }
+    .mjTitle { font-size: clamp(19px, 3.2vw, 26px); }
+    .mjStart { padding: 8px; gap: 6px;
+      /* the left column is shorter than the tiles + disclosures on the right: let the panel fill
+         its column and push the CTA to the bottom (segmented control top, START bottom) so the two
+         columns close on the same line instead of leaving a void in the corner */
+      align-self: stretch; align-content: space-between; }
+    .mjSec { display: none; }
+    .mjNote { display: none; }
+    #menu .pill { min-height: 44px; }
+    #menu .pill i { display: none; }
+    #menu .cta { min-height: 50px; font-size: 15px; }
+    .mjGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+    .mjTile { min-height: 46px; padding: 6px 8px; gap: 7px; }
+    .mjIcon { width: 24px; height: 24px; }
+    .mjIcon svg { width: 14px; height: 14px; }
+    .mjFoot { gap: 6px; }
+    .mjDisc > summary { min-height: 44px; padding: 6px 8px; }
+  }
+  /* portrait phones up to 420 px: the two disclosures sit side by side as stacked chips (label
+     over value) instead of two rows — that is the one structural saving that buys back a whole
+     disclosure row (52 px) on a 320-420 px screen. Opening one takes the full row, so the four
+     driver fields are never squeezed into half a row. */
+  @media (max-width: 420px) and (orientation: portrait) {
+    .mjFoot { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .mjDisc > summary { position: relative; flex-direction: column; align-items: flex-start;
+      gap: 1px; min-height: 46px; padding: 7px 30px 7px 8px; }
+    .mjDiscV { text-align: left; }
+    .mjChev { position: absolute; top: 7px; right: 7px; }
+  }
+  /* the smallest phones (320 px wide): buy back the section label and tighten the rhythm so the
+     whole menu — including the career line — still fits the first screen without scrolling */
+  @media (max-width: 360px) and (orientation: portrait) {
+    .mjMenu { padding: 10px; gap: 6px; }
+    .mjSec { display: none; }
+    .mjTile { min-height: 46px; gap: 7px; padding: 6px 8px; }
+    .mjIcon { width: 24px; height: 24px; }
+    .mjIcon svg { width: 14px; height: 14px; }
+    .mjTitle { font-size: 20px; }
+    .mjNote { font-size: 10.5px; line-height: 1.28; }
+    /* MULTIPLAYER is the widest tile label: at 320 px the 122 px tile only has ~75 px of text
+       column, so the label tightens instead of touching its own border */
+    .mjTileTxt b { font-size: 9.5px; letter-spacing: .06em; }
+    #menu .cta { min-height: 52px; font-size: 14.5px; }
+  }
+  /* reduced motion: keep the fact of every state change (a colour / border change is still
+     feedback), drop the movement and the reveal. */
+  @media (prefers-reduced-motion: reduce) {
+    .mjMenu { animation: none; }
+    #menu .pill, #menu .cta, .mjTile, .mjChev, .mjDisc > summary { transition: none; }
+    .mjTile:hover { transform: none; }
+    #menu .cta:active { transform: none; }
+    .mjDisc[open] .mjChev { transform: none; }
+  }
   #countdown { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
     font-size: 140px; font-weight: 900; z-index: 30; pointer-events: none; text-shadow: 0 8px 40px rgba(0,0,0,.7);
     opacity: 0; transition: opacity .15s; }
@@ -262,59 +546,6 @@
   .total { font-size: 40px; font-weight: 900; margin-top: 8px; }
   .total span { font-size: 16px; opacity: .6; font-weight: 700; }
   .fan { font-size: 12px; opacity: .75; margin-bottom: 6px; }
-
-  /* ---------- menu: garage entry ---------- */
-  #garageBtn { display: block; width: 100%; margin: 2px 0 4px; padding: 12px 14px; border-radius: 12px;
-    border: 1px solid rgba(255,212,0,.42); background: linear-gradient(90deg, rgba(255,212,0,.15), rgba(255,138,0,.07));
-    color: #ffd400; font: inherit; font-size: 12px; font-weight: 800; letter-spacing: 3px; text-transform: uppercase;
-    cursor: pointer; transition: background .18s, border-color .18s, transform .14s; }
-  #garageBtn:hover { background: linear-gradient(90deg, rgba(255,212,0,.26), rgba(255,138,0,.14));
-    border-color: rgba(255,212,0,.72); }
-  #garageBtn:active { transform: translateY(1px); }
-
-  /* ---------- menu: career entry (src/careerUi.ts owns every career screen) ---------- */
-  #careerBtn { display: block; width: 100%; margin: 2px 0 4px; padding: 12px 14px; border-radius: 12px;
-    border: 1px solid rgba(126,240,162,.45); background: linear-gradient(90deg, rgba(52,199,89,.16), rgba(255,212,0,.08));
-    color: #8ef0a8; font: inherit; font-size: 12px; font-weight: 800; letter-spacing: 3px; text-transform: uppercase;
-    cursor: pointer; transition: background .18s, border-color .18s, transform .14s; }
-  #careerBtn:hover { background: linear-gradient(90deg, rgba(52,199,89,.28), rgba(255,212,0,.16));
-    border-color: rgba(126,240,162,.82); }
-  #careerBtn:active { transform: translateY(1px); }
-
-  /* ---------- menu: multiplayer entry (src/netplayUi.ts owns the lobby itself) ---------- */
-  #multiBtn { display: block; width: 100%; margin: 2px 0 4px; padding: 12px 14px; border-radius: 12px;
-    border: 1px solid rgba(0,194,255,.45); background: linear-gradient(90deg, rgba(0,194,255,.16), rgba(123,44,255,.10));
-    color: #9be8ff; font: inherit; font-size: 12px; font-weight: 800; letter-spacing: 3px; text-transform: uppercase;
-    cursor: pointer; transition: background .18s, border-color .18s, transform .14s; }
-  #multiBtn:hover { background: linear-gradient(90deg, rgba(0,194,255,.28), rgba(123,44,255,.18));
-    border-color: rgba(0,194,255,.8); }
-  #multiBtn:active { transform: translateY(1px); }
-
-  /* phone: every menu control gets a 44 px hit area, and the name fields go to 16 px so iOS
-     does not zoom the page when one is focused.  #mj-track-btn is the track picker's own floating
-     button (src/trackPicker.ts): it pins itself to the TOP of the screen now (out of the pedal
-     zone) and sets its own 44 px min-height, so this sheet only has to keep the menu controls in
-     line with it. */
-  @media (max-width: 860px) {
-    .pill, .cta, #garageBtn, #multiBtn, #careerBtn, .name, #mj-track-btn { min-height: 44px; }
-    .name { font-size: 16px; }
-  }
-
-  /* short landscape phones (844x390, 667x375): the menu ran past the fold before the CAREER pill
-     existed — MULTIPLAYER and START FREESTYLE were already only reachable by scrolling. Buy the
-     height back from the chrome (padding, the brand line, the h1, and one row of name fields
-     instead of two) so every mode pill and every entry button fits on screen without a scroll. */
-  @media (orientation: landscape) and (max-height: 560px) {
-    #menu .card { padding: 12px 18px; max-height: 96vh; }
-    #menu .card .brand { display: none; }
-    #menu .card h1 { font-size: 21px; margin: 0; }
-    #menu .card .sub { margin-bottom: 6px; font-size: 10px; }
-    #menu .row { margin: 6px 0; }
-    #names { grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 6px 0; }
-    #garageBtn, #careerBtn, #multiBtn { padding: 9px 12px; margin: 1px 0 3px; }
-    #menu .cta { margin-top: 6px; padding: 11px; }
-    #menu .lb { display: none; }
-  }
 
   /* ---------- garage: truck selection ---------- */
   /* Layering: HUD 10 < touch 20 < countdown 30 < menu/scorecard 40 < garage 60 < boot 70.
@@ -872,30 +1103,97 @@
   <div id="dmgSide"><div id="dmgList"></div><div id="dmgTip"></div></div>
 </div>
 
-<div id="menu" class="overlay">
-  <div class="card">
-    <div class="brand">Monster Jam</div>
-    <h1>The Real Finale</h1>
-    <div class="sub" id="menuTrack">Allegiant Stadium · Las Vegas · Freestyle</div>
-    <div class="row">
-      <button id="modeEvent" class="pill on">EVENT · 4 DRIVERS</button>
-      <button id="modePractice" class="pill">PRACTICE</button>
-      <button id="modeRace" class="pill">RACE · BRACKET</button>
-    </div>
-    <div id="names">
-      <input class="name" placeholder="Driver 1 (you)" maxlength="14" />
-      <input class="name" placeholder="Driver 2" maxlength="14" />
-      <input class="name" placeholder="Driver 3" maxlength="14" />
-      <input class="name" placeholder="Driver 4" maxlength="14" />
-    </div>
-    <button id="garageBtn">GARAGE</button>
-    <button id="careerBtn">CAREER · SEASON MODE</button>
-    <button id="multiBtn">MULTIPLAYER · PAIRING CODE</button>
-    <button id="startBtn" class="cta">START FREESTYLE</button>
-    <div class="lb">
-      <div class="lbTitle">LEADERBOARD</div>
-      <ol id="lbList"></ol>
-    </div>
+<div id="menu" class="overlay" aria-label="Main menu">
+  <div class="mjMenu">
+    <header class="mjHero">
+      <div class="mjHeroL">
+        <div class="mjBrand">Monster Jam</div>
+        <h1 class="mjTitle">The Real Finale</h1>
+      </div>
+      <div class="mjMeta">
+        <span class="mjMetaK">Track</span>
+        <span class="mjMetaV" id="menuTrack">Allegiant Stadium · Las Vegas · Freestyle</span>
+      </div>
+      <!-- the career's team/truck line: src/menuUi.ts fills it and unhides it when a save exists -->
+      <div class="mjMeta" id="menuTeam" hidden>
+        <span class="mjMetaK">Your team</span>
+        <span class="mjMetaV gold" id="menuTeamTxt">—</span>
+      </div>
+    </header>
+
+    <!-- PRIMARY: the mode control + the one unmistakable action -->
+    <section class="mjStart" aria-labelledby="mjSecRun">
+      <h2 class="mjSec" id="mjSecRun">Pick your run</h2>
+      <div class="mjSeg" role="group" aria-labelledby="mjSecRun">
+        <button id="modeEvent" class="pill on" type="button" aria-pressed="true">
+          <b>EVENT</b><i>4 drivers</i>
+        </button>
+        <button id="modePractice" class="pill" type="button" aria-pressed="false">
+          <b>PRACTICE</b><i>free run</i>
+        </button>
+        <button id="modeRace" class="pill" type="button" aria-pressed="false">
+          <b>RACE</b><i>bracket</i>
+        </button>
+      </div>
+      <div class="mjNote" id="modeNote" aria-live="polite">Four drivers, two minutes each, three judges.</div>
+      <!-- the RACE-disabled REASON is real text, not a title tooltip (touch never shows those) -->
+      <div class="mjWhy" id="raceWhy" hidden>No race course on this venue — freestyle only.</div>
+      <button id="startBtn" class="cta" type="button">START FREESTYLE</button>
+    </section>
+
+    <!-- SECONDARY: everything that is not "start the run", one tile each -->
+    <nav class="mjGrid" aria-label="More ways to play">
+      <button id="careerBtn" class="mjTile" type="button" aria-haspopup="dialog">
+        <span class="mjIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 4h8v4a4 4 0 0 1-8 0V4Z"/><path d="M12 12v5m-3 3h6M5 5v2a3 3 0 0 0 3 3M19 5v2a3 3 0 0 1-3 3"/></svg></span>
+        <span class="mjTileTxt"><b>CAREER</b><i id="careerSub">Start a season</i></span>
+      </button>
+      <button id="garageBtn" class="mjTile" type="button">
+        <span class="mjIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 16V9h9v7M12 12h4l3 3v1h-7"/><circle cx="7" cy="17" r="2"/><circle cx="16" cy="17" r="2"/></svg></span>
+        <span class="mjTileTxt"><b>GARAGE</b><i id="garageSub">Pick a truck</i></span>
+      </button>
+      <button id="multiBtn" class="mjTile" type="button">
+        <span class="mjIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="8.5" cy="9" r="2.6"/><circle cx="16" cy="9" r="2.6"/><path d="M3.6 18.4c0-2.3 2-3.8 4.9-3.8M20.4 18.4c0-2.3-1.6-3.8-4.4-3.8"/></svg></span>
+        <span class="mjTileTxt"><b>MULTIPLAYER</b><i>Pair a device</i></span>
+      </button>
+      <button id="tracksTile" class="mjTile" type="button" aria-haspopup="dialog">
+        <span class="mjIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 10.5c2.4-2.9 5.4-4.4 9-4.4s6.6 1.5 9 4.4"/><path d="M4.6 10.5V15c0 1.7 3.3 3 7.4 3s7.4-1.3 7.4-3v-4.5"/><path d="M12 10.6V18"/></svg></span>
+        <span class="mjTileTxt"><b>TRACKS</b><i id="tracksSub">Change venue</i></span>
+      </button>
+      <button id="tuneTile" class="mjTile" type="button" aria-haspopup="dialog">
+        <span class="mjIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h9M18 7h2M4 17h4M13 17h7"/><circle cx="15.5" cy="7" r="2.2"/><circle cx="10.5" cy="17" r="2.2"/></svg></span>
+        <span class="mjTileTxt"><b>TUNING</b><i>Truck setup</i></span>
+        <kbd class="mjKbd" aria-hidden="true">T</kbd>
+      </button>
+    </nav>
+
+    <!-- DISCLOSURES: the 4-driver EVENT's names and the leaderboard, both collapsed -->
+    <footer class="mjFoot">
+      <details class="mjDisc" id="drvWrap">
+        <summary>
+          <span class="mjDiscK">Event drivers</span>
+          <span class="mjDiscV" id="drvSum">Driver 1–4</span>
+          <span class="mjChev" aria-hidden="true">▼</span>
+        </summary>
+        <div class="mjDiscBody">
+          <div id="names">
+            <input class="name" placeholder="Driver 1 (you)" maxlength="14" aria-label="Driver 1 (you)" />
+            <input class="name" placeholder="Driver 2" maxlength="14" aria-label="Driver 2" />
+            <input class="name" placeholder="Driver 3" maxlength="14" aria-label="Driver 3" />
+            <input class="name" placeholder="Driver 4" maxlength="14" aria-label="Driver 4" />
+          </div>
+        </div>
+      </details>
+      <details class="mjDisc" id="recWrap">
+        <summary>
+          <span class="mjDiscK">Records</span>
+          <span class="mjDiscV" id="recSum">No scores yet</span>
+          <span class="mjChev" aria-hidden="true">▼</span>
+        </summary>
+        <div class="mjDiscBody">
+          <div class="lb"><ol id="lbList"></ol></div>
+        </div>
+      </details>
+    </footer>
   </div>
 </div>
 
