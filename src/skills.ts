@@ -49,21 +49,33 @@
  *   THE TWO-WHEEL STATES of all three moves — the same conditions the freestyle recogniser uses.
  *            An ATTEMPT is open while the truck is in ANY of them (through that move's flicker
  *            gap), and the move it turns out to be is the one it spent the most time in,
- *   A HIT is an attempt that reached a move's minimum hold (so a 0.1 s hop is not a hit) and then
- *            came back down onto all four wheels. A FALL during an attempt (past ~72 deg) ends it
- *            as a failed attempt and still burns one of the two,
+ *   AN ATTEMPT becomes real (and burns one of the two) the moment it clears a move's gate, but it
+ *            is not JUDGED there: a trick is only over when the truck is over it. So it stays open
+ *            through the whole move and is closed — judged `landed` — only after THE COMPLETION
+ *            HOLD (SKILL_COMPLETE): the truck back on ALL FOUR TYRES, upright, out of every
+ *            two-wheel state and not spinning, for a continuous hold. That is the user's rule:
+ *            "Let me complete the trick first before judging it." A front-tyre kiss on the way
+ *            down, a bounce, a bump or a dip in the spin therefore neither ends the attempt nor
+ *            splits it in two — the truck pops back up into the SAME attempt and everything it
+ *            did keeps accumulating. A FALL during an attempt (past ~72 deg) ends it as a failed
+ *            attempt and still burns one of the two,
  *   THE SECTION ENDS when the second attempt closes — the judges score at that instant. The 60 s
  *            clock is a SAFETY CAP only (SKILL_TIME): a section where nothing ever gets up on two
  *            wheels still ends, and with no attempt at all it is NO SCORE.
  *
- *   THE SETTLE WINDOW (SKILL_SETTLE) sits between the two: after a judged attempt — a hit OR a
- *            failed one — the tracker is DISARMED and the next attempt cannot open until the truck
- *            has been back on all four tyres, upright and clean for SKILL_SETTLE seconds. That is
- *            the user's rule: "If I do a wheelie over an obstacle and accidentally hit something
- *            else it should not count towards my second trick. There should be a waiting period
- *            before I can start my next trick to be judged." An accidental bump, hop or ramp
- *            nose-kick after the landing therefore counts for NOTHING, and a truck still tumbling
- *            or on its lid never arms the next attempt at all.
+ *   THE SETTLE WINDOW (SKILL_SETTLE) is a SEPARATE rule that starts AFTER the close: once an
+ *            attempt has been judged — a hit OR a failed one — the tracker is DISARMED and the next
+ *            attempt cannot open until the truck has been back on all four tyres, upright and clean
+ *            for SKILL_SETTLE seconds. That is the user's rule: "If I do a wheelie over an obstacle
+ *            and accidentally hit something else it should not count towards my second trick. There
+ *            should be a waiting period before I can start my next trick to be judged." An
+ *            accidental bump, hop or ramp nose-kick after the landing therefore counts for NOTHING,
+ *            and a truck still tumbling or on its lid never arms the next attempt at all.
+ *            Do not merge the two: the completion hold decides WHEN the close happens (the trick
+ *            is over), the settle window decides WHEN THE NEXT ATTEMPT MAY OPEN (the driver is
+ *            back under control). They use the same `settled` test on purpose — the truck is on
+ *            all four tyres, upright, out of every two-wheel state, not spinning — but they are
+ *            two clocks in series, so a close is always followed by the full settle window.
  *
  * Pure logic (the HUD panel at the bottom is the one exception: it injects its own <style> + DOM
  * the way src/raceHud.ts does), no randomness, the same run always measures the same numbers.
@@ -114,6 +126,42 @@ export const SKILL_ATTEMPT_CAP = 20;
  */
 export const SKILL_SETTLE = 2.0;
 
+/**
+ * THE COMPLETION HOLD (s) — WHEN THE TRICK IS OVER (the close rule).
+ *
+ * THE RULE (user correction): "The two wheel skills judges too early on a truck. Let me complete
+ * the trick first before judging it."
+ *
+ * An attempt that has cleared a move's gate is a REAL attempt (it has burned one of the two), but
+ * it is not judged the moment the front tyres graze the dirt. It stays OPEN — still the driver's
+ * trick, still accumulating — until the truck has been **back on all four tyres, upright, out of
+ * every two-wheel state and not spinning** (`settled`) for this long without a break. Only then
+ * does it close, judged `landed`, and the judges score it.
+ *
+ * What that buys (measured, Allegiant 2026, 120 Hz headless, scratch/mj/skills-mode/close-timing):
+ *   - a front-tyre KISS on the way down (the fronts come back onto the dirt for 0.12-0.4 s while
+ *     the nose is still up, then the truck pops back up) is 0.1-0.4 s of settled time, not a
+ *     landing: the attempt stays open and the whole trick is credited;
+ *   - a DIP in a donut (the yaw rate falls under the spin gate for 0.4-0.6 s and then comes back)
+ *     is settled time too — same thing, the spin resumes inside the SAME attempt;
+ *   - a wheelie that lands and pops straight back up inside the hold is one attempt, not two;
+ *   - and a truck that lands and rolls out (0.4-0.6 s on two or three tyre contacts before all
+ *     four are down, plus the landing bounce) is still inside the hold, so the close waits for
+ *     all four tyres instead of firing at the first graze.
+ *
+ * The hold is a HOLD, not a stopwatch (see `SK.COMPLETE_GAP`): it only accumulates while the truck
+ * is settled, and a break longer than the gap sends it back to zero — so anything the truck does
+ * that is still the trick (up on the rears again, the spin coming back) keeps the attempt open.
+ *
+ * DO NOT MERGE THIS WITH `SKILL_SETTLE`. This is the CLOSE rule (when the trick is judged);
+ * SKILL_SETTLE is the COOLDOWN after the close (when the next attempt may open). They run in
+ * series: the hold completes -> the attempt closes -> the settle window starts -> and only when
+ * the settle window completes does the tracker arm the next attempt. The accidental-bump
+ * protection is untouched by this constant: it is still `SKILL_SETTLE` seconds of clean settling
+ * AFTER the close.
+ */
+export const SKILL_COMPLETE = 0.8;
+
 // -------------------------------------------------------------- thresholds ---
 
 /**
@@ -157,7 +205,14 @@ export const SK = {
   WHEELIE_MIN: 0.16,
   /** Pitch rate (rad/s) at which the stability term reaches zero: below it the nose is held. */
   WHEELIE_RATE: 3.0,
-  /** Gap (s) the front tyres may flicker back down without ending the attempt. */
+  /**
+   * THE CANDIDATE GAP (s): how long the fronts may be back on the dirt before an attempt that has
+   * NOT cleared the commit band yet is thrown away. This is not the close rule any more — a real
+   * (registered) attempt is closed by `COMPLETE_HOLD` below — it only decides how long a HOP is
+   * remembered, and it stays short on purpose: a hop burns nothing, so a pop of 0.1 s at 25 deg
+   * followed by a 0.5 s roll at 15 deg must NOT merge into one registered "wheelie" (measured: the
+   * long hold, if it were used here, would register that pair on the 15 deg roll's duration).
+   */
   WHEELIE_GAP: 0.12,
   // ---- donut / cyclone ----
   /** Yaw rate that starts a spin (rad/s) — the freestyle donut gate. */
@@ -168,7 +223,11 @@ export const SK = {
   SPIN_SPEED: 16,
   /** Rotations needed before a spin counts as an attempt (0.4 = ~150 deg). */
   SPIN_MIN_ROT: 0.4,
-  /** Gap (s) a spin may drop under the yaw gate without ending the attempt. */
+  /**
+   * THE CANDIDATE GAP (s): how long a spin may drop under the yaw gate without throwing away a
+   * spin that has NOT cleared its gate yet (see WHEELIE_GAP). The close rule for a registered
+   * donut is `COMPLETE_HOLD` below.
+   */
   SPIN_GAP: 0.5,
   // ---- stumbles ----
   /** Nose-down pitch rate at the end of a wheelie that reads as the front slamming down (rad/s). */
@@ -197,6 +256,19 @@ export const SK = {
    * this and resets the window to zero.
    */
   SETTLE_GAP: 0.25,
+  // ---- the completion hold (the CLOSE rule — when the trick is over, see SKILL_COMPLETE) ----
+  /**
+   * Seconds of CONTINUOUS settled four-wheel time before a registered attempt is judged. Mirrors
+   * `SKILL_COMPLETE` so `__MJ.skills.rule().thresholds` carries it with the rest.
+   */
+  COMPLETE_HOLD: SKILL_COMPLETE,
+  /**
+   * Gap (s) the settled test may drop out for without RESTARTING the completion hold: a tyre
+   * skipping over the dirt at speed. A longer break (the truck up on the rears again, the spin
+   * coming back, air under the tyres) is still the trick, and resets the hold to zero — the
+   * attempt stays open and keeps accumulating.
+   */
+  COMPLETE_GAP: 0.2,
   // ---- dead time (a diagnostic only: nothing scores it any more) ----
   /** Speed (mph) under which a truck with nothing on is parked. */
   DEAD_SPEED: 2,
@@ -304,6 +376,8 @@ export interface SkillSnapshot {
   armed: boolean;
   // ---- the attempt in progress ----
   live: boolean;
+  /** The open attempt's number (1 or 2; 0 when no attempt is open) — which pip is LIVE. */
+  liveAttempt: number;
   /** The move the open attempt is currently reading as, or null. */
   liveKind: SkillManeuverKind | null;
   liveDur: number;
@@ -311,6 +385,15 @@ export interface SkillSnapshot {
   liveQ: number;
   liveRot: number;
   liveRegistered: boolean;
+  // ---- THE COMPLETION HOLD (the close rule: the truck is down and settling toward the judging) ----
+  /** A registered attempt is open and the truck is down: the hold toward the close is counting. */
+  completing: boolean;
+  /** Seconds of settled four-wheel time accumulated toward the close (0 when not completing). */
+  holdT: number;
+  /** Seconds of settling still owed before the attempt closes (0 when not completing). */
+  holdLeft: number;
+  /** How far through the completion hold (0-1) — the bar. */
+  holdFrac: number;
   // ---- diagnostics (what the truck did all run; the scorecard's log and the probes) ----
   inState: boolean;
   /** Which two-wheel state is on THIS step (null when four wheels). */
@@ -401,7 +484,17 @@ interface OpenAttempt {
   peak: Record<SkillManeuverKind, number>;
   rot: number;
   rots: number;
+  /** Seconds the two-wheel state has been OFF inside this attempt (the candidate gap). */
   gapT: number;
+  /**
+   * THE COMPLETION HOLD: seconds of settled four-wheel time accumulated toward the close, and
+   * seconds of the break taken out of it (the gap tolerance). Only a REGISTERED attempt uses
+   * these — a candidate that never cleared its gate is still dropped on `gapT`.
+   */
+  holdT: number;
+  holdGapT: number;
+  /** The nose was seen slapping down out of this wheelie (latched while it happens). */
+  slamSeen: boolean;
   registered: boolean;
   /**
    * The move whose gate this attempt CLEARED — the move it reads as from the moment it counts.
@@ -431,8 +524,10 @@ function kindOfAttempt(a: OpenAttempt): SkillManeuverKind {
  *
  * TWO attempts, and each may be a different move. An attempt opens when the truck gets into ANY
  * two-wheel state, becomes a real attempt (and burns one of the two) once it holds that move's
- * minimum, and closes — a HIT — when the truck comes back down on all four tyres. A fall closes it
- * as a failed attempt, and it still burns one.
+ * minimum, and stays OPEN until the trick is over: it closes — a HIT, judged `landed` — only
+ * after the truck has been back on all four tyres, upright, out of every two-wheel state and not
+ * spinning for `SKILL_COMPLETE` seconds (THE COMPLETION HOLD). A fall closes it as a failed
+ * attempt, and it still burns one.
  *
  * After EVERY closed attempt the tracker enters the SETTLE WINDOW (`cooling`): no new attempt can
  * open until the truck has been on all four tyres, upright and clean for SKILL_SETTLE seconds,
@@ -506,12 +601,24 @@ export class SkillTracker {
 
   /** In one of the two-wheel states on this step (the HUD's LIVE light). */
   get inState(): boolean { return this.stateNow !== null; }
-  /** An attempt is open right now (in a state, or inside that move's flicker gap). */
+  /** An attempt is open right now (up on two wheels, or inside the completion hold). */
   get attemptOpen(): boolean { return !!this.att; }
   /** The move the open attempt is reading as right now. */
   get liveKind(): SkillManeuverKind | null {
     return this.att ? (this.att.kind ?? kindOfAttempt(this.att)) : null;
   }
+  /** The open attempt's number (1 or 2); 0 when no attempt is open. */
+  get liveAttempt(): number { return this.att ? this.att.n : 0; }
+  /**
+   * THE COMPLETION HOLD is counting: a REGISTERED attempt is open and the truck is down and
+   * settling toward the close. This is the "the trick is over, wait for the truck to be properly
+   * back on all four" state — it is NOT the settle window (that one starts after the close).
+   */
+  get completing(): boolean { return !!this.att && this.att.registered && this.att.holdT > 0; }
+  /** Seconds of settled time banked toward the close. */
+  get holdT(): number { return this.att ? this.att.holdT : 0; }
+  /** Seconds of settling still owed before the attempt closes. */
+  get holdLeft(): number { return this.completing ? Math.max(0, SK.COMPLETE_HOLD - this.att!.holdT) : 0; }
   /** Both attempts are gone: the section is over and the judges score. */
   get sectionOver(): boolean { return this.attemptsUsed >= SKILL_ATTEMPTS && !this.att; }
   /**
@@ -539,7 +646,7 @@ export class SkillTracker {
   private minOf(kind: SkillManeuverKind): number {
     return kind === 'donut' ? SK.SPIN_MIN_ROT : SK.WHEELIE_MIN;
   }
-  /** The gap the move's state may drop out for without ending the attempt. */
+  /** The gap the move's state may drop out for without ending the attempt (the candidate gap). */
   private gapOf(kind: SkillManeuverKind): number {
     return kind === 'donut' ? SK.SPIN_GAP : SK.WHEELIE_GAP;
   }
@@ -670,7 +777,19 @@ export class SkillTracker {
 
     // which state is on this step (they exclude each other: a spin is never read as a wheelie)
     const onKind: SkillManeuverKind | null = wheelieOn ? 'wheelie' : spinOn ? 'donut' : null;
+    const prevState = this.stateNow;
     this.stateNow = onKind;
+
+    // ---- THE SETTLED TEST — the one condition both clocks read ----
+    // The truck is BACK ON ALL FOUR TYRES (every wheel in contact), UPRIGHT (upY >= 0.75, ~41 deg of
+    // tilt — the same gate the cooldown uses and far above the 0.35 hang-up gate, so a truck on its
+    // flank or its lid can never satisfy it), out of BOTH two-wheel states and not spinning.
+    //
+    // It is read by TWO different rules on purpose: the completion hold (below) uses it to decide
+    // WHEN A TRICK IS OVER and the attempt closes, and the settle window uses it to decide WHEN THE
+    // NEXT ATTEMPT MAY OPEN. Same test, two clocks in series — see SKILL_COMPLETE / SKILL_SETTLE.
+    const settled = grounded && c0 && c1 && c2 && c3 && upY >= SK.SETTLE_UP_Y && !onKind
+      && Math.abs(yawRate) < SK.SPIN_YAW;
 
     // ---- dead time: parked with nothing on (a diagnostic: nothing scores it any more) ----
     if (grounded && speedMph < SK.DEAD_SPEED && !wheelieOn && !spinOn) this.deadTime += dt;
@@ -684,9 +803,7 @@ export class SkillTracker {
     // RESTARTS it past that — a truck still tumbling, sliding or on its lid therefore never arms
     // the next attempt, however long it lies there.
     if (this.coolOn) {
-      const clean = grounded && c0 && c1 && c2 && c3 && upY >= SK.SETTLE_UP_Y && !onKind
-        && Math.abs(yawRate) < SK.SPIN_YAW;
-      if (clean) {
+      if (settled) {
         this.coolT += dt;
         this.coolGapT = 0;
         if (this.coolT >= SK.SETTLE_TIME) { this.coolOn = false; this.coolT = 0; }
@@ -696,18 +813,22 @@ export class SkillTracker {
       }
     }
 
-    // ---- THE ATTEMPT: open on ANY two-wheel state, close when the truck is back down ----
-    // ...but never while the settle window after the last judged attempt is still running.
+    // ---- THE ATTEMPT: opens on ANY two-wheel state, is JUDGED only when the trick is over ----
+    // It can never open while the settle window after the last judged attempt is still running.
     if (!this.att && !this.coolOn && onKind && this.attemptsUsed < SKILL_ATTEMPTS) {
       this.att = {
         dur: { wheelie: 0, donut: 0 },
         q: { wheelie: 0, donut: 0 },
         peak: { wheelie: deg, donut: 0 },
-        rot: 0, rots: 0, gapT: 0, registered: false, kind: null, n: this.attemptsUsed + 1,
+        rot: 0, rots: 0, gapT: 0, holdT: 0, holdGapT: 0, slamSeen: false,
+        registered: false, kind: null, n: this.attemptsUsed + 1,
       };
     }
     if (this.att) {
       const a = this.att;
+      // everything the truck does inside the move keeps accumulating into THIS attempt, however
+      // many times the state flickers: a kiss, a bounce or a dip in the spin neither ends it nor
+      // starts a new one, and the gap itself is NOT credited (only time actually on two wheels)
       if (wheelieOn) { a.dur.wheelie += dt; a.q.wheelie += dt * qw; a.peak.wheelie = Math.max(a.peak.wheelie, deg); }
       if (spinOn) {
         a.dur.donut += dt; a.q.donut += dt * qs; a.rot += dRot; a.peak.donut = a.rot;
@@ -717,23 +838,50 @@ export class SkillTracker {
       // it becomes a real attempt — and burns one of the two — the moment it clears a move's gate
       if (!a.registered) {
         const gk = this.gateKind(a);
-        if (gk) { a.registered = true; a.kind = gk; a.n = ++this.attemptsUsed; }
+        if (gk) { a.registered = true; a.kind = gk; a.n = ++this.attemptsUsed; a.holdT = 0; a.holdGapT = 0; }
       }
       const dom = a.kind ?? kindOfAttempt(a);
-      if (a.registered && !onKind && a.gapT > this.gapOf(dom)) {
-        this.closeAttempt(t, 'landed');
-      } else if (a.registered && a.dur[dom] >= SKILL_ATTEMPT_CAP) {
-        this.closeAttempt(t, 'capped');
-      } else if (fallEvent) {
-        // went over on the attempt: a failed attempt, and it still burns one of the two
-        if (!a.registered) {
-          const gk = this.gateKind(a);
-          if (gk) { a.registered = true; a.kind = gk; a.n = ++this.attemptsUsed; }
+      // THE NOSE SLAP is latched at the moment the wheelie state ENDS — the fronts coming back onto
+      // the dirt. It used to be read at the close, which was 0.12 s later (`WHEELIE_GAP`), and the
+      // close is now a completion hold later, when the pitch rate is long gone. Measured against the
+      // old rule on the same beats (scratch/mj/skills-mode/close-timing/probe_slam.js): the rate at
+      // the touchdown step and the rate 0.12 s after it read -3.345 / -3.269 rad/s on a real nose
+      // slap and -0.045 / -0.052 on a clean roll-out, so the latch keeps the old verdicts. It is
+      // DELIBERATELY not "the fastest down-rotation anywhere while the truck is up": that fired at
+      // -3.14 rad/s in the middle of a clean 0.81 s mound wheelie, which the old rule never called
+      // a slam.
+      if (a.registered && prevState === 'wheelie' && !wheelieOn && rate < -SK.SLAM_RATE) a.slamSeen = true;
+      if (a.registered) {
+        // ---- THE COMPLETION HOLD: a real attempt is closed only when the trick is OVER ----
+        // A registered attempt is the driver's trick until the truck is back on all four tyres and
+        // SETTLED for SK.COMPLETE_HOLD. The hold only counts while `settled`; a break pauses it for
+        // up to COMPLETE_GAP (a tyre skipping over the dirt is not the trick starting again) and
+        // RESETS it past that — so a front-tyre kiss (up to 0.4 s of settled time), a donut dip
+        // (up to 0.6 s) or a truck that pops back up into the move keeps THIS attempt open.
+        if (settled) {
+          a.holdT += dt;
+          a.holdGapT = 0;
+        } else {
+          a.holdGapT += dt;
+          if (a.holdGapT > SK.COMPLETE_GAP) a.holdT = 0;
         }
-        if (a.registered) this.closeAttempt(t, 'fell');
-        else this.att = null;          // went over before it was ever a move: a scare, not an attempt
-      } else if (!a.registered && !onKind && a.gapT > this.gapOf(dom)) {
-        // never reached the minimum: a hop, not an attempt — discarded, nothing is burned
+        if (a.holdT >= SK.COMPLETE_HOLD) {
+          this.closeAttempt(t, 'landed');
+        } else if (a.dur[dom] >= SKILL_ATTEMPT_CAP) {
+          this.closeAttempt(t, 'capped');
+        } else if (fallEvent) {
+          // went over while the attempt was still open: if the truck had already come down and was
+          // settling (the move was MADE, and the crash is the aftermath) the trick is a hit; if it
+          // went over without ever settling, it is a failed attempt that still burns one
+          this.closeAttempt(t, a.holdT > 0 ? 'landed' : 'fell');
+        }
+      } else if (fallEvent) {
+        // went over before it was ever a move: a scare, not an attempt
+        this.att = null;
+      } else if (!onKind && a.gapT > this.gapOf(dom)) {
+        // never reached the minimum: a hop, not an attempt — discarded, nothing is burned. The
+        // CANDIDATE gap stays short (0.12 s / 0.5 s): a hop that also merged a long low-angle roll
+        // into it would otherwise register on the roll's duration.
         this.att = null;
       }
     }
@@ -747,7 +895,10 @@ export class SkillTracker {
    * `game.endRun`.
    */
   finish(upright = true) {
-    if (this.att) this.closeAttempt(this.clockUsed, 'capped');
+    // a registered attempt that was already DOWN and settling when the cap ran out has made its
+    // move (the truck came back onto all four tyres) — it is a hit, not a cut-off trick; anything
+    // still up on two wheels is the cap's
+    if (this.att) this.closeAttempt(this.clockUsed, this.att.holdT > 0 ? 'landed' : 'capped');
     if (!upright) this.endUpright = false;
   }
 
@@ -757,7 +908,7 @@ export class SkillTracker {
     this.att = null;
     if (!a || !a.registered) return;           // a hop: no attempt, nothing burned
     const kind = a.kind ?? kindOfAttempt(a);
-    const slam = kind === 'wheelie' && this.pitchRate < -SK.SLAM_RATE;
+    const slam = kind === 'wheelie' && a.slamSeen;
     if (slam) this.drops++;
     if (kind === 'wheelie' && end === 'landed') this.wheelieCount++;
     const att: SkillAttempt = {
@@ -825,12 +976,17 @@ export class SkillTracker {
       cooldownRemaining: this.cooldownRemaining,
       armed: this.armed,
       live: !!a,
+      liveAttempt: a ? a.n : 0,
       liveKind,
       liveDur: a && liveKind ? a.dur[liveKind] : 0,
       livePeak: a && liveKind ? a.peak[liveKind] : 0,
       liveQ: a && liveKind ? a.q[liveKind] : 0,
       liveRot: a ? a.rot : 0,
       liveRegistered: !!(a && a.registered),
+      completing: this.completing,
+      holdT: this.holdT,
+      holdLeft: this.holdLeft,
+      holdFrac: this.completing ? clamp01(this.holdT / Math.max(1e-6, SK.COMPLETE_HOLD)) : 0,
       inState: this.stateNow !== null,
       stateNow: this.stateNow,
       wheelieTime: this.wheelieTime,
@@ -984,9 +1140,12 @@ const HUD_ID = 'mjSkillHud';
  *     390x844), left-aligned with both;
  *   - short landscape: directly under the clock, which is the one free band in the middle
  *     (the CAM button and the chassis panel own the left, the pedals the right).
- * It names the move the tracker is seeing, shows the two attempt pips (HIT / MISS / LIVE), the live
- * balance of the attempt in progress, SECTION OVER on the second landing, and the safety cap in
- * small grey type — never a 60-second deadline the player does not have.
+ * It names the move the tracker is seeing, shows the two attempt pips (IN PROGRESS while an attempt
+ * is open — the truck up on two wheels OR down and settling through the completion hold — then the
+ * move name as a green HIT only when the attempt CLOSES, MISS when it failed, GET SET while the
+ * settle window runs), the live balance of the attempt in progress, SECTION OVER on the second
+ * landing, and the safety cap in small grey type — never a 60-second deadline the player does not
+ * have.
  */
 const HUD_CSS = `
 #${HUD_ID} { position: fixed; z-index: 23; pointer-events: none; display: none;
@@ -1009,7 +1168,10 @@ const HUD_CSS = `
   border-radius: 6px; background: rgba(255,255,255,.09); border: 1px solid rgba(255,255,255,.1);
   font-size: 8px; letter-spacing: 1px; font-weight: 800; opacity: .5; }
 #${HUD_ID} .skPip b { font-size: 11px; font-weight: 900; }
-#${HUD_ID} .skPip i { font-style: normal; font-size: 8px; opacity: .85; margin-left: auto; }
+#${HUD_ID} .skPip i { font-style: normal; font-size: 8px; opacity: .85; margin-left: auto; white-space: nowrap; }
+/* the LIVE pip says IN PROGRESS — it has to fit the chip at 168 px (measured: at 8 px it wrapped to
+   two lines and clipped; 6.5 px with no letter-spacing fits at 390x844 / 844x390 / 667x375) */
+#${HUD_ID} .skPip.live i { font-size: 6.5px; letter-spacing: .2px; }
 #${HUD_ID} .skPip.live { opacity: 1; border-color: rgba(255,212,0,.8); background: rgba(255,212,0,.16); color: #ffd400; }
 #${HUD_ID} .skPip.hit { opacity: 1; border-color: rgba(57,211,83,.85); background: rgba(57,211,83,.2); color: #39d353; }
 #${HUD_ID} .skPip.miss { opacity: .9; border-color: rgba(255,90,90,.7); background: rgba(255,90,90,.14); color: #ff7a7a; }
@@ -1054,6 +1216,10 @@ export interface SkillHudView {
   attemptsLeft: number;
   /** In a two-wheel state right now. */
   live: boolean;
+  /** An attempt is OPEN (on two wheels OR down and settling toward the close) — its pip is LIVE. */
+  inProgress: boolean;
+  /** The open attempt's number (1 or 2; 0 when none) — which pip carries the LIVE / IN PROGRESS. */
+  liveAttempt: number;
   /** The attempt in progress. */
   liveDur: number;
   /** Wheelie: the live peak angle (deg). Donut: rotations. */
@@ -1064,6 +1230,15 @@ export interface SkillHudView {
   qualFrac: number;
   /** Both attempts are gone: SECTION OVER. */
   sectionOver: boolean;
+  /**
+   * THE COMPLETION HOLD: the trick is over and the truck is settling toward the judging — the
+   * attempt is still OPEN, it has NOT been judged yet (nothing goes green until it closes).
+   */
+  completing: boolean;
+  /** Seconds of settling still owed before the attempt closes (0 when not completing). */
+  holdLeft: number;
+  /** How far through the completion hold (0 at the landing, 1 = judged). */
+  holdFrac: number;
   /** THE SETTLE WINDOW: a judged attempt closed and the truck is settling (GET SET). */
   cooling: boolean;
   /** Seconds of clean settling still owed (0 when armed). */
@@ -1155,7 +1330,7 @@ export function setSkillHud(v: SkillHudView): void {
     cls(id, 'cool', state === 'cool');
     const label = v.pipLabels[i];
     put(`${id}s`, state === 'hit' ? (label || 'HIT') : state === 'miss' ? 'MISS'
-      : state === 'live' ? 'LIVE' : state === 'cool' ? 'GET SET' : '—');
+      : state === 'live' ? 'IN PROGRESS' : state === 'cool' ? 'GET SET' : '—');
   }
   const isDonut = v.move === 'donut';
   if (v.cooling) {
@@ -1195,11 +1370,17 @@ export function skillHudView(tr: SkillTracker): SkillHudView {
     pips[i] = a.landed ? 'hit' : 'miss';
     pipLabels[i] = (SKILL_MANEUVERS.find((m) => m.kind === a.kind)?.short || String(a.kind).toUpperCase());
   }
+  // WHICH PIP IS LIVE: the OPEN attempt's own number — an attempt that is registered has already
+  // burned its number (attemptsUsed), so `attemptsUsed` is the NEXT free pip, not this one. While
+  // the attempt is open its pip reads IN PROGRESS; it only turns green HIT when the attempt CLOSES
+  // (a banked attempt is the only thing that can colour a pip green), and only the pip of the
+  // attempt that closed.
+  const cooling = s.cooling && s.attemptsUsed < SKILL_ATTEMPTS;
+  const livePip = s.live ? Math.min(1, Math.max(0, (s.liveAttempt || s.attemptsUsed + 1) - 1)) : -1;
+  if (livePip >= 0) pips[livePip] = 'live';
   // THE SETTLE WINDOW: the next attempt's pip reads GET SET until the truck has settled — the
   // attempt machine cannot open while it does, so the pip must not read LIVE either.
-  const cooling = s.cooling && s.attemptsUsed < SKILL_ATTEMPTS;
-  if (cooling) pips[s.attemptsUsed] = 'cool';
-  else if (s.live && s.attemptsUsed < SKILL_ATTEMPTS) pips[s.attemptsUsed] = 'live';
+  if (cooling) pips[Math.min(1, Math.max(0, s.attemptsUsed))] = 'cool';
   // the move being performed RIGHT NOW is the state on this step; between steps it is the move the
   // open attempt has built up (so the label does not flicker on a single frame)
   const move: SkillManeuverKind | null = s.stateNow ?? s.liveKind;
@@ -1210,15 +1391,20 @@ export function skillHudView(tr: SkillTracker): SkillHudView {
   const minAt = kind === 'donut' ? SK.SPIN_MIN_ROT : SK.WHEELIE_MIN;
   const held = kind === 'donut' ? s.liveRot : s.liveDur;
   const qualFrac = s.live ? clamp01(held / minAt) : 0;
+  // THE COMPLETION HOLD: a real attempt is open and the truck is down, settling toward the close —
+  // still not judged (the pip stays IN PROGRESS), so the footer counts the hold down instead.
+  const completing = s.completing && !cooling && !s.sectionOver;
   const sub = s.sectionOver
     ? 'SECTION OVER — judges scoring'
     : cooling
       ? 'get set — all four down before the next counts'
-      : s.live
-        ? (s.liveRegistered ? `hold the ${maneuverName(kind).toLowerCase()} — come down to bank it` : `hold it — ${maneuverName(kind).toLowerCase()} under way`)
-        : s.attemptsLeft > 0
-          ? `attempt ${s.attemptsUsed + 1} of 2 — ${s.attemptsUsed === 0 ? 'wheelie or donut' : 'go again, any move'}`
-          : 'SECTION OVER';
+      : completing
+        ? `down — stay on all four ${Math.max(0, s.holdLeft).toFixed(1)} s to bank it`
+        : s.live
+          ? (s.liveRegistered ? `hold the ${maneuverName(kind).toLowerCase()} — land it and settle to bank it` : `hold it — ${maneuverName(kind).toLowerCase()} under way`)
+          : s.attemptsLeft > 0
+            ? `attempt ${s.attemptsUsed + 1} of 2 — ${s.attemptsUsed === 0 ? 'wheelie or donut' : 'go again, any move'}`
+            : 'SECTION OVER';
   const lastMove = s.attempts.length ? s.attempts[s.attempts.length - 1].kind : null;
   const nameMove = move ?? lastMove;
   return {
@@ -1231,11 +1417,16 @@ export function skillHudView(tr: SkillTracker): SkillHudView {
     attemptsUsed: s.attemptsUsed,
     attemptsLeft: s.attemptsLeft,
     live: s.live || (s.inState && !cooling),
+    inProgress: s.live,
+    liveAttempt: s.liveAttempt,
     liveDur: s.liveDur,
     livePeak: s.livePeak,
     liveFrac,
     qualFrac,
     sectionOver: s.sectionOver,
+    completing,
+    holdLeft: completing ? s.holdLeft : 0,
+    holdFrac: completing ? s.holdFrac : 0,
     cooling,
     coolLeft: s.cooldownRemaining,
     coolFrac: cooling ? clamp01(1 - s.cooldownRemaining / SK.SETTLE_TIME) : 0,

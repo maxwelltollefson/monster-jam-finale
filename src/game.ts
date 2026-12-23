@@ -26,7 +26,7 @@ export {
 } from './judging';
 // The 2-WHEEL SKILLS measurement (src/skills.ts): the tracker, its thresholds and its HUD.
 export {
-  SK, SKILL_TIME, SKILL_ATTEMPTS, SKILL_SETTLE, SKILL_BARS, SKILL_MANEUVERS, SkillTracker, skillHudView,
+  SK, SKILL_TIME, SKILL_ATTEMPTS, SKILL_SETTLE, SKILL_COMPLETE, SKILL_BARS, SKILL_MANEUVERS, SkillTracker, skillHudView,
   mountSkillHud, showSkillHud, setSkillHud, maneuverName,
 } from './skills';
 export type {
@@ -250,6 +250,10 @@ export class Game {
    *     only, so a run where nothing ever gets up on two wheels still ends;
    *   - a fall during an attempt burns the attempt instead of ending the run (that is the sport:
    *     you respot and take the second attempt), so the rollover end rule stands down here;
+   *   - an attempt is JUDGED only when the trick is over (THE COMPLETION HOLD, `SKILL_COMPLETE`):
+   *     the truck has to be back on all four tyres, upright, out of every two-wheel state and not
+   *     spinning for 0.8 s before the attempt closes as `landed` — so a front-tyre kiss, a bounce
+   *     or a dip in a spin neither ends the trick nor splits it into two attempts;
    *   - between the two attempts the tracker holds a SETTLE WINDOW (`SKILL_SETTLE`, src/skills.ts):
    *     after a judged attempt the next one cannot arm until the truck has been back on all four
    *     tyres, upright and driving clean for 2.0 s — so a bump or a hop coming off the landing is
