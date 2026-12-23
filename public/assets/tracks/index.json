@@ -98,7 +98,12 @@
    "maxZ": 44.0
   },
   "source": "Atlanta2009.zip",
-  "level": "Atlanta2009racing"
+  "level": "Atlanta2009racing",
+  "racing": true,
+  "racingLanes": 2,
+  "lapLength": 166.81,
+  "laps": 1,
+  "method": "authored"
  },
  {
   "id": "atlanta-25-freestyle",
@@ -111,7 +116,12 @@
    "maxZ": -101.46
   },
   "source": "ATL25FS.zip",
-  "level": "ATL25FS"
+  "level": "ATL25FS",
+  "racing": true,
+  "racingLanes": 2,
+  "lapLength": 150.0,
+  "laps": 1,
+  "method": "authored"
  },
  {
   "id": "las-vegas-fs-mania",
@@ -124,7 +134,12 @@
    "maxZ": -83.25
   },
   "source": "LasVegasFSMania.zip",
-  "level": "VegasFSMania"
+  "level": "VegasFSMania",
+  "racing": true,
+  "racingLanes": 2,
+  "lapLength": 122.24,
+  "laps": 1,
+  "method": "authored"
  },
  {
   "id": "mj-detroit-2022-freestyle",
@@ -150,6 +165,11 @@
    "maxZ": 42.0
   },
   "source": "MJ_Detroit_2022.zip",
-  "level": "MJ_Detroit_2022R"
+  "level": "MJ_Detroit_2022R",
+  "racing": true,
+  "racingLanes": 2,
+  "lapLength": 219.88,
+  "laps": 1,
+  "method": "authored"
  }
 ]

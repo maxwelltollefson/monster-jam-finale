@@ -55,7 +55,9 @@ TRACKS = os.path.join(REPO, "public", "assets", "tracks")
 DEFAULT_OUT = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")),
                            "hermes", "cache", "scratch", "mj", "raceline")
 
-RACING_TRACKS = ("allegiant-2026-racing", "world-finals-25-racing")
+RACING_TRACKS = ("allegiant-2026-racing", "world-finals-25-racing",
+                 "mj-detroit-2022-racing", "atlanta-2009-racing",
+                 "atlanta-25-freestyle", "las-vegas-fs-mania")
 
 # --------------------------------------------------------------------------- terrain grid
 
@@ -177,11 +179,18 @@ def decal_ribbons(track_id: str) -> list:
 
 
 def paint_kind(m: str) -> str:
-    """Classify a decal material: 'surface' (drivable racing paint), 'edge', 'chalk', 'tread'."""
-    if m.startswith("BM_Chalk"):
+    """Classify a decal material: 'surface' (drivable racing paint), 'edge', 'chalk', 'tread'.
+
+    `track` is the level author's OWN named racing-lane paint (Atlanta 2009`s
+    BM_TrackPaint_ATL09RacingLaneA/B, ...BusStack, ...Stepup): a literal paint-out of the
+    lane, so it is drawn as its own class and never merged with the generic dirt swaths.
+    """
+    if m.lower().startswith("bm_chalk"):
         return "chalk"
     if m.startswith("BM_MTtreads"):
         return "tread"
+    if m.startswith("BM_TrackPaint"):
+        return "track"
     if m.startswith("BM_Paint_Side"):
         return "edge"
     if m.startswith("BM_Paint_Base") or m in ("BM_Dirt_Track", "BM_Dirt_Smooth"):
@@ -195,6 +204,12 @@ def level_gates(track_id: str) -> dict:
     Returns {side: {start: rec, finish: rec, cp: [rec ...]}} with rec = {name, box=(cx, cz, hx, hz)}.
     These are the level author's own course markers: the authored lanes must pass through them
     in order, which is what makes a route "the level's route" rather than a guess.
+
+    A level may have DragTriggers gates WITHOUT a start trigger (atlanta-25's drag strip has
+    checkpoints + the finish beam but no startTrig, so import_track.racing_triggers - which
+    decides "is this a racing level" by the start gate - skips the whole group). The gates are
+    still the level author's own course markers, so they are read here in their own right and
+    only the keys that exist are kept.
     """
     cache = os.path.join(DEFAULT_OUT, "_gates_%s.json" % track_id)
     if os.path.isfile(cache):
@@ -212,7 +227,7 @@ def level_gates(track_id: str) -> dict:
         if not (level and os.path.isfile(zp)):
             return {}
         with zipfile.ZipFile(zp) as zf:
-            raw = it.racing_triggers(zf, str(level))
+            raw = _drag_triggers(zf, str(level))
     except Exception as e:                                          # noqa: BLE001
         print("  gates: %s" % e)
         return {}
@@ -230,6 +245,72 @@ def level_gates(track_id: str) -> dict:
     return out
 
 
+def _drag_triggers(zf, level: str) -> dict:
+    """Every DragTriggersL/R trigger of a level, start gate optional (see level_gates)."""
+    import re
+    pre = "levels/%s/main/MissionGroup/" % level
+    idx = {n.lower(): n for n in zf.namelist()}
+    out = {}
+    for side, group in (("L", "DragTriggersL"), ("R", "DragTriggersR")):
+        member = idx.get((pre + group + "/items.level.json").lower())
+        if not member:
+            continue
+        gates = {"cp": []}
+        for line in zf.read(member).decode("utf-8", "replace").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                doc = json.loads(line)
+            except Exception:                                       # noqa: BLE001
+                continue
+            pos = doc.get("position") or [0, 0, 0]
+            sc = doc.get("scale") or [1, 1, 1]
+            rm = doc.get("rotationMatrix") or [1, 0, 0, 0, 1, 0, 0, 0, 1]
+            ax = (rm[0], -rm[3])
+            ay = (rm[1], -rm[4])
+            ex = abs(ax[0]) * float(sc[0]) / 2.0 + abs(ay[0]) * float(sc[1]) / 2.0
+            ez = abs(ax[1]) * float(sc[0]) / 2.0 + abs(ay[1]) * float(sc[1]) / 2.0
+            box = (float(pos[0]), -float(pos[1]), ex, ez)
+            nm = str(doc.get("name") or "")
+            rec = {"name": nm, "box": box}
+            if nm.startswith("startTrig"):
+                gates["start"] = rec
+            elif nm.startswith("finishTrig"):
+                gates["finish"] = rec
+            elif nm.startswith("checkpoint"):
+                m = re.search(r"(\d+)", nm)
+                num = int(m.group(1)) if m else 99
+                gates["cp"].append((num, rec))
+        if not gates["cp"] and "start" not in gates and "finish" not in gates:
+            continue
+        gates["cp"].sort(key=lambda t: t[0])
+        gates["cp"] = [rec for _, rec in gates["cp"]]
+        out[side] = gates
+    return out
+
+
+def gates_block(track_id: str) -> dict:
+    """The racing.json `gates` block (the level's own markers) in the shipped shape."""
+    out = {}
+    for side, rec in (level_gates(track_id) or {}).items():
+        d = {}
+        if rec.get("start"):
+            b = rec["start"]["box"]
+            d["start"] = {"name": rec["start"]["name"], "centre": [round(b[0], 2), round(b[1], 2)],
+                          "halfExtents": [round(b[2], 2), round(b[3], 2)]}
+        d["checkpoints"] = []
+        for i, c in enumerate(rec.get("cp") or []):
+            b = c["box"]
+            d["checkpoints"].append({"name": c["name"], "centre": [round(b[0], 2), round(b[1], 2)]})
+        if rec.get("finish"):
+            b = rec["finish"]["box"]
+            d["finishBeam"] = {"name": rec["finish"]["name"], "centre": [round(b[0], 2), round(b[1], 2)],
+                               "halfExtents": [round(b[2], 2), round(b[3], 2)]}
+        out[side] = d
+    return out
+
+
 def box_corners(b):
     cx, cz, c, s = b["x"], b["z"], math.cos(b["yaw"]), math.sin(b["yaw"])
     hx, hz = b["sx"] / 2.0, b["sz"] / 2.0
@@ -242,8 +323,12 @@ def box_corners(b):
 
 def render_map(track_id: str, out_path: str, lanes: bool = True, px_per_m: float = 8.0,
                extra_polylines: list | None = None, title: str | None = None,
-               paint: bool = True, gates: bool = True) -> str:
-    """Top-down shaded-relief map of one racing track with the lanes drawn on it."""
+               paint: bool = True, gates: bool = True, window: tuple | None = None) -> str:
+    """Top-down shaded-relief map of one racing track with the lanes drawn on it.
+
+    `window` = (minX, maxX, minZ, maxZ) crops the view: a 465 m drag strip (atlanta-25) is
+    unreadable as one PNG, so it is looked at in tiles.
+    """
     from PIL import Image, ImageDraw, ImageFont
 
     T = Terrain(track_id)
@@ -254,6 +339,10 @@ def render_map(track_id: str, out_path: str, lanes: bool = True, px_per_m: float
 
     x0, x1, z0, z1 = T.bounds()
     pad = 6.0
+    if window:
+        x0, x1 = max(x0, float(window[0])), min(x1, float(window[1]))
+        z0, z1 = max(z0, float(window[2])), min(z1, float(window[3]))
+        pad = 0.0
     x0 -= pad; x1 += pad; z0 -= pad; z1 += pad
     W = int(round((x1 - x0) * px_per_m))
     H = int(round((z1 - z0) * px_per_m))
@@ -353,7 +442,7 @@ def render_map(track_id: str, out_path: str, lanes: bool = True, px_per_m: float
     # route the level author laid out
     if paint:
         ribbons = decal_ribbons(track_id)
-        order = {"surface": 0, "tread": 1, "edge": 2, "chalk": 3, "other": 4}
+        order = {"surface": 0, "track": 1, "tread": 2, "edge": 3, "chalk": 4, "other": 5}
         for r in sorted(ribbons, key=lambda r: order[paint_kind(r["m"])]):
             k = paint_kind(r["m"])
             if k == "other":
@@ -361,6 +450,12 @@ def render_map(track_id: str, out_path: str, lanes: bool = True, px_per_m: float
             pts = [P(*p) for p in r["pts"]]
             if k == "surface":
                 draw.line(pts, fill=(30, 110, 210), width=max(2, int(r["w"] * px_per_m)), joint="curve")
+            elif k == "track":
+                # the level's own named racing-lane paint: bright teal, labelled
+                draw.line(pts, fill=(0, 235, 200), width=max(2, int(r["w"] * px_per_m)), joint="curve")
+                c = pts[len(pts) // 2]
+                draw.text((c[0] + 4, c[1] - 6), r["m"].replace("BM_TrackPaint_", "")[:16],
+                          fill=(0, 255, 220), font=fsm)
             elif k == "tread":
                 draw.line(pts, fill=(190, 90, 220), width=max(2, int(r["w"] * px_per_m * 0.7)),
                           joint="curve")
@@ -440,8 +535,8 @@ def render_map(track_id: str, out_path: str, lanes: bool = True, px_per_m: float
     draw.text((8, H - 34), name, fill=(240, 240, 240), font=font)
     draw.text((8, H - 18),
               "grid 10 m · cyan box = drivable limit (dirt - 2.4 m) · violet = stadium bowl fit · "
-              "orange = prop · yellow = crush car · mint/peach = lane 0/1 · magenta = start/finish · "
-              "yellow line = finish plane",
+              "orange = prop · yellow = crush car · blue = dirt/paint surface · teal = level's own "
+              "TrackPaint lane · mint/peach = lane 0/1 · magenta = start · yellow line = finish",
               fill=(180, 180, 190), font=fsm)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     img.save(out_path)
@@ -463,14 +558,19 @@ def main(argv=None) -> int:
                     help="skip the level's own painted racing surface (decals.json)")
     ap.add_argument("--px", type=float, default=8.0, help="pixels per metre")
     ap.add_argument("--track", default=None, help="one track id only")
+    ap.add_argument("--window", default=None,
+                    help="crop the map view: minX,maxX,minZ,maxZ (for the long drag strip)")
     a = ap.parse_args(argv)
     tracks = [a.track] if a.track else list(RACING_TRACKS)
+    window = tuple(float(v) for v in a.window.split(",")) if a.window else None
 
     if a.cmd == "map":
         for t in tracks:
-            p = os.path.join(a.out, "flat_%s%s.png" % (t, "" if a.lanes else "-noplan"))
+            p = os.path.join(a.out, "flat_%s%s%s.png" % (
+                t, "" if a.lanes else "-noplan",
+                "" if not window else "_%g_%g" % (window[0], window[1])))
             print("map ->", render_map(t, p, lanes=a.lanes, px_per_m=a.px, paint=not a.no_paint,
-                                      gates=not a.no_gates))
+                                      gates=not a.no_gates, window=window))
         return 0
 
     if a.cmd == "build":
@@ -707,6 +807,27 @@ def mirror_points(pts: list, axis: str, at: float) -> list:
     return [(x, -z + 2.0 * at) for x, z in pts]
 
 
+def offset_points(pts: list, d: float) -> list:
+    """Offset a plan polyline sideways by `d` metres: positive d = the driver's RIGHT.
+
+    This is how a real two-lane stadium race is laid out: TWO LANES SIDE BY SIDE on the SAME
+    course, `d` metres apart centre to centre, the second lane the first one shifted along its
+    own normal. On a field that is 54 m deep (atlanta-25) or that has a 55 x 46 m prop in the
+    middle (atlanta-2009) a mirror pair of circuits 30 m apart does not fit; two lanes 8 m
+    apart do, and the two trucks then race wheel to wheel the whole way round.
+    """
+    n = len(pts)
+    out = []
+    for i, (x, z) in enumerate(pts):
+        a = pts[max(0, i - 1)]
+        b = pts[min(n - 1, i + 1)]
+        dx, dz = b[0] - a[0], b[1] - a[1]
+        L = math.hypot(dx, dz) or 1.0
+        rx, rz = dz / L, -dx / L                  # the driver's right (see the module's yaw frame)
+        out.append((x + rx * d, z + rz * d))
+    return out
+
+
 def heading_of(a, b) -> float:
     """The engine's yaw (0 = +Z, 90 = +X), i.e. atan2(dx, dz) in degrees."""
     return math.degrees(math.atan2(b[0] - a[0], b[1] - a[1]))
@@ -720,6 +841,118 @@ def heading_of(a, b) -> float:
 # reproduces the same field.
 
 LAYOUTS = {
+    # ------------------------------------------------------------------ the 2026-12 batch
+    # Four more tracks given an authored course. None of these levels has a startTrig gate, so
+    # the grid is AUTHORED too: one course, two lanes side by side (`lane_mode: offset`) 6-7 m
+    # apart, which is what a Monster Jam two-lane race actually is and what these fields can
+    # hold - a 54 m deep drag strip (atlanta-25) and a floor with a 55 x 46 m track prop in the
+    # middle (atlanta-2009) cannot hold two mirror circuits 30 m apart.
+    "mj-detroit-2022-racing": {
+        "lane_mode": "offset",
+        "lane_width": 6.5,
+        "pose": (-42.0, 18.0, 180.0),
+        "lane_offsets": (-3.5, 3.5),
+        # Counter-clockwise round the freestyle floor's jump complex: north up the west
+        # straight, three 12 m radius sweepers (NW, NE, SE), finish on the south straight.
+        "cmds": [("S", 38.0), ("T", -90.0, 12.0), ("S", 60.0), ("T", -90.0, 12.0),
+                 ("S", 40.0), ("T", -90.0, 12.0), ("S", 42.0)],
+        "finish_line": {"a": [-12.0, 28.5], "b": [-12.0, 35.5], "headingDeg": 270.0, "width": 17.0},
+        "meta": True,
+        "grade_report": True,
+        "route": "MJ_Detroit_2022R (the zip's separate RACING level, not the freestyle one) has "
+                 "no DragTriggers gates of its own, so the whole course is authored on its flat "
+                 "2.05 m dirt plateau. Start on the west straight at (-38.5, 18) heading north "
+                 "-> north 38 m to the north-west corner -> 12 m radius sweeper east -> east "
+                 "along the north straight at z = -32, 6-8 m clear of the 4.8 m jump mound the "
+                 "level sculpted at x 8..20 / z -25..-14 -> 12 m sweeper south at the north-east "
+                 "corner -> south down the east straight at x = 38, 11 m west of the isolated "
+                 "kicker at x 49..58 -> 12 m sweeper west at the south-east corner -> west along "
+                 "the south straight at z = +34 -> FINISH at x = -12, 30 m short of the start "
+                 "line. Two lanes 7 m apart the whole way round (the player inside, 8.5 m lane "
+                 "corner radius, the AI 15.5 m), lap 219.9 m. The plateau is dead flat: the "
+                 "along-path grade never leaves +-0.01 and the lanes never rise 3 cm.",
+    },
+    "atlanta-2009-racing": {
+        "lane_mode": "offset",
+        "lane_width": 6.0,
+        "pose": (44.0, 34.4, 270.0),
+        "lane_offsets": (-3.0, 3.0),
+        # Around the atlanta09track prop: west along the south straight, a 19 m radius sweeper
+        # up the west corridor, a CHAMFERED north-west corner (two 45 deg / 10 m arcs and a
+        # 17 m diagonal) threading the gap between the prop and the NW dumpsters, then east
+        # along the north straight to the finish.
+        "cmds": [("S", 58.0), ("T", -90.0, 19.0), ("S", 24.4), ("T", -45.0, 10.0),
+                 ("S", 17.0), ("T", -45.0, 10.0), ("S", 31.4)],
+        "finish_line": {"a": [20.42, -28.02], "b": [20.42, -34.02], "headingDeg": 90.0,
+                        "width": 16.0},
+        "meta": True,
+        "grade_report": True,
+        "route": "Atlanta2009racing has no DragTriggers gates; its own racing lanes are the "
+                 "TrackPaint ribbons BM_TrackPaint_ATL09RacingLaneA/B, which run north-south 34 m "
+                 "apart (x = -2.7 and x = 31.5) OVER the 54.9 x 46.5 m atlanta09track prop - and "
+                 "the whole field under it is flat 0.15 m dirt, so the course is authored on the "
+                 "flat apron around that prop. Start on the south straight at (44, 31.4) heading "
+                 "west -> 58 m west along z = 34.4 (the level's own startpole at (-13.2, 34.4) "
+                 "stands in the 6 m gap between the lanes) -> 19 m radius sweeper at the "
+                 "south-west corner up into the west corridor at x = -33 (the prop's west face is "
+                 "x = -13.5, the level's dumpster row is x = -41..-45) -> north 24 m -> the "
+                 "north-west corner is a CHAMFER, two 45 degree sweeps of 10 m radius joined by a "
+                 "17 m diagonal, thread the 15 m gap between the prop's north-west corner and the "
+                 "NW dumpster/banner stack -> east along the north straight at z = -31 -> FINISH "
+                 "at x = +20.4 on the north straight, with 20 m of north straight left as "
+                 "run-off. Two lanes 6 m apart, lap 166.8 m, corner radii 19/16 m on the sweeper "
+                 "and 7/13 m on the chamfer, max grade 0.09, prop clearance 2.9 m.",
+    },
+    "atlanta-25-freestyle": {
+        "lane_mode": "offset",
+        "lane_width": 6.0,
+        "pose": (-150.0, -109.0, 90.0),
+        "lane_offsets": (-3.0, 3.0),
+        "cmds": [("S", 150.0)],
+        "finish_line": {"a": [0.0, -106.0], "b": [0.0, -112.0], "headingDeg": 90.0, "width": 16.0},
+        "meta": True,
+        "grade_report": True,
+        "route": "ATL25FS is a 465 x 54 m quarter-mile drag strip (DragTree, staging areas, a "
+                 "quarter-mile display, and DragTriggersL/R with checkpoint1/2/3 and a finishTrig "
+                 "beam at x = 0 that spans the whole strip width) - it has NO startTrig, so the "
+                 "grid is authored. A two-lane drag sprint is what the level is: start at "
+                 "(-150, -109) heading east, 150 m straight down the flat 0.45 m SOUTH SHELF of "
+                 "the strip (lane 0 the player at z = -106, lane 1 the AI at z = -112, 6 m "
+                 "apart), FINISH at x = 0 - the level's own finishTrigL/R plane - with 130 m of "
+                 "run-off east of it. The level's own painted lanes (BM_Dirt_Track at z = -140 / "
+                 "-129.5) and its slalom checkpoint doors (checkpoint2L x = -97, checkpoint1L "
+                 "x = -81, checkpoint3L x = -36.45, all for an EASTBOUND lane) sit further north "
+                 "where three 2.5 m ramps stand in the lane; the AI's lane crosses checkpoint2L "
+                 "and checkpoint3L and both lanes cross the finish beam. Grade along the lanes is "
+                 "0.000 / 0.044, terrain 0.45 m flat, no corners (the field is 54 m wide).",
+    },
+    "las-vegas-fs-mania": {
+        "lane_mode": "offset",
+        "lane_width": 6.0,
+        "pose": (0.0, -107.0, 180.0),
+        "lane_offsets": (-3.0, 3.0),
+        "cmds": [("S", 18.0), ("T", -90.0, 12.0), ("S", 34.0), ("T", -90.0, 12.0),
+                 ("S", 6.0), ("T", -90.0, 12.0), ("S", 22.0)],
+        "finish_line": {"a": [24.0, -110.0], "b": [24.0, -104.0], "headingDeg": 270.0, "width": 16.0},
+        "meta": True,
+        "grade_report": True,
+        "route": "VegasFSMania is a freestyle floor: no DragTriggers gates, 444 props, and a "
+                 "9.5 m relief of banks and ramp packs - but its arena floor is a flat 1.17 m "
+                 "pad, and the level itself spawns the truck there at (16.5, -135). The race is "
+                 "a two-lane loop on that pad with the level's own ramp blocks as the infield: "
+                 "start on the west straight at (3, -107) heading north -> 18 m north -> 12 m "
+                 "radius sweeper east at the north-west corner -> east along the north straight "
+                 "at z = -137, the wide flat band between the two ramp blocks -> 12 m sweeper "
+                 "south at the north-east corner -> south down the east straight at x = 58, 10 m "
+                 "west of the ramp field -> 12 m sweeper west at the south-east corner -> west "
+                 "along the south straight at z = -107 -> FINISH at x = 24, 21 m short of the "
+                 "start line. Two lanes 6 m apart, lap 122.2 m, the whole loop inside 2 cm of "
+                 "level (grade 0.000), 3.4 m clear of the south sponsor-banner row, 23 m off the "
+                 "dirt edge.",
+    },
+    # ------------------------------------------------------------------ the two 2026-12 originals
+    # Byte-identical: these two layouts are what shipped, and `build` must reproduce them
+    # exactly, so nothing below may be reordered or re-worded.
     "allegiant-2026-racing": {
         "mirror": ("x", 0.0),
         "lane_width": 6.0,
@@ -860,11 +1093,25 @@ def build_one(track_id: str) -> dict:
     boxes = prop_boxes(track_id) + vehicle_boxes(track_id)
     gates = level_gates(track_id)
 
-    laneL = build_lane(track_id)
-    axis, at = spec["mirror"]
-    ptsL = laneL["pts"]
-    ptsR = resample(mirror_points(ptsL, axis, at), 2.0)
-    headR = (heading_of(ptsR[0], ptsR[1]) + 360.0) % 360.0
+    if spec.get("lane_mode") == "offset":
+        # TWO LANES SIDE BY SIDE ON ONE COURSE: `pose`/`cmds` lay the CENTRELINE, and each lane
+        # is that line shifted along its own normal by lane_offsets[i] (positive = driver's
+        # right). What the field allows: a 54 m deep drag strip (atlanta-25) and a floor with a
+        # 55 x 46 m track prop in the middle (atlanta-2009) cannot hold two mirror circuits 30 m
+        # apart, but they hold two lanes 7-8 m apart wheel to wheel.
+        centre = resample(turtle_path(spec["pose"], spec["cmds"]), 2.0)
+        d0, d1 = spec["lane_offsets"]
+        ptsL = resample(offset_points(centre, float(d0)), 2.0)
+        ptsR = resample(offset_points(centre, float(d1)), 2.0)
+        headL = (heading_of(ptsL[0], ptsL[1]) + 360.0) % 360.0
+        laneL = {"pts": ptsL, "heading": round(headL, 1)}
+        headR = (heading_of(ptsR[0], ptsR[1]) + 360.0) % 360.0
+    else:
+        laneL = build_lane(track_id)
+        axis, at = spec["mirror"]
+        ptsL = laneL["pts"]
+        ptsR = resample(mirror_points(ptsL, axis, at), 2.0)
+        headR = (heading_of(ptsR[0], ptsR[1]) + 360.0) % 360.0
 
     lanes = []
     for idx, (pts, head) in enumerate(((ptsL, laneL["heading"]), (ptsR, round(headR, 2)))):
@@ -884,16 +1131,33 @@ def build_one(track_id: str) -> dict:
 
     fl = spec["finish_line"]
     sl = dict(base.get("startLine") or {})
-    startLine = {
-        "a": list(sl.get("a") or [lanes[0]["start"][0], lanes[0]["start"][1]]),
-        "b": list(sl.get("b") or [lanes[1]["start"][0], lanes[1]["start"][1]]),
-        "headingDeg": float(spec["pose"][2]),
-        "width": float(sl.get("width") or 12.0),
-        "laneWidth": spec["lane_width"],
-        "depthM": float(sl.get("depthM") or 1.0),
-        "from": list(sl.get("from") or ["startTrigL", "startTrigR"]),
-        "note": "the level's own startTrigL/R gate line, unchanged",
-    }
+    sep_start = round(math.hypot(lanes[0]["start"][0] - lanes[1]["start"][0],
+                                lanes[0]["start"][1] - lanes[1]["start"][1]), 2)
+    if sl:
+        startLine = {
+            "a": list(sl.get("a") or [lanes[0]["start"][0], lanes[0]["start"][1]]),
+            "b": list(sl.get("b") or [lanes[1]["start"][0], lanes[1]["start"][1]]),
+            "headingDeg": float(spec["pose"][2]),
+            "width": float(sl.get("width") or 12.0),
+            "laneWidth": spec["lane_width"],
+            "depthM": float(sl.get("depthM") or 1.0),
+            "from": list(sl.get("from") or ["startTrigL", "startTrigR"]),
+            "note": "the level's own startTrigL/R gate line, unchanged",
+        }
+    else:
+        # an authored start line: one gate spanning both lanes' grid poses (the level has no
+        # start trigger of its own, or - atlanta-25 - only a staging area off the dirt)
+        startLine = {
+            "a": [lanes[0]["start"][0], lanes[0]["start"][1]],
+            "b": [lanes[1]["start"][0], lanes[1]["start"][1]],
+            "headingDeg": float(spec["pose"][2]),
+            "width": round(sep_start + 10.0, 2),
+            "laneWidth": spec["lane_width"],
+            "depthM": 1.0,
+            "from": ["authored"],
+            "note": "authored start line: the two lanes' grid poses, side by side across the "
+                    "start straight",
+        }
     finishLine = {
         "a": [round(v, 2) for v in fl["a"]],
         "b": [round(v, 2) for v in fl["b"]],
@@ -961,6 +1225,40 @@ def build_one(track_id: str) -> dict:
         "back into verify. tools/import_track.py will not replace a layout whose method is "
         "'authored', so a re-import cannot undo this route."
     )
+    if spec.get("lane_mode") == "offset":
+        out["methodNote"] = (
+            "lanes AUTHORED by hand (tools/build_race_lanes.py) as a Monster Jam two-lane "
+            "one-lap sprint: ONE course, laid from its grid pose as straight runs and turns of "
+            "an explicit radius, and the two lanes are that centreline shifted sideways along "
+            "its own normal by %.1f m either side, so the trucks race wheel to wheel the whole "
+            "way round and the inner lane's corners keep an authored radius. Each lane is an "
+            "OPEN path from the start line to a SEPARATE finish line; the drivable dirt, the "
+            "grades, the corner radii and the prop clearance are measured back into verify. "
+            "tools/import_track.py will not replace a layout whose method is 'authored', so a "
+            "re-import cannot undo this route." % abs(float(spec["lane_offsets"][0]))
+        )
+    if spec.get("meta"):
+        out["source"] = (load_json(track_id, "meta.json") or {}).get("sourceLevel") or track_id
+        out["convention"] = {
+            "frame": "three.js plan: [x, z] with x right and z toward the viewer (BeamNG y = -z)",
+            "headingDeg": "the ENGINE's yaw, i.e. three.js Object3D.rotation.y in degrees, which "
+                          "is what src/racing.ts headingOf() returns: 0 = +Z, 90 = +X, 180 = -Z, "
+                          "270 = -X, forward = (sin h, 0, cos h) because the truck's forward axis "
+                          "is its local +Z",
+            "start": "[x, z, headingDeg] = the grid pose: headings equal to rotation.y, so "
+                     "Euler(0, heading*PI/180, 0) faces the truck down the lane",
+            "waypoints": "OPEN lane, one lap: waypoints[0] is the grid pose on the start line and "
+                         "the last point is the finish line. `lanes[].closed` is false and "
+                         "src/racing.ts honours it, so no closing segment is invented",
+            "finish": "the lane's own last waypoint (where it crosses finishLine); the start "
+                      "line and the finish line are two different places on the course",
+            "width": "startLine/finishLine `width` is the drawn span a->b in metres (a crossing "
+                     "plane built with half = width/2 therefore spans both lanes); `laneWidth` "
+                     "is one lane's width at the line",
+        }
+        out["gates"] = gates_block(track_id)
+        out["laneMode"] = "offset: one centreline, two lanes side by side" \
+            if spec.get("lane_mode") == "offset" else "mirror"
     path = os.path.join(TRACKS, track_id, "racing.json")
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(out, fh, indent=1)
@@ -970,12 +1268,14 @@ def build_one(track_id: str) -> dict:
 
 def build_tracks(tracks) -> int:
     rc = 0
+    built = []
     for t in tracks:
         if t not in LAYOUTS:
             print("!! %s: no authored layout" % t)
             rc = 1
             continue
         doc = build_one(t)
+        built.append(t)
         v = doc["verify"]
         print("%s: method=authored lap=%.1f m  lane0 %d wp / lane1 %d wp" %
               (t, doc["lapLength"], len(doc["lanes"][0]["waypoints"]),
@@ -990,7 +1290,41 @@ def build_tracks(tracks) -> int:
         print("  lane separation min/med/max: %.1f / %.1f / %.1f m" %
               (v["laneSeparationM"]["min"], v["laneSeparationM"]["med"],
                v["laneSeparationM"]["max"]))
+    if built:
+        refresh_index(built)
     return rc
+
+
+def refresh_index(tracks) -> None:
+    """Keep public/assets/tracks/index.json's racing fields in step with racing.json.
+
+    The importer writes those fields (racing / racingLanes / lapLength / laps / method) only for
+    layouts it DERIVES, so the authored ones have to mirror their racing.json themselves: the
+    picker and `window.__TRACKS` read the index, and a stale lap length there is a lie about the
+    course the trucks actually drive. Uses import_track's own read_index / write_index so the
+    file's bytes, key order and row order stay exactly as the importer leaves them.
+    """
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import import_track as it
+    rows = it.read_index()
+    changed = 0
+    for row in rows:
+        tid = row.get("id")
+        if tid not in tracks:
+            continue
+        rdoc = load_json(tid, "racing.json")
+        if not rdoc:
+            continue
+        before = json.dumps(row, sort_keys=True)
+        row["racing"] = True
+        row["racingLanes"] = len(rdoc.get("lanes") or [])
+        row["lapLength"] = rdoc.get("lapLength")
+        row["laps"] = rdoc.get("laps")
+        row["method"] = rdoc.get("method", "authored")
+        if json.dumps(row, sort_keys=True) != before:
+            changed += 1
+    it.write_index(rows)
+    print("index.json: %d row%s refreshed" % (changed, "" if changed == 1 else "s"))
 
 
 if __name__ == "__main__":
