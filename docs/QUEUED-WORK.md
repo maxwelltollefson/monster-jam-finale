@@ -3,28 +3,43 @@
 Running list of fixes the user asked for that are NOT yet shipped. Update this file whenever
 something is queued, in flight, or lands. "Shipped" = committed AND pushed to `master`.
 
-Last updated: 2026-12-23 (after commit `955fa34`, career HOW IT WORKS briefing).
+Last updated: 2026-12-23 evening (after commit `e0b5ad2`, racing round 3).
 
 ## In flight (agents running)
 
-- **Career: stay in career mode after an event** (+ hide the tuning edge tab `#mj-tune-tab` while the
-  career overlay is open — its z 118 sits over the career overlay's 57 and clips the home input and
-  the hub calendar rows). Owns careerUi.ts / main.ts career parts / tuningUi.ts.
-- **2-Wheel Skills: attempt cooldown** — after an attempt is judged the tracker must NOT re-arm
-  immediately; the truck has to be back on all four wheels, settled and driving clean for a beat
-  (1.5–2.5 s) before attempt 2 can count, so an accidental bump/hop after landing or a ramp
-  nose-kick cannot burn or score the second trick. Same after a failed attempt. Scoring model
-  untouched. Owns skills.ts / game.ts / ui.ts / index.html.
-- **Racing AI follow-up** — give the AI truck its own rollover/air assist instance (refactor
-  rolloverAssist.ts to an instance, player exports identical), then re-tune the three jump-dense
-  arena ovals (albuquerque 45.8 s vs 28.8 before, nashville 43.3 vs 40.2, fargo bistable 22.5/28)
-  back to at least the pre-rewrite times with 0 respots and minUpY >= ~0.6; widen the rating spread.
-- **Chop bisect** (read-only) — measure HEAD vs pre-today commit `4d3fe7a` to name which change made
-  it choppy "today". Perf pass 8 already measured: the resolution cap is NOT the cause (render flat
-  0.33 → 2.06 Mpx); draw calls are (Allegiant 44 calls vs Fargo pile 113–164; the 7 in-view wreck
-  groups are 49 of 88 calls).
+- **Import ATL25Racing + GlendaleWFCustomFreestyle + GlendaleWFCustomRacing** (all three zips
+  verified in Downloads): `atlanta-2025-racing` (venue atlanta-2025, stadium, racing — pairs with
+  atlanta-25-freestyle), `glendale-wf-freestyle`, `glendale-wf-racing` (venue glendale-wf,
+  world-finals, so the Glendale WF venue ends up skills + freestyle + racing). Author measured race
+  layouts for the two racing ones, texture-QA by screenshot, verify boot + venue model + heats.
+- **Racing AI follow-up** (resumed after the billing failure) — AI's own rollover/air assist
+  instance, re-tune albuquerque/nashville/fargo, widen rating spread.
+- **Skills: judge after the trick is complete.** "The two wheel skills judges too early on a truck.
+  Let me complete the trick first before judging it." An attempt registers (HIT pip) mid-trick and
+  closes 0.12 s (`WHEELIE_GAP`) after the fronts touch — a front-tyre kiss or a dip in the spin
+  ends/splits the trick. Needs a completion hold (0.5–1.0 s back on all four, upright, settled)
+  before judging, and the HUD must read IN PROGRESS until then. Cooldown (7f760e3) and the scoring
+  model stay untouched.
+- **Career: stay in career mode after an event** (resumed after the billing failure) + hide
+  `#mj-tune-tab` over career screens.
+- **Racing AI follow-up** (resumed after the billing failure) — AI's own rollover/air assist
+  instance, re-tune albuquerque/nashville/fargo, widen rating spread.
 
 ## Queued — asked for, not started
+
+-A. **Career must start in a blank grey truck** (in flight — agent adding four blank catalogue
+   ids + grey skins + a trucks.ts override; parent still to wire the override into main.ts).
+-A5. **Detroit racing + World Finals 25 racing layouts** — the track agent finished round 3 without
+   them (out of session). Detroit: outside loop over the two jumps + opposite-side starts (see the
+   round-3 report). WF25: grid in the stadium corners, one each side.
+-A7. **Tacoma racing** — measured and reverted: an outside loop drags the line over the level's east
+   ramp (1.74 m) → 2 respawns, upY min −0.104; needs the user's call (accept a third jump with a
+   slow approach, or a ~161 m inner loop).
+-A9. **Career 2-Wheel Skills tracks** — user: "I want all 3 tracks for the career option for two
+   wheel skills." Only TWO skills layouts exist on disk (glendale-wf-custom-skills world-finals,
+   sunrise-2026-skills arena); career currently runs skills on the venue's freestyle level for
+   arenas. Ask which 3rd track is meant, or wire the career skills leg to use the skills layout
+   wherever the venue has one (Sunrise → sunrise-2026-skills, Glendale WF → glendale-wf-custom-skills).
 
 -0. **Career COPY between devices (pairing-code style) — COPY, not move.** "Generate a code, enter
    it on the new machine, it sends all my progress." The SOURCE device keeps its career untouched
