@@ -293,6 +293,28 @@ export interface AiTuning {
    * were gone).
    */
   stuckCooldown: number;
+  /**
+   * AVOIDANCE — a truck that is STANDING on the lane ahead (see the AVOIDANCE note below).
+   * `avoidLook` is how far ahead (m) it is seen; `avoidSlowSpeed` the forward speed (m/s) under
+   * which the other truck counts as stopped; `avoidHalfWidth` each truck's half width (m), so
+   * `2 x avoidHalfWidth` is the corridor the driver will not enter and `+ avoidMargin` is the
+   * centre-to-centre gap it passes at; `avoidMaxShift` the most it will move off its own lane (m);
+   * `avoidSpeed` the speed cap (m/s) while it is off its lane; `avoidRamp` the arc (m) it takes to
+   * slide out and to rejoin; `avoidStepUp` how much of a step UP over the lane's own height the
+   * detour line may have (m — you cannot climb a wall, you may drop off one); `avoidGrade` the
+   * steepest along-path grade (m/m) that line may have; `avoidStopGap` how far behind the obstacle
+   * it comes to a stop when there is nowhere to go round. 0 for `avoidLook` disables the lot.
+   */
+  avoidLook: number;
+  avoidSlowSpeed: number;
+  avoidHalfWidth: number;
+  avoidMargin: number;
+  avoidMaxShift: number;
+  avoidSpeed: number;
+  avoidRamp: number;
+  avoidStepUp: number;
+  avoidGrade: number;
+  avoidStopGap: number;
 }
 
 export const AI_TUNING: AiTuning = {
@@ -348,6 +370,16 @@ export const AI_TUNING: AiTuning = {
   reverseTime: 1.4,
   stuckDist: 0.5,
   stuckCooldown: 1.6,
+  avoidLook: 34,
+  avoidSlowSpeed: 3.0,
+  avoidHalfWidth: 1.95,
+  avoidMargin: 1.25,
+  avoidMaxShift: 6.5,
+  avoidSpeed: 7.0,
+  avoidRamp: 12,
+  avoidStepUp: 0.35,
+  avoidGrade: 0.30,
+  avoidStopGap: 4.0,
 };
 
 /** Truck geometry the steering maths needs (defaults match truck.ts TRUCK). */
@@ -388,6 +420,66 @@ export function ratingPace(
 // --------------------------------------------------------------------- paths ---
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
+
+/** Smoothstep of `x` over [lo, hi] (0 below, 1 above, C1 in between). */
+const smoothstep01 = (x: number, lo: number, hi: number): number => {
+  if (!(x > lo)) return 0;
+  if (x >= hi) return 1;
+  const t = (x - lo) / (hi - lo);
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * AVOIDANCE — going round a truck that is STANDING on the lane.
+ *
+ * WHY IT EXISTS. The two lanes of an arena oval are COLLINEAR on their straights: lane 1 is lane 0
+ * shifted ALONG the straight and rotated half a lap, so the AI's own racing line runs through the
+ * PLAYER's grid slot once a lap. If that truck is still standing there when the AI arrives — a
+ * stalled start, a player holding the brake, the audit's "player parked" condition — the AI drives
+ * straight into it at racing speed. Measured on wmt-nashville-2026-racing: a square hit at 13.2 m/s
+ * at x 22.4, z -18.3 (lane 1's straight is lane 0's line, 4.2 m further along it) that threw BOTH
+ * trucks over (AI upY 0.86 -> -0.21, the parked player 1.000 -> -0.22) and cost 1-3 re-spots a
+ * 2-lap race, minUpY -0.2, one DNF in three. The SAME geometry is behind the audit's re-spots on
+ * sunrise-2026-racing (the player's slot is 0.00 m off the AI's lane at s 69) and
+ * wmt-albuquerque-2026-racing (0.00 m at s 93) — and it is why those two read 40-50 s with 1-2
+ * re-spots in an audit while their own `verify` blocks, measured with the player OUT OF THE WAY,
+ * read 32 s and 39 s clean. With the parked truck moved 47 m off the lane, Nashville's AI runs the
+ * full 296.5 m in 31.6 s with 0 re-spots and minUpY 0.864: the driving on the 0.91 m pads was
+ * never the problem.
+ *
+ * WHAT IT DOES, and only while the other truck is nearly stopped and inside the collision corridor
+ * ahead: it plans ONE DETOUR LINE — a parallel line `off` metres off the lane, slid out of the
+ * lane and back into it where the ground under BOTH lines is level (so the truck changes lanes on
+ * flat dirt and never over a bank, a bank foot or a pad edge), and driven only if that line is
+ * itself smooth — then holds it until the truck is behind. Where no such line exists it closes up
+ * and stops behind the obstacle instead of ramming it. A truck that is RACING (over
+ * `avoidSlowSpeed`) is never avoided: the AI does not give way to an opponent on equal terms.
+ */
+interface Detour {
+  /** Arc window: the slide out of the lane, the plateau, and the slide back in (m). */
+  s0: number;
+  s1: number;
+  s2: number;
+  s3: number;
+  /** Signed lateral offset of the detour line (+ = to the LEFT of the lane), metres. */
+  off: number;
+  /** Where the obstacle was along the lane when the detour was planned (m). */
+  sObs: number;
+}
+
+/** The detour line's lateral offset at arc distance `s` (0 outside the window). */
+function detourProfile(s: number, d: Detour): number {
+  if (s <= d.s0 || s >= d.s3) return 0;
+  if (s < d.s1) return d.off * smoothstep01(s, d.s0, d.s1);
+  if (s <= d.s2) return d.off;
+  return d.off * (1 - smoothstep01(s, d.s2, d.s3));
+}
+
+/** Half the length of a truck (m): how far either side of its centre an obstacle reaches. */
+const AVOID_HALF_LEN = 2.6;
+/** Metres of arc before the obstacle's tail at which the detour line must be fully reached (the
+ *  truck's lateral response lags the aim point — see planDetour). */
+const AVOID_SETTLE = 3.5;
 
 /** Wrap an angle to (-pi, pi]. */
 export function wrapPi(a: number): number {
@@ -769,6 +861,14 @@ interface AiInfo {
   roll: number;
   /** 0..1 lean-guard engagement (0 = not leaning, 1 = throttle and lock fully given back). */
   lean: number;
+  /** The detour round a stopped truck: the lateral offset it is holding (m, + = left of the lane). */
+  detour: number;
+  /** Metres to the obstacle along the lane (negative = the truck is behind us). */
+  detourGap: number;
+  /** True while the other truck is stopped in the collision corridor ahead. */
+  blocked: boolean;
+  /** True when it is holding behind the obstacle because there is no way round it. */
+  holding: boolean;
 }
 
 export class AiDriver {
@@ -777,6 +877,7 @@ export class AiDriver {
     mode: 'hold', targetSpeed: 0, maxSpeed: 0, lookAhead: 0, targetX: 0, targetZ: 0,
     steer: 0, forward: 0, brake: 0, stuckT: 0, reverseT: 0, reverseLegs: 0, speedScale: 1, errorYaw: 0,
     errorLat: 0, planSpeed: 0, curvature: 0, braking: false, roll: 0, lean: 0,
+    detour: 0, detourGap: 0, blocked: false, holding: false,
   };
   /** Steering actually commanded last step (rate-limited). */
   private steer = 0;
@@ -798,6 +899,8 @@ export class AiDriver {
   private airT = 0;
   /** Brake hysteresis: true while braking until the speed is back inside the plan. */
   private braking = false;
+  /** The detour round a stopped truck on the lane (null = driving the lane itself). */
+  private detour: Detour | null = null;
   /** The measured lane + speed plan (built on the first update). */
   private model: LaneModel | null = null;
   /** Heading at the last step (the yaw-rate damper's finite difference). */
@@ -824,6 +927,11 @@ export class AiDriver {
     this.airT = 0;
     this.braking = false;
     this.prevYawT = 0;
+    this.detour = null;
+    this.info.detour = 0;
+    this.info.detourGap = 0;
+    this.info.blocked = false;
+    this.info.holding = false;
     this.info.mode = 'hold';
   }
 
@@ -874,11 +982,84 @@ export class AiDriver {
     return arr[i] + (arr[i + 1] - arr[i]) * t;
   }
 
+  /** The lane point and its LEFT unit normal at arc distance `s` (see the sign note on eLat). */
+  private leftOf(M: LaneModel, s: number): { x: number; z: number; lx: number; lz: number } {
+    const tx = this.at(M.tx, s, M), tz = this.at(M.tz, s, M);
+    return { x: this.at(M.x, s, M), z: this.at(M.z, s, M), lx: tz, lz: -tx };
+  }
+
+  /**
+   * PLAN A DETOUR ROUND A STOPPED TRUCK (see the AVOIDANCE note).
+   *
+   * A candidate is one lateral offset `off` (the two candidates are "pass on the side the truck is
+   * already off" first, then the other side), and it is only accepted when
+   *   1. it is within `avoidMaxShift` of the lane,
+   *   2. the slide OUT of the lane and the slide BACK into it can be done where the lane and the
+   *      detour line are LEVEL with each other (`avoidStepUp`) — which is what keeps the truck off
+   *      a pad edge, a bank foot or a wall: on Nashville the lane climbs the 0.91 m pad at x 24, so
+   *      the slide back in is found at x 10.4 where the pad has ended,
+   *   3. the detour line itself is smooth along its length (`avoidGrade`, sampled every metre).
+   * Returns true when a detour was set. Nothing here runs unless a stopped truck is on the lane.
+   */
+  private planDetour(M: LaneModel, sObs: number, latObs: number, halfLen: number): boolean {
+    const T = this.tuning;
+    const gy = this.groundY;
+    if (!gy || !M.h || !(T.avoidLook > 0)) return false;
+    const need = 2 * T.avoidHalfWidth + T.avoidMargin;
+    const ramp = Math.max(4, T.avoidRamp);
+    // The detour line has to be reached BEFORE the obstacle, not level with it: the truck's lateral
+    // response lags the aim point by ~1.3 m at 8.5 m/s (measured on sunrise-2026-racing: at full
+    // profile it was only 4.06 m out of 4.89 when the obstacle was 2.3 m ahead, and clipped it).
+    // So the plateau starts `AVOID_SETTLE` m before the obstacle's tail.
+    const aA = sObs - halfLen - AVOID_SETTLE;           // clear of its tail from here ...
+    const aB = sObs + halfLen + 1.5;                    // ... to here
+    const groundOff = (s: number, off: number): number => {
+      const L = this.leftOf(M, s);
+      return gy(L.x + L.lx * off, L.z + L.lz * off);
+    };
+    const laneH = (s: number): number => this.at(M.h as Float64Array, s, M);
+    const level = (s: number, off: number): boolean => Math.abs(groundOff(s, off) - laneH(s)) <= T.avoidStepUp;
+    const first = latObs >= 0 ? -1 : 1;                 // it is off to our left: pass on the right
+    for (const dir of [first, -first]) {
+      const off = latObs + dir * need;
+      if (!(Math.abs(off) <= T.avoidMaxShift)) continue;
+      // where the lane and the detour line are level: the slide out ends there, the slide back
+      // starts there. A candidate with no level ground within 45 m either side is not drivable.
+      let s1 = aA;
+      while (s1 > Math.max(1, aA - 45) && !level(s1, off)) s1 -= 1;
+      if (!level(s1, off)) continue;
+      let s2 = aB;
+      while (s2 < Math.min(M.length - 1, aB + 45) && !level(s2, off)) s2 += 1;
+      if (!level(s2, off)) continue;
+      const cand: Detour = {
+        s0: Math.max(0, s1 - ramp), s1: Math.max(0.5, s1), s2: Math.min(M.length - 0.5, s2),
+        s3: Math.min(M.length, s2 + ramp), off, sObs,
+      };
+      if (cand.s1 - cand.s0 < 3 || cand.s3 - cand.s2 < 3) continue;
+      // the line itself: no step and no bank along it
+      let ok = true;
+      let prev = groundOff(cand.s0, detourProfile(cand.s0, cand));
+      for (let s = cand.s0 + 1; s <= cand.s3; s += 1) {
+        const hh = groundOff(s, detourProfile(s, cand));
+        if (!(Math.abs(hh - prev) <= T.avoidGrade)) { ok = false; break; }
+        prev = hh;
+      }
+      if (!ok) continue;
+      this.detour = cand;
+      return true;
+    }
+    this.detour = null;
+    return false;
+  }
+
   /**
    * One fixed physics step of driving. `s` is the truck's arc distance along the lane (metres);
-   * `speedScale` is the rubber band (1 = the rating's own pace, >1 a little quicker).
+   * `speedScale` is the rubber band (1 = the rating's own pace, >1 a little quicker); `other` is the
+   * opponent truck when racing.ts knows where it is (`{ x, z, speed }`, its signed forward speed) —
+   * what the avoidance reads. Omit it and the driver never avoids anything.
    */
-  update(dt: number, pose: AiPose, s: number, speedScale = 1): AiOutput {
+  update(dt: number, pose: AiPose, s: number, speedScale = 1,
+    other: { x: number; z: number; speed: number } | null = null): AiOutput {
     const T = this.tuning;
     const info = this.info;
     const M = this.ensureModel();
@@ -1055,12 +1236,55 @@ export class AiDriver {
     this.prevYaw = pose.yaw;
     this.prevYawT = dt;
     const look = clamp(T.lookMin + vAbs * T.lookGain, T.lookMin, T.lookMax);
+    // ---- A STOPPED TRUCK ON THE LANE (see AVOIDANCE): go round it, or hold behind it ----
+    let offNow = 0, offAim = 0, holdFor = Infinity;
+    if (T.avoidLook > 0 && other && Number.isFinite(other.x) && Number.isFinite(other.z)) {
+      const slow = Math.abs(other.speed) <= T.avoidSlowSpeed;
+      const proj = projectOnPath(this.path, other.x, other.z,
+        clamp(sc + T.avoidLook * 0.6, 0, M.length), T.avoidLook);
+      const sO = proj.s;
+      const Lo = this.leftOf(M, sO);
+      const latO = (other.x - Lo.x) * Lo.lx + (other.z - Lo.z) * Lo.lz;
+      const ahead = sO - sc;
+      // in the collision corridor (two half-widths, measured from the LANE: a line 6 m apart stays
+      // 6 m apart, and the driver's own lane-keeping error must not shrink the corridor it takes a
+      // detour on — measured: with the error in the test, las-vegas's 6.0 m offset pair triggered
+      // a detour and lost 0.85 s), stopped, ahead of us and in sight. `proj.dist` is the TRUE
+      // perpendicular distance to the lane, so it is the test that keeps a projection that has
+      // snapped to the wrong part of a loop (las-vegas: 39 m away, lateral component -3.0) out.
+      const blocking = slow && ahead > -3.0 && ahead < T.avoidLook
+        && proj.dist < 2 * T.avoidHalfWidth && Math.abs(latO) < 2 * T.avoidHalfWidth;
+      if (blocking && (!this.detour || Math.abs(this.detour.sObs - sO) > 2.5)) {
+        this.planDetour(M, sO, latO, AVOID_HALF_LEN);
+      }
+      if (this.detour && (!slow || ahead < -3.0 || sc > this.detour.s3 + 0.5)) this.detour = null;
+      if (this.detour) {
+        offNow = detourProfile(sc, this.detour);
+        offAim = detourProfile(sc + look, this.detour);
+      } else if (blocking) {
+        // nowhere to go round it: close up behind the truck and stop instead of hitting it
+        holdFor = ahead - AVOID_HALF_LEN - T.avoidStopGap;
+      }
+      info.detour = +offNow.toFixed(2);
+      info.detourGap = +ahead.toFixed(1);
+      info.blocked = blocking;
+      info.holding = holdFor !== Infinity;
+    } else if (this.detour) {
+      this.detour = null;
+      info.detour = 0;
+      info.blocked = false;
+      info.holding = false;
+    }
+    // the lane error the driver steers on, measured against the line it is actually holding
+    const eLatRef = eLat - offNow;
     const kMid = this.at(M.k, sc + look * 0.5, M);
     const chordCut = (kMid * look * look) / 8;                      // + = the chord cuts left
     const apexCut = T.cutMax * clamp(Math.abs(kMid) / 0.125, 0, 1) * Math.sign(kMid);   // + = left
     // ...and a fraction of the live lane error, so a pursuit that is running wide in a corner
-    // pulls itself back instead of keeping its steady-state offset
-    const lateral = apexCut - chordCut - T.kLatTrim * eLat;
+    // pulls itself back instead of keeping its steady-state offset. On a detour the apex cut is
+    // dropped (it would tuck the line back in towards the truck being passed) and the aim point
+    // moves onto the detour line.
+    const lateral = (offNow !== 0 ? 0 : apexCut) - chordCut - T.kLatTrim * eLatRef + offAim;
     const tgtX = this.at(M.x, sc + look, M) + lateral * lx;
     const tgtZ = this.at(M.z, sc + look, M) + lateral * lz;
     const dx = tgtX - pose.x, dz = tgtZ - pose.z;
@@ -1087,7 +1311,7 @@ export class AiDriver {
     // to it (aLatSteerCapErr), and closes again as the body LEANS (a truck already up on two
     // wheels gets less lock, not more — that is the whole difference between Albuquerque's corner
     // entry, which leans before it rolls, and Tacoma's landing, which is flat and 1.2 m off-line).
-    const errBand = clamp((Math.abs(eLat) - T.lineErrSlow) / 1.5, 0, 1);
+    const errBand = clamp((Math.abs(eLatRef) - T.lineErrSlow) / 1.5, 0, 1);
     const aLatCap = (T.aLatSteerCap
       + (Math.max(T.aLatSteerCap, T.aLatSteerCapErr) - T.aLatSteerCap) * errBand)
       * (1 - T.leanSteer * lean);
@@ -1104,8 +1328,13 @@ export class AiDriver {
     // ---- pedals from the plan, with hysteresis ----
     let target = Math.min(vMax, this.at(M.v, sc, M));
     // off the line: trim the speed so the tyres have something left to steer back with
-    const errAbs = Math.abs(eLat);
+    const errAbs = Math.abs(eLatRef);
     if (errAbs > T.lineErrSlow) target *= clamp(1 - (errAbs - T.lineErrSlow) * T.lineErrGain, 0.6, 1);
+    // A DETOUR round a stopped truck is driven at `avoidSpeed`, not at racing speed: the truck is
+    // off its lane and the line may be a little rougher than the lane itself.
+    if (offNow !== 0 && target > T.avoidSpeed) target = T.avoidSpeed;
+    // ...and a truck with nowhere to go round it is closed up behind and held (see AVOIDANCE)
+    if (holdFor < Infinity) target = Math.min(target, Math.max(0, holdFor) * 0.9);
     // a ramp face: braking on it unloads the rear axle and pitches the nose down at the lip, so
     // only a real overspeed is worth a brake there
     let onRamp = false;

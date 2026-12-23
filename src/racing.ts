@@ -66,6 +66,13 @@ const GRID_SETBACK = 0.0;
 const GRID_FLAT_RELIEF = 0.35;
 /** How far (m) along its own lane the grid searches for that flat spot. */
 const GRID_FLAT_SEARCH_M = 20;
+/** THE UPRIGHT FLOOR ON A SLOPE GRID (up-axis . world +Y). 0.75 is 41 deg of tilt: a truck sitting
+ *  squarely on its wheels on a 20-25 deg bank reads 0.87-0.90, and one that has gone onto its side
+ *  or its lid reads 0.00 to -1.00. It is a FLOOR FOR "ON ITS WHEELS", not a flatness test: a grid
+ *  that is authored ON a bank (glendale-wf-racing: the 12.9 m east hill, 1.70 m of tyre-envelope
+ *  relief under the grid, 0.874 / 0.861 at lights-out) cannot pass a flatness test and must not be
+ *  asked to - see `gridSlot()` and `Race.gridSlope`. */
+const UPRIGHT_SLOPE_MIN = 0.75;
 /** Speed (m/s) the bracket's nominal pace assumes on this track, for simulation. */
 const NOMINAL_SPEED = 12.5;
 /** AI top speed (m/s) before its rating / rubber band. */
@@ -492,6 +499,17 @@ export interface RaceLayout {
   method: string;
   /** True when the layout was derived here because racing.json was missing/unreadable. */
   derived?: boolean;
+  /**
+   * THE SLOPE-GRID OPT-IN (racing.json contract): `grid: { slope: true }` or `gridSlopeOk: true` at
+   * the layout level. It says "the grid is AUTHORED on a slope, keep it there": `gridSlot()` then
+   * never walks the slot forward hunting for flat dirt (a bank start is the course, e.g.
+   * glendale-wf-racing's 12.9 m east hill) and `assertUpright()` tests that the trucks are ON
+   * THEIR WHEELS on the slope (upY >= UPRIGHT_SLOPE_MIN) instead of flat. A layout without the flag
+   * whose authored slot has no flat candidate within the search is ALSO kept with no shift (there
+   * is nowhere to move it to) and is treated as a slope grid too — so the rule works on the
+   * layouts that exist today, flag or no flag.
+   */
+  gridSlopeOk?: boolean;
 }
 
 /** A finish/checkpoint plane in the XZ plane: through (px,pz), travel normal (nx,nz). */
@@ -712,6 +730,12 @@ export function sanitizeLayout(raw: any, id: string): RaceLayout | null {
     laps,
     source: String(raw.source || 'racing.json'),
     method: String(raw.method || 'racing.json'),
+    // THE SLOPE-GRID OPT-IN (see RaceLayout.gridSlopeOk): either spelling, at the layout level or
+    // inside a `grid` block. Absent = the flat-start rule (walk to flat dirt, keep the authored
+    // slot when there is none).
+    ...(raw.gridSlopeOk === true || (raw.grid && typeof raw.grid === 'object' && (raw.grid.slope === true || raw.grid.slopeOk === true))
+      ? { gridSlopeOk: true }
+      : {}),
   };
 }
 
@@ -1739,6 +1763,28 @@ export class Race {
 
   // ------------------------------------------------------------------ the step ---
 
+  /**
+   * THE OTHER TRUCK AS AN OBSTACLE for the AI's driver (see aiDriver.ts's AVOIDANCE note): its
+   * world position and its signed forward speed. Two Jolt getters and no telemetry — this runs
+   * every fixed step. null when there is no second truck (or its body is gone).
+   */
+  private opponentHint(): { x: number; z: number; speed: number } | null {
+    const p = this.h.player;
+    if (!p || !p.body) return null;
+    try {
+      const bp = p.body.GetPosition();
+      const bq = p.body.GetRotation();
+      const qx = bq.GetX(), qy = bq.GetY(), qz = bq.GetZ(), qw = bq.GetW();
+      const fx = 2 * (qx * qz + qw * qy);
+      const fz = 1 - 2 * (qx * qx + qy * qy);
+      const lv = p.body.GetLinearVelocity();
+      const speed = fx * lv.GetX() + fz * lv.GetZ();
+      return { x: bp.GetX(), z: bp.GetZ(), speed: Number.isFinite(speed) ? speed : 0 };
+    } catch {
+      return null;
+    }
+  }
+
   /** BEFORE ctx.jolt.Step(): drive the AI truck for this fixed step. */
   preStep(dt: number): void {
     const ai = this.ai;
@@ -1769,7 +1815,7 @@ export class Race {
     const lane = this.lanes[Math.min(1, this.lanes.length - 1)];
     const r = this.runners[1];
     const out = this.aiDriver
-      ? this.aiDriver.update(dt, pose, r.s, this.aiBand)
+      ? this.aiDriver.update(dt, pose, r.s, this.aiBand, this.opponentHint())
       : { forward: 0, right: 0, brake: 1, handbrake: 0 };
     ai.drive(out.forward, out.right, out.brake, out.handbrake);
     // THE AI'S AIR / ATTITUDE ASSIST (racing.ts, right where main.ts runs the player's
@@ -2028,6 +2074,7 @@ export class Race {
     const g0 = this.gridSlot(0);
     this.gridSlots = [g0];
     this.gridShift = [g0.s, g0.s];
+    this.noteGridSlope([g0]);
     this.h.placePlayer(g0.x, g0.z, g0.headingDeg);
     this.runners[0].px = g0.x;
     this.runners[0].pz = g0.z;
@@ -2374,6 +2421,7 @@ export class Race {
       this.runners[1].s = g1.s;
     }
     this.gridShift[1] = g1.s;
+    this.noteGridSlope([g0, g1]);
     void GRID_SETBACK;
     this.assertUpright('grid-arm');
   }
@@ -2398,10 +2446,16 @@ export class Race {
     const x0 = lane.start.x, z0 = lane.start.z, h0 = lane.start.headingDeg;
     const r0 = footprintGroundY(x0, z0, h0, this.h.groundY).relief;
     if (r0 <= GRID_FLAT_RELIEF) return { x: x0, z: z0, headingDeg: h0, s: 0, relief: +r0.toFixed(3), shifted: false };
+    // THE SLOPE-GRID OPT-IN (see RaceLayout.gridSlopeOk): the layout says the grid IS on a slope, so
+    // the authored slot is kept as authored — no walk, no shift. glendale-wf-racing's start is 10 m
+    // up the 12.9 m east bank by design; walking it forward would move the start line down the hill.
+    if (this.layout?.gridSlopeOk) return { x: x0, z: z0, headingDeg: h0, s: 0, relief: +r0.toFixed(3), shifted: false };
     const fwd = this.gridSlotAt(i, 1);
     if (fwd) return fwd;
     // no flat spot on this lane: stay on the authored slot (the wheels still start ABOVE the dirt,
-    // see ensureUpright) and let the grid invariant say so out loud
+    // see ensureUpright). That IS the authored slot by definition — there is nowhere flatter to
+    // move it to — so the heat counts as a slope grid and the upright invariant tests the hull
+    // (upY >= UPRIGHT_SLOPE_MIN), not flatness. Reported as `slope` on `uprightReport()`.
     return { x: x0, z: z0, headingDeg: h0, s: 0, relief: +r0.toFixed(3), shifted: false };
   }
 
@@ -2482,9 +2536,20 @@ export class Race {
 
   /** The upY floor a start line has to clear (0.99 = inside 8 deg of vertical). */
   static readonly UPRIGHT_MIN = 0.99;
+  /** The upY floor on a SLOPE grid (0.75 = 41 deg of tilt: on its wheels, not on its side). */
+  static readonly UPRIGHT_SLOPE_MIN = UPRIGHT_SLOPE_MIN;
+  /** True when this heat's grid is a slope grid: the authored slot is kept with more relief than
+   *  GRID_FLAT_RELIEF, or the layout opted in (`gridSlopeOk`). Then `assertUpright` tests the HULL
+   *  (on its wheels, upY >= UPRIGHT_SLOPE_MIN) instead of flatness. Set from the slots actually
+   *  placed, so it can never disagree with where the trucks are standing. */
+  private gridSlope = false;
+  /** Mark the heat's grid as a slope grid from the slots that were just placed. */
+  private noteGridSlope(slots: Array<{ relief: number }>): void {
+    this.gridSlope = this.layout?.gridSlopeOk === true || slots.some((g) => g.relief > GRID_FLAT_RELIEF);
+  }
   /** The last grid invariant reading (also `state().upright`). */
   private uprightLast: {
-    where: string; ok: boolean; min: number;
+    where: string; ok: boolean; min: number; slope: boolean;
     playerUpY: number | null; aiUpY: number | null; ghost: boolean;
     grid: { x: number; y: number; z: number; headingDeg: number; relief: number; groundY: number } | null;
   } | null = null;
@@ -2497,11 +2562,20 @@ export class Race {
 
   /**
    * The tripwire: are both trucks standing on their wheels? Called at every grid arm and at
-   * lights-out; anything under `UPRIGHT_MIN` is logged as a warning and kept in `uprightLog` /
+   * lights-out; anything under the floor is logged as a warning and kept in `uprightLog` /
    * `state().upright` so a regression shows up in a probe instead of in a player's race.
+   *
+   * THE FLOOR DEPENDS ON THE GRID, because "upright" is not "flat": on a flat grid the floor is
+   * `UPRIGHT_MIN` (0.99, inside 8 deg of vertical); on a SLOPE grid — one the layout authored on a
+   * bank, or one whose authored slot had no flat candidate to walk to — it is
+   * `UPRIGHT_SLOPE_MIN` (0.75, 41 deg), which is the difference between a truck sitting on the
+   * slope on its wheels (glendale-wf-racing: 0.874 player / 0.861 AI at lights-out, on the 0.35
+   * grade of the 12.9 m east bank) and a truck that has gone over (upY 0.00 to -1.00). A flipped
+   * truck therefore still fails, on every grid.
    */
   private assertUpright(where: string, only: 'ai' | 'all' = 'all'): boolean {
-    const m = Race.UPRIGHT_MIN;
+    const slope = this.gridSlope;
+    const m = slope ? Race.UPRIGHT_SLOPE_MIN : Race.UPRIGHT_MIN;
     const playerUpY = only === 'ai' ? null : truckUpY(this.h.player);
     // the second truck: its body for a bracket/career heat, the DRAWN ghost for a net race (the
     // ghost's body is parked out of the world and netplay poses its root from the peer's stream)
@@ -2521,11 +2595,11 @@ export class Race {
     };
     this.uprightLog.push(rec);
     if (this.uprightLog.length > 12) this.uprightLog.shift();
-    this.uprightLast = { ...rec, min: m, ghost, grid: this.gridPose };
+    this.uprightLast = { ...rec, min: m, slope, ghost, grid: this.gridPose };
     if (!ok) {
       console.warn(
         `[race] NOT UPRIGHT at ${where}: player upY ${rec.playerUpY}, ${ghost ? 'ghost' : 'truck'} upY ${rec.aiUpY} ` +
-        `(floor ${m}; grid ${JSON.stringify(this.gridPose)})`,
+        `(floor ${m}${slope ? ' on a slope grid' : ''}; grid ${JSON.stringify(this.gridPose)})`,
       );
     }
     return ok;
@@ -2534,7 +2608,12 @@ export class Race {
   /** The grid invariant's state for the probes: the last reading, the tail of the log, the floor. */
   uprightReport() {
     return {
-      min: Race.UPRIGHT_MIN,
+      min: this.gridSlope ? Race.UPRIGHT_SLOPE_MIN : Race.UPRIGHT_MIN,
+      /** 0.99 on a flat grid, 0.75 on a slope grid (see assertUpright). */
+      flatMin: Race.UPRIGHT_MIN,
+      slopeMin: Race.UPRIGHT_SLOPE_MIN,
+      /** True when this heat's grid is a slope grid. */
+      slope: this.gridSlope,
       last: this.uprightLast ? { ...this.uprightLast } : null,
       log: this.uprightLog.map((r) => ({ ...r })),
       grid: this.gridPose ? { ...this.gridPose } : null,
