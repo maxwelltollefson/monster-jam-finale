@@ -244,6 +244,18 @@ export const SK = {
   NOSE_FULL: 0.44,
   /** Nose-down pitch rate (rad/s) at which the nose-wheelie stability term reaches zero. */
   NOSE_RATE: 3.0,
+  /**
+   * THE SPEED GATE FOR THE STOPPIE (mph; 0.5 — NOT `WHEELIE_SPEED` 2): a stoppie is the one move
+   * that can be BALANCED — the rider walks the truck up on the front tyres and holds it almost
+   * stationary, and the 2 mph wheelie gate refuses exactly that (a genuine track-stand reads
+   * 0.0-0.8 mph). Only "not parked" is required, so a rolling endo and a held balance both count.
+   */
+  NOSE_SPEED: 0.5,
+  /**
+   * THE STOPPIE'S OWN DROPOUT GAP (s; 0.35 — `WHEELIE_GAP` is 0.12): balancing on the fronts, the
+   * rear axle taps the dirt between corrections; a 0.12 s gap closed the attempt on the first tap.
+   */
+  NOSE_GAP: 0.35,
   // ---- bicycle (driving on the two side tyres) ----
   /** upY at or below which the truck is leaning onto a side pair (0.985 = ~10 deg of roll). */
   BICYCLE_UP_Y: 0.985,
@@ -363,7 +375,7 @@ export type SkillManeuverKind = 'wheelie' | 'sky' | 'nose' | 'bicycle' | 'donut'
 export const SKILL_MANEUVERS: { kind: SkillManeuverKind; name: string; short: string; blurb: string }[] = [
   { kind: 'wheelie', name: 'Wheelie', short: 'WHEELIE', blurb: 'up on the rear axle, fronts in the air' },
   { kind: 'sky', name: 'Sky Wheelie', short: 'SKY WHEELIE', blurb: 'the wheelie stood up past 40 deg' },
-  { kind: 'nose', name: 'Nose Wheelie', short: 'NOSE WHEELIE', blurb: 'up on the front tyres, rear axle in the air' },
+  { kind: 'nose', name: 'Stoppie', short: 'STOPPIE', blurb: 'balancing on the front tyres, rear axle in the air' },
   { kind: 'bicycle', name: 'Bicycle', short: 'BICYCLE', blurb: 'riding on the two side tyres' },
   { kind: 'donut', name: 'Donut', short: 'DONUT', blurb: 'the two-wheel spin — the cyclone route' },
 ];
@@ -766,7 +778,9 @@ export class SkillTracker {
 
   /** The gap the move's state may drop out for without ending the attempt (the candidate gap). */
   private gapOf(kind: SkillManeuverKind): number {
-    return kind === 'donut' ? SK.SPIN_GAP : SK.WHEELIE_GAP;
+    if (kind === 'donut') return SK.SPIN_GAP;
+    if (kind === 'nose') return SK.NOSE_GAP;   // the rear axle taps down between balance corrections
+    return SK.WHEELIE_GAP;
   }
   /**
    * Has the attempt done enough to count as that move? Every gate is deliberately LOW (the user
@@ -902,7 +916,9 @@ export class SkillTracker {
     // (3) the SKY WHEELIE: the same state stood up past SKY_PITCH (40 deg).
     const skyOn = wheelieOn && pitch >= SK.SKY_PITCH;
     // (4) the NOSE WHEELIE (endo): the rear axle in the air, the nose down and the fronts driving.
-    const noseOn = grounded && rearAir && frontDown && rolling && pitch <= -SK.NOSE_PITCH && !spinOn;
+    // (0.5 mph, not `rolling` 2 mph: a stoppie can be balanced almost stationary — see NOSE_SPEED)
+    const noseRolling = speedMph > SK.NOSE_SPEED;
+    const noseOn = grounded && rearAir && frontDown && noseRolling && pitch <= -SK.NOSE_PITCH && !spinOn;
     // (5) the BICYCLE: two side tyres (a handbrake slide, a hard corner), leaning but still up —
     //     past SK.BICYCLE_MIN_UP_Y the truck is going over, which is the fall rule's business.
     const sidePair = (c0 && c2 && !c1 && !c3) || (c1 && c3 && !c0 && !c2);
