@@ -8,16 +8,21 @@
  * three groups — WORLD FINALS at the top, LARGE STADIUMS, SMALL ARENAS at the bottom — with what
  * the place offers under its name ('FREESTYLE · RACING · 80 × 130 m').
  *
- * WHICH LEVEL LOADS IS THE MODE'S DECISION, NEVER THE ROW'S:
- *   - picking a place stores it (`localStorage['mj-venue-id']`) and loads its FREESTYLE build;
- *   - pressing RACE on a place loads the level that place RACES ON (`venueRaceLevel` in
- *     src/tracks.ts): its own racing build when it is another level — `selectTrack` → reload —
- *     and the boot arms the RACE pill (`sessionStorage['mj-race-arm']`, consumed by main.ts once
- *     the index proves the level can race), so the player lands on the racing level with RACE
- *     armed and presses START;
- *   - a place that races where it stands (Las Vegas: one build, its own racing.json) needs no
- *     reload — the pill is simply armed here;
- *   - a place with no authored course anywhere keeps the old behaviour (RACE pill disabled).
+ * WHICH LEVEL LOADS IS THE MODE'S DECISION, NEVER THE ROW'S — AND THE ROW LOADS NOTHING AT ALL:
+ *   - TAPPING A ROW only SELECTS the place: the sheet swaps to the place's panel (its dirt, the
+ *     modes it offers and the level each one runs on) and writes nothing — no storage, no reload.
+ *     BACK, the X, the backdrop, Escape and the phone's back gesture all return to the list (or the
+ *     menu) with the game exactly as it was, so an accidental tap costs one tap to undo;
+ *   - DRIVE on that panel is the only thing that loads a place's FREESTYLE build: it stores the
+ *     place (`localStorage['mj-venue-id']`) and reloads onto `venueDefaultLevel(v)`;
+ *   - RACE on that panel loads the level the place RACES ON (`venueRaceLevel` in src/tracks.ts):
+ *     its own racing build when it is another level — `selectTrack` → reload — and the boot arms
+ *     the RACE pill (`sessionStorage['mj-race-arm']`, consumed by main.ts once the index proves
+ *     the level can race), so the player lands on the racing level with RACE armed and presses
+ *     START; a place that races where it stands (Las Vegas: one build, its own racing.json) needs
+ *     no reload — the pill is simply armed here; a place with no authored course anywhere shows
+ *     'no race course on this place' and no RACE button.
+ *   - the same RACE switch is also on the menu's RACE pill (`onRacePressed`), one tap.
  *
  * A LOCKED LAYOUT IS MODE-LOCKED IN FREE PLAY (`levelLockFor` in src/tracks.ts, applied by
  * src/ui.ts): an index row whose `mode` is 'racing' offers RACE and nothing else, one whose `mode`
@@ -25,10 +30,16 @@
  * why, and shows ONE switch back to the place's freestyle build (`#layoutSwitch`,
  * `switchToFreestyleLayout`: the same reload as the RACE arm, mirrored flag `mj-free-arm`). In this
  * sheet that way back is the row itself: it reads FREESTYLE (and now also 'race only' /
- * 'skills only') and picking a place always lands on its freestyle build. Career competitions are
+ * 'skills only') and DRIVE on a place always lands on its freestyle build. Career competitions are
  * never gated — the engine picks its own level per kind and starts it without the menu's pills.
  *
- *   window.__TRACKS = { list(), venues(), selected(), select(id), selectVenue(key), open(), close() }
+ * HISTORY (see the block above `SheetView`): one entry is pushed when the sheet opens, the place
+ * step replaces its state, `popstate` closes or steps back, and every reload path clears the entry
+ * first so the page that comes back is an ordinary page entry — a back press after a track switch
+ * never re-enters the level or re-opens this sheet.
+ *
+ *   window.__TRACKS = { list(), venues(), selected(), select(id), selectVenue(key), preview(key),
+ *                       view(), open(), close(), lock(), switchToFreestyle() }
  *
  * Styling follows index.html: dark glass panels, gold CTA, letter-spaced uppercase labels and the
  * iPhone safe-area insets.
@@ -136,6 +147,58 @@ const CSS = `
   flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
   margin-top: 6px; padding-right: 2px; overscroll-behavior: contain;
 }
+#${OVERLAY_ID} .mj-tr-list[hidden] { display: none; }
+
+/* ---- THE PLACE PANEL -------------------------------------------------------------------------
+   A row SELECTS a place, it never loads it: tapping a row swaps the list for this panel (or the
+   phone's back gesture swaps it back), and only DRIVE / RACE here write anything. So an
+   accidental tap costs a BACK, not a reload into the wrong venue. */
+#${OVERLAY_ID} .mj-tr-back {
+  flex: 0 0 auto; min-height: 44px; padding: 8px 14px; border-radius: 12px;
+  border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.06); color: #fff;
+  font: inherit; font-size: 10px; font-weight: 900; letter-spacing: 2.4px; text-transform: uppercase;
+  cursor: pointer; display: flex; align-items: center; gap: 6px; -webkit-tap-highlight-color: transparent;
+}
+#${OVERLAY_ID} .mj-tr-back:hover { background: rgba(255,255,255,.14); }
+#${OVERLAY_ID} .mj-tr-back[hidden] { display: none; }
+#${OVERLAY_ID} .mj-tr-place {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  margin-top: 6px; padding-right: 2px; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: 10px;
+}
+#${OVERLAY_ID} .mj-tr-place[hidden] { display: none; }
+#${OVERLAY_ID} .mj-tr-pmeta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 5px; }
+#${OVERLAY_ID} .mj-tr-pmodes { display: flex; flex-direction: column; gap: 6px; }
+#${OVERLAY_ID} .mj-tr-pmode {
+  display: flex; align-items: baseline; gap: 10px; padding: 9px 12px; border-radius: 12px;
+  border: 1px solid rgba(255,255,255,.08); background: rgba(255,255,255,.04);
+}
+#${OVERLAY_ID} .mj-tr-pmode.mj-tr-pmode-off { opacity: .5; }
+#${OVERLAY_ID} .mj-tr-pmodeK { flex: 0 0 auto; min-width: 68px; font-size: 9px; font-weight: 900;
+  letter-spacing: 2.2px; text-transform: uppercase; color: rgba(255,255,255,.75); }
+#${OVERLAY_ID} .mj-tr-pmodeV { flex: 1 1 auto; min-width: 0; font-size: 11px; font-weight: 700;
+  letter-spacing: .3px; color: #fff; overflow-wrap: anywhere; }
+#${OVERLAY_ID} .mj-tr-pmodeV em { display: block; font-style: normal; margin-top: 2px;
+  font-size: 9px; letter-spacing: 1.4px; text-transform: uppercase; opacity: .45; }
+#${OVERLAY_ID} .mj-tr-pacts { display: flex; flex-wrap: wrap; gap: 8px; }
+#${OVERLAY_ID} .mj-tr-act {
+  flex: 1 1 150px; min-width: 0; min-height: 50px; padding: 9px 16px; border-radius: 14px; border: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  font: inherit; cursor: pointer; color: #14110a;
+  background: linear-gradient(90deg,#ffd400,#ff8a00); -webkit-tap-highlight-color: transparent;
+}
+#${OVERLAY_ID} .mj-tr-act b { font-size: 13px; font-weight: 900; letter-spacing: 2.4px;
+  text-transform: uppercase; }
+#${OVERLAY_ID} .mj-tr-act i { font-style: normal; font-size: 8.5px; font-weight: 800;
+  letter-spacing: 1.6px; text-transform: uppercase; opacity: .72; max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#${OVERLAY_ID} .mj-tr-act.mj-tr-actRace { background: rgba(255,255,255,.10); color: #fff;
+  border: 1px solid rgba(255,212,0,.55); }
+#${OVERLAY_ID} .mj-tr-act.mj-tr-actRace:hover { background: rgba(255,212,0,.18); }
+#${OVERLAY_ID} .mj-tr-act:hover { filter: brightness(1.06); }
+#${OVERLAY_ID} .mj-tr-act[hidden] { display: none; }
+#${OVERLAY_ID} .mj-tr-pnote { font-size: 9px; letter-spacing: 1.8px; text-transform: uppercase;
+  opacity: .45; line-height: 1.6; }
 
 /* one group per tier, each with its own accent so which is which reads at a glance */
 #${OVERLAY_ID} .mj-tr-group { --mj-tier: rgba(255,255,255,.62); }
@@ -171,6 +234,9 @@ const CSS = `
   border-color: rgba(255,212,0,.40); }
 #${OVERLAY_ID} .mj-tr-row.mj-tr-on { border-color: rgba(255,212,0,.65);
   background: linear-gradient(90deg, rgba(255,212,0,.20), rgba(255,138,0,.08)); }
+/* the place the panel last showed: still marked in the list when you come BACK to it */
+#${OVERLAY_ID} .mj-tr-row.mj-tr-pick { border-color: rgba(255,255,255,.42);
+  box-shadow: 0 0 0 1px rgba(255,255,255,.16) inset; }
 #${OVERLAY_ID} .mj-tr-main { min-width: 0; flex: 1 1 auto; }
 #${OVERLAY_ID} .mj-tr-name { display: block; font-size: 15px; font-weight: 800;
   letter-spacing: .3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -203,6 +269,10 @@ const CSS = `
   #${OVERLAY_ID} .mj-tr-name { font-size: 14px; }
   #${OVERLAY_ID} .mj-tr-chip { font-size: 8px; letter-spacing: 1.2px; padding: 2px 6px; }
   #${OVERLAY_ID} .mj-tr-row { padding: 11px 12px; gap: 10px; }
+  #${OVERLAY_ID} .mj-tr-back { padding: 8px 10px; gap: 5px; letter-spacing: 1.6px; }
+  #${OVERLAY_ID} .mj-tr-pmode { padding: 8px 10px; gap: 8px; }
+  #${OVERLAY_ID} .mj-tr-pmodeK { min-width: 60px; letter-spacing: 1.6px; }
+  #${OVERLAY_ID} .mj-tr-pmodeV { font-size: 10.5px; }
 }
 /* landscape phone: the sheet is ~366 px tall — spend it on rows, not on the import hint */
 @media (orientation: landscape) and (max-height: 430px) {
@@ -212,6 +282,9 @@ const CSS = `
   #${OVERLAY_ID} h2 { font-size: 17px; }
   #${OVERLAY_ID} .mj-tr-foot { display: none; }
   #${OVERLAY_ID} .mj-tr-list { margin-top: 2px; }
+  #${OVERLAY_ID} .mj-tr-place { margin-top: 2px; gap: 7px; }
+  #${OVERLAY_ID} .mj-tr-pmode { padding: 6px 10px; }
+  #${OVERLAY_ID} .mj-tr-act { min-height: 46px; padding: 7px 12px; }
 }
 `;
 
@@ -222,6 +295,136 @@ let btn: HTMLButtonElement | null = null;
 /** Group headers the player folded away (per page). */
 const collapsed = new Set<TrackTier>();
 let racePillHooked = false;
+
+// ---------------------------------------------------------------- the sheet's two steps + history
+
+/**
+ * THE SHEET HAS TWO STEPS, AND ONLY THE SECOND ONE LOADS ANYTHING.
+ *
+ *   list  — the 12 places in their three groups. A row is a SELECT: it opens...
+ *   place — that place's details (modes, what level each one runs on, the dirt) and the two real
+ *           actions, DRIVE (its freestyle build) and RACE (its racing build). BACK returns to the
+ *           list; nothing has been written to storage and nothing has loaded.
+ *
+ * THE PHONE'S BACK GESTURE IS THE SAME BACK. One history entry is pushed when the sheet opens and
+ * the place step REPLACES that entry's state (it is the same step in the player's mind, and it
+ * keeps exactly one entry to clean up when a real switch reloads the page). `popstate` is the only
+ * thing that closes or steps back, so the hardware back, the in-sheet BACK control, the X, the
+ * backdrop and Escape all take one code path:
+ *
+ *   open the sheet      pushState  { mjPicker: 1, v: null }        stack: [page, sheet]
+ *   tap a place         replaceState { mjPicker: 1, v: '<key>' }   stack: [page, sheet]
+ *   back from the place popstate → step to the list, RE-PUSH an entry (so the next back closes)
+ *   back from the list  popstate → close, entry consumed           stack: [page]
+ *   DRIVE / RACE        replaceState(null) → selectTrack → reload   stack: [page, page]
+ *
+ * WHY NOT A SECOND ENTRY FOR THE PLACE: with [page, list, place] the reload a real switch performs
+ * left the `{ mjPicker }` LIST entry UNDER the new page, so the first back press after landing in
+ * a level either re-opened this sheet over it or bounced the player straight back into the level
+ * — the very report this fixes. With one entry there is nothing left to bounce to: after a switch
+ * the entry is a plain page entry and a back press behaves like a back press on any other page.
+ * The boot clears any `{ mjPicker }` state it finds (see `initTrackPicker`) for the same reason:
+ * a reload that happened while the sheet was up must never re-open it on the next back.
+ */
+type SheetView = 'list' | 'place';
+
+const PICKER_STATE_KEY = 'mjPicker';
+
+let view: SheetView = 'list';
+/** The place the panel is showing (null on the list step). */
+let placeVenue: TrackVenue | null = null;
+/** The place the panel LAST showed: its row stays marked in the list ("selected"). */
+let previewKey = '';
+/** True between `history.back()` and the popstate that answers it — a second pop would leave the game. */
+let popPending = false;
+
+/** Is the sheet on screen right now? (the DOM is the truth — other overlays hide it too) */
+function sheetVisible(): boolean {
+  return !!overlay && !overlay.classList.contains('mj-tr-hidden');
+}
+
+/** Our history entry, if the CURRENT entry is ours. */
+function currentSheetState(): { mjPicker: number; v: string | null } | null {
+  try {
+    const st = history.state as any;
+    return st && st[PICKER_STATE_KEY] ? st : null;
+  } catch { return null; }
+}
+
+/** Take the sheet's history entry (replace: same step) or open one (push: a new step). */
+function writeSheetState(key: string | null): void {
+  if (typeof history === 'undefined') return;
+  const state: Record<string, unknown> = { [PICKER_STATE_KEY]: 1, v: key };
+  try {
+    if (currentSheetState()) history.replaceState(state, '', location.href);
+    else history.pushState(state, '', location.href);
+  } catch { /* no History API (or a file:// page): the sheet still works, the back key leaves */ }
+}
+
+/**
+ * Drop the sheet's entry, if the current entry IS ours. Called on every path that reloads the page
+ * (DRIVE, RACE) so the reloaded page inherits a PLAIN history entry: a back press on the new page
+ * can then never re-open this sheet over the level the player just asked for.
+ */
+function clearSheetState(): void {
+  if (typeof history === 'undefined' || !currentSheetState()) return;
+  try { history.replaceState(null, '', location.href); } catch { /* ignore */ }
+}
+
+/** Pop the sheet's entry (the popstate handler does the visible work). Never pops a foreign entry. */
+function popSheetEntry(): void {
+  if (typeof history === 'undefined' || popPending || !currentSheetState()) return;
+  popPending = true;
+  try { history.back(); } catch { popPending = false; }
+  // A popstate always answers a back() that changed the entry; this only unsticks a browser that
+  // swallowed it, so a second X tap can never pop the page itself.
+  setTimeout(() => { popPending = false; }, 500);
+}
+
+// ---------------------------------------------------------------- switching, without a history trap
+
+/**
+ * A REAL SWITCH RELOADS THE PAGE (`selectTrack`), SO THE SHEET'S ENTRY IS COLLAPSED FIRST.
+ *
+ * Measured before this: with the entry left in place, the reloaded page sat on an identical-URL
+ * entry and the player's first back press after landing on a level did NOTHING (a same-document
+ * traversal that just ate the press) — the second one left the game. Popping our own entry first
+ * (same-document, one frame, answered by the popstate handler below) leaves the reloaded page with
+ * exactly the history it would have had if the sheet had never been opened: one back press leaves.
+ *
+ * The switch is a plain closure that runs once: on the popstate that answers the pop, or on the
+ * fallback timer if a browser never answers it (the reload the player asked for must not hang).
+ */
+let pendingSwitch: (() => void) | null = null;
+let pendingSwitchTimer = 0;
+
+function switchAndReload(run: () => void): void {
+  if (pendingSwitch) return;                       // a second tap while the pop is in flight
+  if (typeof history === 'undefined' || popPending || !currentSheetState()) { run(); return; }
+  pendingSwitch = run;
+  popPending = true;
+  try {
+    history.back();
+  } catch {
+    pendingSwitch = null; popPending = false; run(); return;
+  }
+  pendingSwitchTimer = setTimeout(() => {
+    const go = pendingSwitch;
+    pendingSwitch = null; pendingSwitchTimer = 0; popPending = false;
+    if (go) { console.warn('[tracks] the history pop never answered the switch — going anyway'); go(); }
+  }, 300) as unknown as number;
+}
+
+/** Run a switch that the popstate just answered. Returns true when it did (and the rest is its). */
+function runPendingSwitch(): boolean {
+  const go = pendingSwitch;
+  if (!go) return false;
+  pendingSwitch = null;
+  popPending = false;
+  if (pendingSwitchTimer) { clearTimeout(pendingSwitchTimer); pendingSwitchTimer = 0; }
+  go();
+  return true;
+}
 
 function ensureStyle(): void {
   if (typeof document === 'undefined' || document.getElementById(STYLE_ID)) return;
@@ -302,19 +505,75 @@ function sizeText(v: TrackVenue): string {
 
 // ---------------------------------------------------------------- picking a place
 
+/** The level RACE loads for a place you are NOT on yet: the same answer the menu's pill gives. */
+function raceTargetFor(v: TrackVenue): string {
+  // `venueRaceLevel(v, <the level DRIVE would load>)`: its own racing build when that build ships
+  // an authored course, else that level itself when IT races where it stands, else ''.
+  return venueRaceLevel(v, venueDefaultLevel(v));
+}
+
+/** The level a mode loads on this place, for the panel's detail lines. */
+function levelLabel(id: string): string {
+  const row = rows.find((r) => r.id === id);
+  return row ? row.name : id;
+}
+
 /**
- * Load a place: remember it, then load its FREESTYLE build (`venueDefaultLevel`). The mode is the
- * pill's business — `onRacePressed` switches to the racing build when the player asks for RACE.
+ * DRIVE: load this place's FREESTYLE build (`venueDefaultLevel`). This is the ONLY place the
+ * picker writes storage + reloads for a drive — the row tap that got here wrote nothing, so an
+ * accidental tap has cost a BACK and nothing else.
  */
 function pickVenue(v: TrackVenue): void {
   const target = venueDefaultLevel(v);
+  const go = (): void => {
+    setSelectedVenueKey(v.key);
+    // A fresh place pick always lands in freestyle: the RACE arm belongs to a RACE press, and the
+    // free arm is only ever written by the one-tap switch off a locked layout.
+    clearRaceArm();
+    clearFreeArm();
+    if (target && target !== loadedTrackId()) {
+      clearSheetState();                  // the reloaded page must inherit a PLAIN history entry
+      selectTrack(target);                // stores mj-track-id + reloads
+      return;
+    }
+    close();                              // already on it: nothing to load, just put the sheet away
+  };
+  if (target && target !== loadedTrackId()) { switchAndReload(go); return; }
+  go();
+}
+
+/**
+ * RACE: load the level this place RACES ON and let the next boot arm the RACE pill
+ * (`armRaceOnNextBoot`, consumed by main.ts). Same switch the menu's RACE pill makes
+ * (`onRacePressed`), available before you commit to driving — which is the whole point of the
+ * panel: 'go back and choose racing instead' is one tap from the list.
+ *
+ * A place that races WHERE IT STANDS (its freestyle build ships the course — Las Vegas) needs no
+ * reload: the pill is armed on this page. A place with no course anywhere has no RACE button.
+ */
+function raceVenue(v: TrackVenue): void {
+  const target = raceTargetFor(v);
+  if (!target) return;
+  const loaded = loadedTrackId();
   setSelectedVenueKey(v.key);
-  // A fresh place pick always lands in freestyle: the RACE arm belongs to a RACE press, and the
-  // free arm is only ever written by the one-tap switch off a locked layout.
-  clearRaceArm();
   clearFreeArm();
-  if (target && target !== loadedTrackId()) { selectTrack(target); return; }   // stores + reloads
-  close();
+  if (target === loaded) {
+    // Already on the build that races: arm the pill here, no reload and no stale arm left behind.
+    close();
+    const pill = document.getElementById('modeRace');
+    if (pill && !pill.classList.contains('off') && pill.getAttribute('aria-disabled') !== 'true') {
+      pill.click();
+      console.info(`[tracks] RACE on ${v.name}: armed on this build (${loaded})`);
+    }
+    return;
+  }
+  console.info(`[tracks] RACE on ${v.name}: switching ${loaded} → ${target} (the place's racing build)`);
+  switchAndReload(() => {
+    setSelectedVenueKey(v.key);
+    armRaceOnNextBoot();                                    // main.ts arms the pill on the reload
+    clearSheetState();                                      // never leave a sheet entry under the new page
+    selectTrack(target);                                    // stores mj-track-id + reloads the page
+  });
 }
 
 /**
@@ -340,9 +599,12 @@ async function onRacePressed(): Promise<void> {
   const target = venueRaceLevel(v, loaded);
   if (!v || !target || target === loaded) return;          // this build races where it stands
   console.info(`[tracks] RACE on ${v.name}: switching ${loaded} → ${target} (the place's racing build)`);
-  setSelectedVenueKey(v.key);
-  armRaceOnNextBoot();                                     // main.ts arms the pill on the reload
-  selectTrack(target);                                     // stores mj-track-id + reloads the page
+  switchAndReload(() => {
+    setSelectedVenueKey(v.key);
+    armRaceOnNextBoot();                                     // main.ts arms the pill on the reload
+    clearSheetState();                                       // never leave a sheet entry under the new page
+    selectTrack(target);                                     // stores mj-track-id + reloads the page
+  });
 }
 
 /** The pill's own listener (src/ui.ts) is registered first, so RACE is already armed here. */
@@ -361,7 +623,8 @@ function venueRow(v: TrackVenue, cur: TrackVenue | null, failed: TrackFailure | 
   const def = venueDefaultLevel(v);
   /** On ANOTHER of this place's builds (its racing/skills build after a RACE press)? */
   const otherBuild = on && loadedTrackId() !== def;
-  const row = el('button', 'mj-tr-row' + (on ? ' mj-tr-on' : ''));
+  const picked = previewKey === v.key;
+  const row = el('button', 'mj-tr-row' + (on ? ' mj-tr-on' : '') + (picked ? ' mj-tr-pick' : ''));
   row.setAttribute('type', 'button');
   row.setAttribute('data-venue', v.key);
   row.setAttribute('data-track-id', def);
@@ -410,14 +673,10 @@ function venueRow(v: TrackVenue, cur: TrackVenue | null, failed: TrackFailure | 
   row.addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    // Already on the build this place loads by default (its freestyle build): nothing to do. On
-    // ANOTHER of its builds — its racing build after a RACE press — the row still loads the PLACE,
-    // and picking a place always lands in freestyle (that is the way back from RACE).
-    if (on && !otherBuild) { close(); return; }
-    // Say what is happening before the reload: the arena is built from scratch on the next page
-    // load, which is a visible wait on a phone.
-    go.textContent = 'loading…';
-    setTimeout(() => { pickVenue(v); }, 60);
+    // A ROW NEVER LOADS ANYTHING. It opens the place's panel (modes, what level each one runs on,
+    // the dirt, DRIVE / RACE) and pushes nothing to storage — the tap that used to reload the page
+    // straight into the wrong venue is now the tap that shows you what you are about to drive.
+    openPlace(v);
   });
   return row;
 }
@@ -472,6 +731,177 @@ function render(): void {
   }
 }
 
+// ---------------------------------------------------------------- the two steps, the panel, HISTORY
+
+/**
+ * The sheet's view is a plain UI state: `list` or `place`. Nothing here writes storage, reloads or
+ * touches history — `openPlace`, `close` and the popstate handler are what own those.
+ */
+function applyView(next: SheetView, key: string | null): void {
+  view = next;
+  const found = next === 'place' && key ? venues.find((v) => v.key === key) ?? null : null;
+  placeVenue = found;
+  if (next === 'place' && !found) view = 'list';       // unknown place: stay on the list
+  const list = overlay?.querySelector('.mj-tr-list') as HTMLElement | null;
+  const panel = overlay?.querySelector('.mj-tr-place') as HTMLElement | null;
+  const back = overlay?.querySelector('.mj-tr-back') as HTMLElement | null;
+  const h2 = overlay?.querySelector('h2') ?? null;
+  const sub = overlay?.querySelector('.mj-tr-sub') ?? null;
+  if (list) list.hidden = view !== 'list';
+  if (panel) panel.hidden = view !== 'place';
+  if (back) back.hidden = view !== 'place';
+  if (view === 'place' && placeVenue) {
+    previewKey = placeVenue.key;
+    if (h2) h2.textContent = placeVenue.name;
+    const size = sizeText(placeVenue);
+    if (sub) sub.textContent = `${TIER_LABEL[placeVenue.tier]}${size ? ` · ${size}` : ''}`;
+    renderPlace(placeVenue);
+    return;
+  }
+  if (h2) h2.textContent = 'Select Venue';
+  if (sub) sub.textContent = 'tap a place to see its modes · nothing loads until you press DRIVE';
+  if (rows.length) render();                          // mark the place the panel last showed
+}
+
+/**
+ * A ROW TAP: show this place's modes. NOTHING IS WRITTEN AND NOTHING LOADS — the accidental tap
+ * that used to reload the page straight into the wrong venue now just shows what it would load.
+ */
+function openPlace(v: TrackVenue): void {
+  build();
+  if (overlay) overlay.classList.remove('mj-tr-hidden');
+  writeSheetState(v.key);                              // replaceState: the same history step
+  applyView('place', v.key);
+  console.info(`[tracks] ${v.name}: modes shown — nothing loaded, nothing stored`);
+}
+
+/** The panel's detail line for one mode: its name and the level it runs on. */
+function modeLine(mode: string, name: string, id: string, off = false): HTMLElement {
+  const row = el('div', 'mj-tr-pmode' + (off ? ' mj-tr-pmode-off' : ''));
+  row.setAttribute('data-mode', mode);
+  row.appendChild(el('span', 'mj-tr-pmodeK', name));
+  const val = el('span', 'mj-tr-pmodeV', id ? levelLabel(id) : 'no race course on this place');
+  if (id) val.appendChild(el('em', undefined, id));
+  row.appendChild(val);
+  return row;
+}
+
+function renderPlace(v: TrackVenue): void {
+  const panel = overlay?.querySelector('.mj-tr-place') as HTMLElement | null;
+  if (!panel) return;
+  panel.textContent = '';
+  const here = loadedTrackId();
+  const cur = currentVenue();
+  const isCurrent = !!cur && cur.key === v.key;
+  const def = venueDefaultLevel(v);
+  const onDefault = isCurrent && here === def;          // already driving this place as it stands
+  const race = raceTargetFor(v);
+  const failed = readTrackFailure();
+  panel.setAttribute('data-venue', v.key);
+  panel.setAttribute('data-freestyle', def);
+  panel.setAttribute('data-race', race);
+
+  // the same chips the row carries: modes, dirt footprint, lock, a previous failure
+  const meta = el('div', 'mj-tr-pmeta');
+  const words = modeWords(v);
+  const items: HTMLElement[] = [];
+  if (words.length === 1) items.push(el('span', 'mj-tr-chip mj-tr-chip-only', `${words[0]} only`));
+  else for (const w of words) items.push(el('span', 'mj-tr-chip', w));
+  const size = sizeText(v);
+  if (size) items.push(el('span', 'mj-tr-size', size));
+  const lock = isCurrent ? levelLockFor(here, rows) : null;
+  if (lock?.locked) {
+    items.push(el('span', 'mj-tr-chip mj-tr-chip-only',
+      lock.mode === 'racing' ? 'race only' : 'skills only'));
+  }
+  if (failed && v.levels.some((r) => r.id === failed.id)) {
+    items.push(el('span', 'mj-tr-chip mj-tr-chip-bad', 'failed to load last time'));
+  }
+  items.forEach((n, i) => {
+    if (i) meta.appendChild(el('span', 'mj-tr-sep', '·'));
+    meta.appendChild(n);
+  });
+  panel.appendChild(meta);
+
+  // WHAT EACH MODE RUNS ON — the question the list could not answer
+  const modes = el('div', 'mj-tr-pmodes');
+  modes.appendChild(modeLine('freestyle', 'Freestyle', def));
+  modes.appendChild(modeLine('race', 'Race', race, !race));
+  if (v.skills) modes.appendChild(modeLine('skills', 'Skills', v.skills));
+  panel.appendChild(modes);
+
+  // THE TWO REAL ACTIONS (44-50 px): DRIVE loads the freestyle build, RACE the racing one
+  const acts = el('div', 'mj-tr-pacts');
+  const drive = el('button', 'mj-tr-act') as HTMLButtonElement;
+  drive.id = 'mjPlaceDrive';
+  drive.setAttribute('type', 'button');
+  drive.appendChild(el('b', undefined, onDefault ? 'Driving' : 'Drive'));
+  drive.appendChild(el('i', undefined, onDefault ? 'back to the menu' : `freestyle · ${def}`));
+  drive.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    pickVenue(v);                                     // stores + reloads (or just closes)
+  });
+  acts.appendChild(drive);
+  if (race) {
+    const rb = el('button', 'mj-tr-act mj-tr-actRace') as HTMLButtonElement;
+    rb.id = 'mjPlaceRace';
+    rb.setAttribute('type', 'button');
+    rb.appendChild(el('b', undefined, 'Race'));
+    rb.appendChild(el('i', undefined, race === here ? 'arm race on this build' : race));
+    rb.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      raceVenue(v);                                   // arms + reloads onto the racing build
+    });
+    acts.appendChild(rb);
+  }
+  panel.appendChild(acts);
+
+  panel.appendChild(el('div', 'mj-tr-pnote', onDefault
+    ? 'You are driving this place already — RACE arms its racing build, BACK keeps you here.'
+    : 'Nothing has changed yet — BACK keeps you where you are, DRIVE or RACE loads the level.'));
+}
+
+/**
+ * The phone's back key, the swipe-back gesture, the in-sheet BACK control, the X, the backdrop and
+ * Escape all end up here (see the history note at the top of this file). `e.state` is our own entry
+ * when we are stepping FORWARD into the sheet, and not ours when we are stepping back out of it.
+ */
+function onPopState(e: PopStateEvent): void {
+  popPending = false;
+  if (runPendingSwitch()) return;                       // a DRIVE / RACE waiting for its pop
+  const st = (e.state ?? null) as any;
+  if (st && st[PICKER_STATE_KEY]) {
+    // Forward into the sheet's entry (or a restored one): show the step it remembers.
+    if (overlay) overlay.classList.remove('mj-tr-hidden');
+    applyView(st.v ? 'place' : 'list', typeof st.v === 'string' ? st.v : null);
+    return;
+  }
+  if (sheetVisible() && view === 'place') {
+    // Back out of the place panel: land on the list and RE-PUSH an entry, so the NEXT back press
+    // closes the sheet instead of leaving the game.
+    applyView('list', null);
+    writeSheetState(null);
+    return;
+  }
+  hardClose();                                          // back out of the list: the sheet is away
+}
+
+/** Put the sheet away without touching history (the popstate handler, and the inside of `close`). */
+function hardClose(): void {
+  view = 'list';
+  placeVenue = null;
+  previewKey = '';                                       // the "selected" ring is for one open sheet only
+  if (overlay) overlay.classList.add('mj-tr-hidden');
+}
+
+/** The player closed the sheet (X / Escape / backdrop): hide it and consume the history entry. */
+function close(): void {
+  hardClose();
+  popSheetEntry();
+}
+
 function build(): void {
   if (typeof document === 'undefined' || overlay) return;
   ensureStyle();
@@ -497,6 +927,17 @@ function build(): void {
   const card = el('div', 'mj-tr-card');
   card.appendChild(el('div', 'mj-tr-brand', 'Monster Jam · The Real Finale'));
   const title = el('div', 'mj-tr-title');
+  // BACK: shown only on the place step. It is the same step the phone's back gesture takes.
+  const backBtn = el('button', 'mj-tr-back', '‹ Back');
+  backBtn.setAttribute('type', 'button');
+  backBtn.setAttribute('aria-label', 'Back to the venue list');
+  backBtn.hidden = true;
+  backBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    stepBack();
+  });
+  title.appendChild(backBtn);
   title.appendChild(el('h2', undefined, 'Select Venue'));
   const closeBtn = el('button', 'mj-tr-close', '×');
   closeBtn.setAttribute('type', 'button');
@@ -504,8 +945,12 @@ function build(): void {
   closeBtn.addEventListener('click', (e) => { e.stopPropagation(); close(); });
   title.appendChild(closeBtn);
   card.appendChild(title);
-  card.appendChild(el('div', 'mj-tr-sub', 'one row per place · the mode picks the layout'));
+  card.appendChild(el('div', 'mj-tr-sub',
+    'tap a place to see its modes · nothing loads until you press DRIVE'));
   card.appendChild(el('div', 'mj-tr-list'));
+  const place = el('div', 'mj-tr-place') as HTMLDivElement;
+  place.hidden = true;
+  card.appendChild(place);
   card.appendChild(el('div', 'mj-tr-foot',
     'Add a level: drop the BeamNG zip in Downloads, run  python tools/import_track.py --auto, reload.'));
   overlay.appendChild(card);
@@ -513,13 +958,24 @@ function build(): void {
   document.body.appendChild(overlay);
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && overlay && !overlay.classList.contains('mj-tr-hidden')) close();
+    if (e.key === 'Escape' && sheetVisible()) close();
   });
+  try { window.addEventListener('popstate', onPopState); } catch { /* no window: no history */ }
   wireRacePill();
 }
 
-function close(): void {
-  if (overlay) overlay.classList.add('mj-tr-hidden');
+/**
+ * The in-sheet BACK: one step back, exactly like the hardware back. From the place panel it lands
+ * on the list with the history entry rewritten (no pop, so nothing is loaded and the next back
+ * press still closes the sheet); from the list it closes the sheet and consumes its entry.
+ */
+function stepBack(): void {
+  if (view === 'place') {
+    applyView('list', null);
+    writeSheetState(null);                               // replace: still ONE entry, now the list
+    return;
+  }
+  close();
 }
 
 /** Open the picker (refreshing the list first). */
@@ -528,6 +984,10 @@ export async function openTrackPicker(): Promise<void> {
   // Show the sheet FIRST and fill it after: awaiting the index before showing the overlay is what
   // made the TRACKS button look like it did nothing when the fetch was slow (or never settled).
   if (overlay) overlay.classList.remove('mj-tr-hidden');
+  // HISTORY — synchronously inside the player's tap, so the phone's back gesture has something to
+  // pop: one entry for the sheet (replaced, never pushed twice, if it is already ours).
+  writeSheetState(null);
+  applyView('list', null);
   const list = overlay?.querySelector('.mj-tr-list');
   if (list && !rows.length) {
     list.textContent = '';
@@ -544,7 +1004,7 @@ export async function openTrackPicker(): Promise<void> {
   }
   rebuild();
   refreshPill();
-  render();
+  applyView(view, placeVenue ? placeVenue.key : null);
   if (overlay) overlay.classList.remove('mj-tr-hidden');
 }
 
@@ -560,6 +1020,15 @@ export function selectVenue(key: string): boolean {
 export function initTrackPicker(): void {
   build();
   wireRacePill();
+  // A RELOAD WHILE THE SHEET WAS UP (a real DRIVE / RACE switch, a refresh, an iOS tab restore)
+  // must not leave `{ mjPicker }` on the entry this page inherited: the first back press would
+  // then read as "step into the sheet" and re-open it over the level the player just chose. Every
+  // switch already clears it before reloading (see `clearSheetState`); this is the belt for the
+  // reloads that are not ours.
+  if (currentSheetState()) {
+    clearSheetState();
+    console.info('[tracks] picker history state cleared after a reload — nothing to bounce back into');
+  }
   void loadTrackIndex()
     .then((r) => { rows = r; rebuild(); refreshPill(); })
     .catch(() => { /* the overlay shows the error itself when it is opened */ });
@@ -593,12 +1062,26 @@ export const TRACKS_HANDLE = {
     if (!id || id === selectedTrackId()) return;
     const v = venueForTrack(venues, id);
     if (v) setSelectedVenueKey(v.key);
+    clearSheetState();
     selectTrack(id);
   },
   /** Store the place and reload onto its FREESTYLE build (RACE then switches builds itself). */
   selectVenue(key: string): boolean { return selectVenue(key); },
   /** Open the overlay. */
   open(): Promise<void> { return openTrackPicker(); },
+  /** Open the overlay on one place's panel — what a row tap does. Loads nothing, stores nothing. */
+  async preview(key: string): Promise<boolean> {
+    if (!rows.length) { rows = await listTracks(); rebuild(); }
+    const v = venues.find((x) => x.key === key);
+    if (!v) return false;
+    if (overlay) overlay.classList.remove('mj-tr-hidden');
+    openPlace(v);
+    return true;
+  },
+  /** Which step the sheet is on ('list' | 'place'), and the place it is showing. */
+  view(): { view: SheetView; venue: string | null; open: boolean } {
+    return { view, venue: placeVenue ? placeVenue.key : null, open: sheetVisible() };
+  },
   /** Close the overlay. */
   close(): void { close(); },
   /** What this layout can host in free play (a racing build is RACE-only, a skills build none). */
