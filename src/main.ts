@@ -305,8 +305,24 @@ const AIR_PITCH_TORQUE = 22000;      // N·m at full driver input (pitch inertia
 const AIR_PITCH_RATE_CAP = 4.0;      // rad/s — the assist fades to nothing as the rate reaches this
 const AIR_PITCH_DEADZONE = 0.05;     // input below this does nothing
 
-/** Standing-start throttle ramp so the tires hook up instead of instantly spinning. */
-const LAUNCH_RAMP_TIME = 0.25;       // s from zero to full throttle
+/**
+ * Standing-start throttle ramp so the tires hook up instead of instantly spinning.
+ *
+ * It is a LAUNCH ramp, not a pedal filter: it only ever applies from a standstill (below
+ * LAUNCH_STANDSTILL_SPEED) and only to the forward pedal. 0.25 s was 2-4x too long for a BLIP —
+ * a 120 ms stab ended at k = 0.48, so the driver's 0.42 pedal reached the engine as 0.20 throttle
+ * and the truck barely cleared idle (measured 2,921 rpm, and only 175 ms after the key was already
+ * up). docs/ENGINE-RESPONSE-RESEARCH.md: a real blip is a 100-300 ms throttle gesture, so the ramp
+ * has to be over inside one. 0.08 s is 5 frames at 60 Hz, so a 120 ms stab ends at k = 0.94 and the
+ * same stab now hands the engine 0.771 throttle (measured; the pedal filter in inputs.ts carries
+ * the rest). The ramp still does its job on a standing start: the launch is grip-limited, not
+ * ramp-limited — measured on the flat lane (truck.ts held fixed, 120 Hz), live key path before ->
+ * after: 0-28 2.042 -> 2.008 s (a step pedal gives 2.000 s either way, i.e. the live path now
+ * launches as quickly as the physics allows), 0-45 3.717 -> 3.758 s, 5 s 57.95 -> 57.66 mph, 1->2
+ * shift at 35.1 mph, 6 limiter clips per launch, tyre slip 2.45 -> 2.56, no speed drop anywhere in
+ * the 5 s (the truck does not light the tyres up any harder, and it is not jittery).
+ */
+const LAUNCH_RAMP_TIME = 0.08;       // s from zero to full throttle
 const LAUNCH_STANDSTILL_SPEED = 0.6; // m/s — above this the truck is already rolling
 
 /** Strength (0..1) of the most recent landing, consumed by the camera shake. */

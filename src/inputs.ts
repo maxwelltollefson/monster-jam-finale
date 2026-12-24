@@ -25,9 +25,39 @@ const STEER_RETURN = 6.5;
 // quicker and rev down quicker": the tip-in ramp went up 35 % and the release got its own, faster
 // rate, so the pedal arrives sooner going in and gets out of the engine's way coming off.
 // Reverse from a standstill still uses THROTTLE_RATE (rising), so reverse keeps matching forward.
-const THROTTLE_RATE = 4.6;
+//
+// THE THIRD ASK — "the engine needs to be even more responsive up and down ... they can blip the
+// throttle and it will go almost instantly up and down" — measured in docs/ENGINE-RESPONSE-
+// RESEARCH.md: the PEDAL was the bottleneck, not the engine. A real blip is a 100-300 ms gesture
+// (Haltech "Throttle Blip Duration": "a value of 250 means a 250 ms blip"; MaxxECU blip tables) and
+// a real linkage opens in 50-100 ms; this filter's 4.6/s is a 0.22 s time constant, so it only
+// commanded 0.37 pedal at 100 ms into a full press (target: >= 0.9) and took 0.45 s after the key
+// came up to reach the 0.02 deadzone where the crank is finally allowed to fall (target: <= 0.08 s).
+// The rates are set so the filter is FASTER than the driver's finger instead of slower:
+//   12/s press   -> tau 0.083 s: 0.70 of the pedal at 100 ms (with THROTTLE_LEAD 2 the engine is
+//                   handed ~0.9 of full throttle a frame later), 0.95 by 250 ms
+//   25/s release -> tau 0.040 s: inside the 0.02 deadzone 0.11 s after a 300 ms press (was 0.45 s),
+//                   i.e. the crank starts falling 3-5 frames after the finger lifts
+// Neither is a step: a 10-80 ms ramp still keeps keyboard chatter and the tuning panel's
+// part-throttle tests sane, and the keyboard is digital, so a true step pedal is what once "put the
+// engine on the limiter the instant the pedal was touched".
+// MEASURED through this path (real key events, 120 Hz steps, truck.ts held fixed, before -> after):
+//   300 ms press, AUTO from a standstill: peak 217-242 ms AFTER the key came up, 1.94-2.40 s of
+//     gesture -> peak 67 ms after the keyup, 0.91 s of gesture; the pedal is at 0.98 when the key
+//     comes up (was 0.755)
+//   120 ms stab, AUTO: throttle handed to the engine at the end of the stab 0.197 -> 0.771 (the
+//     LAUNCH_RAMP_TIME change in main.ts carries the rest), peak latency 175 -> 58 ms, gesture
+//     825 -> 583 ms
+//   300 ms press, manual neutral (the pit rev): peak 7,584 rpm at 192 ms after the keyup and 1.26 s
+//     of gesture -> 125 ms after the keyup and 0.97 s of gesture; with the lighter crank
+//     (ENGINE_INERTIA 0.50) the same press reaches the 7,600 limiter at 250 ms, i.e. BEFORE the key
+//     is released — the limiter blip the driver is listening for
+//   part throttle (analog pad), 30/60/80 %: the pedal still rises smoothly (max 0.027-0.072 per
+//     1/120 s step), the standing-start 0-28 mph is unchanged at 2.00 s and the 50 % launch reaches
+//     5 mph in 0.39 s
+const THROTTLE_RATE = 12;
 /** 1/s: the pedal's fall rate (a lift is handed back to the engine faster than a press builds). */
-const THROTTLE_RELEASE_RATE = 8.0;
+const THROTTLE_RELEASE_RATE = 25;
 
 // ------------------------------------------------------------------ reverse ----
 // "The reverse should happen almost immediately. Keep the momentum but basically lock the wheels up
@@ -68,7 +98,10 @@ const THROTTLE_RELEASE_RATE = 8.0;
 const REVERSE_ENGAGE_SPEED = 0.8;
 /** Seconds of full lock (brakes + handbrake) before reverse is engaged while still rolling. */
 const REVERSE_LOCK_TIME = 1.10;   // user: the throw into reverse should take ~1-1.5 s, 0.22 s was too fast
-/** Throttle ramp rate while throwing the truck into reverse (THROTTLE_RATE 3.4 = 0.29 s). */
+/** Throttle ramp rate while throwing the truck into reverse. Kept at 9.0/s (0.11 s) — the throw
+ *  sequence has its own measured timing and is deliberately NOT part of the throttle-ramp retune
+ *  (THROTTLE_RATE is now 12/s, so the throw ramp is no longer faster than a plain press; it is the
+ *  same order and the reverse numbers are unchanged). */
 const REVERSE_ENGAGE_RATE = 9.0;
 
 export class Inputs {

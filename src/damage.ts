@@ -116,9 +116,22 @@ export const DAMAGE = {
   // Over-rev: every limiter hit (the fuel cut that bounces the rpm off 7600) adds wear, and
   // sitting above 7000 rpm at full throttle adds heat as well.
   engine: {
-    hitWear: 0.0014,      // per limiter hit  => 7 hits + 1 s of over-rev per 2 s of pinned throttle
+    hitWear: 0.0011,      // per limiter hit  => 7 hits + 1 s of over-rev per 2 s of pinned throttle
                           // in the air = 0.0060/s, so 167 s of it fails the engine (measured; was
                           // 0.0166/s = 61 s before the retune)
+                          // RECALIBRATED for the lighter crank (ENGINE_INERTIA 0.90 -> 0.50, see
+                          // docs/ENGINE-RESPONSE-RESEARCH.md): the limiter's recovery half is a
+                          // TORQUE/J rise, so a 0.50 kg m^2 crank bounces faster — measured 4.7 ->
+                          // 5.9 cuts/s in neutral (10 s pinned, same probe both sides), i.e. 1.26x
+                          // the hits per second of limiter abuse. The cut itself (0.10 s) and its
+                          // amplitude (1,090 rpm, ENGINE_OVERRUN 1.25/s + damping 0.35/s, both
+                          // RATES) do not move, so the over-rev half of the wear is unchanged and
+                          // only the per-hit term has to carry the ratio: 0.0014 / 1.26 = 0.00111 ->
+                          // 0.0011. MEASURED wear per second of pinned throttle at the limiter,
+                          // 10 s in neutral, damage on: 0.00779/s before (0.0014 @ 0.90) ->
+                          // 0.00768/s after (0.0011 @ 0.50) = -1.4 %; the doc's estimate of 0.0010
+                          // assumed a 1.37x bounce ratio and would land 10 % low. Left at 0.0014
+                          // the same second would cost +20 % (measured 0.00934/s).
     revRpm: 7000,         // sustained over-rev starts here (the SAME 0.92 of the redline it was:
                           // 6450 of 7000 before the engine went to a 7600 rpm limiter, 0.921 x
                           // 7600 = 7000 — so the wear model did not move, only the rpm it names)
