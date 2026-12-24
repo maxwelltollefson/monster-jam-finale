@@ -29,6 +29,15 @@
  *   wf          qualified for the World Finals (16-truck field) -> GO TO WORLD FINALS
  *   seasonEnd   final standings, the qualification result, the team offers (ACCEPT / STAY
  *               INDEPENDENT), promotion / relegation copy, NEXT SEASON
+ *   copy        CAREER COPY between two devices (src/careerSync.ts): SEND A COPY publishes this
+ *               device's career as a RETAINED broker message under `mj/career/<CODE>` and shows the
+ *               code to read out; RECEIVE CODE looks a code up and shows a SUMMARY (team, season,
+ *               tier, points, events, titles) before anything happens; only "REPLACE THIS DEVICE'S
+ *               CAREER" writes the save (`localStorage['mj-career-v1']` + the engine's own
+ *               `load()`) and the UI lands on the copied career. The SOURCE device's career is
+ *               never touched: sending is a pure read + one publish. The two controls sit on the
+ *               home screen, the hub and the running event's board, so a career can be copied at
+ *               any point of a season — mid-event included.
  *
  * Rules the screens keep (they are the engine's, spelled out in src/career.ts):
  *   - no restart of an event or a competition, ever;
@@ -70,6 +79,7 @@
  * Debug handle: `window.__CAREER_UI` (the api, plus `screen()` and `contract` for probes).
  */
 import * as C from './career';
+import * as SY from './careerSync';
 import type {
   BracketView, CalendarEvent, CareerTier, CompetitionKind, CompetitionResult, CompetitionRow,
   CompetitionView, EventSummary, Offer, Reveal, SeasonView, StandingRow, TitleRecord,
@@ -132,7 +142,7 @@ export interface CareerUiApi {
 
 type ScreenName =
   | 'home' | 'briefing' | 'intro' | 'hub' | 'board' | 'comp' | 'reveal' | 'compResult'
-  | 'eventResult' | 'wf' | 'seasonEnd';
+  | 'eventResult' | 'wf' | 'seasonEnd' | 'copy';
 
 /** A screen's scrolling body (`b`) and its pinned action strip (`f`). */
 interface ScreenOut { b: string; f: string; }
@@ -309,6 +319,19 @@ function css(): string {
   border-top: 1px solid rgba(255,255,255,.08); }
 #${OVERLAY_ID} .cFootRow { display: flex; gap: 8px; flex-wrap: wrap; }
 #${OVERLAY_ID} .cWipe { border-color: rgba(255,69,58,.4); color: #ff8f88; }
+/* ---- CAREER COPY between devices (src/careerSync.ts) ---- */
+#${OVERLAY_ID} .cCodeRow { display: flex; gap: 8px; align-items: stretch; }
+#${OVERLAY_ID} .cCodeIn { flex: 1 1 auto; min-width: 0; min-height: 46px; padding: 9px 10px; font-size: 18px;
+  letter-spacing: 2px; }
+#${OVERLAY_ID} .cCodeRow .cBtn { flex: 0 0 auto; min-height: 46px; padding: 9px 12px; }
+#${OVERLAY_ID} .cCode { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: clamp(26px, 8.4vw, 38px);
+  font-weight: 900; letter-spacing: 6px; text-align: center; padding: 12px 8px; border-radius: 14px;
+  color: #ffd400; background: rgba(255,212,0,.09); border: 1px solid rgba(255,212,0,.45);
+  user-select: all; -webkit-user-select: all; overflow-wrap: anywhere; line-height: 1.1; }
+#${OVERLAY_ID} .cKV { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 5px 10px; align-items: baseline; }
+#${OVERLAY_ID} .cKV span { font-size: 9.5px; letter-spacing: 1.6px; text-transform: uppercase; opacity: .55;
+  white-space: nowrap; }
+#${OVERLAY_ID} .cKV b { font-size: 13px; font-weight: 800; overflow-wrap: anywhere; }
 /* ---- HOW IT WORKS: the briefing ---- */
 #${OVERLAY_ID} .cHow { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px;
   padding: 10px 12px; border-radius: 12px; cursor: pointer; text-align: left; font: inherit; color: #fff;
@@ -370,6 +393,7 @@ body.mj-career-open #${TAB_ID} { display: none; }
   #${OVERLAY_ID} .cStat b { font-size: 15px; }
   #${OVERLAY_ID} .cRes .big { font-size: 28px; }
   #${OVERLAY_ID} .cChamp { font-size: 20px; }
+  #${OVERLAY_ID} .cCode { font-size: 22px; letter-spacing: 4px; padding: 8px 6px; }
 }
 `;
 }
@@ -481,6 +505,31 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
   let revealTimer = 0;
   let confirmWipe = false;
   let banner: { text: string; kind: 'info' | 'bad' } | null = null;
+
+  // ---- CAREER COPY between devices (src/careerSync.ts): SEND A COPY / RECEIVE CODE ----
+  // `copy` is the whole state of the copy flow; while it is set the overlay shows the copy screen
+  // (one screen, four faces: sending the code, looking a code up, the summary to confirm, and a
+  // failure). Nothing about the player's career is touched until `copyReplace()` runs, and that
+  // only ever writes THIS device.
+  let copy: CopyUi | null = null;
+  let copyTick = 0;
+  let sendSession: SY.SendSession | null = null;
+  let recvDraft = '';
+
+  interface CopyUi {
+    mode: 'send' | 'lookup' | 'summary' | 'fail';
+    /** The 6-char code this screen is about ('' when the player never got that far). */
+    code: string;
+    msg: string;
+    /** send: the summary of THIS device's career; summary: of the career coming in. */
+    summary?: SY.CopySummary;
+    bytes?: number;
+    /** The save text to install (summary mode only — nothing is written before the CONFIRM). */
+    save?: string;
+    broker?: string;
+    ms?: number;
+    at?: number;
+  }
 
   // the HOW IT WORKS briefing: where it returns to ('home' = the start-a-career screen, 'intro' =
   // the first-run interstitial right after the first CONFIRM, 'hub' = re-read from the hub)
@@ -619,6 +668,11 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
     if (!open) return;
     clearRevealTimer();
     busy = false;
+    // the copy flow (and its broker sockets) does not outlive the overlay: a half-typed code, a
+    // summary nobody confirmed and a retained copy still being re-published all stop here
+    stopSend();
+    stopCopyTick();
+    copy = null;
     setClosedFlag(true);               // the player's own exit: a reload stays on the menu
     setAudioHint(false);
     show(false);
@@ -645,6 +699,9 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
   }
 
   function current(): ScreenName {
+    // the copy flow is a screen of its own and exists WITH or WITHOUT a career: a device with no
+    // career receives one, a device with a career sends one (or replaces its own with one)
+    if (copy) return 'copy';
     // the briefing is the one screen that exists WITH or WITHOUT a career: it is the explanation
     // section that opens the career mode, readable before START A CAREER
     if (!hasCareer()) return screen === 'briefing' ? 'briefing' : 'home';
@@ -685,7 +742,8 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
         autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" inputmode="text" />
       <div class="cHint" id="cTeamHint">2–14 characters, uppercase. This is the name on the scoreboard.</div>
       <div class="cLabel">STARTING BODY — a plain shell, no livery</div>
-      <div class="cCards" id="cBodies">${cards}</div>`,
+      <div class="cCards" id="cBodies">${cards}</div>
+      ${recvRow()}`,
       f: `
       <button class="cBtn gold" type="button" data-act="confirmNew" id="cConfirm" ${ok ? '' : 'disabled'}>
         CONFIRM — START SEASON 1</button>
@@ -966,6 +1024,292 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
       t.count > 1 ? ` ×${t.count}` : ''}</span>`).join('')}</div>`;
   }
 
+  // =====================================================================================
+  // CAREER COPY between devices — the SEND / RECEIVE controls and the copy screen
+  // =====================================================================================
+  //
+  // The engine side lives in src/careerSync.ts (code, retained broker message, envelope, install).
+  // Here it is only the screens: a RECEIVE CODE row on the home screen (a device with no career
+  // yet), on the hub, and on the board of an event that is under way (a career can be copied from
+  // ANY point of it — an event in progress is one of the cases, so the control has to be reachable
+  // while the board owns the screen), a SEND A COPY button beside it, and one copy screen with
+  // four faces — the code being sent, a code being looked up, the summary the player CONFIRMS, and
+  // a plain-spoken failure.
+  //
+  // The rules the screens keep:
+  //   - SENDING never changes anything on this device. The control says so and the copy screen
+  //     says so again: nothing is deleted, cleared or marked as sent, and the same career can be
+  //     sent again for a fresh code.
+  //   - RECEIVING shows the summary FIRST and replaces nothing until the player taps
+  //     "REPLACE THIS DEVICE'S CAREER" — and that button is about THIS device, never the other one.
+  //   - a code that is wrong, expired or empty says so in words the player can act on.
+
+  /** "Team · season 3 · Arena Series · 42 pts" — the one-line identity of a career in a copy. */
+  function copyIdentity(sm: SY.CopySummary): string {
+    return `${sm.teamName} · season ${sm.season} · ${sm.tierLabel} · ${sm.points} pts`;
+  }
+
+  /** How long ago a copy was sent, in words a phone screen can hold. */
+  function ageText(ms: number): string {
+    if (!(ms > 0) || ms < 45000) return 'just now';
+    const m = Math.round(ms / 60000);
+    if (m < 60) return `${m} min ago`;
+    const h = Math.round(m / 60);
+    return `${h} h ago`;
+  }
+
+  /** The RECEIVE CODE row: a 46 px input + a 46 px button (the whole row is one tap target each). */
+  function recvRow(): string {
+    const ok = SY.normCodeInput(recvDraft).length === SY.SYNC_CODE_LEN;
+    return `
+      <div class="cLabel">${esc(SY.RECEIVE_TITLE)}</div>
+      <div class="cHint">${esc(SY.RECEIVE_HINT)}</div>
+      <div class="cCodeRow">
+        <input id="cRecvCode" class="cInput cCodeIn" type="text" inputmode="text" maxlength="9"
+          value="${esc(recvDraft)}" placeholder="MJ-XXXXXX" autocapitalize="characters"
+          autocomplete="off" autocorrect="off" spellcheck="false"
+          aria-label="Career copy code from your other device" />
+        <button class="cBtn ${ok ? 'primary' : ''}" type="button" data-act="recvLookup" id="cRecvGo"
+          ${ok ? '' : 'disabled'}>${esc(SY.RECEIVE_LABEL)}</button>
+      </div>`;
+  }
+
+  /** The SEND A COPY control — on the hub and on a running event's board (never without a career). */
+  function sendBlock(): string {
+    return `
+      <div class="cLabel">COPY TO ANOTHER DEVICE</div>
+      <div class="cHint">${esc(SY.SEND_HINT)}</div>
+      <button class="cBtn" type="button" data-act="sendCopy" id="cSendCopy">${esc(SY.SEND_LABEL)}</button>`;
+  }
+
+  /** The status line of the copy screen, repainted in place every second while it is up. */
+  function copyStatusText(): string {
+    const c = copy;
+    if (!c) return '';
+    if (c.mode === 'send') {
+      const s = sendSession;
+      if (!s) return 'The copy link is closed.';
+      if (s.taken()) return 'Your other device has taken the copy — this code is used up.';
+      if (s.acks() > 0) return 'The copy is on the brokers — your other device can enter the code now.';
+      if (s.brokers() > 0) return 'Handing the copy to the brokers…';
+      return 'Connecting to the brokers…';
+    }
+    if (c.mode === 'lookup') {
+      const s = c.at ? Math.round((Date.now() - c.at) / 1000) : 0;
+      return `Asking the brokers for the copy… ${s}s`;
+    }
+    return '';
+  }
+
+  function repaintCopy(): void {
+    const el = document.getElementById('cCopyStatus');
+    if (el && copy) el.textContent = copyStatusText();
+  }
+
+  function startCopyTick(): void {
+    if (copyTick) return;
+    copyTick = window.setInterval(() => repaintCopy(), 1000);
+  }
+
+  function stopCopyTick(): void {
+    if (copyTick) { clearInterval(copyTick); copyTick = 0; }
+  }
+
+  function stopSend(): void {
+    if (sendSession) {
+      try { sendSession.stop(); } catch { /* already closed */ }
+      sendSession = null;
+    }
+  }
+
+  function copyScreen(): ScreenOut {
+    const c = copy;
+    if (!c) return hasCareer() ? hubScreen() : homeScreen();
+
+    if (c.mode === 'send') {
+      const sm = c.summary;
+      return {
+        b: `
+        <div class="cBig">${esc(SY.SEND_LABEL)}</div>
+        ${sm ? `<div class="cNote">Sending a copy of <b>${esc(sm.teamName)}</b> — season ${sm.season} ·
+          ${esc(sm.tierLabel)} · ${sm.points} pts · ${sm.titles} title${sm.titles === 1 ? '' : 's'} ·
+          ${sm.eventsPlayed} of ${sm.eventsTotal} events run.</div>` : ''}
+        <div class="cLabel">COPY CODE — TYPE THIS ON YOUR OTHER DEVICE</div>
+        <div class="cCode" id="cCopyCode">${esc(SY.displayCode(c.code))}</div>
+        <div class="cHint">On the other device: CAREER → RECEIVE CODE → type this code. It works for
+          24 hours, and your other device can enter it more than once while it lasts.</div>
+        <div class="cLine" id="cCopyStatus">${esc(copyStatusText())}</div>
+        <div class="cLine">This device keeps its career — nothing here is deleted, reset or marked as
+          sent. You can send the same career again for a fresh code whenever you like.</div>
+        <div class="cHint">${Math.max(1, Math.round((c.bytes || 0) / 1024))} kB of career data on two public
+          brokers: anything that knows the code can read it, nothing else on the brokers can.</div>`,
+        f: `<button class="cBtn gold" type="button" data-act="copyDone" id="cCopyDone">DONE</button>`,
+      };
+    }
+
+    if (c.mode === 'lookup') {
+      return {
+        b: `
+        <div class="cBig">LOOKING FOR ${esc(SY.displayCode(c.code))}</div>
+        <div class="cHint">Asking the brokers for the copy the other device sent. Nothing has been
+          changed on this device.</div>
+        <div class="cLine" id="cCopyStatus">${esc(copyStatusText())}</div>`,
+        f: `<button class="cBtn" type="button" data-act="copyCancel" id="cCopyCancel">CANCEL</button>`,
+      };
+    }
+
+    if (c.mode === 'summary') {
+      const sm = c.summary as SY.CopySummary;
+      // what is on THIS device right now (it is the only career a replace can lose)
+      const here = safe(() => {
+        const raw = SY.readSave();
+        return raw ? SY.summarizeSave(raw) : null;
+      }, null);
+      const hereLine = here
+        ? `What is on this device now — <b>${esc(here.teamName)}</b>, season ${here.season}, ${here.points} pts,
+           ${here.eventsPlayed} of ${here.eventsTotal} events — will be gone.`
+        : 'This device has no career of its own yet, so nothing is lost.';
+      const titles = sm.titleLabels.length ? ` · ${esc(sm.titleLabels.join(', '))}` : '';
+      return {
+        b: `
+        <div class="cBig">CAREER FOUND — ${esc(SY.displayCode(c.code))}</div>
+        <div class="cKV" id="cCopySummary">
+          <span>TEAM</span><b>${esc(sm.teamName)}</b>
+          <span>SEASON</span><b>${sm.season} · ${esc(sm.tierLabel)}</b>
+          <span>TRUCK</span><b>${esc(sm.truckLine)}</b>
+          <span>POINTS</span><b>${sm.points}</b>
+          <span>EVENTS</span><b>${sm.eventsPlayed} of ${sm.eventsTotal} run${sm.inEvent
+            ? ` · event ${sm.eventsPlayed + 1} is under way${sm.inCompetition ? ', a competition is open' : ''}` : ''}</b>
+          <span>TITLES</span><b>${sm.titles}${titles}</b>
+          <span>SEASONS DONE</span><b>${sm.seasonsDone}</b>
+          <span>SENT</span><b>${esc(ageText(sm.ageMs))} · ${Math.max(1, Math.round((sm.bytes || 0) / 1024))} kB</b>
+        </div>
+        <div class="cLine warn">This ${esc(SY.REPLACE_NOTE)}. ${hereLine}</div>
+        <div class="cHint">Nothing is written until you confirm. Your other device is not touched by
+          this — sending a copy never changes the device it came from.</div>`,
+        f: `
+        <button class="cBtn gold" type="button" data-act="copyReplace" id="cCopyReplace">${esc(SY.REPLACE_LABEL)}</button>
+        <button class="cBtn ghost" type="button" data-act="copyCancel" id="cCopyCancel">${esc(SY.REPLACE_BACK)}</button>`,
+      };
+    }
+
+    // fail
+    return {
+      b: `
+      <div class="cBig">${c.code ? `NO COPY FOR ${esc(SY.displayCode(c.code))}` : 'NO COPY'}</div>
+      <div class="cLine bad" id="cCopyFail">${esc(c.msg)}</div>
+      <div class="cHint">A copy code comes from the other device's career screen: ${esc(SY.SEND_LABEL)}.
+        Nothing on this device has been changed.</div>`,
+      f: `<button class="cBtn gold" type="button" data-act="copyCancel" id="cCopyCancel">BACK</button>`,
+    };
+  }
+
+  // ---- the copy actions ----
+
+  /** SEND A COPY: publish this device's career (retained, both brokers) and show the code. */
+  function startSendCopy(): void {
+    stopSend();
+    const start = safe(() => SY.startSend(() => repaintCopy()), null);
+    if (!start || !start.session) {
+      copy = { mode: 'fail', code: '', msg: (start && start.error) || 'the copy could not be sent from this device' };
+      startCopyTick();
+      render();
+      return;
+    }
+    sendSession = start.session;
+    const sm = safe(() => {
+      const raw = SY.readSave();
+      return raw ? SY.summarizeSave(raw) : null;
+    }, null);
+    copy = {
+      mode: 'send', code: sendSession.code, msg: '', bytes: sendSession.bytes,
+      summary: sm || undefined, at: Date.now(),
+    };
+    startCopyTick();
+    render();
+  }
+
+  /** RECEIVE CODE: look the code up on the brokers, then show what is on it (writes nothing). */
+  async function recvLookup(): Promise<void> {
+    const inp = document.getElementById('cRecvCode') as HTMLInputElement | null;
+    if (inp) recvDraft = inp.value;
+    const code = SY.normCodeInput(recvDraft);
+    recvDraft = code;
+    if (code.length !== SY.SYNC_CODE_LEN) {
+      copy = {
+        mode: 'fail', code: '',
+        msg: `a copy code is ${SY.SYNC_CODE_LEN} letters and numbers — check the code on the other device`,
+      };
+      startCopyTick();
+      render();
+      return;
+    }
+    if (copy && copy.mode === 'lookup') return;        // one lookup at a time
+    copy = { mode: 'lookup', code, msg: '', at: Date.now() };
+    startCopyTick();
+    render();
+    const out = await SY.fetchCopy(code, { onState: () => repaintCopy() });
+    // the player may have cancelled (or closed the overlay) while the brokers were being asked
+    if (!open || !copy || copy.mode !== 'lookup' || copy.code !== code) return;
+    if (out && out.ok && out.summary && out.envelope) {
+      copy = {
+        mode: 'summary', code, msg: '', summary: out.summary, save: out.envelope.save,
+        bytes: out.envelope.bytes, broker: out.broker || '', ms: out.ms || 0, at: Date.now(),
+      };
+      render();
+      return;
+    }
+    copy = { mode: 'fail', code, msg: (out && out.message) || 'no career found for that code', at: Date.now() };
+    render();
+  }
+
+  /**
+   * REPLACE THIS DEVICE'S CAREER — the only write in the whole copy feature, and it writes THIS
+   * device only. The save goes in through the engine's own footer (src/careerSync.installSave:
+   * schema check, localStorage, `career.load()`), then every screen that belonged to the career
+   * that just went away is dropped and the UI lands on the copied career's hub (or its board when
+   * the copied career is mid-event).
+   */
+  function copyReplace(): void {
+    const c = copy;
+    if (!c || c.mode !== 'summary' || !c.save) return;
+    const res = safe(() => SY.installSave(c.save as string), null);
+    if (!res || !res.ok) {
+      copy = { mode: 'fail', code: c.code, msg: (res && res.message) || 'this device would not take that career' };
+      render();
+      return;
+    }
+    // the copy is now this device's career: clear the retained topic so the code stops working and
+    // nothing of the career is left sitting on a public broker
+    void SY.ackCopy(c.code);
+    const sm = c.summary as SY.CopySummary;
+    clearRevealTimer();
+    stopCopyTick();
+    busy = false;
+    comp = null; reveal = null; lastResult = null; lastSummary = null; lastSeason = { summary: null };
+    lastDamage = null; runNote = '';
+    confirmWipe = false;
+    teamDraft = 'INDEPENDENT';
+    recvDraft = '';
+    copy = null;
+    screen = null;                     // derive(): the hub, or the board of an event under way
+    banner = {
+      text: `career copied to this device — ${copyIdentity(sm)}`
+        + (sm.inEvent ? ' (mid-event: the board picks it up where it left off)' : ''),
+      kind: 'info',
+    };
+    render();
+  }
+
+  /** Leave the copy flow: stop the sockets, drop the screen, land on the hub (or the home screen). */
+  function leaveCopy(keepSend = false): void {
+    if (!keepSend) stopSend();
+    stopCopyTick();
+    copy = null;
+    screen = hasCareer() ? null : 'home';
+    render();
+  }
+
   function hubScreen(): ScreenOut {
     const sv = safe(() => C.seasonView(), null);
     if (!sv) return homeScreen();
@@ -1039,6 +1383,8 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
         ${sv.released} release${sv.released === 1 ? '' : 's'} ·
         ${sv.defending ? 'defending World Finals champion' : 'not defending a title'}</div>
       ${streakLine}
+      ${sendBlock()}
+      ${recvRow()}
       <button class="cHow" type="button" data-act="briefing" data-from="hub" id="cHowHub"
         aria-label="How career mode works — read the briefing again">
         <span class="cHowTxt">
@@ -1132,7 +1478,8 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
       <div class="cDays">${blocks.join('')}</div>
       <div class="cHint">Running order, scores and points land here the moment you run a competition.
         Nothing about a track or a rival's score is shown before then.</div>
-      ${dmgLine}`,
+      ${dmgLine}
+      ${ev.complete ? '' : `${sendBlock()}${recvRow()}`}`,
       f: `
       <button class="cBtn gold" type="button" data-act="${ctaAct}">${esc(cta)}</button>
       <button class="cBtn ghost" type="button" data-act="toBoard">EVENT BOARD</button>`,
@@ -1629,11 +1976,12 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
     const titles: Record<ScreenName, string> = {
       home: 'CAREER', briefing: 'HOW IT WORKS', intro: 'SEASON 1', hub: 'CAREER', board: 'EVENT',
       comp: 'COMPETITION', reveal: 'SCORES COMING IN', compResult: 'RESULT',
-      eventResult: 'EVENT RESULT', wf: 'WORLD FINALS', seasonEnd: 'SEASON END',
+      eventResult: 'EVENT RESULT', wf: 'WORLD FINALS', seasonEnd: 'SEASON END', copy: 'CAREER COPY',
     };
     const t = titleEl();
     if (t) t.textContent = titles[name];
-    const out: ScreenOut = name === 'home' ? homeScreen()
+    const out: ScreenOut = name === 'copy' ? copyScreen()
+      : name === 'home' ? homeScreen()
       : name === 'briefing' ? briefingScreen()
         : name === 'intro' ? introScreen()
           : name === 'hub' ? hubScreen()
@@ -2016,6 +2364,9 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
    */
   function onCareerWipe(): void {
     clearRevealTimer();
+    stopSend();
+    stopCopyTick();
+    copy = null;
     busy = false;
     comp = null; reveal = null; lastResult = null; lastSummary = null; lastSeason = { summary: null };
     lastDamage = null; runNote = '';
@@ -2125,6 +2476,12 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
       case 'wipeAsk': confirmWipe = true; render(); break;
       case 'wipeNo': confirmWipe = false; render(); break;
       case 'wipeYes': wipeCareer(); break;
+      // ---- career copy (src/careerSync.ts) ----
+      case 'sendCopy': startSendCopy(); break;
+      case 'recvLookup': void recvLookup(); break;
+      case 'copyReplace': copyReplace(); break;
+      case 'copyDone': leaveCopy(true); break;
+      case 'copyCancel': leaveCopy(false); break;
       default: break;
     }
   });
@@ -2132,7 +2489,26 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
   // the team-name field: uppercase as it is typed, and the CONFIRM button follows its length
   overlay.addEventListener('input', (ev) => {
     const t = ev.target as HTMLInputElement | null;
-    if (!t || t.id !== 'cTeam') return;
+    if (!t) return;
+    // the COPY CODE field: uppercase as it is typed, and RECEIVE lights up on a full code. A paste
+    // of "MJ-9KQ4RT" is accepted as it is (`normCodeInput` drops the prefix).
+    if (t.id === 'cRecvCode') {
+      const up = t.value.toUpperCase();
+      if (up !== t.value) {
+        const pos = t.selectionStart;
+        t.value = up;
+        try { t.setSelectionRange(pos, pos); } catch { /* ignore */ }
+      }
+      recvDraft = t.value;
+      const ready = SY.normCodeInput(recvDraft).length === SY.SYNC_CODE_LEN;
+      const btn = document.getElementById('cRecvGo') as HTMLButtonElement | null;
+      if (btn) {
+        btn.disabled = !ready;
+        btn.classList.toggle('primary', ready);
+      }
+      return;
+    }
+    if (t.id !== 'cTeam') return;
     const up = t.value.toUpperCase();
     if (up !== t.value) {
       const pos = t.selectionStart;
@@ -2155,6 +2531,7 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
     const e = ev as KeyboardEvent;
     const t = e.target as HTMLInputElement | null;
     if (e.key === 'Enter' && t && t.id === 'cTeam') { e.preventDefault(); startCareer(); }
+    if (e.key === 'Enter' && t && t.id === 'cRecvCode') { e.preventDefault(); void recvLookup(); }
     if (e.key === 'Escape') { e.preventDefault(); api_close(); }
   });
 
@@ -2164,12 +2541,23 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
     isOpen: () => open && !overlay.classList.contains('hidden'),
     refresh,
     screen: () => current(),
+    /** The copy flow's state (null when the career screens are showing) — for probes and tests. */
+    copy: () => (copy ? {
+      mode: copy.mode, code: copy.code, msg: copy.msg,
+      summary: copy.summary || null, save: copy.save ? copy.save.length : 0,
+      broker: copy.broker || '', ms: copy.ms || 0,
+      send: sendSession ? { code: sendSession.code, brokers: sendSession.brokers(), acks: sendSession.acks(), rounds: sendSession.rounds(), bytes: sendSession.bytes } : null,
+    } : null),
     contract: {
       hooks: ['runCompetition(kind, ctx)', 'loadTrack(trackId, trackName)', 'onClose()'],
       ctx: ['day', 'round?', 'trackId', 'trackName', 'playerPos', 'field'],
       result: ['score?', 'won?', 'timeMs?', 'damage?', 'dnf?', 'note?'],
       save: C.SAVE_KEY,
       damageForced: C.careerDamageForced,
+      copy: {
+        topic: `${SY.SYNC_TOPIC_ROOT}/<CODE>`, codeLen: SY.SYNC_CODE_LEN, ttlMs: SY.SYNC_TTL_MS,
+        brokers: SY.SYNC_BROKERS, retained: true, ack: 'empty retained payload',
+      },
     },
   };
 
