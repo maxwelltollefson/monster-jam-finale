@@ -1,9 +1,18 @@
 /**
  * World sound buffers: the stadium crowd, and the PA / stadium-noise stingers.
  *
- * Everything here is GENERATED IN CODE (like the reverb impulse in `audio.ts`), not decoded from a
- * file, so there is no asset to fetch, no decode on the critical path, and the whole set is
- * bit-deterministic — which is what makes an offline A/B render measure the thing under test.
+ * THE CROWD IS A REAL RECORDING; THE SYNTHESIS BELOW IS ITS OFFLINE FALLBACK
+ * -------------------------------------------------------------------------
+ * The PA / tyre / suspension / crush sounds here are still generated in code (like the reverb
+ * impulse in `audio.ts`), and that is right for them: they are short, deterministic and there is
+ * no asset to fetch. The CROWD is not: a synthesised crowd (noise through gliding formants) never
+ * stopped sounding like surf, so the six crowd roles — `CROWD_ROLES` below — are played from real
+ * CC0 recordings in `public/audio/crowd/` (credits, licences and every measured number in
+ * `public/audio/crowd/CREDITS.md` and `public/audio/NOTES.md`).
+ *
+ * The recipes in this file stay as the FALLBACK: `loadCrowdBank()` in `audioSamples.ts` never
+ * throws, and every role it could not fetch or decode is still cooked here, so a missing asset or
+ * a phone on a dead link can only cost the recording — never the crowd, and never silence.
  *
  * WHY BUFFERS AND NOT NODES
  * -------------------------
@@ -12,13 +21,13 @@
  * stay near 50 on an iPhone, and its envelopes fight over the same AudioParams the moment two
  * reactions overlap (the "pumping" the brief warned about).
  *
- * Instead each sound is baked once into one mono AudioBuffer, INCLUDING its envelope, its formant
- * movement and its internal chorus. A reaction is then one `AudioBufferSourceNode` + one
+ * Instead each sound is ONE mono AudioBuffer, INCLUDING its envelope and (in the synth fallback)
+ * its formant movement and internal chorus. A reaction is then one `AudioBufferSourceNode` + one
  * `GainNode` — the same transient-voice shape the impact / exhaust-pop one-shots already use — and
  * the two loop beds (murmur, swell) are one source + one gain each. Total permanent cost: 4 nodes.
  *
- * HOW A CROWD IS SYNTHESISED
- * --------------------------
+ * HOW THE FALLBACK CROWD IS SYNTHESISED
+ * -------------------------------------
  * A stadium crowd is not a noise swell. It is thousands of incoherent voices, each a buzzy source
  * through vowel formants, summed until the individual pitch is gone and only the formant REGION
  * survives. So: independent white-noise sources (one per band — that incoherence is what makes it
@@ -29,6 +38,22 @@
  * PA stingers are the honest substitute for a synthesised announcer voice — see `NOTES.md`
  * ("the announcer") for the measurement that rejected the formant voice.
  */
+
+/**
+ * The crowd roles a real recording can supply. `audioSamples.loadCrowdBank()` fetches one file
+ * per role from `public/audio/crowd/`; anything it cannot supply is baked here instead.
+ *
+ *   murmur   the ambient bed under a run (stadium ambience, loops)
+ *   swell    the same crowd when it is interested — the bed the air-time swell brings up (loops)
+ *   gasp     a collective gasp (a save, a big moment going wrong)
+ *   ohhh     the deflated "ohhh" (the truck ends up on its lid)
+ *   roar     the house coming off its seats, ~2.4 s
+ *   roarBig  the biggest one, ~3.4 s — flips and monster air
+ */
+export type CrowdRole = 'murmur' | 'swell' | 'gasp' | 'ohhh' | 'roar' | 'roarBig';
+
+/** Every role a recording can replace (the rest of `WorldBank` is always synthesised). */
+export const CROWD_ROLES: CrowdRole[] = ['murmur', 'swell', 'gasp', 'ohhh', 'roar', 'roarBig'];
 
 /** Smooth 0..1 random walk source (seeded, so every render is identical). */
 function makeRng(seed: number): () => number {
@@ -747,7 +772,14 @@ export interface WorldBank {
   crunch: Float32Array;
 }
 
-/** Every sound's recipe, so a caller can bake ONE sound on demand instead of the whole bank. */
+/**
+ * Every sound's recipe, so a caller can bake ONE sound on demand instead of the whole bank.
+ *
+ * For the six `CROWD_ROLES` this is the FALLBACK path: `audio.ts` asks
+ * `audioSamples.loadCrowdBank()` for a real recording first and only bakes here when that role
+ * could not be fetched or decoded. Everything else (PA stingers, tyres, suspension, crush) is
+ * always baked from here.
+ */
 export const WORLD_RECIPES: { [K in keyof WorldBank]: (sr: number) => Float32Array } = {
   murmur: (sr) => bakeMurmur(sr),
   swell: (sr) => bakeSwell(sr),

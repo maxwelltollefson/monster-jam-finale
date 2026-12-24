@@ -31,6 +31,7 @@
  */
 
 import { TRUCK } from './truck';
+import { CROWD_ROLES, CrowdRole } from './audioWorld';
 
 export interface SampleBandSpec {
   /** Band label (also the file stem: `band-<name>.wav`). */
@@ -295,5 +296,169 @@ export async function loadSampleBank(
     };
   } catch (e: any) {
     return { bank: null, reason: 'load failed: ' + (e?.message || e), decoded: 0 };
+  }
+}
+
+// ------------------------------------------------------------------ crowd recordings ---
+
+/**
+ * The CROWD bank: six real CC0 crowd recordings, one per `CrowdRole`.
+ *
+ * This is the same shape as the engine's bank above — fetch, `decodeAudioData`, never throw — but
+ * the contract is deliberately weaker, because the crowd has a working fallback: `audioWorld.ts`
+ * still synthesises every one of these six sounds, so a role that cannot be fetched or decoded is
+ * simply left out of `buffers` and the caller bakes that role instead. Nothing here can make the
+ * game silent or the crowd absent; the worst case is the old synthesised crowd for one role.
+ *
+ * The files are small on purpose: this ships as a PWA and a phone downloads it. Beds are 22.05 kHz
+ * mono MP3 (a stadium crowd has nothing above ~4 kHz; half rate halves the file AND the decoded
+ * AudioBuffer it keeps in RAM), the four reactions are 44.1 kHz mono MP3. Total ~237 KB.
+ */
+export interface CrowdSampleSpec {
+  role: CrowdRole;
+  /** File name inside the crowd directory. */
+  file: string;
+  /**
+   * Level trim the bake measured so this recording is as loud in the mix as the synthesised
+   * buffer it replaces (1 = as baked). Audible-loudness matching, not peak matching — see
+   * `public/audio/crowd/CREDITS.md`.
+   */
+  gain: number;
+}
+
+/** The shipped set (source of truth at runtime is `public/audio/crowd/crowd.json`). */
+export const DEFAULT_CROWD: CrowdSampleSpec[] = [
+  { role: 'murmur', file: 'murmur.mp3', gain: 1.052 },
+  { role: 'swell', file: 'swell.mp3', gain: 1.051 },
+  { role: 'gasp', file: 'gasp.mp3', gain: 1.699 },
+  { role: 'ohhh', file: 'ohhh.mp3', gain: 1.499 },
+  { role: 'roar', file: 'roar.mp3', gain: 1.208 },
+  { role: 'roarBig', file: 'roarBig.mp3', gain: 1.169 },
+];
+
+export interface CrowdBankLoad {
+  /** Decoded recordings, keyed by role. Missing role = fall back to the synth bake for it. */
+  buffers: { [role: string]: AudioBuffer };
+  /** Per-role level trim (1 = as baked). */
+  trim: { [role: string]: number };
+  /** Human-readable outcome for the debug overlay / headless harness. */
+  reason: string;
+  /** How many roles decoded. */
+  decoded: number;
+  /** Bytes of audio fetched (for the download-cost report). */
+  bytes: number;
+}
+
+function isCrowdRole(v: any): v is CrowdRole {
+  return typeof v === 'string' && (CROWD_ROLES as string[]).indexOf(v) >= 0;
+}
+
+/**
+ * Fetch + decode the crowd recordings. NEVER throws, NEVER rejects.
+ *
+ * `crowd.json` is optional (DEFAULT_CROWD is the fallback list, exactly like bank.json for the
+ * engine bands), and each role is independent: a 404 or a decode error on one file costs that one
+ * role, which the caller then bakes.
+ *
+ * @param baseUrl directory holding crowd.json and the MP3s (default `audio/crowd/`)
+ */
+export async function loadCrowdBank(
+  ctx: BaseAudioContext,
+  baseUrl?: string,
+  onProgress?: (loaded: number, total: number) => void,
+): Promise<CrowdBankLoad> {
+  const empty = (reason: string, bytes = 0): CrowdBankLoad => ({
+    buffers: {}, trim: {}, reason, decoded: 0, bytes,
+  });
+  let dir = baseUrl;
+  if (!dir) {
+    try { dir = new URL('audio/crowd/', document.baseURI).href; } catch { dir = 'audio/crowd/'; }
+  }
+  if (!dir.endsWith('/')) dir += '/';
+
+  try {
+    // 1. the manifest (optional: DEFAULT_CROWD is the fallback list)
+    let specs: CrowdSampleSpec[] = DEFAULT_CROWD;
+    try {
+      const r = await fetch(dir + 'crowd.json', { cache: 'force-cache' });
+      if (r.ok) {
+        const j: any = await r.json();
+        if (j && Array.isArray(j.roles) && j.roles.length) {
+          const parsed: CrowdSampleSpec[] = [];
+          for (const e of j.roles) {
+            if (e && isCrowdRole(e.role) && typeof e.file === 'string' && e.file) {
+              const g = typeof e.gain === 'number' && e.gain > 0 && e.gain < 8 ? e.gain : 1;
+              parsed.push({ role: e.role, file: e.file, gain: g });
+            }
+          }
+          if (parsed.length) specs = parsed;
+        }
+      }
+    } catch { /* fall back to DEFAULT_CROWD */ }
+
+    // 2. the recordings, one at a time — a phone on a slow link gets the beds first
+    // Decode at a reduced rate when the caller's context is higher: the crowd has nothing above
+    // ~4 kHz, `decodeAudioData` resamples to the DECODING context's rate, and a 24 kHz buffer is
+    // half the RAM of a 48 kHz one (24 s of crowd = 2.3 MB instead of 4.6 MB). The browser
+    // band-limited resamples it on playback, exactly like the synth buffers baked at sr/2.4.
+    let decodeCtx: BaseAudioContext = ctx;
+    try {
+      if (ctx.sampleRate > 24000 && typeof OfflineAudioContext !== 'undefined') {
+        decodeCtx = new OfflineAudioContext(1, 1, 24000);
+      }
+    } catch { decodeCtx = ctx; }
+    const buffers: { [role: string]: AudioBuffer } = {};
+    const trim: { [role: string]: number } = {};
+    let bytes = 0;
+    let lastErr = '';
+
+    /**
+     * Fetch + decode one file. `decodeAudioData` DETACHES the ArrayBuffer it is handed, so the
+     * size has to be read first and a retry has to re-fetch; if the reduced-rate decode context
+     * turns out not to work here, this drops back to the caller's context for every later file.
+     */
+    const fetchDecode = async (spec: CrowdSampleSpec): Promise<{ buf: AudioBuffer; size: number }> => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const res = await fetch(dir + spec.file);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const raw = await res.arrayBuffer();
+        if (!raw || raw.byteLength < 64) throw new Error('empty');
+        const size = raw.byteLength;
+        try {
+          return { buf: await decodeBuffer(decodeCtx, raw), size };
+        } catch (e) {
+          if (decodeCtx === ctx || attempt > 0) throw e;
+          decodeCtx = ctx;                 // the low-rate context does not work here
+        }
+      }
+      throw new Error('decode failed');
+    };
+
+    for (const s of specs) {
+      try {
+        const { buf, size } = await fetchDecode(s);
+        if (!buf || buf.length < 256) { lastErr = `${s.file}: decoded too short`; continue; }
+        buffers[s.role] = buf;
+        trim[s.role] = s.gain;
+        bytes += size;
+        if (onProgress) onProgress(Object.keys(buffers).length, specs.length);
+      } catch (e: any) {
+        lastErr = `${s.file}: ${e?.message || e}`;
+      }
+    }
+
+    const n = Object.keys(buffers).length;
+    if (n === 0) {
+      return empty('no crowd recordings decoded' + (lastErr ? ' (' + lastErr + ')' : ''));
+    }
+    return {
+      buffers,
+      trim,
+      reason: n === specs.length ? 'ok' : `partial: ${n}/${specs.length}${lastErr ? ' (' + lastErr + ')' : ''}`,
+      decoded: n,
+      bytes,
+    };
+  } catch (e: any) {
+    return empty('load failed: ' + (e?.message || e));
   }
 }

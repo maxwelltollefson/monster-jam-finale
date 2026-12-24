@@ -78,7 +78,7 @@ import {
   NativeEngine, WorkletEngine, loadEngineWorklet, makeEngineWorkletNode, V8_CROSS, blowerHz,
   EngineVoice, EngineSpec,
 } from './audioEngine';
-import { SampleBank, loadSampleBank } from './audioSamples';
+import { SampleBank, loadSampleBank, loadCrowdBank, CrowdBankLoad } from './audioSamples';
 import { WORLD_RECIPES, crowdRate, WorldBank } from './audioWorld';
 import { TRUCK } from './truck';
 
@@ -214,6 +214,15 @@ export interface AudioDebug extends UnlockDebug {
   /** World buffers baked so far, and their names. */
   worldBuffers: number;
   worldBufferNames: string[];
+  // ---- the real crowd recordings (public/audio/crowd/) ----
+  /** Outcome of the crowd-recording load ('ok' | 'partial: n/m (...)' | 'loading' | 'not attempted'). */
+  crowdSamples: string;
+  /** Crowd roles served by a real recording (0 = every role fell back to the synth bake). */
+  crowdRoles: number;
+  /** Bytes of crowd audio fetched (the download cost of the crowd). */
+  crowdBytes: number;
+  /** World voices / beds served by a real recording instead of a synth bake since boot. */
+  crowdHits: number;
   // ---- page lifecycle (the tab hidden / the iPhone app minimised) ----
   /** True while the context is parked because the page went away (suspendForHide). */
   pageHidden: boolean;
@@ -625,6 +634,21 @@ export class EngineAudio {
   // ---- world layer: crowd, PA, tyre surface, suspension (buffers from src/audioWorld.ts) ----
   /** Baked AudioBuffers, keyed by recipe name. Baked lazily on FIRST USE, never at boot. */
   private worldBuf: { [k: string]: AudioBuffer } = {};
+  /**
+   * The REAL crowd recordings (public/audio/crowd/*.mp3), keyed by role, once they have decoded.
+   * `worldBuffer()` hands these out in place of the synth bake; any role missing here is still
+   * synthesised, so a dead link can never leave the crowd silent.
+   */
+  private crowdReal: { [k: string]: AudioBuffer } = {};
+  /** Per-role level trim shipped with the recordings (only set for roles with a real buffer). */
+  private crowdTrim: { [k: string]: number } = {};
+  /** One-shot load of the crowd bank; kept so a second caller awaits the same fetch. */
+  private crowdLoad: Promise<CrowdBankLoad> | null = null;
+  private crowdSampleReason = 'not attempted';
+  private crowdSampleRoles = 0;
+  private crowdSampleBytes = 0;
+  /** How many world voices / bed buffers were served by a real recording instead of a bake. */
+  private crowdSampleHits = 0;
   /** Total ms spent baking world buffers so far (reported by debug()). */
   private worldBakeMs = 0;
   /** Transient world voices (crowd reactions, PA stingers, clunks, crunches) fired since boot. */
@@ -1343,10 +1367,13 @@ export class EngineAudio {
     this.windBp.connect(this.windGain);
     this.windGain.connect(this.engBus);
 
-    // ---- crowd: the two looping beds (murmur + voices) are built on the first run ----
-    // (buildCrowdBed: two AudioBufferSourceNodes + two Gains. The old noise-swell crowd was 3
-    //  nodes and could only swell; this is 4 and can murmur, rise, and hand off to baked
-    //  reactions — see src/audioWorld.ts for why the reactions are buffers and not filter chains.)
+    // ---- crowd: the two looping beds (murmur + swell) are built on the first run ----
+    // (buildCrowdBed: two AudioBufferSourceNodes + two Gains, from the real crowd recordings in
+    //  public/audio/crowd/ — see src/audioWorld.ts for why a reaction is a buffer and not a
+    //  filter chain). The recordings start fetching HERE, inside the unlock gesture, so they are
+    //  decoded long before the first countdown frame wires the beds; anything that has not landed
+    //  by then (or ever) is the synth bake from audioWorld.ts.
+    void this.ensureCrowdSamples(ctx);
 
     // the camera mix the graph starts in (exterior: chase is the default camera)
     this.applyCamera(this.camKind, ctx.currentTime, 0);
@@ -1913,17 +1940,28 @@ export class EngineAudio {
   // ------------------------------------------------------------------ world layer ---
 
   /**
-   * Bake (once) and cache the AudioBuffer for a world sound. Lazily, on FIRST USE: the crowd beds
-   * are baked when a run starts, a PA stinger the first time that call fires, so nothing is baked
-   * inside the unlock gesture and no single frame pays more than one buffer (measured per-buffer
-   * bake times are in `public/audio/NOTES.md`; the whole bank is ~120 ms, the worst single sound
-   * 31 ms).
+   * The AudioBuffer for a world sound: the REAL recording when one has been loaded for this role,
+   * otherwise the synth bake, cached. Lazily, on FIRST USE: the crowd beds are resolved when a run
+   * starts, a PA stinger the first time that call fires, so nothing is baked inside the unlock
+   * gesture and no single frame pays more than one buffer (measured per-buffer bake times are in
+   * `public/audio/NOTES.md`; the whole synth bank is ~120 ms, the worst single sound 31 ms — and a
+   * role served by a recording costs 0 ms, the decode already happened).
+   *
+   * A real buffer is used as-is, no copy, and is cached in the same map so `debug().worldBuffers`
+   * still lists what is live.
    */
   private worldBuffer(kind: keyof WorldBank): AudioBuffer | null {
     const ctx = this.graphCtx;
     if (!ctx) return null;
     const cached = this.worldBuf[kind];
     if (cached) return cached;
+    const real = this.crowdReal[kind as string];
+    if (real) {
+      // a real crowd recording: nothing to bake, and the trim was measured at bake time
+      this.worldBuf[kind] = real;
+      this.crowdSampleHits++;
+      return real;
+    }
     const rate = crowdRate(ctx.sampleRate);
     const t0 = typeof performance === 'undefined' ? 0 : performance.now();
     const data = WORLD_RECIPES[kind](rate);
@@ -1932,6 +1970,82 @@ export class EngineAudio {
     this.worldBuf[kind] = buf;
     if (t0) this.worldBakeMs += performance.now() - t0;
     return buf;
+  }
+
+  /**
+   * A role's level trim: 1 for a synthesised buffer (baked and peak-normalised here, so the gains
+   * in CROWD_TIERS are already in its units), or the trim the crowd bake measured for a real
+   * recording so it is as loud in the mix as the synth buffer it replaces.
+   */
+  private crowdGain(kind: string, gain: number): number {
+    const t = this.crowdTrim[kind];
+    return t === undefined ? gain : gain * t;
+  }
+
+  /**
+   * Fetch + decode the real crowd recordings and swap them in (once; safe to call repeatedly).
+   *
+   * NEVER rejects: `loadCrowdBank` resolves with whatever it could decode, so on a dead link this
+   * resolves with nothing and every crowd role keeps playing the synth bake from audioWorld.ts.
+   * A role that arrives late replaces a buffer that was already baked for it (the cache entry is
+   * dropped), and the two looping beds are rebuilt on the recordings if they were already wired.
+   */
+  private ensureCrowdSamples(ctx: BaseAudioContext, baseUrl?: string): Promise<CrowdBankLoad> {
+    if (this.crowdLoad) return this.crowdLoad;
+    this.crowdSampleReason = 'loading';
+    this.crowdLoad = loadCrowdBank(ctx, baseUrl).then((res) => {
+      this.crowdSampleReason = res.reason;
+      this.crowdSampleRoles = res.decoded;
+      this.crowdSampleBytes = res.bytes;
+      const roles = Object.keys(res.buffers);
+      for (const r of roles) {
+        this.crowdReal[r] = res.buffers[r];
+        this.crowdTrim[r] = res.trim[r] === undefined ? 1 : res.trim[r];
+        delete this.worldBuf[r];              // the synth bake for this role is now stale
+      }
+      if (roles.length && this.bedBuilt) this.rebuildCrowdBed();
+      this.publishDebug();
+      return res;
+    });
+    return this.crowdLoad;
+  }
+
+  /**
+   * Swap the two looping beds onto the real recordings once they land.
+   *
+   * An AudioBufferSourceNode's buffer cannot be reassigned after `start()`, so the bed is rewired:
+   * 4 nodes created, 4 retired — the persistent count does not move, and it happens once, before
+   * the first run is live (the beds are wired on the first countdown frame and the fetch starts
+   * when the graph is built).
+   */
+  private rebuildCrowdBed(): void {
+    const ctx = this.graphCtx;
+    if (!ctx || !this.bedBuilt || !this.engBus) return;
+    const murmur = this.worldBuffer('murmur');
+    const swell = this.worldBuffer('swell');
+    if (!murmur || !swell) return;
+    const t = ctx.currentTime;
+    try { this.murmurSrc.stop(); } catch { /* already stopped */ }
+    try { this.swellSrc.stop(); } catch { /* already stopped */ }
+    try { this.murmurGain.disconnect(); } catch { /* ignore */ }
+    try { this.swellGain.disconnect(); } catch { /* ignore */ }
+    this.retiredNodes += 4;
+    this.murmurSrc = ctx.createBufferSource();
+    this.murmurSrc.buffer = murmur;
+    this.murmurSrc.loop = true;
+    this.murmurGain = ctx.createGain();
+    this.murmurGain.gain.value = 0;
+    this.murmurSrc.connect(this.murmurGain);
+    this.murmurGain.connect(this.engBus);
+    this.murmurSrc.start(t, 0);
+    this.swellSrc = ctx.createBufferSource();
+    this.swellSrc.buffer = swell;
+    this.swellSrc.loop = true;
+    this.swellGain = ctx.createGain();
+    this.swellGain.gain.value = 0;
+    this.swellSrc.connect(this.swellGain);
+    this.swellGain.connect(this.engBus);
+    this.swellSrc.start(t, murmur.duration % swell.duration);
   }
 
   /** Build the two looping crowd beds (built once, on the first run, never at boot). */
@@ -1995,7 +2109,7 @@ export class EngineAudio {
     src.buffer = buf;
     src.playbackRate.value = rate;
     const g = ctx.createGain();
-    g.gain.value = gain;
+    g.gain.value = this.crowdGain(kind as string, gain);
     src.connect(g);
     g.connect(this.engBus);
     src.start(t);
@@ -2152,8 +2266,8 @@ export class EngineAudio {
     if (this.bedBuilt) {
       // two to three setTargetAtTime calls a frame, 0.35-0.6 s time constants: a slow envelope
       const tc = this.runLive ? 0.42 : 0.65;
-      this.murmurGain.gain.setTargetAtTime(0.120 * this.crowdTarget, t, tc);
-      this.swellGain.gain.setTargetAtTime(0.135 * this.swellTarget, t, 0.30);
+      this.murmurGain.gain.setTargetAtTime(this.crowdGain('murmur', 0.120) * this.crowdTarget, t, tc);
+      this.swellGain.gain.setTargetAtTime(this.crowdGain('swell', 0.135) * this.swellTarget, t, 0.30);
       // the murmur bed breathes a little with the truck's speed (a stadium leans in)
       this.murmurSrc.playbackRate.setTargetAtTime(0.94 + 0.10 * clamp01(sp / 25) + 0.12 * this.crowdBoost, t, 0.6);
     }
@@ -2575,7 +2689,7 @@ export class EngineAudio {
    */
   async prepareOffline(
     ctx: OfflineAudioContext,
-    opts: { worklet?: boolean; samples?: boolean; workletUrl?: string } = {},
+    opts: { worklet?: boolean; samples?: boolean; workletUrl?: string; crowdSamples?: boolean; crowdBaseUrl?: string } = {},
   ): Promise<string> {
     this.buildGraph(ctx);
     let why = '';
@@ -2619,6 +2733,17 @@ export class EngineAudio {
     } else {
       this.sampleReason = 'skipped by harness';
       why += ' samples:skipped';
+    }
+    // The crowd recordings: awaited here (not fired and forgotten) so an offline render measures
+    // the same buffers the game plays. `crowdSamples: false` renders the synth fallback instead —
+    // that is how the fallback path is measured.
+    if (opts.crowdSamples !== false) {
+      const crow = await this.ensureCrowdSamples(ctx, opts.crowdBaseUrl);
+      why += ' crowd:' + crow.reason;
+    } else {
+      this.crowdSampleReason = 'skipped by harness';
+      this.crowdLoad = Promise.resolve({ buffers: {}, trim: {}, reason: 'skipped by harness', decoded: 0, bytes: 0 });
+      why += ' crowd:skipped';
     }
     this.applyCamera(this.camKind, ctx.currentTime, 0);
     this.publishDebug();
@@ -2725,6 +2850,10 @@ export class EngineAudio {
       peerNodes: this.peerVoice ? this.peerNodes : 0,
       worldBuffers: Object.keys(this.worldBuf).length,
       worldBufferNames: Object.keys(this.worldBuf),
+      crowdSamples: this.crowdSampleReason,
+      crowdRoles: this.crowdSampleRoles,
+      crowdBytes: this.crowdSampleBytes,
+      crowdHits: this.crowdSampleHits,
       pageHidden: this.pageHidden,
       masterParked: this.masterParked,
       pageSuspends: this.pageSuspends,
@@ -2763,6 +2892,15 @@ export class EngineAudio {
       worldSay: (kind: keyof WorldBank, gain = 0.2, when = 0, rate = 1) => this.worldVoice(kind, gain, when, rate),
       /** Verification only: build the crowd beds now (normally done when a run goes green). */
       buildBeds: () => { if (this.graphCtx) this.buildCrowdBed(this.graphCtx); },
+      /**
+       * Verification only: fetch + decode the real crowd recordings by hand (the graph does this
+       * itself when it is built) and report what landed. Resolves, never rejects.
+       */
+      loadCrowd: (baseUrl?: string) => {
+        const ctx = this.graphCtx ?? this.unlock.ctx;
+        if (!ctx) return Promise.resolve({ buffers: {}, trim: {}, reason: 'no context yet', decoded: 0, bytes: 0 });
+        return this.ensureCrowdSamples(ctx, baseUrl);
+      },
       /** Duck the exhaust crackle (0..1) — only meaningful on the worklet backend. */
       popGain: (v: number) => {
         this.popUserTrim = clamp01(v);

@@ -7,12 +7,17 @@
 | `engine-worklet.js` | AudioWorklet firing-order combustion-pulse engine — blown, cammed big-block: race-cam idle chop + misfires, event-driven exhaust pops/crackle, rpm-tracking header formants, soft bouncing fuel-cut rev limiter (mono, mixed by the page) | MIT (this project) |
 | `samples/band-*.wav` | five looping rpm-band cuts of **real** big-block / monster-truck / supercharged V8 exhaust, 1.5–1.7 s each, mono 16-bit 44.1 kHz, 708 KB total | **CC0 1.0** (source recordings, see the table below) |
 | `samples/bank.json` | the bank manifest: per-band `refRpm` (the rpm that band plays at playbackRate 1.0) + the measured loop/spectral stats the bake produced | MIT (this project) |
+| `crowd/*.mp3` | six **real** crowd recordings — `murmur`, `swell` (the two looping beds), `gasp`, `ohhh`, `roar`, `roarBig` — mono MP3, 24 kHz-decoded, 236,825 bytes total | **CC0 1.0** (see `crowd/CREDITS.md`) |
+| `crowd/crowd.json` | the crowd manifest: per-role file, level trim, and the measured RMS / crest / band / loop-seam stats | MIT (this project) |
+| `crowd/CREDITS.md` | the crowd's provenance: author, source URL, licence, the exact cut and every edit per file | — |
 | `CREDITS.md` | this file — provenance, licences, design notes | — |
 | `NOTES.md` | research pass + camera-mix design + every measured number from the supercharger / engine-level / camera-mode pass | MIT (this project) |
 
 The engine note is a **hybrid**: the synth above is the pitch reference, and the five band WAVs
-are the body/texture layer. Everything else in the game is synthesised at runtime. The bank is
-CC0, so it carries **no attribution obligation** — the credits below are given because the
+are the body/texture layer. The **crowd is real recordings too** (`crowd/`, see the section at the
+bottom of this file) with the synthesised crowd kept as the offline fallback. Everything else in the
+game is synthesised at runtime. Both banks are CC0, so they carry **no attribution obligation** — the
+credits below are given because the
 sources deserve them, not because the licence demands them.
 
 ## Engine-audio options evaluated (deep dive)
@@ -360,3 +365,56 @@ ring/silent switch does not mute Web Audio. `visibilitychange`, `focus` and `pag
 resume; iOS's non-standard `'interrupted'` state (call, Siri, mute switch) is repaired on the next
 gesture. A small non-blocking **TAP TO ENABLE SOUND** pill is shown while `state !== 'running'`
 and fades out once a gesture has unlocked the context.
+
+## The crowd — real recordings, CC0 (`crowd/`)
+
+The crowd used to be synthesised (independent noise sources × gliding formants per band, baked into
+`AudioBuffer`s in `src/audioWorld.ts`). Played back, it never stopped sounding like surf rather than
+people: the player's verdict was *"the crowd noise does not sound like real crowd cheer"*. Every
+crowd sound in the game is now a **real recording of a real crowd**, and the synthesis is kept only
+as the offline fallback.
+
+The full provenance (author, source URL, the exact cut, every edit, the measured levels) is in
+**`crowd/CREDITS.md`** — it travels with the audio. Summary:
+
+| file | role | source | author | licence |
+|---|---|---|---|---|
+| `crowd/murmur.mp3` | ambient bed under a run (loops) | *CRWDReac-SOCCER_Millerntor Stadium Crowd Reaction General Ambience 01* (FC St. Pauli, 29,546 fans) | itmightgetloud | CC0 1.0 |
+| `crowd/swell.mp3` | "the crowd is interested" bed (loops) | *AF Crowd Cheer Clapping LOOP* | mglennsound | CC0 1.0 |
+| `crowd/gasp.mp3` | collective gasp | *Crowd shock* | deleted_user_2104797 | CC0 1.0 |
+| `crowd/ohhh.mp3` | the deflated "ohhh" | *crowd `oh - - disappointed* | mrrap4food | CC0 1.0 |
+| `crowd/roar.mp3` | the house off its seats, 2.45 s | *R08-24-Large Crowd Screaming and Whistling* | craigsmith | CC0 1.0 |
+| `crowd/roarBig.mp3` | the big one, 3.45 s | *R08-24-Large Crowd Screaming and Whistling* (loudest sustained moment) | craigsmith | CC0 1.0 |
+
+All six are Freesound sounds whose own sound page was read (licence line) when the file was
+downloaded: **CC0 1.0 Universal** — no attribution required, no share-alike. Sources:
+`freesound.org/s/829454`, `/s/678542`, `/s/324898`, `/s/619007`, `/s/480725`.
+
+**Cost: 236,825 bytes (231 KB) of audio + 7 KB of manifest** — mono MP3, beds at 22.05 kHz / 64 kbps
+(decoded at 24 kHz, so 24 s of crowd is ~2.3 MB of RAM instead of ~4.6 MB), the four reactions at
+44.1 kHz / 96 kbps. Measured in the shipped graph, the whole change is **+0.3 dB** on the bed and
+**0 clips**: every measured crowd-vs-engine relationship is unchanged (see `NOTES.md` §"The crowd is
+a real recording now").
+
+**What was done to each file** (details per file in `crowd/CREDITS.md`): a window cut from the source
+recording, 2-pole high-pass at 100–110 Hz, a low shelf (+6 dB @ 300 Hz reactions, +7/+8 dB @ 250 Hz
+beds) and a small +2 dB air shelf to give the phone recordings the stadium weight they lack, an
+equal-power wrap crossfade for the two beds (loop point nudged to the smallest adjacent-sample step),
+and for the beds a memoryless soft limiter to reach the synthesised buffer's active RMS. No pitch
+shifting, no time stretching, no resynthesis, no layering of one crowd over another.
+
+### How the crowd is wired (`src/audioSamples.ts`, `src/audio.ts`)
+
+* `loadCrowdBank(ctx, baseUrl)` — the same fetch → `decodeAudioData` → never-throw shape as the
+  engine's `loadSampleBank`, one file per role, `crowd.json` optional (a built-in `DEFAULT_CROWD` is
+  the fallback list). Any role that cannot be fetched or decoded is simply left out.
+* `audio.ts` starts the fetch when the graph is built (inside the unlock gesture) and awaits it in
+  `prepareOffline`; `worldBuffer(kind)` hands out the recording when one exists and **bakes the
+  synth buffer otherwise**, so a missing asset costs one sound, never the crowd and never silence.
+  The two looping beds are rewired onto the recordings when they land (`rebuildCrowdBed`), because an
+  `AudioBufferSourceNode`'s buffer cannot be reassigned after `start()`.
+* The per-role **gain trim** in `crowd.json` (×1.05 to ×1.70) is applied by `crowdGain()` **only** to
+  roles served by a real recording: the synth buffers are already normalised in `audioWorld.ts`, so
+  the fallback path plays at the untrimmed gains.
+* `debug()` reports `crowdSamples` (`'ok'` / `'partial: n/m'` / a reason), `crowdRoles`,
+  `crowdBytes` and `crowdHits` (voices served by a recording instead of a bake).

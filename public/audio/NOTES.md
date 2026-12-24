@@ -682,3 +682,156 @@ suggest — and with the duck it is +7.6 dB over the engine in RMS.
   before/after of the shipped graph was measured. Isolate layers with `engMix.disconnect()` (engine)
   and the `murmurGain` / `swellGain` disconnects (crowd), and difference two runs of the same keys
   to get one reaction on its own.
+
+---
+
+# Pass: the synthesised crowd is now a real crowd (CC0 recordings, synth kept as the fallback)
+
+**The ask:** *"The crowd noise does not sound like real crowd cheer. Look for open source crowd
+cheering noises you can put in there instead of what you made."*
+
+The synthesis was not broken — it was *unconvincing*, and no parameter of it fixes that: noise
+through gliding formants is a surf, not 20,000 people. Every crowd role is now a **real CC0
+recording** from Freesound, decoded through the same sample path as the engine's recording bank, with
+the old synth buffers kept as the **offline fallback** (the same contract as `bank.json` → the
+synthesised engine). The tier table, the ducking, the delayed second wave, the PA stingers and the
+countdown silence are untouched — and **re-measured**.
+
+## 1. What shipped (bytes)
+
+| file | role | source (Freesound, all **CC0 1.0**) | dur | rms dBFS | peak | crest | centroid | tilt |
+|---|---|---|---|---|---|---|---|---|
+| `crowd/murmur.mp3` | ambient bed, loops | *Millerntor Stadium Crowd Reaction General Ambience 01* — itmightgetloud (s/829454) | 8.955 s | −13.21 | 0.936 | 4.28 | 1115 Hz | −3.34 |
+| `crowd/swell.mp3` | "interested crowd" bed, loops | *AF Crowd Cheer Clapping LOOP* — mglennsound (s/678542) | 5.941 s | −14.00 | 0.877 | 4.39 | 1297 Hz | +2.83 |
+| `crowd/gasp.mp3` | collective gasp | *Crowd shock* — deleted_user_2104797 (s/324898) | 1.55 s | −16.52 | 0.939 | 6.29 | 873 Hz | −5.16 |
+| `crowd/ohhh.mp3` | deflated "ohhh" | *crowd oh - - disappointed* — mrrap4food (s/619007) | 1.95 s | −15.11 | 0.940 | 5.35 | 797 Hz | −5.71 |
+| `crowd/roar.mp3` | house off its seats | *Large Crowd Screaming and Whistling* — craigsmith (s/480725) | 2.45 s | −11.45 | 0.938 | 3.50 | 913 Hz | −5.09 |
+| `crowd/roarBig.mp3` | the big one | same recording, its loudest sustained moment | 3.45 s | −11.70 | 0.925 | 3.56 | 772 Hz | −6.46 |
+
+**Total 236,825 bytes (231 KB) + 7,126 bytes of `crowd.json`.** Beds: 22.05 kHz mono 64 kbps MP3;
+reactions: 44.1 kHz mono 96 kbps. Provenance, cuts and every edit: `public/audio/crowd/CREDITS.md`.
+All decoded in the game at **24 kHz** (`decodeAudioData` resamples to the decoding context's rate, and
+`loadCrowdBank` hands it an `OfflineAudioContext(1, 1, 24000)`): 24 s of crowd is then 2.3 MB of
+Float32 instead of 4.6 MB, and the browser band-limited resamples it at playback, exactly like the
+synth buffers baked at `sr/2.4`.
+
+## 2. How the levels were matched (this is the whole trick)
+
+A peak-normalised real recording is far too *peaky* to be heard: the previous pass already found that
+with `fatten()` for the synth (crest 7.8 → 4.4). The measure that matters is **active RMS** — the RMS
+of the 50 ms frames within 10 dB of the loudest frame — because that is the part of the buffer the ear
+hears over the engine. Whole-buffer RMS would be wrong: a real recording carries a longer, quieter
+tail, so matching it would have made every reaction quieter.
+
+| role | synth active RMS | decoded recording | trim (`crowd.json`) | limiter |
+|---|---|---|---|---|
+| murmur | 0.2300 | 0.2186 | ×1.052 (+0.44 dB) | soft limiter thr 0.40 |
+| swell | 0.2100 | 0.1998 | ×1.051 (+0.43 dB) | soft limiter thr 0.26 |
+| gasp | 0.4065 | 0.2393 | ×1.699 (+4.60 dB) | **none** |
+| ohhh | 0.3558 | 0.2373 | ×1.499 (+3.52 dB) | **none** |
+| roar | 0.3362 | 0.2784 | ×1.208 (+1.64 dB) | **none** |
+| roarBig | 0.3157 | 0.2701 | ×1.169 (+1.36 dB) | **none** |
+
+The four reactions are **not limited at all** — a real crowd keeps its own dynamics and the trim makes
+up the level (the limiter is what a *baked* buffer needed). Only the two beds are soft-limited, and
+there only as far as needed: they sit 11 dB under the engine, where a 1 dB change of crest is
+inaudible and the ×1.05 trim keeps the bus peak exactly where it was. The trim is applied by
+`crowdGain()` **only** to roles served by a recording; the synth fallback plays at the untrimmed
+gains, which is why both paths measure the same.
+
+## 3. Measured — the tier table, real recordings vs the synth they replaced
+
+Shipped graph (`prepareOffline`, worklet engine, bank on), engine at 4200 rpm WOT, 8 s renders, the
+move credited at t = 2.0 s. **Reaction** = `render(move) − render(no move)` over 2.0–5.6 s with the
+engine disconnected *and* `paSay` neutered, so it is the crowd alone. **Engine bed** = the same keys
+with the world layer muted.
+
+| move (tier) | reaction RMS, real | vs engine bed | reaction peak | reaction RMS, synth | vs engine bed | reaction peak |
+|---|---|---|---|---|---|---|
+| wheelie (0.9) | −20.41 dBFS | **−4.16 dB** | −7.65 | −20.46 | −4.22 | −8.01 |
+| huge_air (1.3) | −16.93 | **−0.68 dB** | −3.70 | −16.61 | −0.37 | −4.15 |
+| monster_air (1.6) | −14.26 | **+1.99 dB** | −2.65 | −13.95 | +2.29 | −2.60 |
+| backflip (1.8) | −13.87 | **+2.38 dB** | −1.98 | −14.04 | +2.20 | −1.62 |
+| double_backflip (2.0) | −11.80 | **+4.45 dB** | −0.34 | −12.07 | +4.17 | −0.19 |
+
+Engine bed: **−16.25 dBFS** RMS (real) / −16.24 (synth) — the previous pass measured −16.2. Engine +
+crowd beds (no move): −15.91 / −15.90. The bed alone, engine muted: **−27.08 dBFS** both ways, i.e.
+10.8 dB under the engine bed — the crowd sits under the engine as a bed and the reactions go over it,
+exactly as before. Every row of the table is within **0.32 dB** of the synth build.
+
+Full mix, same renders (engine + crowd + PA), no clipping anywhere:
+
+| move | window RMS | window peak | whole-render peak | clipped samples |
+|---|---|---|---|---|
+| wheelie | −14.68 | −0.85 | 0.9067 | 0 |
+| huge_air | −13.25 | −0.89 | 0.9026 | 0 |
+| monster_air | −11.99 | −0.47 | 0.9472 | 0 |
+| backflip | −12.01 | −0.96 | 0.8959 | 0 |
+| double_backflip | −10.59 | −0.38 | 0.9567 | 0 |
+
+**Worst case (rev limiter at 7000 rpm + double backflip, three crowd voices at once): peak 0.9646,
+0 clipped samples** — the synth build measures 0.9631 on the same render, so the swapped crowd moves
+the worst-case peak by +0.0015. The master soft-knee ceiling is 0.97, so it still rounds rather than
+clips.
+
+## 4. The bed loops with no seam (measured on the decoded buffer)
+
+`headDb`/`tailDb` = RMS of the first/last 20 ms against the body RMS; `wrapStep` = the sample step
+across the loop point against the buffer's own 99th-percentile step.
+
+| file | headDb | tailDb | wrapStep | p99Step | wrapVsP99 |
+|---|---|---|---|---|---|
+| `murmur.mp3` | +0.92 dB | +0.23 dB | 0.00339 | 0.20445 | **0.02** |
+| `swell.mp3` | −0.31 dB | +0.81 dB | 0.03683 | 0.23046 | **0.16** |
+
+Both joins are *smoother* than 99 % of the recording's own sample steps, and the level either side of
+the join is within 1 dB of the body — no click, no hole. The loop point was picked by searching ±60 ms
+for the smallest adjacent-sample step (the first attempt, at a fixed point, had a wrap step 1.34× the
+buffer's p99 — audible).
+
+## 5. The fallback path (blocked over CDP, not simulated)
+
+`Network.setBlockedURLs(['*audio/crowd*'])` on the live game tab (service worker unregistered and its
+cache deleted first, so the files could not come from the cache), then a **trusted CDP click** to
+unlock:
+
+* `debug().crowdSamples` = `no crowd recordings decoded (roarBig.mp3: Failed to fetch)`,
+  `crowdRoles` 0, `crowdBytes` 0;
+* the engine is untouched (`worklet: ok`, `samples: ok`, 5 bands);
+* the beds and a `roarBig` reaction are then **baked** (`worldBakeMs` 0 → 74 ms) and the voice plays
+  (`worldSay` returned true, `worldVoices` 1);
+* **0 console errors** (collector installed on `console.error`, `window.onerror` and
+  `unhandledrejection`).
+
+Live path with the assets present: `crowdSamples: 'ok'`, `crowdRoles: 6`, `crowdBytes: 236825`,
+`worldBakeMs: 0` — no synthesis at all — the beds wire on the first countdown frame (crowdHits 0 → 2,
+persistent nodes 49 → 53, +4 as before), and a reaction costs no bake (crowdHits → 4, `worldBakeMs`
+still 0). **0 AudioContexts before a trusted gesture** (`built: false`, `nodes: 0`, `ctx: null`), and
+0 console errors on a clean live load.
+
+## 6. Traps found in this pass
+
+* **`decodeAudioData` detaches the ArrayBuffer** it is given. Reading `raw.byteLength` *after* the
+  decode returns **0** — the download-cost counter reported 0 bytes for every file until the size was
+  captured before the decode.
+* **An `AudioBufferSourceNode`'s buffer cannot be reassigned after `start()`** (it throws once set).
+  So the two looping beds cannot be "given" the recording when it lands — `rebuildCrowdBed()` stops the
+  old sources, disconnects the old gains and wires four new nodes (`retiredNodes += 4`, so `liveNodes`
+  and the persistent count do not move).
+* **A service worker serves the files you just blocked.** The SW is network-first for `.mp3` but falls
+  back to its cache, so the 404 test only proves anything after the registration and the cache are
+  dropped.
+* **`Network.setBlockedURLs` applies to the target it was set on.** Setting it before opening a new
+  tab leaves the block on the old tab; navigate the same tab instead.
+* **Judging a recording by its title is a trap.** "Medium crowd cheering 02" (misjoc) and "AF Crowd
+  Cheer Natural Ending" (mglennsound) are lovely recordings and still lost to a "Large Crowd Screaming
+  and Whistling" take on the metric that matters here — how much active RMS a buffer can hold at peak
+  0.985 after a *modest* limit (0.20–0.31 vs the 0.30–0.41 the synth buffers had). Scan windows for
+  density, not for titles.
+* **A real crowd has almost no low end.** Every candidate measured ≈0 % of its energy below 200 Hz
+  (handheld mics + air absorption): the Millerntor ambience has 1.7 % in 160–320 Hz, the cheers 0.1 %.
+  A low shelf (+6 dB @ 300 Hz reactions, +8 dB @ 250 Hz the murmur) is what gives them stadium weight;
+  without it they read as a hissy phone recording next to an engine with 26 % of its energy below
+  160 Hz.
+* **The engine's −16.2 dBFS WOT bed is the reference, not the reaction buffer's peak.** Everything in
+  §3 is reported as dB *against the engine bed* for that reason.
