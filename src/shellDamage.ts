@@ -15,6 +15,11 @@
  * The two are only joined at the readout (src/damage.ts state()/hud() carry the shell summary) and
  * at the run reset (DamageModel.reset() repairs the shell with the rest of the truck).
  *
+ * IT RUNS WITH THE MECHANICAL DAMAGE SWITCH OFF TOO: DamageModel.step() advances the shell above
+ * its `enabled` gate (the gate then clears the mechanical effects and returns), so the bodywork
+ * still cracks, holes and falls off while the driveline stays new. Only the MECHANICAL half is
+ * switched.
+ *
  * PANELISATION. The mounted body is a small number of merged meshes (src/truckMerge.ts welds the
  * 28 GLB meshes into one per material slot: 10), so the painted outer shell is ONE mesh of ~23 k
  * triangles with a bounding box the whole truck's size. It is split here, once, when the body is
@@ -91,20 +96,55 @@ export const SHELL = {
   // ---- geography ----
   /** m — radius of the hole punched through the outer skin at the `holed` stage. */
   holeRadius: 0.42,
-  /** m² the hole must remove at least; the radius is grown until it does. A fibreglass shell has
-   *  large flat triangles on its roof, and 8 of them can be a 15 cm sliver nobody can see. */
-  holeMinArea: 0.14,
+  /** m² the hole must remove at least; the radius is grown until it does. Measured at chase
+   *  distance the whole roof is 108 x 62 px of a 1280x720 frame, so a hole under ~0.2 m² is a
+   *  dark fleck nobody reads. 0.30 m² is a 62 cm tear: 44 px of the roof gone. */
+  holeMinArea: 0.30,
   /** ±fraction of that radius, hashed per triangle, so the tear is ragged, not a circle. */
   holeRagged: 0.55,
+  /** m — how far the torn edge of a hole stands up out of the skin (the crown of pale fibreglass
+   *  spikes the rim is built from). A flat hole seen from a 12° grazing chase camera is 3 pixels
+   *  of dark; the crown breaks the roof's silhouette line. */
+  holeCurl: 0.055,
+  /** m² of skin a HARD impact punches straight out at the cracked stage, and the m radius it
+   *  starts at. A spider web with nothing open at its centre reads as a painted-on scratch from
+   *  the chase camera (measured: 660 changed pixels, vision verdict "pristine"); a small ragged
+   *  puncture with the web radiating out of it shows the cage and reads at any distance, and it
+   *  is what a real hit does to a stiff glass panel. */
+  crackPunchArea: 0.10,
+  crackPunchRadius: 0.16,
   /** Crack webs a panel carries before it is holed (then two more go in around the rim). */
   crackWebs: 3,
-  crackRays: 9,
-  crackLen: 0.46,        // m a ray walks (each spoke takes 55-120 % of it, and forks)
-  crackWidth: 0.075,     // m wide at the centre, tapering to nothing
+  crackRays: 10,
+  /** m a ray walks (each spoke takes 55-120 % of it, and forks). MEASURED at the chase camera:
+   *  the whole roof is 108 x 62 px of a 1280x720 frame and foreshortened 3.5x along the truck, so
+   *  a web that does not span most of the roof is a few pixels of nothing. 0.80 m rays from the
+   *  roof centre reach the panel edges. */
+  crackLen: 0.80,
+  /** m wide at the centre, tapering to nothing: the GAP cut through the skin. 13 cm is 9 px at
+   *  chase distance — a black line you can see; 8 cm was not. */
+  crackWidth: 0.190,
+  /** m the frayed edge of a crack stands up out of the skin (2 cm was 1.4 px at chase distance). */
+  crackCurl: 0.034,
+  /** m a peeled flap of skin stands out of the roof at the cracked stage, how wide (`reach`, m
+   *  either side of its hinge) and how long (`span`, m along it) it is. The flap is the one cue
+   *  the chase camera cannot miss: the roof is 62 px tall there, and 9 cm of skin standing out of
+   *  it breaks the silhouette with a shadow under it. */
+  flapLift: 0.130,
+  flapReach: 0.300,
+  flapSpan: 0.230,
   /** m the panel buckles IN around the crack — a crack nobody can see from a chase camera is not
    *  a crack: the buckle changes the silhouette and the shading on every livery. */
-  dentRadius: 0.34,
-  dentDepth: 0.055,
+  dentRadius: 0.64,
+  dentDepth: 0.160,
+  /** m the skin RISES just outside the buckle: the crease a folded fibreglass panel keeps. */
+  dentLip: 0.024,
+  /** m² target triangle area in the damage zone (~ a 6 cm triangle). The roof of a converted shell
+   *  is 26 triangles of 15-250 cm around its centre (measured), so a 6 cm slit and a 10 cm buckle
+   *  have nothing to cut or push until the skin is refined (see refinePanel). */
+  refineArea: 0.0018,
+  /** m ball around the crack site that gets refined — covers the rays, the hole and the curl. */
+  refineRadius: 1.35,
   crackLift: 0.006,      // m above the skin, so the ribbon never z-fights it
   /** rad a broken panel hangs out before it lets go, and the s it hangs. */
   hingeAmp: 0.34,
@@ -117,6 +157,10 @@ export const SHELL = {
   friction: 0.60,
   /** s before a settled piece is recycled when the cap is reached. */
   debrisLife: 24,
+  /** Dirt samples kept from the truck's own track, and how far (m) a piece may be from the
+   *  nearest one before the estimate gives up and falls back to the plane under the truck. */
+  groundSamples: 96,
+  groundReach: 6.0,
 };
 
 /** The panels of the shell, in the order the hull yields them back. */
@@ -162,6 +206,8 @@ export interface ShellPanelState {
   /** Triangles left on the panel and triangles cut out of it. */
   tris: number;
   cut: number;
+  /** m² of fibreglass gone from this panel (the slits + the hole). */
+  cutArea: number;
 }
 
 export interface ShellState {
@@ -198,11 +244,20 @@ interface Panel {
   /** The region's full vertex arrays (geometry space) — kept for the crack builder + repair. */
   pos: Float32Array | null;
   nor: Float32Array | null;
+  uv: Float32Array | null;
+  /** Vertex positions in the BODY's own metres (holder space), parallel to `pos`: every cut, every
+   *  refinement and the hole radius are authored in metres, so this saves a matrix multiply per
+   *  vertex per pass. Refinement keeps it in step with `pos`. */
+  hpos: Float32Array | null;
   /** Every triangle of the region, so a punched hole can be restored on repair. */
   full: Uint32Array | null;
+  /** The triangles still ON the panel (a subset of `full`: slits and the hole come out of this). */
+  keep: Uint32Array | null;
   /** Triangle count of the region (and how many are cut out right now). */
   tris: number;
   cut: number;
+  /** m² of skin cut out of the panel since the last repair (slits + the hole). */
+  cutArea: number;
   wear: number;
   stage: number;
   webs: number;
@@ -225,8 +280,10 @@ interface Panel {
   hingeAxis: THREE.Vector3;
   hingePoint: THREE.Vector3;
   hingeSign: number;
-  /** Vertices a dent moved, with the position/normal each had before — the repair undo list. */
-  dentUndo: Array<{ i: number; x: number; y: number; z: number; nx: number; ny: number; nz: number }>;
+  /** Vertices a dent moved, with the position/normal each had before (geometry space AND the
+   *  body's metres) — the repair undo list. */
+  dentUndo: Array<{ i: number; x: number; y: number; z: number; nx: number; ny: number; nz: number;
+    hx: number; hy: number; hz: number }>;
   /** s left before the next stage the wear already earned. */
   pendingT: number;
   /** s the panel has been hanging. */
@@ -264,6 +321,14 @@ interface Shell {
   debris: Debris[];
   /** Ground plane the debris settles on, tracked from the truck while it is upright. */
   groundY: number;
+  /** Ring of (x, z, y) dirt samples taken while the truck was upright on its tyres, so a piece of
+   *  debris far from the truck still lands on the dirt at ITS OWN x/z. 3 floats per sample. */
+  gs: Float32Array;
+  gsN: number;
+  gsI: number;
+  /** Last x/z a sample was taken at (only sample when the truck has moved). */
+  gsX: number;
+  gsZ: number;
   /** Per-step memory (all fixed fields, no allocation). */
   prevVy: number; prevLat: number; prevFwd: number;
   rootX: number; rootY: number; rootZ: number;
@@ -474,9 +539,11 @@ function panelise(body: THREE.Object3D, M: THREE.Matrix4, outer: THREE.Mesh): Pa
     const geo = new THREE.BufferGeometry();
     const pos = new Float32Array(out.pos);
     const nor = new Float32Array(out.nor);
+    const uv = out.uv.length ? new Float32Array(out.uv) : null;
+    const hpos = new Float32Array(out.hpos);
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-    if (out.uv.length) geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(out.uv), 2));
+    if (uv) geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     geo.setIndex(new THREE.BufferAttribute(new Uint32Array(full), 1));
     geo.computeBoundingBox();
     geo.computeBoundingSphere();
@@ -537,8 +604,8 @@ function panelise(body: THREE.Object3D, M: THREE.Matrix4, outer: THREE.Mesh): Pa
     flat.applyMatrix3(_nm.setFromMatrix4(geoM)).normalize();
 
     panels.push({
-      id, mesh: null, geom: geo, pos, nor, full,
-      tris, cut: 0, wear: 0, stage: 0, webs: 0,
+      id, mesh: null, geom: geo, pos, nor, uv, hpos, full, keep: new Uint32Array(full),
+      tris, cut: 0, cutArea: 0, wear: 0, stage: 0, webs: 0,
       crackMesh: null, crackGeom: null,
       centre, centreB: cB, box: pbox, radius, flatAxis: flat, halfThick, seedV,
       hingeAxis, hingePoint, hingeSign,
@@ -548,49 +615,184 @@ function panelise(body: THREE.Object3D, M: THREE.Matrix4, outer: THREE.Mesh): Pa
   return panels;
 }
 
+// ------------------------------------------------------------------ mesh surgery ----
+
+/** Edge key constant: vertex ids stay far below 2^20, so a*K + b is an exact integer key. */
+const EDGE_K = 1048576;
+/** Undirected edge key of two (quantised) vertex ids. */
+function edgeKey(a: number, b: number): number {
+  return a < b ? a * EDGE_K + b : b * EDGE_K + a;
+}
+
+/**
+ * Quantised geometric vertex id: the same point in space gets the same id even where an export
+ * carries one vertex per triangle corner (Beam-Monsters `.dts` panels are often unwelded). Every
+ * edge test below — the refinement's midpoint sharing and the cut boundary the fray is built on —
+ * keys on these, so an unwelded skin still refines and frays conformingly.
+ */
+function quantIds(hpos: ArrayLike<number>): Int32Array {
+  const n = Math.floor(hpos.length / 3);
+  const out = new Int32Array(n);
+  const seen = new Map<string, number>();
+  let next = 0;
+  for (let i = 0; i < n; i++) {
+    // 0.5 mm buckets in body metres
+    const k = `${Math.round(hpos[i * 3] * 2000)}|${Math.round(hpos[i * 3 + 1] * 2000)}|${Math.round(hpos[i * 3 + 2] * 2000)}`;
+    const got = seen.get(k);
+    if (got === undefined) { out[i] = next; seen.set(k, next); next++; } else out[i] = got;
+  }
+  return out;
+}
+
+/** Deterministic 0..1 hash of a point — the ragged tear and the fray lengths need no rng. */
+function hash01(x: number, y: number, z: number): number {
+  const v = Math.abs(Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453);
+  return v - Math.floor(v);
+}
+
+/**
+ * REFINE THE SKIN AROUND THE IMPACT SITE — 1 -> 4 subdivision of a ball, by AREA.
+ *
+ * THE MEASUREMENT THIS EXISTS FOR: on the mounted Son-uva Digger, 100 % of the roof area inside a
+ * 0.60 m ball of the panel centroid is covered by 26 triangles with 15-250 cm edges (the median
+ * roof triangle elsewhere is 4.5 cm). A 6 cm slit cannot be cut out of a 35 cm triangle and a
+ * 10 cm buckle has no vertex to push — which is why a ribbon painted on the skin and a 5 cm
+ * vertex buckle both failed to read.
+ *
+ * Every triangle whose CENTROID is inside the ball and whose AREA is still over `targetArea` is
+ * cut into four at its edge midpoints, with the midpoints shared through an edge map so two
+ * neighbouring triangles agree about the vertex between them. Nothing outside the ball is
+ * touched: a midpoint created on a boundary triangle's edge lies exactly ON that edge (coplanar
+ * and collinear), so there is no gap to rasterise.
+ *
+ * Two criteria were tried and rejected on measurement:
+ *  - a "green" conforming closure of the boundary: a large triangle just outside the ball is
+ *    re-cut every round by its neighbour's new edges and the slivers multiply — 130 911 triangles.
+ *  - max-EDGE length instead of area: the shell carries big slivers (the largest roof triangle is
+ *    2.5 m long and 11 cm wide), and splitting a sliver in four never shortens it, so it needs
+ *    six rounds — 112 550 triangles. By AREA it stops as soon as the piece is small enough to cut
+ *    through, and the long thin ones are the very triangles a slit wants to remove anyway.
+ *
+ * The surface does not move: the children are the same plane, their UVs interpolated, their
+ * normals the normalised average of the parents'. A refined panel IS the same panel, which is
+ * what lets repairShell() restore the index without undoing any of it.
+ */
+function refinePanel(p: Panel, cx: number, cy: number, cz: number, radius: number, targetArea: number): boolean {
+  if (!p.pos || !p.nor || !p.hpos || !p.keep || !p.geom) return false;
+  const P = Array.from(p.pos);
+  const N = Array.from(p.nor);
+  const U = p.uv ? Array.from(p.uv) : null;
+  const H = Array.from(p.hpos);
+  let idx = Array.from(p.keep);
+  const r2 = radius * radius;
+  let made = 0;
+
+  /** Area in m² of triangle (a, b, c) of the metric array. */
+  const area = (a: number, b: number, c: number): number => {
+    const ux = H[b * 3] - H[a * 3], uy = H[b * 3 + 1] - H[a * 3 + 1], uz = H[b * 3 + 2] - H[a * 3 + 2];
+    const vx = H[c * 3] - H[a * 3], vy = H[c * 3 + 1] - H[a * 3 + 1], vz = H[c * 3 + 2] - H[a * 3 + 2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    return 0.5 * Math.hypot(nx, ny, nz);
+  };
+
+  for (let round = 0; round < 6; round++) {
+    const mids = new Map<number, number>();
+    const mid = (a: number, b: number): number => {
+      const k = edgeKey(a, b);
+      const got = mids.get(k);
+      if (got !== undefined) return got;
+      const v = P.length / 3;
+      for (let j = 0; j < 3; j++) {
+        P.push((P[a * 3 + j] + P[b * 3 + j]) * 0.5);
+        H.push((H[a * 3 + j] + H[b * 3 + j]) * 0.5);
+      }
+      const nx = N[a * 3] + N[b * 3], ny = N[a * 3 + 1] + N[b * 3 + 1], nz = N[a * 3 + 2] + N[b * 3 + 2];
+      const l = Math.hypot(nx, ny, nz) || 1;
+      N.push(nx / l, ny / l, nz / l);
+      if (U) U.push((U[a * 2] + U[b * 2]) * 0.5, (U[a * 2 + 1] + U[b * 2 + 1]) * 0.5);
+      mids.set(k, v);
+      made++;
+      return v;
+    };
+    const out: number[] = [];
+    let any = false;
+    let marked = 0;
+    for (let t = 0; t < idx.length; t += 3) {
+      const a = idx[t], b = idx[t + 1], c = idx[t + 2];
+      const mx = (H[a * 3] + H[b * 3] + H[c * 3]) / 3 - cx;
+      const my = (H[a * 3 + 1] + H[b * 3 + 1] + H[c * 3 + 1]) / 3 - cy;
+      const mz = (H[a * 3 + 2] + H[b * 3 + 2] + H[c * 3 + 2]) / 3 - cz;
+      if (mx * mx + my * my + mz * mz > r2 || area(a, b, c) <= targetArea) {
+        out.push(a, b, c);
+        continue;
+      }
+      any = true;
+      marked++;
+      const ab = mid(a, b), bc = mid(b, c), ca = mid(c, a);
+      out.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca);
+    }
+    idx = out;
+    if (!any) break;
+  }
+  if (!made) return false;
+
+  p.pos = new Float32Array(P);
+  p.nor = new Float32Array(N);
+  p.hpos = new Float32Array(H);
+  if (U) p.uv = new Float32Array(U);
+  p.keep = new Uint32Array(idx);
+  p.full = new Uint32Array(idx);        // nothing is cut yet: the refined skin IS the whole panel
+  p.tris = p.keep.length / 3;
+  p.cut = 0;
+  const geom = p.geom;
+  geom.setAttribute('position', new THREE.BufferAttribute(p.pos, 3));
+  geom.setAttribute('normal', new THREE.BufferAttribute(p.nor, 3));
+  if (p.uv) geom.setAttribute('uv', new THREE.BufferAttribute(p.uv, 2));
+  geom.setIndex(new THREE.BufferAttribute(p.keep, 1));
+  geom.computeBoundingSphere();
+  geom.computeBoundingBox();
+  return true;
+}
+
 // ------------------------------------------------------------------ cracks ----
 
 /**
- * A crack web, walked over the panel's TRIANGLES.
+ * A crack web is walked over the panel's own TRIANGLES and then CUT OUT of the skin.
  *
- * The first version snapped each step to the nearest VERTEX of the panel. That is what a mesh
- * with an even vertex density would want, and it is why the crack was invisible: the roof of a
- * converted shell is a handful of huge flat triangles (the middle of the Son-uva Digger roof has
- * no vertex within 0.55 m of its centre), so every ray ran out of vertices at the first step and
- * the whole web collapsed into a 9 cm sliver on one edge. The walk below marches in the tangent
- * plane and projects each step onto whichever triangle of the panel is actually there, so the
- * ribbon follows the real surface no matter how coarse the geometry is.
- *
- * One dark-edged pale ribbon per web, three profiles wide (dark band / pale core / dark band).
+ * The walker (below) marches in the tangent plane and projects every step onto whichever refined
+ * triangle is really there, so a web follows the buckled surface. What it produces is a list of
+ * rays; the rays are then used twice — cut out of the index (a genuine gap) and turned into the
+ * fray that stands up along the tear.
  */
-function buildCrackWeb(sh: Shell, p: Panel, scale: number): THREE.BufferGeometry | null {
-  const pos = p.pos, geom = p.geom;
-  if (!pos || !geom || !p.full) return null;
-  const M = sh.M, Minv = sh.Minv;
-  const mx = M.elements;
-  /** Positions and per-vertex colours of the web (both in the panel geometry's own space). */
-  const verts: number[] = [];
-  const cols: number[] = [];
+interface WebStep {
+  x: number; y: number; z: number;       // surface point, holder metres (unlifted)
+  nx: number; ny: number; nz: number;    // surface normal there
+  hw: number;                            // half width of the gap at this step, m
+}
+type WebRay = WebStep[];
 
-  // ---- the panel's own triangles, in the body's metres, around the crack site ----
+function walkWeb(sh: Shell, p: Panel, scale: number, ou: number, ov: number): WebRay[] | null {
+  const pos = p.pos;
+  if (!pos || !p.geom || !p.keep) return null;
+  const mx = sh.M.elements;
   const cx0 = p.centreB.x, cy0 = p.centreB.y, cz0 = p.centreB.z;
-  const reach = SHELL.crackLen * scale * 1.5 + 0.30;
+  const reach = SHELL.crackLen * scale * 1.6 + 0.34;
   const reach2 = reach * reach;
-  const idx = p.full;
-  interface Tri {
-    px: number; py: number; pz: number;      // a point on the triangle (holder space, m)
-    nx: number; ny: number; nz: number;      // its plane normal
-    u0: number; u1: number; v0: number; v1: number;   // its extent in the tangent frame
-  }
-  // the frame comes from the triangle nearest the region centroid
-  let baseNx = 0, baseNy = 1, baseNz = 0;
-  let nearD = Infinity;
+  const idx = p.keep;
   const H = (k: number, out: number): number => {
     const x = pos[k * 3], y = pos[k * 3 + 1], z = pos[k * 3 + 2];
     return out === 0 ? mx[0] * x + mx[4] * y + mx[8] * z + mx[12]
       : out === 1 ? mx[1] * x + mx[5] * y + mx[9] * z + mx[13]
         : mx[2] * x + mx[6] * y + mx[10] * z + mx[14];
   };
+  interface Tri {
+    px: number; py: number; pz: number;
+    nx: number; ny: number; nz: number;
+    u0: number; u1: number; v0: number; v1: number;
+  }
+  // the tangent frame comes from the triangle nearest the region centroid
+  let baseNx = 0, baseNy = 1, baseNz = 0;
+  let nearD = Infinity;
   for (let t = 0; t < idx.length / 3; t++) {
     const a = idx[t * 3], b = idx[t * 3 + 1], c = idx[t * 3 + 2];
     const ax = H(a, 0), ay = H(a, 1), az = H(a, 2);
@@ -607,13 +809,11 @@ function buildCrackWeb(sh: Shell, p: Panel, scale: number): THREE.BufferGeometry
       if (l > 1e-9) { baseNx = fx / l; baseNy = fy / l; baseNz = fz / l; }
     }
   }
-  // tangent frame at the crack site
   const t1 = new THREE.Vector3(1, 0, 0);
   if (Math.abs(baseNx) > 0.8) t1.set(0, 1, 0);
   const baseN = new THREE.Vector3(baseNx, baseNy, baseNz);
   t1.crossVectors(baseN, t1).normalize();
   const t2 = new THREE.Vector3().crossVectors(baseN, t1).normalize();
-  // the crack centre: the surface point above the region centroid
   const c0 = new THREE.Vector3(cx0, cy0, cz0);
 
   const tris: Tri[] = [];
@@ -628,8 +828,7 @@ function buildCrackWeb(sh: Shell, p: Panel, scale: number): THREE.BufferGeometry
     const e2x = cxx - ax, e2y = cyy - ay, e2z = czz - az;
     const fx = e1y * e2z - e1z * e2y, fy = e1z * e2x - e1x * e2z, fz = e1x * e2y - e1y * e2x;
     const l = Math.hypot(fx, fy, fz);
-    if (l < 1e-10) continue;                       // degenerate triangle
-    // the triangle's extent in the tangent frame (u, v)
+    if (l < 1e-10) continue;
     let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
     for (let j = 0; j < 3; j++) {
       const px = j === 0 ? ax : j === 1 ? bx : cxx;
@@ -648,103 +847,219 @@ function buildCrackWeb(sh: Shell, p: Panel, scale: number): THREE.BufferGeometry
   const surf = (u: number, v: number, out: THREE.Vector3, outN: THREE.Vector3): boolean => {
     let best = -1;
     let bestD = Infinity;
+    const qx = cx0 + t1.x * u + t2.x * v;
+    const qy = cy0 + t1.y * u + t2.y * v;
+    const qz = cz0 + t1.z * u + t2.z * v;
+    // MARGE: the tangent-plane box of a 6 cm triangle is a coarse stand-in for the triangle, and
+    // the walk steps 5.5 cm at a time — with a bare inside test a ray died at the first triangle
+    // boundary it straddled (measured: 3-5 steps out of 14, and a web that varied 0.15-0.40 m²
+    // from one run to the next). A candidate is scored by how far OUTSIDE its box the point is,
+    // then by plane distance, so the ray crosses a seam instead of stopping at it.
+    const M = 0.075;
     for (let i = 0; i < tris.length; i++) {
       const t = tris[i];
-      if (u < t.u0 || u > t.u1 || v < t.v0 || v > t.v1) continue;
-      // distance from the query point to this triangle's plane
-      const qx = cx0 + t1.x * u + t2.x * v;
-      const qy = cy0 + t1.y * u + t2.y * v;
-      const qz = cz0 + t1.z * u + t2.z * v;
-      const d = Math.abs((qx - t.px) * t.nx + (qy - t.py) * t.ny + (qz - t.pz) * t.nz);
+      const du = u < t.u0 ? t.u0 - u : u > t.u1 ? u - t.u1 : 0;
+      const dv = v < t.v0 ? t.v0 - v : v > t.v1 ? v - t.v1 : 0;
+      const gap = Math.hypot(du, dv);
+      if (gap > M) continue;
+      const d = gap * 4 + Math.abs((qx - t.px) * t.nx + (qy - t.py) * t.ny + (qz - t.pz) * t.nz);
       if (d < bestD) { bestD = d; best = i; }
     }
     if (best < 0) return false;
     const t = tris[best];
-    out.set(cx0 + t1.x * u + t2.x * v, cy0 + t1.y * u + t2.y * v, cz0 + t1.z * u + t2.z * v);
-    // slide onto the triangle's plane, then lift off it
+    out.set(qx, qy, qz);
     const d = (out.x - t.px) * t.nx + (out.y - t.py) * t.ny + (out.z - t.pz) * t.nz;
     out.x -= t.nx * d; out.y -= t.ny * d; out.z -= t.nz * d;
     outN.set(t.nx, t.ny, t.nz);
-    out.x += t.nx * SHELL.crackLift; out.y += t.ny * SHELL.crackLift; out.z += t.nz * SHELL.crackLift;
     return true;
   };
-  // start exactly on the skin, over the region centroid
-  _v2.copy(c0); _n1.copy(baseN);
-  if (surf(0, 0, _v2, _n1)) c0.copy(_v2);
 
   const rays = Math.max(5, Math.round(SHELL.crackRays * scale));
   const len = SHELL.crackLen * scale;
-  const step = 0.052;
+  const step = 0.055;
   const base = rand01(sh) * Math.PI * 2;
 
-  // The web is a three-vertex profile at every step: dark edge, pale core, dark edge. On gloss
-  // black paint the pale core is what reads; on a white livery the dark edges are.
-  const push3 = (a: THREE.Vector3, col: number): void => {
-    _v1.copy(a).applyMatrix4(Minv);
-    verts.push(_v1.x, _v1.y, _v1.z);
-    cols.push(col, col, col * 0.98);
-  };
-  const EDGE = 0.025, CORE = 0.92;
-
-  // A queue of rays in the tangent plane: the primary spokes, then the FORKS a spoke throws off
-  // part way out (a real impact web is not a star, it forks). u/v are metres from the centre.
   interface Ray { u: number; v: number; ang: number; len: number; width: number; }
   const queue: Ray[] = [];
   for (let r = 0; r < rays; r++) {
     const ang = base + (r / rays) * Math.PI * 2 + (rand01(sh) - 0.5) * 0.55;
-    queue.push({ u: 0, v: 0, ang, width: 1, len: len * (0.55 + rand01(sh) * 0.65) });
+    queue.push({ u: ou, v: ov, ang, width: 1, len: len * (0.55 + rand01(sh) * 0.65) });
   }
 
-  // Four vertices per step — a DARK BAND, a pale core, a DARK BAND — because the shells are
-  // liveried in anything from charcoal to bright orange and either half has to carry the crack
-  // on some truck: the pale core reads on the dark roofs, the wide dark bands read on the light
-  // ones (Grave Digger's roof is a pale glowing skull over charcoal, measured on the screenshot).
-  const prevA = new THREE.Vector3(), prevB = new THREE.Vector3();
-  const prevC = new THREE.Vector3(), prevD = new THREE.Vector3();
-  const pA = new THREE.Vector3(), pB = new THREE.Vector3();
-  const pC = new THREE.Vector3(), pD = new THREE.Vector3();
   const C = new THREE.Vector3();
-  const dir = new THREE.Vector3();
+  const nrm = new THREE.Vector3();
+  const out: WebRay[] = [];
   for (let qi = 0; qi < queue.length && qi < rays * 3; qi++) {
     const ray = queue[qi];
     const steps = Math.max(2, Math.round(ray.len / step));
     let a = ray.ang;
-    let have = false;
     let u = ray.u, v = ray.v;
     const forkAt = 2 + Math.floor(rand01(sh) * Math.max(1, steps - 2));
+    const pts: WebRay = [];
     for (let k = 1; k <= steps; k++) {
-      // the crack wanders: a small random turn each step, so the path is a jagged fissure rather
-      // than a ruler line
-      a += (rand01(sh) - 0.5) * 0.42;
+      a += (rand01(sh) - 0.5) * 0.42;          // the fissure wanders
       u += Math.cos(a) * step; v += Math.sin(a) * step;
-      if (!surf(u, v, C, _n1)) break;              // the panel ends here
-      dir.copy(t1).multiplyScalar(Math.cos(a)).addScaledVector(t2, Math.sin(a));
-      // ribbon: lateral = surface normal × segment direction, width tapering to nothing at the tip
-      const w = Math.max(0.0022, SHELL.crackWidth * ray.width * (1 - k / (steps + 1.6)) * 0.5 * scale);
-      _v1.copy(dir).multiplyScalar(-1);
-      const lat = new THREE.Vector3().crossVectors(_n1, _v1).normalize().multiplyScalar(w);
-      pA.copy(C).addScaledVector(lat, 1.0);      // outer dark edge
-      pB.copy(C).addScaledVector(lat, 0.34);     // pale core, + side
-      pC.copy(C).addScaledVector(lat, -0.34);    // pale core, − side
-      pD.copy(C).addScaledVector(lat, -1.0);     // outer dark edge
-      if (have) {
-        push3(prevA, EDGE); push3(prevB, CORE); push3(pB, CORE);
-        push3(prevA, EDGE); push3(pB, CORE); push3(pA, EDGE);
-        push3(prevB, CORE); push3(prevC, CORE); push3(pC, CORE);
-        push3(prevB, CORE); push3(pC, CORE); push3(pB, CORE);
-        push3(prevC, CORE); push3(prevD, EDGE); push3(pD, EDGE);
-        push3(prevC, CORE); push3(pD, EDGE); push3(pC, CORE);
-      }
-      prevA.copy(pA); prevB.copy(pB); prevC.copy(pC); prevD.copy(pD);
-      have = true;
-      // one fork per spoke, thrown off part way out
+      if (!surf(u, v, C, nrm)) break;          // the panel ends here
+      const taper = 1 - k / (steps + 1.6);
+      pts.push({
+        x: C.x, y: C.y, z: C.z, nx: nrm.x, ny: nrm.y, nz: nrm.z,
+        hw: Math.max(0.006, SHELL.crackWidth * ray.width * 0.5 * scale * taper),
+      });
       if (k === forkAt && qi < rays) {
         queue.push({ u, v, ang: a + (rand01(sh) > 0.5 ? 1 : -1) * (0.5 + rand01(sh) * 0.5),
           len: ray.len * (0.35 + rand01(sh) * 0.35), width: 0.7 });
       }
     }
+    if (pts.length >= 2) out.push(pts);
   }
-  if (verts.length < 18) return null;
+  return out.length ? out : null;
+}
+
+/**
+ * CUT THE RAYS OUT OF THE SKIN.
+ *
+ * Every kept triangle whose centroid is within the tapering half-width of a ray point goes. On a
+ * 6 cm refined skin that is a jagged 8-13 cm gap along the crack — REAL GEOMETRY, so what shows
+ * through is the inner liner's back face (culled, single-sided) and behind it the dark of the cab
+ * and the roll cage. Nothing about the read depends on the paint: a black gap is a black gap on
+ * Son-uva Digger's van and on Grave Digger's periwinkle roof alike.
+ *
+ * Returns the (quantised) edges of the removed triangles, so the fray can be planted on exactly
+ * the tear that was made.
+ */
+function cutSlits(p: Panel, rays: WebRay[]): Set<number> {
+  const cutEdges = new Set<number>();
+  if (!p.keep || !p.hpos || !p.geom) return cutEdges;
+  const h = p.hpos;
+  const idx = p.keep;
+  const P: number[] = [];
+  for (let r = 0; r < rays.length; r++) {
+    const ray = rays[r];
+    for (let k = 0; k < ray.length; k++) {
+      const s = ray[k];
+      P.push(s.x, s.y, s.z, s.hw);
+    }
+  }
+  const n = P.length / 4;
+  if (!n) return cutEdges;
+  let minX = 1e9, minY = 1e9, minZ = 1e9, maxX = -1e9, maxY = -1e9, maxZ = -1e9, hwMax = 0;
+  for (let i = 0; i < n; i++) {
+    const x = P[i * 4], y = P[i * 4 + 1], z = P[i * 4 + 2], w = P[i * 4 + 3];
+    if (x < minX) minX = x; if (x > maxX) maxX = x;
+    if (y < minY) minY = y; if (y > maxY) maxY = y;
+    if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+    if (w > hwMax) hwMax = w;
+  }
+  const qid = quantIds(h);
+  const keep: number[] = [];
+  let cut = 0;
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t], b = idx[t + 1], c = idx[t + 2];
+    const gx = (h[a * 3] + h[b * 3] + h[c * 3]) / 3;
+    const gy = (h[a * 3 + 1] + h[b * 3 + 1] + h[c * 3 + 1]) / 3;
+    const gz = (h[a * 3 + 2] + h[b * 3 + 2] + h[c * 3 + 2]) / 3;
+    if (gx < minX - hwMax || gx > maxX + hwMax || gy < minY - hwMax || gy > maxY + hwMax
+      || gz < minZ - hwMax || gz > maxZ + hwMax) {
+      keep.push(a, b, c);
+      continue;
+    }
+    let gone = false;
+    for (let i = 0; i < n; i++) {
+      const dx = P[i * 4] - gx, dy = P[i * 4 + 1] - gy, dz = P[i * 4 + 2] - gz;
+      const w = P[i * 4 + 3];
+      if (dx * dx + dy * dy + dz * dz < w * w) { gone = true; break; }
+    }
+    if (gone) {
+      cut++;
+      p.cutArea += triAreaH(h, a, b, c);
+      cutEdges.add(edgeKey(qid[a], qid[b]));
+      cutEdges.add(edgeKey(qid[b], qid[c]));
+      cutEdges.add(edgeKey(qid[c], qid[a]));
+      continue;
+    }
+    keep.push(a, b, c);
+  }
+  if (!cut) return cutEdges;
+  p.keep = new Uint32Array(keep);
+  p.geom.setIndex(new THREE.BufferAttribute(p.keep, 1));
+  p.geom.computeBoundingSphere();
+  p.cut = ((p.full ? p.full.length : p.keep.length) - p.keep.length) / 3;
+  return cutEdges;
+}
+
+/**
+ * FRAY THE TORN EDGE.
+ *
+ * Every edge of a kept triangle that borders a cut one is raw fibreglass: a pale spike is planted
+ * on it, lifted along the surface normal and PEELED BACK over the intact skin (the lean is the
+ * direction from the tear to the triangle that still stands). This is the half of the read that
+ * works on a livery the same colour as the gap, and the half that survives the chase camera —
+ * measured, the whole roof is 108 x 62 px of a 1280x720 frame seen at a 12° grazing angle, so a
+ * flat tear is three pixels of dark and nothing else.
+ *
+ * The lean matters: spikes standing straight up around a 60 cm hole read as a thicket of shards
+ * pasted over the roof and hide the hole completely (measured on the vision pass); peeled back,
+ * the hole stays open and you see the cage inside it.
+ *
+ * Geometry space (the crack mesh hangs off the panel mesh with an identity matrix), so the length
+ * is converted with the body's own units-per-metre.
+ */
+function frayTornEdge(sh: Shell, p: Panel, cutEdges: Set<number>, height: number): THREE.BufferGeometry | null {
+  if (!p.keep || !p.pos || !p.hpos || !cutEdges.size) return null;
+  const pos = p.pos, h = p.hpos, idx = p.keep;
+  const qid = quantIds(h);
+  const unit = sh.unit > 0 ? sh.unit : 1;
+  const hG = height * unit;
+  const verts: number[] = [];
+  const cols: number[] = [];
+  // WARM pale: every livery on these bodies is a cool palette (Grave Digger's periwinkle, the
+  // Son-uva Digger grey/cyan/white skull), so a cream-tinted tip reads as raw glass resin rather
+  // than as more of the same paint
+  const BASE = 0.54, TIP = 0.99;
+  const BR = 0.90, BG = 0.93, BB = 0.78;   // tip tint (r, g, b)
+
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t], b = idx[t + 1], c = idx[t + 2];
+    for (let j = 0; j < 3; j++) {
+      const i0 = j === 0 ? a : j === 1 ? b : c;
+      const i1 = j === 0 ? b : j === 1 ? c : a;
+      if (!cutEdges.has(edgeKey(qid[i0], qid[i1]))) continue;
+      // a spike on ~60 % of the torn edges: one on every edge builds a thatch that buries the
+      // hole (measured: the vision pass could not see the cage for the shards)
+      if (((qid[i0] * 31 + qid[i1] * 17) % 10) < 4) continue;
+      // the face normal of the triangle that still stands (geometry space)
+      const ax = pos[a * 3], ay = pos[a * 3 + 1], az = pos[a * 3 + 2];
+      const bx = pos[b * 3], by = pos[b * 3 + 1], bz = pos[b * 3 + 2];
+      const cx = pos[c * 3], cy = pos[c * 3 + 1], cz = pos[c * 3 + 2];
+      const e1x = bx - ax, e1y = by - ay, e1z = bz - az;
+      const e2x = cx - ax, e2y = cy - ay, e2z = cz - az;
+      let nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+      const nl = Math.hypot(nx, ny, nz);
+      if (nl < 1e-12) continue;
+      nx /= nl; ny /= nl; nz /= nl;
+      const p0x = pos[i0 * 3], p0y = pos[i0 * 3 + 1], p0z = pos[i0 * 3 + 2];
+      const p1x = pos[i1 * 3], p1y = pos[i1 * 3 + 1], p1z = pos[i1 * 3 + 2];
+      // the edge's midpoint, and the direction from the tear BACK into the skin that still stands
+      // (the third vertex of the kept triangle) — the spike peels that way, off the hole
+      const mx0 = (p0x + p1x) * 0.5, my0 = (p0y + p1y) * 0.5, mz0 = (p0z + p1z) * 0.5;
+      const third = i0 === a && i1 === b ? c : (i0 === b && i1 === c ? a : (i0 === c && i1 === a ? b : -1));
+      let lx = 0, ly = 0, lz = 0;
+      if (third >= 0) {
+        lx = pos[third * 3] - mx0; ly = pos[third * 3 + 1] - my0; lz = pos[third * 3 + 2] - mz0;
+        const ll = Math.hypot(lx, ly, lz) || 1;
+        lx /= ll; ly /= ll; lz /= ll;
+      }
+      // the tip: the edge's midpoint, out along the normal, peeled back, a little jagged
+      const jitter = 0.45 + 1.15 * hash01(h[i0 * 3], h[i0 * 3 + 1], h[i1 * 3 + 2]);
+      const tx = mx0 + nx * hG * jitter + lx * hG * 1.1;
+      const ty = my0 + ny * hG * jitter + ly * hG * 1.1;
+      const tz = mz0 + nz * hG * jitter + lz * hG * 1.1;
+      verts.push(p0x, p0y, p0z, p1x, p1y, p1z, tx, ty, tz);
+      cols.push(BASE, BASE * 0.97, BASE * 0.90, BASE, BASE * 0.97, BASE * 0.90,
+        TIP * BR, TIP * BG, TIP * BB);
+    }
+  }
+  if (verts.length < 9) return null;
   const cg = new THREE.BufferGeometry();
   cg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(verts), 3));
   cg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(cols), 3));
@@ -755,30 +1070,26 @@ function buildCrackWeb(sh: Shell, p: Panel, scale: number): THREE.BufferGeometry
 /**
  * One crack material for every web on the truck.
  *
- * VERTEX COLOURS, because a fibreglass crack is a pale line with a dark edge on it and the shells
- * are liveried in anything from gloss black to bright orange: a single dark ribbon vanished on
- * Grave Digger's charcoal roof (measured on the screenshot, and it is the roof that cracks
- * first). Each step of a web is three vertices — dark edge, pale core, dark edge — so the same
- * web reads on every livery. Two-sided: a web is a thin ribbon over a curved surface and half
- * its quads face away from the camera.
+ * The mesh it draws is the FRAY (frayTornEdge): pale fibreglass spikes standing out of the torn
+ * edge, one triangle per raw edge of the tear, vertex-coloured from a dim base to a near-white
+ * tip. Unlit and two-sided: an unlit near-white reads at any light level and from any angle, and
+ * the spikes are thin so half of them face away from the camera.
  */
 let crackMat: THREE.MeshBasicMaterial | null = null;
 function shellCrackMaterial(): THREE.MeshBasicMaterial {
   if (!crackMat) {
     crackMat = new THREE.MeshBasicMaterial({
       color: 0xffffff, vertexColors: true, side: THREE.DoubleSide, fog: true,
-      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -3,
+      polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -4,
     });
     crackMat.name = 'shellCrack';
   }
   return crackMat;
 }
 
-function addWeb(sh: Shell, p: Panel): void {
-  if (!p.mesh || p.webs >= SHELL.crackWebs + 2) return;
-  const scale = p.stage >= 2 ? 1.25 : 1.0;
-  const cg = buildCrackWeb(sh, p, scale);
-  if (!cg) return;
+/** Put one fray geometry on the panel's crack mesh (creating it the first time). */
+function addFray(p: Panel, cg: THREE.BufferGeometry | null): void {
+  if (!cg || !p.mesh) return;
   const mat = shellCrackMaterial();
   if (!p.crackMesh) {
     p.crackMesh = new THREE.Mesh(cg, mat);
@@ -787,18 +1098,41 @@ function addWeb(sh: Shell, p: Panel): void {
     p.crackMesh.receiveShadow = false;
     // Identity local matrix, but `matrixAutoUpdate` stays ON: the web appears mid-run and has to
     // pick up the panel's world matrix on the very next render, not on the next time the truck's
-    // own transform happens to dirty the chain (that is what left a fresh web sitting at the
-    // world origin for a frame in the headless probes).
+    // own transform happens to dirty the chain.
     p.crackMesh.matrixAutoUpdate = true;
     p.mesh.add(p.crackMesh);                 // travels with the panel (and with the debris)
     p.crackGeom = cg;
   } else if (p.crackGeom) {
     mergeCrack(p.crackGeom, cg);
+  } else {
+    p.crackGeom = cg;
   }
-  p.webs++;
 }
 
-/** Append one web's vertices to the panel's web mesh (a web is a few hundred triangles). */
+/**
+ * ONE WEB: walk the rays over the panel's surface, CUT them out of the skin, FRAY the tear.
+ *
+ * Order matters: the rays are walked on the surface as it is NOW (the panel has been refined and
+ * buckled by the time a web is added), so the gap follows the buckle instead of floating over it.
+ */
+function addWeb(sh: Shell, p: Panel): void {
+  if (!p.mesh || p.webs >= SHELL.crackWebs + 2) return;
+  const scale = p.stage >= 2 ? 1.25 : 1.0;
+  // the first web opens at the middle of the panel; later ones bite somewhere else on it (the
+  // cracks around a hole), still inside the ball the skin was refined in
+  const ang = p.webs === 0 ? 0 : p.webs * 2.4 + rand01(sh) * 1.2;
+  // the webs after the first bite OUTSIDE the hole (0.45-0.65 m from the centre): starting one
+  // inside it shredded the hole into a thicket of spikes the vision pass could not see through
+  const off = p.webs === 0 ? 0 : 0.46 + rand01(sh) * 0.19;
+  const rays = walkWeb(sh, p, scale, Math.cos(ang) * off, Math.sin(ang) * off);
+  p.webs++;
+  if (!rays) return;
+  const cutEdges = cutSlits(p, rays);
+  if (p.stage <= 1) peelFlaps(sh, p, rays);
+  addFray(p, frayTornEdge(sh, p, cutEdges, SHELL.crackCurl));
+}
+
+/** Append one web's vertices to the panel's fray mesh (a web is a few hundred triangles). */
 function mergeCrack(into: THREE.BufferGeometry, add: THREE.BufferGeometry): void {
   const a = into.getAttribute('position') as THREE.BufferAttribute;
   const b = add.getAttribute('position') as THREE.BufferAttribute;
@@ -806,7 +1140,6 @@ function mergeCrack(into: THREE.BufferGeometry, add: THREE.BufferGeometry): void
   merged.set(a.array as Float32Array, 0);
   merged.set(b.array as Float32Array, a.count * 3);
   into.setAttribute('position', new THREE.BufferAttribute(merged, 3));
-  // the per-vertex colours travel with the positions (dark edge, pale core, dark edge)
   const ca = into.getAttribute('color') as THREE.BufferAttribute | undefined;
   const cb = add.getAttribute('color') as THREE.BufferAttribute | undefined;
   if (ca && cb) {
@@ -833,41 +1166,25 @@ function mergeCrack(into: THREE.BufferGeometry, add: THREE.BufferGeometry): void
  * changes the silhouette and catches the light on ANY livery, and it is what a real fibreglass
  * panel does around a crack. Undo list kept for the repair.
  */
-function dentPanel(sh: Shell, p: Panel, radius: number, depth: number): boolean {
-  const pos = p.pos, nor = p.nor, geom = p.geom;
-  if (!pos || !nor || !geom) return false;
-  const unit = sh.unit > 0 ? sh.unit : 1;
-  const rG = radius * unit;                       // the radius in the geometry's own units
-  // centred on the region centroid: the panel's vertex centroid can sit 0.5 m off the middle of a
-  // roof made of a few huge triangles, and a buckle in one corner is not a buckle in the panel
-  const ox = p.centre.x, oy = p.centre.y, oz = p.centre.z;
-  const saved = new Set<number>();
-  for (const u of p.dentUndo) saved.add(u.i);
-  const touched: number[] = [];
-  for (let i = 0; i < pos.length; i += 3) {
-    const dx = pos[i] - ox, dy = pos[i + 1] - oy, dz = pos[i + 2] - oz;
-    const d2 = dx * dx + dy * dy + dz * dz;
-    if (d2 > rG * rG) continue;
-    const vi = i / 3;
-    if (!saved.has(vi)) {
-      p.dentUndo.push({ i: vi, x: pos[i], y: pos[i + 1], z: pos[i + 2],
-        nx: nor[i], ny: nor[i + 1], nz: nor[i + 2] });
-      saved.add(vi);
-    }
-    // cosine falloff: 1 at the centre, 0 at the rim, and a hair of a lip just outside it
-    const t = Math.sqrt(d2) / rG;
-    const f = 0.5 + 0.5 * Math.cos(t * Math.PI);
-    const push = -depth * unit * f;
-    pos[i] += nor[i] * push; pos[i + 1] += nor[i + 1] * push; pos[i + 2] += nor[i + 2] * push;
-    touched.push(vi);
-  }
-  if (!touched.length) return false;
+/** Remember a vertex's authored position/normal (once) so repairShell can put it back. */
+function undoRecord(p: Panel, vi: number, saved: Set<number>): void {
+  if (saved.has(vi)) return;
+  const pos = p.pos, nor = p.nor, hpos = p.hpos;
+  if (!pos || !nor) return;
+  const i = vi * 3;
+  p.dentUndo.push({ i: vi, x: pos[i], y: pos[i + 1], z: pos[i + 2],
+    nx: nor[i], ny: nor[i + 1], nz: nor[i + 2],
+    hx: hpos ? hpos[i] : 0, hy: hpos ? hpos[i + 1] : 0, hz: hpos ? hpos[i + 2] : 0 });
+  saved.add(vi);
+}
 
-  // rebuild the normals of the touched vertices from the triangles that use them
-  const geomPos = geom.getAttribute('position') as THREE.BufferAttribute;
-  const geomNor = geom.getAttribute('normal') as THREE.BufferAttribute;
-  const index = geom.getIndex();
+/** Rebuild the normals of `touched` from the triangles around them — only those, so the rest of
+ *  the panel keeps the normals the GLB was authored with. */
+function rebuildNormalsAt(p: Panel, touched: number[]): void {
+  const pos = p.pos, nor = p.nor, geom = p.geom;
+  if (!pos || !nor || !geom || !touched.length) return;
   const set = new Set<number>(touched);
+  const index = geom.getIndex();
   if (index) {
     const acc = new Map<number, [number, number, number]>();
     const ia = index.array as any;
@@ -894,84 +1211,200 @@ function dentPanel(sh: Shell, p: Panel, radius: number, depth: number): boolean 
       nor[vi * 3] = n[0] / len; nor[vi * 3 + 1] = n[1] / len; nor[vi * 3 + 2] = n[2] / len;
     }
   }
+  const geomPos = geom.getAttribute('position') as THREE.BufferAttribute;
+  const geomNor = geom.getAttribute('normal') as THREE.BufferAttribute;
   geomPos.needsUpdate = true;
   geomNor.needsUpdate = true;
   geom.computeBoundingSphere();
   geom.computeBoundingBox();
+}
+
+function dentPanel(sh: Shell, p: Panel, radius: number, depth: number): boolean {
+  const pos = p.pos, nor = p.nor, geom = p.geom, hpos = p.hpos;
+  if (!pos || !nor || !geom) return false;
+  // the buckle moves the geometry AND the metric array: the slit cut and the hole radius are
+  // measured against `hpos`, so a dent it does not see is a dent every later cut misses
+  const mx = sh.M.elements;
+  const unit = sh.unit > 0 ? sh.unit : 1;
+  const rG = radius * unit;                       // the radius in the geometry's own units
+  const rOut = rG * 1.35;                         // ...and out to the lip that rings the buckle
+  // centred on the region centroid: the panel's vertex centroid can sit 0.5 m off the middle of a
+  // roof made of a few huge triangles, and a buckle in one corner is not a buckle in the panel
+  const ox = p.centre.x, oy = p.centre.y, oz = p.centre.z;
+  const saved = new Set<number>();
+  for (const u of p.dentUndo) saved.add(u.i);
+  const touched: number[] = [];
+  for (let i = 0; i < pos.length; i += 3) {
+    const dx = pos[i] - ox, dy = pos[i + 1] - oy, dz = pos[i + 2] - oz;
+    const d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 > rOut * rOut) continue;
+    const vi = i / 3;
+    undoRecord(p, vi, saved);
+    // cosine falloff: 1 at the centre, 0 at the rim — and a LIP outside the rim, so the panel
+    // keeps the crease a folded fibreglass skin keeps instead of a soft saucer
+    const t = Math.sqrt(d2) / rG;
+    let push: number;
+    if (t <= 1) push = -depth * (0.5 + 0.5 * Math.cos(t * Math.PI));
+    else push = SHELL.dentLip * Math.sin(Math.PI * (t - 1) / 0.35);
+    push *= unit;
+    pos[i] += nor[i] * push; pos[i + 1] += nor[i + 1] * push; pos[i + 2] += nor[i + 2] * push;
+    if (hpos) {
+      // the same displacement in the body's own metres: M's 3x3 applied to the geometry normal
+      const nx0 = nor[i], ny0 = nor[i + 1], nz0 = nor[i + 2];
+      hpos[i] += (mx[0] * nx0 + mx[4] * ny0 + mx[8] * nz0) * push;
+      hpos[i + 1] += (mx[1] * nx0 + mx[5] * ny0 + mx[9] * nz0) * push;
+      hpos[i + 2] += (mx[2] * nx0 + mx[6] * ny0 + mx[10] * nz0) * push;
+    }
+    touched.push(vi);
+  }
+  if (!touched.length) return false;
+
+  rebuildNormalsAt(p, touched);
   return true;
 }
 
 /**
- * Punch the ragged hole: every triangle of the outer skin whose centroid is inside an
- * irregular radius of the panel's crack centre is cut out of the index. The inner liner is
- * untouched — it is what you see from inside — and the chassis cage behind it is what you see
- * from outside, which is the whole point of the two-skin body (see heroModel.ts).
+ * PEEL A FLAP.
  *
- * The radius is GROWN until enough area has gone: the roof of a converted shell is a handful of
- * large flat triangles, and cutting "a 0.42 m circle" can take 8 of them and leave a sliver the
- * size of a hand. 0.14 m² minimum (a 42 cm hole) or the tear is not a tear.
+ * A crack in a stiff glass panel does not stay flush: the skin delaminates on one side and curls
+ * up. That is the cue the chase camera can actually see — measured, the whole roof is 108 x 62 px
+ * of a 1280x720 frame, so a 12 cm slit lying flat is four pixels of dark and the vision pass reads
+ * the roof as pristine; a flap standing 9 cm out of the surface breaks the silhouette, and the
+ * shadow under it does the rest.
+ *
+ * The hinge is a ray of the web: everything within `reach` of it (and within `span` along it) is
+ * lifted along its own normal, hardest at the ray and fading to nothing over `reach`. Vertices are
+ * shared with the skin around them, so the lift stretches a continuous peeled ridge — no new
+ * geometry, and the undo list keeps repair exact.
  */
-function punchHole(sh: Shell, p: Panel): void {
-  if (!p.geom || !p.pos || !p.full) return;
-  const M = sh.M;
+function peelFlap(sh: Shell, p: Panel, at: THREE.Vector3, hinge: THREE.Vector3,
+                  crackDir: THREE.Vector3, reach: number, span: number, lift: number): boolean {
+  const pos = p.pos, nor = p.nor, hpos = p.hpos;
+  if (!pos || !nor || !hpos) return false;
+  const unit = sh.unit > 0 ? sh.unit : 1;
+  const mx = sh.M.elements;
+  const sG = span * unit, lG = lift * unit;
+  const saved = new Set<number>();
+  for (const u of p.dentUndo) saved.add(u.i);
+  const touched: number[] = [];
+  for (let i = 0; i < pos.length; i += 3) {
+    // metric-space offsets from the hinge point
+    const dx = hpos[i] - at.x, dy = hpos[i + 1] - at.y, dz = hpos[i + 2] - at.z;
+    const s = dx * hinge.x + dy * hinge.y + dz * hinge.z;
+    if (s < -sG || s > sG) continue;
+    const px = dx - hinge.x * s, py = dy - hinge.y * s, pz = dz - hinge.z * s;
+    const d2 = px * px + py * py + pz * pz;
+    if (d2 > reach * reach) continue;
+    // ONE SIDED: only the skin on the +crackDir side of the hinge curls up — a flap torn along the
+    // crack, not a symmetric ridge sitting on it
+    const side = px * crackDir.x + py * crackDir.y + pz * crackDir.z;
+    if (side <= 0) continue;
+    const t = Math.sqrt(d2) / reach;
+    const along = 1 - (s / sG) * (s / sG);
+    const ramp = Math.min(1, side / (0.35 * reach));
+    const push = lG * (1 - t) * (1 - t) * Math.max(0, along) * ramp;
+    if (push < 1e-6) continue;
+    const vi = i / 3;
+    undoRecord(p, vi, saved);
+    const nx0 = nor[i], ny0 = nor[i + 1], nz0 = nor[i + 2];
+    pos[i] += nx0 * push; pos[i + 1] += ny0 * push; pos[i + 2] += nz0 * push;
+    hpos[i] += (mx[0] * nx0 + mx[4] * ny0 + mx[8] * nz0) * push;
+    hpos[i + 1] += (mx[1] * nx0 + mx[5] * ny0 + mx[9] * nz0) * push;
+    hpos[i + 2] += (mx[2] * nx0 + mx[6] * ny0 + mx[10] * nz0) * push;
+    touched.push(vi);
+  }
+  if (!touched.length) return false;
+  rebuildNormalsAt(p, touched);
+  return true;
+}
+
+/** Peel the flaps the chase camera needs: on the two outermost rays of a fresh web. */
+function peelFlaps(sh: Shell, p: Panel, rays: WebRay[]): void {
+  if (!rays.length) return;
+  const picks = rays.length > 4 ? [0, Math.floor(rays.length / 2)] : [0];
+  for (const ri of picks) {
+    const ray = rays[ri];
+    if (!ray || ray.length < 3) continue;
+    const k = Math.min(ray.length - 1, 2);
+    const s = ray[k];
+    _v1.set(s.x, s.y, s.z);
+    // the hinge runs ACROSS the crack at that point
+    const hy = new THREE.Vector3(s.nx, s.ny, s.nz);
+    const dir = new THREE.Vector3(ray[ray.length - 1].x - ray[0].x,
+      ray[ray.length - 1].y - ray[0].y, ray[ray.length - 1].z - ray[0].z);
+    if (dir.lengthSq() < 1e-8) continue;
+    dir.normalize();
+    const hinge = new THREE.Vector3().crossVectors(hy, dir).normalize();
+    peelFlap(sh, p, _v1, hinge, dir, SHELL.flapReach, SHELL.flapSpan, SHELL.flapLift);
+  }
+}
+
+/**
+ * PUNCH THE RAGGED HOLE.
+ *
+ * Every triangle still on the panel whose centroid falls inside an irregular radius of the crack
+ * centre comes out of the index (`p.keep`, so the slits that are already open stay open). The
+ * radius is GROWN until enough area has actually gone: at a 12° grazing chase camera a hole has
+ * to be a real bite out of the roof, and 0.30 m² is a 62 cm tear — 44 px of the roof's 108.
+ *
+ * The tear is ragged because the radius is hashed per triangle, and the inner liner is not
+ * touched: its back faces are culled, so through the hole you see the cab and the roll cage.
+ *
+ * Returns the edges of the removed triangles for the fray (frayTornEdge).
+ */
+function punchHole(sh: Shell, p: Panel, minArea: number, startR: number): Set<number> {
+  const none = new Set<number>();
+  if (!p.geom || !p.hpos || !p.keep) return none;
+  const h = p.hpos;
+  const idx = p.keep;
   const cxB = p.centreB;
-  const keep: number[] = [];
+  const qid = quantIds(h);
+  let r0 = Math.max(0.10, Math.min(startR, p.radius * 0.9));
+  let keep: number[] = [];
+  let edges = none;
   let cut = 0;
-  let cutArea = 0;
-  const idx = p.full;
-  const pos = p.pos;
-  const mx = M.elements;
-  let r0 = Math.max(0.18, Math.min(SHELL.holeRadius, p.radius * 0.9));
-  for (let pass = 0; pass < 4; pass++) {
-    keep.length = 0;
+  let lastArea = 0;
+  for (let pass = 0; pass < 6; pass++) {
+    keep = [];
+    edges = new Set<number>();
     cut = 0;
-    cutArea = 0;
-    for (let t = 0; t < idx.length / 3; t++) {
-      const a = idx[t * 3], b = idx[t * 3 + 1], c = idx[t * 3 + 2];
-      let sx = 0, sy = 0, sz = 0;
-      for (let j = 0; j < 3; j++) {
-        const k = (j === 0 ? a : j === 1 ? b : c) * 3;
-        const px = pos[k], py = pos[k + 1], pz = pos[k + 2];
-        sx += mx[0] * px + mx[4] * py + mx[8] * pz + mx[12];
-        sy += mx[1] * px + mx[5] * py + mx[9] * pz + mx[13];
-        sz += mx[2] * px + mx[6] * py + mx[10] * pz + mx[14];
-      }
-      sx /= 3; sy /= 3; sz /= 3;
+    let cutArea = 0;
+    for (let t = 0; t < idx.length; t += 3) {
+      const a = idx[t], b = idx[t + 1], c = idx[t + 2];
+      const gx = (h[a * 3] + h[b * 3] + h[c * 3]) / 3;
+      const gy = (h[a * 3 + 1] + h[b * 3 + 1] + h[c * 3 + 1]) / 3;
+      const gz = (h[a * 3 + 2] + h[b * 3 + 2] + h[c * 3 + 2]) / 3;
       // hashed ragged radius, so the hole is a tear and not a circle
-      const h = Math.abs(Math.sin(sx * 12.9898 + sy * 78.233 + sz * 37.719) * 43758.5453) % 1;
-      const r = r0 * (1 + SHELL.holeRagged * (h - 0.5));
-      const d2 = (sx - cxB.x) ** 2 + (sy - cxB.y) ** 2 + (sz - cxB.z) ** 2;
-      if (d2 < r * r) {
+      const rr = r0 * (1 + SHELL.holeRagged * (hash01(gx, gy, gz) - 0.5));
+      const d2 = (gx - cxB.x) ** 2 + (gy - cxB.y) ** 2 + (gz - cxB.z) ** 2;
+      if (d2 < rr * rr) {
         cut++;
-        // the triangle's area, in metres, so the loop can tell a tear from a sliver
-        cutArea += triArea(sx, sy, sz, pos, mx, a, b, c);
+        cutArea += triAreaH(h, a, b, c);
+        // (p.cutArea is only written once the grown radius has been settled on, below)
+        edges.add(edgeKey(qid[a], qid[b]));
+        edges.add(edgeKey(qid[b], qid[c]));
+        edges.add(edgeKey(qid[c], qid[a]));
         continue;
       }
       keep.push(a, b, c);
     }
-    if (cutArea >= SHELL.holeMinArea || r0 >= 0.8) break;
-    r0 *= 1.28;
+    lastArea = cutArea;
+    if (cutArea >= minArea || r0 >= 0.95) break;
+    r0 *= 1.30;
   }
-  if (cut === 0 || keep.length === 0) return;
-  p.geom.setIndex(new THREE.BufferAttribute(new Uint32Array(keep), 1));
+  if (cut === 0 || keep.length === 0) return none;
+  p.keep = new Uint32Array(keep);
+  p.geom.setIndex(new THREE.BufferAttribute(p.keep, 1));
   p.geom.computeBoundingSphere();
-  p.cut = cut;
+  p.cut = ((p.full ? p.full.length : p.keep.length) - p.keep.length) / 3;
+  p.cutArea += lastArea;
+  return edges;
 }
 
-/** Triangle area in metres (holder space) from three indices of `pos` under the matrix `mx`. */
-function triArea(cx: number, cy: number, cz: number, pos: Float32Array, mx: number[] | Float32Array,
-                  a: number, b: number, c: number): number {
-  const px = (i: number, out: number): number => {
-    const k = i * 3;
-    const x = pos[k], y = pos[k + 1], z = pos[k + 2];
-    return out === 0 ? mx[0] * x + mx[4] * y + mx[8] * z + mx[12]
-      : out === 1 ? mx[1] * x + mx[5] * y + mx[9] * z + mx[13]
-        : mx[2] * x + mx[6] * y + mx[10] * z + mx[14];
-  };
-  const ax = px(a, 0), ay = px(a, 1), az = px(a, 2);
-  const bx = px(b, 0), by = px(b, 1), bz = px(b, 2);
-  const ux = bx - ax, uy = by - ay, uz = bz - az;
-  const vx = cx - ax, vy = cy - ay, vz = cz - az;
+/** Triangle area in m² (holder space) from three indices of the metric vertex array `h`. */
+function triAreaH(h: Float32Array, a: number, b: number, c: number): number {
+  const ux = h[b * 3] - h[a * 3], uy = h[b * 3 + 1] - h[a * 3 + 1], uz = h[b * 3 + 2] - h[a * 3 + 2];
+  const vx = h[c * 3] - h[a * 3], vy = h[c * 3 + 1] - h[a * 3 + 1], vz = h[c * 3 + 2] - h[a * 3 + 2];
   const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
   return 0.5 * Math.hypot(nx, ny, nz);
 }
@@ -997,13 +1430,22 @@ function setStage(sh: Shell, p: Panel, stage: number): void {
   while (p.stage < stage) {
     p.stage++;
     if (p.stage === 1) {
-      // cracked: the panel buckles around the impact and a web of cracks opens on it
+      // CRACKED. The skin is refined first (a roof is 26 triangles of 15-250 cm around the impact
+      // site — measured — so there is nothing to cut or buckle until it is), then buckled, then
+      // the web is CUT through it and the tear frayed.
+      refinePanel(p, p.centreB.x, p.centreB.y, p.centreB.z, SHELL.refineRadius, SHELL.refineArea);
       dentPanel(sh, p, SHELL.dentRadius, SHELL.dentDepth);
+      // a small ragged puncture at the impact point, then the web radiating out of it
+      const pe = punchHole(sh, p, SHELL.crackPunchArea, SHELL.crackPunchRadius);
+      addFray(p, frayTornEdge(sh, p, pe, SHELL.holeCurl * 0.7));
       addWeb(sh, p);
     } else if (p.stage === 2) {
-      // holed: the buckle deepens, a ragged hole is torn through the outer skin, more cracks
-      dentPanel(sh, p, SHELL.dentRadius * 1.5, SHELL.dentDepth * 0.8);
-      punchHole(sh, p);
+      // HOLED: the buckle deepens, the puncture is torn out to a real hole and its rim frays,
+      // then two more webs bite around it
+      dentPanel(sh, p, SHELL.dentRadius * 1.35, SHELL.dentDepth * 0.8);
+      const edges = punchHole(sh, p, SHELL.holeMinArea,
+        Math.max(0.20, Math.min(SHELL.holeRadius, p.radius * 0.9)));
+      addFray(p, frayTornEdge(sh, p, edges, SHELL.holeCurl));
       addWeb(sh, p);
       addWeb(sh, p);
     } else if (p.stage === 3) startHinge(sh, p);
@@ -1033,6 +1475,88 @@ function hit(sh: Shell, p: Panel, amount: number): void {
 function panelById(sh: Shell, id: PanelId): Panel | null {
   for (let i = 0; i < sh.panels.length; i++) if (sh.panels[i].id === id) return sh.panels[i];
   return null;
+}
+
+// ------------------------------------------------------------------ the dirt ----
+
+/**
+ * The dirt height under a world point, for the debris.
+ *
+ * A piece of fibreglass that tears off the truck has to land on the DIRT WHERE IT IS, not on a
+ * flat plane that was true back at the truck (the user has watched panels hang in the air over a
+ * bank, and sink into one). Two sources, in order:
+ *
+ *  1. `setShellGround(fn)` — the arena's own sampler (src/main.ts `terrainYAt`, which sits on the
+ *     same grid the Jolt height field is built from). src/main.ts can hand it over with one call
+ *     next to the `arena.cars.setGroundY(...)` line: `setShellGround(terrainYAt)`.
+ *  2. When nothing is injected, the samples this module takes itself while the truck is upright
+ *     on its tyres (one every 0.4 m of travel, a 96-deep ring = ~38 m of the truck's own track),
+ *     interpolated by nearest sample within SHELL.groundReach. Every piece of debris is born at
+ *     the truck and lands a few metres from it, so the truck's own track is the right terrain for
+ *     it — and where the truck has never been, the last known ground stands.
+ */
+let groundFn: ((x: number, z: number) => number) | null = null;
+/** Give the shell the arena's dirt height sampler (src/main.ts: `setShellGround(terrainYAt)`). */
+export function setShellGround(fn: ((x: number, z: number) => number) | null): void {
+  groundFn = typeof fn === 'function' ? fn : null;
+  arenaChecked = false;
+}
+
+/**
+ * THE ARENA'S OWN DIRT SAMPLER, picked up without a wiring change.
+ *
+ * src/main.ts already builds `terrainYAt(x, z)` (it sits on the same grid as the Jolt height
+ * field and is what src/race.ts and arena.cars are given) and already hangs the arena on the
+ * debug surface as `__MJ.arena`. Until main.ts calls `setShellGround(terrainYAt)` next to its
+ * `arena.cars.setGroundY(...)` line, this reads `__MJ.arena.dirt.heightAt` directly — the same
+ * function, one property lookup, no import back into main.ts.
+ */
+let arenaChecked = false;
+function arenaGround(): ((x: number, z: number) => number) | null {
+  if (arenaChecked) return groundFn;
+  arenaChecked = true;
+  if (groundFn) return groundFn;
+  try {
+    const w: any = typeof window !== 'undefined' ? window : null;
+    const fn = w && w.__MJ && w.__MJ.arena && w.__MJ.arena.dirt && w.__MJ.arena.dirt.heightAt;
+    if (typeof fn === 'function') {
+      groundFn = (x: number, z: number) => { const h = fn(x, z); return h > 0 ? h : 0; };
+    }
+  } catch { /* the sample ring below still answers */ }
+  return groundFn;
+}
+
+/** The dirt under (x, z) in world metres. */
+function groundUnder(sh: Shell, x: number, z: number): number {
+  const fn = groundFn || arenaGround();
+  if (fn) {
+    try {
+      const h = fn(x, z);
+      if (Number.isFinite(h)) return h;
+    } catch { /* fall through to the samples */ }
+  }
+  const gs = sh.gs;
+  const n = Math.min(sh.gsN, SHELL.groundSamples);
+  let best = -1;
+  let bestD = SHELL.groundReach * SHELL.groundReach;
+  for (let i = 0; i < n; i++) {
+    const dx = gs[i * 3] - x, dz = gs[i * 3 + 2] - z;
+    const d = dx * dx + dz * dz;
+    if (d < bestD) { bestD = d; best = i; }
+  }
+  if (best >= 0) return gs[best * 3 + 1];
+  return sh.groundY;
+}
+
+/** Remember the dirt under the truck (called while it is upright and a tyre is carrying it). */
+function sampleGround(sh: Shell, x: number, z: number, y: number): void {
+  const dx = x - sh.gsX, dz = z - sh.gsZ;
+  if (dx * dx + dz * dz < 0.16) return;         // 0.4 m of travel between samples
+  sh.gsX = x; sh.gsZ = z;
+  const i = sh.gsI;
+  sh.gs[i * 3] = x; sh.gs[i * 3 + 1] = y; sh.gs[i * 3 + 2] = z;
+  sh.gsI = (i + 1) % SHELL.groundSamples;
+  sh.gsN = Math.min(sh.gsN + 1, SHELL.groundSamples);
 }
 
 // ------------------------------------------------------------------ debris ----
@@ -1081,8 +1605,9 @@ function detachPanel(sh: Shell, p: Panel): void {
     wy: (rand01(sh2) - 0.5) * spin,
     wz: (rand01(sh2) - 0.5) * spin * 2,
     age: 0, settled: false,
-    // a piece lies on its own thickness, not on a point: the roof panel rests 8 cm up
-    settleY: sh.groundY + Math.max(0.02, p.halfThick),
+    // a piece lies on its own thickness, not on a point: the roof panel rests 8 cm up — and on
+    // the dirt where the piece IS, not the plane that was under the truck when it let go
+    settleY: groundUnder(sh, wc.x, wc.z) + Math.max(0.02, p.halfThick),
   };
   sh.debris.push(d);
   // Budget: the oldest settled piece goes when the cap is reached.
@@ -1138,6 +1663,9 @@ function stepDebris(sh: Shell, dt: number): void {
     const d = sh.debris[i];
     d.age += dt;
     if (d.settled) {
+      // the piece rests on the dirt under IT, so a piece that settles and is then nudged (or
+      // whose ground estimate was taken from a bank it has since slid off) re-seats correctly
+      d.settleY = groundUnder(sh, d.group.position.x, d.group.position.z) + Math.max(0.02, d.panel.halfThick);
       layFlat(d, dt, 1);
       continue;
     }
@@ -1146,6 +1674,9 @@ function stepDebris(sh: Shell, dt: number): void {
     g.position.x += d.vx * dt;
     g.position.y += d.vy * dt;
     g.position.z += d.vz * dt;
+    // THE DIRT UNDER THIS PIECE, re-read every step it falls: the ground under the truck when the
+    // panel tore off is not the ground where it lands (the truck was on a bank, or moving).
+    d.settleY = groundUnder(sh, g.position.x, g.position.z) + Math.max(0.02, d.panel.halfThick);
     const w = Math.hypot(d.wx, d.wy, d.wz);
     if (w > 1e-4) {
       _q2.setFromAxisAngle(_v1.set(d.wx / w, d.wy / w, d.wz / w), w * dt);
@@ -1153,6 +1684,7 @@ function stepDebris(sh: Shell, dt: number): void {
     }
     if (g.position.y <= d.settleY && d.vy < 0) {
       g.position.y = d.settleY;
+      d.group.position.y = d.settleY;
       const hit = -d.vy;
       layFlat(d, dt, 0.5);
       if (hit > 1.3) {
@@ -1253,6 +1785,7 @@ export function attachShell(body: THREE.Object3D, root?: THREE.Object3D | null):
     material: outer.material as THREE.Material,
     panels, debris: [],
     groundY: 0,
+    gs: new Float32Array(SHELL.groundSamples * 3), gsN: 0, gsI: 0, gsX: 1e9, gsZ: 1e9,
     prevVy: 0, prevLat: 0, prevFwd: 0,
     rootX: 0, rootY: 0, rootZ: 0,
     vx: 0, vy: 0, vz: 0,
@@ -1309,6 +1842,7 @@ export function repairShell(): boolean {
     p.stage = 0;
     p.webs = 0;
     p.cut = 0;
+    p.cutArea = 0;
     p.pendingT = 0;
     p.flapT = 0;
     if (p.crackGeom) { p.crackGeom.dispose(); p.crackGeom = null; }
@@ -1319,6 +1853,7 @@ export function repairShell(): boolean {
         const i = u.i * 3;
         if (p.pos) { p.pos[i] = u.x; p.pos[i + 1] = u.y; p.pos[i + 2] = u.z; }
         if (p.nor) { p.nor[i] = u.nx; p.nor[i + 1] = u.ny; p.nor[i + 2] = u.nz; }
+        if (p.hpos) { p.hpos[i] = u.hx; p.hpos[i + 1] = u.hy; p.hpos[i + 2] = u.hz; }
       }
       p.dentUndo.length = 0;
       if (p.geom) {
@@ -1327,6 +1862,7 @@ export function repairShell(): boolean {
       }
     }
     if (p.geom && p.full) {
+      p.keep = new Uint32Array(p.full);
       p.geom.setIndex(new THREE.BufferAttribute(new Uint32Array(p.full), 1));
       p.geom.computeBoundingSphere();
       p.geom.computeBoundingBox();
@@ -1479,7 +2015,10 @@ export function shellStep(s: ShellStepInput): void {
       for (let i = 0; i < 4; i++) {
         if (s.loaded[i] > 0.3 && s.suspLen[i] > 0) { sum += s.suspLen[i]; n++; }
       }
-      if (n > 0) sh.groundY = y - sum / n - TRUCK.wheelRadius;
+      if (n > 0) {
+        sh.groundY = y - sum / n - TRUCK.wheelRadius;
+        sampleGround(sh, x, z, sh.groundY);
+      }
     }
   }
 
@@ -1513,6 +2052,7 @@ export function shellState(): ShellState | null {
       webs: p.webs,
       tris: Math.max(0, p.tris - p.cut),
       cut: p.cut,
+      cutArea: Math.round(p.cutArea * 10000) / 10000,
     });
   }
   let settled = 0;
@@ -1596,11 +2136,12 @@ export function settleShellDebris(): void {
 /** The live debris list (probes: position / velocity / settle state). */
 export function shellDebrisState(): Array<{
   panel: PanelId; x: number; y: number; z: number; restY: number; flat: number;
-  settled: boolean; age: number;
+  ground: number; above: number; settled: boolean; age: number;
 }> {
   const sh = cur;
   if (!sh) return [];
   return sh.debris.map((d) => {
+    const gy = groundUnder(sh, d.group.position.x, d.group.position.z);
     const ax = d.panel.flatAxis ? _v1.copy(d.panel.flatAxis).applyQuaternion(d.group.quaternion) : _v1.set(0, 1, 0);
     return {
       panel: d.panel.id,
@@ -1609,6 +2150,8 @@ export function shellDebrisState(): Array<{
       z: Math.round(d.group.position.z * 100) / 100,
       restY: Math.round(d.settleY * 100) / 100,
       flat: Math.round(ax.y * 1000) / 1000,
+      ground: Math.round(gy * 1000) / 1000,
+      above: Math.round((d.group.position.y - gy) * 1000) / 1000,
       settled: d.settled,
       age: Math.round(d.age * 100) / 100,
     };
@@ -1633,6 +2176,10 @@ if (typeof window !== 'undefined') {
     debris: () => shellDebrisState(),
     /** Drop everything on the dirt now. */
     settle: () => settleShellDebris(),
+    /** Hand the shell the arena's dirt sampler: `__SHELL.setGround(terrainYAt)`. */
+    setGround: (fn: ((x: number, z: number) => number) | null) => { setShellGround(fn); return true; },
+    /** Dirt samples the shell has taken off the truck's own track. */
+    groundSamples: () => (cur ? { n: cur.gsN, plane: Math.round(cur.groundY * 1000) / 1000 } : null),
     /** The tunables. */
     SHELL,
     /** Why the last attach bailed ('' = it did not). */

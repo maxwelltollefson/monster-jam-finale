@@ -654,16 +654,19 @@ export class DamageModel {
     const dt = s.dt > 0 && s.dt < 0.05 ? s.dt : 1 / 120;
     this.steps++;
 
+    // THE FIBREGLASS SHELL (src/shellDamage.ts) rides this same step, and it runs BEFORE the
+    // switch: the painted skin cracks, gets holed and tears off whether or not mechanical damage
+    // is on. It reads the post-step snapshot (upY, rollSin, the velocity change across the step)
+    // and keeps its own state — it writes nothing here, no lever, no wear value, no failed bit —
+    // so the gate below still decides everything MECHANICAL. Damage OFF now means a truck that
+    // drives and sounds new while its bodywork still takes the hits; the user asked for exactly
+    // that, because "the panels should still fall off when I have damage turned off".
+    shellStep(s);
+
     if (!this.enabled) {
       this.clearEffects();
       return;
     }
-
-    // THE FIBREGLASS SHELL (src/shellDamage.ts) rides this same step: it reads the post-step
-    // snapshot (upY, rollSin, the velocity change across the step) and keeps its own state. It
-    // writes nothing here — no lever, no wear value, no failed bit — and the switch above is its
-    // switch too: damage OFF means a truck that stays new, shell included.
-    shellStep(s);
 
     const T = DAMAGE;
     const rpm = s.rpm > 0 ? s.rpm : 0;
