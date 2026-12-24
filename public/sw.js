@@ -132,6 +132,14 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== location.origin) return;
   // Range requests (audio seeking) must not be answered with a cached full body.
   if (req.headers.has('range')) return;
+  // NEVER ANSWER FOR THE BUILD IDENTITY. `version.json` is what the running app compares itself
+  // against to answer "is there a newer build than me?" (src/version.ts). If this worker served
+  // it — even network-first, whose cache fallback is the whole point of the rule below — an
+  // offline or slow-moment check could read a copy from an older deploy and tell the player they
+  // are current when they are not. Returning without respondWith() leaves the request entirely to
+  // the browser: straight to the network, nothing written to any cache here (the app also asks
+  // with cache:'no-store', so the HTTP cache is out of the loop too).
+  if (url.pathname === '/version.json' || url.pathname.endsWith('/version.json')) return;
 
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);

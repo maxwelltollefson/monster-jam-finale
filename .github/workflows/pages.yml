@@ -19,11 +19,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # FULL HISTORY, so the build stamp can read the real commit count
+          # (`git rev-list --count HEAD` = the build number next to the sha). actions/checkout
+          # defaults to a depth-1 clone, where that count is a meaningless 1. The stamp itself
+          # does not depend on this: with a shallow clone tools/stamp_version.mjs falls back to
+          # GITHUB_SHA + GITHUB_RUN_NUMBER, which still changes on every commit and every publish.
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
+      # `npm run build` stamps the build itself (prebuild + vite.config.ts both run
+      # tools/stamp_version.mjs), so dist/version.json and the bundle's src/version.generated.ts
+      # both carry THIS commit. Nothing extra to add here.
       - run: npm run build
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

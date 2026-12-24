@@ -2,6 +2,11 @@ node_modules
 dist
 .DS_Store
 *.log
+# The build stamp is DERIVED FROM GIT, never committed: tools/stamp_version.mjs rewrites both files
+# on every `npm run dev` / `npm run build` and from vite.config.ts. Committing them would put a
+# file that changes on every commit — and on every build of the same commit — into every merge.
+src/version.generated.ts
+public/version.json
 tools/src_*/
 tools/src_*
 

@@ -1,12 +1,15 @@
 {
   "name": "monster-jam-the-real-finale",
   "private": true,
-  "version": "0.0.1",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 8777",
+    "predev": "node tools/stamp_version.mjs",
     "build": "vite build",
-    "preview": "vite preview --host 0.0.0.0 --port 8778"
+    "prebuild": "node tools/stamp_version.mjs",
+    "preview": "vite preview --host 0.0.0.0 --port 8778",
+    "stamp:version": "node tools/stamp_version.mjs"
   },
   "dependencies": {
     "jolt-physics": "^1.1.2",

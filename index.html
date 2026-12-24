@@ -564,6 +564,25 @@
   /* an opened disclosure takes the whole footer row (it holds either 4 input fields or the whole
      leaderboard, neither of which fits half a row) */
   .mjFoot .mjDisc[open] { grid-column: 1 / -1; }
+  /* ---- the build stamp (src/version.ts fills it at boot) --------------------------------
+     Its own full-width row at the bottom of the panel, so it can never sit on top of a tile or a
+     disclosure at any width — and pointer-events:none so a stray tap near it still hits the menu,
+     never a label. Measured cost of the row: +20 px of panel content at 390x844, +18 px at 844x390
+     — and at 320x568 the menu's content is already ~41 px taller than the panel (the two
+     disclosures need a scroll there), so the row is ordered to the TOP of the footer on exactly
+     those screens (see below) and is visible the moment the menu opens. Measured at all three
+     sizes: no visible interactive element intersects this box.
+     Contrast: rgba(244,246,251,.58) on the panel's #06070b ≈ 6:1, legible without competing with
+     the copy above it. tabular-nums so the sha and the date do not jitter. */
+  .mjVer { grid-column: 1 / -1; pointer-events: none; -webkit-user-select: none; user-select: none;
+    text-align: center; padding: 3px 0 1px; margin-top: -4px;
+    font-size: 9.5px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase;
+    color: rgba(244,246,251,.58); font-variant-numeric: tabular-nums; }
+  /* On a screen whose menu overflows (320x568, and any short narrow phone) the panel is scrolled
+     from its top, so the LAST row would sit below the fold. The footer's first ~30 px are still
+     above it, so on exactly those screens the stamp takes the top of the footer instead — still a
+     grid row, still no overlap, but now visible the moment the menu opens. */
+  @media (max-width: 420px) and (max-height: 620px) { .mjVer { order: -1; margin-top: 0; } }
   /* the four driver fields: same markup, same `input.name` class, now behind the disclosure.
      min-width 0 (an <input> has a ~20-character min-content width) is what lets the 2-column
      grid fit a 320 px phone. 16 px on touch so iOS never zooms the page on focus. */
@@ -1358,6 +1377,11 @@
           <div class="lb"><ol id="lbList"></ol></div>
         </div>
       </details>
+      <!-- THE BUILD STAMP (src/version.ts): the commit this bundle was built from, filled at boot
+           as `v1.0.0 · a829623 · 24 Dec`. It is the last row of the panel, pointer-events:none, and
+           never a control — it answers "am I on the latest build?" at a glance; the settings sheet
+           spells the whole stamp out. -->
+      <div class="mjVer" id="menuVersion" aria-label="Build version">—</div>
     </footer>
   </div>
 </div>

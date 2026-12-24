@@ -48,6 +48,10 @@ import { CONTROL_IDS, controlMapStore } from './controlMap';
 // section at the bottom of this file).
 import { mountPauseUi } from './pauseUi';
 import type { PauseApi, PauseContext } from './pauseUi';
+// THE BUILD STAMP (src/version.ts): the commit this bundle was built from (generated from git by
+// tools/stamp_version.mjs, never typed by hand), the menu + settings-sheet lines that show it, and
+// the quiet "a newer build is published" check against version.json.
+import { initVersion, checkForUpdate, VERSION as BUILD_VERSION } from './version';
 import {
   Game, TruckSnapshot, judgeRun, QUALIFY_TIME,
   ROLLOVER_UP_Y, ROLLOVER_SPEED, ROLLOVER_SPIN, ROLLOVER_HOLD,
@@ -4874,6 +4878,14 @@ vec3 mjFinite3( vec3 c ) {
     THREE, scene, camera, renderer, ctx, truck, inputs, game, ui, arena, quality, probe, dust,
     composer, bloomPass, smaaPass,
     /**
+     * THE BUILD STAMP (src/version.ts): { version, sha, shaShort, builtAt, buildNumber, dirty } —
+     * the commit this bundle was built from. `__VERSION__` on the window is the same object.
+     */
+    version: BUILD_VERSION,
+    /** Ask the published version.json whether a newer build exists (the boot check, on demand).
+     *  Never throws: offline answers `{ ok: false }` and shows nothing. */
+    versionCheck(opts?: { force?: boolean }) { return checkForUpdate(opts); },
+    /**
      * The boot timeline (ms from module start, one entry per stage/asset) and the watchdog's own
      * state — what the boot-time checks read to prove no stage ever went quiet for too long.
      */
@@ -5378,6 +5390,11 @@ vec3 mjFinite3( vec3 c ) {
       return netplay.view();
     },
   };
+
+  // BUILD IDENTITY: paint the stamp on the menu + in the pause sheet, publish `__VERSION__`, then
+  // (a beat after boot, on foreground, on reconnect) ask version.json whether a newer build is
+  // published. Silent when it matches and silent when it fails — see src/version.ts.
+  initVersion();
 
   // PWA service worker (needs HTTPS or localhost; LAN http dev stays offline-free)
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
