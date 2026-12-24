@@ -7,6 +7,30 @@ Last updated: 2026-12-23 evening (after commit `e0b5ad2`, racing round 3).
 
 ## In flight (agents running)
 
+- **Racing round 5.** NASHVILLE: keep the approved start side/direction but tighten the oval and MIRROR
+  the ramp crossing so BOTH straights hit a ramp (today only one does). TACOMA: widen the oval a
+  little so the line hits the OUTERMOST ramps in the MIDDLE of them, both straights. GLENDALE WF
+  RACING: re-author so the trucks start on the hill, go down the hill to the very end, take the
+  corner, then go over the two jumps to finish.
+- **Atlanta 2025 RACE click does not load the race version.** Reproduce the venue RACE switch, find
+  why `atlanta-2025`'s racing level is not reached (venue model / venueRaceBuild / the arm flag /
+  the pill enable), fix at source, verify the click lands on the racing level with the pill armed
+  and a real heat starts there, on Glendale WF, Sunrise 2026 and a WMT city too.
+- **World Finals venue alternates by year.** First Finals year → `world-finals-25` for all three
+  (skills falls back to its freestyle level — it has no skills level); second year → the `glendale-wf`
+  trio (glendale-wf-custom-skills / -freestyle / -racing); alternate each year. Stable per Finals
+  event and across save/reload; `trackFor(kind)` + the UI naming follow it.
+- **Career track per competition** ✔ shipped `92ca190` — racing → racing level, freestyle → freestyle
+  level, skills → skills level or freestyle when the venue has none; 9 page loads per event on
+  Sunrise/World Finals, 7 on a WMT city.
+
+## Earlier in-flight list (kept for reference) "In the career mode the tracks are not being switched out between
+  racing and freestyle. If there is a skills track that should also be switched out. If not just use
+  the freestyle track for the skills section." Today one level runs the whole event (the venue's
+  race-capable level); it becomes per competition — racing → racing level, freestyle → freestyle
+  level, skills → skills level when the venue has one else freestyle — with the reload-resume path
+  extended so a mid-event switch lands back on the board ready for that competition (skip fs→fs).
+  Owns career.ts, careerData.ts, careerUi.ts, main.ts career section.
 - **Racing round 4 (user corrections, four tracks).** SUNRISE: oval approved, only the START/FINISH
   gate is wrong — it sits mid-corner, move it to the MIDDLE OF A STRAIGHT (lane 1 stays half a lap
   round = opposite straight). ALBUQUERQUE: same fix. NASHVILLE: direction is REVERSED — we are
