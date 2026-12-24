@@ -4,6 +4,11 @@ import {
   SKILL_ATTEMPTS, SKILL_SETTLE, SKILL_COMPLETE, maneuverName,
 } from './game';
 import { installMenuChrome, refreshMenuChrome } from './menuUi';
+import { peek as careerPeek, SAVE_KEY as CAREER_SAVE_KEY } from './career';
+import {
+  LevelLock, SWITCH_TO_FREESTYLE_LABEL, TrackIndexRow, consumeFreeArm, levelLockFor, loadTrackIndex,
+  loadedLevelId, openLevelLock, switchToFreestyleLayout,
+} from './tracks';
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement | null;
 
@@ -13,6 +18,34 @@ const MODE_NOTE = {
   practice: 'One truck, no clock, no judges — learn the venue.',
   race: 'Two-lane bracket. Win your heat to move on.',
 } as const;
+
+/** The reason the RACE pill is disabled when the build has no authored course (shipped text). */
+const RACE_WHY_TEXT = 'No race course on this venue — freestyle only.';
+
+/** The shorter line under the mode control while a LAYOUT LOCK is in force (see `refreshLayoutLock`). */
+const LOCK_NOTE = {
+  racing: 'RACE only on this layout — press START RACE.',
+  skills: 'No free-play mode on this layout — 2-Wheel Skills runs in the career.',
+} as const;
+
+/**
+ * IS THIS BOOT THE CAREER'S? The same three signals main.ts uses to drop the venue RACE arm
+ * (`careerOwnsBoot` there): a career track switch in flight, a career event in the loaded save,
+ * or an event in the stored save. The free arm is dropped on those boots — a career track switch
+ * picks its own level AND its own mode, so the menu must not arm anything behind it.
+ */
+function careerOwnsBoot(): boolean {
+  try { if (sessionStorage.getItem('mj-career-resume')) return true; } catch { /* private mode */ }
+  try { if (careerPeek()?.event) return true; } catch { /* no career module/save */ }
+  try {
+    const raw = localStorage.getItem(CAREER_SAVE_KEY);
+    if (raw) {
+      const s = JSON.parse(raw) as { v?: number; event?: unknown };
+      if (s && s.v === 1 && s.event) return true;
+    }
+  } catch { /* malformed save: not a career boot */ }
+  return false;
+}
 
 export interface UiHooks {
   onStart: (drivers: string[], practice: boolean, race?: boolean) => void;
@@ -189,15 +222,25 @@ export class Ui {
   constructor(private hooks: UiHooks) {
     ensureScorecardCss();
     installMenuChrome();
+    // the shipped sub-labels, captured before any lock can rewrite them
+    for (const id of ['modeEvent', 'modePractice', 'modeRace']) {
+      const i = $(id)?.querySelector('i');
+      if (i) this.pillSub.set(id, i.textContent || '');
+    }
     $('modeEvent')?.addEventListener('click', () => this.setMode(false));
     $('modePractice')?.addEventListener('click', () => this.setMode(true));
-    $('modeRace')?.addEventListener('click', () => { if (!this.raceOk) return; this.setMode(false, true); });
+    $('modeRace')?.addEventListener('click', () => { if (!this.raceOn()) return; this.setMode(false, true); });
+    $('layoutSwitch')?.addEventListener('click', () => this.onLayoutSwitch());
     $('startBtn')?.addEventListener('click', () => this.start());
     $('scNext')?.addEventListener('click', () => { this.hideScorecard(); this.hooks.onNext(); });
     $('scMenu')?.addEventListener('click', () => { this.hideScorecard(); this.hooks.onMenu(); });
     this.bindCamButton();
     this.restoreNames();
     this.setMode(false);
+    // CONSUMED ON EVERY BOOT, armed or not — a flag that was set can never survive into a later
+    // boot because the index happened to fail. Where it is APPLIED waits for the layout lock.
+    this.freeArmPending = consumeFreeArm();
+    this.askIndexOnce();          // the layout lock needs the tracks index (cached, no extra fetch)
   }
 
   /**
@@ -230,17 +273,28 @@ export class Ui {
    * guessed and nothing is signalled by colour alone (aria-pressed + the note carry it too).
    */
   private setMode(practice: boolean, race = false) {
-    this.practice = practice && !race;
-    this.race = !!race;
-    const mode: 'event' | 'practice' | 'race' = this.race ? 'race' : (this.practice ? 'practice' : 'event');
+    const lock = this.lock;
+    let mode: 'event' | 'practice' | 'race' = race ? 'race' : (practice ? 'practice' : 'event');
+    // A LOCKED LAYOUT cannot be switched into a mode it does not host: a tap on a disabled pill is
+    // impossible (pointer-events: none) but every other caller still has to land on a legal mode.
+    if (!lock.allow[mode]) {
+      if (lock.allow.race) mode = 'race';
+      else if (lock.allow.event) mode = 'event';
+      else if (lock.allow.practice) mode = 'practice';
+    }
+    this.practice = mode === 'practice';
+    this.race = mode === 'race';
     const menu = $('menu');
     if (menu) menu.dataset.mode = mode;
-    const seg: Array<[string, boolean]> = [
-      ['modeEvent', mode === 'event'], ['modePractice', mode === 'practice'], ['modeRace', mode === 'race'],
+    const seg: Array<[string, 'event' | 'practice' | 'race']> = [
+      ['modeEvent', 'event'], ['modePractice', 'practice'], ['modeRace', 'race'],
     ];
-    for (const [id, on] of seg) {
+    for (const [id, m] of seg) {
       const b = $(id);
       if (!b) continue;
+      // a mode this layout does not host is NEVER shown as the selected one: on a skills build all
+      // three are out, and a struck-through pill with the gold "selected" ring read as a choice
+      const on = mode === m && !!lock.allow[m];
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
     }
@@ -249,10 +303,22 @@ export class Ui {
     if (names) names.style.opacity = (this.practice || this.race) ? '0.35' : '1';
     const start = $('startBtn');
     if (start) {
-      start.textContent = this.race ? 'START RACE' : (this.practice ? 'START PRACTICE' : 'START FREESTYLE');
+      // the layout hosts this mode? a skills build hosts NONE of the free-play three, so the CTA
+      // is put out of reach and says why instead of offering a run that cannot happen
+      const live = !!lock.allow[mode];
+      start.classList.toggle('off', !live);
+      start.setAttribute('aria-disabled', live ? 'false' : 'true');
+      if ('disabled' in start) (start as HTMLButtonElement).disabled = !live;
+      start.textContent = live
+        ? (this.race ? 'START RACE' : (this.practice ? 'START PRACTICE' : 'START FREESTYLE'))
+        : 'NO FREE RUN HERE';
     }
     const note = $('modeNote');
-    if (note) note.textContent = MODE_NOTE[mode];
+    if (note) {
+      note.textContent = lock.locked && (LOCK_NOTE as Record<string, string>)[lock.mode]
+        ? (LOCK_NOTE as Record<string, string>)[lock.mode]
+        : MODE_NOTE[mode];
+    }
   }
 
   private restoreNames() {
@@ -268,6 +334,12 @@ export class Ui {
   }
 
   private start() {
+    // A locked layout must not start a run it cannot host — the CTA is disabled, and this is the
+    // belt-and-braces guard for a keyboard / probe that clicks it anyway.
+    if (!this.lock.allow[this.race ? 'race' : this.practice ? 'practice' : 'event']) {
+      console.info('[tracks] START refused — this layout hosts no free-play mode');
+      return;
+    }
     const inputs = [...document.querySelectorAll<HTMLInputElement>('input.name')];
     const names = inputs.map((i) => i.value.trim()).filter((n) => n.length > 0);
     if (names.length === 0) names.push('Driver 1');
@@ -281,23 +353,158 @@ export class Ui {
   /** False when the loaded track has no authored racing layout: the RACE pill is disabled and
    *  the mode falls back to EVENT, so nobody can start a bracket on a course that does not exist.
    *  The REASON is printed on the menu (#raceWhy) as well as in the pill's title — a `title` is a
-   *  hover tooltip and a phone never shows one, so the state has to be real text. */
+   *  hover tooltip and a phone never shows one, so the state has to be real text.
+   *
+   *  `raceOk` is main.ts's gate and it stays exactly what it was: does this level (or the place's
+   *  racing build the RACE press switches to) ship an authored racing.json. The LAYOUT LOCK is the
+   *  second gate — a racing build offers RACE and nothing else, a skills build offers nothing — so
+   *  the pill is live only when BOTH allow it (see `paintPills`). */
   private raceOk = true;
   setRaceAvailable(ok: boolean): void {
     this.raceOk = !!ok;
-    const btn = $('modeRace');
-    if (btn) {
-      btn.classList.toggle('off', !this.raceOk);
-      btn.setAttribute('aria-disabled', this.raceOk ? 'false' : 'true');
-      btn.title = this.raceOk ? '' : 'no race course on this track — freestyle only';
-      const sub = btn.querySelector('i');
-      if (sub) sub.textContent = this.raceOk ? 'bracket' : 'no course';
-    }
-    const why = $('raceWhy');
-    if (why) why.hidden = this.raceOk;
-    if (!this.raceOk && this.race) this.setMode(false, false);
+    this.paintPills();
+    if (!this.raceOn() && this.race) this.setMode(false, false);
   }
-  get raceAvailable(): boolean { return this.raceOk; }
+  get raceAvailable(): boolean { return this.raceOn(); }
+
+  // ---- WHAT THIS LAYOUT CAN HOST IN FREE PLAY ------------------------------------------------
+  //
+  // A racing layout is RACE-only and a skills layout hosts no free-play mode at all: the menu must
+  // not offer a run the build cannot host, so the pills that cannot run here are disabled with a
+  // real reason printed on the menu (#raceWhy) and ONE switch back to the place's freestyle build
+  // (#layoutSwitch → tracks.switchToFreestyleLayout, the same reload as the RACE arm, mirrored
+  // flag `mj-free-arm`).
+  //
+  // The lock comes from the TRACKS INDEX row of the level this page was built on (`levelLockFor`),
+  // so it also covers a boot the player never asked for — a career competition on a skills level,
+  // a stale `mj-track-id`. It is the MENU's rule only: a career competition starts through its own
+  // hook in main.ts (`runCompetition` → game.startSkills / game.beginEvent / race.startCareerHeat)
+  // and never reads a pill or this CTA, so gating the menu can never block a career event.
+
+  private indexRows: TrackIndexRow[] = [];
+  private indexAsked = false;
+  private lock: LevelLock = openLevelLock('');
+  /** The free arm, consumed at construction and applied once the lock is known. */
+  private freeArmPending = false;
+  private freeArmDone = false;
+  /** The `<i>` sub-label each pill shipped with, so a lock can put it back. */
+  private pillSub = new Map<string, string>();
+
+  /** Is RACE live right now? Both gates: main.ts's racing.json answer AND the layout lock. */
+  private raceOn(): boolean { return this.raceOk && this.lock.allow.race; }
+
+  /** The lock in force for the level this page was built on (probes read this). */
+  get layoutLock(): LevelLock { return { ...this.lock, allow: { ...this.lock.allow } }; }
+
+  /** Read the tracks index once (cached in src/tracks.ts — no extra fetch), then re-lock. */
+  private askIndexOnce(): void {
+    if (this.indexAsked) return;
+    this.indexAsked = true;
+    void loadTrackIndex()
+      .then((rows) => { this.indexRows = rows; this.refreshLayoutLock(); })
+      .catch(() => { this.indexAsked = false; });
+  }
+
+  /**
+   * Re-read the lock for the level this page was built on and apply it everywhere: the three mode
+   * pills, the inline reason, the switch button, and the mode/CTA the menu is left in. Cheap and
+   * idempotent — called after the index lands and on every menu open.
+   */
+  refreshLayoutLock(): LevelLock {
+    const lock = levelLockFor(loadedLevelId(), this.indexRows);
+    this.lock = lock;
+    this.paintPills();
+    this.paintSwitch();
+    this.applyFreeArm(lock);
+    // Land the menu on a mode this layout hosts: RACE on a racing build (it is the only one), and
+    // on a skills build nothing is offered — `setMode` puts the CTA out of reach.
+    if (lock.locked) this.setMode(false, lock.allow.race);
+    return lock;
+  }
+
+  /**
+   * Write the three mode pills from BOTH gates in one place, so they can never disagree:
+   *   · main.ts's `raceOk` (an authored racing.json here, or on the place's racing build), and
+   *   · the layout lock (what the index row's `mode` is).
+   * The inline REASON is real text on the menu (#raceWhy) — a `title` is a hover tooltip and a
+   * phone never shows one.
+   */
+  private paintPills(): void {
+    const lock = this.lock;
+    const locked = lock.locked;
+    const lockedWhy = locked ? lock.why : '';
+    const short = lock.mode === 'racing' ? 'racing only' : 'skills only';
+    const paint = (id: string, on: boolean, sub: string, title: string): void => {
+      const b = $(id);
+      if (!b) return;
+      b.classList.toggle('off', !on);
+      b.setAttribute('aria-disabled', on ? 'false' : 'true');
+      b.title = title;
+      const i = b.querySelector('i');
+      if (i && i.textContent !== sub) i.textContent = sub;
+    };
+    const shipped = (id: string): string => this.pillSub.get(id) || '';
+    paint('modeEvent', lock.allow.event,
+      lock.allow.event ? shipped('modeEvent') : short,
+      lock.allow.event ? '' : (lockedWhy || 'not on this layout'));
+    paint('modePractice', lock.allow.practice,
+      lock.allow.practice ? shipped('modePractice') : short,
+      lock.allow.practice ? '' : (lockedWhy || 'not on this layout'));
+    const raceOn = this.raceOn();
+    paint('modeRace', raceOn,
+      raceOn ? shipped('modeRace') : (lock.allow.race ? 'no course' : short),
+      raceOn ? '' : (lock.allow.race ? 'no race course on this track — freestyle only' : lockedWhy));
+    const why = $('raceWhy');
+    if (why) {
+      const text = lockedWhy || (this.raceOk ? '' : RACE_WHY_TEXT);
+      if (why.textContent !== text) why.textContent = text;
+      why.hidden = text === '';
+    }
+  }
+
+  /** The one-tap switch back to the place's freestyle build: shown on a locked layout only. */
+  private paintSwitch(): void {
+    const btn = $('layoutSwitch');
+    if (!btn) return;
+    const show = this.lock.locked && !!this.lock.switchTo;
+    btn.hidden = !show;
+    if (!show) return;
+    const label = this.lock.switchLabel || SWITCH_TO_FREESTYLE_LABEL;
+    if (btn.textContent !== label) btn.textContent = label;
+  }
+
+  /** The switch button. `selectTrack` reloads the page, so nothing after it runs. */
+  private onLayoutSwitch(): void {
+    const from = this.lock.level;
+    const to = switchToFreestyleLayout(this.lock);
+    if (!to) return;
+    const btn = $('layoutSwitch');
+    if (btn) btn.textContent = 'loading…';
+    console.info(`[tracks] SWITCH TO FREESTYLE LAYOUT: ${from} → ${to} (free arm set for the reload)`);
+  }
+
+  /**
+   * Apply the FREE ARM (`mj-free-arm`, written by the one-tap switch just before its reload, read
+   * once at construction) — the mirror of the RACE arm, which lands the page on RACE. This one
+   * lands the menu on EVENT. Dropped on a career boot (a career track switch picks its own level
+   * and mode) and on a layout with no freestyle mode to arm, exactly like main.ts's
+   * `tryApplyRaceArm` drops the RACE arm.
+   */
+  private applyFreeArm(lock: LevelLock): void {
+    if (this.freeArmDone) return;
+    this.freeArmDone = true;
+    if (!this.freeArmPending) return;               // consumed on every boot, armed or not
+    if (careerOwnsBoot()) {
+      console.info('[tracks] free arm dropped — the career owns this boot');
+      return;
+    }
+    if (!lock.allow.event) {
+      console.info('[tracks] free arm dropped — this layout hosts no freestyle mode');
+      return;
+    }
+    this.setMode(false, false);
+    console.info('[tracks] venue FREE arm applied — the menu is on EVENT (freestyle)');
+  }
 
   get raceSelected(): boolean { return this.race; }
   get practiceSelected(): boolean { return this.practice; }
@@ -315,6 +522,7 @@ export class Ui {
     m.classList.toggle('hidden', !show);
     document.body.classList.toggle('mj-menu-open', show);
     if (show) {
+      this.refreshLayoutLock();     // a locked layout must never be left offering what it cannot run
       this.renderLeaderboard();
       refreshMenuChrome();
       // keyboard parity: coming back from a run / the scorecard, focus lands on the primary action

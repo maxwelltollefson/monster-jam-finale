@@ -352,6 +352,24 @@
     display: grid; place-items: center; font-size: 9px; font-weight: 900; color: #1a1408;
     background: #ffd98a; }
   .mjWhy[hidden] { display: none; }
+  /* THE ONE-TAP SWITCH BACK from a locked layout (a racing or skills build — src/ui.ts
+     `paintSwitch`): a real 44 px target, gold-outlined and secondary to the CTA, because the CTA
+     stays the only solid accent fill in the menu. It is `hidden` on every freestyle layout. */
+  #menu .mjSwitch { display: flex; align-items: center; justify-content: center; gap: 8px;
+    width: 100%; min-height: 44px; padding: 10px 12px; border-radius: 12px;
+    border: 1px solid rgba(255,212,0,.45); background: rgba(255,212,0,.10); color: #ffe9a8;
+    font: inherit; font-size: 11.5px; font-weight: 900; letter-spacing: .1em;
+    text-transform: uppercase; cursor: pointer; -webkit-tap-highlight-color: transparent;
+    transition: background .14s ease, border-color .14s ease; }
+  #menu .mjSwitch::before { content: "⟲"; flex: 0 0 auto; font-size: 13px; line-height: 1;
+    color: #ffd400; }
+  #menu .mjSwitch:hover { background: rgba(255,212,0,.18); border-color: rgba(255,212,0,.7); }
+  #menu .mjSwitch:active { transform: translateY(1px); }
+  #menu .mjSwitch[hidden] { display: none; }
+  /* the CTA on a layout that hosts no free-play mode at all (a skills build): out of reach, and
+     the arrow goes with it — the state is also in aria-disabled and the reason is real text */
+  #menu .cta.off { opacity: .34; pointer-events: none; }
+  #menu .cta.off::after { content: ""; }
   /* the ONE primary action — the only solid accent fill in the menu */
   #menu .cta { margin: 0; width: 100%; min-height: clamp(52px, 8vh, 70px); padding: 12px 14px; border: none;
     border-radius: 14px; color: #17120a; font: inherit; font-size: 15px; font-weight: 900;
@@ -1139,6 +1157,10 @@
       <!-- the RACE-disabled REASON is real text, not a title tooltip (touch never shows those) -->
       <div class="mjWhy" id="raceWhy" hidden>No race course on this venue — freestyle only.</div>
       <button id="startBtn" class="cta" type="button">START FREESTYLE</button>
+      <!-- ONE TAP BACK: a racing build is RACE-only and a skills build hosts no free-play mode, so
+           the menu offers this instead (src/ui.ts → tracks.switchToFreestyleLayout; hidden on every
+           freestyle layout, i.e. the shipped default) -->
+      <button id="layoutSwitch" class="mjSwitch" type="button" hidden>SWITCH TO FREESTYLE LAYOUT</button>
     </section>
 
     <!-- SECONDARY: everything that is not "start the run", one tile each -->

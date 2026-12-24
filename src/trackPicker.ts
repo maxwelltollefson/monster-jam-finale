@@ -19,16 +19,25 @@
  *     reload — the pill is simply armed here;
  *   - a place with no authored course anywhere keeps the old behaviour (RACE pill disabled).
  *
+ * A LOCKED LAYOUT IS MODE-LOCKED IN FREE PLAY (`levelLockFor` in src/tracks.ts, applied by
+ * src/ui.ts): an index row whose `mode` is 'racing' offers RACE and nothing else, one whose `mode`
+ * is 'skills' offers no free-play mode at all — the menu disables the pills it cannot host, prints
+ * why, and shows ONE switch back to the place's freestyle build (`#layoutSwitch`,
+ * `switchToFreestyleLayout`: the same reload as the RACE arm, mirrored flag `mj-free-arm`). In this
+ * sheet that way back is the row itself: it reads FREESTYLE (and now also 'race only' /
+ * 'skills only') and picking a place always lands on its freestyle build. Career competitions are
+ * never gated — the engine picks its own level per kind and starts it without the menu's pills.
+ *
  *   window.__TRACKS = { list(), venues(), selected(), select(id), selectVenue(key), open(), close() }
  *
  * Styling follows index.html: dark glass panels, gold CTA, letter-spaced uppercase labels and the
  * iPhone safe-area insets.
  */
 import {
-  DEFAULT_TRACK_ID, TIER_LABEL, TIER_ORDER, TrackIndexRow, TrackTier, TrackVenue,
-  armRaceOnNextBoot, buildVenues, clearRaceArm, listTracks, loadTrackIndex, readTrackFailure,
-  selectTrack, selectedTrackId, selectedVenueKey, setSelectedVenueKey, venueDefaultLevel,
-  venueForTrack, venueRaceLevel,
+  DEFAULT_TRACK_ID, LevelLock, TIER_LABEL, TIER_ORDER, TrackIndexRow, TrackTier, TrackVenue,
+  armRaceOnNextBoot, buildVenues, clearFreeArm, clearRaceArm, levelLockFor, listTracks, loadTrackIndex,
+  loadedLevelId, readTrackFailure, selectTrack, selectedTrackId, selectedVenueKey, setSelectedVenueKey,
+  switchToFreestyleLayout, venueDefaultLevel, venueForTrack, venueRaceLevel,
 } from './tracks';
 import type { TrackFailure } from './tracks';
 
@@ -238,7 +247,12 @@ function rebuild(): void { venues = buildVenues(rows); }
 /** The level this page was actually built on (`__MJ.track.id`, else the stored choice). */
 function loadedTrackId(): string {
   const active = TRACKS_HANDLE.active;
-  return (typeof active === 'string' && active) ? active : selectedTrackId();
+  return (typeof active === 'string' && active) ? active : loadedLevelId();
+}
+
+/** The layout lock in force for the loaded level (a racing/skills build is mode-locked). */
+function currentLock(): LevelLock {
+  return levelLockFor(loadedTrackId(), rows);
 }
 
 /** What the pill and the sheet call a level: its PLACE, never the "… Freestyle" level name. */
@@ -295,8 +309,10 @@ function sizeText(v: TrackVenue): string {
 function pickVenue(v: TrackVenue): void {
   const target = venueDefaultLevel(v);
   setSelectedVenueKey(v.key);
-  // A fresh place pick always lands in freestyle: the RACE arm belongs to a RACE press.
+  // A fresh place pick always lands in freestyle: the RACE arm belongs to a RACE press, and the
+  // free arm is only ever written by the one-tap switch off a locked layout.
   clearRaceArm();
+  clearFreeArm();
   if (target && target !== loadedTrackId()) { selectTrack(target); return; }   // stores + reloads
   close();
 }
@@ -365,6 +381,17 @@ function venueRow(v: TrackVenue, cur: TrackVenue | null, failed: TrackFailure | 
   }
   const size = sizeText(v);
   if (size) items.push(el('span', 'mj-tr-size', size));
+  // ON A LOCKED BUILD (this page was built on the place's racing or skills layout): the row says
+  // so, because the mode pills on the menu are locked with it and the way back is this row —
+  // picking a place always lands in its freestyle build (see `pickVenue`).
+  const hereLock = otherBuild ? levelLockFor(loadedTrackId(), rows) : null;
+  if (hereLock?.locked) {
+    row.setAttribute('data-lock', hereLock.mode);
+    items.push(el('span', 'mj-tr-chip mj-tr-chip-only',
+      hereLock.mode === 'racing' ? 'race only' : 'skills only'));
+  } else {
+    row.setAttribute('data-lock', '');
+  }
   // A level that failed to build on the previous boot is named, so the list never invites the
   // player to walk into the same wall unknowingly (main.ts wrote the note before falling back).
   if (failed && v.levels.some((r) => r.id === failed.id)) {
@@ -574,6 +601,13 @@ export const TRACKS_HANDLE = {
   open(): Promise<void> { return openTrackPicker(); },
   /** Close the overlay. */
   close(): void { close(); },
+  /** What this layout can host in free play (a racing build is RACE-only, a skills build none). */
+  async lock(): Promise<LevelLock> {
+    if (!rows.length) { rows = await listTracks(); rebuild(); }
+    return currentLock();
+  },
+  /** The one-tap switch: reload onto this place's FREESTYLE build (the free arm is set). */
+  switchToFreestyle(): string { return switchToFreestyleLayout(currentLock()); },
   /** Which track the running arena actually built (set by main.ts). */
   active: null as string | null,
   defaultId: DEFAULT_TRACK_ID,

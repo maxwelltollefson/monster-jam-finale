@@ -487,6 +487,158 @@ export function clearRaceArm(): void {
   try { if (s) s.removeItem(RACE_ARM_KEY); } catch { /* ignore */ }
 }
 
+// ---------------------------------------------------------------- free-arm flag (sessionStorage)
+
+/**
+ * The MIRROR of the RACE arm, for the OTHER direction. A layout locked to its own discipline
+ * (`levelLockFor` — an index row whose `mode` is 'racing' or 'skills') cannot host the menu's
+ * other modes, so the menu prints why and offers ONE switch back to the place's FREESTYLE build.
+ * That switch is the same reload as the RACE arm (`selectTrack`), and this one-shot flag is what
+ * makes the reloaded page come back on EVENT — the free-play mode — instead of whatever the last
+ * page was left in. Per-tab, consumed on every boot that sees it, and dropped by the career
+ * exactly like the RACE arm (a career track switch owns its own boot and picks its own mode).
+ */
+export const FREE_ARM_KEY = 'mj-free-arm';
+
+let freeArmMemory = false;
+
+/** Ask the next boot to land on EVENT / freestyle (the picker writes this before a switch). */
+export function armFreeOnNextBoot(): void {
+  freeArmMemory = true;
+  const s = session();
+  try { if (s) s.setItem(FREE_ARM_KEY, '1'); } catch { /* ignore */ }
+}
+
+/** Read the flag WITHOUT consuming it. */
+export function freeArmed(): boolean {
+  const s = session();
+  try { if (s && s.getItem(FREE_ARM_KEY) === '1') return true; } catch { /* ignore */ }
+  return freeArmMemory;
+}
+
+/** Read and clear the flag — one boot, one arm. */
+export function consumeFreeArm(): boolean {
+  const on = freeArmed();
+  clearFreeArm();
+  return on;
+}
+
+/** Forget the flag (a fresh place pick lands in freestyle on its own). */
+export function clearFreeArm(): void {
+  freeArmMemory = false;
+  const s = session();
+  try { if (s) s.removeItem(FREE_ARM_KEY); } catch { /* ignore */ }
+}
+
+// ---------------------------------------------------------------- what a LAYOUT can host
+
+/** The free-play modes the menu offers: EVENT (judged freestyle), PRACTICE, RACE. */
+export type FreePlayMode = 'event' | 'practice' | 'race';
+
+/** The one-tap switch's label, printed on the menu and in the picker. */
+export const SWITCH_TO_FREESTYLE_LABEL = 'SWITCH TO FREESTYLE LAYOUT';
+
+/** The inline reason a locked layout prints next to its disabled mode pills. */
+export const LOCK_WHY: Record<'racing' | 'skills', string> = {
+  racing: 'This is the racing layout — RACE only. Switch to the freestyle layout to free-run.',
+  skills: 'This is the skills layout — 2-Wheel Skills only. Switch to the freestyle layout to free-run.',
+};
+
+/**
+ * WHAT ONE LAYOUT CAN HOST IN FREE PLAY. Derived from the index row's own `mode` — never from the
+ * place, and never from what the same place ships on OTHER levels:
+ *
+ *   mode 'racing'  → RACE is the only mode.   EVENT + PRACTICE disabled, with the reason printed.
+ *   mode 'skills'  → no free-play mode at all. EVENT + PRACTICE + RACE disabled, reason printed.
+ *   mode 'freestyle' (or anything else) → every mode, exactly as shipped: `allow.race` only says
+ *                    the LOCK does not block RACE — whether this build actually ships an authored
+ *                    racing.json is still `row.racing` / `venueRaceLevel()` (main.ts's
+ *                    `setRaceAvailable`), which is what a freestyle level has always used.
+ *
+ * A career competition is NEVER gated by this: the career resolves its own level per kind
+ * (`career.trackFor(kind)` → `careerCompLevel()` in main.ts) and starts it through its own hook,
+ * never through the menu's mode pills. This lock is the MENU's rule for free play only.
+ */
+export interface LevelLock {
+  /** The level this was computed for. */
+  level: string;
+  /** The discipline this build IS (the row's `mode`; 'freestyle' when there is no row). */
+  mode: TrackMode;
+  /** True when the layout is locked to its own discipline in free play. */
+  locked: boolean;
+  /** Per free-play mode: may the menu offer it on this layout? */
+  allow: Record<FreePlayMode, boolean>;
+  /** The inline reason, '' when nothing is blocked. */
+  why: string;
+  /** The place's FREESTYLE level the one-tap switch loads ('' when there is none to switch to). */
+  switchTo: string;
+  /** The place's key (`mj-venue-id`), '' when the level belongs to no known place. */
+  venueKey: string;
+  /** What the switch button reads. */
+  switchLabel: string;
+}
+
+const ALLOW_ALL: Record<FreePlayMode, boolean> = { event: true, practice: true, race: true };
+
+/** A permissive lock: nothing is blocked. The answer for a level with no index row yet. */
+export function openLevelLock(level: string): LevelLock {
+  return {
+    level, mode: 'freestyle', locked: false, allow: { ...ALLOW_ALL },
+    why: '', switchTo: '', venueKey: '', switchLabel: '',
+  };
+}
+
+/**
+ * The lock for one level, from the tracks index.
+ *
+ * `switchTo` is the place's FREESTYLE build — and it is only offered when that build really is a
+ * freestyle level (a place whose only build is the locked one would otherwise reload onto itself).
+ */
+export function levelLockFor(levelId: string, rows: TrackIndexRow[]): LevelLock {
+  const id = String(levelId || '');
+  const row = rows.find((r) => r.id === id);
+  if (!row) return openLevelLock(id);
+  const mode = modeForRow(row);
+  if (mode !== 'racing' && mode !== 'skills') return { ...openLevelLock(id), mode };
+  const venues = buildVenues(rows);
+  const v = venueForTrack(venues, id);
+  const freeId = v ? venueDefaultLevel(v) : '';
+  const freeRow = freeId ? rows.find((r) => r.id === freeId) : undefined;
+  const switchTo = (freeRow && freeId !== id && modeForRow(freeRow) === 'freestyle') ? freeId : '';
+  const allow: Record<FreePlayMode, boolean> = (() => {
+    if (mode === 'racing') return { event: false, practice: false, race: true };
+    return { event: false, practice: false, race: false };   // skills: no free-play mode at all
+  })();
+  return {
+    level: id, mode, locked: true, allow, why: LOCK_WHY[mode],
+    switchTo, venueKey: v ? v.key : '', switchLabel: switchTo ? SWITCH_TO_FREESTYLE_LABEL : '',
+  };
+}
+
+/** The level THIS PAGE was built on: main.ts publishes `__MJ.track.id`; the stored choice is the
+ *  fallback for a page that has not published it yet. */
+export function loadedLevelId(): string {
+  try {
+    const live = (globalThis as any).__MJ?.track?.id;
+    if (typeof live === 'string' && live) return live;
+  } catch { /* no handle yet */ }
+  return selectedTrackId();
+}
+
+/**
+ * THE ONE-TAP SWITCH BACK TO FREESTYLE: remember the place, drop the RACE arm, arm the free arm
+ * and reload onto the place's freestyle build. Returns the level it is loading, or '' when there
+ * is nothing to switch to (the button is hidden then, so this is only a guard).
+ */
+export function switchToFreestyleLayout(lock: LevelLock | null | undefined): string {
+  if (!lock || !lock.switchTo) return '';
+  if (lock.venueKey) setSelectedVenueKey(lock.venueKey);
+  clearRaceArm();
+  armFreeOnNextBoot();
+  selectTrack(lock.switchTo);
+  return lock.switchTo;
+}
+
 // ---------------------------------------------------------------- urls
 
 export function trackBase(id: string): string { return `./assets/tracks/${id}`; }
