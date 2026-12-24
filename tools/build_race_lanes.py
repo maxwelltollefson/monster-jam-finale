@@ -825,6 +825,108 @@ def lane_jumps(T: "Terrain", floor: float, wp: list, thr: float = 0.30) -> list:
     return res
 
 
+def corner_arc_boxes(o: dict, dx: float = 0.0, dz: float = 0.0) -> list:
+    """The four CORNER-ARC regions of an oval, as (x0, x1, z0, z1) plan boxes.
+
+    A rounded rectangle is STRAIGHT everywhere except inside these four quarter-discs, so a
+    point of a lane inside one of them is IN A TURN and a point outside all four is ON A
+    STRAIGHT. This is read off the authored a0/a1/s1/s2/R rather than off a heading flag, which
+    is what lets the ramp report say "this crossing is on the straight, 4.0 m past the corner"
+    instead of only "the loop is straight here". Lane 1's boxes are shifted with its lane.
+    """
+    a0, a1 = float(o["a0"]) + dx, float(o["a1"]) + dx
+    s1, s2 = float(o["s1"]) + dz, float(o["s2"]) + dz
+    R = float(o["R"])
+    return [(a0 - R, a0, s1, s1 + R), (a0 - R, a0, s2 - R, s2),
+            (a1, a1 + R, s1, s1 + R), (a1, a1 + R, s2 - R, s2)]
+
+
+def lane_ramp_turns(T: "Terrain", floor: float, wp: list, boxes: list,
+                    thr: float = 0.15, step: float = 0.25) -> dict:
+    """WHERE ALONG THE LAP each ramp is crossed, and how much STRAIGHT it has either side.
+
+    The user's rule for an arena oval is "hit the ramps on the straights, not in the turns", and
+    a heading flag cannot prove it: a 12 m corner's heading has already settled 3 m past the arc
+    and the ramp's toe can still be inside the truck's wheelbase. So this walks the lane at
+    `step` m, marks every sample inside a corner arc (`corner_arc_boxes`), and reports for every
+    run of dirt at or above `thr` m: the apex, the arc position `sAlongLapM`, whether the run is
+    in a TURN or on a STRAIGHT, and the metres of straight between the corner arc and the run
+    (`straightBeforeM` / `straightAfterM`). A run that overlaps an arc reports `inTurn: true`,
+    which is the failure this exists to catch.
+    """
+    pts = [(float(p[0]), float(p[1])) for p in wp]
+    if len(pts) < 4:
+        return {"arcsM": [], "runs": []}
+    q = resample(pts, step)
+    cum = [0.0]
+    for i in range(1, len(q)):
+        cum.append(cum[-1] + math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]))
+    total = cum[-1]
+
+    def in_turn(x: float, z: float) -> bool:
+        for x0, x1, z0, z1 in boxes:
+            if x0 <= x <= x1 and z0 <= z <= z1:
+                return True
+        return False
+
+    arcs = []
+    i, n = 0, len(q) - 1
+    while i < n:
+        if in_turn(q[i][0], q[i][1]):
+            j = i
+            while j + 1 < n and in_turn(q[j + 1][0], q[j + 1][1]):
+                j += 1
+            arcs.append((cum[i], cum[j]))
+            i = j + 1
+        else:
+            i += 1
+
+    runs = []
+    i = 0
+    while i < n:
+        if T.height(q[i][0], q[i][1]) - floor >= thr:
+            j = i
+            while j + 1 < n and T.height(q[j + 1][0], q[j + 1][1]) - floor >= thr:
+                j += 1
+            k = max(range(i, j + 1), key=lambda m: T.height(q[m][0], q[m][1]))
+            s0, s1 = cum[i], cum[j]
+            # the walk wraps round a CLOSED lap: the arc "before" the run may be the last one
+            before = [hi for lo, hi in arcs if hi <= s0 + 1e-6]
+            prev_end = max(before) if before else (arcs[-1][1] - total)
+            after = [lo for lo, hi in arcs if lo >= s1 - 1e-6]
+            next_start = min(after) if after else (arcs[0][0] + total)
+            apex_turn = in_turn(q[k][0], q[k][1])
+            overlaps = any(in_turn(q[m][0], q[m][1]) for m in range(i, j + 1))
+            roll = 0.0
+            if 0 < k < len(q) - 1:
+                ax, az = q[k - 1]
+                bx, bz = q[k + 1]
+                dx, dz = bx - ax, bz - az
+                ln = math.hypot(dx, dz) or 1.0
+                nx, nz = dz / ln, -dx / ln
+                half = 1.3589                       # TRUCK.track / 2, the two wheel lines
+                x, z = q[k]
+                roll = abs((T.height(x - nx * half, z - nz * half) -
+                            T.height(x + nx * half, z + nz * half)) / (2.0 * half))
+            runs.append({
+                "apexAboveFloorM": round(T.height(q[k][0], q[k][1]) - floor, 2),
+                "apexAt": [round(q[k][0], 2), round(q[k][1], 2)],
+                "sAlongLapM": round(cum[k], 1),
+                "inTurn": bool(overlaps),
+                "apexInTurn": bool(apex_turn),
+                "straightBeforeM": round(s0 - prev_end, 2),
+                "straightAfterM": round(next_start - s1, 2),
+                "runM": round(s1 - s0, 2),
+                "from": [round(q[i][0], 2), round(q[i][1], 2)],
+                "to": [round(q[j][0], 2), round(q[j][1], 2)],
+                "crestRollM": round(roll, 3),
+            })
+            i = j + 1
+        else:
+            i += 1
+    return {"arcsM": [[round(a, 1), round(b, 1)] for a, b in arcs], "runs": runs}
+
+
 def box_distance(b: dict, x: float, z: float) -> float:
     """Distance from (x, z) to a prop's plan box (negative inside)."""
     c, s = math.cos(b["yaw"]), math.sin(b["yaw"])
@@ -1469,38 +1571,66 @@ LAYOUTS = {
     "mj-detroit-2022-racing": {
         "lane_mode": "oval",
         "lane_width": 6.0,
-        "oval": {"axis": "x", "a0": -45.0, "a1": 39.4, "s1": -30.0, "s2": 16.5, "R": 12.0,
+        # ROUND 7 - THE TURNS NO LONGER REACH THE RAMPS (user: "take the oval and just move it
+        # over a little bit so that you hit both side ramps and then shorten it a little bit so
+        # you don't hit the ramps during the turns"). Measured on round 6's R 12 / a1 39.4: the
+        # east leg sat at x 51.4 (correct - lane 0 centred on the table-top's 1.7 m top at
+        # x 50..56) but the SOUTH-EAST ARC ended at z = s2 - R = 4.5 and the table-top's dirt is
+        # already 0.15 m high at z 3.25, so the ramp had 1.25 m (lane 0) / 1.50 m (lane 1) of
+        # straight before its toe: the truck was still unwinding from the corner with its REAR
+        # axle 1.8 m inside the arc when its front wheels hit the face, and 0.3 m inside when
+        # they reached the 45 deg part. That is what "hitting the ramps during the turns" is.
+        # THE FIX IS THE CORNER RADIUS, because the run-in is s2 - R and BOTH other terms are
+        # pinned by the floor: s2 16.5 is the kicker's 1.5 m crest (z 12.5..17.5, and 0.25 m
+        # further south the crest's wheel-line roll doubles to 0.40), and the east leg has to
+        # stay at x 51.4 (the top's flat is 6.0 m wide and the lane pair spans 4.2 + 2.7 m).
+        # R 12 -> 9.5 moves the south-east arc end from z 4.5 to z 7.0 (run-in 4.0 / 3.75 m, the
+        # whole 3.05 m wheelbase on the straight before the face) and a1 goes 39.4 -> 41.9 to
+        # hold the east leg where the ramp is. R 9.25 would buy 0.25 m more; it measures minR
+        # 8.14, under the 8.0 target's margin, so 9.5 is the tightest corner that still reads
+        # minR 8.26-8.40. THE SHORTENING is the west leg: a0 -45 -> -42 pulls it in from x -57
+        # to x -51.5 (9.5 m of flat dirt still west of it, 22 m clear of the west ridge), lap
+        # 288.88 -> 282.34 m. NOTHING ELSE MOVED: s1 -30, s2 16.5, the gate at (-14,-30)
+        # heading 270, shift 4.2, dir -1, grid 0.5, laps 1.
+        "oval": {"axis": "x", "a0": -42.0, "a1": 41.9, "s1": -30.0, "s2": 16.5, "R": 9.5,
                  "shift": [4.2, 0.0], "dir": -1, "gate_at": [-14.0, -30.0], "grid": 0.5},
         "laps": 1,
         "meta": True,
         "grade_report": True,
         "jump_report": True,
+        "turn_report": True,
         "route": "MJ_Detroit_2022R (the zip's separate RACING level, not the freestyle one) brings "
                  "NO DragTriggers gates, NO props at all (propCount 0) and a 2.05 m modal floor "
                  "with 4.79 m of relief. THE COURSE IS AN OUTSIDE OVAL THAT GOES OVER THE TWO "
                  "JUMPS ON THE OUTSIDE OF THE FLOOR: the 1.52 m SOUTH KICKER RIDGE (x -13.5..-9.5, "
-                 "z 12..18, apex (-11.5, 13..17)) and the 1.73 m EAST TABLE-TOP (x 48..59, "
-                 "z -3..3, flat top x 50..56, apex (52.5, -0.5)). Lane 0: START/FINISH on the "
-                 "north straight at (-14, -30) heading WEST, 31 m of straight to the north-west "
-                 "corner (the park's 0.5 m north wall is 2.1 m south of the truck), a 12 m radius "
-                 "corner into the west leg at x -57 (the flat dirt's west edge is x -61), south "
-                 "down x -57, a 12 m corner, EAST along z 16.5 OVER THE KICKER at x -11 (apex "
-                 "1.25-1.52 m, 4 m of ridge) and on to the east end, a 12 m corner, NORTH up "
-                 "x 51.4 OVER THE EAST TABLE-TOP at z -3..3 (climbing its south face, 6 m of "
-                 "flat top, down the north face, 14 m of straight to the corner), a 12 m corner "
-                 "and back west along z -30 to the gate: one CLOSED lap of 288.9 m, run once. "
-                 "Lane 1 is the same loop translated 4.2 m EAST (a translation, so the two lanes "
-                 "are the same length to 0.18 m), rotated half a lap so it GRIDS ON THE OPPOSITE "
-                 "SIDE at (12.6, 16.5) heading EAST: the two grids are 53.57 m apart and 172.3 "
-                 "deg apart at the loop centre. Lane 1 crosses the east table-top at x 55.6 "
-                 "(crest 1.72) and the kicker 4.2 m further along at z 16.5 (crest 1.52). "
-                 "MEASURED: lanes 288.88 / 288.70 m, min radius 10.61 / 10.67 m against the 5.32 m "
-                 "truck lock and the 8.0 m target, cross-slope (lean) 0.005 / 0.082, worst "
-                 "wheel-line difference 0.19 / 0.17 m, 0 off-dirt, 999 clearance (no prop on this "
-                 "level), the two crush cars 15.8 m away, both grid slots 0.000 m of "
-                 "tyre-envelope relief, and the whole loop 11.1 m inside the soft boundary's "
-                 "limit (7.6 m inside its resistance band). Every number is measured in verify, "
-                 "including verify.laneJumps.",
+                 "z 12.5..17.5, apex (-11.5, 13..17)) and the 1.73 m EAST TABLE-TOP (x 48.5..59, "
+                 "flat top x 50..56, z -1..1, apex (52.5, -0.5)). Lane 0: START/FINISH on the "
+                 "north straight at (-14, -30) heading WEST, 28 m of straight to the north-west "
+                 "corner (the park's north wall - 0.18 m at z -26.5, 0.67 m at z -26.0 - is "
+                 "1.9 m south of the truck's tyre envelope), a 9.5 m "
+                 "radius corner into the west leg at x -51.5 (the flat dirt's west edge is "
+                 "x -61), south down x -51.5, a 9.5 m corner, EAST along z 16.5 OVER THE KICKER "
+                 "at x -11.5 (apex 1.52 m, 4.5 m of ridge) and on to the east end, a 9.5 m "
+                 "corner whose exit is at z 7.0, NORTH up x 51.4 OVER THE EAST TABLE-TOP at "
+                 "z -3..3 - 4.0 m of STRAIGHT before the ramp's toe, 6.5 m of ramp, 17 m of "
+                 "straight after it - a 9.5 m corner and back west along z -30 to the gate: one "
+                 "CLOSED lap of 282.3 m, run once. BOTH RAMPS ARE ON THE STRAIGHTS: the corner "
+                 "arcs end 4.0 m (lane 0) / 3.75 m (lane 1) before the table-top's toe and "
+                 "28.8 / 24.3 m before the kicker's, so the whole 3.05 m wheelbase is on the "
+                 "straight when the front wheels reach the face. Lane 1 is the same loop "
+                 "translated 4.2 m EAST (a translation, so the two lanes are the same length to "
+                 "0.3 m), rotated half a lap so it GRIDS ON THE OPPOSITE SIDE at (18.1, 16.5) "
+                 "heading EAST: the two grids are 56.5 m apart and 173.0 deg apart at the loop "
+                 "centre, both in the middle of a straight. Lane 1 crosses the east table-top "
+                 "at x 55.6 (crest 1.72) and the kicker 4.2 m further along at z 16.5 (crest "
+                 "1.52, the same 1.52 the fine 0.25 m scan reads - verify.laneJumps is sampled "
+                 "on the 2 m waypoints and reads 1.30 on this lane). MEASURED: lanes 282.34 / "
+                 "282.03 m, min radius 8.40 / 8.26 m against the 5.32 m truck lock and the 8.0 m "
+                 "target, cross-slope (lean) 0.006 / 0.081, worst wheel-line roll 0.20 / 0.25 m, "
+                 "0 off-dirt, 999 clearance (no prop on this level), the two crush cars 15.8 m "
+                 "away, both grid slots 0.000 m of tyre-envelope relief, the whole loop 11.1 m "
+                 "inside the soft boundary's limit. Every number is measured in verify, "
+                 "including verify.laneJumps and verify.laneRampTurns.",
     },
     "atlanta-2009-racing": {
         "lane_mode": "oval",
@@ -2401,6 +2531,38 @@ def build_one(track_id: str) -> dict:
             "cornerRadiusM": ov["R"],
             "straightSpanM": ov["S"],
             "laneShiftM": ov["shift"],
+        }
+    if spec.get("turn_report") and oval:
+        # "HIT THE RAMPS ON THE STRAIGHTS, NOT IN THE TURNS" - the user's rule for an arena oval,
+        # measured instead of promised. verify.laneJumps says the line drives OVER a ramp; this
+        # says WHERE on the lap it does it: the arc position, whether the crossing overlaps a
+        # corner arc at all (the four corner boxes of the authored rounded rectangle, measured by
+        # geometry rather than by a heading flag), and the metres of straight between the corner
+        # arc and the ramp's toe either side. A ramp the loop takes in a turn reports
+        # inTurn: true with straightBeforeM ~ 0, which is the failure this exists to catch.
+        o = spec["oval"]
+        osh = o.get("shift", 0.0)
+        if isinstance(osh, (int, float)):
+            osh = (0.0, float(osh)) if str(o.get("axis", "x")) == "x" else (float(osh), 0.0)
+        turns = {}
+        for ln in lanes:
+            ddx, ddz = (float(osh[0]), float(osh[1])) if ln["index"] == 1 else (0.0, 0.0)
+            turns["lane%d" % ln["index"]] = lane_ramp_turns(
+                T, floor, ln["waypoints"], corner_arc_boxes(o, ddx, ddz))
+        verify["laneRampTurns"] = {
+            "note": "WHERE ALONG THE LAP each lane crosses a ramp (%0.2f m or more of dirt above "
+                    "the %0.2f m modal floor), and whether that crossing is on a STRAIGHT or in a "
+                    "TURN: `inTurn` is true when ANY sample of the run is inside one of the four "
+                    "corner-arc boxes of the authored oval (cornerRadiusM, measured by geometry, "
+                    "not by a heading flag), `straightBeforeM` / `straightAfterM` are the metres "
+                    "of straight between the crossing and the corner arc either side, and "
+                    "`crestRollM` is the cross-slope over the two wheel lines at the apex. "
+                    "arcsM lists the four corner arcs as arc-length spans along that lane's own "
+                    "lap." % (0.15, floor),
+            "thresholdM": 0.15,
+            "cornerRadiusM": ov["R"],
+            "lane0": {"arcsM": turns["lane0"]["arcsM"], "ramps": turns["lane0"]["runs"]},
+            "lane1": {"arcsM": turns["lane1"]["arcsM"], "ramps": turns["lane1"]["runs"]},
         }
     if spec.get("grade_report"):
         # The grade the truck actually pulls on each lane, and how far it leans (see lane_profile).
