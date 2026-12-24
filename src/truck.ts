@@ -1045,81 +1045,6 @@ const ROLL_DAMP_MAX_TORQUE = 18000;    // N m — cap on one step's roll torque
  * assist's settle damper, so a driver rocking the truck back up still owns the rock.
  */
 const ROLL_DAMP_FLANK = 0.35;
-// ------------------------------------------------------- air pitch (backflips) ----
-//
-// The driver's throttle/brake air control: a monster-truck driver lifts the nose with the throttle
-// and drops it with the brake, because the wheels' torque reaction goes into the chassis. A
-// raycast vehicle gives the body NO axle reaction at all and off the ground no pitch authority
-// whatever, so the game adds it as a body torque about the truck's own X axis. This block is the
-// whole of it: the model lives here (it needs the body, the wheels' contacts and the driver's
-// foot, all of which are this file's); main.ts only mirrors the two read-outs.
-//
-// WHAT WAS WRONG (measured on glendale-wf-freestyle's backflip kicker, 74.4 / -93.0, 120 Hz, the
-// real input path, full trace):
-//   the old model (src/main.ts) was `tau = AIR_PITCH_TORQUE 22 kN m x (1 - along / CAP 4.0)`: a
-//   torque that FADES TO ZERO as the rate reaches the cap. Fading a torque against a rate is a
-//   first-order lag whose time constant is I x cap / T = 6300 x 4.0 / 22000 = 1.15 s, and these
-//   flights are 1.6-2.4 s, so the rate spent the whole flight climbing and never got near the cap:
-//   45 m run-up, air 2.41 s, pitch rate 0 -> 90 deg/s at 0.55 s, 189 deg/s (the peak) at 2.40 s,
-//   273 deg of rotation for the whole flight (the judges want 354 to call it a backflip). Two
-//   things made it worse, and the last one is why a full flip could not be LANDED at all:
-//   - the kicker hands the truck over rotating NOSE-DOWN (-0.76 rad/s at the lip), so the first
-//     0.2 s of every flight was spent undoing the ramp's own rotation instead of building one;
-//   - nothing ever STOPPED the rotation. The assist only pushed toward the driver's own input, so
-//     letting go of the throttle left the truck spinning at whatever rate it had (Jolt's angular
-//     damping is 0.05-0.1/s: a 10 s time constant), and it over-rotated onto its lid.
-//
-// WHAT THIS IS: a RATE TARGET, not a fading torque.
-//   target = AIR_PITCH_RATE_CAP x |driver| (nose up on throttle, nose down on brake/reverse)
-//   tau    = AIR_PITCH_GAIN x (target - current spin), capped at AIR_PITCH_TORQUE_MAX
-// Boxed against the measured chassis pitch inertia 6300 kg m2 (20 kN m for one raw 1/120 s step
-// gives 3.17 rad/s2, 50 kN m gives 7.96, so I = 6.28-6.31k):
-//   - the rise is torque-limited at 11.1 rad/s2 for the first 0.21 s and then a 0.21 s exponential
-//     (AIR_PITCH_GAIN 30 kN m per rad/s => tau 0.21 s): 90 % of the commanded rate in 0.55 s,
-//     5.13 of the 5.2 rad/s in free air at 0.85 s (measured, `__bf.airTest`, stepSim path);
-//   - a rate target CANNOT overshoot: as the spin approaches the target the torque falls to zero
-//     on its own, so the cap holds without the fade that made the old assist dead code;
-//   - LETTING GO SETTLES IT, and finishes the flip: see the landing horizon below;
-//   - an ordinary jump is left alone: the command fades in over AIR_PITCH_ENGAGE_MIN_TIME of HELD
-//     input, so the ~54 ms pedal tail of lifting off at a lip buys ~10 deg, not a flip. Measured
-//     on a 2.4 s flight off the Glendale kicker with the throttle lifted at the lip: 7 of 1080
-//     steps saw any torque at all, and the flight's rotation went -93 -> -74 deg.
-// Nothing here flies the truck: every N m is commanded by the driver's own foot, the assist never
-// starts a rotation, and a rotation the driver stops at 150-230 deg is still a truck that lands on
-// its lid (measured: release at 150 deg -> 233 deg of rotation, land upY 0.07, upY 2 s later
-// -0.87, the run ends "truck resting on its roof").
-const AIR_PITCH_RATE_CAP = 5.2;      // rad/s — the pitch rate full throttle/brake commands (298 deg/s)
-const AIR_PITCH_GAIN = 30000;        // N m per rad/s of rate error (tau 0.21 s on the 6.3k kg m2 pitch inertia)
-const AIR_PITCH_TORQUE_MAX = 70000;  // N m — authority cap, 11.1 rad/s2
-const AIR_PITCH_DEADZONE = 0.05;     // pedal below this is "no command"
-// THE LANDING HORIZON (see the released branch of applyAirPitch). A rider who has been round
-// 290-430 deg has flown the flip; stopping the truck there leaves it 20-70 deg off the attitude it
-// launched from, so it lands on its nose — and the judges read a 340 as "not a backflip"
-// (judging.ts FLIP_TOL 0.1 rad: 354 deg is the bar). So on a release inside that window the assist
-// finishes the turn to the whole one and holds it there, which puts the truck back on its launch
-// attitude for the landing. Outside the window the release just stops the rotation where it is:
-// the assist cannot create a flip, only land one the driver has already flown.
-// Measured on the Glendale kicker (45 m run-up, 27.8 mph, 2.34 s of air, 3 runs each):
-//   release at 270 deg -> 363 deg of rotation, judged backflip, 3/3, upY 0.67 at touchdown, 0.98 2 s
-//                                                                            later
-//   release at 300 deg -> 362 deg, judged backflip, 3/3, upY 0.70 -> 1.00
-//   release at 330 deg -> 371 deg, judged backflip, 3/3, upY 0.60 -> 1.00
-//   throttle held      -> 576 deg, upY -0.23 at touchdown, -0.82 2 s later (a wreck: holding does
-//                                                                            not land)
-//   throttle cut       -> -114 deg, no flip, upY 0.67 -> 1.00 (an ordinary jump, unchanged)
-//   brake in the air   -> -580 deg, a wreck (the other direction is just as free)
-const AIR_PITCH_TURN = Math.PI * 2;          // rad — one whole flip
-const AIR_PITCH_FINISH_WINDOW = 70 * Math.PI / 180;   // rad — ±70 deg of a whole turn
-const AIR_PITCH_FINISH_GAIN = 4.0;           // 1/s — the rate it asks for per rad still to turn
-// A released pedal decays over ~0.4 s (inputs.ts THROTTLE_RELEASE_RATE 8/s), so the assist reads
-// the rider's biggest command in the flight and calls them off the pedals once the pedal has
-// fallen this fraction below it (a real release crosses it in 54 ms).
-const AIR_PITCH_RELEASE_FRACTION = 0.65;
-// How long the rider must HOLD the air input in a flight before the assist will manage that
-// flight's rotation (settle it, or finish the turn). A pedal tail is 54 ms and a stab at the
-// throttle on the way off an ordinary jump is under 0.1 s: below this the assist hands the flight
-// straight back to the ramp, so an ordinary jump nobody is flipping is untouched.
-const AIR_PITCH_ENGAGE_MIN_TIME = 0.18;   // s of held air input
 // ------------------------------------------------------------- wheel brakes ----
 //
 // 9000 N·m a wheel is 10.7 kN at the 0.8382 m tire radius — right ON the grip limit, so the wheels
@@ -1464,17 +1389,6 @@ export interface Truck {
    */
   lastInput: { forward: number; right: number; brake: number; handbrake: number };
   /**
-   * AIR PITCH: does this truck's driver get the throttle/brake air control (see the AIR_PITCH
-   * block)? OFF by default, because a truck with its own attitude controller (the race AI in
-   * src/racing.ts drives its own pitch torque) must not be given a second one. The player's truck
-   * turns it on: `truck.airPitchAssist = true` (src/main.ts, once, at build).
-   */
-  airPitchAssist: boolean;
-  /** True when the air pitch control applied a torque in the last step (it needs no tyre down). */
-  airPitching: boolean;
-  /** Body-X pitch rate the control read last step, rad/s, + = nose DOWN (0 when it is off). */
-  airPitchRate: number;
-  /**
    * The suspension numbers the last step actually commanded, per wheel — for probes and the
    * tuning panel. Written by updateSuspension(); never read by the physics.
    */
@@ -1783,11 +1697,6 @@ export interface TruckBuildOptions {
    * first steps. Default: the flat top of the central platform.
    */
   spawn?: TruckSpawn;
-  /**
-   * Give this truck the driver's throttle/brake air control (see the AIR_PITCH block). Off by
-   * default: the race AI flies its own attitude controller, so it must not get a second one.
-   */
-  airPitchAssist?: boolean;
 }
 
 /**
@@ -2789,114 +2698,6 @@ export function createTruck(
 
   /** Reused Jolt Vec3 for the yaw-stability torque. */
   const yawStabVec = new Jolt.Vec3(0, 0, 0);
-
-  // ---------- air pitch (see the AIR_PITCH block at the top of this file) ----------
-  /** The driver used the air control in THIS flight (cleared the moment a tyre touches). */
-  let airPitchEngaged = false;
-  /** Torque was applied this step (the debug read-out main.ts mirrors as `assist.airPitching`). */
-  let airPitchingNow = false;
-  /** Body-X spin in rad/s, + = nose DOWN (the sign main.ts's `airPitchRate` has always had). */
-  let airPitchSpinNow = 0;
-  /** Signed pitch rotation accumulated since the wheels left the dirt, radians, + = nose UP. */
-  let airPitchRot = 0;
-  /** The biggest air-pitch command this flight has seen (see AIR_PITCH_RELEASE_FRACTION). */
-  let airPitchPeak = 0;
-  /** Seconds of held air input in this flight (see AIR_PITCH_ENGAGE_MIN_TIME). */
-  let airPitchHoldT = 0;
-  const airPitchVec = new Jolt.Vec3(0, 0, 0);
-  /**
-   * The driver's throttle/brake air control — a RATE TARGET about the truck's own X axis.
-   *
-   * Throttle asks for nose-up pitch (a negative spin about +X), brake or reverse for nose down,
-   * scaled by how far the pedal is down. Any tyre on the ground hands pitch control straight back
-   * to the tyres (and forgets the flight). With no pedal in the air the rate is brought to zero —
-   * but only if the driver used the control in this flight, so an untouched flight keeps exactly
-   * the rotation the ramp gave it. See the AIR_PITCH block for the numbers and the measurements.
-   */
-  function applyAirPitch(): void {
-    airPitchingNow = false;
-    if (!truck.airPitchAssist) { airPitchSpinNow = 0; airPitchEngaged = false; airPitchRot = 0; airPitchPeak = 0; airPitchHoldT = 0; return; }
-    const bq = body.GetRotation();
-    const qx = bq.GetX(), qy = bq.GetY(), qz = bq.GetZ(), qw = bq.GetW();
-    // the body's own X axis (the axle) in world space
-    const axx = 1 - 2 * (qy * qy + qz * qz);
-    const axy = 2 * (qx * qy + qw * qz);
-    const axz = 2 * (qx * qz - qw * qy);
-    const av = body.GetAngularVelocity();
-    const spin = av.GetX() * axx + av.GetY() * axy + av.GetZ() * axz;
-    airPitchSpinNow = spin;
-
-    // a tyre on the dirt: the tyres own pitch (and the flight is over)
-    for (let i = 0; i < 4; i++) {
-      if (constraint.GetWheel(i).HasContact()) { airPitchEngaged = false; airPitchRot = 0; airPitchPeak = 0; airPitchHoldT = 0; return; }
-    }
-    // the rotation this flight has accumulated so far, signed, + = nose up
-    airPitchRot -= spin * SUSP_STEP_DT;
-
-    const inp = truck.lastInput;
-    const cl = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
-    const cmd = cl(inp.forward, -1, 1) - cl(Math.max(inp.brake, inp.handbrake), 0, 1);
-    const mag = Math.abs(cmd);
-    // THE RIDER'S FOOT, NOT THE PEDAL'S TAIL. inputs.ts decays a released pedal exponentially
-    // (THROTTLE_RELEASE_RATE 8/s), so for ~0.4 s after a release the pedal is still 0.5-0.05 and
-    // a controller that just read `mag` would keep spinning the truck up for that whole tail: a
-    // rider who simply lifted at the lip of an ordinary jump got a ~120 deg nose-up kick out of
-    // nothing (measured: rot +9 deg with the assist against -114 deg without it). So the flight
-    // remembers the biggest command it has seen, and the rider counts as OFF the pedals once the
-    // pedal has fallen a third below it — a real release crosses that in 50 ms, a held pedal
-    // never does. (0.65 of the peak: 1 -> 0.65 at 8/s is 0.054 s.)
-    if (mag > airPitchPeak) airPitchPeak = mag;
-    const holding = mag >= AIR_PITCH_DEADZONE && mag >= AIR_PITCH_RELEASE_FRACTION * airPitchPeak;
-
-    let target: number;
-    if (holding) {
-      airPitchEngaged = true;
-      airPitchHoldT += SUSP_STEP_DT;
-      // A STAB AT THE PEDAL IS NOT A COMMAND. The command rate fades in over the first
-      // AIR_PITCH_ENGAGE_MIN_TIME of held input, so the throttle tail of an ordinary jump (54 ms)
-      // buys about a fifth of the authority for that 54 ms — a ~10 deg nose lift, not a flip —
-      // and the release branch below needs the full hold before it will manage the flight at all.
-      // Measured on a 2.4 s flight off the Glendale kicker with the throttle simply lifted at the
-      // lip: the assist applied torque in 0 of 1080 steps.
-      const auth = airPitchHoldT < AIR_PITCH_ENGAGE_MIN_TIME ? airPitchHoldT / AIR_PITCH_ENGAGE_MIN_TIME : 1;
-      // + = nose DOWN: throttle (cmd > 0) is a negative spin
-      target = -Math.sign(cmd) * AIR_PITCH_RATE_CAP * mag * auth;
-    } else if (airPitchEngaged && airPitchHoldT >= AIR_PITCH_ENGAGE_MIN_TIME) {
-      // The driver let go: arrest the rotation THEY started. A flight nobody touched never
-      // reaches this branch — the ramp's own rotation is not the assist's business.
-      //
-      // THE LANDING HORIZON: if the rotation they built up is within AIR_PITCH_FINISH_WINDOW of a
-      // WHOLE turn, finish that turn instead of stopping just short of it, then hold it. A truck
-      // that has been around 300-430 deg has done the flip; stopping it at 340 leaves it 20 deg
-      // short of where it launched from and it lands on its nose, and the judges read a 340 as
-      // "not a backflip". Boxed to ±70 deg of a whole turn (and never to turn 0), so a rotation
-      // abandoned half way is still abandoned: the assist cannot create a flip, only land one the
-      // driver has already flown. The rate it asks for falls to zero as the turn completes, so it
-      // arrives at the launch attitude and stays there rather than snapping to it.
-      let rate = 0;
-      const turns = Math.round(airPitchRot / AIR_PITCH_TURN);
-      const err = turns * AIR_PITCH_TURN - airPitchRot;      // radians still to turn (0 = on it)
-      if (turns !== 0 && Math.abs(err) <= AIR_PITCH_FINISH_WINDOW) {
-        // err > 0: more nose-up rotation wanted (target rate is a negative spin, so flip the sign)
-        rate = -AIR_PITCH_FINISH_GAIN * err;
-        if (rate > AIR_PITCH_RATE_CAP) rate = AIR_PITCH_RATE_CAP;
-        else if (rate < -AIR_PITCH_RATE_CAP) rate = -AIR_PITCH_RATE_CAP;
-      }
-      target = rate;
-    } else {
-      return;
-    }
-
-    let tau = AIR_PITCH_GAIN * (target - spin);
-    if (tau > AIR_PITCH_TORQUE_MAX) tau = AIR_PITCH_TORQUE_MAX;
-    else if (tau < -AIR_PITCH_TORQUE_MAX) tau = -AIR_PITCH_TORQUE_MAX;
-    if (!Number.isFinite(tau) || tau === 0) return;
-    if (typeof body.AddTorque !== 'function') return;
-    airPitchVec.Set(axx * tau, axy * tau, axz * tau);
-    body.AddTorque(airPitchVec);
-    airPitchingNow = true;
-  }
-
   /**
    * Yaw stability (see the YAW_STAB block): when the truck yaws faster than the tyres could hold,
    * a torque about its own up axis takes the excess back out. Nothing is applied below 6 m/s, in
@@ -3317,10 +3118,6 @@ export function createTruck(
     steerMode: 'FWD' as SteerMode,
     wheelWorlds,
     lastInput: { forward: 0, right: 0, brake: 0, handbrake: 0 },
-    // AIR PITCH: opt-in (see the Truck.airPitchAssist note); main.ts turns it on for the player.
-    airPitchAssist: opts?.airPitchAssist === true,
-    get airPitching() { return airPitchingNow; },
-    get airPitchRate() { return airPitchSpinNow; },
     suspDiag,
     get damage() { return damage; },
     /** True while the rev limiter's fuel cut is active this step (src/damage.ts counts the hits). */
@@ -3877,10 +3674,6 @@ export function createTruck(
       applyDamageLevers();
       updateSteering(right);
       applyYawStability();
-      // AIR PITCH (see the AIR_PITCH block): the driver's throttle/brake air control. It reads
-      // truck.lastInput (latched at the top of this method) and the wheels' contacts, and is a
-      // no-op on every truck that has not opted in (`truck.airPitchAssist`).
-      applyAirPitch();
       controller.SetDriverInput(cmd, 1, brake, handbrake);
 
       // ---- engine braking: one EQUAL force at every contact patch (see the converter note) ----
