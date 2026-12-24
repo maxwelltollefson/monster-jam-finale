@@ -45,6 +45,11 @@ export interface TruckTuning {
   cgOffset: number;
   /** CG fore/aft, m (+ = forward). Splits the static weight: front share = 0.5 + cgZ / wheelbase. */
   cgZ: number;
+  /**
+   * TYRE GRIP ON THIS SURFACE — the tyre/dirt friction coefficient the tyres are scaled to, 1.00 =
+   * the stock loose dry dirt (mu 1.05 longitudinal / 0.90 lateral on the ground).
+   */
+  surfaceGrip: number;
   massScale: number;
   /** Nitrogen charge at full extension, psi (published band 250–450; 336 = the real truck). */
   gasChargeFront: number;
@@ -120,7 +125,7 @@ export const TUNING_KEYS: TuningKey[] = [
   'bumpEngageFrontPct', 'bumpEngageRearPct', 'bumpForceFrontKn', 'bumpForceRearKn',
   'antiRollFront', 'antiRollRear',
   'rideHeight', 'travel', 'cgOffset', 'cgZ',
-  'tirePressureFront', 'tirePressureRear',
+  'tirePressureFront', 'tirePressureRear', 'surfaceGrip',
   'engineTorqueScale', 'finalDrive',
   'massScale',
 ];
@@ -149,7 +154,7 @@ export const TUNING_GROUPS: TuningGroup[] = [
     title: 'HYDRAULIC BUMP STOPS',
     keys: ['bumpEngageFrontPct', 'bumpEngageRearPct', 'bumpForceFrontKn', 'bumpForceRearKn'],
   },
-  { key: 'tires', title: 'TIRES', keys: ['tirePressureFront', 'tirePressureRear'] },
+  { key: 'tires', title: 'TIRES', keys: ['tirePressureFront', 'tirePressureRear', 'surfaceGrip'] },
   { key: 'drivetrain', title: 'DRIVETRAIN', keys: ['engineTorqueScale', 'finalDrive'] },
   { key: 'mass', title: 'MASS', keys: ['massScale'] },
 ];
@@ -195,6 +200,7 @@ export const FALLBACK_TUNING: TruckTuning = {
   finalDrive: 21.82,
   cgOffset: -0.28,
   cgZ: -0.07,
+  surfaceGrip: 1,
   massScale: 1,
 };
 
@@ -342,6 +348,10 @@ const FALLBACK_LIMITS: Record<TuningKey, FallbackLimit> = {
   tirePressureRear: {
     min: 6, max: 14, step: 0.5, unit: 'psi', label: 'Tire pressure — rear',
     hint: 'Rear tire pressure. Lower hooks up off the line, slower to steer.',
+  },
+  surfaceGrip: {
+    min: 0.5, max: 1.3, step: 0.01, unit: 'μ', label: 'Tyre grip — surface (μ)',
+    hint: 'The tyre-to-dirt friction coefficient: what the tyres can actually pull on the ground. Real loose dry dirt for a 66 in monster-truck tyre is μ 1.0-1.1 longitudinal and 0.85-0.95 lateral, and STOCK 1.00 IS THAT SURFACE (1.05 long / 0.90 lat on the ground, measured as the tyre\'s own longitudinal and lateral impulse over its load impulse). Below 1.0 is wet clay or slick hard-pack and the truck slides, spins up and stops riding the front on a launch; above 1.0 is hard packed dirt and it bites harder, lifts the nose further and rolls more in a corner. The curves keep their breakaway points and their post-peak fall-off, so this only changes how much the tyre is worth, not where it lets go.',
   },
   engineTorqueScale: {
     min: 0.6, max: 1.4, step: 0.01, unit: 'x', label: 'Engine torque',

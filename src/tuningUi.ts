@@ -755,6 +755,15 @@ function refreshShocks(): void {
     + `anti-squat ${fmt(m.antiSquatRearPct, 0)} % / anti-dive ${fmt(m.antiSquatFrontPct, 0)} % of the `
     + `nose-up drive moment (F_v = F_long · tan θ at the axle's frame cradle); the bars take that much `
     + `pitch OUT of the springs under power. Steeper bars = more traction, less lift.`;
+  // TYRE GRIP ON THE DIRT — the mu the tyres actually get, per axis, and what the real surface is.
+  // Stock (1.00) IS the real loose dry dirt: 1.05 longitudinal / 0.90 lateral. Jolt combines the
+  // tyre curve with the dirt body (1.0) by sqrt, so the curve peak has to be the square of this.
+  const tyres = `Tyres on this surface: μ ${fmt(m.muLong, 2)} longitudinal / ${fmt(m.muLat, 2)} lateral `
+    + `(surface ${fmt(m.surfaceGrip, 2)}× loose dry dirt — Jolt curve peaks ${fmt(m.curveLongPeak, 2)} / `
+    + `${fmt(m.curveLatPeak, 2)} since the tyre and the dirt combine by √; the dirt body itself carries `
+    + `1.00). Real truck: loose dry dirt is μ 1.0–1.1 long / 0.85–0.95 lat for a 66 in tyre — stock is `
+    + `1.05 / 0.90. The pressure sliders scale it too, by the square root of their curve factor `
+    + `(6 psi ≈ +2 %, 13 psi ≈ −5 %).`;
 
   let html = '<div class="mj-susp-head">SHOCKS — what these sliders add up to</div>';
   html += `<div class="mj-susp-ref">${REAL_TRUCK_LINE}</div>`;
@@ -769,6 +778,7 @@ function refreshShocks(): void {
   html += `<div class="mj-susp-line">${bars}</div>`;
   html += `<div class="mj-susp-line">${cg}</div>`;
   html += `<div class="mj-susp-line">${links}</div>`;
+  html += `<div class="mj-susp-line">${tyres}</div>`;
   const wheelless = Math.sqrt(f.sprungKg / f.cornerMassKg);
   html += `<div class="mj-susp-line mj-susp-note">A real shock's adjusters are the nitrogen charge, the gas `
     + `volume (oil level — that is what sets the rate), the four bypass tubes and the two piston clickers; `

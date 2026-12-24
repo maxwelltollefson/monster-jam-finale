@@ -189,7 +189,7 @@ export const TRUCK = {
   // 0-28 IS AT THE TIRE LIMIT: applying +15 % / +30 % torque through the tuning panel leaves it
   // at 1.97 / 1.99 s while 0-45 keeps falling (3.53 -> 3.25 -> 3.25 s) and the 5 s speed climbs
   // 55.6 -> 58.5 -> 61.1 mph. A traction limiter was built and measured out (see the note at the
-  // bottom of the ENGINE block); the next lever for the launch is GRIP_SCALE, not the crank.
+  // bottom of the ENGINE block); the next lever for the launch is the TYRE GRIP (DIRT_MU_*), not the crank.
   //
   // 1500 -> 1600 N·m AND THE REDLINE 7000 -> 7600 ("make the engine a real 540ci blown methanol
   // monster-truck engine: ~1,180 lb-ft and ~1,500 hp"): 1600 N·m = 1180 lb-ft at the crank, and
@@ -720,6 +720,12 @@ export interface TruckTuning {
    */
   linkAngleFront: number;
   linkAngleRear: number;
+  /**
+   * TYRE GRIP ON THIS SURFACE — the tyre/dirt friction coefficient the tyres are scaled to, 1.00 =
+   * the stock loose dry dirt (μ 1.05 longitudinal / 0.90 lateral on the ground). 0.6 = wet clay /
+   * slick, 1.25 = hard packed dirt. See the TYRE GRIP block for what the two axes are worth.
+   */
+  surfaceGrip: number;
   massScale: number;
   // ---- the shocks themselves: the four adjusters a real bypass shock has ---------------------
   /** Nitrogen charge, psi at full extension. 336 = stock; the PUBLISHED band is 250–450. */
@@ -817,6 +823,10 @@ export const DEFAULT_TUNING: TruckTuning = {
   // (the verified air) and is dialable: see LINK_ANTISQUAT.
   linkAngleFront: 0,
   linkAngleRear: 0,
+  // TYRE GRIP ON THE DIRT: the real coefficient, not a curve multiplier. 1.00 = loose dry dirt,
+  // μ 1.05 longitudinal / 0.90 lateral on the ground (see the TYRE GRIP block for how the two
+  // curves get there and where 1.05 / 0.90 come from).
+  surfaceGrip: 1,
   massScale: 1,
   gasChargeFront: 320,                           // psi at full extension (PUB band 250-450)
   gasChargeRear: 351,
@@ -866,6 +876,7 @@ const TUNING_LIMITS: Record<keyof TruckTuning, TuningLimit> = {
   linkAngleFront: { min: 0, max: 60, step: 0.5, unit: 'deg', label: '4-link angle (anti-dive) — front' },
   linkAngleRear: { min: 0, max: 60, step: 0.5, unit: 'deg', label: '4-link angle (anti-squat) — rear' },
   massScale: { min: 0.8, max: 1.25, step: 0.01, unit: 'x', label: 'Mass' },
+  surfaceGrip: { min: 0.5, max: 1.3, step: 0.01, unit: 'μ', label: 'Tyre grip on dirt (surface)' },
   gasChargeFront: { min: 150, max: 500, step: 1, unit: 'psi', label: 'Nitrogen charge — front' },
   gasChargeRear: { min: 150, max: 500, step: 1, unit: 'psi', label: 'Nitrogen charge — rear' },
   rideTrimFL: { min: -0.05, max: 0.05, step: 0.005, unit: 'm', label: 'Corner trim FL' },
@@ -947,27 +958,23 @@ export function sanitizeTuning(t: Partial<TruckTuning>): TruckTuning {
  * 0.80 everywhere real, i.e. it understeered and then washed out. Peak 1.26 at 5°, still 1.12 at
  * 15°, 0.92 at 35°.
  *
- * GRIP × 1.40 IN BOTH AXES ("the track is just way too slippery"). Every point in both tables is
- * the old number × 1.40 and no x moved, so where the tire breaks away (6 % slip, 5°), how much it
- * gives up after the peak (77 % of peak left at 50 % slip, 73 % at 35°) and the flat tail a
- * standing start launches on are all unchanged — the curve is the same shape, 40 % taller.
- *   longitudinal  was 1.25 / 1.45 / 1.40 / 1.12 / 1.05   now 1.75 / 2.03 / 1.96 / 1.568 / 1.47
- *   lateral       was 1.05 / 1.26 / 1.12 / 0.92          now 1.47 / 1.764 / 1.568 / 1.288
- * Peak μ is 2.03 longitudinal (6 % slip) and 1.764 lateral (5°) on 8 psi.
- *
- * Where 1.40 came from (outdoor flat lane, 120 Hz, old engine, one variable): the full-lock
- * skidpad's lateral g went 0.87 (×1.10) -> 1.09 (×1.30) -> 1.20 (×1.40) -> 1.16 (×1.50), and at
- * ×1.50 the truck two-wheeled through it (body roll 35° vs 4-6° at the others), which is the
- * "twitchy" wall. The ramp climb from a standstill gained 1.00 / 2.00 / 2.32 / 2.07 m of height at
- * ×1.10 / ×1.30 / ×1.40 / ×1.50, and the full-lock donut carried 10.6 / 17.2 / 15.8 / 20.8 mph —
- * more grip means it hooks up and drives round the circle instead of spinning on the spot.
- * ×1.40 is the peak of that curve and it stays flat through every rollover test.
+ * THE SHAPE IS ALL THAT LIVES HERE. What these two curves are WORTH is set by DIRT_MU_LONG /
+ * DIRT_MU_LAT (the μ the tyre actually gets on the dirt, stock 1.05 long / 0.90 lat) through
+ * `surfaceFrictionScale()` — see the TYRE GRIP block below, which is also where the "μ 2.03 /
+ * 1.764" that used to be quoted from this comment came from and why it is not the tyre's grip
+ * (those were CURVE values from the era when the dirt body carried Jolt's default 0.20 friction).
+ * The historical sweep that settled the shape: ×1.10 / ×1.30 / ×1.40 / ×1.50 of the old points, at
+ * which the full-lock skidpad made 0.87 / 1.09 / 1.20 / 1.16 g and ×1.50 two-wheeled through it
+ * (35° of roll against 4-6°), the ramp climb from a standstill gained 1.00 / 2.00 / 2.32 / 2.07 m
+ * and the full-lock donut carried 10.6 / 17.2 / 15.8 / 20.8 mph — more grip hooks the truck up
+ * and drives it round the circle instead of spinning on the spot, and ×1.40 was the peak of that
+ * old sweep, flat through every rollover test.
  */
 const FRICTION_LONGITUDINAL_ORIGINAL: [number, number][] = [
   [0.00, 1.25], [0.06, 1.45], [0.15, 1.40], [0.50, 1.12], [1.20, 1.05],
 ];
 /**
- * LATERAL FRICTION vs slip angle (degrees) — the base curve (GRIP_SCALE / GRIP_LAT_SCALE and
+ * LATERAL FRICTION vs slip angle (degrees) — the base curve (surfaceFrictionScale(surfaceGrip) and
  * gripScale(psi) decide what actually lands on the tyres). The 5 deg peak is the grip limit; the
  * 15/35/60 deg tail is what a sliding tyre still gives.
  *
@@ -993,32 +1000,58 @@ const FRICTION_LATERAL_ORIGINAL: [number, number][] = [
 ];
 
 /**
- * GRIP SCALE — one number, applied to the y-values of BOTH original curves above ("the track is
- * still a little bit too slippery"). 1.40 -> 1.60: +14 % peak μ on both axes.
+ * TYRE GRIP ON THE DIRT — the real friction coefficient, per axis, in μ.
  *
- *   longitudinal  1.45 / 1.75 / ... x 1.60 =  2.32 peak (6 % slip), 2.688 at the standing-start tail
- *   lateral       1.26 x 1.60              =  2.016 peak (5 deg)
+ * WHAT THE TRUCK ACTUALLY GETS (measured, probe scratch/mj/grip/gripfacts2.js, 120 Hz, flat lane,
+ * WOT launch): the tyre's longitudinal impulse over its load impulse peaks at **μ 0.78** and the
+ * lateral one at **μ 0.609**. That is the coefficient on the ground — the number a real truck's
+ * traction would be quoted as. The old comment here claimed "μ 2.03 long / 1.764 lat (GRIP x 1.40)";
+ * those were CURVE values from the era when the dirt body still carried Jolt's default 0.20 friction
+ * (`trackTerrain.ts` now sets it to 1.0, which is why GRIP_SCALE came down to 0.42 in the first
+ * place). The tyre has not delivered μ 2.0 at any point since; corrected here so the next pass does
+ * not measure it again.
  *
- * Only the y-values move. The breakaway points (6 % slip, 5 deg), the post-peak shape and the flat
- * tail a dead-stop launch rides on are all still the original curves, so the slide feel is the same
- * one that was tuned at x1.40 — it just bites 14 % harder.
+ * HOW A CURVE VALUE BECOMES A μ: Jolt's default combine is sqrt(tyre curve x body friction)
+ * (`VehicleConstraint`'s combined friction), and the dirt carries 1.0, so **μ on the ground =
+ * sqrt(curve)** and the curve peak must be the SQUARE of the μ wanted. The two curves above stay
+ * the SHAPE — breakaway at 6 % slip / 5 deg, the post-peak fall-off, the flat tail a standing start
+ * launches on — and these two numbers decide what that shape is worth.
  *
- * WHICH μ THE TIRES ACTUALLY GET: Jolt's default combine friction is sqrt(tire curve x body
- * friction) and the dirt body carries Jolt's default 0.20 friction, so the numbers above are
- * 0.68 μ (longitudinal peak) and 0.635 μ (lateral peak) on the ground, not 2.32/2.016. The 1.40 ->
- * 1.60 step takes the usable peak from 0.637 to 0.68 μ = 36.4 kN of thrust = 6.7 m/s^2 = 0-28 mph
- * in 1.9 s at the limit of adhesion (measured 2.48 s at x1.40, see the table in the commit note).
+ * THE REAL NUMBERS for a 1.68 m (66 in) monster-truck tyre on loose dry dirt — the surface the
+ * tracks are (a 66x43x25 BKT at 8 psi in soft dirt, 5.4 t on four of them): the tyre digs in and
+ * shears the soil, so it sits at or just past the soil's own shear limit, well under the 1.2-1.4 of
+ * a tyre on asphalt.
+ *   longitudinal peak μ ~1.0-1.1   (drive: the soil gives way under the tread)
+ *   lateral      peak μ ~0.85-0.95  (the same soil at a 5-8 deg slip angle, a little less)
+ * Stock is the middle of both bands: 1.05 longitudinal, 0.90 lateral.
  *
- * Stability is the price of μ: at x1.50 the earlier sweep tipped the truck onto two wheels through
- * the skidpad (35 deg of roll against 4-6 deg at x1.40). The extra 14 % here is paired with the
- * anti-roll rise in TRUCK (6200/4200 -> 7600/5200) and measured: see the roll numbers in the note.
+ * WHAT THAT REPLACED: GRIP_SCALE 0.42 with GRIP_LAT_SCALE 0.70 on the lateral curves only, i.e.
+ * 0.609 / 0.370 AT THE CURVE = 0.78 / 0.61 on the ground. The truck was under-gripped against its
+ * own surface by a third. Both axis targets are now the REAL numbers and the player-facing lever is
+ * the `surfaceGrip` tuning key (0.50-1.30, stock 1.00 = loose dry dirt), which multiplies both.
  */
-const GRIP_SCALE = 0.42;
-// Lateral grip is deliberately a bit lower than longitudinal: the truck should slide through a corner
-// rather than trip over its own inside wheels (user: 'if I turn I flip over, it needs to slide a little').
-const GRIP_LAT_SCALE = 0.70;
+const DIRT_MU_LONG = 1.05;
+const DIRT_MU_LAT = 0.90;
+/** The friction the dirt collider itself carries (src/trackTerrain.ts: bcs.mFriction = 1.0). */
+const DIRT_BODY_FRICTION = 1.0;
 /** Tire pressure the two curves above were tuned at. */
 const TIRE_REFERENCE_PSI = 8;
+
+/**
+ * The curve scale that puts `mu` (a tyre/dirt friction coefficient — the `surfaceGrip` tuning key,
+ * 1.00 = the stock loose dry dirt) on the GROUND for one axis.
+ *
+ *   μ on the ground = mu x DIRT_MU_AXIS          (what the truck can pull in g)
+ *   curve peak      = μ² / DIRT_BODY_FRICTION    (Jolt's sqrt combine, inverted)
+ *
+ * Applied to the y-values of the base curves only, so the breakaway points, the post-peak fall-off
+ * and the standing-start tail all keep their shape at every setting.
+ */
+function surfaceFrictionScale(mu: number, longAxis: boolean): number {
+  const want = Math.max(0.05, Number.isFinite(mu) ? mu : 1) * (longAxis ? DIRT_MU_LONG : DIRT_MU_LAT);
+  const peak = longAxis ? FRICTION_LONGITUDINAL_ORIGINAL[1][1] : FRICTION_LATERAL_ORIGINAL[1][1];
+  return (want * want) / (peak * DIRT_BODY_FRICTION);
+}
 
 /**
  * Grip multiplier for a tire pressure: 0.02 of peak grip per psi, so 6 psi bites and 14 psi
@@ -1045,7 +1078,7 @@ function writeFrictionCurve(curve: any, points: [number, number][], scale: numbe
 // ----------------------------------------------------- speed-sensitive steering ----
 //
 // A 30 deg (0.52 rad) full-lock angle on a 3.05 m wheelbase asks the front tires for a 5.3 m turn
-// radius; at 45 mph that is 2.6 g of lateral demand against the 0.61 g the tires can actually give,
+// radius; at 45 mph that is 2.6 g of lateral demand against the 0.90 g the tyres can actually give,
 // so they are 6x past their 5 deg lateral peak and the truck simply scrubs its sidewalls. Worse, the
 // lock arriving at full rate is a step of lateral force, and the roll that follows overshoots.
 //
@@ -1126,8 +1159,8 @@ const YAW_STAB_K = 26000;        // N·m per rad/s of excess yaw rate
 const YAW_STAB_MAX = 45000;      // N·m cap
 const YAW_STAB_V0 = 6;           // m/s — no assist below this
 const YAW_STAB_V1 = 12;          // m/s — full strength from here
-/** Lateral μ the tyres can hold: sqrt(peak lateral curve x the body friction) = 0.61 g. */
-const YAW_STAB_MU = 0.61;
+/** Lateral μ the tyres can hold at the stock setting: μ 0.90 on the loose dirt (see TYRE GRIP). */
+const YAW_STAB_MU = DIRT_MU_LAT;
 
 // ------------------------------------------------------------- gas shocks ----
 //
@@ -2039,6 +2072,14 @@ export function suspensionModel(t?: TruckTuning): {
   linkAngleFront: number; linkAngleRear: number;
   /** The anti-squat each bar angle is worth, % of the nose-up drive moment: tan(a) x L / h_CG. */
   antiSquatFrontPct: number; antiSquatRearPct: number;
+  /** TYRE GRIP ON THE DIRT: the surface setting (the `surfaceGrip` tuning key, 1.00 = stock). */
+  surfaceGrip: number;
+  /** The μ the tyres actually get on the ground, per axis, at the 8 psi reference pressure. */
+  muLong: number; muLat: number;
+  /** What the two Jolt friction CURVES peak at (μ² / dirt friction — Jolt combines them by sqrt). */
+  curveLongPeak: number; curveLatPeak: number;
+  /** The μ the stock Loose dry dirt is worth per axis, for the reference line. */
+  dirtMuLong: number; dirtMuLat: number;
   curve: SuspensionPoint[];      // the FRONT axle's (kept for any caller that wants one curve)
   damper: DamperPoint[];
   progressiveRatio: number;
@@ -2136,6 +2177,14 @@ export function suspensionModel(t?: TruckTuning): {
       / (TRUCK.originHeight + SUSP_RIDE_BOX_COM_Y + tt.cgOffset) * 100,
     antiSquatRearPct: Math.tan(tt.linkAngleRear * DEG) * TRUCK.wheelbase
       / (TRUCK.originHeight + SUSP_RIDE_BOX_COM_Y + tt.cgOffset) * 100,
+    // TYRE GRIP ON THE DIRT: the μ the tyres get on the ground at the 8 psi reference and the
+    // surface setting, plus what the two Jolt curves have to peak at to deliver it (sqrt combine).
+    surfaceGrip: tt.surfaceGrip,
+    muLong: tt.surfaceGrip * DIRT_MU_LONG,
+    muLat: tt.surfaceGrip * DIRT_MU_LAT,
+    curveLongPeak: FRICTION_LONGITUDINAL_ORIGINAL[1][1] * surfaceFrictionScale(tt.surfaceGrip, true),
+    curveLatPeak: FRICTION_LATERAL_ORIGINAL[1][1] * surfaceFrictionScale(tt.surfaceGrip, false),
+    dirtMuLong: DIRT_MU_LONG, dirtMuLat: DIRT_MU_LAT,
     curve: fr.curve, damper: fr.damper,
     progressiveRatio: fr.fExtN > 0 ? fr.fBumpN / fr.fExtN : 0,
   };
@@ -3272,10 +3321,11 @@ export function createTruck(
     spring.mStiffness = primeAxle.kRideNm;                  // primed at the ride length, refined per step
     spring.mDamping = 0;                                    // the shock's valving is the per-step force
 
-    // Grip curves, scaled by tire pressure (see FRICTION_LONGITUDINAL / FRICTION_LATERAL for what
-    // the base points are and why). 8 psi — the stock pressure — scales by exactly 1.0.
-    writeFrictionCurve(w.mLongitudinalFriction, FRICTION_LONGITUDINAL_ORIGINAL, grip * GRIP_SCALE);
-    writeFrictionCurve(w.mLateralFriction, FRICTION_LATERAL_ORIGINAL, grip * GRIP_SCALE * GRIP_LAT_SCALE);
+    // Grip curves, scaled by tire pressure and by the surface (see the TYRE GRIP block: the curve
+    // peak is the SQUARE of the mu the tyre gets on the dirt, because Jolt combines the two by sqrt).
+    // 8 psi and surfaceGrip 1.00 — the stock truck — is 1.05 long / 0.90 lat mu on the ground.
+    writeFrictionCurve(w.mLongitudinalFriction, FRICTION_LONGITUDINAL_ORIGINAL, grip * surfaceFrictionScale(tuning.surfaceGrip, true));
+    writeFrictionCurve(w.mLateralFriction, FRICTION_LATERAL_ORIGINAL, grip * surfaceFrictionScale(tuning.surfaceGrip, false));
 
     vehicle.mWheels.push_back(w);
     wheelSettings.push(w);
@@ -3522,8 +3572,8 @@ export function createTruck(
         const front = i === WHEEL_FL || i === WHEEL_FR;
         const psi = front ? tuning.tirePressureFront : tuning.tirePressureRear;
         const grip = gripScale(psi) * gs;
-        writeFrictionCurve(wheelSettings[i].mLongitudinalFriction, FRICTION_LONGITUDINAL_ORIGINAL, grip * GRIP_SCALE);
-        writeFrictionCurve(wheelSettings[i].mLateralFriction, FRICTION_LATERAL_ORIGINAL, grip * GRIP_SCALE * GRIP_LAT_SCALE);
+        writeFrictionCurve(wheelSettings[i].mLongitudinalFriction, FRICTION_LONGITUDINAL_ORIGINAL, grip * surfaceFrictionScale(tuning.surfaceGrip, true));
+        writeFrictionCurve(wheelSettings[i].mLateralFriction, FRICTION_LATERAL_ORIGINAL, grip * surfaceFrictionScale(tuning.surfaceGrip, false));
         dl.grip[i] = gs;
       }
     }
@@ -3658,7 +3708,12 @@ export function createTruck(
     // tyres can hold — a real turn never needs more than mu g / v, so anything above it is a slide
     const delta = constraint.GetWheel(WHEEL_FL).GetSteerAngle();
     const rKin = v * Math.tan(delta) / TRUCK.wheelbase;
-    const rGrip = YAW_STAB_MU * 9.81 / v;
+    // The grip cap follows the TYRE (see the TYRE GRIP block): it is the lateral mu the truck has
+    // on this surface right now, so a grippier surface lets the assist allow a quicker turn and a
+    // slick one stops it holding a yaw rate the tyres cannot use. The psi factor multiplies the
+    // curve, so its square root is what lands on the ground.
+    const muG = Math.max(0.2, tuning.surfaceGrip * YAW_STAB_MU * Math.sqrt(gripScale(tuning.tirePressureFront)));
+    const rGrip = muG * 9.81 / v;
     const rTarget = Math.max(-rGrip, Math.min(rGrip, rKin));
     const err = yawRate - rTarget;
     if (Math.abs(err) < 0.04) return;
@@ -4408,8 +4463,8 @@ export function createTruck(
         w.mInertia = 0.5 * TRUCK.wheelMass * radius * radius;
         baseRadius[i] = radius;                              // damage scales this (see applyDamageLevers)
         const grip = gripScale(psi);
-        writeFrictionCurve(w.mLongitudinalFriction, FRICTION_LONGITUDINAL_ORIGINAL, grip * GRIP_SCALE);
-        writeFrictionCurve(w.mLateralFriction, FRICTION_LATERAL_ORIGINAL, grip * GRIP_SCALE * GRIP_LAT_SCALE);
+        writeFrictionCurve(w.mLongitudinalFriction, FRICTION_LONGITUDINAL_ORIGINAL, grip * surfaceFrictionScale(t.surfaceGrip, true));
+        writeFrictionCurve(w.mLateralFriction, FRICTION_LATERAL_ORIGINAL, grip * surfaceFrictionScale(t.surfaceGrip, false));
         dl.radius[i] = -1;                                    // force the damage lever to re-apply
         dl.grip[i] = -1;
       }
