@@ -17,8 +17,8 @@
    "model": "bm_lightstand2025redpassive",
    "pos": [
     22.6233,
-    1.7069,
-    23.4588
+    2.7963,
+    23.3721
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -42,6 +42,11 @@
     0.0,
     0.261,
     0.583
+   ],
+   "originFix": [
+    0.0867,
+    -1.0894,
+    0.0
    ]
   },
   {
@@ -49,9 +54,9 @@
    "kind": "bm_lightstand2025prestage_l",
    "model": "bm_lightstand2025prestage_l",
    "pos": [
-    22.6233,
-    1.7069,
-    23.4588
+    23.4363,
+    2.7963,
+    23.3625
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -76,6 +81,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0963,
+    -1.0894,
+    0.813
    ]
   },
   {
@@ -83,9 +93,9 @@
    "kind": "bm_lightstand2025prestage_r",
    "model": "bm_lightstand2025prestage_r",
    "pos": [
-    22.6233,
-    1.7069,
-    23.4588
+    21.8103,
+    2.7963,
+    23.3632
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -110,6 +120,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0956,
+    -1.0894,
+    -0.813
    ]
   },
   {
@@ -117,9 +132,9 @@
    "kind": "bm_lightstand2025stage_r",
    "model": "bm_lightstand2025stage_r",
    "pos": [
-    22.6233,
-    1.7069,
-    23.4588
+    22.1403,
+    2.7963,
+    23.3631
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -144,6 +159,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0957,
+    -1.0894,
+    -0.483
    ]
   },
   {
@@ -151,9 +171,9 @@
    "kind": "bm_lightstand2025stage_l",
    "model": "bm_lightstand2025stage_l",
    "pos": [
-    22.6233,
-    1.7069,
-    23.4588
+    23.1063,
+    2.7963,
+    23.3626
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -178,6 +198,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0962,
+    -1.0894,
+    0.483
    ]
   },
   {
@@ -185,9 +210,9 @@
    "kind": "bm_lightstand2025start_l",
    "model": "bm_lightstand2025start_l",
    "pos": [
-    22.6233,
-    1.7069,
-    23.4588
+    23.1095,
+    2.7963,
+    23.3298
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -211,6 +236,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.129,
+    -1.0894,
+    0.4862
    ]
   },
   {
@@ -218,9 +248,9 @@
    "kind": "bm_lightstand2025start_r",
    "model": "bm_lightstand2025start_r",
    "pos": [
-    22.6233,
-    1.7069,
-    23.4588
+    22.1355,
+    2.7963,
+    23.3303
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -244,6 +274,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.1285,
+    -1.0894,
+    -0.4878
    ]
   },
   {
@@ -251,9 +286,9 @@
    "kind": "bm_lightstand2025falsestart_r",
    "model": "bm_lightstand2025falsestart_r",
    "pos": [
-    22.6233,
-    1.7069,
-    23.4588
+    22.1364,
+    2.7963,
+    23.3461
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -278,6 +313,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.1127,
+    -1.0894,
+    -0.4869
    ]
   },
   {
@@ -285,9 +325,9 @@
    "kind": "bm_lightstand2025falsestart_l",
    "model": "bm_lightstand2025falsestart_l",
    "pos": [
-    22.6233,
-    1.7069,
-    23.4588
+    23.1104,
+    2.7963,
+    23.3457
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -312,6 +352,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.1131,
+    -1.0894,
+    0.4871
    ]
   },
   {
@@ -353,8 +398,8 @@
    "model": "bm_lightstand2025redpassive",
    "pos": [
     0.3854,
-    1.7059,
-    61.5124
+    2.7953,
+    61.5991
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -378,6 +423,11 @@
     0.0,
     0.261,
     0.583
+   ],
+   "originFix": [
+    0.0867,
+    -1.0894,
+    0.0
    ]
   },
   {
@@ -385,9 +435,9 @@
    "kind": "bm_lightstand2025prestage_l",
    "model": "bm_lightstand2025prestage_l",
    "pos": [
-    0.3854,
-    1.7059,
-    61.5124
+    -0.4276,
+    2.7953,
+    61.6087
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -412,6 +462,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0963,
+    -1.0894,
+    0.813
    ]
   },
   {
@@ -419,9 +474,9 @@
    "kind": "bm_lightstand2025prestage_r",
    "model": "bm_lightstand2025prestage_r",
    "pos": [
-    0.3854,
-    1.7059,
-    61.5124
+    1.1984,
+    2.7953,
+    61.608
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -446,6 +501,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0956,
+    -1.0894,
+    -0.813
    ]
   },
   {
@@ -453,9 +513,9 @@
    "kind": "bm_lightstand2025stage_r",
    "model": "bm_lightstand2025stage_r",
    "pos": [
-    0.3854,
-    1.7059,
-    61.5124
+    0.8684,
+    2.7953,
+    61.6081
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -480,6 +540,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0957,
+    -1.0894,
+    -0.483
    ]
   },
   {
@@ -487,9 +552,9 @@
    "kind": "bm_lightstand2025stage_l",
    "model": "bm_lightstand2025stage_l",
    "pos": [
-    0.3854,
-    1.7059,
-    61.5124
+    -0.0976,
+    2.7953,
+    61.6086
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -514,6 +579,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0962,
+    -1.0894,
+    0.483
    ]
   },
   {
@@ -521,9 +591,9 @@
    "kind": "bm_lightstand2025start_l",
    "model": "bm_lightstand2025start_l",
    "pos": [
-    0.3854,
-    1.7059,
-    61.5124
+    -0.1008,
+    2.7953,
+    61.6414
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -547,6 +617,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.129,
+    -1.0894,
+    0.4862
    ]
   },
   {
@@ -554,9 +629,9 @@
    "kind": "bm_lightstand2025start_r",
    "model": "bm_lightstand2025start_r",
    "pos": [
-    0.3854,
-    1.7059,
-    61.5124
+    0.8732,
+    2.7953,
+    61.6409
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -580,6 +655,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.1285,
+    -1.0894,
+    -0.4878
    ]
   },
   {
@@ -587,9 +667,9 @@
    "kind": "bm_lightstand2025falsestart_r",
    "model": "bm_lightstand2025falsestart_r",
    "pos": [
-    0.3854,
-    1.7059,
-    61.5124
+    0.8723,
+    2.7953,
+    61.6251
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -614,6 +694,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.1127,
+    -1.0894,
+    -0.4869
    ]
   },
   {
@@ -621,9 +706,9 @@
    "kind": "bm_lightstand2025falsestart_l",
    "model": "bm_lightstand2025falsestart_l",
    "pos": [
-    0.3854,
-    1.7059,
-    61.5124
+    -0.1017,
+    2.7953,
+    61.6255
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -648,6 +733,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.1131,
+    -1.0894,
+    0.4871
    ]
   },
   {
@@ -688,9 +778,9 @@
    "kind": "bm_lightstand2025redpassive",
    "model": "bm_lightstand2025redpassive",
    "pos": [
-    -30.2275,
-    1.7071,
-    29.3325
+    -30.1596,
+    2.7965,
+    29.2786
    ],
    "yawDeg": 141.54,
    "rot3": [
@@ -714,6 +804,11 @@
     0.0,
     0.261,
     0.583
+   ],
+   "originFix": [
+    0.0867,
+    -1.0894,
+    0.0
    ]
   },
   {
@@ -721,9 +816,9 @@
    "kind": "bm_lightstand2025prestage_l",
    "model": "bm_lightstand2025prestage_l",
    "pos": [
-    -30.2275,
-    1.7071,
-    29.3325
+    -29.6465,
+    2.7965,
+    29.9092
    ],
    "yawDeg": 141.54,
    "rot3": [
@@ -748,6 +843,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0963,
+    -1.0894,
+    0.813
    ]
   },
   {
@@ -755,9 +855,9 @@
    "kind": "bm_lightstand2025prestage_r",
    "model": "bm_lightstand2025prestage_r",
    "pos": [
-    -30.2275,
-    1.7071,
-    29.3325
+    -30.6583,
+    2.7965,
+    28.6364
    ],
    "yawDeg": 141.54,
    "rot3": [
@@ -782,6 +882,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0956,
+    -1.0894,
+    -0.813
    ]
   },
   {
@@ -789,9 +894,9 @@
    "kind": "bm_lightstand2025stage_r",
    "model": "bm_lightstand2025stage_r",
    "pos": [
-    -30.2275,
-    1.7071,
-    29.3325
+    -30.4529,
+    2.7965,
+    28.8947
    ],
    "yawDeg": 141.54,
    "rot3": [
@@ -816,6 +921,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0957,
+    -1.0894,
+    -0.483
    ]
   },
   {
@@ -823,9 +933,9 @@
    "kind": "bm_lightstand2025stage_l",
    "model": "bm_lightstand2025stage_l",
    "pos": [
-    -30.2275,
-    1.7071,
-    29.3325
+    -29.8518,
+    2.7965,
+    29.6509
    ],
    "yawDeg": 141.54,
    "rot3": [
@@ -850,6 +960,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0962,
+    -1.0894,
+    0.483
    ]
   },
   {
@@ -857,9 +972,9 @@
    "kind": "bm_lightstand2025start_l",
    "model": "bm_lightstand2025start_l",
    "pos": [
-    -30.2275,
-    1.7071,
-    29.3325
+    -29.8241,
+    2.7965,
+    29.633
    ],
    "yawDeg": 141.54,
    "rot3": [
@@ -883,6 +998,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.129,
+    -1.0894,
+    0.4862
    ]
   },
   {
@@ -890,9 +1010,9 @@
    "kind": "bm_lightstand2025start_r",
    "model": "bm_lightstand2025start_r",
    "pos": [
-    -30.2275,
-    1.7071,
-    29.3325
+    -30.4302,
+    2.7965,
+    28.8706
    ],
    "yawDeg": 141.54,
    "rot3": [
@@ -916,6 +1036,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.1285,
+    -1.0894,
+    -0.4878
    ]
   },
   {
@@ -923,9 +1048,9 @@
    "kind": "bm_lightstand2025falsestart_r",
    "model": "bm_lightstand2025falsestart_r",
    "pos": [
-    -30.2275,
-    1.7071,
-    29.3325
+    -30.4421,
+    2.7965,
+    28.8812
    ],
    "yawDeg": 141.54,
    "rot3": [
@@ -950,6 +1075,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.1127,
+    -1.0894,
+    -0.4869
    ]
   },
   {
@@ -957,9 +1087,9 @@
    "kind": "bm_lightstand2025falsestart_l",
    "model": "bm_lightstand2025falsestart_l",
    "pos": [
-    -30.2275,
-    1.7071,
-    29.3325
+    -29.836,
+    2.7965,
+    29.6436
    ],
    "yawDeg": 141.54,
    "rot3": [
@@ -984,6 +1114,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.1131,
+    -1.0894,
+    0.4871
    ]
   },
   {
@@ -1024,9 +1159,9 @@
    "kind": "bm_lightstand2025prestage_l",
    "model": "bm_lightstand2025prestage_l",
    "pos": [
-    53.2276,
-    1.7056,
-    55.8495
+    52.6405,
+    2.795,
+    55.279
    ],
    "yawDeg": -39.06,
    "rot3": [
@@ -1051,6 +1186,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0963,
+    -1.0894,
+    0.813
    ]
   },
   {
@@ -1058,9 +1198,9 @@
    "kind": "bm_lightstand2025prestage_r",
    "model": "bm_lightstand2025prestage_r",
    "pos": [
-    53.2276,
-    1.7056,
-    55.8495
+    53.6657,
+    2.795,
+    56.541
    ],
    "yawDeg": -39.06,
    "rot3": [
@@ -1085,6 +1225,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0956,
+    -1.0894,
+    -0.813
    ]
   },
   {
@@ -1092,9 +1237,9 @@
    "kind": "bm_lightstand2025stage_r",
    "model": "bm_lightstand2025stage_r",
    "pos": [
-    53.2276,
-    1.7056,
-    55.8495
+    53.4577,
+    2.795,
+    56.2849
    ],
    "yawDeg": -39.06,
    "rot3": [
@@ -1119,6 +1264,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0957,
+    -1.0894,
+    -0.483
    ]
   },
   {
@@ -1126,9 +1276,9 @@
    "kind": "bm_lightstand2025stage_l",
    "model": "bm_lightstand2025stage_l",
    "pos": [
-    53.2276,
-    1.7056,
-    55.8495
+    52.8486,
+    2.795,
+    55.5351
    ],
    "yawDeg": -39.06,
    "rot3": [
@@ -1153,6 +1303,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0962,
+    -1.0894,
+    0.483
    ]
   },
   {
@@ -1160,9 +1315,9 @@
    "kind": "bm_lightstand2025start_l",
    "model": "bm_lightstand2025start_l",
    "pos": [
-    53.2276,
-    1.7056,
-    55.8495
+    52.8211,
+    2.795,
+    55.5533
    ],
    "yawDeg": -39.06,
    "rot3": [
@@ -1186,6 +1341,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.129,
+    -1.0894,
+    0.4862
    ]
   },
   {
@@ -1193,9 +1353,9 @@
    "kind": "bm_lightstand2025start_r",
    "model": "bm_lightstand2025start_r",
    "pos": [
-    53.2276,
-    1.7056,
-    55.8495
+    53.4352,
+    2.795,
+    56.3092
    ],
    "yawDeg": -39.06,
    "rot3": [
@@ -1219,6 +1379,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.1285,
+    -1.0894,
+    -0.4878
    ]
   },
   {
@@ -1226,9 +1391,9 @@
    "kind": "bm_lightstand2025falsestart_r",
    "model": "bm_lightstand2025falsestart_r",
    "pos": [
-    53.2276,
-    1.7056,
-    55.8495
+    53.4469,
+    2.795,
+    56.2986
    ],
    "yawDeg": -39.06,
    "rot3": [
@@ -1253,6 +1418,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.1127,
+    -1.0894,
+    -0.4869
    ]
   },
   {
@@ -1260,9 +1430,9 @@
    "kind": "bm_lightstand2025falsestart_l",
    "model": "bm_lightstand2025falsestart_l",
    "pos": [
-    53.2276,
-    1.7056,
-    55.8495
+    52.8328,
+    2.795,
+    55.5426
    ],
    "yawDeg": -39.06,
    "rot3": [
@@ -1287,6 +1457,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.1131,
+    -1.0894,
+    0.4871
    ]
   },
   {
@@ -1327,9 +1502,9 @@
    "kind": "bm_lightstand2025redpassive",
    "model": "bm_lightstand2025redpassive",
    "pos": [
-    53.2276,
-    1.7056,
-    55.8495
+    53.1603,
+    2.795,
+    55.9041
    ],
    "yawDeg": -39.06,
    "rot3": [
@@ -1353,6 +1528,11 @@
     0.0,
     0.261,
     0.583
+   ],
+   "originFix": [
+    0.0867,
+    -1.0894,
+    0.0
    ]
   },
   {
@@ -1360,8 +1540,8 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    -37.335,
-    -0.1,
+    -37.9282,
+    -0.095,
     43.6751
    ],
    "yawDeg": 0.0,
@@ -1396,6 +1576,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1403,8 +1588,8 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    -37.335,
-    -0.1,
+    -37.9282,
+    -0.095,
     41.0331
    ],
    "yawDeg": 0.0,
@@ -1439,6 +1624,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1446,8 +1636,8 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    53.6669,
-    -0.1,
+    53.0737,
+    -0.095,
     48.949
    ],
    "yawDeg": 0.0,
@@ -1482,6 +1672,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1489,8 +1684,8 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    53.6669,
-    -0.1,
+    53.0737,
+    -0.095,
     41.0457
    ],
    "yawDeg": 0.0,
@@ -1525,6 +1720,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1532,8 +1732,8 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    -37.335,
-    -0.1,
+    -37.9282,
+    -0.095,
     46.3339
    ],
    "yawDeg": 0.0,
@@ -1568,6 +1768,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1575,8 +1780,8 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    53.6669,
-    -0.1,
+    53.0737,
+    -0.095,
     43.6927
    ],
    "yawDeg": 0.0,
@@ -1611,6 +1816,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1618,8 +1828,8 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    53.6669,
-    -0.1,
+    53.0737,
+    -0.095,
     35.764
    ],
    "yawDeg": 0.0,
@@ -1654,6 +1864,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1661,8 +1876,8 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    53.6669,
-    -0.1,
+    53.0737,
+    -0.095,
     38.3995
    ],
    "yawDeg": 0.0,
@@ -1697,6 +1912,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1704,8 +1924,8 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    53.6669,
-    -0.1,
+    53.0737,
+    -0.095,
     46.3173
    ],
    "yawDeg": 0.0,
@@ -1740,6 +1960,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1747,8 +1972,8 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    -37.335,
-    -0.1,
+    -37.9282,
+    -0.095,
     38.3743
    ],
    "yawDeg": 0.0,
@@ -1783,6 +2008,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1790,9 +2020,9 @@
    "kind": "techofficial",
    "model": "techofficial",
    "pos": [
-    60.3794,
-    2.3523,
-    50.0977
+    60.4275,
+    2.3424,
+    50.1643
    ],
    "yawDeg": 84.54,
    "rot3": [
@@ -1816,6 +2046,11 @@
     0.75,
     2.018,
     0.563
+   ],
+   "originFix": [
+    -0.0709,
+    0.01,
+    0.0416
    ]
   },
   {
@@ -1823,9 +2058,9 @@
    "kind": "techofficial",
    "model": "techofficial",
    "pos": [
-    30.7718,
-    2.3523,
-    63.1133
+    30.8517,
+    2.3423,
+    63.0939
    ],
    "yawDeg": 16.76,
    "rot3": [
@@ -1849,6 +2084,11 @@
     0.75,
     2.018,
     0.563
+   ],
+   "originFix": [
+    -0.0709,
+    0.01,
+    0.0416
    ]
   },
   {
@@ -1856,9 +2096,9 @@
    "kind": "techofficial",
    "model": "techofficial",
    "pos": [
-    -7.6955,
-    2.3523,
-    21.991
+    -7.7749,
+    2.3423,
+    22.0121
    ],
    "yawDeg": -164.48,
    "rot3": [
@@ -1882,6 +2122,11 @@
     0.75,
     2.018,
     0.563
+   ],
+   "originFix": [
+    -0.0709,
+    0.01,
+    0.0416
    ]
   },
   {
@@ -1889,9 +2134,9 @@
    "kind": "techofficial",
    "model": "techofficial",
    "pos": [
-    24.9677,
-    2.3523,
-    21.991
+    24.8883,
+    2.3423,
+    22.0121
    ],
    "yawDeg": -164.48,
    "rot3": [
@@ -1915,6 +2160,11 @@
     0.75,
     2.018,
     0.563
+   ],
+   "originFix": [
+    -0.0709,
+    0.01,
+    0.0416
    ]
   },
   {
@@ -1922,9 +2172,9 @@
    "kind": "techofficial",
    "model": "techofficial",
    "pos": [
-    63.1457,
-    -0.1025,
-    47.2551
+    63.2049,
+    -0.1124,
+    47.3121
    ],
    "yawDeg": 74.33,
    "rot3": [
@@ -1948,6 +2198,11 @@
     0.75,
     2.018,
     0.563
+   ],
+   "originFix": [
+    -0.0709,
+    0.01,
+    0.0416
    ]
   },
   {
@@ -1955,9 +2210,9 @@
    "kind": "techofficial",
    "model": "techofficial",
    "pos": [
-    64.0153,
-    -0.1025,
-    37.5008
+    63.9503,
+    -0.1125,
+    37.5511
    ],
    "yawDeg": 172.63,
    "rot3": [
@@ -1981,6 +2236,11 @@
     0.75,
     2.018,
     0.563
+   ],
+   "originFix": [
+    -0.0709,
+    0.01,
+    0.0416
    ]
   },
   {
@@ -1988,9 +2248,9 @@
    "kind": "techofficial",
    "model": "techofficial",
    "pos": [
-    63.1016,
-    -0.1025,
-    36.599
+    63.0366,
+    -0.1125,
+    36.6493
    ],
    "yawDeg": 172.63,
    "rot3": [
@@ -2014,6 +2274,11 @@
     0.75,
     2.018,
     0.563
+   ],
+   "originFix": [
+    -0.0709,
+    0.01,
+    0.0416
    ]
   },
   {
@@ -2021,9 +2286,9 @@
    "kind": "techofficial",
    "model": "techofficial",
    "pos": [
-    -38.6537,
-    2.3523,
-    37.2114
+    -38.7137,
+    2.3423,
+    37.1552
    ],
    "yawDeg": -106.49,
    "rot3": [
@@ -2047,6 +2312,11 @@
     0.75,
     2.018,
     0.563
+   ],
+   "originFix": [
+    -0.0709,
+    0.01,
+    0.0416
    ]
   },
   {
@@ -2054,9 +2324,9 @@
    "kind": "techofficial",
    "model": "techofficial",
    "pos": [
-    -1.7391,
-    2.3523,
-    63.1133
+    -1.6592,
+    2.3423,
+    63.0939
    ],
    "yawDeg": 16.76,
    "rot3": [
@@ -2080,6 +2350,11 @@
     0.75,
     2.018,
     0.563
+   ],
+   "originFix": [
+    -0.0709,
+    0.01,
+    0.0416
    ]
   },
   {
@@ -2087,9 +2362,9 @@
    "kind": "techofficial",
    "model": "techofficial",
    "pos": [
-    -38.8676,
-    2.3523,
-    38.0717
+    -38.9113,
+    2.3423,
+    38.0021
    ],
    "yawDeg": -91.72,
    "rot3": [
@@ -2113,6 +2388,11 @@
     0.75,
     2.018,
     0.563
+   ],
+   "originFix": [
+    -0.0709,
+    0.01,
+    0.0416
    ]
   },
   {
@@ -2120,9 +2400,9 @@
    "kind": "utv",
    "model": "utv",
    "pos": [
-    63.5303,
+    63.5456,
     -0.1018,
-    45.439
+    45.4367
    ],
    "yawDeg": 81.52,
    "rot3": [
@@ -2146,6 +2426,11 @@
     1.818,
     2.078,
     3.278
+   ],
+   "originFix": [
+    0.0,
+    0.0,
+    0.0154
    ]
   }
  ],
@@ -9492,5 +9777,70 @@
    ]
   }
  ],
- "propsNote": "converted props carry a `url` (this track's props/ folder) and a `rot3` 3x3 rotation in the three.js frame plus a `scaleVec` when the level scales them non-uniformly; `collide` says whether the arena should build static colliders from the mesh; `levelHidden` means the level itself does NOT draw that placement \u2014 either the TSStatic carries hidden:true or it sits in a SimGroup the author named for the job (`hidden`, `hidden/Blocks`, ...), and `hiddenGroup` records that path; it is not part of the level's art (the level's sculpted dirt supersedes it), so it is neither drawn nor collided"
+ "propsNote": "converted props carry a `url` (this track's props/ folder) and a `rot3` 3x3 rotation in the three.js frame plus a `scaleVec` when the level scales them non-uniformly; `collide` says whether the arena should build static colliders from the mesh; `levelHidden` means the level itself does NOT draw that placement \u2014 either the TSStatic carries hidden:true or it sits in a SimGroup the author named for the job (`hidden`, `hidden/Blocks`, ...), and `hiddenGroup` records that path; it is not part of the level's art (the level's sculpted dirt supersedes it), so it is neither drawn nor collided",
+ "propsOrigin": {
+  "note": "`pos` is the level's own TSStatic origin (the pivot the .dae was authored around). The converted GLB used to be re-centred on its bounding box, which moved the mesh away from that pivot by the model's bbox-centre offset; `originFix` is the shift that was taken back out of `pos` (pos -= R*S*shift) so the prop is drawn and collided where the level put it. Measured per model from the GLB's bounds vs the .dae's own bounds \u2014 tools/prop_origins.py + tools/fix_prop_origins.py (idempotent; import_track.py writes the same numbers on a fresh import)",
+  "models": {
+   "bm_lightstand2025redpassive": [
+    0.0867,
+    -1.0894,
+    0.0
+   ],
+   "bm_lightstand2025prestage_l": [
+    0.0963,
+    -1.0894,
+    0.813
+   ],
+   "bm_lightstand2025prestage_r": [
+    0.0956,
+    -1.0894,
+    -0.813
+   ],
+   "bm_lightstand2025stage_r": [
+    0.0957,
+    -1.0894,
+    -0.483
+   ],
+   "bm_lightstand2025stage_l": [
+    0.0962,
+    -1.0894,
+    0.483
+   ],
+   "bm_lightstand2025start_l": [
+    0.129,
+    -1.0894,
+    0.4862
+   ],
+   "bm_lightstand2025start_r": [
+    0.1285,
+    -1.0894,
+    -0.4878
+   ],
+   "bm_lightstand2025falsestart_r": [
+    0.1127,
+    -1.0894,
+    -0.4869
+   ],
+   "bm_lightstand2025falsestart_l": [
+    0.1131,
+    -1.0894,
+    0.4871
+   ],
+   "mjlogoblackbanner": [
+    -0.005,
+    -0.2966,
+    0.0
+   ],
+   "techofficial": [
+    -0.0709,
+    0.01,
+    0.0416
+   ],
+   "utv": [
+    0.0,
+    0.0,
+    0.0154
+   ]
+  }
+ }
 }

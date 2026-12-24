@@ -16,9 +16,9 @@
    "kind": "8packnew",
    "model": "8packnew",
    "pos": [
-    -65.6812,
-    0.885,
-    -53.3194
+    -65.7814,
+    0.8757,
+    -53.3498
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -42,6 +42,11 @@
     3.76,
     1.653,
     2.156
+   ],
+   "originFix": [
+    0.0304,
+    0.0093,
+    -0.1002
    ]
   },
   {
@@ -49,9 +54,9 @@
    "kind": "8packnew",
    "model": "8packnew",
    "pos": [
-    -65.7158,
-    0.885,
-    -89.155
+    -65.816,
+    0.8757,
+    -89.1854
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -75,6 +80,11 @@
     3.76,
     1.653,
     2.156
+   ],
+   "originFix": [
+    0.0304,
+    0.0093,
+    -0.1002
    ]
   },
   {
@@ -82,9 +92,9 @@
    "kind": "metalramp_blue",
    "model": "metalramp_blue",
    "pos": [
-    65.1814,
+    65.054,
     -0.0004,
-    -29.8948
+    -29.6465
    ],
    "yawDeg": -62.83,
    "rot3": [
@@ -108,6 +118,11 @@
     1.879,
     0.479,
     4.556
+   ],
+   "originFix": [
+    0.2791,
+    0.0,
+    0.0
    ]
   },
   {
@@ -115,9 +130,9 @@
    "kind": "metalramp_red",
    "model": "metalramp_red",
    "pos": [
-    64.5836,
-    0.2198,
-    -31.0463
+    64.7037,
+    0.2624,
+    -31.2946
    ],
    "yawDeg": 117.17,
    "rot3": [
@@ -141,6 +156,11 @@
     1.879,
     0.479,
     4.556
+   ],
+   "originFix": [
+    0.2791,
+    0.0,
+    0.0
    ]
   }
  ],
@@ -22499,5 +22519,25 @@
    ]
   }
  ],
- "propsNote": "converted props carry a `url` (this track's props/ folder) and a `rot3` 3x3 rotation in the three.js frame plus a `scaleVec` when the level scales them non-uniformly; `collide` says whether the arena should build static colliders from the mesh"
+ "propsNote": "converted props carry a `url` (this track's props/ folder) and a `rot3` 3x3 rotation in the three.js frame plus a `scaleVec` when the level scales them non-uniformly; `collide` says whether the arena should build static colliders from the mesh",
+ "propsOrigin": {
+  "note": "`pos` is the level's own TSStatic origin (the pivot the .dae was authored around). The converted GLB used to be re-centred on its bounding box, which moved the mesh away from that pivot by the model's bbox-centre offset; `originFix` is the shift that was taken back out of `pos` (pos -= R*S*shift) so the prop is drawn and collided where the level put it. Measured per model from the GLB's bounds vs the .dae's own bounds \u2014 tools/prop_origins.py + tools/fix_prop_origins.py (idempotent; import_track.py writes the same numbers on a fresh import)",
+  "models": {
+   "8packnew": [
+    0.0304,
+    0.0093,
+    -0.1002
+   ],
+   "metalramp_blue": [
+    0.2791,
+    0.0,
+    0.0
+   ],
+   "metalramp_red": [
+    0.2791,
+    0.0,
+    0.0
+   ]
+  }
+ }
 }

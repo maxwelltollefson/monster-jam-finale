@@ -185,6 +185,30 @@ function uniquePoints(s: Soup): Float32Array {
 /** Max convex hull input; the three props here top out at ~1 500 unique points. */
 const MAX_HULL_POINTS = 8000;
 
+/**
+ * A collider part thinner than this VERTICALLY is a flat plate, not an obstacle — it gets no
+ * body at all.
+ *
+ * Measured on `wmt-fargo-2026-freestyle` (docs/PERF-pass9.md §4): 75 of its 110 prop colliders
+ * were `mjlogoblackbanner` placements — 4 triangles, 8 hull points, **0.01-0.02 m thick** (the
+ * level's branding quads, some lying on the dirt, some seated on a ledge at y 1.46). They are
+ * 68 % of the level's prop body count and can only ever be a 1-2 cm step in the surface the
+ * truck is already standing on: the height field under them is the ground, and a plate that thin
+ * is a decal with a collider. Same family on Las Vegas (21), Tacoma (24) and Albuquerque (10).
+ *
+ * Everything that IS an obstacle stays: measured on the same level's props, the thinnest real
+ * ones are the pipes at 0.34 m and the light-stand feet at 0.26 m — an order of magnitude above
+ * this line. A ramp plate is thin but its bounding box is tall (a 1 m rise over 1 m of run has a
+ * 1 m vertical extent), so it is kept, which is why the test is the vertical extent and not the
+ * triangle count or the model name.
+ */
+const FLAT_PLATE_M = 0.05;
+
+/** How many flat-plate parts have been skipped (see FLAT_PLATE_M) — read by the boot log. */
+let flatSkipped = 0;
+/** Flat plates the collider builder has skipped since boot (no body was made for them). */
+export function flatPlatesSkipped(): number { return flatSkipped; }
+
 function makeShapeSettings(Jolt: any, kind: PropColliderKind, s: Soup): { settings: any; points: number } | null {
   if (kind === 'trimesh') {
     const verts = new Jolt.VertexList();
@@ -264,6 +288,10 @@ export function addPropColliders(
     }
     topY = Math.max(topY, max[1]);
     minY = Math.min(minY, min[1]);
+
+    // A plate 1-2 cm thick is a decal, not an obstacle (see FLAT_PLATE_M): no body for it. A prop
+    // whose parts are ALL flat returns null, so the caller places the artwork with no collider.
+    if (max[1] - min[1] < FLAT_PLATE_M) { flatSkipped++; continue; }
 
     try {
       const built = makeShapeSettings(Jolt, kind, soup);

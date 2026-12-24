@@ -16,9 +16,9 @@
    "kind": "8packnew",
    "model": "8packnew",
    "pos": [
-    -5.5378,
-    0.6181,
-    -137.6046
+    -5.4449,
+    0.6088,
+    -137.6529
    ],
    "yawDeg": -134.39,
    "rot3": [
@@ -42,6 +42,11 @@
     3.76,
     1.653,
     2.156
+   ],
+   "originFix": [
+    0.0304,
+    0.0093,
+    -0.1002
    ]
   },
   {
@@ -49,9 +54,9 @@
    "kind": "mjpipe",
    "model": "mjpipe",
    "pos": [
-    -11.7528,
-    1.1742,
-    -117.7649
+    -11.7513,
+    0.9242,
+    -117.7648
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -85,6 +90,11 @@
     4.589,
     0.342,
     0.339
+   ],
+   "originFix": [
+    0.0001,
+    0.25,
+    -0.0015
    ]
   },
   {
@@ -92,9 +102,9 @@
    "kind": "atltrenchboxcolora",
    "model": "atltrenchboxcolora",
    "pos": [
-    144.9657,
-    0.6181,
-    -109.5795
+    145.0528,
+    0.5811,
+    -110.4393
    ],
    "yawDeg": -180.0,
    "rot3": [
@@ -128,6 +138,11 @@
     7.15,
     3.484,
     4.271
+   ],
+   "originFix": [
+    0.0871,
+    0.037,
+    -0.8315
    ]
   },
   {
@@ -135,9 +150,9 @@
    "kind": "atltrenchboxcolorb",
    "model": "atltrenchboxcolorb",
    "pos": [
-    -169.4641,
-    0.6133,
-    -109.5892
+    -169.377,
+    0.5763,
+    -110.4282
    ],
    "yawDeg": -180.0,
    "rot3": [
@@ -171,6 +186,11 @@
     7.15,
     3.484,
     4.271
+   ],
+   "originFix": [
+    0.0871,
+    0.037,
+    -0.8315
    ]
   }
  ],
@@ -19899,5 +19919,30 @@
    ]
   }
  ],
- "propsNote": "converted props carry a `url` (this track's props/ folder) and a `rot3` 3x3 rotation in the three.js frame plus a `scaleVec` when the level scales them non-uniformly; `collide` says whether the arena should build static colliders from the mesh; `levelHidden` means the level itself does NOT draw that placement \u2014 either the TSStatic carries hidden:true or it sits in a SimGroup the author named for the job (`hidden`, `hidden/Blocks`, ...), and `hiddenGroup` records that path; it is not part of the level's art (the level's sculpted dirt supersedes it), so it is neither drawn nor collided"
+ "propsNote": "converted props carry a `url` (this track's props/ folder) and a `rot3` 3x3 rotation in the three.js frame plus a `scaleVec` when the level scales them non-uniformly; `collide` says whether the arena should build static colliders from the mesh; `levelHidden` means the level itself does NOT draw that placement \u2014 either the TSStatic carries hidden:true or it sits in a SimGroup the author named for the job (`hidden`, `hidden/Blocks`, ...), and `hiddenGroup` records that path; it is not part of the level's art (the level's sculpted dirt supersedes it), so it is neither drawn nor collided",
+ "propsOrigin": {
+  "note": "`pos` is the level's own TSStatic origin (the pivot the .dae was authored around). The converted GLB used to be re-centred on its bounding box, which moved the mesh away from that pivot by the model's bbox-centre offset; `originFix` is the shift that was taken back out of `pos` (pos -= R*S*shift) so the prop is drawn and collided where the level put it. Measured per model from the GLB's bounds vs the .dae's own bounds \u2014 tools/prop_origins.py + tools/fix_prop_origins.py (idempotent; import_track.py writes the same numbers on a fresh import)",
+  "models": {
+   "8packnew": [
+    0.0304,
+    0.0093,
+    -0.1002
+   ],
+   "mjpipe": [
+    0.0001,
+    0.25,
+    -0.0015
+   ],
+   "atltrenchboxcolora": [
+    0.0871,
+    0.037,
+    -0.8315
+   ],
+   "atltrenchboxcolorb": [
+    0.0871,
+    0.037,
+    -0.8315
+   ]
+  }
+ }
 }

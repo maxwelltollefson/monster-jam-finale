@@ -428,11 +428,12 @@ function makeCar(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
   const inner = new THREE.Group();
   if (model) {
     inner.add(model.scene.clone(true));
-    // Low preset: one vertex-coloured mesh instead of paint + black_parts + chrome (see mergeWreck)
-    if (wreckMergeOn) {
+    // Phone presets: one vertex-coloured mesh instead of paint + black_parts + chrome (see
+    // mergeWreck, and the `wreckMerge` preset field in src/quality.ts for the decision).
+    if (wreckMergeDecided()) {
       try {
-        const merged = mergeWreck(inner);
-        if (merged > 1) mergedWrecks++;
+        const welded = mergeWreck(inner);
+        if (welded > 0) mergedWrecks++;
       } catch (e) {
         console.warn('[cars] wreck merge skipped', e);
       }
@@ -509,59 +510,118 @@ function makeCar(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
 
 export type CarSpot = [number, number, number, number?, number?]; // x, z, yaw, baseY?, modelIndex?
 
-// ---------------------------------------------------------------- the Low-preset wreck merge ----
+// ---------------------------------------------------------------- the phone-preset wreck weld ----
 //
-// A converted wreck is 4 meshes in the colour pass (and 4 more in the depth pass) on the phone
-// presets: paint, black_parts, chrome and the glass. That is the whole wreck cost, and on the
-// `performance`/Low preset 20 wrecks in the pool cost 75 draws in the colour pass alone.
+// A converted wreck is 8-13 meshes (one per GLB material) and therefore 8-13 draw calls in the
+// colour pass, plus more in the depth pass. On `wmt-fargo-2026-freestyle` the 24 wrecks are the
+// whole frame cost: measured on the iPhone proxy with the truck parked in its pile, 15 wreck
+// groups in view were **126 of the frame's 170 draw calls** (docs/PERF-pass9.md §1).
 //
-// Why they can be welded at all: measured on every wreck material in the shipped pack, NONE of
-// them carry a texture — they are MeshStandardMaterial differing only in `color` (plus
-// metalness/roughness), all opaque, all DoubleSide. So one mesh with VERTEX COLOURS is the same
-// picture: each source material's base colour goes into the merged vertices and one shared
-// material draws the lot. No atlas, no new asset, no change to the GLBs.
+// WHAT CAN BE WELDED, AND WHAT CANNOT (the pass-9 finding — measured, not assumed):
 //
-// What it deliberately does NOT merge:
+//   Pass 7/8 shipped this function as a VERTEX-COLOUR weld, on the stated premise that "none of
+//   the wreck materials carry a texture — they are MeshStandardMaterial differing only in
+//   `color`". That premise is FALSE for the packs the levels actually use. Measured on Fargo's
+//   wrecks (every opaque material, `wreck_materials.json`): `body`/`main_frame`/`wheel`/`plate`/
+//   `interior`/`taxi_sign`/`roof light bar` all carry an albedo `map` (`cvpi_main_frame_d_taxi.tga`
+//   `Crown_Vic_Body_Color` `Crown_Vic_Wheel_Color` …) AND a normal map, with `color: #ffffff` —
+//   the paint, the door lettering and the livery ARE the texture. Welding those to one
+//   vertex-coloured white material turned every wreck in the pile **chalk white**: no yellow
+//   taxi, no black trim, no lettering (before/after screenshots in the pass-9 doc).
+//
+// So the weld is by IDENTICAL SHADER INPUT now — same material type, colour, metalness, roughness
+// and the same textures — which is pixel-identical by construction (nothing about how a vertex is
+// shaded changes, only how many draw calls carry it) and needs no atlas and no new asset. On the
+// packs in the game that welds the four `wheel` meshes of a Crown Vic into one and its
+// `roof light bar` + `roof lights` pair into one (`brake` ×4 as well, when the micro-parts are
+// not dropped by the detail budget).
+//
+// What it deliberately does NOT touch:
 //   - glass, which the crusher fades and shatters (src/crushModels.isGlassMaterial) and which
 //     owns a cloned material per wreck for exactly that;
-//   - anything with morph targets or a skin, anything with a material array, anything transparent.
+//   - anything with morph targets or a skin, anything with a material array, anything transparent,
+//     anything whose material is shared with the truck or the scenery;
+//   - a model whose meshes are all different (the `cvpi_*` wreck is 8 meshes of 8 different
+//     textured materials: it welds to 8 and the weld returns 0 for it).
 //
-// The crush is untouched: the merged geometry is built in `inner`'s frame (the frame the deformer
-// bakes into) with its position/normal attributes in the same layout, and CarCrusher reads every
-// mesh under `inner` — one bigger part is one bigger job, the same vertices get the same warp.
-// Only `detailLod >= 2` (the Low preset) turns it on, decided in main.ts and read here at build
-// time: a wreck's geometry is baked once when the wreck attaches, so the decision is taken then.
+// The crush is untouched: the welded geometry is built in `inner`'s frame (the frame the deformer
+// bakes into) with its position/normal/uv attributes in the same layout, and CarCrusher reads
+// every mesh under `inner` — one bigger part is one bigger job, the same vertices get the same
+// warp.
+// Which presets weld is `wreckMerge` in src/quality.ts (high off, balanced/performance on), read
+// here at BUILD time: a wreck's geometry is baked once when the wreck attaches, so the decision
+// is taken then and a later preset change applies to wrecks built afterwards.
 
-let wreckMergeOn = false;
 /** How many wrecks were built with the merged mesh (0 = the merge never ran). */
 let mergedWrecks = 0;
-/** Turn the merged wreck mesh on/off (main.ts applyDetailBudget: detailLod >= 2). */
-export function setWreckMerge(on: boolean): void { wreckMergeOn = on === true; }
+/**
+ * The preset's own answer (src/quality.ts registers it: `() => this.wreckMerge`).
+ *
+ * This is why `setWreckMerge(false)` no longer means "off": main.ts's applyDetailBudget() hands
+ * us `detailLod >= 2`, which is the LOW budget — it cannot express "merged on `balanced`, the
+ * authored per-material look on `high`", and `balanced` is detailLod 1. So:
+ *
+ *   - `setWreckMerge(true)`            = force it on  (the Low preset, and any probe that asks)
+ *   - `setWreckMerge(false)`           = no force; the PRESET decides (see `wreckMerge` in
+ *                                        src/quality.ts: high off, balanced/performance on)
+ *   - `setWreckMergeOverride(true|false|null)` = a probe forcing either way
+ *
+ * main.ts needs no change for the `balanced` merge, and no behaviour of its own changes on
+ * `high` (both halves say off there) or on `performance` (both say on).
+ */
+let wreckMergeForce: boolean | null = null;
+let wreckMergePolicy: (() => boolean) | null = null;
+/** Turn the merged wreck mesh on/off (main.ts applyDetailBudget: `true` forces it on). */
+export function setWreckMerge(on: boolean): void { wreckMergeForce = on === true ? true : null; }
+/** The quality manager's preset decides (src/quality.ts constructor). */
+export function setWreckMergePolicy(fn: (() => boolean) | null): void { wreckMergePolicy = fn; }
+/** Probe hook: force the merge on/off regardless of the preset (null = back to the preset). */
+export function setWreckMergeOverride(on: boolean | null): void {
+  wreckMergeForce = on === true ? true : on === false ? false : null;
+}
+/** The merge decision for a wreck that is being BUILT right now. */
+function wreckMergeDecided(): boolean {
+  if (wreckMergeForce !== null) return wreckMergeForce;
+  try { return wreckMergePolicy ? wreckMergePolicy() === true : false; } catch { return false; }
+}
 /** True when the merged wreck mesh is being built (probes/tests). */
-export function wreckMergeEnabled(): boolean { return wreckMergeOn; }
+export function wreckMergeEnabled(): boolean { return wreckMergeDecided(); }
 /** How many wrecks the merged mesh replaced (probes). */
 export function wrecksMerged(): number { return mergedWrecks; }
 
-/** One shared vertex-coloured material for every merged wreck (no per-wreck uniforms). */
-let wreckMergeMat: THREE.MeshStandardMaterial | null = null;
-function wreckMergeMaterial(): THREE.MeshStandardMaterial {
-  if (wreckMergeMat) return wreckMergeMat;
-  wreckMergeMat = new THREE.MeshStandardMaterial({
-    name: 'wreck-merged',
-    vertexColors: true,
-    color: 0xffffff,
-    // A compromise between the pack's paint (0.10 / 0.38) and its chrome (1.0 / 0.18): the vertex
-    // colour already carries the brightness difference, this only decides how shiny it reads.
-    metalness: 0.30,
-    roughness: 0.42,
-    side: THREE.DoubleSide,
-  });
-  return wreckMergeMat;
+/**
+ * The shader-input signature two meshes must share before their geometry may be welded: same
+ * material class, colour, metalness/roughness/emissive, and the SAME texture objects. Two meshes
+ * with the same signature are shaded identically vertex for vertex, so welding them cannot change
+ * the picture — which is the whole point (see the block comment above: the vertex-colour weld
+ * that pass 7/8 shipped turned these textured packs chalk white).
+ */
+function weldSignature(m: any): string {
+  const tex = (t: any) => (t ? t.uuid : '-');
+  const c = m.color;
+  const e = m.emissive;
+  const s = (v: any, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 1e4) / 1e4 : d);
+  let o = '';
+  for (const k of ['offset', 'repeat']) {
+    const t: any = m.map && m.map[k];
+    if (t && (k === 'offset' ? (t.x || t.y) : (t.x !== 1 || t.y !== 1))) o += `${k}:${s(t.x, 0)},${s(t.y, 0)};`;
+  }
+  const rot = m.map && m.map.rotation ? `rot:${s(m.map.rotation, 0)};` : '';
+  return [
+    m.type, m.name ? '' : '', s(m.metalness), s(m.roughness), m.side, m.vertexColors === true ? 'vc' : '',
+    c ? `${s(c.r, 1)},${s(c.g, 1)},${s(c.b, 1)}` : '-',
+    e && (e.r || e.g || e.b) ? `${s(e.r)},${s(e.g)},${s(e.b)}` : '-',
+    s(m.emissiveIntensity, 1), m.transparent === true ? 'tr' : '', s(m.opacity, 1),
+    m.depthWrite === false ? 'dw0' : '', m.depthTest === false ? 'dt0' : '',
+    m.alphaTest ? `at${s(m.alphaTest, 0)}` : '', m.flatShading === true ? 'flat' : '',
+    tex(m.map), tex(m.normalMap), tex(m.roughnessMap), tex(m.metalnessMap), tex(m.emissiveMap),
+    tex(m.aoMap), tex(m.alphaMap), tex(m.lightMap), tex(m.envMap), o, rot,
+  ].join('|');
 }
 
 /**
- * Merge every opaque mesh under `inner` into ONE vertex-coloured mesh (see the block above).
- * Returns the number of meshes it replaced (0 = nothing merged, the model is left untouched).
+ * Weld the meshes under `inner` that are provably identical (see the block comment above).
+ * Returns the number of draw calls it removed (0 = nothing welded, the model is left untouched).
  */
 export function mergeWreck(inner: THREE.Object3D): number {
   if (!inner) return 0;
@@ -569,7 +629,9 @@ export function mergeWreck(inner: THREE.Object3D): number {
   const inv = new THREE.Matrix4();
   try { inv.copy(inner.matrixWorld).invert(); } catch { return 0; }
 
-  const srcs: THREE.Mesh[] = [];
+  // ---- bucket the weldable meshes by their shader signature ----
+  const buckets = new Map<string, THREE.Mesh[]>();
+  const matOf = new Map<string, THREE.Material>();
   let bail = false;
   inner.traverse((o: any) => {
     if (bail || !o.isMesh || !o.geometry) return;
@@ -581,85 +643,96 @@ export function mergeWreck(inner: THREE.Object3D): number {
     if (m.transparent === true || m.depthWrite === false) return;      // leave as authored
     if (isGlassMaterial(m)) return;                                    // the crusher owns glass
     if (!g.attributes || !g.attributes.position) { bail = true; return; }
-    srcs.push(o as THREE.Mesh);
+    const sig = weldSignature(m);
+    const list = buckets.get(sig);
+    if (list) list.push(o as THREE.Mesh);
+    else { buckets.set(sig, [o as THREE.Mesh]); matOf.set(sig, m); }
   });
-  if (bail || srcs.length < 2) return 0;
+  if (bail) return 0;
 
-  // ---- size the merged buffers ----
-  let nVert = 0, nIdx = 0;
-  for (const mesh of srcs) {
-    const g: any = mesh.geometry;
-    nVert += g.attributes.position.count;
-    nIdx += g.index ? g.index.count : g.attributes.position.count;
-  }
-  const pos = new Float32Array(nVert * 3);
-  const nrm = new Float32Array(nVert * 3);
-  const uv = new Float32Array(nVert * 2);
-  const col = new Float32Array(nVert * 3);
-  const idx = nVert > 65535 ? new Uint32Array(nIdx) : new Uint16Array(nIdx);
+  const jobs: { sig: string; mat: THREE.Material; srcs: THREE.Mesh[] }[] = [];
+  buckets.forEach((srcs, sig) => { if (srcs.length > 1) jobs.push({ sig, mat: matOf.get(sig) as THREE.Material, srcs }); });
+  if (!jobs.length) return 0;
 
   const m4 = new THREE.Matrix4();
   const n3 = new THREE.Matrix3();
   const v = new THREE.Vector3();
-  let vo = 0, io = 0;
-  let anyCast = false, anyRecv = false;
-  for (const mesh of srcs) {
-    const g: any = mesh.geometry;
-    m4.multiplyMatrices(inv, mesh.matrixWorld);
-    n3.getNormalMatrix(m4);
-    const p = g.attributes.position;
-    const nn = g.attributes.normal;
-    const uu = g.attributes.uv;
-    const c: any = mesh.material;
-    const cr = c.color ? c.color.r : 1, cg = c.color ? c.color.g : 1, cb = c.color ? c.color.b : 1;
-    for (let i = 0; i < p.count; i++) {
-      const o3 = (vo + i) * 3;
-      v.set(p.getX(i), p.getY(i), p.getZ(i)).applyMatrix4(m4);
-      if (!Number.isFinite(v.x) || !Number.isFinite(v.y) || !Number.isFinite(v.z)) v.set(0, 0, 0);
-      pos[o3] = v.x; pos[o3 + 1] = v.y; pos[o3 + 2] = v.z;
-      if (nn) {
-        v.set(nn.getX(i), nn.getY(i), nn.getZ(i)).applyMatrix3(n3);
-        const len = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
-        if (len > 1e-6 && Number.isFinite(len)) { nrm[o3] = v.x / len; nrm[o3 + 1] = v.y / len; nrm[o3 + 2] = v.z / len; }
-        else { nrm[o3] = 0; nrm[o3 + 1] = 1; nrm[o3 + 2] = 0; }
-      } else { nrm[o3] = 0; nrm[o3 + 1] = 1; nrm[o3 + 2] = 0; }
-      const o2 = (vo + i) * 2;
-      if (uu) { uv[o2] = uu.getX(i); uv[o2 + 1] = uu.getY(i); }
-      col[o3] = cr; col[o3 + 1] = cg; col[o3 + 2] = cb;
+  let removed = 0;
+
+  for (const job of jobs) {
+    const srcs = job.srcs;
+    // ---- size the welded buffers ----
+    let nVert = 0, nIdx = 0;
+    for (const mesh of srcs) {
+      const g: any = mesh.geometry;
+      nVert += g.attributes.position.count;
+      nIdx += g.index ? g.index.count : g.attributes.position.count;
     }
-    const gi = g.index;
-    if (gi) for (let k = 0; k < gi.count; k++) idx[io++] = vo + gi.getX(k);
-    else for (let k = 0; k < p.count; k++) idx[io++] = vo + k;
-    vo += p.count;
-    if (mesh.castShadow) anyCast = true;
-    if (mesh.receiveShadow) anyRecv = true;
+    const pos = new Float32Array(nVert * 3);
+    const nrm = new Float32Array(nVert * 3);
+    const uv = new Float32Array(nVert * 2);
+    const idx = nVert > 65535 ? new Uint32Array(nIdx) : new Uint16Array(nIdx);
+
+    let vo = 0, io = 0;
+    let anyCast = false, anyRecv = false;
+    for (const mesh of srcs) {
+      const g: any = mesh.geometry;
+      m4.multiplyMatrices(inv, mesh.matrixWorld);
+      n3.getNormalMatrix(m4);
+      const p = g.attributes.position;
+      const nn = g.attributes.normal;
+      const uu = g.attributes.uv;
+      for (let i = 0; i < p.count; i++) {
+        const o3 = (vo + i) * 3;
+        v.set(p.getX(i), p.getY(i), p.getZ(i)).applyMatrix4(m4);
+        if (!Number.isFinite(v.x) || !Number.isFinite(v.y) || !Number.isFinite(v.z)) v.set(0, 0, 0);
+        pos[o3] = v.x; pos[o3 + 1] = v.y; pos[o3 + 2] = v.z;
+        if (nn) {
+          v.set(nn.getX(i), nn.getY(i), nn.getZ(i)).applyMatrix3(n3);
+          const len = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+          if (len > 1e-6 && Number.isFinite(len)) { nrm[o3] = v.x / len; nrm[o3 + 1] = v.y / len; nrm[o3 + 2] = v.z / len; }
+          else { nrm[o3] = 0; nrm[o3 + 1] = 1; nrm[o3 + 2] = 0; }
+        } else { nrm[o3] = 0; nrm[o3 + 1] = 1; nrm[o3 + 2] = 0; }
+        const o2 = (vo + i) * 2;
+        if (uu) { uv[o2] = uu.getX(i); uv[o2 + 1] = uu.getY(i); }
+      }
+      const gi = g.index;
+      if (gi) for (let k = 0; k < gi.count; k++) idx[io++] = vo + gi.getX(k);
+      else for (let k = 0; k < p.count; k++) idx[io++] = vo + k;
+      vo += p.count;
+      if (mesh.castShadow) anyCast = true;
+      if (mesh.receiveShadow) anyRecv = true;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.setIndex(new THREE.BufferAttribute(idx, 1));
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+
+    // THE SOURCE MATERIAL, unchanged: this is the same shader, the same textures and the same
+    // uniforms the meshes drew with — only the number of draw calls changes.
+    const out = new THREE.Mesh(geo, job.mat);
+    out.name = srcs[0].name || 'wreck-welded';
+    out.castShadow = anyCast;
+    out.receiveShadow = anyRecv;
+    out.matrixAutoUpdate = false;
+    out.matrix.identity();
+    out.position.set(0, 0, 0);
+    inner.add(out);
+
+    // Drop the originals. Their GEOMETRY IS NOT DISPOSED: `model.scene.clone(true)` shares geometry
+    // between every wreck built from the same GLB, so disposing here would pull the buffers out
+    // from under the other 23 wrecks.
+    for (const mesh of srcs) {
+      const p = mesh.parent;
+      if (p) p.remove(mesh);
+    }
+    removed += srcs.length - 1;
   }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
-  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  geo.setIndex(new THREE.BufferAttribute(idx, 1));
-  geo.computeBoundingBox();
-  geo.computeBoundingSphere();
-
-  const out = new THREE.Mesh(geo, wreckMergeMaterial());
-  out.name = 'wreck-merged';
-  out.castShadow = anyCast;
-  out.receiveShadow = anyRecv;
-  out.matrixAutoUpdate = false;
-  out.matrix.identity();
-  out.position.set(0, 0, 0);
-  inner.add(out);
-
-  // drop the originals (their geometry is now in the merged buffers)
-  for (const mesh of srcs) {
-    const p = mesh.parent;
-    if (p) p.remove(mesh);
-    try { mesh.geometry.dispose(); } catch { /* ignore */ }
-  }
-  return srcs.length;
+  return removed;
 }
 
 export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,

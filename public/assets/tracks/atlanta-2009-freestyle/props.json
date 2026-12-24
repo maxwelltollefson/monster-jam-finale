@@ -16,9 +16,9 @@
    "kind": "atlanta09track",
    "model": "atlanta09track",
    "pos": [
-    13.954,
-    -0.57,
-    -1.0277
+    14.1447,
+    0.1502,
+    -1.5094
    ],
    "yawDeg": null,
    "rot3": null,
@@ -33,6 +33,11 @@
     54.935,
     3.699,
     46.502
+   ],
+   "originFix": [
+    -0.1907,
+    -0.7202,
+    0.4817
    ]
   },
   {
@@ -309,9 +314,9 @@
    "kind": "mtgoodyeartire",
    "model": "mtgoodyeartire",
    "pos": [
-    23.4413,
-    0.6624,
-    -6.4759
+    23.4414,
+    0.6635,
+    -6.4753
    ],
    "yawDeg": 57.03,
    "rot3": [
@@ -335,6 +340,11 @@
     1.11,
     1.729,
     1.729
+   ],
+   "originFix": [
+    -0.0013,
+    0.0,
+    -0.0002
    ]
   },
   {
@@ -342,9 +352,9 @@
    "kind": "tarpeddumpster",
    "model": "tarpeddumpster",
    "pos": [
-    75.8305,
+    75.7847,
     0.1195,
-    7.2814
+    7.2731
    ],
    "yawDeg": null,
    "rot3": null,
@@ -358,6 +368,11 @@
     3.511,
     2.358,
     7.372
+   ],
+   "originFix": [
+    0.0458,
+    0.0,
+    0.0083
    ]
   },
   {
@@ -365,9 +380,9 @@
    "kind": "tarpeddumpster",
    "model": "tarpeddumpster",
    "pos": [
-    75.4174,
+    75.3711,
     0.1195,
-    14.7017
+    14.6975
    ],
    "yawDeg": -5.0,
    "rot3": [
@@ -391,6 +406,11 @@
     3.511,
     2.358,
     7.372
+   ],
+   "originFix": [
+    0.0458,
+    0.0,
+    0.0083
    ]
   },
   {
@@ -398,9 +418,9 @@
    "kind": "supergluebanner",
    "model": "supergluebanner",
    "pos": [
-    -31.4729,
-    0.1511,
-    -33.7863
+    -31.4742,
+    0.4761,
+    -33.7815
    ],
    "yawDeg": 105.0,
    "rot3": [
@@ -434,6 +454,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -441,9 +466,9 @@
    "kind": "tarpeddumpster",
    "model": "tarpeddumpster",
    "pos": [
-    64.1909,
+    64.1711,
     0.1195,
-    25.4085
+    25.4506
    ],
    "yawDeg": -75.0,
    "rot3": [
@@ -467,6 +492,11 @@
     3.511,
     2.358,
     7.372
+   ],
+   "originFix": [
+    0.0458,
+    0.0,
+    0.0083
    ]
   },
   {
@@ -474,9 +504,9 @@
    "kind": "tarpeddumpster",
    "model": "tarpeddumpster",
    "pos": [
-    56.9296,
+    56.9135,
     0.1195,
-    27.016
+    27.0596
    ],
    "yawDeg": -80.0,
    "rot3": [
@@ -500,6 +530,11 @@
     3.511,
     2.358,
     7.372
+   ],
+   "originFix": [
+    0.0458,
+    0.0,
+    0.0083
    ]
   },
   {
@@ -507,9 +542,9 @@
    "kind": "supergluebanner",
    "model": "supergluebanner",
    "pos": [
-    63.7435,
-    0.1511,
-    23.9231
+    63.7448,
+    0.4761,
+    23.9183
    ],
    "yawDeg": -75.0,
    "rot3": [
@@ -543,6 +578,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -550,8 +590,8 @@
    "kind": "morganmorganbanner",
    "model": "morganmorganbanner",
    "pos": [
-    74.2743,
-    0.1511,
+    74.2793,
+    0.4761,
     7.2495
    ],
    "yawDeg": 0.0,
@@ -586,6 +626,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -593,8 +638,8 @@
    "kind": "unohbanner",
    "model": "unohbanner",
    "pos": [
-    -41.9267,
-    0.1511,
+    -41.9317,
+    0.4761,
     -7.8145
    ],
    "yawDeg": -180.0,
@@ -629,6 +674,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -636,9 +686,9 @@
    "kind": "tarpeddumpster",
    "model": "tarpeddumpster",
    "pos": [
-    -43.5173,
+    -43.4715,
     0.1195,
-    -15.3113
+    -15.303
    ],
    "yawDeg": -180.0,
    "rot3": [
@@ -662,6 +712,11 @@
     3.511,
     2.358,
     7.372
+   ],
+   "originFix": [
+    0.0458,
+    0.0,
+    0.0083
    ]
   },
   {
@@ -669,9 +724,9 @@
    "kind": "bktbanner",
    "model": "bktbanner",
    "pos": [
-    -24.3246,
-    0.1511,
-    -35.366
+    -24.3255,
+    0.4761,
+    -35.3611
    ],
    "yawDeg": 100.0,
    "rot3": [
@@ -705,6 +760,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -712,9 +772,9 @@
    "kind": "tarpeddumpster",
    "model": "tarpeddumpster",
    "pos": [
-    -43.5173,
+    -43.4715,
     0.1195,
-    -7.9409
+    -7.9326
    ],
    "yawDeg": -180.0,
    "rot3": [
@@ -738,6 +798,11 @@
     3.511,
     2.358,
     7.372
+   ],
+   "originFix": [
+    0.0458,
+    0.0,
+    0.0083
    ]
   },
   {
@@ -745,9 +810,9 @@
    "kind": "bktbanner",
    "model": "bktbanner",
    "pos": [
-    56.5952,
-    0.1511,
-    25.5028
+    56.5961,
+    0.4761,
+    25.4979
    ],
    "yawDeg": -80.0,
    "rot3": [
@@ -781,6 +846,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -788,8 +858,8 @@
    "kind": "morganmorganbanner",
    "model": "morganmorganbanner",
    "pos": [
-    -41.9267,
-    0.1511,
+    -41.9317,
+    0.4761,
     -15.1823
    ],
    "yawDeg": -180.0,
@@ -824,6 +894,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -831,9 +906,9 @@
    "kind": "unohbanner",
    "model": "unohbanner",
    "pos": [
-    -41.544,
-    0.1511,
-    -22.51
+    -41.549,
+    0.4761,
+    -22.5096
    ],
    "yawDeg": 175.0,
    "rot3": [
@@ -867,6 +942,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -874,8 +954,8 @@
    "kind": "unohbanner",
    "model": "unohbanner",
    "pos": [
-    74.2743,
-    0.1511,
+    74.2793,
+    0.4761,
     -0.1793
    ],
    "yawDeg": 0.0,
@@ -910,6 +990,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -917,9 +1002,9 @@
    "kind": "unohbanner",
    "model": "unohbanner",
    "pos": [
-    73.8684,
-    0.1511,
-    14.6115
+    73.8734,
+    0.4761,
+    14.6111
    ],
    "yawDeg": -5.0,
    "rot3": [
@@ -953,6 +1038,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -960,9 +1050,9 @@
    "kind": "tarpeddumpster",
    "model": "tarpeddumpster",
    "pos": [
-    -31.8777,
+    -31.8579,
     0.1195,
-    -35.2988
+    -35.3409
    ],
    "yawDeg": 105.0,
    "rot3": [
@@ -986,6 +1076,11 @@
     3.511,
     2.358,
     7.372
+   ],
+   "originFix": [
+    0.0458,
+    0.0,
+    0.0083
    ]
   },
   {
@@ -993,9 +1088,9 @@
    "kind": "tarpeddumpster",
    "model": "tarpeddumpster",
    "pos": [
-    -43.1042,
+    -43.0579,
     0.1195,
-    -22.7316
+    -22.7274
    ],
    "yawDeg": 175.0,
    "rot3": [
@@ -1019,6 +1114,11 @@
     3.511,
     2.358,
     7.372
+   ],
+   "originFix": [
+    0.0458,
+    0.0,
+    0.0083
    ]
   },
   {
@@ -1026,9 +1126,9 @@
    "kind": "tarpeddumpster",
    "model": "tarpeddumpster",
    "pos": [
-    -24.6165,
+    -24.6004,
     0.1195,
-    -36.9062
+    -36.9498
    ],
    "yawDeg": 100.0,
    "rot3": [
@@ -1052,6 +1152,11 @@
     3.511,
     2.358,
     7.372
+   ],
+   "originFix": [
+    0.0458,
+    0.0,
+    0.0083
    ]
   },
   {
@@ -1059,9 +1164,9 @@
    "kind": "tarpeddumpster",
    "model": "tarpeddumpster",
    "pos": [
-    75.8305,
+    75.7847,
     0.1195,
-    -0.089
+    -0.0973
    ],
    "yawDeg": null,
    "rot3": null,
@@ -1075,6 +1180,11 @@
     3.511,
     2.358,
     7.372
+   ],
+   "originFix": [
+    0.0458,
+    0.0,
+    0.0083
    ]
   },
   {
@@ -1083,7 +1193,7 @@
    "model": "birthdaycake",
    "pos": [
     -46.6059,
-    0.0154,
+    0.0187,
     -28.9392
    ],
    "yawDeg": null,
@@ -1098,6 +1208,11 @@
     5.153,
     3.356,
     5.153
+   ],
+   "originFix": [
+    -0.0,
+    -0.0067,
+    0.0
    ]
   },
   {
@@ -1105,9 +1220,9 @@
    "kind": "aap",
    "model": "aap",
    "pos": [
-    -37.0169,
-    0.9551,
-    -33.2729
+    -37.0039,
+    0.1528,
+    -33.2917
    ],
    "yawDeg": -145.32,
    "rot3": [
@@ -1141,6 +1256,11 @@
     5.363,
     2.239,
     2.186
+   ],
+   "originFix": [
+    0.0,
+    1.1462,
+    -0.0457
    ]
   },
   {
@@ -1148,7 +1268,7 @@
    "kind": "finishpole",
    "model": "finishpole",
    "pos": [
-    14.925,
+    14.8754,
     0.0046,
     -45.4114
    ],
@@ -1184,6 +1304,11 @@
     0.582,
     3.006,
     0.538
+   ],
+   "originFix": [
+    0.0,
+    0.0,
+    0.0496
    ]
   },
   {
@@ -1191,7 +1316,7 @@
    "kind": "startpole",
    "model": "startpole",
    "pos": [
-    42.443,
+    42.3934,
     -0.0006,
     -43.8614
    ],
@@ -1217,6 +1342,11 @@
     0.582,
     2.803,
     0.538
+   ],
+   "originFix": [
+    0.0,
+    0.0,
+    0.0496
    ]
   },
   {
@@ -1224,7 +1354,7 @@
    "kind": "startpole",
    "model": "startpole",
    "pos": [
-    -13.204,
+    -13.2536,
     -0.0006,
     34.3677
    ],
@@ -1250,6 +1380,11 @@
     0.582,
     2.803,
     0.538
+   ],
+   "originFix": [
+    0.0,
+    0.0,
+    0.0496
    ]
   },
   {
@@ -1258,7 +1393,7 @@
    "model": "banner3",
    "pos": [
     46.9561,
-    0.1511,
+    0.1361,
     3.6527
    ],
    "yawDeg": -120.0,
@@ -1293,6 +1428,11 @@
     2.0,
     2.0,
     2.0
+   ],
+   "originFix": [
+    0.0,
+    1.0,
+    -0.0
    ]
   },
   {
@@ -1301,7 +1441,7 @@
    "model": "banner1",
    "pos": [
     -20.9064,
-    0.1511,
+    0.1361,
     -1.8316
    ],
    "yawDeg": 90.0,
@@ -1336,6 +1476,11 @@
     2.0,
     2.0,
     2.0
+   ],
+   "originFix": [
+    0.0,
+    1.0,
+    -0.0
    ]
   },
   {
@@ -1343,9 +1488,9 @@
    "kind": "wf",
    "model": "wf",
    "pos": [
-    57.709,
-    0.8717,
-    30.0741
+    57.7125,
+    0.0694,
+    30.0985
    ],
    "yawDeg": 13.87,
    "rot3": [
@@ -1379,6 +1524,11 @@
     6.004,
     2.239,
     2.186
+   ],
+   "originFix": [
+    -0.0102,
+    1.1462,
+    -0.0457
    ]
   }
  ],
@@ -17912,5 +18062,80 @@
    ]
   }
  ],
- "propsNote": "converted props carry a `url` (this track's props/ folder) and a `rot3` 3x3 rotation in the three.js frame plus a `scaleVec` when the level scales them non-uniformly; `collide` says whether the arena should build static colliders from the mesh; `levelHidden` means the level itself marks that TSStatic hidden:true \u2014 it is not part of the level's art (the level's sculpted dirt supersedes it), so it is neither drawn nor collided"
+ "propsNote": "converted props carry a `url` (this track's props/ folder) and a `rot3` 3x3 rotation in the three.js frame plus a `scaleVec` when the level scales them non-uniformly; `collide` says whether the arena should build static colliders from the mesh; `levelHidden` means the level itself marks that TSStatic hidden:true \u2014 it is not part of the level's art (the level's sculpted dirt supersedes it), so it is neither drawn nor collided",
+ "propsOrigin": {
+  "note": "`pos` is the level's own TSStatic origin (the pivot the .dae was authored around). The converted GLB used to be re-centred on its bounding box, which moved the mesh away from that pivot by the model's bbox-centre offset; `originFix` is the shift that was taken back out of `pos` (pos -= R*S*shift) so the prop is drawn and collided where the level put it. Measured per model from the GLB's bounds vs the .dae's own bounds \u2014 tools/prop_origins.py + tools/fix_prop_origins.py (idempotent; import_track.py writes the same numbers on a fresh import)",
+  "models": {
+   "atlanta09track": [
+    -0.1907,
+    -0.7202,
+    0.4817
+   ],
+   "mtgoodyeartire": [
+    -0.0013,
+    0.0,
+    -0.0002
+   ],
+   "tarpeddumpster": [
+    0.0458,
+    0.0,
+    0.0083
+   ],
+   "supergluebanner": [
+    -0.005,
+    -0.2966,
+    0.0
+   ],
+   "morganmorganbanner": [
+    -0.005,
+    -0.2966,
+    0.0
+   ],
+   "unohbanner": [
+    -0.005,
+    -0.2966,
+    0.0
+   ],
+   "bktbanner": [
+    -0.005,
+    -0.2966,
+    0.0
+   ],
+   "birthdaycake": [
+    -0.0,
+    -0.0067,
+    0.0
+   ],
+   "aap": [
+    0.0,
+    1.1462,
+    -0.0457
+   ],
+   "finishpole": [
+    0.0,
+    0.0,
+    0.0496
+   ],
+   "startpole": [
+    0.0,
+    0.0,
+    0.0496
+   ],
+   "banner3": [
+    0.0,
+    1.0,
+    -0.0
+   ],
+   "banner1": [
+    0.0,
+    1.0,
+    -0.0
+   ],
+   "wf": [
+    -0.0102,
+    1.1462,
+    -0.0457
+   ]
+  }
+ }
 }

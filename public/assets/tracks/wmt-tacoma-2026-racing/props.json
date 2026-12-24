@@ -157,9 +157,9 @@
    "kind": "bm_lightstand2025falsestart_l",
    "model": "bm_lightstand2025falsestart_l",
    "pos": [
-    26.7506,
-    2.1465,
-    41.9808
+    26.2649,
+    3.2359,
+    42.0998
    ],
    "yawDeg": -90.69,
    "rot3": [
@@ -184,6 +184,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.1131,
+    -1.0894,
+    0.4871
    ]
   },
   {
@@ -191,9 +196,9 @@
    "kind": "bm_lightstand2025falsestart_r",
    "model": "bm_lightstand2025falsestart_r",
    "pos": [
-    26.7506,
-    2.1465,
-    41.9808
+    27.2388,
+    3.2359,
+    42.0876
    ],
    "yawDeg": -90.69,
    "rot3": [
@@ -218,6 +223,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.1127,
+    -1.0894,
+    -0.4869
    ]
   },
   {
@@ -225,9 +235,9 @@
    "kind": "bm_lightstand2025prestage_l",
    "model": "bm_lightstand2025prestage_l",
    "pos": [
-    26.7506,
-    2.1465,
-    41.9808
+    25.9389,
+    3.2359,
+    42.0869
    ],
    "yawDeg": -90.69,
    "rot3": [
@@ -252,6 +262,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0963,
+    -1.0894,
+    0.813
    ]
   },
   {
@@ -259,9 +274,9 @@
    "kind": "bm_lightstand2025prestage_r",
    "model": "bm_lightstand2025prestage_r",
    "pos": [
-    26.7506,
-    2.1465,
-    41.9808
+    27.5647,
+    3.2359,
+    42.0666
    ],
    "yawDeg": -90.69,
    "rot3": [
@@ -286,6 +301,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0956,
+    -1.0894,
+    -0.813
    ]
   },
   {
@@ -293,9 +313,9 @@
    "kind": "bm_lightstand2025stage_l",
    "model": "bm_lightstand2025stage_l",
    "pos": [
-    26.7506,
-    2.1465,
-    41.9808
+    26.2688,
+    3.2359,
+    42.0828
    ],
    "yawDeg": -90.69,
    "rot3": [
@@ -320,6 +340,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0962,
+    -1.0894,
+    0.483
    ]
   },
   {
@@ -327,9 +352,9 @@
    "kind": "bm_lightstand2025stage_r",
    "model": "bm_lightstand2025stage_r",
    "pos": [
-    26.7506,
-    2.1465,
-    41.9808
+    27.2348,
+    3.2359,
+    42.0707
    ],
    "yawDeg": -90.69,
    "rot3": [
@@ -354,6 +379,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0957,
+    -1.0894,
+    -0.483
    ]
   },
   {
@@ -361,9 +391,9 @@
    "kind": "bm_lightstand2025start_l",
    "model": "bm_lightstand2025start_l",
    "pos": [
-    26.7506,
-    2.1465,
-    41.9808
+    26.266,
+    3.2359,
+    42.1156
    ],
    "yawDeg": -90.69,
    "rot3": [
@@ -388,6 +418,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.129,
+    -1.0894,
+    0.4862
    ]
   },
   {
@@ -395,9 +430,9 @@
    "kind": "bm_lightstand2025start_r",
    "model": "bm_lightstand2025start_r",
    "pos": [
-    26.7506,
-    2.1465,
-    41.9808
+    27.2399,
+    3.2359,
+    42.1034
    ],
    "yawDeg": -90.69,
    "rot3": [
@@ -422,6 +457,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.1285,
+    -1.0894,
+    -0.4878
    ]
   },
   {
@@ -462,9 +502,9 @@
    "kind": "bm_lightstand2025falsestart_l",
    "model": "bm_lightstand2025falsestart_l",
    "pos": [
-    26.7477,
-    2.1465,
-    -18.8206
+    27.235,
+    3.2359,
+    -18.9331
    ],
    "yawDeg": 90.07,
    "rot3": [
@@ -489,6 +529,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.1131,
+    -1.0894,
+    0.4871
    ]
   },
   {
@@ -496,9 +541,9 @@
    "kind": "bm_lightstand2025falsestart_r",
    "model": "bm_lightstand2025falsestart_r",
    "pos": [
-    26.7477,
-    2.1465,
-    -18.8206
+    26.261,
+    3.2359,
+    -18.9339
    ],
    "yawDeg": 90.07,
    "rot3": [
@@ -523,6 +568,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.1127,
+    -1.0894,
+    -0.4869
    ]
   },
   {
@@ -530,9 +580,9 @@
    "kind": "bm_lightstand2025prestage_l",
    "model": "bm_lightstand2025prestage_l",
    "pos": [
-    26.7477,
-    2.1465,
-    -18.8206
+    27.5608,
+    3.2359,
+    -18.9159
    ],
    "yawDeg": 90.07,
    "rot3": [
@@ -557,6 +607,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0963,
+    -1.0894,
+    0.813
    ]
   },
   {
@@ -564,9 +619,9 @@
    "kind": "bm_lightstand2025prestage_r",
    "model": "bm_lightstand2025prestage_r",
    "pos": [
-    26.7477,
-    2.1465,
-    -18.8206
+    25.9348,
+    3.2359,
+    -18.9172
    ],
    "yawDeg": 90.07,
    "rot3": [
@@ -591,6 +646,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0956,
+    -1.0894,
+    -0.813
    ]
   },
   {
@@ -598,9 +658,9 @@
    "kind": "bm_lightstand2025stage_l",
    "model": "bm_lightstand2025stage_l",
    "pos": [
-    26.7477,
-    2.1465,
-    -18.8206
+    27.2308,
+    3.2359,
+    -18.9162
    ],
    "yawDeg": 90.07,
    "rot3": [
@@ -625,6 +685,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0962,
+    -1.0894,
+    0.483
    ]
   },
   {
@@ -632,9 +697,9 @@
    "kind": "bm_lightstand2025stage_r",
    "model": "bm_lightstand2025stage_r",
    "pos": [
-    26.7477,
-    2.1465,
-    -18.8206
+    26.2648,
+    3.2359,
+    -18.9169
    ],
    "yawDeg": 90.07,
    "rot3": [
@@ -659,6 +724,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0957,
+    -1.0894,
+    -0.483
    ]
   },
   {
@@ -666,9 +736,9 @@
    "kind": "bm_lightstand2025start_l",
    "model": "bm_lightstand2025start_l",
    "pos": [
-    26.7477,
-    2.1465,
-    -18.8206
+    27.2341,
+    3.2359,
+    -18.949
    ],
    "yawDeg": 90.07,
    "rot3": [
@@ -693,6 +763,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.129,
+    -1.0894,
+    0.4862
    ]
   },
   {
@@ -700,9 +775,9 @@
    "kind": "bm_lightstand2025start_r",
    "model": "bm_lightstand2025start_r",
    "pos": [
-    26.7477,
-    2.1465,
-    -18.8206
+    26.2601,
+    3.2359,
+    -18.9497
    ],
    "yawDeg": 90.07,
    "rot3": [
@@ -727,6 +802,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.1285,
+    -1.0894,
+    -0.4878
    ]
   },
   {
@@ -767,9 +847,9 @@
    "kind": "bm_lightstand2025falsestart_l",
    "model": "bm_lightstand2025falsestart_l",
    "pos": [
-    79.7708,
-    1.8179,
-    31.8725
+    79.6516,
+    2.9073,
+    31.3868
    ],
    "yawDeg": -0.71,
    "rot3": [
@@ -794,6 +874,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.1131,
+    -1.0894,
+    0.4871
    ]
   },
   {
@@ -801,9 +886,9 @@
    "kind": "bm_lightstand2025falsestart_r",
    "model": "bm_lightstand2025falsestart_r",
    "pos": [
-    79.7708,
-    1.8179,
-    31.8725
+    79.6642,
+    2.9073,
+    32.3607
    ],
    "yawDeg": -0.71,
    "rot3": [
@@ -828,6 +913,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.1127,
+    -1.0894,
+    -0.4869
    ]
   },
   {
@@ -835,9 +925,9 @@
    "kind": "bm_lightstand2025prestage_l",
    "model": "bm_lightstand2025prestage_l",
    "pos": [
-    79.7708,
-    1.8179,
-    31.8725
+    79.6644,
+    2.9073,
+    31.0608
    ],
    "yawDeg": -0.71,
    "rot3": [
@@ -862,6 +952,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0963,
+    -1.0894,
+    0.813
    ]
   },
   {
@@ -869,9 +964,9 @@
    "kind": "bm_lightstand2025prestage_r",
    "model": "bm_lightstand2025prestage_r",
    "pos": [
-    79.7708,
-    1.8179,
-    31.8725
+    79.6853,
+    2.9073,
+    32.6867
    ],
    "yawDeg": -0.71,
    "rot3": [
@@ -896,6 +991,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0956,
+    -1.0894,
+    -0.813
    ]
   },
   {
@@ -903,9 +1003,9 @@
    "kind": "bm_lightstand2025stage_l",
    "model": "bm_lightstand2025stage_l",
    "pos": [
-    79.7708,
-    1.8179,
-    31.8725
+    79.6686,
+    2.9073,
+    31.3908
    ],
    "yawDeg": -0.71,
    "rot3": [
@@ -930,6 +1030,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0962,
+    -1.0894,
+    0.483
    ]
   },
   {
@@ -937,9 +1042,9 @@
    "kind": "bm_lightstand2025stage_r",
    "model": "bm_lightstand2025stage_r",
    "pos": [
-    79.7708,
-    1.8179,
-    31.8725
+    79.6811,
+    2.9073,
+    32.3567
    ],
    "yawDeg": -0.71,
    "rot3": [
@@ -964,6 +1069,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0957,
+    -1.0894,
+    -0.483
    ]
   },
   {
@@ -971,9 +1081,9 @@
    "kind": "bm_lightstand2025start_l",
    "model": "bm_lightstand2025start_l",
    "pos": [
-    79.7708,
-    1.8179,
-    31.8725
+    79.6358,
+    2.9073,
+    31.3879
    ],
    "yawDeg": -0.71,
    "rot3": [
@@ -998,6 +1108,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.129,
+    -1.0894,
+    0.4862
    ]
   },
   {
@@ -1005,9 +1120,9 @@
    "kind": "bm_lightstand2025start_r",
    "model": "bm_lightstand2025start_r",
    "pos": [
-    79.7708,
-    1.8179,
-    31.8725
+    79.6484,
+    2.9073,
+    32.3619
    ],
    "yawDeg": -0.71,
    "rot3": [
@@ -1032,6 +1147,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.1285,
+    -1.0894,
+    -0.4878
    ]
   },
   {
@@ -1072,9 +1192,9 @@
    "kind": "bm_lightstand2025falsestart_l",
    "model": "bm_lightstand2025falsestart_l",
    "pos": [
-    -25.9189,
-    1.8179,
-    -7.8955
+    -25.8045,
+    2.9073,
+    -7.4087
    ],
    "yawDeg": 179.85,
    "rot3": [
@@ -1099,6 +1219,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.1131,
+    -1.0894,
+    0.4871
    ]
   },
   {
@@ -1106,9 +1231,9 @@
    "kind": "bm_lightstand2025falsestart_r",
    "model": "bm_lightstand2025falsestart_r",
    "pos": [
-    -25.9189,
-    1.8179,
-    -7.8955
+    -25.8075,
+    2.9073,
+    -8.3827
    ],
    "yawDeg": 179.85,
    "rot3": [
@@ -1133,6 +1258,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.1127,
+    -1.0894,
+    -0.4869
    ]
   },
   {
@@ -1140,9 +1270,9 @@
    "kind": "bm_lightstand2025prestage_l",
    "model": "bm_lightstand2025prestage_l",
    "pos": [
-    -25.9189,
-    1.8179,
-    -7.8955
+    -25.8205,
+    2.9073,
+    -7.0828
    ],
    "yawDeg": 179.85,
    "rot3": [
@@ -1167,6 +1297,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0963,
+    -1.0894,
+    0.813
    ]
   },
   {
@@ -1174,9 +1309,9 @@
    "kind": "bm_lightstand2025prestage_r",
    "model": "bm_lightstand2025prestage_r",
    "pos": [
-    -25.9189,
-    1.8179,
-    -7.8955
+    -25.8254,
+    2.9073,
+    -8.7088
    ],
    "yawDeg": 179.85,
    "rot3": [
@@ -1201,6 +1336,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0956,
+    -1.0894,
+    -0.813
    ]
   },
   {
@@ -1208,9 +1348,9 @@
    "kind": "bm_lightstand2025stage_l",
    "model": "bm_lightstand2025stage_l",
    "pos": [
-    -25.9189,
-    1.8179,
-    -7.8955
+    -25.8215,
+    2.9073,
+    -7.4128
    ],
    "yawDeg": 179.85,
    "rot3": [
@@ -1235,6 +1375,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0962,
+    -1.0894,
+    0.483
    ]
   },
   {
@@ -1242,9 +1387,9 @@
    "kind": "bm_lightstand2025stage_r",
    "model": "bm_lightstand2025stage_r",
    "pos": [
-    -25.9189,
-    1.8179,
-    -7.8955
+    -25.8244,
+    2.9073,
+    -8.3788
    ],
    "yawDeg": 179.85,
    "rot3": [
@@ -1269,6 +1414,11 @@
     0.0,
     0.261,
     0.261
+   ],
+   "originFix": [
+    0.0957,
+    -1.0894,
+    -0.483
    ]
   },
   {
@@ -1276,9 +1426,9 @@
    "kind": "bm_lightstand2025start_l",
    "model": "bm_lightstand2025start_l",
    "pos": [
-    -25.9189,
-    1.8179,
-    -7.8955
+    -25.7887,
+    2.9073,
+    -7.4096
    ],
    "yawDeg": 179.85,
    "rot3": [
@@ -1303,6 +1453,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.129,
+    -1.0894,
+    0.4862
    ]
   },
   {
@@ -1310,9 +1465,9 @@
    "kind": "bm_lightstand2025start_r",
    "model": "bm_lightstand2025start_r",
    "pos": [
-    -25.9189,
-    1.8179,
-    -7.8955
+    -25.7917,
+    2.9073,
+    -8.3836
    ],
    "yawDeg": 179.85,
    "rot3": [
@@ -1337,6 +1492,11 @@
     0.0,
     0.261,
     0.913
+   ],
+   "originFix": [
+    0.1285,
+    -1.0894,
+    -0.4878
    ]
   },
   {
@@ -1344,9 +1504,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    78.9683,
+    78.5234,
     0.036,
-    -6.8887
+    -6.8837
    ],
    "yawDeg": 0.0,
    "rot3": [
@@ -1380,6 +1540,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1387,9 +1552,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    78.9683,
+    78.5234,
     0.036,
-    -9.4654
+    -9.4604
    ],
    "yawDeg": 0.0,
    "rot3": [
@@ -1423,6 +1588,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1430,9 +1600,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    -20.9992,
+    -21.4441,
     0.036,
-    43.0922
+    43.0972
    ],
    "yawDeg": 0.0,
    "rot3": [
@@ -1466,6 +1636,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1473,9 +1648,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    78.9683,
+    78.5234,
     0.036,
-    -14.623
+    -14.618
    ],
    "yawDeg": 0.0,
    "rot3": [
@@ -1509,6 +1684,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1516,9 +1696,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    77.3723,
+    76.9274,
     0.036,
-    -17.1871
+    -17.1821
    ],
    "yawDeg": 0.0,
    "rot3": [
@@ -1552,6 +1732,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1559,9 +1744,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    -25.1528,
+    -25.5977,
     0.036,
-    -13.4992
+    -13.4942
    ],
    "yawDeg": 0.0,
    "rot3": [
@@ -1595,6 +1780,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1602,9 +1792,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    74.7239,
+    74.279,
     0.036,
-    -17.1871
+    -17.1821
    ],
    "yawDeg": 0.0,
    "rot3": [
@@ -1638,6 +1828,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1645,9 +1840,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    -25.1528,
+    -25.5977,
     0.036,
-    -10.9184
+    -10.9134
    ],
    "yawDeg": 0.0,
    "rot3": [
@@ -1681,6 +1876,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1688,9 +1888,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    -25.1528,
+    -25.5977,
     0.036,
-    -8.3416
+    -8.3366
    ],
    "yawDeg": 0.0,
    "rot3": [
@@ -1724,6 +1924,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1731,9 +1936,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    -25.1528,
+    -25.5977,
     0.036,
-    32.7937
+    32.7987
    ],
    "yawDeg": 0.0,
    "rot3": [
@@ -1767,6 +1972,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1774,9 +1984,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    -19.866,
+    -20.3109,
     0.036,
-    -16.1017
+    -16.0967
    ],
    "yawDeg": 0.0,
    "rot3": [
@@ -1810,6 +2020,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1817,9 +2032,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    77.5154,
+    77.0705,
     0.036,
-    43.9655
+    43.9705
    ],
    "yawDeg": 0.0,
    "rot3": [
@@ -1853,6 +2068,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1860,9 +2080,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    -22.5043,
+    -22.9492,
     0.036,
-    -15.1591
+    -15.1541
    ],
    "yawDeg": 0.0,
    "rot3": [
@@ -1896,6 +2116,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1903,9 +2128,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    78.9683,
+    78.5234,
     0.036,
-    41.3888
+    41.3938
    ],
    "yawDeg": 0.0,
    "rot3": [
@@ -1939,6 +2164,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1946,9 +2176,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    78.9683,
+    78.5234,
     0.036,
-    38.8079
+    38.8129
    ],
    "yawDeg": 0.0,
    "rot3": [
@@ -1982,6 +2212,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1989,9 +2224,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    -25.1528,
+    -25.5977,
     0.036,
-    -5.7546
+    -5.7496
    ],
    "yawDeg": 0.0,
    "rot3": [
@@ -2025,6 +2260,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -2032,9 +2272,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    78.9683,
+    78.5234,
     0.036,
-    33.667
+    33.672
    ],
    "yawDeg": 0.0,
    "rot3": [
@@ -2068,6 +2308,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -2075,9 +2320,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    78.9683,
+    78.5234,
     0.036,
-    36.2312
+    36.2362
    ],
    "yawDeg": 0.0,
    "rot3": [
@@ -2111,6 +2356,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -2118,9 +2368,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    74.867,
+    74.4221,
     0.036,
-    43.572
+    43.577
    ],
    "yawDeg": 0.0,
    "rot3": [
@@ -2154,6 +2404,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -2161,9 +2416,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    -25.1528,
+    -25.5977,
     0.036,
-    35.3579
+    35.3629
    ],
    "yawDeg": 0.0,
    "rot3": [
@@ -2197,6 +2452,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -2204,9 +2464,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    -23.6375,
+    -24.0824,
     0.036,
-    43.0922
+    43.0972
    ],
    "yawDeg": 0.0,
    "rot3": [
@@ -2240,6 +2500,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -2247,9 +2512,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    -25.1528,
+    -25.5977,
     0.036,
-    37.9346
+    37.9396
    ],
    "yawDeg": 0.0,
    "rot3": [
@@ -2283,6 +2548,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -2290,9 +2560,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    -25.1528,
+    -25.5977,
     0.036,
-    40.5155
+    40.5205
    ],
    "yawDeg": 0.0,
    "rot3": [
@@ -2326,6 +2596,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -2333,9 +2608,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    78.9683,
+    78.5234,
     0.036,
-    -12.0463
+    -12.0413
    ],
    "yawDeg": 0.0,
    "rot3": [
@@ -2369,6 +2644,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -2376,9 +2656,9 @@
    "kind": "techofficial",
    "model": "techofficial",
    "pos": [
-    -29.1187,
-    0.0237,
-    37.9078
+    -29.1231,
+    0.0137,
+    37.8257
    ],
    "yawDeg": -62.65,
    "rot3": [
@@ -2402,6 +2682,11 @@
     0.75,
     2.018,
     0.563
+   ],
+   "originFix": [
+    -0.0709,
+    0.01,
+    0.0416
    ]
   },
   {
@@ -2409,9 +2694,9 @@
    "kind": "techofficial",
    "model": "techofficial",
    "pos": [
-    -29.8279,
-    0.0237,
-    -11.2885
+    -29.8615,
+    0.0137,
+    -11.3635
    ],
    "yawDeg": -83.76,
    "rot3": [
@@ -2435,6 +2720,11 @@
     0.75,
     2.018,
     0.563
+   ],
+   "originFix": [
+    -0.0709,
+    0.01,
+    0.0416
    ]
   },
   {
@@ -2442,9 +2732,9 @@
    "kind": "techofficial",
    "model": "techofficial",
    "pos": [
-    -29.2228,
-    0.0237,
-    -14.5979
+    -29.2564,
+    0.0137,
+    -14.6729
    ],
    "yawDeg": -83.76,
    "rot3": [
@@ -2468,6 +2758,11 @@
     0.75,
     2.018,
     0.563
+   ],
+   "originFix": [
+    -0.0709,
+    0.01,
+    0.0416
    ]
   },
   {
@@ -2475,9 +2770,9 @@
    "kind": "techofficial",
    "model": "techofficial",
    "pos": [
-    84.8246,
-    0.0237,
-    42.0838
+    84.8904,
+    0.0137,
+    42.1331
    ],
    "yawDeg": 67.24,
    "rot3": [
@@ -2501,6 +2796,11 @@
     0.75,
     2.018,
     0.563
+   ],
+   "originFix": [
+    -0.0709,
+    0.01,
+    0.0416
    ]
   },
   {
@@ -2508,9 +2808,9 @@
    "kind": "techofficial",
    "model": "techofficial",
    "pos": [
-    -29.2228,
-    0.0237,
-    36.692
+    -29.2272,
+    0.0137,
+    36.6099
    ],
    "yawDeg": -62.65,
    "rot3": [
@@ -2534,6 +2834,11 @@
     0.75,
     2.018,
     0.563
+   ],
+   "originFix": [
+    -0.0709,
+    0.01,
+    0.0416
    ]
   },
   {
@@ -2541,9 +2846,9 @@
    "kind": "techofficial",
    "model": "techofficial",
    "pos": [
-    86.295,
-    0.0237,
-    34.9898
+    86.3411,
+    0.0137,
+    35.0578
    ],
    "yawDeg": 86.26,
    "rot3": [
@@ -2567,6 +2872,11 @@
     0.75,
     2.018,
     0.563
+   ],
+   "originFix": [
+    -0.0709,
+    0.01,
+    0.0416
    ]
   },
   {
@@ -2574,9 +2884,9 @@
    "kind": "techofficial",
    "model": "techofficial",
    "pos": [
-    -29.6088,
-    0.0237,
-    -18.53
+    -29.665,
+    0.0137,
+    -18.5899
    ],
    "yawDeg": -102.78,
    "rot3": [
@@ -2600,6 +2910,11 @@
     0.75,
     2.018,
     0.563
+   ],
+   "originFix": [
+    -0.0709,
+    0.01,
+    0.0416
    ]
   },
   {
@@ -2607,9 +2922,9 @@
    "kind": "techofficial",
    "model": "techofficial",
    "pos": [
-    85.1257,
-    0.0237,
-    38.1443
+    85.1718,
+    0.0137,
+    38.2123
    ],
    "yawDeg": 86.26,
    "rot3": [
@@ -2633,6 +2948,11 @@
     0.75,
     2.018,
     0.563
+   ],
+   "originFix": [
+    -0.0709,
+    0.01,
+    0.0416
    ]
   },
   {
@@ -2640,9 +2960,9 @@
    "kind": "utv",
    "model": "utv",
    "pos": [
-    85.6482,
+    85.6634,
     0.0237,
-    36.6335
+    36.6306
    ],
    "yawDeg": 79.12,
    "rot3": [
@@ -2666,6 +2986,11 @@
     1.818,
     2.078,
     3.278
+   ],
+   "originFix": [
+    0.0,
+    0.0,
+    0.0154
    ]
   },
   {
@@ -2673,9 +2998,9 @@
    "kind": "utv",
    "model": "utv",
    "pos": [
-    -29.4756,
+    -29.491,
     0.0237,
-    -13.0195
+    -13.0193
    ],
    "yawDeg": -90.9,
    "rot3": [
@@ -2699,6 +3024,11 @@
     1.818,
     2.078,
     3.278
+   ],
+   "originFix": [
+    0.0,
+    0.0,
+    0.0154
    ]
   }
  ],
@@ -12275,5 +12605,65 @@
    ]
   }
  ],
- "propsNote": "converted props carry a `url` (this track's props/ folder) and a `rot3` 3x3 rotation in the three.js frame plus a `scaleVec` when the level scales them non-uniformly; `collide` says whether the arena should build static colliders from the mesh; `levelHidden` means the level itself does NOT draw that placement \u2014 either the TSStatic carries hidden:true or it sits in a SimGroup the author named for the job (`hidden`, `hidden/Blocks`, ...), and `hiddenGroup` records that path; it is not part of the level's art (the level's sculpted dirt supersedes it), so it is neither drawn nor collided"
+ "propsNote": "converted props carry a `url` (this track's props/ folder) and a `rot3` 3x3 rotation in the three.js frame plus a `scaleVec` when the level scales them non-uniformly; `collide` says whether the arena should build static colliders from the mesh; `levelHidden` means the level itself does NOT draw that placement \u2014 either the TSStatic carries hidden:true or it sits in a SimGroup the author named for the job (`hidden`, `hidden/Blocks`, ...), and `hiddenGroup` records that path; it is not part of the level's art (the level's sculpted dirt supersedes it), so it is neither drawn nor collided",
+ "propsOrigin": {
+  "note": "`pos` is the level's own TSStatic origin (the pivot the .dae was authored around). The converted GLB used to be re-centred on its bounding box, which moved the mesh away from that pivot by the model's bbox-centre offset; `originFix` is the shift that was taken back out of `pos` (pos -= R*S*shift) so the prop is drawn and collided where the level put it. Measured per model from the GLB's bounds vs the .dae's own bounds \u2014 tools/prop_origins.py + tools/fix_prop_origins.py (idempotent; import_track.py writes the same numbers on a fresh import)",
+  "models": {
+   "bm_lightstand2025falsestart_l": [
+    0.1131,
+    -1.0894,
+    0.4871
+   ],
+   "bm_lightstand2025falsestart_r": [
+    0.1127,
+    -1.0894,
+    -0.4869
+   ],
+   "bm_lightstand2025prestage_l": [
+    0.0963,
+    -1.0894,
+    0.813
+   ],
+   "bm_lightstand2025prestage_r": [
+    0.0956,
+    -1.0894,
+    -0.813
+   ],
+   "bm_lightstand2025stage_l": [
+    0.0962,
+    -1.0894,
+    0.483
+   ],
+   "bm_lightstand2025stage_r": [
+    0.0957,
+    -1.0894,
+    -0.483
+   ],
+   "bm_lightstand2025start_l": [
+    0.129,
+    -1.0894,
+    0.4862
+   ],
+   "bm_lightstand2025start_r": [
+    0.1285,
+    -1.0894,
+    -0.4878
+   ],
+   "mjlogoblackbanner": [
+    -0.005,
+    -0.2966,
+    0.0
+   ],
+   "techofficial": [
+    -0.0709,
+    0.01,
+    0.0416
+   ],
+   "utv": [
+    0.0,
+    0.0,
+    0.0154
+   ]
+  }
+ }
 }

@@ -34,6 +34,12 @@
  */
 
 import type * as THREE from 'three';
+// The wreck-merge policy: src/crush.ts owns the merged wreck mesh and this module owns the
+// preset that decides whether it is built. One-way (crush.ts imports nothing from here), and it
+// is what lets `wreckMerge` be a PRESET FIELD rather than something main.ts has to push in:
+// main.ts's applyDetailBudget() calls setWreckMerge(detailLod >= 2), which cannot say "on for
+// balanced, off for high" — this can.
+import { setWreckMergePolicy } from './crush';
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -100,8 +106,16 @@ export interface QualityPreset {
   terrainLod: number;
   /**
    * Distance (m) beyond which static props and crush wrecks are not drawn at all. 0 = never
-   * cull (the desktop look: the whole field is always drawn). On a phone a wreck 70 m away is
-   * a couple of pixels behind the fence, while being 8 draw calls.
+   * cull (the desktop look: the whole field is always drawn).
+   *
+   * Measured on the iPhone proxy with the truck parked in `wmt-fargo-2026-freestyle`'s wreck
+   * pile (390x844, camera 12.7 m behind the truck, docs/PERF-pass9.md): a wreck is **8-10 draw
+   * calls** (one per GLB material plus its contact blob) and at **40 m from the camera it is 42
+   * px tall** on the 844 px viewport (0.5 % of the frame). The fourteen wrecks in that frame
+   * that sat past 40 m were **54 of its 170 draw calls** — more than the whole wreck merge saved
+   * — and on the menu camera 36 of 115. The radius is what sets that: pass 8 kept it at 85 m
+   * because a 68 m test on the STADIUM bound nothing (Allegiant's 20 wrecks are all inside 46 m
+   * of its spawn camera), but the imported arenas scatter 24 wrecks across a 130 m field.
    */
   propCull: number;
   /**
@@ -152,6 +166,27 @@ export interface QualityPreset {
    * hidden chassis primitives). Applied by main.ts's applyDetailBudget().
    */
   detailLod: number;
+  /**
+   * Weld the meshes of a crush wreck that are provably identical into one mesh (`mergeWreck` in
+   * src/crush.ts). Decided when the wreck attaches, so a preset change applies to wrecks built
+   * afterwards.
+   *
+   * Pass 9 measured what this can and cannot weld, and the answer changed the design:
+   *
+   *   - The pass-7/8 version welded a whole wreck into ONE vertex-coloured mesh, assuming the
+   *     wreck materials carry no texture. They do: every opaque wreck material in the shipped
+   *     packs has an albedo `map` and a normal map with `color: #ffffff` (the paint and the
+   *     lettering ARE the texture). Merged that way the Fargo pile rendered **chalk white** —
+   *     no yellow taxis, no black trim. Screenshots: docs/PERF-pass9.md §2. That mode is GONE.
+   *   - The weld is now by identical shader input (same class, colour, metalness/roughness and
+   *     the same texture objects), which cannot change the picture, and it takes a Crown Vic
+   *     wreck from 13 meshes to 6 (the 4 wheels and the 4 brakes weld each to one, the roof
+   *     light bar + lights pair weld to one). The `cvpi_*` wreck is 8 meshes of 8 different
+   *     textured materials and welds to nothing.
+   *
+   * `high` keeps the authored meshes untouched (the desktop frame is not draw-call bound).
+   */
+  wreckMerge: boolean;
   /**
    * Most fixed physics steps ONE frame may run, whatever the catch-up budget says.
    *
@@ -237,6 +272,8 @@ const HIGH: QualityPreset = {
   stepHz: 120,
   scaleProbe: true,
   detailLod: 0,
+  // the desktop keeps the authored per-material wreck look (8-13 draws a wreck is free there)
+  wreckMerge: false,
 };
 
 /**
@@ -329,12 +366,14 @@ const BALANCED: QualityPreset = {
    *  the next frame over: the budget was never the limit, the scene cost was. Kept at 12. */
   physicsBudgetMs: 12,
   terrainLod: 1,
-  /** 85 m. Tried at 68 in pass 6 to claw back the six new crush cars' draw calls — measured a
-   *  NO-OP on every shipped track: at the Allegiant spawn chase camera all 20 wrecks are already
-   *  inside 68 m (nearest 8, furthest 46), Detroit has 2 (34 m / 36 m) and Las Vegas none, so the
-   *  radius never binds. The wreck cost at the start of a run is the two or three in frustum, not
-   *  the far ones; the cull stays at the pass-5 value. */
-  propCull: 85,
+  /** 40 m (pass 9; was 85, and 68 was measured a no-op in pass 6 — but only on the STADIUM,
+   *  where all 20 wrecks sit inside 46 m of the spawn camera so the radius never bound).
+   *  Measured on the imported arenas instead (iPhone proxy, docs/PERF-pass9.md): a wreck is
+   *  8-10 draw calls and at 40 m from the camera it is 42 px tall on the 844 px viewport
+   *  (0.5 % of the frame); the wrecks past 40 m were 54 of the Fargo pile frame's 170 calls and
+   *  36 of its menu camera's 115. Colliders are untouched — this is `group.visible` only, so a
+   *  wreck that is hidden at 40 m cannot be hit either (the truck is ~27 m short of it). */
+  propCull: 40,
   // The phone frame is submission-bound, not fill-bound: a resolution drop buys ~0 ms here (see
   // the field comment). Only a frame that is missing every other vsync may start the walk down.
   dropMs: 30,
@@ -351,6 +390,10 @@ const BALANCED: QualityPreset = {
   stepHz: 120,
   scaleProbe: true,
   detailLod: 1,
+  // Weld a wreck's identical-material meshes (see the field comment: the vertex-colour weld of
+  // pass 7/8 is gone — it whitewashed the textured packs). Measured on the Fargo pile frame in
+  // pass 9: it takes the Crown Vic wrecks from 10 draw calls to 7 and leaves the cvpi ones at 8.
+  wreckMerge: true,
 };
 
 /** Weak Android / ?q=performance / GRAPHICS = Low: no post at all, 1x pixels, a quarter of the
@@ -375,7 +418,9 @@ const PERFORMANCE: QualityPreset = {
   shadowEvery: 4,
   physicsBudgetMs: 10,
   terrainLod: 2,
-  propCull: 70,
+  /** 40 m, the same radius as balanced (pass 9). The weak-Android preset had 70 — a wreck is
+   *  8-10 draws there too and the phone already had to come down to 40 (see the field comment). */
+  propCull: 40,
   // 4 -> 8 (pass 8): same reason as `balanced` — the share ceiling bounds the loop now, and at 4
   // a 100 ms frame on the throttled tablet proxies could only advance 67 ms of sim (measured
   // 6x: sim rate 0.75-0.90 with the cap hit on 60-70 % of frames).
@@ -386,6 +431,7 @@ const PERFORMANCE: QualityPreset = {
   stepHz: 60,
   scaleProbe: false,
   detailLod: 2,
+  wreckMerge: true,
 };
 
 /** Exported read-only table; pickPreset() returns copies so callers cannot mutate it. */
@@ -889,6 +935,11 @@ export class QualityManager {
     this.preset = this.resolvePreset();
     this.applyPreset();
     this.attachResize();
+    // The wreck-merge policy: src/crush.ts asks this manager, at the moment it BUILDS a wreck,
+    // whether to weld its meshes into one vertex-coloured mesh (see `wreckMerge` in the preset).
+    // Registered here rather than pushed from main.ts so the decision is a preset field — reading
+    // `this` lazily means a ladder step, a GRAPHICS change and `setPresetOverride` all reach it.
+    setWreckMergePolicy(() => this.wreckMerge);
   }
 
   // ------------------------------------------------------------------ apply
@@ -2029,6 +2080,18 @@ export class QualityManager {
     return Math.max(0, num(this.preset.propCull, 0));
   }
 
+  /**
+   * True when this preset draws a crush wreck as ONE merged vertex-coloured mesh instead of one
+   * mesh per GLB material. Read by src/crush.ts through the policy this manager registers in its
+   * constructor (a preset field, so `setPresetOverride({ wreckMerge })` is the probe hook).
+   *
+   * It is NOT a `detailLod` rung: the merge is a material change to the wreck look, and the two
+   * budgets would have tied it to the Low preset's hidden parts for no reason.
+   */
+  get wreckMerge(): boolean {
+    return this.preset.wreckMerge === true;
+  }
+
   /** Effective key-light shadow map edge in px (0 = shadows off / none owned). */
   shadowSize(): number {
     if (this.preset.shadowsEnabled === false) return 0;
@@ -2064,6 +2127,8 @@ export class QualityManager {
       fixedDt: Math.round(this.fixedDt * 100000) / 100000,
       /** Detail budget rung main.ts applies (0 = everything drawn, 2 = the Low budget). */
       detailLod: this.detailLod,
+      /** True when wrecks are built as one merged vertex-coloured mesh (src/crush.ts). */
+      wreckMerge: this.wreckMerge,
       /** False = the dynamic-resolution scaler is pinned off on this preset (0 scale changes). */
       scaleProbe: p.scaleProbe !== false,
       /** The GRAPHICS setting ('auto' = the device-class pick) and what it forced. */

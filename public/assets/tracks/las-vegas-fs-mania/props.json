@@ -17,8 +17,8 @@
    "model": "mjlogoblackbanner",
    "pos": [
     2.7613,
-    0.6329,
-    -173.7503
+    1.0753,
+    -173.7453
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -52,6 +52,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -60,8 +65,8 @@
    "model": "monsterjamabanner",
    "pos": [
     8.8282,
-    1.0256,
-    -173.7643
+    1.3914,
+    -173.7593
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -95,6 +100,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -103,8 +113,8 @@
    "model": "mjlogoblackbanner",
    "pos": [
     15.1498,
-    0.6329,
-    -173.7503
+    1.0753,
+    -173.7453
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -138,6 +148,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -146,8 +161,8 @@
    "model": "mjlogoblackbanner",
    "pos": [
     53.8958,
-    0.6329,
-    -173.7514
+    1.0753,
+    -173.7464
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -181,6 +196,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -189,8 +209,8 @@
    "model": "monsterjamabanner",
    "pos": [
     59.9627,
-    1.0256,
-    -173.7643
+    1.3914,
+    -173.7593
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -224,6 +244,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -232,8 +257,8 @@
    "model": "mjlogoblackbanner",
    "pos": [
     66.2843,
-    0.6329,
-    -173.7514
+    1.0753,
+    -173.7464
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -267,6 +292,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -275,8 +305,8 @@
    "model": "mjlogoblackbanner",
    "pos": [
     100.6323,
-    0.6329,
-    -173.7524
+    1.0753,
+    -173.7474
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -310,6 +340,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -318,8 +353,8 @@
    "model": "monsterjamabanner",
    "pos": [
     106.6992,
-    1.0256,
-    -173.7643
+    1.3914,
+    -173.7593
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -353,6 +388,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -361,8 +401,8 @@
    "model": "mjlogoblackbanner",
    "pos": [
     113.0208,
-    0.6329,
-    -173.7524
+    1.0753,
+    -173.7474
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -396,6 +436,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -404,8 +449,8 @@
    "model": "monsterjamabanner",
    "pos": [
     106.955,
-    1.0256,
-    -100.4725
+    1.3914,
+    -100.4775
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -439,6 +484,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -447,8 +497,8 @@
    "model": "mjlogoblackbanner",
    "pos": [
     100.6334,
-    0.6329,
-    -100.4859
+    1.0753,
+    -100.4909
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -482,6 +532,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -490,8 +545,8 @@
    "model": "mjlogoblackbanner",
    "pos": [
     61.8875,
-    0.6329,
-    -100.4853
+    1.0753,
+    -100.4903
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -525,6 +580,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -533,8 +593,8 @@
    "model": "monsterjamabanner",
    "pos": [
     55.8206,
-    1.0256,
-    -100.4725
+    1.3914,
+    -100.4775
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -568,6 +628,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -576,8 +641,8 @@
    "model": "mjlogoblackbanner",
    "pos": [
     49.4989,
-    0.6329,
-    -100.4853
+    1.0753,
+    -100.4903
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -611,6 +676,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -619,8 +689,8 @@
    "model": "mjlogoblackbanner",
    "pos": [
     15.151,
-    0.6329,
-    -100.4848
+    1.0753,
+    -100.4898
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -654,6 +724,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -662,8 +737,8 @@
    "model": "monsterjamabanner",
    "pos": [
     9.0841,
-    1.0256,
-    -100.4724
+    1.3914,
+    -100.4774
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -697,6 +772,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -705,8 +785,8 @@
    "model": "mjlogoblackbanner",
    "pos": [
     2.7625,
-    0.6329,
-    -100.4843
+    1.0753,
+    -100.4893
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -740,6 +820,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -748,8 +833,8 @@
    "model": "mjlogoblackbanner",
    "pos": [
     113.0219,
-    0.6329,
-    -100.4864
+    1.0753,
+    -100.4914
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -783,6 +868,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -791,8 +881,8 @@
    "model": "spinmasterbbanner",
    "pos": [
     20.8039,
-    0.5988,
-    -173.7506
+    1.0411,
+    -173.7431
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -816,6 +906,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -824,8 +919,8 @@
    "model": "lucasoilbanner",
    "pos": [
     29.0997,
-    0.6055,
-    -173.7432
+    1.0428,
+    -173.7358
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -849,6 +944,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -857,8 +957,8 @@
    "model": "bktbanner",
    "pos": [
     36.373,
-    0.9367,
-    -173.6921
+    1.3254,
+    -173.6868
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -892,6 +992,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -900,8 +1005,8 @@
    "model": "jcbbanner",
    "pos": [
     42.3305,
-    0.9767,
-    -173.6336
+    1.3663,
+    -173.627
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -925,6 +1030,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -933,8 +1043,8 @@
    "model": "supergluebanner",
    "pos": [
     49.1366,
-    1.0824,
-    -173.7432
+    1.43,
+    -173.7373
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -958,6 +1068,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -966,8 +1081,8 @@
    "model": "jcbbanner",
    "pos": [
     71.7868,
-    0.9767,
-    -173.6336
+    1.3663,
+    -173.627
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -991,6 +1106,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -999,8 +1119,8 @@
    "model": "bktbanner",
    "pos": [
     78.3764,
-    0.9367,
-    -173.6921
+    1.3254,
+    -173.6868
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -1034,6 +1154,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1042,8 +1167,8 @@
    "model": "spinmasterabanner",
    "pos": [
     84.6354,
-    0.9332,
-    -173.7689
+    1.3144,
+    -173.7625
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -1067,6 +1192,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1075,8 +1205,8 @@
    "model": "stjudebanner",
    "pos": [
     97.2088,
-    0.8893,
-    -173.7316
+    1.2622,
+    -173.7253
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -1110,6 +1240,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1118,8 +1253,8 @@
    "model": "losibanner",
    "pos": [
     92.0086,
-    0.9099,
-    -173.7307
+    1.3026,
+    -173.7241
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -1143,6 +1278,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1151,8 +1291,8 @@
    "model": "stjudebanner",
    "pos": [
     18.7015,
-    0.8893,
-    -100.4786
+    1.2622,
+    -100.4849
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -1186,6 +1326,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1194,8 +1339,8 @@
    "model": "losibanner",
    "pos": [
     23.9016,
-    0.9099,
-    -100.4795
+    1.3026,
+    -100.4861
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -1219,6 +1364,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1227,8 +1377,8 @@
    "model": "spinmasterabanner",
    "pos": [
     31.2749,
-    0.9332,
-    -100.4413
+    1.3144,
+    -100.4477
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -1252,6 +1402,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1260,8 +1415,8 @@
    "model": "bktbanner",
    "pos": [
     37.5338,
-    0.9367,
-    -100.5181
+    1.3254,
+    -100.5234
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -1295,6 +1450,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1303,8 +1463,8 @@
    "model": "jcbbanner",
    "pos": [
     44.1235,
-    0.9767,
-    -100.5766
+    1.3663,
+    -100.5832
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -1328,6 +1488,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1336,8 +1501,8 @@
    "model": "supergluebanner",
    "pos": [
     66.7736,
-    1.0824,
-    -100.467
+    1.43,
+    -100.4729
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -1361,6 +1526,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1369,8 +1539,8 @@
    "model": "jcbbanner",
    "pos": [
     73.5797,
-    0.9767,
-    -100.5766
+    1.3663,
+    -100.5832
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -1394,6 +1564,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1402,8 +1577,8 @@
    "model": "bktbanner",
    "pos": [
     79.5373,
-    0.9367,
-    -100.5181
+    1.3254,
+    -100.5234
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -1437,6 +1612,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1445,8 +1625,8 @@
    "model": "lucasoilbanner",
    "pos": [
     86.8106,
-    0.6055,
-    -100.467
+    1.0428,
+    -100.4744
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -1470,6 +1650,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1478,8 +1663,8 @@
    "model": "spinmasterbbanner",
    "pos": [
     95.1063,
-    0.5988,
-    -100.4596
+    1.0411,
+    -100.4671
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -1503,6 +1688,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1510,9 +1700,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    44.6729,
-    3.731,
-    -175.2708
+    43.7421,
+    4.049,
+    -175.2658
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -1546,6 +1736,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1553,9 +1748,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    16.4961,
-    3.731,
-    -175.2708
+    15.5653,
+    4.049,
+    -175.2658
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -1589,6 +1784,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1596,9 +1796,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    75.8976,
-    3.731,
-    -175.2708
+    74.9668,
+    4.049,
+    -175.2658
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -1632,6 +1832,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1639,9 +1844,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    104.134,
-    3.731,
-    -175.2707
+    103.2032,
+    4.049,
+    -175.2657
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -1675,6 +1880,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1682,9 +1892,9 @@
    "kind": "jcbbanner",
    "model": "jcbbanner",
    "pos": [
-    30.6164,
-    4.103,
-    -176.475
+    30.0089,
+    4.3172,
+    -176.4641
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -1708,6 +1918,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1715,9 +1930,9 @@
    "kind": "jcbbanner",
    "model": "jcbbanner",
    "pos": [
-    89.8967,
-    4.1169,
-    -176.4701
+    89.2892,
+    4.3311,
+    -176.4592
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -1741,6 +1956,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1748,9 +1968,9 @@
    "kind": "morganmorganbanner",
    "model": "morganmorganbanner",
    "pos": [
-    60.2839,
-    3.994,
-    -176.0045
+    59.5423,
+    4.2439,
+    -175.9913
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -1774,6 +1994,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1781,9 +2006,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    104.134,
-    3.7821,
-    -98.8157
+    103.2022,
+    4.0971,
+    -98.8207
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -1817,6 +2042,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1824,9 +2054,9 @@
    "kind": "jcbbanner",
    "model": "jcbbanner",
    "pos": [
-    90.0137,
-    4.2013,
-    -97.5677
+    89.4062,
+    4.4155,
+    -97.5786
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -1850,6 +2080,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1857,9 +2092,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    75.9572,
-    3.7821,
-    -98.8158
+    75.0254,
+    4.0971,
+    -98.8208
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -1893,6 +2128,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1900,9 +2140,9 @@
    "kind": "morganmorganbanner",
    "model": "morganmorganbanner",
    "pos": [
-    60.3462,
-    4.0922,
-    -98.0382
+    59.6046,
+    4.3421,
+    -98.0514
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -1926,6 +2166,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1933,9 +2178,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    44.7325,
-    3.7821,
-    -98.8158
+    43.8007,
+    4.0971,
+    -98.8208
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -1969,6 +2214,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -1976,9 +2226,9 @@
    "kind": "jcbbanner",
    "model": "jcbbanner",
    "pos": [
-    30.7334,
-    4.2151,
-    -97.5725
+    30.1259,
+    4.4293,
+    -97.5834
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -2002,6 +2252,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -2009,9 +2264,9 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    16.4961,
-    3.8003,
-    -98.7621
+    15.5643,
+    4.1153,
+    -98.7671
    ],
    "yawDeg": -90.0,
    "rot3": [
@@ -2045,6 +2300,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -2052,9 +2312,9 @@
    "kind": "bktbanner",
    "model": "bktbanner",
    "pos": [
-    123.4768,
-    1.5059,
-    -166.0994
+    123.4814,
+    1.846,
+    -166.0959
    ],
    "yawDeg": 37.16,
    "rot3": [
@@ -2078,6 +2338,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -2085,9 +2350,9 @@
    "kind": "unohbanner",
    "model": "unohbanner",
    "pos": [
-    123.4693,
-    1.4352,
-    -108.2975
+    123.4739,
+    1.7797,
+    -108.301
    ],
    "yawDeg": -37.06,
    "rot3": [
@@ -2111,6 +2376,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -2119,8 +2389,8 @@
    "model": "8pack_blue",
    "pos": [
     61.0229,
-    1.1667,
-    -150.2979
+    1.1773,
+    -150.1
    ],
    "yawDeg": -180.0,
    "rot3": [
@@ -2144,6 +2414,11 @@
     3.92,
     1.453,
     2.044
+   ],
+   "originFix": [
+    0.0,
+    -0.0106,
+    0.1979
    ]
   },
   {
@@ -2151,8 +2426,8 @@
    "kind": "8pack_blue",
    "model": "8pack_blue",
    "pos": [
-    -75.5656,
-    3.1978,
+    -75.3677,
+    3.2084,
     -157.8995
    ],
    "yawDeg": 90.0,
@@ -2177,6 +2452,11 @@
     3.92,
     1.453,
     2.044
+   ],
+   "originFix": [
+    0.0,
+    -0.0106,
+    0.1979
    ]
   },
   {
@@ -2217,9 +2497,9 @@
    "kind": "bktinflatable",
    "model": "bktinflatable",
    "pos": [
-    -53.9437,
-    2.5685,
-    -96.3793
+    -54.0197,
+    1.6791,
+    -96.3666
    ],
    "yawDeg": null,
    "rot3": null,
@@ -2233,6 +2513,11 @@
     5.037,
     6.483,
     11.839
+   ],
+   "originFix": [
+    0.0452,
+    0.5282,
+    -0.0075
    ]
   },
   {
@@ -2240,9 +2525,9 @@
    "kind": "bktinflatable",
    "model": "bktinflatable",
    "pos": [
-    -53.9437,
-    2.5685,
-    -178.0778
+    -54.0197,
+    1.6791,
+    -178.0651
    ],
    "yawDeg": null,
    "rot3": null,
@@ -2256,6 +2541,11 @@
     5.037,
     6.483,
     11.839
+   ],
+   "originFix": [
+    0.0452,
+    0.5282,
+    -0.0075
    ]
   },
   {
@@ -2263,8 +2553,8 @@
    "kind": "mjlogoblackbanner",
    "model": "mjlogoblackbanner",
    "pos": [
-    145.8837,
-    8.9397,
+    143.0164,
+    10.1007,
     -137.0595
    ],
    "yawDeg": 0.0,
@@ -2299,6 +2589,11 @@
     0.01,
     1.73,
     5.317
+   ],
+   "originFix": [
+    -0.005,
+    -0.2966,
+    0.0
    ]
   },
   {
@@ -14822,8 +15117,8 @@
    "model": "backflipdirt",
    "pos": [
     139.9529,
-    7.2159,
-    -91.6
+    10.1977,
+    -149.1156
    ],
    "yawDeg": 0.0,
    "rot3": [
@@ -14859,7 +15154,12 @@
     5.24
    ],
    "levelHidden": true,
-   "hiddenGroup": "hidden/Dirt"
+   "hiddenGroup": "hidden/Dirt",
+   "originFix": [
+    0.0,
+    -2.9818,
+    53.0
+   ]
   },
   {
    "id": "backflipdirt",
@@ -14867,8 +15167,8 @@
    "model": "backflipdirt",
    "pos": [
     139.9529,
-    7.2159,
-    -97.5482
+    10.1977,
+    -155.0638
    ],
    "yawDeg": 0.0,
    "rot3": [
@@ -14904,7 +15204,12 @@
     5.24
    ],
    "levelHidden": true,
-   "hiddenGroup": "hidden/Dirt"
+   "hiddenGroup": "hidden/Dirt",
+   "originFix": [
+    0.0,
+    -2.9818,
+    53.0
+   ]
   },
   {
    "id": "backflipdirt",
@@ -14912,8 +15217,8 @@
    "model": "backflipdirt",
    "pos": [
     139.9529,
-    7.2159,
-    -85.6774
+    10.1977,
+    -143.193
    ],
    "yawDeg": 0.0,
    "rot3": [
@@ -14949,16 +15254,21 @@
     5.24
    ],
    "levelHidden": true,
-   "hiddenGroup": "hidden/Dirt"
+   "hiddenGroup": "hidden/Dirt",
+   "originFix": [
+    0.0,
+    -2.9818,
+    53.0
+   ]
   },
   {
    "id": "backflipdirt",
    "kind": "backflipdirt",
    "model": "backflipdirt",
    "pos": [
-    -20.8942,
-    4.4161,
-    -173.878
+    -20.5603,
+    7.3791,
+    -116.3624
    ],
    "yawDeg": -180.0,
    "rot3": [
@@ -14994,7 +15304,12 @@
     5.24
    ],
    "levelHidden": true,
-   "hiddenGroup": "hidden/Dirt"
+   "hiddenGroup": "hidden/Dirt",
+   "originFix": [
+    0.0,
+    -2.9818,
+    53.0
+   ]
   },
   {
    "id": "trenchboxnew_blue",
@@ -52980,5 +53295,85 @@
    ]
   }
  ],
- "propsNote": "converted props carry a `url` (this track's props/ folder) and a `rot3` 3x3 rotation in the three.js frame plus a `scaleVec` when the level scales them non-uniformly; `collide` says whether the arena should build static colliders from the mesh; `levelHidden` means the level itself does NOT draw that placement \u2014 either the TSStatic carries hidden:true or it sits in a SimGroup the author named for the job (`hidden`, `hidden/Blocks`, ...), and `hiddenGroup` records that path; it is not part of the level's art (the level's sculpted dirt supersedes it), so it is neither drawn nor collided"
+ "propsNote": "converted props carry a `url` (this track's props/ folder) and a `rot3` 3x3 rotation in the three.js frame plus a `scaleVec` when the level scales them non-uniformly; `collide` says whether the arena should build static colliders from the mesh; `levelHidden` means the level itself does NOT draw that placement \u2014 either the TSStatic carries hidden:true or it sits in a SimGroup the author named for the job (`hidden`, `hidden/Blocks`, ...), and `hiddenGroup` records that path; it is not part of the level's art (the level's sculpted dirt supersedes it), so it is neither drawn nor collided",
+ "propsOrigin": {
+  "note": "`pos` is the level's own TSStatic origin (the pivot the .dae was authored around). The converted GLB used to be re-centred on its bounding box, which moved the mesh away from that pivot by the model's bbox-centre offset; `originFix` is the shift that was taken back out of `pos` (pos -= R*S*shift) so the prop is drawn and collided where the level put it. Measured per model from the GLB's bounds vs the .dae's own bounds \u2014 tools/prop_origins.py + tools/fix_prop_origins.py (idempotent; import_track.py writes the same numbers on a fresh import)",
+  "models": {
+   "mjlogoblackbanner": [
+    -0.005,
+    -0.2966,
+    0.0
+   ],
+   "monsterjamabanner": [
+    -0.005,
+    -0.2966,
+    0.0
+   ],
+   "spinmasterbbanner": [
+    -0.005,
+    -0.2966,
+    0.0
+   ],
+   "lucasoilbanner": [
+    -0.005,
+    -0.2966,
+    0.0
+   ],
+   "bktbanner": [
+    -0.005,
+    -0.2966,
+    0.0
+   ],
+   "jcbbanner": [
+    -0.005,
+    -0.2966,
+    0.0
+   ],
+   "supergluebanner": [
+    -0.005,
+    -0.2966,
+    0.0
+   ],
+   "spinmasterabanner": [
+    -0.005,
+    -0.2966,
+    0.0
+   ],
+   "stjudebanner": [
+    -0.005,
+    -0.2966,
+    0.0
+   ],
+   "losibanner": [
+    -0.005,
+    -0.2966,
+    0.0
+   ],
+   "morganmorganbanner": [
+    -0.005,
+    -0.2966,
+    0.0
+   ],
+   "unohbanner": [
+    -0.005,
+    -0.2966,
+    0.0
+   ],
+   "8pack_blue": [
+    0.0,
+    -0.0106,
+    0.1979
+   ],
+   "bktinflatable": [
+    0.0452,
+    0.5282,
+    -0.0075
+   ],
+   "backflipdirt": [
+    0.0,
+    -2.9818,
+    53.0
+   ]
+  }
+ }
 }

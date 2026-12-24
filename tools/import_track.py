@@ -73,6 +73,7 @@ sys.path.insert(0, HERE)
 
 import parse_ter as PT          # noqa: E402  (the verified .ter decode + crop maths)
 import parse_level as PL        # noqa: E402  (the verified placement parse)
+import prop_origins as PO       # noqa: E402  (prop pivots: the .dae origin vs the GLB's)
 
 ENGINE = "numpy"                # --engine pure flips this (parse_ter's no-numpy path)
 
@@ -700,8 +701,20 @@ def blender_convert_jobs(spec_path: str) -> None:
             keep.data.update()
             lo = Vector((min(v.co[i] for v in me.vertices) for i in range(3)))
             hi = Vector((max(v.co[i] for v in me.vertices) for i in range(3)))
-            # centre on the footprint and sit the base on z = 0 (-> y = 0 after the Y-up export)
-            me.transform(Matrix.Translation((-(lo[0] + hi[0]) / 2.0, -(lo[1] + hi[1]) / 2.0, -lo[2])))
+            # THE MODEL KEEPS ITS OWN PIVOT. This used to re-centre the mesh on its bounding box
+            # and sit its base on z = 0, on the theory that props are placed "by their footprint
+            # centre": the props.json `pos` is NOT that, it is the level's authored TSStatic
+            # origin, i.e. the pivot the level placed the model by. Re-centring moves every prop
+            # away from where the level put it by the difference between its pivot and its bbox
+            # centre — which is 0 for a symmetric prop and huge for an asymmetric one. Measured
+            # on the shipped GLBs (props_origin_shift() below, same measurement): the ATL
+            # container boxes that carry the levels' `Trench_Box_Ramp_A/B` backflip ramps are
+            # 0.83 m off (the ramp sticks out on one side, so the bbox centre is not the pivot),
+            # Las Vegas's backflip dirt faces 53 m, Sunrise's funbox 1.25 m, the WMT lightstands
+            # 1.09 m, the metal ramps 0.28 m, the pipes 0.25 m. Those GLBs were exported by the
+            # re-centring version, so import_level() compensates the shipped data with
+            # `props_origin_shift()` instead (pos -= R*S*shift) — see FIX_PROP_ORIGINS.
+            me.transform(Matrix.Identity(4))
             for _ in range(4):
                 tris = _tris(me)
                 if tris <= job["max_tris"]:
@@ -2543,6 +2556,36 @@ def import_level(zip_path: str, level: str, ter_name: str, track_id: str | None,
     # Two sources, both kept: the level's own prop-pack placements (parse_level's `props`, which
     # keep their shared ./assets/models/track/<model>.glb and are what Allegiant's MiniFlip / Pipe
     # / TrenchBox are) and the level-specific TSStatics converted above.
+    #
+    # How far each converted model's GLB sits from the pivot its .dae was authored around (see
+    # tools/prop_origins.py). Measured per model from the two files: the shipped GLB's bounds
+    # against the .dae's own world bounds. Zero for a GLB from the fixed exporter.
+    origin_shifts = {}
+    with zipfile.ZipFile(zip_path) as zf:
+        for key, url in glb_urls.items():
+            rec = next((x for x in glb_report if x["key"] == key), None)
+            member = (rec or {}).get("dae") or None
+            if not member:
+                continue
+            try:
+                db = PO.dae_visual_bounds(zf.read(member))
+            except Exception:
+                db = None
+            if db is None:
+                continue
+            glb_path = os.path.join(out_dir, "props", os.path.basename(url))
+            if not os.path.exists(glb_path):
+                continue
+            sh = PO.model_origin_shift(glb_path, db)
+            if sh and max(abs(v) for v in sh) > 1e-4:
+                origin_shifts[key] = sh
+    if origin_shifts:
+        log("  props: %d model(s) carry the old exporter's re-centred origin and are compensated "
+            "(pos -= R*S*shift): %s"
+            % (len(origin_shifts),
+               ", ".join("%s %+.2f/%+.2f/%+.2f m" % (k, v[0], v[1], v[2])
+                         for k, v in sorted(origin_shifts.items(),
+                                            key=lambda kv: -max(abs(x) for x in kv[1])))))
     props = []
     for e in props_doc.get("props", []):
         e = dict(e)
@@ -2564,6 +2607,17 @@ def import_level(zip_path: str, level: str, ter_name: str, track_id: str | None,
         if not uniform:
             e["scaleRaw"] = [r(v) for v in s]              # BeamNG order (x, y, z)
             e["scaleVec"] = [r(s[0]), r(s[2]), r(s[1])]    # three order (x, y, z)
+        # THE PROP'S PIVOT. `pos` above is the level's TSStatic position, i.e. the pivot the .dae
+        # was authored around — not the centre of its bounding box. The GLBs exported before
+        # tools/prop_origins.py re-centred them, so the mesh sits `shift` away from that pivot;
+        # `fixed_pos()` takes it back out of the placement origin (pos - R*S*shift) so the prop
+        # is drawn and collided exactly where the level put it. A GLB from the fixed exporter
+        # measures shift = 0 and nothing moves. See prop_origins.py for the measured table.
+        shift = origin_shifts.get(p_["key"])
+        if shift and max(abs(v) for v in shift) > 1e-4:
+            e["pos"] = [r(v) for v in PO.fixed_pos(
+                p_["pos"], rot3, s[0], e.get("scaleVec"), shift)]
+            e["originFix"] = [r(v) for v in shift]
         if p_.get("levelHidden"):
             e["levelHidden"] = True                        # the level itself hides this placement
         if p_.get("hiddenGroup"):
