@@ -30,7 +30,19 @@ import {
   SPAWN_RIDE_DROP, setTruckStepDt, uprightSpawnPose, truckUpY, upYOfQuat, setPlayerTruck,
 } from './truck';
 import { Inputs, DriveInput } from './inputs';
-import './controlSettings';   // mounts the CONTROLS tab + the controller mapping screen (self-booting)
+// The CONTROLS mapping screen is statically imported here, so the pause sheet opens it directly
+// (the same open/close `window.__CONTROLS` exposes) instead of going through a dynamic import.
+import { isControlsOpen, openControls } from './controlSettings';
+// The default pad bindings, so the pause button's gamepad index (9) can never steal a control the
+// player has remapped onto it (see the PAUSE section: padPauseTakenByControlMap).
+import { CONTROL_IDS, controlMapStore } from './controlMap';
+// THE PAUSE SCREEN (src/pauseUi.ts): the overlay the pause button opens. It owns its DOM/CSS and
+// reaches the shipped settings through their own modules (quality.ts's graphics preset, shift.ts's
+// gearbox AUTO/MANUAL); everything only main.ts knows — the run's context, the mute, the damage
+// switch, the camera, the tuning panel and the way out — is passed in as callbacks (see the PAUSE
+// section at the bottom of this file).
+import { mountPauseUi } from './pauseUi';
+import type { PauseApi, PauseContext } from './pauseUi';
 import {
   Game, TruckSnapshot, judgeRun, QUALIFY_TIME,
   ROLLOVER_UP_Y, ROLLOVER_SPEED, ROLLOVER_SPIN, ROLLOVER_HOLD,
@@ -1483,13 +1495,15 @@ vec3 mjFinite3( vec3 c ) {
   // and only place the page lifecycle is wired.
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') audio.suspendForHide('visibilitychange');
-    else audio.resumeForShow('visibilitychange');
+    // ...and a PAUSED page stays silent: the pause owns the master until it is resumed (setPaused
+    // calls resumeForShow itself), so a tab switch while frozen can never bring the sound back.
+    else if (!paused) audio.resumeForShow('visibilitychange');
   });
   window.addEventListener('pagehide', () => audio.suspendForHide('pagehide'));
   window.addEventListener('beforeunload', () => audio.suspendForHide('beforeunload'));
-  window.addEventListener('pageshow', () => audio.resumeForShow('pageshow'));
+  window.addEventListener('pageshow', () => { if (!paused) audio.resumeForShow('pageshow'); });
   document.addEventListener('freeze', () => audio.suspendForHide('freeze'));
-  document.addEventListener('resume', () => audio.resumeForShow('resume'));
+  document.addEventListener('resume', () => { if (!paused) audio.resumeForShow('resume'); });
 
   /**
    * CAREER MODE hook point (assigned at the bottom of main(), where the career wiring lives): it
@@ -3395,6 +3409,37 @@ vec3 mjFinite3( vec3 c ) {
     if (dt > MAX_FRAME_DT) dt = MAX_FRAME_DT;
     if (replay.playing) { playReplayFrame(Math.min(dt, 0.05)); perf.end(dt * 1000, renderMsLast, 0); return; }
 
+    // ---- PAUSED: paint, simulate nothing ----------------------------------------------------
+    // The whole frame body below this line advances the world, so NONE of it runs while frozen:
+    // the accumulator is not fed (and was emptied by setPaused), the fixed-step loop is skipped
+    // (so no `stepPhysics` at all → no Jolt step, no game clock / run timer / skills cap, no
+    // `afterStep`, no damage, no crush, no ruts, no race `postStep` and no AI truck), `simBudget`
+    // is not fed, the camera / dust / fireworks / wheel guard are not updated, the quality ladder
+    // is not stepped, the HUD readout is not rewritten and the audio is not driven (the context
+    // is suspended, see pauseAudio). `lastNow` was just refreshed above, so the wall clock spent
+    // paused can never come back as a catch-up burst when the run resumes: a paused 5 s stays
+    // 0.000 s of sim.
+    if (paused) {
+      pausedFrames++;
+      sanitizeCamera();
+      // Nothing that casts a shadow moved while frozen, so keep the depth map three would
+      // otherwise re-render every frame (quality.noteMotion is not fed either). One redraw per
+      // graphics preset — a preset change reallocates the map, so it has to be filled once.
+      const sm = (renderer as any).shadowMap;
+      if (sm) {
+        const pres = quality.preset.name;
+        if (pres !== pausedPreset) { pausedPreset = pres; sm.needsUpdate = true; }
+        sm.autoUpdate = false;
+      }
+      const tPausedRender = performance.now();
+      render();
+      renderMsLast = performance.now() - tPausedRender;
+      perf.markPhysics(0);
+      perf.end(dt * 1000, renderMsLast, 0);
+      frameCount++;
+      return;
+    }
+
     // ---- catch-up: keep real time, bounded by a wall-clock budget ----------------
     // Smoothed frame interval drives the physics budget: a frame that is already late may
     // spend more of itself on physics, and the budget decays back to the minimum as soon as
@@ -3579,6 +3624,7 @@ vec3 mjFinite3( vec3 c ) {
       ui.setDamage(damageModel.hud());
       updateHud(tel, null);
       updateRunBanner();
+      syncPauseChrome();          // body.mj-run / body.mj-paused (the pause button) at the HUD's rate
       perf.markHud(performance.now() - tHud0);
     }
     const tAudio = perf.sectionsOn ? performance.now() : 0;
@@ -4408,6 +4454,354 @@ vec3 mjFinite3( vec3 c ) {
     return !!careerPending || careerUiOpen() || careerBootHold;
   }
 
+  // ===========================================================================
+  // PAUSE  —  the run freezes; the pause button opens a screen that reaches
+  // every setting the game ships (src/pauseUi.ts owns that screen).
+  // ===========================================================================
+  //
+  // WHAT A PAUSE STOPS (the paused branch at the top of stepFrame, and this state):
+  //   · the fixed-step loop: no `stepPhysics` at all, so no Jolt step, no input sampling, no
+  //     driver assist, no `afterStep` — which is where the game clock (`game.tick`), the run
+  //     timer, the 60 s skills cap, the judges' move log, the damage model, the crush wrecks,
+  //     the ruts and the race's own `postStep` / AI truck all live;
+  //   · the accumulator: emptied on the way in AND out, and the frame's own delta is discarded
+  //     while paused, so a pause of any length adds exactly 0 s of sim — and `lastNow` is
+  //     refreshed on every paused frame, so the wall clock spent paused can never come back as a
+  //     catch-up burst when the run resumes;
+  //   · the sim-rate governor (`simBudget.frame`), the quality ladder (`quality.update`), the
+  //     camera, the dust, the fireworks, the wheel guard and the shadow pass (the depth map is
+  //     kept: nothing that casts a shadow moved);
+  //   · the audio: `suspendForHide('pause')` fades the master to 0 and suspends the AudioContext
+  //     (the same pair the page-lifecycle uses, so the engine, the tyres and the crowd all stop
+  //     dead and the mute flag is never touched); the visibility/resume handlers are gated on
+  //     `paused` so a tab switch while paused can never bring the sound back early.
+  // WHAT IT DOES NOT DO: touch the truck's body, the camera pose, the saved data or the run's
+  // score. RESUME continues from the same body position, velocity, gear and rpm — nothing is
+  // re-derived or re-seeded.
+  //
+  // A live MULTIPLAYER match is the one thing that cannot pause (there is no protocol message to
+  // freeze the peer, and the net clocks would drift): `canPause()` is false and the button hides.
+  let paused = false;
+  /** performance.now() when the current pause began; `pausedFor` is every pause so far (ms). */
+  let pausedAt = 0;
+  let pausedFor = 0;
+  /** Frames painted while frozen (the paused branch of stepFrame) — the probe reads this. */
+  let pausedFrames = 0;
+  /** The quality preset the paused frames last saw: a preset change redraws the depth map once. */
+  let pausedPreset = '';
+  /** The last answer painted onto the chrome, so the 10 Hz check writes nothing when it matches. */
+  let pauseChromeRun = false;
+  let pauseChromePaused = false;
+  let pauseUi: PauseApi | null = null;
+
+  /** True while a MULTIPLAYER match is actually being played (not a lobby, not a pairing). */
+  function netMatchLive(): boolean {
+    try {
+      const v = netplay.view();
+      if (!v || v.state !== 'paired') return false;
+      return v.phase === 'fs-run' || v.phase === 'fs-watch' || v.phase === 'race' || v.phase === 'race-round';
+    } catch { return false; }
+  }
+
+  /**
+   * The race's end-of-heat BRACKET overlay (src/raceHud.ts, z 52). While it is on screen the heat
+   * is over and the bracket is the screen: there is nothing live to freeze (the Game's phase stays
+   * 'running' in race mode, so the phase check alone would say "pausable").
+   */
+  function raceBracketUp(): boolean {
+    try {
+      const el = document.getElementById('mjRaceBracket');
+      return !!el && getComputedStyle(el).display !== 'none';
+    } catch { return false; }
+  }
+
+  /**
+   * CAN THIS BE PAUSED? A run that is actually live: the 3-2-1 countdown and the run itself. The
+   * menu, the scorecard, the bracket overlay, the garage, a replay and a live multiplayer match
+   * are not pausable (the first five have nothing to freeze; the last one has a second device
+   * that would keep driving).
+   */
+  function canPause(): boolean {
+    if (paused) return true;                       // an open pause is always "paused"
+    if (replay.playing || garageOpen) return false;
+    if (document.body.classList.contains('mj-menu-open')) return false;
+    if (game.phase !== 'running' && game.phase !== 'countdown') return false;
+    if (netMatchLive()) return false;
+    if (raceBracketUp()) return false;
+    return true;
+  }
+
+  /** The master mute / suspend pair the page lifecycle uses, named for what a pause wants. */
+  function pauseAudio(on: boolean): void {
+    try {
+      if (on) audio.suspendForHide('pause');
+      else audio.resumeForShow('pause');
+    } catch { /* audio is optional — a locked context is never created here */ }
+  }
+
+  /** `body.mj-run` (the pause button shows) and `body.mj-paused` (the button lights up). */
+  function syncPauseChrome(): void {
+    const run = canPause() || paused;
+    if (run !== pauseChromeRun) {
+      pauseChromeRun = run;
+      document.body.classList.toggle('mj-run', run);
+    }
+    if (paused !== pauseChromePaused) {
+      pauseChromePaused = paused;
+      document.body.classList.toggle('mj-paused', paused);
+    }
+  }
+
+  const clockMmSs = (t: number): string => {
+    const s = Math.max(0, Math.round(Number.isFinite(t) ? t : 0));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  };
+
+  /**
+   * The one line under PAUSED, plus what the exit row says. The career rule the user set is
+   * spelled out here: there is no restart anywhere on this screen, and leaving a competition
+   * forfeits it (never a quiet re-run).
+   */
+  function pauseContext(): PauseContext {
+    const skills = !!game.skillsMode;
+    const base = skills ? '2-WHEEL SKILLS' : game.raceMode ? 'RACE' : game.practice ? 'PRACTICE' : 'FREESTYLE';
+    const mode = (game.careerMode ? 'CAREER · ' : '') + base;
+    const driver = String(game.driverName || 'YOU');
+    let clock = '';
+    if (skills) clock = `${Math.round(game.skills.clockUsed)} s of ${SKILL_TIME} used`;
+    else if (game.practice) clock = 'no clock';
+    else clock = `${clockMmSs(game.timer)} left`;
+    let note: string;
+    if (skills) note = `Frozen. The ${SKILL_TIME} s cap is stopped where it stood and resumes with the run.`;
+    else if (game.raceMode) note = 'Frozen. The heat clock, the AI truck and the bracket are stopped; RESUME puts you back on the same lap.';
+    else if (game.careerMode) note = 'Frozen. Career has no restarts — RESUME continues this competition, leaving forfeits it.';
+    else if (game.practice) note = 'Frozen. Nothing is simulated while paused: physics, timers and the engine are stopped.';
+    else note = 'Frozen. Nothing is simulated while paused: physics, the run clock and the engine are stopped.';
+    const career = !!careerPending;
+    const quitLabel = career ? 'FORFEIT COMPETITION & LEAVE' : 'QUIT TO MAIN MENU';
+    let quitNote: string;
+    if (career) {
+      quitNote = 'Career rule: no restarts. This competition is forfeited (a DNF), your season and every save stay as they are, and nothing is re-run behind you.';
+    } else if (game.raceMode) {
+      quitNote = 'The bracket is saved on this device: your place in it is kept and the menu can resume it.';
+    } else if (skills) {
+      quitNote = 'Leaves the skills run — the clock and the attempts so far go with it.';
+    } else {
+      quitNote = 'Back to the main menu: the truck returns to the start line and nothing is scored. Saves, the control map and the gearbox setting are kept.';
+    }
+    return { mode, driver, clock, note, quitLabel, quitNote };
+  }
+
+  /**
+   * FREEZE / UNFREEZE. `why` only reaches the console log. Returns the state after the call: a
+   * pause that `canPause()` refuses (the menu, a finished run) is not an error, it is a no-op.
+   */
+  function setPaused(on: boolean, why = 'user'): boolean {
+    const want = on === true;
+    if (want === paused) return paused;
+    if (want && !canPause()) return false;
+    paused = want;
+    // The accumulator is emptied in BOTH directions: no sub-step owed before the pause is repaid
+    // after it, and nothing that happened during the pause is ever queued for the sim.
+    acc = 0;
+    if (want) {
+      pausedAt = performance.now();
+      pausedFrames = 0;
+      pausedPreset = '';
+      pauseAudio(true);
+      syncPauseChrome();
+      pauseUi?.show(true);
+      console.info(`[pause] paused (${why}) at sim ${simClock.toFixed(3)} s / ${physicsSteps} steps / ${game.phase}`);
+    } else {
+      const held = Math.max(0, performance.now() - pausedAt);
+      pausedFor += held;
+      // The frame that resumes must not see the paused wall clock as its own frame interval.
+      lastNow = performance.now();
+      acc = 0;
+      pausedPreset = '';
+      pauseAudio(false);
+      syncPauseChrome();
+      pauseUi?.show(false);
+      console.info(`[pause] resumed after ${(held / 1000).toFixed(2)} s of wall clock — sim still ${simClock.toFixed(3)} s / ${physicsSteps} steps`);
+    }
+    return paused;
+  }
+  const togglePaused = (why = 'user'): boolean => setPaused(!paused, why);
+
+  /**
+   * LEAVE THE RUN FOR THE MAIN MENU. No page reload and no state surgery of our own: each mode
+   * leaves through the teardown it already ships —
+   *   · CAREER: the career overlay's own close (`careerOnClose`), which settles the competition in
+   *     flight as a DNF, releases the damage and truck overrides, puts the hero back on the start
+   *     line and shows the menu. The career save is not touched, and there is no path from here
+   *     that would run the competition again.
+   *   · RACE: `race.exit()` — parks the AI truck, drops the race HUD and the race guide, and calls
+   *     its own `exitToMenu` (phase 'menu', truck on the start line, menu up). The bracket save in
+   *     localStorage is deliberately left alone, so the player's place in it survives.
+   *   · SKILLS: `game.leaveSkills()` + the skills HUD off (the same pair `__MJ.stopSkills` uses).
+   *   · Everything else (freestyle / practice): phase back to 'menu', scorecard down, truck reset,
+   *     menu up — byte for byte what the scorecard's own MENU button does.
+   * Returns false when the owning screen refused to close (the player is left on the pause sheet
+   * rather than dropped on a menu with a career still running behind it).
+   */
+  function quitToMenu(why = 'pause'): boolean {
+    if (paused) setPaused(false, 'quit');
+    const career = !!careerPending || careerUiOpen();
+    if (career) {
+      try { careerUiApi?.close?.(); } catch (e) { console.warn('[pause] the career overlay would not close', e); }
+      if (careerOwnsScreen()) {
+        console.warn('[pause] still in career hands — staying put (no forced quit)');
+        syncPauseChrome();
+        return false;
+      }
+      console.info(`[pause] left the career competition for the main menu (${why})`);
+      requestViewportSync('pause-quit');
+      return true;
+    }
+    if (game.raceMode) {
+      try { race.exit(); } catch (e) { console.warn('[pause] race exit failed', e); }
+    } else {
+      if (game.skillsMode) {
+        try { game.leaveSkills(); } catch { /* ignore */ }
+        try { showSkillHud(false); } catch { /* ignore */ }
+      }
+      game.raceMode = false;
+      game.phase = 'menu';
+      try { ui.hideScorecard(); } catch { /* ignore */ }
+      resetTruck();
+      try { ui.showMenu(true); } catch { /* ignore */ }
+      requestViewportSync('pause-quit');
+    }
+    netplay.close?.();
+    console.info(`[pause] left the run for the main menu (${why})`);
+    syncPauseChrome();
+    return true;
+  }
+
+  /** The pause key/button path: pause when a run is live, resume when frozen, never both. */
+  function pauseToggleFromUser(why: string): boolean {
+    if (paused) return setPaused(false, why);
+    if (!canPause()) return false;
+    return setPaused(true, why);
+  }
+
+  // ---- the pause screen (src/pauseUi.ts) -----------------------------------------------------
+  // Everything main.ts owns is handed over as a callback, so the sheet never re-implements a
+  // setting: the graphics preset comes from quality.ts (saveGraphicsSetting — the same call the
+  // tuning panel's row makes), the gearbox from shift.ts, the mute/damage/camera from here.
+  pauseUi = mountPauseUi({
+    onResume: () => { setPaused(false, 'resume'); },
+    onQuit: () => { quitToMenu('pause-sheet'); },
+    onTune: () => { void setTuningPanel(true); },
+    onControls: () => { try { openControls(); } catch (e) { console.warn('[pause] controls screen failed', e); } },
+    sound: {
+      // the sheet's row reads "audible?" — audio.ts owns the flag, this inverts it once
+      get: () => !audio.isMuted(),
+      set: (on: boolean) => {
+        audio.setMuted(!on);
+        try { localStorage.setItem('mj-mute-v1', audio.isMuted() ? '1' : '0'); } catch { /* ignore */ }
+        // the top-left mute button is the same switch: repaint it so the two never disagree
+        const mb = document.getElementById('muteBtn');
+        if (mb) {
+          const m = audio.isMuted();
+          mb.classList.toggle('muted', m);
+          mb.setAttribute('aria-pressed', m ? 'true' : 'false');
+          mb.innerHTML = m ? '&#128263;' : '&#128266;';
+        }
+        try { pauseUi?.refresh(); } catch { /* ignore */ }
+      },
+    },
+    damage: {
+      get: () => damageModel.enabled,
+      set: (on: boolean) => { setDamageEnabled(!!on); try { pauseUi?.refresh(); } catch { /* ignore */ } },
+    },
+    camera: {
+      get: () => camMode,
+      toggle: () => { try { (inputs as any)['emit']?.('camera'); } catch { /* ignore */ } },
+    },
+    graphicsNow: () => quality.preset.name,
+    context: pauseContext,
+  });
+
+  // ---- the pause BUTTON (index.html, 46 px, top-right; outside #touch so a pad never hides it) --
+  {
+    const btn = document.getElementById('pauseBtn');
+    if (btn) {
+      const fire = (e: Event) => {
+        e.preventDefault();
+        btn.classList.add('down');
+        pauseToggleFromUser('button');
+      };
+      const release = () => btn.classList.remove('down');
+      btn.addEventListener('pointerdown', fire);
+      btn.addEventListener('pointerup', release);
+      btn.addEventListener('pointercancel', release);
+      btn.addEventListener('pointerleave', release);
+      btn.addEventListener('keydown', (e: KeyboardEvent) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pauseToggleFromUser('button'); }
+      });
+    }
+  }
+
+  // ---- Escape / P -----------------------------------------------------------------------------
+  // A CAPTURE listener on window, so it runs BEFORE the bubble-phase handlers the tuning panel,
+  // the CONTROLS screen, the career overlay, the garage and the venue picker install: when one of
+  // those is on screen, Escape is theirs and this handler stands down (one key press can never
+  // close a sub-panel AND resume the run at the same time).
+  try {
+    window.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const k = e.key;
+      const low = (k || '').toLowerCase();
+      if (k !== 'Escape' && k !== 'Esc' && low !== 'p') return;
+      if (isTypingTarget(e.target)) return;
+      const tuningMod = siblingModules.get(SIBLING.tuningUi);
+      // ask the MODULE whether its panel is up: the local `tuningPanelOpen` flag only tracks the
+      // opens this file drove, and the panel's own CLOSE button / Escape closes it behind us
+      const tuningUp = tuningMod ? panelIsOpen(tuningMod) : tuningPanelOpen;
+      if (isControlsOpen() || tuningUp || careerUiOpen() || garageOpen || replay.playing) return;
+      // P only pauses/resumes; Escape also resumes, and does nothing at all when there is no run
+      if (k === 'Escape' || k === 'Esc') {
+        if (!paused && !canPause()) return;
+      }
+      if (pauseToggleFromUser(k === 'Escape' || k === 'Esc' ? 'escape' : 'key-p')) e.preventDefault();
+    }, true);
+  } catch { /* no window: the button and the pad still work */ }
+
+  // ---- gamepad: button 9 (START / OPTIONS) --------------------------------------------------
+  // controlMap's Start binding is button 0 (shared with the handbrake) for the START edge, and the
+  // rest of the defaults are 1/2/3 (steer mode / reset / camera), 4/5 (shift LB/RB) and 6/7
+  // (LT/RT): 9 is free. If the player has remapped anything onto 9, this yields to that control
+  // instead of stealing it (checked live against the store on every edge).
+  const PAD_PAUSE_BUTTON = 9;
+  let padPauseHeld = false;
+  function padPauseTakenByControlMap(): boolean {
+    try {
+      for (const id of CONTROL_IDS) {
+        const b = controlMapStore.binding(id);
+        if (b && b.kind === 'button' && Number(b.index) === PAD_PAUSE_BUTTON) return true;
+      }
+    } catch { /* no store: the default is free */ }
+    return false;
+  }
+  let padPausePoll: any = null;
+  try {
+    padPausePoll = setInterval(() => {
+      const pad = (navigator as any).getGamepads?.()?.find?.((p: any) => p && p.connected) ?? null;
+      const raw = pad && pad.buttons && pad.buttons[PAD_PAUSE_BUTTON] ? Number(pad.buttons[PAD_PAUSE_BUTTON].value) || 0 : 0;
+      const down = raw > 0.5;
+      if (down === padPauseHeld) return;
+      padPauseHeld = down;
+      if (!down) return;
+      if (padPauseTakenByControlMap()) return;
+      pauseToggleFromUser('pad-start');
+    }, 60);
+  } catch { padPausePoll = null; }
+
+  // ===========================================================================
+  // (end of PAUSE)
+  // ===========================================================================
+
   // ---------- debug / verification handle ----------
   (window as any).__MJ = {
     THREE, scene, camera, renderer, ctx, truck, inputs, game, ui, arena, quality, probe, dust,
@@ -4531,7 +4925,7 @@ vec3 mjFinite3( vec3 c ) {
         // 2-WHEEL SKILLS: the mode flag and (only in a skills run) the measured snapshot
         skillsMode: game.skillsMode,
         skills: game.skillsMode ? game.skills.snapshot() : null,
-        postNaNGuard, frameErrors, cameraResets,
+        postNaNGuard, frameErrors, cameraResets, paused,
         rocking: assist.rocking, rockLeg: assist.leg, airPitching: assist.airPitching,
         airPitchRate: assist.airPitchRate,
       };
@@ -4570,6 +4964,9 @@ vec3 mjFinite3( vec3 c ) {
     },
     /** Run N real physics steps (input sampling + driver assist) and return the state. */
     stepAssisted(n: number) {
+      // A PAUSED world does not step — the headless path answers exactly like the frame loop, so
+      // a scripted check cannot move a frozen sim either.
+      if (paused) return this.state();
       for (let i = 0; i < n; i++) stepPhysics(fixedDt);
       applyInterpolatedTransform(truck, 1);
       truck.updateWheels();
@@ -4579,6 +4976,9 @@ vec3 mjFinite3( vec3 c ) {
     },
     /** Run N fixed steps with a fixed input, synchronously (headless testing). */
     stepSim(n: number, input: { forward?: number; right?: number; brake?: number; handbrake?: number } = {}) {
+      // PAUSED: the sim does not step, here either (same rule as the frame loop). The state comes
+      // back unchanged so a scripted caller sees the freeze instead of a stale copy.
+      if (paused) return this.state();
       const inp = { forward: input.forward ?? 0, right: input.right ?? 0, brake: input.brake ?? 0, handbrake: input.handbrake ?? 0 };
       crushWarp = true;              // the headless path always runs the crush warp pass
       for (let i = 0; i < n; i++) {
@@ -4745,7 +5145,7 @@ vec3 mjFinite3( vec3 c ) {
     syncViewport() { requestViewportSync('probe'); return { w: vpW, h: vpH, src: vpSrc }; },
     /** Hide/show the HUD + overlays for clean renders. */
     setUiVisible(v: boolean) {
-      for (const id of ['hud', 'menu', 'scorecard', 'countdown', 'touch', 'hint', 'dmg', 'mjSkillHud']) {
+      for (const id of ['hud', 'menu', 'scorecard', 'countdown', 'touch', 'hint', 'dmg', 'mjSkillHud', 'mj-pause', 'pauseBtn']) {
         const el = document.getElementById(id);
         if (el) el.style.display = v ? '' : 'none';
       }
@@ -4758,6 +5158,75 @@ vec3 mjFinite3( vec3 c ) {
      */
     netAudio() {
       return { att: peerAtten, gain: PEER_VOICE_TRIM * peerAtten, dist: peerDist };
+    },
+    /**
+     * PAUSE — the state the verification reads, plus the two ways in and out (`set` / `toggle`)
+     * and the thumb (`tap`, which dispatches the same pointerdown the button listens for).
+     * `tap` + real driving is how the freeze is checked: with the run paused, 2 s of wall clock
+     * must move `simTime`, `physicsSteps`, `timer` and the truck by exactly nothing.
+     */
+    pause: {
+      /** Everything a check needs: the flag, the frozen clocks, the accumulator, the sheet. */
+      state() {
+        return {
+          paused,
+          canPause: canPause(),
+          /** ms of wall clock spent paused so far (all pauses), and the current pause's age. */
+          pausedForMs: pausedFor,
+          pausedHeldMs: paused ? Math.max(0, performance.now() - pausedAt) : 0,
+          /** Frames painted while frozen. */
+          pausedFrames,
+          /** The clocks a pause must freeze (read them before and after 2 s of wall clock). */
+          simTime: simClock,
+          physicsSteps,
+          frame: frameCount,
+          timer: game.timer,
+          phase: game.phase,
+          skillsClock: game.skillsMode ? game.skills.clockUsed : null,
+          /** Seconds of sim queued but not stepped — must stay 0 across a pause. */
+          pending: acc,
+          /** The pause sheet on screen, and the audio master the pause parked. */
+          sheetOpen: !!pauseUi?.isOpen(),
+          keys: ['Escape', 'p'],
+          padButton: PAD_PAUSE_BUTTON,
+        };
+      },
+      /** Freeze / unfreeze (`false` = resume). Returns the state after the call. */
+      set(on: boolean, why = 'probe') { return setPaused(!!on, why); },
+      toggle(why = 'probe') { return togglePaused(why); },
+      /** LEAVE the run for the main menu (the same path the quit row takes). */
+      quit(why = 'probe') { return quitToMenu(why); },
+      /** The 46 px button, pressed the way a thumb presses it. */
+      tap() {
+        const el = document.getElementById('pauseBtn');
+        if (!el) return false;
+        try { el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true })); } catch { el.dispatchEvent(new Event('pointerdown')); }
+        el.classList.remove('down');
+        return true;
+      },
+      /** The overlay rows and their boxes (the layout checks read this). */
+      sheet() {
+        return {
+          open: !!pauseUi?.isOpen(),
+          rows: pauseUi ? pauseUi.boxes() : {},
+          scroll: (() => {
+            const b = document.getElementById('mj-pause-body');
+            if (!b) return null;
+            const r = b.getBoundingClientRect();
+            return {
+              clientH: b.clientHeight, scrollH: b.scrollHeight, top: Math.round(r.top), bottom: Math.round(r.bottom),
+              scrolls: b.scrollHeight > b.clientHeight + 1,
+            };
+          })(),
+          button: (() => {
+            const el = document.getElementById('pauseBtn');
+            if (!el) return null;
+            const r = el.getBoundingClientRect();
+            return { box: [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)],
+              w: Math.round(r.width), h: Math.round(r.height), shown: getComputedStyle(el).display !== 'none' };
+          })(),
+        };
+      },
     },
     endRunNow(reason: 'clock' | 'rollover' = 'clock', detail = '') { game.endRun(reason, detail); },
     /** The live rollover rule: thresholds + where the clocks are (scripted checks read this). */

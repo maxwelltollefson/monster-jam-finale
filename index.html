@@ -237,10 +237,65 @@
   #muteBtn.muted { background: rgba(255,90,70,.35); border-color: rgba(255,120,100,.6); }
   #camBtn.down { background: rgba(255,180,60,.45); }
 
+  /* ---------- PAUSE (the screen it opens is src/pauseUi.ts) ----------
+     A 46 px target in the top-right column, which is the ONLY free 46 px slot a run leaves there:
+     the score badge ends at y 79 and the TRACKS pill starts at y 126 (measured 390x844, 320x568,
+     768x1024 — see the #mj-track-btn placement note).
+     RACING: body.mj-racing hides #title / #chassis / #scoreBadge and #mjRaceHud owns y 92..222
+     across the whole width (the strip grows with its guidance hint row), so the button drops
+     under the strip on the LEFT — the damage schematic is the right column there.
+     SHORT LANDSCAPE (<=560 px tall): the right column is the pedals and the TRACKS pill sits at
+     right 124, so the button goes under the clock — the one free band in the middle — 8 px right
+     of centre so it also clears the skills HUD, which is centred there. In a RACE there the strip
+     is x 214..100vw-140 / y 90..194, so the button goes just under its left end instead.
+     It lives OUTSIDE #touch (like #muteBtn) so it is there on a desktop, on a phone AND with a
+     controller connected: body.mj-pad hides the touch pads, not this. The pad's own way in is
+     button 9 (START / OPTIONS) and the keyboard's is Escape or P.
+     `display` is only given while a run is live (body.mj-run, kept in step by main.ts). */
+  #pauseBtn { position: fixed; z-index: 45; display: none; touch-action: none; cursor: pointer;
+    right: calc(12px + var(--safe-r)); top: calc(80px + var(--safe-t));
+    width: 46px; height: 46px; border-radius: 12px; background: rgba(255,255,255,.10);
+    border: 2px solid rgba(255,255,255,.28); align-items: center; justify-content: center;
+    -webkit-user-select: none; user-select: none; }
+  #pauseBtn .pjIco { display: block; width: 16px; height: 18px;
+    border-left: 5px solid #fff; border-right: 5px solid #fff; }
+  #pauseBtn.down { background: rgba(255,180,60,.45); }
+  body.mj-run #pauseBtn { display: flex; }
+  body.mj-paused #pauseBtn { background: rgba(255,212,0,.26); border-color: rgba(255,212,0,.7); }
+  body.mj-racing #pauseBtn { top: calc(232px + var(--safe-t)); right: auto;
+    left: calc(14px + var(--safe-l)); }
+  @media (orientation: landscape) and (max-height: 560px) {
+    #pauseBtn { top: calc(112px + var(--safe-t)); right: auto; left: calc(50% + 92px); }
+    body.mj-racing #pauseBtn { top: calc(200px + var(--safe-t)); left: calc(214px + var(--safe-l)); }
+  }
+  /* 320 px phone, a RACE heat AND the manual gearbox: the strip owns y 92..222, the shifter
+     x 14..160 / y 226..272, the 4WS pill x 207..306 / y 222..262 and GAS x 186..306 from y 270 —
+     there is no free 46 px square. The button takes the strip's bottom-right corner: the strip is
+     a `pointer-events: none` readout, so no tap is taken from a control. Measured at 320x568. */
+  @media (max-width: 380px) {
+    body.mj-racing.mj-manual #pauseBtn { top: calc(160px + var(--safe-t));
+      right: calc(12px + var(--safe-r)); left: auto; }
+  }
+  /* The caption gives up the right end of its band while a run is live: the pause button owns
+     x 100vw-58..100vw-12 at y 80..126, and a long venue name ("WMT Albuquerque 2026 — Tingley
+     Coliseum, Albuquerque, NM") wrapped the 15 px bold line right under it. With the box pinned
+     to the same right edge the line ellipsises instead — one line, same 2-line height, and the
+     #chassis panel below keeps its clearance. Racing hides #title entirely, so this only ever
+     applies to the freestyle / skills / practice HUD. */
+  body.mj-run #title { right: calc(72px + var(--safe-r)); }
+  body.mj-run #title b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
   /* The keyboard reminder belongs on a desktop: on a phone it sat in the middle of the play field.
      Media query for the normal case, body.mj-touch (set by main.ts) as the fallback. */
   @media (hover: none) and (pointer: coarse) { #hint { display: none !important; } }
   body.mj-touch #hint { display: none !important; }
+  body.mj-menu-open #audioTapHint { display: none !important; }
+  /* THE PAUSE SHEET IS THE SCREEN WHILE IT IS UP (body.mj-paused, set by main.ts with the pause):
+     two other modules' permanent affordances would otherwise float over its header, and the
+     bottom-centre sound pill over its footer. The sheet's own rows are the way into both panels,
+     so nothing is lost — and the tabs come straight back on resume. */
+  body.mj-paused #mj-ctl-tab, body.mj-paused #mj-tune-tab { display: none; }
+  body.mj-paused #audioTapHint { display: none !important; }
 
   /* ---------- loading ---------- */
   #boot { position: fixed; inset: 0; z-index: 70; background: #05060a; display: flex; flex-direction: column;
@@ -1368,6 +1423,9 @@
 </div>
 
 <div id="muteBtn" role="button" aria-label="Mute sound" aria-pressed="false">&#128266;</div>
+<!-- PAUSE (src/pauseUi.ts owns the screen). Shows only while a run is live (body.mj-run); 46 px,
+     outside #touch so it survives body.mj-pad, and bound to Escape / P and gamepad button 9. -->
+<div id="pauseBtn" role="button" tabindex="0" aria-label="Pause the run" title="Pause (Esc / P)"><i class="pjIco" aria-hidden="true"></i></div>
 
 <!-- MANUAL TRANSMISSION dock (src/shift.ts). display:none unless body.mj-manual (the gearbox
      setting is MANUAL), so with the setting off this is invisible and inert: the screen is exactly
