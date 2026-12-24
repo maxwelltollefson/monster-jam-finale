@@ -19,8 +19,8 @@ never loses its crowd (measured: all six blocked over CDP → the synth crowd pl
 | `swell.mp3` | the "crowd is interested" bed — the air-time swell brings it up (loops) | *AF Crowd Cheer Clapping LOOP* | mglennsound | CC0 1.0 | <https://freesound.org/people/mglennsound/sounds/678542/> |
 | `gasp.mp3` | a collective gasp (saves, near-misses) | *Crowd shock* | deleted_user_2104797 | CC0 1.0 | <https://freesound.org/people/deleted_user_2104797/sounds/324898/> |
 | `ohhh.mp3` | the deflated "ohhh" (the truck ends on its lid) | *crowd `oh - - disappointed* | mrrap4food | CC0 1.0 | <https://freesound.org/people/mrrap4food/sounds/619007/> |
-| `roar.mp3` | the house coming off its seats (~2.4 s) | *R08-24-Large Crowd Screaming and Whistling* | craigsmith | CC0 1.0 | <https://freesound.org/people/craigsmith/sounds/480725/> |
-| `roarBig.mp3` | the big one — flips and monster air (~3.4 s) | *R08-24-Large Crowd Screaming and Whistling* | craigsmith | CC0 1.0 | <https://freesound.org/people/craigsmith/sounds/480725/> |
+| `roar.mp3` | the house coming off its seats (~4.2 s including its own tail) | *R08-24-Large Crowd Screaming and Whistling* | craigsmith | CC0 1.0 | <https://freesound.org/people/craigsmith/sounds/480725/> |
+| `roarBig.mp3` | the big one — flips and monster air (~5.3 s including its own tail) | *R08-24-Large Crowd Screaming and Whistling* | craigsmith | CC0 1.0 | <https://freesound.org/people/craigsmith/sounds/480725/> |
 
 ## What was cut out of each recording, and what was done to it
 
@@ -34,8 +34,8 @@ over each other.
 | `swell.mp3` | 14.0-21.2 s (6 s loop, 1.2 s equal-power wrap crossfade) | 5.941 s | high-pass 110 Hz (2-pole); low shelf +7 dB @ 250 Hz; high shelf +2 dB @ 3000 Hz; equal-power wrap crossfade 1.2 s, loop point nudged to the smallest adjacent-sample step in a 60 ms window; memoryless soft limiter at threshold 0.26 of peak (the top of the waveform only) to reach the synth buffer's active RMS |
 | `gasp.mp3` | 0.52-2.07 s (one gasp) | 1.55 s | high-pass 100 Hz (2-pole); low shelf +6 dB @ 300 Hz; high shelf +2.5 dB @ 3000 Hz; fade in 4 ms / out 550 ms; no limiting at all (dynamics untouched) - the level is set by the gain trim below |
 | `ohhh.mp3` | 0.22-2.17 s (one ohhh) | 1.95 s | high-pass 100 Hz (2-pole); low shelf +6 dB @ 300 Hz; high shelf +2.5 dB @ 3000 Hz; fade in 20 ms / out 550 ms; no limiting at all (dynamics untouched) - the level is set by the gain trim below |
-| `roar.mp3` | 52.25-54.70 s (2.45 s) | 2.45 s | high-pass 100 Hz (2-pole); low shelf +6 dB @ 300 Hz; high shelf +2.5 dB @ 3000 Hz; fade in 15 ms / out 450 ms; no limiting at all (dynamics untouched) - the level is set by the gain trim below |
-| `roarBig.mp3` | 59.75-63.20 s (3.45 s) | 3.45 s | high-pass 100 Hz (2-pole); low shelf +6 dB @ 300 Hz; high shelf +2.5 dB @ 3000 Hz; fade in 10 ms / out 750 ms; no limiting at all (dynamics untouched) - the level is set by the gain trim below |
+| `roar.mp3` | 52.25-56.40 s (4.15 s) | 4.15 s | high-pass 100 Hz (2-pole); low shelf +6 dB @ 300 Hz; high shelf +2.5 dB @ 3000 Hz; fade in 10 ms / out **60 ms**; no limiting at all (dynamics untouched) - the level is set by the gain trim below. **The release is the graph's** (`CROWD_VOICE_ENV` in `src/audio.ts`): the clip was re-cut 2.45 -> 4.15 s so the 1.9 s fall-away has material under it, and the bake keeps only a 60 ms fade to a hard zero |
+| `roarBig.mp3` | 59.75-65.05 s (5.30 s) | 5.30 s | high-pass 100 Hz (2-pole); low shelf +6 dB @ 300 Hz; high shelf +2.5 dB @ 3000 Hz; fade in 10 ms / out **60 ms**; no limiting at all (dynamics untouched) - the level is set by the gain trim below. **The release is the graph's** (`CROWD_VOICE_ENV` in `src/audio.ts`): the clip was re-cut 3.45 -> 5.30 s so the 1.9 s fall-away has material under it, and the bake keeps only a 60 ms fade to a hard zero |
 
 ## Levels: how each recording was matched to the buffer it replaced
 
@@ -54,8 +54,8 @@ quieter tail than a baked one, so matching it would have made every reaction qui
 | `swell.mp3` | 0.1998 | 0.2100 | ×1.051 (+0.43 dB) | 0.877 | 4.39 |
 | `gasp.mp3` | 0.2393 | 0.4065 | ×1.699 (+4.60 dB) | 0.939 | 6.29 |
 | `ohhh.mp3` | 0.2373 | 0.3558 | ×1.499 (+3.52 dB) | 0.940 | 5.35 |
-| `roar.mp3` | 0.2784 | 0.3362 | ×1.208 (+1.64 dB) | 0.938 | 3.5 |
-| `roarBig.mp3` | 0.2701 | 0.3157 | ×1.169 (+1.36 dB) | 0.925 | 3.56 |
+| `roar.mp3` | 0.2774 | 0.3362 | ×1.212 (+1.67 dB) | 0.954 | 3.44 |
+| `roarBig.mp3` | 0.2523 | 0.3157 | ×1.251 (+1.94 dB) | 0.929 | 3.69 |
 
 The trim is applied in `src/audio.ts` (`crowdGain()`), **only** to roles served by a real recording: a
 role that fell back to the synth bake plays at the untrimmed gain, because the synth buffer was already
@@ -80,7 +80,7 @@ level, so their only trim is the ×1.05 the MP3 + reduced-rate decode costs them
 5. beds are decimated to 22.05 kHz (`decodeAudioData` in the game resamples to 24 kHz and the browser
    band-limited resamples it back up — the crowd has nothing above ~4 kHz, so this is transparent and
    halves the RAM);
-6. `libmp3lame`: beds 64 kbps mono, reactions 96 kbps mono. Total **236,825 bytes (231 KB)** for the
+6. `libmp3lame`: beds 64 kbps mono, reactions 96 kbps mono. Total **279,143 bytes (273 KB)** for the
    six files, + 7 KB of `crowd.json` manifest.
 
 ## Loop seams (measured on the DECODED buffer, i.e. what the game actually loops)

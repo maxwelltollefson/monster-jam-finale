@@ -184,6 +184,10 @@ export interface AudioDebug extends UnlockDebug {
   swellGain: number;
   crowdInterest: number;
   crowdBoost: number;
+  /** The bed cross-fade state: total amplitude, murmur->swell angle (rad) and the run gate. */
+  bedAmp: number;
+  bedAngle: number;
+  bedRun: number;
   /** Seconds airborne right now, at the last update. */
   airTime: number;
   /** Suspension: the biggest compression velocity (in/s) and the closest approach to the stop (in). */
@@ -362,6 +366,94 @@ const CROWD_TIERS: Array<{ tier: number; buf: 'roar' | 'roarBig'; gain: number; 
 
 /** How fast the engine comes back after a crowd duck (s) — the roar decays over ~1 s. */
 const CROWD_DUCK_TAU = 1.1;
+
+/**
+ * THE SHAPE OF A CROWD REACTION — a per-voice gain envelope, on the recording itself.
+ *
+ * A file is not a reaction. A real crowd SURGES (a gasp is quick, a roar swells over a couple of
+ * hundred ms), holds, and then FALLS AWAY as the noise dies into the bowl. The six recordings are
+ * windows of CONTINUOUS crowd, so they have no rise and no fall of their own: played flat, `roar`
+ * and `roarBig` were at full level on their first sample (measured t50 = 10 ms) and simply stopped
+ * at the end of the window (roarBig held its peak level to +2.5 s and was gone 0.6 s later) —
+ * which is exactly what "it sounds like a clip being triggered" is.
+ *
+ * So the shape is the graph's, applied to the voice's own GainNode (2 nodes per voice, no new
+ * node, no per-frame work: the whole envelope is three AudioParam events scheduled at voice start):
+ *
+ *   t+0                        -> 0                    (starts from digital silence: no first-sample step)
+ *   t+0.34*atk                 -> 0.62 * peak          (the surge: most of the way up, fast)
+ *   t+atk                      -> peak                 (eases into the top instead of hitting it)
+ *   ... hold ...
+ *   t+dur-rel                  -> peak                 (anchored: the fall starts from the peak)
+ *   t+dur                      -> peak * 0.004         (exponential release, -48 dB: 6 dB per 0.40 s)
+ *   t+dur+0.02                 -> 0                    (exact zero before the source stops)
+ *
+ * `atk` and `rel` are sized per role from what the RECORDING's own onset does (measured in 5 ms
+ * RMS frames — see NOTES.md):
+ *
+ *   role      own onset (t50/t90)   atk     rel     what the envelope adds
+ *   gasp      370 / 450 ms          0.045   0.55    the gasp already rises; just kills the edge
+ *   ohhh      200 / 290 ms          0.080   0.75    ditto — the sigh decays on its own
+ *   roar       10 /  60 ms          0.220   1.90    supplies the whole rise + a 1.9 s fall-away
+ *   roarBig     0 / 250 ms          0.320   1.90    ditto, slower, for the big one
+ *
+ * The release is the reason the two roar clips were RE-CUT longer (roar 2.45 -> 4.90 s, roarBig
+ * 3.45 -> 5.35 s, CREDITS.md): an envelope takes energy out of a clip, and the reaction has to keep
+ * the RMS the tier table was tuned against — the sustain pays for the attack and the tail.
+ *
+ * The SYNTH buffers in audioWorld.ts get none of this: they are baked with their own attack and
+ * decay (bakeRoar rises over 280 ms), so the fallback path is left exactly as it was measured.
+ */
+interface CrowdVoiceEnv {
+  /** Seconds to the peak (the surge). */
+  atk: number;
+  /** Seconds of release, ending at the clip's last sample. */
+  rel: number;
+}
+const CROWD_VOICE_ENV: { [k: string]: CrowdVoiceEnv } = {
+  gasp:    { atk: 0.045, rel: 0.55 },
+  ohhh:    { atk: 0.080, rel: 0.75 },
+  roar:    { atk: 0.220, rel: 1.90 },
+  roarBig: { atk: 0.320, rel: 1.90 },
+};
+/** Attack knee: the share of the peak reached at ENV_ATK_KNEE of the attack time (the surge). */
+const ENV_ATK_FRAC = 0.62;
+const ENV_ATK_KNEE = 0.34;
+/** The release's floor as a share of the peak (-48 dB), then a 20 ms ramp to exactly zero. */
+const ENV_REL_FLOOR = 0.004;
+
+/**
+ * THE CROWD BEDS: one fader pair, equal power, plus a run gate.
+ *
+ * The two looping recordings are two views of the same room — `murmur` (the ambient bed under a
+ * run) and `swell` (the interested crowd) — so a transition between them is a CROSS-FADE, not two
+ * independent faders. The pair is therefore computed as a total amplitude and a cross-fade ANGLE
+ * (murmur = A cos θ, swell = A sin θ, so murmur² + swell² = A² at every instant), and both are
+ * smoothed with ONE time constant: moving θ travels a constant-power arc. The old shape smoothed
+ * the two gains separately with 0.42 s and 0.30 s, which sums to a bump at every transition
+ * instead of a cross-fade.
+ *
+ * The steady states are unchanged: at cruise the swing is 0, so θ = 0 and the murmur plays at the
+ * same 0.120 * crowdTarget it always did; with the room up, the swell takes its share of the arc
+ * (0.135 * swellTarget) exactly as before. The measured bed levels (crowd beds alone -27.06 dBFS,
+ * 10.8 dB under the engine) and the tier table do not move.
+ *
+ * `bedRun` is the run gate: 0 in the menu, 1 while a run is live, ramped LINEARLY in the gain
+ * (BED_IN_S up when the run goes green, BED_OUT_S down when it ends / the menu returns), so the
+ * crowd arrives and leaves as a fade and never steps. A page resume re-arms it (restoreAfterShow),
+ * so the crowd fades back in after a pause too, not just the master's 60 ms un-park.
+ */
+/** The gain param's own follower time constant — it tracks the shaped state, it is not the fade. */
+const BED_GAIN_TC = 0.08;
+/** The crowd arrives over this (s) when the run goes green. */
+const BED_IN_S = 1.1;
+/** ...and goes away over this (s) when the run ends or the menu returns. */
+const BED_OUT_S = 1.8;
+/** The bed state's own time constant: the murmur <-> swell cross-fade (settles in 3 x = 1.26 s). */
+const BED_MOVE_TC = 0.42;
+/** The two beds' gains at the engine bus (the levels the last pass measured). */
+const BED_MURMUR_GAIN = 0.120;
+const BED_SWELL_GAIN = 0.135;
 
 // ------------------------------------------------------------------ camera mixes ---
 
@@ -659,6 +751,15 @@ export class EngineAudio {
   private murmurGain!: GainNode;
   private swellSrc!: AudioBufferSourceNode;
   private swellGain!: GainNode;
+  /**
+   * The bed state, shaped as one fader pair (see BED_MOVE_TC): `bedAmp` is the total amplitude of
+   * the two beds and `bedAngle` the equal-power cross-fade angle between them (0 = murmur alone,
+   * pi/2 = swell alone), so murmur^2 + swell^2 = bedAmp^2 at every instant of a transition.
+   */
+  private bedAmp = 0;
+  private bedAngle = 0;
+  /** Run gate on the crowd beds: 0 in the menu, 1 while a run is live, ramped in the gain. */
+  private bedRun = 0;
   /** Tyre surface layer: rolling/scrub hiss + the loose-dirt spray loop. */
   private tyreSrc!: AudioBufferSourceNode;
   private hissBp!: BiquadFilterNode;
@@ -861,6 +962,19 @@ export class EngineAudio {
     // Fade back in over HIDE_FADE_S. Scheduled at ctx.currentTime, which was frozen while
     // suspended, so the ramp starts exactly where the audio clock restarts: no step, no click.
     this.rampMaster(this.masterTarget(), HIDE_FADE_S);
+    // ...and the CROWD comes back with a fade of its own instead of just the master's 60 ms
+    // un-park: the bed gate is re-armed from 0, so a run that was live when the page went away
+    // swells back in over BED_IN_S (a stadium does not restart on a click). The gains are dropped
+    // on the audio thread first, over 0.25 s, so the ramp down cannot step either — the next
+    // update() frame then follows the bed gate up.
+    this.bedRun = 0;
+    if (this.bedBuilt && this.graphCtx) {
+      const t = this.graphCtx.currentTime;
+      try {
+        this.murmurGain.gain.setTargetAtTime(0, t, 0.25);
+        this.swellGain.gain.setTargetAtTime(0, t, 0.25);
+      } catch { /* the beds may not be wired yet */ }
+    }
   }
 
   /** The master gain the mix belongs at: 0 while muted, the folded MASTER_GAIN otherwise. */
@@ -2097,6 +2211,12 @@ export class EngineAudio {
    * The envelope, the formant glide and the internal chorus are all inside the buffer, so a
    * reaction costs two transient nodes and zero AudioParam automation — which is also why two
    * overlapping reactions can never fight over a parameter (no pumping).
+   *
+   * EXCEPT the REAL crowd recordings, which have no shape of their own: `CROWD_VOICE_ENV` puts
+   * the rise and the fall-away on the voice's OWN gain node (the same 2 nodes — the envelope is
+   * three AudioParam events scheduled once at voice start, so there is still no per-frame work and
+   * two overlapping reactions still never touch each other's parameter). The synth buffers keep
+   * their baked envelope untouched.
    */
   private worldVoice(kind: keyof WorldBank, gain: number, when = 0, rate = 1): boolean {
     const ctx = this.graphCtx;
@@ -2105,15 +2225,30 @@ export class EngineAudio {
     const buf = this.worldBuffer(kind);
     if (!buf) return false;
     const t = ctx.currentTime + when;
+    const peak = this.crowdGain(kind as string, gain);
+    const dur = buf.duration / Math.max(0.25, rate);
     const src = ctx.createBufferSource();
     src.buffer = buf;
     src.playbackRate.value = rate;
     const g = ctx.createGain();
-    g.gain.value = this.crowdGain(kind as string, gain);
+    const env = this.crowdReal[kind as string] ? CROWD_VOICE_ENV[kind as string] : undefined;
+    if (env && dur > env.atk + 0.12) {
+      const gn = g.gain;
+      const knee = ENV_ATK_KNEE * env.atk;
+      const relFrom = Math.max(env.atk + 0.02, dur - env.rel);
+      gn.setValueAtTime(0, t);                                        // from digital silence
+      gn.linearRampToValueAtTime(peak * ENV_ATK_FRAC, t + knee);       // the surge
+      gn.linearRampToValueAtTime(peak, t + env.atk);                   // eases into the top
+      gn.setValueAtTime(peak, t + relFrom);                            // anchored: hold, then fall
+      gn.exponentialRampToValueAtTime(peak * ENV_REL_FLOOR, t + dur);  // the release, -48 dB
+      gn.linearRampToValueAtTime(0, t + dur + 0.02);                   // ...and an exact zero
+    } else {
+      g.gain.value = peak;
+    }
     src.connect(g);
     g.connect(this.engBus);
     src.start(t);
-    src.stop(t + buf.duration / Math.max(0.25, rate) + 0.04);
+    src.stop(t + dur + 0.04);
     this.dispose(src, g);
     this.worldVoices++;
     return true;
@@ -2264,10 +2399,35 @@ export class EngineAudio {
     );
     this.swellTarget = runOn * clamp01(0.55 * airNorm + 0.75 * this.crowdBoost);
     if (this.bedBuilt) {
-      // two to three setTargetAtTime calls a frame, 0.35-0.6 s time constants: a slow envelope
-      const tc = this.runLive ? 0.42 : 0.65;
-      this.murmurGain.gain.setTargetAtTime(this.crowdGain('murmur', 0.120) * this.crowdTarget, t, tc);
-      this.swellGain.gain.setTargetAtTime(this.crowdGain('swell', 0.135) * this.swellTarget, t, 0.30);
+      // ---- the two beds are ONE fader pair: an equal-power cross-fade under ONE run gate ----
+      // The LEVELS are the room's own interest — NOT gated by the run: the run gate (`bedRun`,
+      // below) is what takes the crowd away, so the fade keeps its shape instead of inheriting
+      // whatever the interest happens to be doing when the clock runs out (the end-of-run bump
+      // must not raise the beds while they leave, hence the gated boost). While the run is live
+      // these are exactly the two amplitudes the last pass measured — 0.120 * crowdTarget and
+      // 0.135 * swellTarget — decomposed into a total amplitude A and a cross-fade ANGLE, so
+      // murmur^2 + swell^2 = A^2 at every instant. One time constant moves both.
+      const boost = this.runLive ? this.crowdBoost : 0;
+      const mA = BED_MURMUR_GAIN * clamp01(
+        0.26 + 0.30 * clamp01(sp / 22) + 0.40 * airNorm + 0.75 * boost);
+      const sA = BED_SWELL_GAIN * clamp01(0.55 * airNorm + 0.75 * boost);
+      const ampT = Math.sqrt(mA * mA + sA * sA);
+      const angT = ampT > 1e-6 ? Math.atan2(sA, mA) : 0;
+      const k = dt > 0 ? 1 - Math.exp(-dt / BED_MOVE_TC) : 0;
+      this.bedAmp += (ampT - this.bedAmp) * k;
+      this.bedAngle += (angT - this.bedAngle) * k;
+      // the run gate: a LINEAR fade of the gain (no hard on/off at the green light, at the end of
+      // the run, or at the menu) — up over BED_IN_S, down over BED_OUT_S
+      const runT = this.runLive ? 1 : 0;
+      const step = dt / (runT > this.bedRun ? BED_IN_S : BED_OUT_S);
+      this.bedRun = runT > this.bedRun
+        ? Math.min(runT, this.bedRun + step)
+        : Math.max(runT, this.bedRun - step);
+      const a = this.bedRun * this.bedAmp;
+      this.murmurGain.gain.setTargetAtTime(
+        this.crowdGain('murmur', a * Math.cos(this.bedAngle)), t, BED_GAIN_TC);
+      this.swellGain.gain.setTargetAtTime(
+        this.crowdGain('swell', a * Math.sin(this.bedAngle)), t, BED_GAIN_TC);
       // the murmur bed breathes a little with the truck's speed (a stadium leans in)
       this.murmurSrc.playbackRate.setTargetAtTime(0.94 + 0.10 * clamp01(sp / 25) + 0.12 * this.crowdBoost, t, 0.6);
     }
@@ -2830,6 +2990,9 @@ export class EngineAudio {
       swellGain: this.swellGain ? this.swellGain.gain.value : 0,
       crowdInterest: this.crowdTarget,
       crowdBoost: this.crowdBoost,
+      bedAmp: this.bedAmp,
+      bedAngle: this.bedAngle,
+      bedRun: this.bedRun,
       airTime: this.airT,
       compInPerS: this.lastCompIn,
       nearStopIn: this.lastBottomIn,

@@ -835,3 +835,198 @@ still 0). **0 AudioContexts before a trusted gesture** (`built: false`, `nodes: 
   160 Hz.
 * **The engine's −16.2 dBFS WOT bed is the reference, not the reaction buffer's peak.** Everything in
   §3 is reported as dB *against the engine bed* for that reason.
+
+# The crowd fades in and out now (envelopes on the voices, a cross-fade on the beds)
+
+Player feedback: *"Can you make it fade in and out instead of just playing the crowd noise clip so
+it's more realistic."* Both halves of that were true and measurable: the six recordings are windows of
+**continuous** crowd, so `roar` / `roarBig` were at full level on their **first sample** and simply
+stopped at the end of the window — the graph had no envelope of its own, and the beds were two
+independent faders (0.42 s / 0.30 s) rather than a cross-fade.
+
+## 1. The envelope lives on the voice's own GainNode (no new node, no per-frame work)
+
+`worldVoice()` in `src/audio.ts` already builds `BufferSource → Gain → engBus` per one-shot. The
+shape is now scheduled on that same gain with **five AudioParam events at voice start**:
+
+```
+t+0             -> 0                (from digital silence: no first-sample step)
+t+0.34*atk      -> 0.62 * peak      (the surge: most of the way up, fast)
+t+atk           -> peak             (eases into the top instead of hitting it)
+t+dur-rel       -> peak             (anchored: the hold, then the fall starts from the peak)
+t+dur           -> peak * 0.004     (exponential release, -48 dB; 6 dB per 0.40 s)
+t+dur+0.02      -> 0                (exact zero before the source stops)
+```
+
+`dur` is the buffer's own length in audio time (`buf.duration / playbackRate`), so the release always
+ends on the clip's last sample whatever the +-6 % rate jitter does. Still **2 transient nodes** per
+reaction, no per-frame allocation, and two overlapping reactions still never touch the same
+AudioParam. `CROWD_VOICE_ENV` holds one row per role:
+
+| role | the recording's OWN onset (t50 / t90) | atk | rel | what the envelope adds |
+|---|---|---|---|---|
+| gasp | 370 / 450 ms | 0.045 s | 0.55 s | the gasp already rises; this only kills the edge |
+| ohhh | 200 / 290 ms | 0.080 s | 0.75 s | same — the sigh decays on its own |
+| roar | **10 / 60 ms** | 0.220 s | 1.90 s | supplies the whole rise **and** a 1.9 s fall-away |
+| roarBig | **0 / 250 ms** | 0.320 s | 1.90 s | same, slower, for the big one |
+
+**Only the real recordings get it.** The synth buffers in `audioWorld.ts` are baked with their own
+attack and decay (`bakeRoar` rises over 280 ms), so `worldVoice` checks `crowdReal[kind]` and leaves
+the fallback exactly as it was measured (verified: the synth tier table is *identical* before and
+after this change, §6).
+
+## 2. The two roar clips were re-cut longer to pay for the envelope
+
+An envelope takes energy out of a clip (the attack eats the start, the tail is below the peak) and the
+tier table is tuned to the reaction's **RMS against the engine bed**, so the sustain has to be longer
+by exactly what the shape removes. Same recording, same moment, longer window:
+
+| file | cut | length | bytes | why |
+|---|---|---|---|---|
+| `roar.mp3` | 52.25-56.40 s | 2.45 -> **4.15 s** | 30,137 -> 50,512 | 0.22 s attack + 2.03 s sustain + 1.90 s release |
+| `roarBig.mp3` | 59.75-65.05 s | 3.45 -> **5.30 s** | 42,362 -> 64,305 | 0.32 s attack + 3.08 s sustain + 1.90 s release |
+
+The bake's own fade-out for those two drops to **60 ms** (a fade to a hard zero, no click) because the
+release is the graph's now — a 750 ms bake fade on top of a 1.9 s envelope fade double-fades the tail.
+Cost: the crowd audio goes 236,825 -> **279,143 bytes (273 KB)**, still one small part of the bundle.
+
+**The length was chosen by density, not by ear** (`scratch/crowd/scan_windows.py`): the metric that has
+to match is `window_rms(clip x envelope, 3.6 s) / active_rms(clip)` — i.e. the loudness the mix gets
+*per unit of trim*, because `crowd.json`'s trim is `target active RMS / decoded active RMS`, so a
+window whose loud part is less dense needs a bigger trim and lands in the master soft-knee, measuring
+quieter than the model predicts. The shipped pair measures **0.8349 (roar) vs the old 0.8245** and
+**0.9779 (roarBig) vs the old 0.9788**.
+
+## 3. Measured: the envelope, before and after (dry, one-shot alone, 25 ms RMS frames)
+
+`render(one voice) − render(no voice)`, engine + beds + reverb + tyre loops disconnected (the harness
+cuts `verbIn` and the world loops, or the -36 dBFS bowl tail hides the end of a roar). `early` is the
+level 25/50/100/200/300 ms after the onset against the level 400 ms in; `rel` is the level at
++0.25/+0.5/+1.0/+2.0 s **after the envelope peak**; `len30` is the last frame at -30 dB of the peak;
+`head`/`tail` are the worst sample-to-sample step in the first/last 60 ms against the signal's own p99
+step (the click test).
+
+| role (gain) | | peak env | t50 / t90 | early: 25/50/100/200 ms | rel: +0.25/+0.5/+1.0/+2.0 s | len30 | head / tail step |
+|---|---|---|---|---|---|---|---|
+| **roar** (0.66) | before | -11.71 | 13 / 25 ms | -0.3 / +0.3 / +0.4 / +0.3 dB | -1.4 / -2.3 / clip gone | 2.45 s clip | 1.25x / 0.99x p99 |
+| | after | -12.61 | 63 / 188 ms | -14.2 / -8.0 / -2.9 / -0.2 dB | -2.0 / -4.2 / -14.2 / -42.2 | 3.41 s | **0.38x / 0.01x** |
+| **roarBig** (0.82) | before | -9.30 | 13 / 88 ms | -1.3 / -1.3 / -0.6 / -0.6 dB | clip gone at +0.25 s | 3.45 s clip | 1.00x / **1.31x** p99 |
+| | after | -10.12 | 100 / 263 ms | -18.8 / -12.7 / -5.7 / -2.8 dB | -4.6 / -8.3 / -24.6 / -44.6 | 4.40 s | **0.28x / 0.02x** |
+| **gasp** (0.42) | before | -13.38 | 213 / 225 ms | -31.4 / -30.2 / -26.6 / -6.8 dB | -3.7 / -11.6 / -32.6 | 1.25 s | 0.05x / 0.06x |
+| | after | -13.38 | 213 / 225 ms | (the recording's own rise dominates) | -3.8 / -11.6 / -72.3 | 0.95 s | 0.05x / 0.05x |
+| **ohhh** (0.42) | before | -15.50 | 50 / 138 ms | -10.8 / -5.7 / -4.4 / -0.8 dB | -0.9 / -2.2 / -13.4 | 1.39 s | 0.47x / 0.01x |
+| | after | -15.50 | 50 / 138 ms | same | -0.9 / -2.2 / -20.2 | 1.24 s | 0.47x / 0.01x |
+
+Read it as: the two roar clips used to arrive at full level inside **10-25 ms** with a step **1.0-1.25x
+the signal's own p99** (a click) and to be *gone* 0.25-1.0 s after their loudest moment; they now rise
+over 63-100 ms to 50 % and 188-263 ms to 90 %, hold, and fall **-2 / -4 / -14 / -42 dB** over two
+seconds with the boundary step at **0.28-0.38x p99** at the start and **0.01-0.02x** at the end. The
+gasp and the ohhh were already shaped by the recordings themselves (370 / 200 ms rises) — the envelope
+there is only an edge guard, and their measured onsets are unchanged.
+
+Per tier (same isolation, the tier's own buffer and gain — the numbers a player triggers):
+
+| move | peak env | t50 / t90 | rel +0.25/+0.5/+1.0/+2.0 s | len30 | head / tail step |
+|---|---|---|---|---|---|
+| wheelie (roar 0.42) | -16.56 | 63 / 125 ms | -2.1 / -5.4 / -15.8 / -44.2 | 3.34 s | 0.38x / 0.01x |
+| huge_air (roar 0.66) | -12.68 | 63 / 200 ms | -2.2 / -2.8 / -12.9 / -41.7 | 3.51 s | 0.40x / 0.01x |
+| monster_air (roarBig 0.80) | -10.44 | 113 / 250 ms | -5.7 / -9.6 / -25.8 / -48.3 | 4.31 s | 0.28x / 0.02x |
+| backflip (roarBig 0.82) | -10.21 | 100 / 250 ms | -3.3 / -5.5 / -19.4 / -45.6 | 4.66 s | 0.29x / 0.02x |
+| double_backflip (3 voices) | -7.72 | 188 / 388 ms | -7.9 / -13.7 / -27.9 / -54.8 | 4.41 s | 0.24x / 0.03x |
+
+## 4. The beds: one equal-power fader pair under one run gate
+
+The two looping recordings are two views of the same room, so the pair is now computed as a **total
+amplitude A and a cross-fade angle** — `murmur = A cos θ`, `swell = A sin θ`, so `murmur² + swell² = A²`
+at every instant — and **one** time constant (`BED_MOVE_TC` 0.42 s, settles in 1.26 s) moves both. The
+old shape smoothed the two gains separately (0.42 s and 0.30 s), which sums to a bump at every
+transition instead of a cross-fade. The steady states are **unchanged**: at cruise θ = 0 and the murmur
+plays at the same `0.120 * crowdTarget`; with the room up, the swell takes its share of the arc
+(`0.135 * swellTarget`) exactly as before, so the tier table and the bed levels do not move.
+
+The **run gate** (`bedRun`) is separate and linear in the gain: 0 in the menu, up over `BED_IN_S`
+1.1 s when the run goes green, down over `BED_OUT_S` 1.8 s when the run ends or the menu returns. The
+level targets are *not* gated by the run (and the end-of-run `crowdBump` is masked out of them) so the
+fade keeps its shape instead of inheriting whatever the interest is doing when the clock runs out. A
+page resume re-arms the gate (`restoreAfterShow`), so the crowd fades back in over 1.1 s after a pause
+instead of only the master's 60 ms un-park.
+
+Measured (murmur and swell rendered separately over one timeline: countdown 0-1.0 s, green at 1.0 s, a
+backflip credited at 3.0 s, the run ended at 7.0 s; everything else muted, dBFS):
+
+| t (s) | 0.0-0.8 | 1.0 | 1.2 | 1.4 | 1.6 | 1.8 | 2.0 | 2.8 | 3.0 | 3.2 | 3.4 | 3.6 | 4.2 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| murmur | **-180** | -61.7 | -50.2 | -43.8 | -40.6 | -38.9 | -37.8 | -38.4 | -36.9 | -34.9 | -33.4 | -33.0 | -35.0 |
+| swell | **-180** | -88.7 | -69.2 | -59.1 | -57.9 | -56.8 | -56.1 | -72.3 | -56.4 | -43.9 | -41.8 | -41.8 | -36.9 |
+
+| t (s) | 5.2 | 6.0 | 6.8 | 7.0 | 7.4 | 7.8 | 8.2 | 8.6 | 9.0 | 9.2 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| murmur | -36.4 | -37.6 | -39.3 | -37.7 | -39.4 | -42.8 | -47.0 | -56.1 | -90.2 | **-180** |
+
+* **countdown**: digital silence (-180 dBFS), no bed at all;
+* **run start**: the murmur comes up from silence to its cruise level over ~1.0-1.1 s (a fade, not a
+  step: -61.7 -> -37.8 dBFS);
+* **murmur <-> swell**: the swell rises -72 -> -36.9 dBFS over 1.2 s as the room comes up and falls
+  back -36.9 -> -69 dBFS over the next 1.6 s; the pair's power sum has no dip or bump (it is the power
+  sum by construction) and the murmur's own level moves with the interest, not against it;
+* **run end**: the whole crowd leaves over ~1.8 s (-37.7 -> -90 dBFS, silent at 9.2 s).
+
+## 5. The tier table did not move (4 RNG seeds, same harness, like-for-like)
+
+The reaction's own RNG (`playbackRate` jitter 0.94-1.06) moves a single run by +-0.3 dB, so both sides
+of this comparison were measured with the **same seeded `Math.random`** and the after-state was
+averaged over four seeds (12345 / 7 / 99 / 2026):
+
+| move | reaction RMS vs engine bed, before | after (4-seed mean) | delta |
+|---|---|---|---|
+| wheelie | -3.66 dB | -3.93 dB | **-0.27** |
+| huge_air | -0.04 dB | +0.20 dB | **+0.24** |
+| monster_air | +2.80 dB | +2.74 dB | **-0.06** |
+| backflip | +2.82 dB | +2.98 dB | **+0.16** |
+| double_backflip | +4.73 dB | +4.81 dB | **+0.08** |
+
+Engine bed **-16.25 dBFS** (unchanged), engine + crowd beds -15.90 (unchanged), the harness's
+bed+tyre+wind window -27.06 (unchanged), **full-mix peaks 0.8778 / 0.9109 / 0.9505 / 0.9251 / 0.9571
+with 0 clipped samples**, and the worst case (rev limiter + double backflip) **0.9675, 0 clipped** —
+the master soft-knee ceiling is 0.97.
+
+## 6. The synth fallback is the same path (measured, not assumed)
+
+The envelope is applied **only** when `crowdReal[kind]` exists, so the synthesised buffers keep their
+baked attack and decay. Proved by A/B against `git show 63bfb9b:src/audio.ts` swapped back in
+temporarily, the crowd blocked over CDP (`*audio/crowd*`), same seed:
+
+| move | pre-change audio.ts + synth | this build + synth |
+|---|---|---|
+| wheelie | -22.13 | **-22.13** |
+| huge_air | -18.11 | **-18.11** |
+| monster_air | -16.39 | **-16.39** |
+| backflip | -15.90 | **-15.90** |
+| double_backflip | -14.10 | **-14.10** |
+
+...and the fallback still plays, with **0 console errors**: `crowdSamples` =
+`no crowd recordings decoded (roarBig.mp3: Failed to fetch)`, the beds bake from the synth, and the
+reaction keeps the synth's own shape (t50 100 ms, t90 288 ms, a -16 dB tail at +2 s).
+
+## 7. Traps found in this pass
+
+* **`crowdSamples: false` does NOT stop the crowd fetch.** `buildGraph()` fires `ensureCrowdSamples()`
+  (fire-and-forget) on every graph build, and `prepareOffline`'s option only decides whether it
+  **awaits** it — so a "synth" render can play the real recordings if the decode wins the race. The
+  last pass's synth table was measured that way (its rows sit ~2 dB above the true synth path and the
+  render reads `crowd:skipped`). **Block the URL (`Network.setBlockedURLs`) or pass a dead
+  `crowdBaseUrl` to measure the fallback** — then the numbers repeat exactly.
+* **The beds are not wired when `renderPlan`'s mute options run.** They are created on the first
+  countdown frame, so `E.murmurGain.disconnect()` in a harness is a no-op unless the harness builds
+  them first (`E.buildCrowdBed(ctx)`) — an "isolated bed" curve that silently measures the murmur.
+* **The bed level is 8 dB below what the tier harness reports for "crowd alone".** That window is
+  bed + tyre hiss + wind (-27.06 dBFS); the murmur by itself is **-35.0 dBFS**. Cut `verbIn` and the
+  world loops in the harness when measuring the crowd, or the floor hides everything (the bowl's
+  -36 dBFS tail swallowed the end of every roar).
+* **An envelope costs energy, so an "unchanged level" needs a longer clip, not a bigger gain.** A
+  makeup gain would raise the peak (the double backflip's one-shot already peaks at -0.19 dBFS); the
+  sustain is what pays for the attack and the tail. Measure candidate lengths with the *trim's own*
+  definition (`window_rms / active_rms`), not with dBFS.
+* **Don't size the release from the clip's loudest frame.** A 25 ms RMS frame on noise moves +-1.5 dB,
+  so the "peak" lands wherever the crowd happened to shout; the attack is the time to 50 %/90 % of the
+  level 400 ms in, and the release is measured from the *designed* release start.

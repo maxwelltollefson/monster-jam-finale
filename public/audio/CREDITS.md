@@ -7,7 +7,7 @@
 | `engine-worklet.js` | AudioWorklet firing-order combustion-pulse engine — blown, cammed big-block: race-cam idle chop + misfires, event-driven exhaust pops/crackle, rpm-tracking header formants, soft bouncing fuel-cut rev limiter (mono, mixed by the page) | MIT (this project) |
 | `samples/band-*.wav` | five looping rpm-band cuts of **real** big-block / monster-truck / supercharged V8 exhaust, 1.5–1.7 s each, mono 16-bit 44.1 kHz, 708 KB total | **CC0 1.0** (source recordings, see the table below) |
 | `samples/bank.json` | the bank manifest: per-band `refRpm` (the rpm that band plays at playbackRate 1.0) + the measured loop/spectral stats the bake produced | MIT (this project) |
-| `crowd/*.mp3` | six **real** crowd recordings — `murmur`, `swell` (the two looping beds), `gasp`, `ohhh`, `roar`, `roarBig` — mono MP3, 24 kHz-decoded, 236,825 bytes total | **CC0 1.0** (see `crowd/CREDITS.md`) |
+| `crowd/*.mp3` | six **real** crowd recordings — `murmur`, `swell` (the two looping beds), `gasp`, `ohhh`, `roar`, `roarBig` — mono MP3, 24 kHz-decoded, 279,143 bytes total | **CC0 1.0** (see `crowd/CREDITS.md`) |
 | `crowd/crowd.json` | the crowd manifest: per-role file, level trim, and the measured RMS / crest / band / loop-seam stats | MIT (this project) |
 | `crowd/CREDITS.md` | the crowd's provenance: author, source URL, licence, the exact cut and every edit per file | — |
 | `CREDITS.md` | this file — provenance, licences, design notes | — |
@@ -383,14 +383,14 @@ The full provenance (author, source URL, the exact cut, every edit, the measured
 | `crowd/swell.mp3` | "the crowd is interested" bed (loops) | *AF Crowd Cheer Clapping LOOP* | mglennsound | CC0 1.0 |
 | `crowd/gasp.mp3` | collective gasp | *Crowd shock* | deleted_user_2104797 | CC0 1.0 |
 | `crowd/ohhh.mp3` | the deflated "ohhh" | *crowd `oh - - disappointed* | mrrap4food | CC0 1.0 |
-| `crowd/roar.mp3` | the house off its seats, 2.45 s | *R08-24-Large Crowd Screaming and Whistling* | craigsmith | CC0 1.0 |
-| `crowd/roarBig.mp3` | the big one, 3.45 s | *R08-24-Large Crowd Screaming and Whistling* (loudest sustained moment) | craigsmith | CC0 1.0 |
+| `crowd/roar.mp3` | the house off its seats, 4.15 s (the 1.9 s tail is the graph's envelope) | *R08-24-Large Crowd Screaming and Whistling* | craigsmith | CC0 1.0 |
+| `crowd/roarBig.mp3` | the big one, 5.30 s (the 1.9 s tail is the graph's envelope) | *R08-24-Large Crowd Screaming and Whistling* (loudest sustained moment) | craigsmith | CC0 1.0 |
 
 All six are Freesound sounds whose own sound page was read (licence line) when the file was
 downloaded: **CC0 1.0 Universal** — no attribution required, no share-alike. Sources:
 `freesound.org/s/829454`, `/s/678542`, `/s/324898`, `/s/619007`, `/s/480725`.
 
-**Cost: 236,825 bytes (231 KB) of audio + 7 KB of manifest** — mono MP3, beds at 22.05 kHz / 64 kbps
+**Cost: 279,143 bytes (273 KB) of audio + 7 KB of manifest** — mono MP3, beds at 22.05 kHz / 64 kbps
 (decoded at 24 kHz, so 24 s of crowd is ~2.3 MB of RAM instead of ~4.6 MB), the four reactions at
 44.1 kHz / 96 kbps. Measured in the shipped graph, the whole change is **+0.3 dB** on the bed and
 **0 clips**: every measured crowd-vs-engine relationship is unchanged (see `NOTES.md` §"The crowd is
