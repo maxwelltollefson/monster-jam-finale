@@ -971,16 +971,40 @@ export function sanitizeTuning(t: Partial<TruckTuning>): TruckTuning {
  *
  * THE SHAPE NOW: peak at 12 % slip — a 66 in BKT on loose dry dirt peaks late — then it decays
  * like a real tyre past its peak: μ 0.755 at 0 slip, 1.05 at 12 %, 0.687 at 22 %, 0.617 at 40 %,
- * 0.578 at 80 %, 0.565 at the tail (slip ≥ 160 %).
- * MEASURED on it (5 launches, `launchseries.js`): 0-28 1.84-2.04 s (mean 1.94), 0-45 4.02-4.73 s,
- * 1→2 2.70-2.74 s, 5 s 43.8-52.8 mph, and the forward g is 0.5-0.75 g in 0.25 s windows instead
- * of 1.35 g bursts. Part throttle 20/30/50/80 % is 24.6/30.0/30.4/28.6 mph (was 24.7/33.0/33.8/
- * 30.5) — still flat past 30 % pedal, which is the converter, not this curve.
- * THE PRICE: from a DEAD STOP the truck can now only start on a slope of tan⁻¹(0.565) = 29.4°
- * instead of 41.8° (the tail is what a standstill launches on). The arena's own ramp faces are
- * 50° (measured on Glendale A/B: 2.13 m in 3 m) and were never startable anyway — they need
- * momentum — and the natural terrain is 98 % under 5°.
+ * 0.578 at 80 %, 0.565 at 170 % — AND THEN THE DIG-IN TAIL, 0.84 from 300 % slip out (Jolt clamps
+ * at the last point, so a wheel spinning at v = 0 reads the 0.84 plateau).
  *
+ * WHY THE TAIL IS DEEP AND LATE — measured, not guessed (`scratch/mj/curvetune2/`, 120 Hz,
+ * slipMap(): the launch recorded against the CONTACT-PATCH slip the curve is actually evaluated on,
+ * μ read back as the wheel's own |longitudinal Λ| / |suspension Λ|):
+ *   a moving launch rides slip 0.6-2.5 for 72 % of its wheel-samples (slip < 0.08 11 %,
+ *   0.08-0.18 11 %, 0.18-0.31 3 %, 0.31-0.6 11 %, 0.6-1.2 28 %, > 1.2 37 %), so the PLATEAU IS THE
+ *   LAUNCH FRICTION. Plateau μ at a 80 % breakpoint, 5 launches each, same page: 0.40 → 2.43 s,
+ *   0.565 → 1.93 s, 0.65 → 1.59, 0.72 → 1.44, 0.78 → 1.47, 0.84 → 1.49-1.53. A 0.84 plateau at
+ *   80 % slip CANNOT hold 0-28 in the 1.9-2.5 s window, and the shoulder is not the lever: at
+ *   plateau 0.84, deepening the 22/40 % shoulder from μ 0.687/0.617 to 0.40/0.32 bought only
+ *   1.53 → 1.62 s (the wheel runs through the dip and sits on the plateau).
+ *   A STANDSTILL is different: v ≈ 0, the slip goes to infinity and the curve's LAST POINT is what
+ *   the tyre reads. That is the only place the tail is used — so raising it costs nothing at the
+ *   launch provided it starts past the slip a moving launch reaches: breakpoint 220 % → 0-28
+ *   1.87 s, 260 % → 1.86 s, 300 % → 1.91 s (control, 0.565 plateau everywhere: 1.92-1.93 s).
+ * MEASURED on the shipped curve (5 launches): 0-28 1.86-1.96 s (mean 1.91), 1→2 2.57-2.60 s,
+ * part throttle 20/30/50/80 % 37.5/39.4/38.7/38.2 mph (flat past 30 % = the converter), front-droop
+ * share over the first 2 s 0.57-0.68. Dead-stop grade: tan⁻¹(0.84) = 40.0° (was 29.4° at the 0.565
+ * plateau; the pre-reshape curve's 0.894 tail was 41.8°). The two curves are one shape: this pass
+ * only moved WHERE the tail starts and how deep it is, never the peak, the shoulder or the lateral
+ * curve — and the last pass's warning stands: the arena's own ramp faces are 50° (measured on
+ * Glendale A/B: 2.13 m in 3 m) and were never startable from a standstill at any of these tails.
+ * WHAT THE TAIL BUYS (interleaved on one page against the 0.565 control): Glendale A45 multi-second
+ * 15-16/20 → 18/20 (mean air 1.95 → 2.42 s, 300°+ runs 4-6 → 4-7), B70 1.41 → 1.71 s mean with
+ * backflip credits 2/20 → 3/12 and 300°+ flights 3/20 → 5/12. NOT recovered: Allegiant's miniflip
+ * is 1.59 s (the control measured 1.26-1.70 across three batches — that line is dominated by
+ * run-to-run variance) against the 1.83-1.88 s the PRE-reshape curve gave it.
+ * THE BUG THIS COST A SWEEP TO FIND: the AI lap on wmt-fargo-2026-racing is the acid test for
+ * WHERE the tail starts, not how deep it is — at a 220 % breakpoint the AI's approach to the ramp
+ * at s ≈ 80 m gains enough bite to be knocked 30 m back down the lane and it laps 23-31 s (one
+ * heat never finished); at 260 %+ it laps 20.78-21.52 s clean, 0 respots, 2/2 checkpoints, all
+ * five heats. Any future change here has to re-run that audit.
  * Lateral (x is in DEGREES — WheelWV feeds RadiansToDegrees(lateral slip angle) in): the old
  * 0.14/0.55/1.20 points were effectively radians, so the tire peaked at 0.14° and sat on a flat
  * 0.80 everywhere real, i.e. it understeered and then washed out. Peak 1.26 at 5°, still 1.12 at
@@ -999,7 +1023,8 @@ export function sanitizeTuning(t: Partial<TruckTuning>): TruckTuning {
  * old sweep, flat through every rollover test.
  */
 const FRICTION_LONGITUDINAL_ORIGINAL: [number, number][] = [
-  [0.00, 0.75], [0.12, 1.45], [0.22, 0.62], [0.40, 0.50], [0.80, 0.44], [1.60, 0.42],
+  [0.00, 0.75], [0.12, 1.45], [0.22, 0.62], [0.40, 0.50], [0.80, 0.44], [1.70, 0.42],
+  [3.00, 0.928], [6.00, 0.928],
 ];
 /**
  * LATERAL FRICTION vs slip angle (degrees) — the base curve (surfaceFrictionScale(surfaceGrip) and
