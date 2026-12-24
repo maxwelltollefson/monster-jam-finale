@@ -29,6 +29,7 @@ import {
   formatValue,
   defaultTuning,
   findPreset,
+  suspensionReadout,
 } from './tuning';
 import type { TruckTuning, TuningKey, TuningStore } from './tuning';
 import { loadDamageEnabled, setDamageEnabledPersisted } from './damage';
@@ -561,12 +562,30 @@ const CSS = `
 }
 `;
 
+/** Styles for the SHOCKS readout (inside the same injected stylesheet). */
+const SHOCKS_CSS = `
+#mj-tune-shocks{margin:10px 0 4px;padding:10px 12px;border-radius:10px;background:rgba(12,16,22,.72);
+  border:1px solid rgba(255,210,63,.18);font-size:11px;line-height:1.35;color:#cfd6e2;}
+#mj-tune-shocks .mj-susp-head{font-weight:700;letter-spacing:.08em;font-size:10px;color:#ffd23f;margin-bottom:6px;}
+#mj-tune-shocks .mj-susp-ref{color:#8b97a8;margin-bottom:8px;font-size:10px;line-height:1.35;}
+#mj-tune-shocks table.mj-susp-table{width:100%;border-collapse:collapse;margin-bottom:6px;}
+#mj-tune-shocks table.mj-susp-table th{font-size:9px;letter-spacing:.1em;color:#8b97a8;text-align:right;
+  padding:0 0 3px;font-weight:600;}
+#mj-tune-shocks table.mj-susp-table td{padding:2px 0;border-top:1px solid rgba(255,255,255,.05);}
+#mj-tune-shocks table.mj-susp-table td:first-child{color:#9fb0c4;}
+#mj-tune-shocks table.mj-susp-table td:not(:first-child){text-align:right;font-variant-numeric:tabular-nums;
+  color:#e8eef7;padding-left:10px;}
+#mj-tune-shocks .mj-susp-line{border-top:1px solid rgba(255,255,255,.06);padding-top:5px;margin-top:5px;
+  color:#9fb0c4;font-size:10px;}
+#mj-tune-shocks .mj-susp-note{color:#7f8b9c;}
+`;
+
 function injectStyle(): void {
   if (typeof document === 'undefined') return;
   if (document.getElementById(TUNING_STYLE_ID)) return;
   const style = document.createElement('style');
   style.id = TUNING_STYLE_ID;
-  style.textContent = CSS;
+  style.textContent = CSS + SHOCKS_CSS;
   (document.head || document.documentElement).appendChild(style);
 }
 
@@ -657,6 +676,94 @@ function buildRow(key: TuningKey): HTMLElement {
   return row;
 }
 
+/** The live SHOCKS readout: what the sliders above actually ADD UP TO, in physical units. */
+let shocksEl: HTMLElement | null = null;
+
+/** The researched reference, shown next to the live numbers so a custom setup has a datum. */
+const REAL_TRUCK_LINE =
+  'Real Monster Jam truck: 25 in front / 30 in rear travel · 336 psi at droop, 544 at ride, 1,481 at full bump '
+  + '· 27.0 / 22.5 kN/m at ride · 0.85 / 0.78 Hz on the 943 kg sprung corner · 0.35 / 0.55 damping ratio '
+  + '(3,536 / 5,556 N·s/m) · bypass 1.00x to 65 %, 1.78x to 85 %, 4.0x after · bump stops 84 % / 80 % '
+  + '· sway bars 88.6 / 70.9 kN·m/rad.';
+
+function fmt(v: number, d = 1): string {
+  return Number.isFinite(v) ? v.toFixed(d) : '—';
+}
+
+/**
+ * Render the SHOCKS readout from `suspensionModel()` (src/truck.ts). This is the consumer the
+ * baseline audit found missing: the model surface existed with nothing displaying it, so the psi /
+ * gas volume / force curve / damper curve were invisible. Now every slider move updates it, and it
+ * shows the CONSEQUENCE of the slider (ride frequency, corner load, damping ratio, travel,
+ * full-bump force) next to the researched reference.
+ */
+function refreshShocks(): void {
+  if (!shocksEl) return;
+  const t = tuningStore.get();
+  const m = suspensionReadout(t);        // the LIVE tuning, not the defaults
+  if (!m) { shocksEl.textContent = 'Suspension model unavailable.'; return; }
+  const f = m.front, r = m.rear;
+  const rows: [string, string, string][] = [
+    ['', 'FRONT', 'REAR'],
+    ['Travel (stroke)', `${fmt(f.strokeM * 39.3701, 1)} in`, `${fmt(r.strokeM * 39.3701, 1)} in`],
+    ['Bump / droop from ride', `${fmt(f.bumpTravelM * 39.37, 1)} / ${fmt(f.droopTravelM * 39.37, 1)} in`,
+      `${fmt(r.bumpTravelM * 39.37, 1)} / ${fmt(r.droopTravelM * 39.37, 1)} in`],
+    ['Ride height (susp length)', `${fmt(f.rideLenM, 3)} m`, `${fmt(r.rideLenM, 3)} m`],
+    ['Nitrogen charge at droop', `${fmt(f.chargePsi, 0)} psi`, `${fmt(r.chargePsi, 0)} psi`],
+    ['... at ride', `${fmt(f.psiRide, 0)} psi`, `${fmt(r.psiRide, 0)} psi`],
+    ['... at full bump', `${fmt(f.psiBump, 0)} psi`, `${fmt(r.psiBump, 0)} psi`],
+    ['Gas volume (per corner)', `${fmt(f.gasVolExtL, 2)} L (${fmt(f.kVol, 2)}x swept)`, `${fmt(r.gasVolExtL, 2)} L (${fmt(r.kVol, 2)}x swept)`],
+    ['Corner force at ride', `${fmt(f.fRideN / 1000, 2)} kN`, `${fmt(r.fRideN / 1000, 2)} kN`],
+    ['Corner force at full bump', `${fmt(f.fBumpN / 1000, 1)} kN + ${fmt(f.bumpStopForceN / 1000, 0)} kN stop`,
+      `${fmt(r.fBumpN / 1000, 1)} kN + ${fmt(r.bumpStopForceN / 1000, 0)} kN stop`],
+    ['Bump / ride force ratio', `${fmt(f.bumpRideRatio, 2)}x`, `${fmt(r.bumpRideRatio, 2)}x`],
+    ['Wheel rate at ride', `${fmt(f.kRideNm / 1000, 1)} kN/m`, `${fmt(r.kRideNm / 1000, 1)} kN/m`],
+    ['... at full bump', `${fmt(f.kBumpNm / 1000, 0)} kN/m`, `${fmt(r.kBumpNm / 1000, 0)} kN/m`],
+    ['Ride frequency (943 kg sprung)', `${fmt(f.rideHz, 3)} Hz`, `${fmt(r.rideHz, 3)} Hz`],
+    ['... where it ACTUALLY rests', `${fmt(f.staticHz, 3)} Hz`, `${fmt(r.staticHz, 3)} Hz`],
+    ['Static ride height vs stock', `${f.staticLiftM >= 0 ? '+' : ''}${fmt(f.staticLiftM * 1000, 0)} mm (${fmt(f.staticLenM, 3)} m)`,
+      `${r.staticLiftM >= 0 ? '+' : ''}${fmt(r.staticLiftM * 1000, 0)} mm (${fmt(r.staticLenM, 3)} m)`],
+    ['Wheel rate where it rests', `${fmt(f.staticRateNm / 1000, 1)} kN/m`, `${fmt(r.staticRateNm / 1000, 1)} kN/m`],
+    ['Damping ratio comp / reb', `${fmt(f.zComp, 2)} / ${fmt(f.zReb, 2)}`, `${fmt(r.zComp, 2)} / ${fmt(r.zReb, 2)}`],
+    ['Damper c_low comp / reb', `${fmt(f.cLowCompNsM, 0)} / ${fmt(f.cLowRebNsM, 0)} N·s/m`,
+      `${fmt(r.cLowCompNsM, 0)} / ${fmt(r.cLowRebNsM, 0)} N·s/m`],
+    ['Rebound : compression', `${fmt(f.biasReb, 2)} : 1`, `${fmt(r.biasReb, 2)} : 1`],
+    ['Bump stop engages at', `${fmt(f.bumpStopEngageFrac * 100, 0)} % (${fmt(f.bumpStopTravelM * 39.37, 1)} in)`,
+      `${fmt(r.bumpStopEngageFrac * 100, 0)} % (${fmt(r.bumpStopTravelM * 39.37, 1)} in)`],
+  ];
+  const zones = `Bypass zones: ${fmt(m.zoneRideEndPct, 0)} % ride 1.00x → ${fmt(m.zoneTransEndPct, 0)} % `
+    + `transition ${fmt(m.zoneMultTrans, 2)}x → bottom-out ${fmt(m.zoneMultBump, 2)}x · top-out `
+    + `${fmt(m.zoneTopPct, 0)} % at ${fmt(m.zoneMultTop, 2)}x · tubes ${fmt(m.valves.m1, 2)}x / `
+    + `${fmt(m.valves.m2, 2)}x / ${fmt(m.valves.mRebTube, 2)}x · clickers ${fmt(m.valves.mCompClick, 2)}x / `
+    + `${fmt(m.valves.mRebClick, 2)}x`;
+  const bars = `Sway bars: front ${fmt(m.swayFrontKnmRad, 1)} kN·m/rad (${fmt(m.swayFrontNm, 0)} N/m), `
+    + `rear ${fmt(m.swayRearKnmRad, 1)} kN·m/rad (${fmt(m.swayRearNm, 0)} N/m)`
+    + ` · corner load ${fmt(m.tuning.massScale * 13.35, 2)} kN · sprung corner ${fmt(m.sprungKg, 0)} kg `
+    + `(corner ${fmt(m.cornerMassKg, 0)} - unsprung ${fmt(m.unsprungKg, 0)})`;
+
+  let html = '<div class="mj-susp-head">SHOCKS — what these sliders add up to</div>';
+  html += `<div class="mj-susp-ref">${REAL_TRUCK_LINE}</div>`;
+  html += '<table class="mj-susp-table">';
+  for (let i = 0; i < rows.length; i++) {
+    const [label, a, b] = rows[i];
+    if (i === 0) html += `<tr><th></th><th>${a}</th><th>${b}</th></tr>`;
+    else html += `<tr><td>${label}</td><td>${a}</td><td>${b}</td></tr>`;
+  }
+  html += '</table>';
+  html += `<div class="mj-susp-line">${zones}</div>`;
+  html += `<div class="mj-susp-line">${bars}</div>`;
+  const wheelless = Math.sqrt(m.sprungKg / m.cornerMassKg);
+  html += `<div class="mj-susp-line mj-susp-note">A real shock's adjusters are the nitrogen charge, the gas `
+    + `volume (oil level — that is what sets the rate), the four bypass tubes and the two piston clickers; `
+    + `those are the sliders above. Two things the sim cannot do: Jolt's wheel has no unsprung mass, so the `
+    + `dampers act on the whole ${fmt(m.cornerMassKg, 0)} kg corner instead of the ${fmt(m.sprungKg, 0)} kg sprung part `
+    + `— the ratios the truck actually feels are ${fmt(m.tuning.compressionDamping * wheelless, 2)} / `
+    + `${fmt(m.tuning.reboundDamping * wheelless, 2)} and it rides at ${fmt(m.front.rideHz * wheelless, 2)} Hz front / `
+    + `${fmt(m.rear.rideHz * wheelless, 2)} Hz rear — and there is no tyre spring under the wheel, so a landing `
+    + `bounces more than a real truck's 23 psi 66-inch tyres would.</div>`;
+  shocksEl.innerHTML = html;
+}
+
 function buildPanel(): void {
   if (panelEl || typeof document === 'undefined') return;
   if (!document.body) return;
@@ -706,6 +813,7 @@ function buildPanel(): void {
     + '  </div>'
     + '  <div id="mj-tune-presets"></div>'
     + '  <div id="mj-tune-blurb"></div>'
+    + '  <div id="mj-tune-shocks"></div>'
     + '  <div id="mj-tune-groups"></div>'
     + '</div>'
     + '<div id="mj-tune-foot">'
@@ -780,6 +888,7 @@ function buildPanel(): void {
   }
 
   blurbEl = panelEl.querySelector('#mj-tune-blurb') as HTMLElement | null;
+  shocksEl = panelEl.querySelector('#mj-tune-shocks') as HTMLElement | null;
   groupsEl = panelEl.querySelector('#mj-tune-groups') as HTMLElement | null;
 
   // rows, grouped
@@ -870,6 +979,8 @@ function refresh(): void {
     const p = active ? findPreset(active) : null;
     blurbEl.textContent = p ? p.blurb : 'Custom setup — no preset matches.';
   }
+
+  refreshShocks();
 }
 
 // ---------------------------------------------------------------------------

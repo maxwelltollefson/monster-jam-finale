@@ -25,13 +25,14 @@ const TRUCK_MOD: any = TruckModule as any;
 
 /** Mirror of the `TruckTuning` contract in `src/truck.ts` (all plain numbers). */
 export interface TruckTuning {
+  /** Spring rate AT RIDE, kN/m — the effective wheel rate of the gas spring at the ride point. */
   springRateFront: number;
   springRateRear: number;
+  /** Damping RATIOS of critical on the sprung corner: base, compression tube, rebound tube. */
   damping: number;
-  /** Shock compression (bump) valving ratio — the gas shock's compression tube. */
   compressionDamping: number;
-  /** Shock rebound valving ratio — the gas shock's rebound tube. */
   reboundDamping: number;
+  /** Sway bar torsional stiffness, kN·m/rad (stock 88.6 front / 70.9 rear). */
   antiRollFront: number;
   antiRollRear: number;
   rideHeight: number;
@@ -42,10 +43,38 @@ export interface TruckTuning {
   finalDrive: number;
   cgOffset: number;
   massScale: number;
+  /** Nitrogen charge at full extension, psi (published band 250–450; 336 = the real truck). */
+  gasChargeFront: number;
+  gasChargeRear: number;
+  /** Per-corner ride-height trim, m — a charge offset on one corner. */
+  rideTrimFL: number;
+  rideTrimFR: number;
+  rideTrimBL: number;
+  rideTrimBR: number;
+  /** Bypass tube clickers, 0–24 clicks (4 clicks x 6 turns); 10 = the nominal 1.00x setting. */
+  bypassCompShort: number;
+  bypassCompLong: number;
+  bypassRebound: number;
+  /** King's compression adjuster (0–20 positions) and rebound clicker (0–25 %). */
+  compClicker: number;
+  reboundClicker: number;
+  /** Bypass zone marks, % of travel: the short and long compression tubes, and the end zones. */
+  zone1EndPct: number;
+  zone2EndPct: number;
+  zoneTopPct: number;
+  /** Zone damping multipliers relative to the ride zone (1.78 / 4.00 / 4.00). */
+  zoneTransMult: number;
+  zoneBumpMult: number;
+  zoneTopMult: number;
+  /** Hydraulic bump stop: engage point as % of travel, and its force at full bump, kN. */
+  bumpEngageFrontPct: number;
+  bumpEngageRearPct: number;
+  bumpForceFrontKn: number;
+  bumpForceRearKn: number;
 }
 
 export type TuningKey = keyof TruckTuning;
-export type TuningGroupKey = 'chassis' | 'tires' | 'drivetrain' | 'mass';
+export type TuningGroupKey = 'chassis' | 'springs' | 'valving' | 'bumpstop' | 'tires' | 'drivetrain' | 'mass';
 
 /** Slider contract for one parameter (mirrors `tuningLimits()` in `src/truck.ts`). */
 export interface TuningLimit {
@@ -80,7 +109,12 @@ export interface TuningGroup {
 // ---------------------------------------------------------------------------
 
 export const TUNING_KEYS: TuningKey[] = [
-  'springRateFront', 'springRateRear', 'damping', 'compressionDamping', 'reboundDamping',
+  'springRateFront', 'springRateRear', 'gasChargeFront', 'gasChargeRear',
+  'rideTrimFL', 'rideTrimFR', 'rideTrimBL', 'rideTrimBR',
+  'damping', 'compressionDamping', 'reboundDamping',
+  'bypassCompShort', 'bypassCompLong', 'bypassRebound', 'compClicker', 'reboundClicker',
+  'zone1EndPct', 'zone2EndPct', 'zoneTopPct', 'zoneTransMult', 'zoneBumpMult', 'zoneTopMult',
+  'bumpEngageFrontPct', 'bumpEngageRearPct', 'bumpForceFrontKn', 'bumpForceRearKn',
   'antiRollFront', 'antiRollRear',
   'rideHeight', 'travel', 'cgOffset',
   'tirePressureFront', 'tirePressureRear',
@@ -92,8 +126,25 @@ export const TUNING_GROUPS: TuningGroup[] = [
   {
     key: 'chassis',
     title: 'CHASSIS',
-    keys: ['springRateFront', 'springRateRear', 'damping', 'compressionDamping', 'reboundDamping',
-           'antiRollFront', 'antiRollRear', 'rideHeight', 'travel', 'cgOffset'],
+    keys: ['rideHeight', 'travel', 'cgOffset', 'antiRollFront', 'antiRollRear'],
+  },
+  {
+    key: 'springs',
+    title: 'SPRINGS — NITROGEN CHARGE + GAS VOLUME',
+    keys: ['springRateFront', 'springRateRear', 'gasChargeFront', 'gasChargeRear',
+           'rideTrimFL', 'rideTrimFR', 'rideTrimBL', 'rideTrimBR'],
+  },
+  {
+    key: 'valving',
+    title: 'SHOCK VALVING — TUBES, CLICKERS, BYPASS ZONES',
+    keys: ['compressionDamping', 'reboundDamping', 'damping',
+           'bypassCompShort', 'bypassCompLong', 'bypassRebound', 'compClicker', 'reboundClicker',
+           'zone1EndPct', 'zone2EndPct', 'zoneTopPct', 'zoneTransMult', 'zoneBumpMult', 'zoneTopMult'],
+  },
+  {
+    key: 'bumpstop',
+    title: 'HYDRAULIC BUMP STOPS',
+    keys: ['bumpEngageFrontPct', 'bumpEngageRearPct', 'bumpForceFrontKn', 'bumpForceRearKn'],
   },
   { key: 'tires', title: 'TIRES', keys: ['tirePressureFront', 'tirePressureRear'] },
   { key: 'drivetrain', title: 'DRIVETRAIN', keys: ['engineTorqueScale', 'finalDrive'] },
@@ -105,68 +156,168 @@ export const TUNING_GROUPS: TuningGroup[] = [
 // ---------------------------------------------------------------------------
 
 /**
- * Stock baseline — a mirror of `DEFAULT_TUNING` in `src/truck.ts` (Hz ride frequency for the
- * springs, damping *ratio*, N/m sway bars, psi tires, metres for preload / travel / CG offset,
- * multipliers for torque and mass, a 12–24 diff ratio). Only used while the truck module's own
- * numbers are unavailable, so the sliders still have a sane domain.
+ * Stock baseline — a mirror of `DEFAULT_TUNING` in `src/truck.ts`: the REAL MONSTER JAM TRUCK.
+ * Every value here is the researched one (docs/SUSPENSION-RESEARCH.md §6): 27.0 / 22.5 kN/m at
+ * ride, 336 psi of nitrogen, 0.35 / 0.55 of critical damping, 88.6 / 70.9 kN·m/rad sway bars,
+ * 30 in of rear travel (25 in front), the 65 % / 85 % bypass zones and the 84 % / 80 % hydraulic
+ * bump stops. Only used while the truck module's own numbers are unavailable, so the sliders still
+ * have a sane domain and a sane reference.
  */
 export const FALLBACK_TUNING: TruckTuning = {
-  springRateFront: 1.09,
-  springRateRear: 1.09,
-  damping: 0.55,
-  compressionDamping: 0.46,
-  reboundDamping: 0.64,
-  antiRollFront: 7600,
-  antiRollRear: 5200,
+  springRateFront: 27.0,
+  springRateRear: 22.5,
+  gasChargeFront: 336,
+  gasChargeRear: 336,
+  rideTrimFL: 0, rideTrimFR: 0, rideTrimBL: 0, rideTrimBR: 0,
+  damping: 0.45,
+  compressionDamping: 0.35,
+  reboundDamping: 0.55,
+  bypassCompShort: 10, bypassCompLong: 10, bypassRebound: 10,
+  compClicker: 10, reboundClicker: 0,
+  zone1EndPct: 65, zone2EndPct: 85, zoneTopPct: 15,
+  zoneTransMult: 1.78, zoneBumpMult: 4.00, zoneTopMult: 4.00,
+  bumpEngageFrontPct: 84, bumpEngageRearPct: 80,
+  bumpForceFrontKn: 30, bumpForceRearKn: 30,
+  antiRollFront: 88.6,
+  antiRollRear: 70.9,
   rideHeight: 0,
-  travel: 0.82,
+  travel: 0.762,
   tirePressureFront: 8,
   tirePressureRear: 8,
   engineTorqueScale: 1,
   finalDrive: 21.82,
-  cgOffset: -0.14,
+  cgOffset: -0.28,
   massScale: 1,
 };
 
 type FallbackLimit = { min: number; max: number; step: number; unit: string; label: string; hint: string };
 
-/** Mirror of `tuningLimits()` in `src/truck.ts`, plus the UI-facing hint text. */
+/**
+ * Mirror of `tuningLimits()` in `src/truck.ts`, plus the UI-facing hint text. Every range is
+ * chosen so that the REAL TRUCK sits INSIDE it, not at an end — a tuner can go softer and stiffer
+ * than the real thing in both directions, and every hint quotes the researched reference so it is
+ * obvious what a custom setting is deviating from.
+ */
 const FALLBACK_LIMITS: Record<TuningKey, FallbackLimit> = {
   springRateFront: {
-    min: 0.7, max: 1.8, step: 0.01, unit: 'Hz', label: 'Spring rate — front',
-    hint: 'Front coil-over stiffness as ride frequency. Higher = stiffer, less nose dive.',
+    min: 5, max: 60, step: 0.1, unit: 'kN/m', label: 'Spring rate at ride — front',
+    hint: 'Front wheel rate at ride height. Real truck: 27.0 kN/m (25 in stroke, 1.5x gas volume, 13.4 kN corner load). On a coil-less truck this is the GAS VOLUME: lower = more gas = softer and more linear.',
   },
   springRateRear: {
-    min: 0.7, max: 1.8, step: 0.01, unit: 'Hz', label: 'Spring rate — rear',
-    hint: 'Rear coil-over stiffness as ride frequency. Higher = launches harder, less squat.',
+    min: 5, max: 60, step: 0.1, unit: 'kN/m', label: 'Spring rate at ride — rear',
+    hint: 'Rear wheel rate at ride height. Real truck: 22.5 kN/m — 17 % softer than the front, with 20 % more bump travel (30 in vs 25).',
+  },
+  gasChargeFront: {
+    min: 150, max: 500, step: 1, unit: 'psi', label: 'Nitrogen charge — front',
+    hint: 'Nitrogen pressure in the front shocks at full extension. Real truck: 336 psi (FELD quote the class at 250-450 psi). This is the ride-height adjuster: Fox say "add or subtract pressure to get the correct ride height".',
+  },
+  gasChargeRear: {
+    min: 150, max: 500, step: 1, unit: 'psi', label: 'Nitrogen charge — rear',
+    hint: 'Nitrogen pressure in the rear shocks at full extension. Real truck: 336 psi at full droop, 544 psi at ride, 1,481 psi at full bump.',
+  },
+  rideTrimFL: {
+    min: -0.05, max: 0.05, step: 0.005, unit: 'm', label: 'Corner trim FL',
+    hint: 'Corner weighting: a nitrogen-charge offset on the front-left corner only. Raising one corner is how a real team levels a truck (or loads a wheel).',
+  },
+  rideTrimFR: {
+    min: -0.05, max: 0.05, step: 0.005, unit: 'm', label: 'Corner trim FR',
+    hint: 'Corner weighting: a nitrogen-charge offset on the front-right corner only.',
+  },
+  rideTrimBL: {
+    min: -0.05, max: 0.05, step: 0.005, unit: 'm', label: 'Corner trim BL',
+    hint: 'Corner weighting: a nitrogen-charge offset on the rear-left corner only. Lower it to put more load on that tyre for a launch.',
+  },
+  rideTrimBR: {
+    min: -0.05, max: 0.05, step: 0.005, unit: 'm', label: 'Corner trim BR',
+    hint: 'Corner weighting: a nitrogen-charge offset on the rear-right corner only.',
   },
   damping: {
-    min: 0.15, max: 0.6, step: 0.01, unit: 'ratio', label: 'Damping (base)',
-    hint: 'Base shock valving ratio. The compression and rebound sliders below are what the shocks actually run; this is their mean, and the value an old save that only knows one damping number loads with.',
+    min: 0.15, max: 0.9, step: 0.01, unit: 'ratio', label: 'Damping (base)',
+    hint: 'Base damping ratio — the mean of the two valvings below, and the value an old save that only knows one damping number loads with.',
   },
   compressionDamping: {
     min: 0.05, max: 0.9, step: 0.01, unit: 'ratio', label: 'Compression damping',
-    hint: 'Compression (bump) tube of the nitrogen shock. Low = the wheel eats cars and ramp lips, high = it packs up and deflects the truck.',
+    hint: 'Compression tube, as a damping ratio of critical (c = 2 zeta sqrt(k m)). Real truck: 0.35 = 3,536 N s/m. High = the wheel packs up over cars; low = it blows through the travel.',
   },
   reboundDamping: {
-    min: 0.05, max: 0.9, step: 0.03, unit: 'ratio', label: 'Rebound damping',
-    hint: 'Rebound tube. Higher than compression keeps a coil-less (gas-spring) truck from pogo-ing after a landing.',
+    min: 0.05, max: 0.9, step: 0.01, unit: 'ratio', label: 'Rebound damping',
+    hint: 'Rebound tube. Real truck: 0.55 = 5,556 N s/m, a 1.57:1 bias over compression. This is what "controls the attitude of the truck while airborne" (Garza) — too little and it pogos, too much and the wheel packs up.',
+  },
+  bypassCompShort: {
+    min: 0, max: 24, step: 1, unit: 'clicks', label: 'Bypass short tube (comp)',
+    hint: 'The SHORT compression bypass tube — the ride zone (the first 65 % of travel). 24 clicks = 4 clicks x 6 turns, as on a Fox/ICON adjuster; 10 clicks is the nominal 1.00x, 0 is 0.60x, 24 is 1.56x. More clicks = stiffer in that zone only.',
+  },
+  bypassCompLong: {
+    min: 0, max: 24, step: 1, unit: 'clicks', label: 'Bypass long tube (comp)',
+    hint: 'The LONG compression bypass tube — the transition (65-85 % of travel), worth 1.78x the ride zone when open. Same 24-click adjuster; it only changes that zone.',
+  },
+  bypassRebound: {
+    min: 0, max: 24, step: 1, unit: 'clicks', label: 'Bypass rebound tube',
+    hint: 'The rebound bypass tube — active over the middle of the travel (both end zones have no bypass open). 10 clicks = nominal.',
+  },
+  compClicker: {
+    min: 0, max: 20, step: 1, unit: 'pos', label: 'Compression clicker',
+    hint: 'King\'s 20-position compression adjuster on the piston valving — it scales compression in EVERY zone, including the bottom-out zone where no bypass is open. 10 = nominal (1.00x); 0 = 0.80x, 20 = 1.20x.',
+  },
+  reboundClicker: {
+    min: 0, max: 25, step: 1, unit: '%', label: 'Rebound clicker',
+    hint: 'King\'s rebound clicker at the shaft end: "could effect the dampening factor by as much as 25 %". 0 = nominal, 25 = 1.25x the rebound force.',
+  },
+  zone1EndPct: {
+    min: 30, max: 90, step: 1, unit: '%', label: 'Short tube ends at',
+    hint: 'Where the short compression tube stops bypassing, as a % of travel from full droop. Real truck (ICON 95005): 65 %.',
+  },
+  zone2EndPct: {
+    min: 45, max: 98, step: 1, unit: '%', label: 'Long tube ends at',
+    hint: 'Where the long compression tube stops bypassing. Real truck (ICON 95005): 85 % — and the hydraulic bump stop engages at 84 % front / 80 % rear, so the two hand over to each other.',
+  },
+  zoneTopPct: {
+    min: 5, max: 40, step: 1, unit: '%', label: 'End zones (top-out) span',
+    hint: 'How much of the travel at each END of the stroke has no bypass open at all (Fox: "the top-out and bottom-out zones, and only the piston valving is active in these sections"). Real truck: the last 15 %.',
+  },
+  zoneTransMult: {
+    min: 1, max: 3, step: 0.01, unit: 'x', label: 'Transition damping',
+    hint: 'Damping in the transition zone (one compression tube left) relative to the ride zone. Researched: 1.78x (from orifice scaling 4.0 : 2.25 : 1).',
+  },
+  zoneBumpMult: {
+    min: 1.5, max: 8, step: 0.01, unit: 'x', label: 'Bottom-out damping',
+    hint: 'Damping in the last % of travel, where no bypass is open and only the piston valving works. Researched: 4.00x the ride zone — this is the "bump shock in the last few inches of travel".',
+  },
+  zoneTopMult: {
+    min: 1, max: 8, step: 0.01, unit: 'x', label: 'Top-out damping',
+    hint: 'Damping in the top-out end zone (and the bottom-out one, on the rebound side), where no bypass is open. Researched: 4.00x.',
+  },
+  bumpEngageFrontPct: {
+    min: 60, max: 95, step: 1, unit: '%', label: 'Bump stop engages (front)',
+    hint: 'Where the hydraulic bump stop starts working on the front, as a % of travel. Real truck: the last 4 in of a 25 in stroke = 84 %.',
+  },
+  bumpEngageRearPct: {
+    min: 55, max: 95, step: 1, unit: '%', label: 'Bump stop engages (rear)',
+    hint: 'Where the hydraulic bump stop starts working on the rear. Real truck: the last 6 in of a 30 in stroke = 80 %.',
+  },
+  bumpForceFrontKn: {
+    min: 3, max: 80, step: 0.5, unit: 'kN', label: 'Bump stop force (front)',
+    hint: 'What the front hydraulic stop is worth at the very end of its travel, on top of the gas spring (which is at 36.4 kN there). Researched: 30 kN, ramping as (s/s_max)^2.',
+  },
+  bumpForceRearKn: {
+    min: 3, max: 80, step: 0.5, unit: 'kN', label: 'Bump stop force (rear)',
+    hint: 'What the rear hydraulic stop is worth at the end of its travel. Researched: 30 kN over 6 in.',
   },
   antiRollFront: {
-    min: 0, max: 12000, step: 100, unit: 'N/m', label: 'Anti-roll — front',
-    hint: 'Front sway bar. More = flatter cornering, more understeer.',
+    min: 0, max: 400, step: 0.1, unit: 'kN·m/rad', label: 'Sway bar — front',
+    hint: 'Front torsion bar roll stiffness. Real truck: 60-400 kN m/rad is the published span; 88.6 kN m/rad is a 1.25 in bar on long arms, which is what this truck runs. Sway bars are mandatory on a nitrogen-sprung truck.',
   },
   antiRollRear: {
-    min: 0, max: 12000, step: 100, unit: 'N/m', label: 'Anti-roll — rear',
-    hint: 'Rear sway bar. More = tighter rotation, lifts the inside tire.',
+    min: 0, max: 300, step: 0.1, unit: 'kN·m/rad', label: 'Sway bar — rear',
+    hint: 'Rear torsion bar roll stiffness. Real truck: 70-110 kN m/rad; 70.9 is stock.',
   },
   rideHeight: {
-    min: -0.08, max: 0.12, step: 0.005, unit: 'm', label: 'Ride height',
-    hint: 'Preload offset on the chassis: − drops it, + raises it. Keep it low to stay off the roof.',
+    min: -0.13, max: 0.17, step: 0.005, unit: 'm', label: 'Ride height (charge trim)',
+    hint: 'Ride height, set the way a real team sets it: by the nitrogen charge. The published band (250-450 psi) is -0.13 m to +0.17 m around stock, which is this slider\'s whole range.',
   },
   travel: {
-    min: 0.5, max: 0.95, step: 0.01, unit: 'm', label: 'Suspension travel',
-    hint: 'Usable shock stroke. More travel soaks crushes and landings.',
+    min: 0.45, max: 0.762, step: 0.002, unit: 'm', label: 'Rear travel (front = 25/30)',
+    hint: 'Rear axle travel. Real truck: 30 in = 0.762 m (the class maximum), with 25 in = 0.635 m at the front. The ride sits at 45 % of the stroke from full droop, so more travel is more bump AND more droop.',
   },
   cgOffset: {
     min: -0.3, max: 0.1, step: 0.01, unit: 'm', label: 'CG offset',
@@ -174,7 +325,7 @@ const FALLBACK_LIMITS: Record<TuningKey, FallbackLimit> = {
   },
   tirePressureFront: {
     min: 6, max: 14, step: 0.5, unit: 'psi', label: 'Tire pressure — front',
-    hint: 'Front tire pressure. Lower = more bite, more sidewall roll.',
+    hint: 'Front tire pressure. Real truck: 23 psi in a 66x43x25 BKT; lower = more bite, more sidewall roll.',
   },
   tirePressureRear: {
     min: 6, max: 14, step: 0.5, unit: 'psi', label: 'Tire pressure — rear',
@@ -190,7 +341,7 @@ const FALLBACK_LIMITS: Record<TuningKey, FallbackLimit> = {
   },
   massScale: {
     min: 0.8, max: 1.25, step: 0.01, unit: 'x', label: 'Mass',
-    hint: 'Global mass multiplier. 1.00 = stock weight.',
+    hint: 'Global mass multiplier. 1.00 = 12,000 lb. The springs scale with it, so ride height does not change.',
   },
 };
 
@@ -472,6 +623,77 @@ export function findPreset(id: string): TuningPreset | null {
 
 export const TUNING_STORAGE_KEY = 'mj-tuning-v2';
 
+/**
+ * A SAVED SETUP FROM BEFORE THE 1:1 SUSPENSION STILL LOADS — it is CONVERTED, not reset.
+ *
+ * The keys are the same ones the old model used; what changed is the units two of them are in:
+ *   springRateFront/Rear  was a ride frequency on Jolt's 575.7 kg *effective* mass (k = m_eff
+ *                         (2 pi f)^2); it is now the wheel rate at ride in kN/m on the real 943 kg
+ *                         sprung corner. f = 1.09 Hz was 27.0 kN/m — the same spring, written the
+ *                         physical way.
+ *   compressionDamping /  was a ratio against the same effective mass; it is now a ratio against
+ *   reboundDamping /      the real critical damping (2 sqrt(k m_sprung)). A save keeps the same
+ *   damping               COEFFICIENT, i.e. the same shock: zeta_new = zeta_old x 575.7/736.8.
+ *   antiRollFront/Rear    was N/m of left-right length difference; it is now kN m/rad, i.e. the
+ *                         same bar: K_roll = K_diff x track^2.
+ *   travel                was the stroke of all four corners; it is the rear's now (the front is
+ *                         25/30 of it), so a saved travel is kept as the rear stroke.
+ *   rideHeight            was a charge offset in newtons per metre; it is a charge trim. Same knob.
+ * Everything else (tire pressure, gearing, CG, mass, and every new shock knob) defaults to the
+ * real truck's numbers.
+ */
+const LEGACY_EFF_MASS = 575.7;      // kg — Jolt's old local effective mass
+const LEGACY_SPRUNG_MASS = 942.75;  // kg — the real sprung corner (5443/4 - 418)
+/** The ratio the two units differ by: 575.7 / sqrt(575.7 x 942.75) = sqrt(575.7/942.75). */
+const LEGACY_ZETA_SCALE = Math.sqrt(LEGACY_EFF_MASS / LEGACY_SPRUNG_MASS);
+
+/** Convert a pre-1:1 saved tuning in place. Returns true if it converted anything. */
+export function migrateLegacyTuning(saved: any): boolean {
+  if (!saved || typeof saved !== 'object') return false;
+  // Every 1:1 save carries the nitrogen charge; a legacy one cannot have it.
+  if (typeof saved.gasChargeFront === 'number') return false;
+  let changed = false;
+  const hz = (v: any): number | null =>
+    (typeof v === 'number' && Number.isFinite(v) && v > 0.1 && v < 4) ? v : null;
+  const fF = hz(saved.springRateFront);
+  const fR = hz(saved.springRateRear);
+  if (fF !== null) {
+    saved.springRateFront = +(LEGACY_EFF_MASS * Math.pow(2 * Math.PI * fF, 2) / 1000).toFixed(1);
+    changed = true;
+  }
+  if (fR !== null) {
+    saved.springRateRear = +(LEGACY_EFF_MASS * Math.pow(2 * Math.PI * fR, 2) / 1000).toFixed(1);
+    changed = true;
+  }
+  for (const k of ['damping', 'compressionDamping', 'reboundDamping']) {
+    const z = saved[k];
+    if (typeof z === 'number' && Number.isFinite(z) && z > 0) {
+      saved[k] = +(z * LEGACY_ZETA_SCALE).toFixed(2);
+      changed = true;
+    }
+  }
+  // N/m of length difference -> kN m/rad of roll stiffness. Track 2.7178 m, so / 7.3865.
+  for (const k of ['antiRollFront', 'antiRollRear']) {
+    const nm = saved[k];
+    if (typeof nm === 'number' && Number.isFinite(nm) && nm > 5) {
+      saved[k] = +(nm * 2.7178 * 2.7178 / 1000).toFixed(1);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/** The suspension readout for the panel: `suspensionModel()` from src/truck.ts, or null. */
+export function suspensionReadout(t?: Partial<TruckTuning>): any {
+  try {
+    if (typeof TRUCK_MOD.suspensionModel !== 'function') return null;
+    return TRUCK_MOD.suspensionModel(t ? sanitizeTuning(t) : undefined);
+  } catch {
+    return null;
+  }
+}
+
+
 /** localStorage that never throws (private mode, sandboxed iframes, node tests). */
 function storage(): Storage | null {
   try {
@@ -573,6 +795,7 @@ export class TuningStore {
       parsed = null;
     }
     if (!parsed || typeof parsed !== 'object') return;
+    try { migrateLegacyTuning(parsed); } catch { /* a weird save still gets sanitised below */ }
     this.current = sanitizeTuning(parsed);
     this.emit();
   }

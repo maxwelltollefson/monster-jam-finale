@@ -41,11 +41,22 @@ const TUBE_R = 0.032;
 const TUBE_RADIAL = 8;
 
 export interface ChassisOptions {
-  /** Suspension limits and axle geometry, normally handed over from TRUCK. */
+  /**
+   * Suspension limits and axle geometry, normally handed over from TRUCK. `suspMin`/`suspMax` are
+   * the fallback for both axles; `suspMinFront`/`suspMaxFront`/`suspMinRear`/`suspMaxRear` are the
+   * per-axle limits the 1:1 model runs (25 in front / 30 in rear, riding at the same length —
+   * see SUSP_AXLE_FRONT / SUSP_AXLE_REAR in src/truck.ts).
+   */
   suspMin?: number;
   suspMax?: number;
+  suspMinFront?: number;
+  suspMaxFront?: number;
+  suspMinRear?: number;
+  suspMaxRear?: number;
   track?: number;
   wheelbase?: number;
+  /** The suspension length the truck rests at, m (0.553 stock). */
+  rideLen?: number;
 }
 
 export interface ChassisTelemetry {
@@ -178,8 +189,17 @@ function triCount(g: THREE.BufferGeometry, instances = 1): number {
 // ------------------------------------------------------------------- build ----
 
 export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): ChassisDetail {
-  const suspMin = opts.suspMin ?? 0.20;
-  const suspMax = opts.suspMax ?? 1.02;
+  const suspMin = opts.suspMin ?? 0.1339;
+  const suspMax = opts.suspMax ?? 0.8959;
+  // Per-corner limits: index 0..3 = FL, FR, BL, BR (the front pair is the SHORT 25 in stroke).
+  const suspMinCorner = [
+    opts.suspMinFront ?? suspMin, opts.suspMinFront ?? suspMin,
+    opts.suspMinRear ?? suspMin, opts.suspMinRear ?? suspMin,
+  ];
+  const suspMaxCorner = [
+    opts.suspMaxFront ?? suspMax, opts.suspMaxFront ?? suspMax,
+    opts.suspMaxRear ?? suspMax, opts.suspMaxRear ?? suspMax,
+  ];
   const track = opts.track ?? 2.7178;
   const wheelbase = opts.wheelbase ?? 3.048;
   const HALF_TRACK = track / 2;
@@ -955,7 +975,9 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
   const _yA = new THREE.Vector3();
   const _zA = new THREE.Vector3();
   const _basis = new THREE.Matrix4();
-  const REST_SUSP = suspMin + (suspMax - suspMin) * 0.47;
+  // The static pose the detail draws before it is ever handed live telemetry: the ride length the
+  // truck actually rests at (0.553 m on both axles at the stock travel — see SUSP_RIDE_LEN).
+  const REST_SUSP = opts.rideLen ?? 0.553;
   /** Metres of shock body ahead of the shaft, measured from the top eye. */
   const BODY_TO_SHAFT = BODY_LEN;
   const SHOCK_SLOTS = shocks.length;
@@ -993,7 +1015,8 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
       const v = src ? src[i] : undefined;
       const inches = typeof v === 'number' && isFinite(v) ? v : REST_SUSP / INCH;
       const m = inches * INCH;
-      lenM[i] = m < suspMin ? suspMin : m > suspMax ? suspMax : m;
+      const lo = suspMinCorner[i], hi = suspMaxCorner[i];
+      lenM[i] = m < lo ? lo : m > hi ? hi : m;
     }
 
     // 2. the four hub attach points, in the frame the wheels are drawn in. truck.ts hands over
