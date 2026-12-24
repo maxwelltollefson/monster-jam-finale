@@ -189,11 +189,13 @@ export interface AudioDebug extends UnlockDebug {
   /** Suspension: the biggest compression velocity (in/s) and the closest approach to the stop (in). */
   compInPerS: number;
   nearStopIn: number;
-  /** Transient world voices fired (crowd reactions + PA + clunks + crunches), by kind. */
+  /** World voices fired (crowd reactions + PA + clunks + crunches), by kind. */
   worldVoices: number;
   crowdEvents: number;
   paCalls: number;
   lastPa: string;
+  /** Engine duck under a crowd reaction (0..1 multiplier on engMix; 1 = not ducked). */
+  crowdDuck: number;
   crushes: number;
   crushesChained: number;
   /** True while a run is live: the crowd and the PA only ever sound then. */
@@ -330,6 +332,27 @@ const KNOCK_IN_S = 150;
 const PA_MIN_GAP = 1.35;
 /** Crushes inside this many seconds count as one chain (the PA calls a crush chain). */
 const CRUSH_CHAIN_S = 1.6;
+
+/**
+ * How loud the crowd goes for a credited move, by the judges' difficulty tier.
+ *
+ * `gain` is the reaction buffer's gain at the engine bus (1.0 = the buffer's own peak of 1.0). A
+ * baked roar is peak-normalised with a crest of ~4 after `fatten` (audioWorld.ts), so a gain of
+ * 0.95 lands its RMS around -14 dBFS against an engine bed of -15 dBFS — the reaction is then the
+ * loudest thing in the mix. `duck` pulls the ENGINE under it (0.58 = 4.7 dB down, for the length
+ * of the roar) so the two never fight for the master's headroom, and `bump` is how far the room
+ * comes up afterwards (the murmur + swell beds follow the interest value for a few seconds).
+ */
+const CROWD_TIERS: Array<{ tier: number; buf: 'roar' | 'roarBig'; gain: number; bump: number; duck: number }> = [
+  { tier: 1.75, buf: 'roarBig', gain: 0.82, bump: 1.00, duck: 0.56 },   // back- / front flip, barrel roll
+  { tier: 1.50, buf: 'roarBig', gain: 0.80, bump: 0.94, duck: 0.66 },   // monster air, two-wheel save
+  { tier: 1.20, buf: 'roar',    gain: 0.66, bump: 0.76, duck: 0.82 },   // huge air, bus crush, big save
+  { tier: 0.90, buf: 'roar',    gain: 0.42, bump: 0.52, duck: 1.00 },   // sky wheelie, ramp hit
+  { tier: 0.00, buf: 'roar',    gain: 0.32, bump: 0.34, duck: 1.00 },   // donut / wheelie / crush car
+];
+
+/** How fast the engine comes back after a crowd duck (s) — the roar decays over ~1 s. */
+const CROWD_DUCK_TAU = 1.1;
 
 // ------------------------------------------------------------------ camera mixes ---
 
@@ -641,6 +664,12 @@ export class EngineAudio {
   private crowdBoost = 0;
   private crowdTarget = 0;
   private swellTarget = 0;
+  /**
+   * Engine duck under a crowd reaction: a multiplier on `engMix` (1 = not ducked). A big move
+   * sets it to the tier's `duck` (0.58 = 4.7 dB) and it eases back to 1 over CROWD_DUCK_TAU, so
+   * the crowd sits over the engine for the length of the roar instead of under it.
+   */
+  private crowdDuck = 1;
   /** Per-surface wheel weights at the last update (dirt / hard / metal), for debug(). */
   private surfW: [number, number, number] = [1, 0, 0];
   /** PA / crowd accounting. */
@@ -1601,9 +1630,15 @@ export class EngineAudio {
     if (this.sampleBank) this.sampleBank.update(r, thr, load);
 
     // ---- rev limiter (native path only; the worklet bounces on its own audio clock) ----
+    // The crowd duck rides the same gain: a big move pulls the engine under the roar for ~1 s,
+    // so the reaction is heard OVER the truck instead of under it (the crowd voices go to
+    // engBus, which is downstream of this node, so they are never ducked themselves).
+    this.crowdDuck += (1 - this.crowdDuck) * (1 - Math.exp(-dt / CROWD_DUCK_TAU));
+    if (this.crowdDuck > 0.999) this.crowdDuck = 1;
+    const engDuck = this.crowdDuck;
     if (!this.workletActive) {
       const limiting = r > REDLINE_RPM * 0.965;
-      const base = ENGINE_MIX_BASE;
+      const base = ENGINE_MIX_BASE * engDuck;
       // gain swings ±0.38 around 0.74*base at 5 Hz: a smooth dip-and-recover, no edges
       this.engMix.gain.setTargetAtTime(limiting ? base * 0.82 : base, t, 0.05);
       this.limitDepth.gain.setTargetAtTime(limiting ? base * 0.38 : 0, t, 0.05);
@@ -1663,12 +1698,17 @@ export class EngineAudio {
 
     // ---- misfire: a damaged engine's note lurches (the physics already sputters the rpm; this
     // is the level dip that goes with it). On the native path it rides the same engine-mix gain
-    // the limiter bounce uses; with the worklet live, nothing else writes engMix.gain. ----
+    // the limiter bounce uses; with the worklet live, this and the crowd duck are the only
+    // things that write engMix.gain. ----
     const sputter = clamp01(this.dmgSputter);
     if (sputter > 0.02) {
-      const base = ENGINE_MIX_BASE;
+      const base = ENGINE_MIX_BASE * engDuck;
       const limiting = r > REDLINE_RPM * 0.965;
       this.engMix.gain.setTargetAtTime((limiting ? base * 0.82 : base) * (1 - 0.22 * sputter), t, 0.02);
+    } else if (this.workletActive && engDuck < 1) {
+      // worklet: the fuel-cut bounce is inside the worklet's own audio clock, so the only thing
+      // this node does is the crowd duck
+      this.engMix.gain.setTargetAtTime(ENGINE_MIX_BASE * engDuck, t, 0.05);
     }
 
     // ---- tyres on dirt: contact + speed, grittier with slip ----
@@ -2129,12 +2169,12 @@ export class EngineAudio {
     this.crowdBoost = clamp01(this.crowdBoost + dt * rate * 0.35);
   }
 
-  /** Fire a crowd reaction voice, scaled and rate-limited. */
-  private crowdSay(kind: 'gasp' | 'roar' | 'roarBig' | 'ohhh', gain: number): void {
+  /** Fire a crowd reaction voice, scaled and rate-limited. `when` delays it (seconds). */
+  private crowdSay(kind: 'gasp' | 'roar' | 'roarBig' | 'ohhh', gain: number, when = 0): void {
     if (!this.runLive) return;
     if (!this.allowWorldShot()) return;
     this.crowdEvents++;
-    this.worldVoice(kind, gain, 0, 0.94 + Math.random() * 0.12);
+    this.worldVoice(kind, gain, when, 0.94 + Math.random() * 0.12);
   }
 
   /**
@@ -2190,6 +2230,7 @@ export class EngineAudio {
       this.airT = 0;
       this.airPeak = 0;
       this.crowdBoost = 0.35;                      // the truck rolls out to a murmur that is there
+      this.crowdDuck = 1;                          // no reaction is carried into a new run
       this.crushChain = 0;
       if (!this.bedBuilt) this.buildCrowdBed(ctx);
     } else if (!live && this.runLive) {
@@ -2220,47 +2261,79 @@ export class EngineAudio {
     if (Number.isFinite(timer) && timer > 0.5) this.timerCalled = false;
   }
 
+  /**
+   * How loud and how long the crowd goes for a credited move, by the judges' own difficulty tier
+   * (src/judging.ts MoveDef.tier: donut 0.7 ... backflip 1.8, double backflip 2.0).
+   *
+   * Why a tier table and not the old fixed gains. Measured in the shipped mix (engine at 4200 rpm
+   * WOT, the reaction isolated as render(move) - render(no move)):
+   *
+   *   move tier           reaction RMS    reaction peak   engine bed RMS   engine peak
+   *   wheelie 0.9         (no reaction at all: crowdEvents 0)
+   *   huge_air 1.3        -24.1 dBFS     -7.9 dBFS       -15.1 dBFS       -1.6 dBFS
+   *   backflip 1.8        -24.4 dBFS     -6.6 dBFS       -15.1 dBFS       -1.6 dBFS
+   *   double_backflip 2.0 -21.3 dBFS     -5.3 dBFS       -15.1 dBFS       -1.6 dBFS
+   *
+   * i.e. the loudest thing the sport has sat 9 dB UNDER the engine in RMS and moved the whole mix
+   * by +0.5 dB — the playtest's "you can't really hear it". Two things were wrong and both are
+   * fixed here: the gains did not know what the move was worth, and the reaction buffers were so
+   * peaky (crest 7.8) that any gain that kept the peak safe left nothing to hear (see `fatten`
+   * in audioWorld.ts). Each tier now picks the buffer, the gain, how far the room comes up, and
+   * how far the ENGINE ducks under it (`duck`: 1 = not at all, 0.6 = 4.4 dB down).
+   */
+  private crowdTier(tier: number): { buf: 'roar' | 'roarBig'; gain: number; bump: number; duck: number } {
+    for (const c of CROWD_TIERS) if (tier >= c.tier) return c;
+    return CROWD_TIERS[CROWD_TIERS.length - 1];
+  }
+
   /** What the move log says, turned into a crowd reaction and (sometimes) a PA call. */
   private onMove(t: number, m: { id: string; family: string; pts?: number; tier?: number }): void {
     if (!this.runLive) return;
     const id = String(m.id || '');
     const fam = String(m.family || '');
-    // every credited move lifts the room a little, scaled by what it was worth
-    this.crowdBump(clamp(0.14 + (m.pts ?? 8) / 110, 0.14, 0.55));
+    const tier = Number.isFinite(m.tier) ? (m.tier as number) : 1.0;
+    const ct = this.crowdTier(tier);
+    // every credited move lifts the room, by how hard it was; the engine gets out of the way
+    this.crowdBump(clamp(ct.bump + (m.pts ?? 8) / 220, 0.2, 1));
+    if (ct.duck < 1) this.crowdDuck = Math.min(this.crowdDuck, ct.duck);
 
     if (fam === 'flip') {
-      // backflips / front flips / barrel rolls: the loudest thing in the sport
+      // backflips / front flips / barrel rolls: the loudest thing in the sport, so the PA goes
+      // first and the crowd answers — and a DOUBLE gets a second wave on top of the first
       const dbl = id.startsWith('double');
       if (this.paSay(dbl ? 'airhornLong' : 'airhorn', dbl ? 0.46 : 0.38, dbl ? 1 : 0.85)) {
         this.paSay('squelch', 0.11, dbl ? 1 : 0.85, -0.02);
       }
-      this.crowdSay('roarBig', dbl ? 0.52 : 0.40);
-      this.crowdBump(dbl ? 0.95 : 0.75);
+      this.crowdSay(ct.buf, dbl ? Math.min(1.0, ct.gain + 0.06) : ct.gain);
+      if (dbl) {
+        // the second wave: the gasp lands first, the roar follows 0.18 s later, so a double
+        // backflip is unmistakably bigger than a single one (and still leaves headroom: measured,
+        // a double at the limiter peaked at 0.90 with zero clipped samples)
+        this.crowdSay('gasp', 0.26);
+        this.crowdSay('roarBig', 0.52, 0.18);
+      }
       return;
     }
     if (fam === 'air') {
-      const tier = m.tier ?? 1;
       if (tier >= 1.3) {
         // huge / monster air
         this.paSay('horn', 0.27, 0.7);
-        this.crowdSay('roar', 0.26);
-        this.crowdBump(0.6);
       } else {
-        this.crowdSay('roar', 0.16);
-        if (this.paSay('bell', 0.16, 0.3)) this.crowdBump(0.25);
+        this.paSay('bell', 0.16, 0.3);
       }
+      this.crowdSay(ct.buf, ct.gain);
       return;
     }
     if (fam === 'save') {
-      // a save is the crowd's gasp plus, for the big ones, the horn
-      this.crowdSay('gasp', id === 'big_save' ? 0.38 : 0.26);
+      // a save is the crowd's gasp plus, for the big ones, the horn and the roar behind it
       if (id === 'big_save') {
         if (this.paSay('airhorn', 0.32, 0.6)) this.paSay('squelch', 0.10, 0.6, -0.02);
-        this.crowdSay('roar', 0.28);
-      } else if (this.paSay('bell', 0.15, 0.25)) {
-        this.crowdSay('roar', 0.14);
+        this.crowdSay('gasp', 0.40);
+        this.crowdSay('roarBig', 0.60);
+      } else {
+        this.crowdSay('gasp', 0.26);
+        if (this.paSay('bell', 0.15, 0.25)) this.crowdSay(ct.buf, ct.gain * 0.8);
       }
-      this.crowdBump(0.5);
       return;
     }
     if (fam === 'obstacle') {
@@ -2268,20 +2341,20 @@ export class EngineAudio {
       // just the crunch from crush() plus a lift in the room
       if (this.crushChain >= 2) {
         if (this.paSay('horn', 0.28, 0.65)) this.paSay('squelch', 0.10, 0.65, -0.02);
-        this.crowdSay('roarBig', 0.34);
+        this.crowdSay(tier >= 1.3 ? 'roarBig' : 'roar', Math.max(ct.gain, 0.62));
+        this.crowdDuck = Math.min(this.crowdDuck, 0.72);
       } else {
-        this.crowdSay('roar', 0.17);
+        this.crowdSay('roar', ct.gain);
       }
       return;
     }
     if (fam === 'finish') {
       this.paSay('chime', 0.22, 0.8);
-      this.crowdSay('roar', 0.28);
-      this.crowdBump(0.7);
+      this.crowdSay(ct.buf, Math.max(ct.gain, 0.55));
       return;
     }
     // wheelie / donut / style: the crowd acknowledges, no PA (they are too frequent to announce)
-    if (this.crowdBoost > 0.45) this.crowdSay('roar', 0.13);
+    this.crowdSay(ct.buf, ct.gain);
   }
 
   /**
@@ -2638,6 +2711,7 @@ export class EngineAudio {
       worldVoices: this.worldVoices,
       crowdEvents: this.crowdEvents,
       paCalls: this.paCalls,
+      crowdDuck: this.crowdDuck,
       lastPa: this.lastPa,
       crushes: this.crushes,
       crushesChained: this.crushChain,

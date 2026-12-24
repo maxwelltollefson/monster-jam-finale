@@ -513,3 +513,172 @@ clip count / octave bands. Two things it needs that are easy to miss: an `engine
 measured in the full mix, and scenarios with the engine muted for every individual sound. The
 batching trick matters too — a `js()` evaluation times out at 5 s, so fire a batch into
 `window.__RES` and poll.
+
+# The deeper, raspier engine, and a crowd that reacts by tier (playtest round)
+
+Two pieces of playtest feedback: *"the crowd should cheer louder when you do a crazy trick — you
+can't really hear it"* and *"the engine needs to be deeper and more raspy"*, measured against two
+real Monster Jam captures (ref1 = a social-media re-encode, phone-mic HP + lossy; ref2 = a close
+live capture of a truck on the dirt) with the same analysis code that measures the synth.
+
+## 1. The references, and what they agree on
+
+| | ref1 (loud 2 s, ~1170 rpm) | ref2 (loud 2 s, ~1095 rpm) | target |
+| --- | --- | --- | --- |
+| tilt 100-4000 Hz | -2.2 dB/oct | -5.4 (median -4.9) | **-3 .. -5** |
+| 30-160 Hz share | 11.4 % | 43.7 % (median 17 %) | **30-50 % engine-dominant** |
+| 1.28-2.56 kHz share | 45.0 % | 4.9 % (median 6.9 %) | **8-20 % at WOT** |
+| envelope depth | 0.43 | 0.49 | **0.34-0.43** |
+| envelope peaks | 52 / 95-105 Hz | 8.5-9.5 Hz + 30-40 Hz | both scales |
+| crest | 5.3 | 4.1 | **4-5** |
+
+They only disagree because of the recording path: ref1 is a phone re-encode (exaggerated 1-2.6 kHz,
+nothing below 80 Hz), ref2 shows the real bottom (16 % of its energy in 30-80 Hz and 46 % in
+80-160 Hz in the engine-dominant windows). So ref1's -1.9 dB/oct and 45 % are NOT the target; the
+combined target is the third column, and the low end had to come from ref2.
+
+## 2. What the engine was doing (synth alone, bodyGain 1)
+
+| state | tilt | 30-160 Hz | 1.28-2.56 kHz | crest | env depth |
+| --- | --- | --- | --- | --- | --- |
+| idle 1200 | -10.0 | 86 % | 0.0 % | 2.95 | 0.43 |
+| cruise 3000/35 % | -8.5 | 35.7 % | 0.3 % | 2.73 | 0.43 |
+| WOT 6800 | -3.8 | **0.6 %** | 2.5 % | 2.91 | 0.69 |
+| limiter 7400 | -5.6 | 2.1 % | 3.4 % | 3.28 | 0.94 |
+
+Two hard faults behind "thin, not raspy":
+
+- **`this.hp.set('hp', max(34, fireHz * 0.50))`** — a 2-pole high-pass at half the firing frequency.
+  At the limiter that is 246 Hz on a 493 Hz note: the whole low end was gone above ~4500 rpm (0.6 %
+  of the WOT energy below 160 Hz, against 43-64 % in the references).
+- **The resonant pulse has no harmonics above h1.** The pulse is a damped sine (10.5 ms at idle),
+  so its spectrum is a narrow band on the firing line; harmonics 3-6 were 30+ dB down, and three
+  high-Q formant peaks cannot add what was not there. A real exhaust blowdown is a shock.
+
+## 3. What changed in `engine-worklet.js` (WORKLET_REV 9)
+
+- **Deep:** high-pass corner `fireHz * 0.50 -> max(30, fireHz * 0.13)`; chest shelf +4 -> +9 dB,
+  corner 58 -> 113 Hz; crank-order sub keeps 60 % (was 28 %) and the 54 Hz per-firing thump 55 %
+  (was 28 %) at the limiter; a **half-order (fireHz / 2)** oscillator (the V8's uneven bank pull, an
+  octave under the note); a **low body rumble** (bandpass 70 -> 210 Hz, load-gated) filling the
+  octave under the note where an order-based model has nothing (measured 1/3-oct at 6800 rpm:
+  -38 dB at 79 Hz and -33 dB at 198 Hz before, against -10 / -14 dB in ref2).
+- **Rasp:** a per-firing **shock impulse** (`SHOCK_LEVEL 0.62`, ~2.4 samples, flat past 4 kHz) into
+  the bank sum, so the bank's own tanh clips it into a hard edge; ignition burst 0.072 -> 0.16 with
+  decay 1.2 -> 0.8 ms; the rasp stem 0.03+0.1 -> 0.10+0.55 (load/rpm gated), Q 1.8 -> 1.25 and
+  floored at 900 Hz so the idle has valve/header rasp; TURB_LEVEL 0.28 -> 0.9; bank lowpasses
+  380+2400rn / 480+3000rn -> 1400+4000rn / 1700+5000rn and the tone lowpass 900+4200rn -> 1500+3600rn;
+  the formant stack 1.0 / 0.68 / 0.42 at Q 3.6 / 5.2 / 7.0 -> **1.4 / 2.6 / 1.0 at Q 3.6 / 1.9 / 3.0**.
+- **Roughness:** crank-rate **burble AM** (1x and 2x crank: 0.22 / 0.12, load-gated) on the exhaust
+  body — 50 and 100 Hz at 3000 rpm, the reference's two modulation peaks — and the idle lope applied
+  to the *body* as well as the pulse level (`LOPE_BODY 0.18`), because the new low material had
+  diluted the 9.6 Hz lope.
+- **Pulse length** `0.0105 - 0.0062rn -> 0.0070 - 0.0046rn` (7 ms idle -> 2.4 ms at the limiter): the
+  firings stop overlapping into one continuous buzz, which is what lifts the crest.
+- `EXH_TRIM` 0.62 -> 0.52 to hold the level (worklet WOT RMS -10.6 -> -10.5 dBFS, peak -1.3 -> -1.1,
+  the limiter state 1.5 dB *quieter* than before).
+- **Untouched on purpose:** the firing order/bank model, the pop/misfire RNG and scheduler, the
+  limiter constants, the blower whine and its duck, `bodyGain`, the peer path. Verified identical:
+  event counters bit-for-bit (idle 0 pops / 10 misfires in 8 s, stab 3, overrun 22, limiter 21 cuts
+  + 3 lean in 4 s, WOT 4 lean), and the isolated blower whine (`render(BLOWER_TRIM 0.040) -
+  render(BLOWER_TRIM 0)`) -46.1 -> -46.0 dBFS at 4000 rpm (-27.7 -> -26.5 dB under the engine).
+
+## 4. Measured result — the synth, before -> after
+
+| state | tilt | 30-160 Hz | 1.28-2.56 kHz | crest | env depth | 640-1280 Hz |
+| --- | --- | --- | --- | --- | --- | --- |
+| idle 1200 | -10.0 -> **-5.5** | 86 -> 85.6 % | 0.0 -> 2.1 % | 2.95 -> 3.67 | 0.43 -> 0.39 | 0.2 -> 3.3 % |
+| cruise 3000 | -8.5 -> **-4.7** | 36 -> 41.5 % | 0.3 -> **5.0 %** | 2.73 -> 4.02 | 0.43 -> 0.52 | 3.0 -> 7.7 % |
+| WOT 6800 | -3.8 -> **-2.2** | 0.6 -> **26.7 %** | 2.5 -> **6.2 %** | 2.91 -> 2.95 | 0.69 -> 0.59 | 15.9 -> 14.8 % |
+| limiter 7400 | -5.6 -> **-3.6** | 2.1 -> **12.2 %** | 3.4 -> **9.2 %** | 3.28 -> 4.06 | 0.94 -> 0.93 | 17.8 -> 19.0 % |
+
+Envelope modulation peaks after: **idle 9.8 Hz** (+ 40 / 60 Hz burble, 12.4 % of the modulation
+energy in 6-16 Hz); **cruise 49.8 and 100.1 Hz** (15.1 % in 45-60, 29.9 % in 90-105); **WOT 45.9 /
+56.6 / 113 Hz** (the crank pair). No state clips or NaNs; the firing line is still the dominant
+partial (dominance 29.5 idle / 138 cruise / 3825 WOT).
+
+## 5. Measured result — the shipped mix (`prepareOffline`, engine only, world muted)
+
+| state | RMS before -> after | peak (dBFS) | crest | tilt | 30-160 Hz | 1.28-2.56 kHz |
+| --- | --- | --- | --- | --- | --- | --- |
+| idle | -27.2 -> -27.0 dBFS | -13.1 | 5.24 -> 4.96 | -4.5 -> -4.4 | 70 -> 67 % | 1.4 -> 2.7 % |
+| cruise 3000 | -24.3 -> -24.0 | -11.1 | 3.68 -> 4.39 | -6.6 -> **-4.8** | 12.3 -> 19.9 % | 9.6 -> 11.9 % |
+| WOT 4200 | -15.2 -> **-16.2** | -2.3 | 3.50 -> **4.95** | -6.0 -> **-4.6** | 3.0 -> **11.5 %** | 3.0 -> **5.8 %** |
+
+With the recording bank live the engine is 1 dB quieter in RMS, every state's crest is 4.4-5.0 (was
+3.5-5.2) and its tilt sits inside ref2's -3..-5. The WOT mix peak rose 0.61 -> 0.76 (the shock
+transients are taller even though the RMS is lower) — that is what the master knee is for.
+
+## 6. The crowd: measured, then fixed
+
+Isolated as `render(move) - render(no move)` in the shipped mix (engine 4200 rpm WOT, bed RMS
+-15.1 dBFS, peak -1.6 dBFS at the time of that measurement):
+
+| move (tier) | reaction RMS | reaction peak | mix RMS change |
+| --- | --- | --- | --- |
+| wheelie (0.9) | *nothing at all* (`crowdEvents 0`) | - | 0 dB |
+| huge_air (1.3) | -24.1 dBFS | -7.9 | +0.4 dB |
+| backflip (1.8) | -24.4 dBFS | -6.6 | +0.5 dB |
+| double_backflip (2.0) | -21.3 dBFS | -5.3 | +1.1 dB |
+
+Two causes:
+
+1. **The buffers were too peaky.** `bakeRoar` peak-normalised with crest **7.8** (peak 1.00, RMS
+   0.128) — 18 dB from peak to RMS, so any gain that kept the peak safe left nothing audible. Fixed
+   with `fatten()` in `audioWorld.ts` (tanh drive 2.2, renormalise) on gasp / roar / roarBig / ohhh:
+   roarBig crest 7.8 -> **4.38** (RMS 0.128 -> 0.228, +5.0 dB at the same peak), roar 3.96, gasp
+   3.23, ohhh 3.84.
+2. **The gains did not know what the move was.** `CROWD_TIERS` in `audio.ts` drives buffer, gain,
+   room bump and engine duck off `MoveDef.tier` — the judges' own number, so the career and skills
+   paths (same `setRun`, same move log) get it for free:
+
+   | tier | buffer | gain | engine duck |
+   | --- | --- | --- | --- |
+   | >= 1.75 (back-, front flip, barrel roll) | roarBig | 0.82 | -5.1 dB |
+   | >= 1.50 (monster air, big_save) | roarBig | 0.80 | -3.6 dB |
+   | >= 1.20 (huge air, bus crush) | roar | 0.66 | -1.7 dB |
+   | >= 0.90 (sky wheelie, ramp hit) | roar | 0.42 | none |
+   | < 0.90 (donut, wheelie, crush car) | roar | 0.32 | none |
+
+   A double flip gets a second wave (gasp, then a delayed roarBig at 0.52) on top.
+
+The duck is `this.crowdDuck`, a multiplier on `engMix` (the node the limiter bounce already uses),
+so it pulls the whole engine (synth + recordings) under the roar while the crowd voices sit on
+`engBus`, downstream of it, and are never ducked themselves. It eases back with a 1.1 s constant and
+is reset when a run goes green.
+
+Measured after (same setup):
+
+| move (tier) | reaction RMS | vs the engine bed | vs the **ducked** engine | mix RMS | mix peak | clips |
+| --- | --- | --- | --- | --- | --- | --- |
+| wheelie (0.9) | -19.4 dBFS | -3.2 dB | -3.2 dB | +1.6 dB | 0.876 | 0 |
+| huge_air (1.3) | -15.6 | +0.7 dB | +2.5 dB | +2.9 dB | 0.921 | 0 |
+| monster_air (1.6) | -14.4 | +1.9 dB | +5.2 dB | +3.5 dB | 0.934 | 0 |
+| backflip (1.8) | -13.3 | **+2.9 dB** | **+7.6 dB** | **+4.0 dB** | 0.954 | 0 |
+| double_backflip (2.0) | -11.2 | **+5.0 dB** | **+10.0 dB** | **+5.7 dB** | 0.969 | 0 |
+
+Worst-case headroom: limiter (7400 rpm) + double backflip = mix RMS -9.8 dBFS, peak 0.967, **0
+clipped samples** (the master WaveShaper ceiling is 0.97, so it rounds rather than clips). The
+reaction's energy sits where the engine has almost none (640-2560 Hz: 34 % + 24 % of the reaction
+against 10.9 % + 5.8 % of the engine), so at equal RMS it is far more audible than the numbers alone
+suggest — and with the duck it is +7.6 dB over the engine in RMS.
+
+## 7. Re-measuring (traps)
+
+- **Synth spectra / roughness, no browser:** a Node harness that injects
+  `AudioWorkletProcessor`/`registerProcessor`/`sampleRate`, drives `process()` 128 samples at a time
+  with k-rate param arrays and writes raw float32 per state (~9 s for six states). Python side:
+  `welch(8192)` -> the 8 band shares (30/80/160/320/640/1280/2560/5120 upwards); the tilt as the
+  least-squares slope of 10log10(psd) against log2 f over 100-4000 Hz (**this definition reproduces
+  ref1's -1.9 and ref2's -5.7** — an octave-band-energy slope does not); roughness as a Hilbert
+  envelope decimated to 2 kHz -> depth std/mean and the modulation PSD.
+- **`postStats()` numbers are live snapshots**, posted every 8 pops on the processor's own object —
+  reading them out of a multi-state render mixes states together. Read `proc.stats` at the end of a
+  FRESH processor per state.
+- **The mix:** a static page at `public/audio/_probe.html` (`<base href="/">`, no Vite HMR),
+  `EngineAudio.prepareOffline(ctx, {worklet, samples, workletUrl})` on an `OfflineAudioContext`,
+  `update()` + `setRun()` driven at 20 ms suspend points with `stats.moves` appended at the moment of
+  the trick. `workletUrl` lets one page render the old and the new module, which is how the
+  before/after of the shipped graph was measured. Isolate layers with `engMix.disconnect()` (engine)
+  and the `murmurGain` / `swellGain` disconnects (crowd), and difference two runs of the same keys
+  to get one reaction on its own.

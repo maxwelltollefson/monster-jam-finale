@@ -477,7 +477,7 @@ export interface WorkletLoad {
  * compiled-module cache per URL), so the query string is what makes an updated engine actually
  * reach a returning player. Dev is `no-cache`, production is not.
  */
-export const WORKLET_REV = 8;
+export const WORKLET_REV = 9;
 
 /**
  * A second voice node built from the engine module the page already loaded (netplay: the peer's

@@ -119,6 +119,8 @@ const WOBBLE_HZ_B = 13.1;
 const WOBBLE_RPM = 3600;        // the lope dies out above this (still lumpy off-idle)
 const WOBBLE_LEVEL = 0.15;      // +-15 % firing level at idle
 const WOBBLE_CRANK = 0.011;     // +-1.1 % crank rate -> lumpy pitch at idle
+/** The same lope on the exhaust BODY (not just the pulse level): the column breathes at 9.6 Hz. */
+const LOPE_BODY = 0.18;
 /** Chance that a given firing fails to light at dead idle (the charge lights late as a pop). */
 const MISFIRE_P = 0.030;
 
@@ -140,8 +142,16 @@ const POP_SLAP2_S = 0.053;
 const POP_SLAP1_G = 0.14;
 const POP_SLAP2_G = 0.07;
 /** Inter-pulse turbulence, exhaust flutter. */
-const TURB_LEVEL = 0.28;
+const TURB_LEVEL = 0.9;
 const FLUTTER_DEPTH = 0.075;
+/**
+ * Exhaust rasp stem: broadband exhaust/valve hiss through a bandpass that tracks the firing line
+ * at 3.4x (1.68 kHz at 6800 rpm — the reference's harshness band). The old level (0.03 + 0.1,
+ * i.e. -20 dB under the exhaust body) was measured as ~1 % of the mix; both references put real
+ * energy up here (ref2 ~4-5 %, ref1 ~45 %), so it is load- and rpm-gated instead of a whisper.
+ */
+const RASP_BASE = 0.10;
+const RASP_LOAD = 0.55;
 
 // ------------------------------------------------------------------------ exhaust pipes ---
 // A header is a PIPE, not a wire. Each firing launches a pressure wave down it; the wave
@@ -168,8 +178,61 @@ const PIPE_TRIM = 1.28;           // comb peak gain is 1/(1-fb); this trims the 
 // broadband roar of the charge actually burning, a 2-4 ms noise burst that dies with the
 // cylinder's own decay. The burst is band-limited downstream by the bank lowpass and the
 // formants, so a raw decaying noise term is the whole model.
-const BURST_LEVEL = 0.072;
-const BURST_TAU_S = 0.0012;       // ~1.6 ms charge-roar decay (per-cylinder scaled)
+//
+// Level raised from 0.072 (measured: 3.6x the old level moved the 1.3-2.6 kHz band share by
+// +0.2 % at WOT — the burst was inaudible next to the resonant pulse) and the decay shortened
+// from 1.2 ms to 0.8 ms so what it adds lands in the 1-3 kHz harshness band, not in the body.
+const BURST_LEVEL = 0.16;
+const BURST_TAU_S = 0.0008;       // ~0.8 ms charge-roar decay (per-cylinder scaled)
+
+// ------------------------------------------------------------------- shock / pulse edge ---
+// THE RASPY BIT. A real exhaust blowdown is a SHOCK: the pressure front crosses the valve in
+// tens of microseconds (the reference clip, a real blown V8 on open headers, puts 45 % of its
+// energy in 1.28-2.56 kHz — harmonics 16-33 of its 78 Hz firing line), not a quarter sine.
+// The resonant pulse below rises over half a period (0.5 ms at 4000 rpm), so on its own its
+// spectrum is a narrow band around the firing line and harmonics 3-6 are 30+ dB down.
+//
+// Each firing therefore also launches a one-sided shock impulse (an exponential that decays in
+// ~2.5 samples at 48 kHz, i.e. flat to ~4 kHz). It enters the bank sum BEFORE the tanh, so the
+// bank's own saturation clips it into a hard edge — odd harmonics all the way up — and the
+// bank lowpass then decides where the top comes off. That is the harsh edge of the reference,
+// and because it is launched by every firing it also carries the firing-rate roughness instead
+// of being a constant hiss.
+const SHOCK_LEVEL = 0.62;         // shock energy per firing, relative to the resonant pulse
+const SHOCK_TAU_S = 0.00005;      // ~2.4 samples at 48 kHz -> flat past 4 kHz
+const SHOCK_RPM_DROP = 0.30;      // shock weakens a little at rpm (the gas is hotter, the column denser)
+
+// ------------------------------------------------------------------------ burble / growl ---
+// The cross-plane V8's uneven bank pattern (A-B-B-A-B-A-A-B) makes the exhaust column
+// PULSATE at crank rate: the two banks do not fire evenly, so the whole column swells and falls
+// once and twice per crank revolution. That amplitude modulation is the "growl" a big-cam V8 has
+// and a straight-8 does not — it is AM on the exhaust body, not a static harmonic.
+//
+// Measured on the reference clip: the envelope's modulation spectrum peaks at ~52 Hz and
+// ~95-105 Hz with an envelope depth (std/mean) of 0.43. Crank rate is 50 Hz at 3000 rpm and
+// 100 Hz at 6000, so crank-locked AM (1x and 2x) lands exactly on those two peaks at cruise.
+const BURBLE_1X = 0.22;           // depth at 1x crank rate
+const BURBLE_2X = 0.12;           // depth at 2x crank rate
+const BURBLE_LOAD = 0.45;         // how much of the burble is load-gated (0 = none, 1 = all)
+
+// -------------------------------------------------------------------------- body / weight ---
+// The low end. Below the firing line a big-block still has: the crank orders (1x/2x), the
+// per-firing sub thump, and the low orders of the exhaust column itself. How much of each
+// survives at rpm is a lever: the old settings killed them by the limiter (measured: 1.6 % of
+// the WOT energy was below 160 Hz), which is the "thin at speed" the deeper tone is fixing.
+const CRANK_SUB_RPM = 0.40;       // crank-order sub keeps 60 % of its idle level at the limiter
+const THUMP_RPM = 0.45;           // per-firing sub thump keeps 55 %
+const CHEST_SHELF_DB = 9.0;       // low shelf on the exhaust body (was 4.0)
+const HALF_LEVEL = 0.030;         // half-order (fireHz / 2) oscillator level at full load/rpm
+/**
+ * Low body rumble: the broadband 70-210 Hz weight a real truck has under its note (engine bay,
+ * headers, chassis, the air moving). This is what fills the octave BELOW the firing line at rpm,
+ * where an order-based model has nothing (measured 1/3-oct at 6800 rpm: -38 dB at 79 Hz and
+ * -33 dB at 198 Hz, against -10 / -14 dB in the close-capture reference, which is the difference
+ * between "a note" and "a truck"). It is AM'd by the crank-rate burble like the rest of the body.
+ */
+const RUMBLE_LEVEL = 0.42;
+const RUMBLE_Q = 0.55;
 
 class Rng {
   constructor(seed) {
@@ -364,9 +427,13 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
     // lowpass and the formants band-limit it downstream).
     this.vBurst = new Float64Array(MAX_VOICES);
     this.vBurstDec = new Float64Array(MAX_VOICES);
+    // Shock front per firing (see SHOCK_LEVEL): one decaying impulse, no oscillator.
+    this.vEdge = new Float64Array(MAX_VOICES);
+    this.vEdgeDec = new Float64Array(MAX_VOICES);
     this.vNext = 0;
     this.clickDecay = Math.exp(-1 / (0.00045 * this.sr));
     this.burstDecay = Math.exp(-1 / (BURST_TAU_S * this.sr));
+    this.edgeDecay = Math.exp(-1 / (SHOCK_TAU_S * this.sr));
 
     // ---- pop voice pool ----
     this.pA = new Float64Array(MAX_POPS);       // resonator 2r·cos(w)
@@ -408,6 +475,7 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
     this.blowerPh3 = 0;         // 3rd partial (also carries the belt chirp)
     this.blowerPhH = 0;         // half-order rotor-pass growl
     this.crankPh = 0;           // crank-order sub (chest)
+    this.halfPh = 0;            // half-order (fireHz / 2) lump: the V8's uneven bank pull
     this.thumpPh = 0;           // per-firing sub-bass thump carrier (40-70 Hz)
     this.thumpEnv = 0;
     this.puffEnv = 0;           // inter-pulse turbulence envelope
@@ -452,6 +520,7 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
     this.hp = new Biquad();
     this.intBp = new Biquad();          // intake roar / hiss
     this.growlBp = new Biquad();        // intake growl (throttle-gated, low and throaty)
+    this.bodyBp = new Biquad();         // low body rumble under the note (deeper)
     this.raspBp = new Biquad();         // exhaust rasp
     this.turbBp = new Biquad();         // inter-pulse air/exhaust turbulence
     this.blMeshBp = new Biquad();       // mechanical gear-mesh noise under the whine
@@ -483,19 +552,32 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
     const fireHz = rpm / 60 * 4;                       // V8 firing frequency
     const whineHz = (rpm / 60) * BLOWER_ORDER;         // 0.4 * rpm, rpm-locked
     // exhaust body: two bank lowpasses, opened up so the formants below can do the shaping
-    this.exhA.set('lp', 380 + 2400 * rn, 0.7, sr);
-    this.exhB.set('lp', 480 + 3000 * rn, 0.7, sr);
-    this.tone.set('lp', 900 + 4200 * rn + 900 * thr, 0.9, sr);
-    this.tone2.set('lp', 1400 + 5600 * rn, 0.7, sr);
-    // chest shelf: a fixed low corner (~55 Hz at idle) so it lifts the crank orders and the
-    // sub without simply making the firing note louder at idle (firing line = 80 Hz there)
-    this.chest.set('ls', 55 + 40 * rn, 0.7, sr, 4.0);
-    // high-pass still strips the sub-woof, but no longer the crank orders
-    this.hp.set('hp', Math.max(34, fireHz * 0.50), 0.9, sr);
+    this.exhA.set('lp', 1400 + 4000 * rn, 0.7, sr);
+    this.exhB.set('lp', 1700 + 5000 * rn, 0.7, sr);
+    this.tone.set('lp', 1500 + 3600 * rn + 900 * thr, 0.9, sr);
+    this.tone2.set('lp', 1800 + 7800 * rn, 0.7, sr);
+    // chest shelf: low corner that starts at 58 Hz at idle and climbs to 113 Hz at the limiter, so
+    // it lifts the crank orders and the sub without simply making the firing note louder at idle
+    // (firing line = 80 Hz there). Raised from +4 dB: the close-capture reference (ref2) carries
+    // 16 % of its energy in 30-80 Hz and 46 % in 80-160 Hz in its engine-dominant windows, i.e.
+    // the bottom is the loudest thing in the room, not a hint under the note.
+    this.chest.set('ls', 58 + 55 * rn, 0.7, sr, CHEST_SHELF_DB);
+    // high-pass strips the sub-woof and any DC from the biased saturation, but NOT the crank
+    // orders and not the bottom of the firing note: the old corner was fireHz * 0.50, which at
+    // the limiter is 246 Hz — a 2-pole 246 Hz high-pass on a note whose fundamental is 493 Hz,
+    // i.e. the entire low end gone above ~4500 rpm (measured: 1.6 % of the WOT energy below
+    // 160 Hz, against 43-64 % in the reference).
+    this.hp.set('hp', Math.max(30, fireHz * 0.13), 0.9, sr);
     this.intBp.set('bp', 300 + 700 * rn, 0.9, sr);
+    // low body rumble: 70 Hz at idle creeping up to ~210 Hz at the limiter, so it always sits
+    // under the firing line and grows into the low-mid as the note climbs
+    this.bodyBp.set('bp', 70 + 140 * rn, RUMBLE_Q, sr);
     // intake growl: low, throaty, throttled — sits near the firing line
     this.growlBp.set('bp', Math.min(1400, Math.max(95, 120 + 0.55 * fireHz)), 2.3, sr);
-    this.raspBp.set('bp', Math.min(9000, Math.max(220, fireHz * 3.4)), 1.8, sr);
+    // exhaust rasp: a wider band than the old Q 1.8 (the harshness in the references is a broad
+    // 1-3 kHz roar, not a tone), and floored at 900 Hz so the idle has header/valve rasp too
+    // instead of the band sliding down to 272 Hz with the firing line
+    this.raspBp.set('bp', Math.min(9000, Math.max(900, fireHz * 3.4)), 1.25, sr);
     this.turbBp.set('bp', Math.min(6000, Math.max(240, 480 + 2.2 * fireHz)), 1.1, sr);
     // header / exhaust formants. They TRACK the firing line, but with an additive term so the
     // ratio drifts as rpm climbs (3.5x at idle -> 1.8x at the limiter): the timbre changes with
@@ -504,8 +586,8 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
     const f2 = Math.min(5200, 340 + 3.2 * fireHz);
     const f3 = Math.min(8200, 900 + 6.0 * fireHz);
     this.form1.set('bp', f1, 3.6, sr);
-    this.form2.set('bp', f2, 5.2, sr);
-    this.form3.set('bp', f3, 7.0, sr);
+    this.form2.set('bp', f2, 1.9, sr);
+    this.form3.set('bp', f3, 3.0, sr);
     // blower: narrow band that rides the gear-mesh frequency (mechanical whine under load)
     this.blMeshBp.set('bp', Math.min(9000, Math.max(300, whineHz * 1.5)), 5.5, sr);
     // exhaust pipe network: round-trip time = 2L/c, and c rises as the gas gets hotter, so the
@@ -536,6 +618,9 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
     // strongest on a light throttle (at WOT the exhaust note swamps it, as in a real engine)
     this.vBurst[v] = BURST_LEVEL * chop * (0.34 + 0.66 * (1 - 0.55 * thr)) * gain * this.burstRpm;
     this.vBurstDec[v] = Math.pow(this.burstDecay, this.cDecay[i]);
+    // the shock front of this blowdown: a hard edge, the source of the rasp
+    this.vEdge[v] = SHOCK_LEVEL * chop * (1.10 + 0.20 * thr) * gain * this.shockRpm;
+    this.vEdgeDec[v] = Math.pow(this.edgeDecay, this.cDecay[i]);
   }
 
   /**
@@ -647,6 +732,7 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
     const vPhase = this.vPhase, vFreq = this.vFreq, vAmp = this.vAmp;
     const vDecay = this.vDecay, vClick = this.vClick, vDelay = this.vDelay, vBank = this.vBank;
     const vBurst = this.vBurst, vBurstDec = this.vBurstDec;
+    const vEdge = this.vEdge, vEdgeDec = this.vEdgeDec;
     const noise = this.noise;
     const popNoise = this.popNoise;
     const stats = this.stats;
@@ -658,7 +744,9 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
     const misfireProb = MISFIRE_P * wobAmt;
     // charge roar is the idle/part-throttle sound; at high rpm the firings overlap into a
     // continuous exhaust column and the roar is a much smaller part of it
-    this.burstRpm = 1 - 0.62 * rn;
+    this.burstRpm = 1 - 0.45 * rn;
+    // ... and the shock front of each blowdown weakens a little with rpm (see SHOCK_*)
+    this.shockRpm = 1 - SHOCK_RPM_DROP * rn;
     const wobIncA = TWO_PI * WOBBLE_HZ_A * invSr;
     const wobIncB = TWO_PI * WOBBLE_HZ_B * invSr;
     // cam chop spread: widest at idle, tightens with revs but never evens out
@@ -714,16 +802,25 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
     // ---- stem levels (per block, so no work per sample) ----
     const intakeAmp = 0.035 + 0.085 * thr * (0.35 + 0.65 * rn);
     const growlAmp = 0.11 * (0.35 + 0.65 * rn);            // multiplied by the throttle gate below
-    const raspAmp = 0.03 + 0.1 * load * rn;
+    const raspAmp = RASP_BASE + RASP_LOAD * load * rn;
     const turbAmp = TURB_LEVEL * (0.020 + 0.045 * load) * (0.45 + 0.55 * rn);
     const crankInc = TWO_PI * (rpm / 60) * invSr;
-    const crankAmp = (0.026 + 0.010 * load) * (1 - 0.72 * rn) * Math.min(1, rpm / 200);
+    const crankAmp = (0.030 + 0.012 * load) * (1 - CRANK_SUB_RPM * rn) * Math.min(1, rpm / 200);
+    // half-order (fireHz / 2) weight: grows with load and only really speaks above idle, so the
+    // idle's own lope stays the thing you hear down there
+    const halfAmp = (HALF_LEVEL + 0.6 * HALF_LEVEL * load) * (0.25 + 0.75 * rn);
     // per-firing sub-bass thump: the chest hit of each cylinder. Thins out at the limiter so it
     // never becomes a drone under the firing line.
     const thumpBaseHz = 54;
     const thumpInc = TWO_PI * thumpBaseHz * invSr;
     const thumpDec = Math.exp(-1 / (0.016 * sr));
-    const thumpAmp = (0.062 + 0.026 * load) * (1 - 0.72 * rn) * Math.min(1, rpm / 400);
+    const thumpAmp = (0.070 + 0.030 * load) * (1 - THUMP_RPM * rn) * Math.min(1, rpm / 400);
+    // burble depth: the column pulsation is a function of LOAD as much as rpm — a closed throttle
+    // has no column to speak of (see BURBLE_*)
+    const burbAmp = (1 - BURBLE_LOAD) + BURBLE_LOAD * load;
+    // low body rumble level: load-gated (it is the charge/column, not a constant room tone) and
+    // it grows in towards the top of the rev range where the note has left the low octaves
+    const rumbleAmp = RUMBLE_LEVEL * (0.40 + 0.60 * load) * (0.45 + 0.55 * rn);
     const puffDec = Math.exp(-1 / (0.008 * sr));
     // supercharger whine: rpm-locked, no spool. A blown engine's whine is a function of LOAD as
     // much as rpm — the rotors only howl when they are pumping against manifold pressure, so at
@@ -747,8 +844,10 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
     const flutDepth = FLUTTER_DEPTH * (rn > 0.45 ? (rn - 0.45) / 0.55 : 0);
     const flutInc = TWO_PI * (26 + 22 * rn) * invSr;
 
-    // pulse length follows rpm
-    const decayTau = 0.0105 - 0.0062 * rn;                     // 10.5 ms idle -> 4.3 ms redline
+    // pulse length follows rpm (and gets SHORTER at the top than it used to: 4.3 ms -> 2.4 ms
+    // at the limiter, which is what turns the overlapping column back into distinct blows and
+    // lifts the crest factor off the knee)
+    const decayTau = 0.0070 - 0.0046 * rn;                     // 7 ms idle -> 2.4 ms redline
     const sweepTau = 0.045 - 0.010 * rn;
     const freqSweep = Math.exp(-1 / (sweepTau * sr));
     const pulseGain = 1 + 0.55 * rn;
@@ -756,6 +855,7 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
     const clickDecay = this.clickDecay;
     const exhA = this.exhA, exhB = this.exhB, chest = this.chest, tone = this.tone, tone2 = this.tone2;
     const intBp = this.intBp, growlBp = this.growlBp, raspBp = this.raspBp, turbBp = this.turbBp;
+    const bodyBp = this.bodyBp;
     const blMeshBp = this.blMeshBp, popLp = this.popLp;
     const form1 = this.form1, form2 = this.form2, form3 = this.form3;
     const headerA = this.headerA, headerB = this.headerB;
@@ -776,6 +876,7 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
     let ev = this.ev;
     let blPh = this.blowerPh, blPh2 = this.blowerPh2, blPh3 = this.blowerPh3, blPhH = this.blowerPhH;
     let crankPh = this.crankPh;
+    let halfPh = this.halfPh;
     let thumpPh = this.thumpPh, thumpEnv = this.thumpEnv, puffEnv = this.puffEnv;
     let wobPhA = this.wobPhA, wobPhB = this.wobPhB;
     let flutPh = this.flutPh;
@@ -789,8 +890,13 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
     const OUT_GAIN = 1.30;
     const EVEN_K = -0.32;
     const ODD_K = 0.06;
-    const FORM1_G = 1.0, FORM2_G = 0.68, FORM3_G = 0.42;
-    const EXH_TRIM = 0.62;
+    // Formant stack. Gains raised from 1.0 / 0.68 / 0.42 and the top two bands widened (Q 5.2 ->
+    // 1.9, 7.0 -> 3.0): the old three high-Q peaks did not survive measurement — the 1.28-2.56 kHz
+    // band held 2.5 % of the WOT energy against 4-45 % in the two references, and a narrow peak
+    // on a narrowband source adds almost nothing. As a broad boost on the header/link band it
+    // is what carries the harshness.
+    const FORM1_G = 1.4, FORM2_G = 2.6, FORM3_G = 1.0;
+    const EXH_TRIM = 0.52;
 
     for (let i = 0; i < len; i++) {
       // ---- rev limiter envelope (first: the crank advance and the injectors need it) ----
@@ -807,6 +913,9 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
         limWasCut = false;
       }
       limEnv += (limTarget - limEnv) * limAlpha;
+      // one noise sample per frame, drawn up front so every stem (and the low body rumble, which
+      // is filtered before the burble AM) reads the same source
+      const w = noise.next();
 
       // ---- idle lope (sub-harmonic wobble of level and crank rate) ----
       wobPhA += wobIncA; if (wobPhA > TWO_PI) wobPhA -= TWO_PI;
@@ -868,6 +977,12 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
           vBurst[v] = bst;
           s += noise.next() * bst;
         }
+        // shock front: a hard edge, flat to ~4 kHz (the rasp; see SHOCK_LEVEL)
+        let edg = vEdge[v];
+        if (edg > 0.002) {
+          vEdge[v] = edg * vEdgeDec[v];
+          s += edg;
+        }
         if (vBank[v] === 0) a += s; else b += s;
       }
 
@@ -909,7 +1024,28 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
       // ---- crank-order sub (chest) ----
       crankPh += crankInc;
       if (crankPh > TWO_PI) crankPh -= TWO_PI;
+      // ---- the idle lope on the body, then the low body rumble (the weight under the note) ----
+      // The lope drags the whole column, not just the resonant pulse level (which is set in
+      // fire()): applied here, before the rumble and the crank subs are summed, so the body
+      // breathes at 9.6 / 13.1 Hz while the subs under it hold. The close-capture reference shows
+      // exactly this: its idle envelope peaks at 8.5-9.5 Hz with a 30-40 Hz burble on top.
+      if (wobAmt > 0) x *= 1 + LOPE_BODY * wob;
+      // the broadband weight under the note (see RUMBLE_LEVEL)
+      x += bodyBp.run(w) * rumbleAmp;
+      // ---- burble: the exhaust column pulsates at crank rate (1x and 2x) ----
+      // The cross-plane banks do not fire evenly, so the whole column swells and falls once and
+      // twice per crank revolution. That AM is the growl; see BURBLE_*. Measured on the
+      // reference clip: envelope modulation peaks at ~52 Hz and ~95-105 Hz, depth 0.43.
+      x *= 1 + burbAmp * (BURBLE_1X * Math.sin(crankPh) + BURBLE_2X * Math.sin(2 * crankPh + 0.7));
       x += (Math.sin(crankPh) + 0.42 * Math.sin(2 * crankPh + 0.7)) * crankAmp;
+      // ---- half-order (fireHz / 2): the lower order under the note ----
+      // A cross-plane V8's two banks do not pull evenly, and the 4-stroke cycle puts a strong
+      // component at half the firing rate — an octave below the note, not a sub-harmonic drone.
+      // This is the "weight" of the reference: ref2 puts 46 % of its energy in 80-160 Hz and
+      // 16 % in 30-80 Hz, i.e. an octave BELOW its 73 Hz firing line is the loudest region.
+      halfPh += crankInc * 2;
+      if (halfPh > TWO_PI) halfPh -= TWO_PI;
+      x += (Math.sin(halfPh) + 0.30 * Math.sin(2 * halfPh + 1.1)) * halfAmp;
 
       // ---- per-firing sub-bass thump (40-70 Hz): the hit of every combustion event ----
       thumpPh += thumpInc * (1 + 0.16 * wob);
@@ -919,7 +1055,6 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
 
       // ---- intake growl (throttle-gated, fast attack) + hiss + exhaust rasp ----
       thrGate += (thr - thrGate) * (thr > thrGate ? 0.0125 : 0.0022);
-      const w = noise.next();
       const int = intBp.run(w) * intakeAmp + growlBp.run(w) * growlAmp * thrGate;
 
       // ---- inter-pulse air/exhaust turbulence ----
@@ -1053,6 +1188,7 @@ class MJMEngineProcessor extends AudioWorkletProcessor {
     this.blowerPh3 = blPh3;
     this.blowerPhH = blPhH;
     this.crankPh = crankPh;
+    this.halfPh = halfPh;
     this.thumpPh = thumpPh;
     this.thumpEnv = thumpEnv;
     this.puffEnv = puffEnv;

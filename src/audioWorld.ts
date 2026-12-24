@@ -124,6 +124,26 @@ function normalise(buf: Float32Array, target = 1): Float32Array {
   return buf;
 }
 
+/**
+ * FATTEN — the crowd's density, not just its peak.
+ *
+ * A baked reaction is peak-normalised, so how loud it actually is depends on how DENSE the
+ * waveform is. The per-band babble that makes a crowd read as thousands of voices leaves the
+ * buffer very peaky: measured, `roarBig` had a crest factor of 7.8 (peak 1.00, RMS 0.128) —
+ * 18 dB from peak to RMS. A reaction played at a gain that keeps its peaks under the master
+ * ceiling is then ~9 dB UNDER the engine bed in RMS: measured in the shipped mix, the backflip
+ * reaction sat at -24.4 dBFS RMS against the engine's -15.1 dBFS and the whole mix moved by
+ * +0.5 dB, i.e. it was masked (the player's "you can't really hear it").
+ *
+ * Rounding the peaks with a tanh and renormalising keeps the peak, the length, the formants and
+ * the babble — it just removes the empty headroom between the peaks and the body of the sound,
+ * which is what the ear hears. Drive is gentle (2.2) so the texture survives.
+ */
+function fatten(buf: Float32Array, drive = 2.2): Float32Array {
+  for (let i = 0; i < buf.length; i++) buf[i] = Math.tanh(buf[i] * drive);
+  return normalise(buf);
+}
+
 /** Equal-power wrap crossfade: turns a generated tail into a seamless loop. */
 function loopable(buf: Float32Array, fadeSamples: number): Float32Array {
   const n = buf.length - fadeSamples;
@@ -268,7 +288,7 @@ export function bakeGasp(sr: number): Float32Array {
     if (t > 0.8) e *= Math.max(0, 1 - (t - 0.8) / 0.25);
     b[i] *= e;
   }
-  return normalise(b);
+  return fatten(normalise(b));
 }
 
 /** A roar: the packed house coming off its seats. Slow-ish attack, long tail. */
@@ -291,7 +311,7 @@ export function bakeRoar(sr: number, seconds = 2.6): Float32Array {
     if (t > seconds - 0.35) e *= Math.max(0, (seconds - t) / 0.35);
     b[i] *= e;
   }
-  return normalise(b);
+  return fatten(normalise(b));
 }
 
 /** The deflated "ohhhh": formants gliding DOWN, level sagging, one long sigh. */
@@ -311,7 +331,7 @@ export function bakeOhhh(sr: number): Float32Array {
     if (t > seconds - 0.3) e *= Math.max(0, (seconds - t) / 0.3);
     b[i] *= e;
   }
-  return normalise(b);
+  return fatten(normalise(b));
 }
 
 // ------------------------------------------------------------------ PA ---
