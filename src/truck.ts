@@ -948,10 +948,38 @@ export function sanitizeTuning(t: Partial<TruckTuning>): TruckTuning {
  * always run on and must stay the source of truth: `writeFrictionCurve` rewrites the Jolt curves
  * from here every time, so repeated tuning never compounds onto itself.
  *
- * Longitudinal (x = slip ratio |ωR - v| / |v|): peak moved from 9 % slip down to 6 % and up from
- * 1.20 to 1.45, then held near 1.1 out to 50 % slip and 1.02 beyond it — Jolt clamps the curve at
- * the last point, and a standing start has slip → ∞, so that last value is what the truck launches
- * (and restarts on a climb) with. Was 0.84 there: a dead stop on a slope had almost no grip.
+ * LONGITUDINAL (x = slip ratio |ωR - v| / |v|) — PEAK THEN FALL OFF, WHICH IT DID NOT DO BEFORE.
+ * It used to be [0, 1.25] [0.06, 1.45] [0.15, 1.40] [0.50, 1.12] [1.20, 1.05]: peak at 6 % slip,
+ * still 97 % of it at 15 %, and 72 % at the clamp the truck launches on (Jolt clamps at the last
+ * point and a standing start has slip → ∞). Because Jolt combines tyre and dirt by SQRT,
+ * 0.72 of the peak in CURVE units is 0.85 of it in μ — a wheel spinning at 300 % of road speed
+ * still put 85 % of peak μ on the ground, so there was no such thing as losing traction.
+ *
+ * Measured on the old shape (`scratch/mj/curvetune/slip*.js`, 120 Hz, WOT from the pad): the
+ * realized |longitudinal λ| / suspension λ sat at 1.02-1.05 = 97-100 % of peak μ for the WHOLE
+ * launch, and 0-28 mph came out at 1.25-1.32 s against the 1.9-2.5 s a real 5.4 t monster truck
+ * takes (0.58-0.71 g average against a 1.05 g peak — a real launch is a wheelspin-limited event,
+ * this one was not). The ENGINE was not the problem: 0-28 at surfaceGrip 0.70 was 1.93 s and at
+ * 1.30 it was 2.2-2.65 s, i.e. the launch tracks the TYRE, not the torque curve.
+ *
+ * ONE MORE THING THE OLD CURVE HID: Jolt evaluates this curve on the CONTACT PATCH velocity, and
+ * while the truck wheelies the patch moves forward relative to the body (pitch rate x CG height),
+ * which cancels most of the slip the wheel is spinning at. So the first ~0.3 s of every launch
+ * rides the peak whatever the shape is — it is the FALL-OFF and the TAIL that decide the rest.
+ * That is why the lever is the shape and not μ: the peak (6 % slip, 1.45) is still there, it is
+ * just no longer where the launch lives.
+ *
+ * THE SHAPE NOW: peak at 12 % slip — a 66 in BKT on loose dry dirt peaks late — then it decays
+ * like a real tyre past its peak: μ 0.755 at 0 slip, 1.05 at 12 %, 0.687 at 22 %, 0.617 at 40 %,
+ * 0.578 at 80 %, 0.565 at the tail (slip ≥ 160 %).
+ * MEASURED on it (5 launches, `launchseries.js`): 0-28 1.84-2.04 s (mean 1.94), 0-45 4.02-4.73 s,
+ * 1→2 2.70-2.74 s, 5 s 43.8-52.8 mph, and the forward g is 0.5-0.75 g in 0.25 s windows instead
+ * of 1.35 g bursts. Part throttle 20/30/50/80 % is 24.6/30.0/30.4/28.6 mph (was 24.7/33.0/33.8/
+ * 30.5) — still flat past 30 % pedal, which is the converter, not this curve.
+ * THE PRICE: from a DEAD STOP the truck can now only start on a slope of tan⁻¹(0.565) = 29.4°
+ * instead of 41.8° (the tail is what a standstill launches on). The arena's own ramp faces are
+ * 50° (measured on Glendale A/B: 2.13 m in 3 m) and were never startable anyway — they need
+ * momentum — and the natural terrain is 98 % under 5°.
  *
  * Lateral (x is in DEGREES — WheelWV feeds RadiansToDegrees(lateral slip angle) in): the old
  * 0.14/0.55/1.20 points were effectively radians, so the tire peaked at 0.14° and sat on a flat
@@ -971,7 +999,7 @@ export function sanitizeTuning(t: Partial<TruckTuning>): TruckTuning {
  * old sweep, flat through every rollover test.
  */
 const FRICTION_LONGITUDINAL_ORIGINAL: [number, number][] = [
-  [0.00, 1.25], [0.06, 1.45], [0.15, 1.40], [0.50, 1.12], [1.20, 1.05],
+  [0.00, 0.75], [0.12, 1.45], [0.22, 0.62], [0.40, 0.50], [0.80, 0.44], [1.60, 0.42],
 ];
 /**
  * LATERAL FRICTION vs slip angle (degrees) — the base curve (surfaceFrictionScale(surfaceGrip) and

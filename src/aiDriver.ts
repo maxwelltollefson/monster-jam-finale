@@ -17,8 +17,8 @@
  *      stencil and then low-passed so a polyline vertex cannot read as a hairpin, and — when
  *      `groundY` is handed in — the dirt height along the lane, its grade, and the ramps.
  *   2. A SPEED PLAN computed from that model, NOT re-derived every step: the corner limit is
- *      `v = sqrt(cornerG / k)` (cornerG = what the tyres can actually hold, 78 % of the measured
- *      0.61 g) and one BACKWARD PASS over the lane turns that into the speed the truck may be
+ *      `v = sqrt(cornerG / k)` (cornerG = the lateral budget, 6.5 m/s² = 0.66 g against the
+ *      measured 0.90 g the tyres actually give — see AiTuning.cornerG) and one BACKWARD PASS over the lane turns that into the speed the truck may be
  *      doing at every metre of the course. The braking distance into every corner is therefore
  *      exact instead of a 30 m guess, and there is no phantom braking on a straight because the
  *      curvature it reads has been measured and smoothed. The plan carries no rubber band, so it
@@ -107,9 +107,29 @@ export interface AiTuning {
   maxSpeed: number;
   /**
    * Lateral acceleration budget for a corner (m/s²): the speed plan takes every corner at
-   * `sqrt(cornerG / k)`. The tyres make ~0.61 g (6.0 m/s²) laterally on flat dirt, so this is
-   * the FRACTION of the grip the driver is prepared to use — 4.7 is 78 %, 5.3 is 88 %. The old
-   * pure-pursuit driver needed 3.4 to stop itself sliding wide, and paid for that everywhere.
+   * `sqrt(cornerG / k)`. THE TYRE GIVES μ 0.90 LATERALLY ON THIS DIRT (measured: the wheel's own
+   * lateral impulse over its suspension impulse peaks at 0.899-0.900 g, and the truck rolls at
+   * (track/2)/CG = 1.069 g static, ~0.98 g once the body rolls 5 deg — so the tyres run out
+   * before the geometry does). It was 4.2 (0.43 g) from the era when the tyre really gave 0.61 g.
+   *
+   * 6.5 (0.66 g, 73 % of the tyre) IS THE MEASURED VALUE. Both racing tracks, pace pinned at
+   * 15.0 m/s through `__RACE.aiTune` (the bracket draws a rating per heat, so an unpinned before/
+   * after is not comparable), the same probe per heat:
+   *   cornerG  allegiant-2026-racing              wmt-fargo-2026-racing  (4 heats unless noted)
+   *   4.2      19.79-19.82 s, 4/4 clean           1/4 clean — 3 heats ended on their lids
+   *   6.0      18.52-18.54 s, 4/4 clean           2/4 respotted (minUpY 0.447-0.528)
+   *   6.5      18.36 s, 4/4 clean (+3 more clean) 7/7 clean, minUpY 0.686-0.743, 20.78-21.84 s
+   *   6.48     18.36-18.37 s, 4/4 clean           4/4 clean, minUpY 0.645-0.745
+   *   6.8-7.2  —                                  each threw a 30-81 s heat (one did not finish)
+   *   7.85     17.94-17.97 s, 4/4 clean           0/4 clean (minUpY -0.998..-0.237)
+   * So the 0.80 g the tyres' own μ says you could ask for is NOT available on Fargo: it is the
+   * RAMP LANDINGS that go over, not the corners, and the outcome is chaotic in the budget
+   * (6.0 fails where 6.5 is clean). 6.5 is the value with a clean record on both tracks.
+   *
+   * WHY `RATING_CORNER_CAP` IS 1.0 NOW: the fastest opponent used to get 1.25x this budget, which
+   * on this tyre is 8.1 m/s² = 0.83 g — past the ceiling above. The rating still scales top speed
+   * (maxSpeed), it just no longer buys cornering past what the truck measurably survives. Re-open
+   * it only with a clean Fargo audit at the higher number.
    */
   cornerG: number;
   /** Deceleration budget used to plan braking (m/s²). */
@@ -190,11 +210,16 @@ export interface AiTuning {
   kFFGain: number;
   /**
    * Lateral acceleration (m/s²) the steering angle is capped at. This is a TRIP GUARD, not the
-   * cornering budget: the truck rolls over at ~0.97 g, so 9.0 (0.92 g) is the most steering it
-   * may ever ask for at the speed it is doing. It was 5.4 and that was a mistake: an 11 m corner
-   * at 7.5 m/s already needs 4.8 m/s² (0.285 rad of lock at that cap), which left the driver no
-   * authority at all to correct a heading error — measured on Fargo, the truck entered a 30 m
-   * long 11.1 m corner 54 deg off the lane and ploughed 6.5 m wide at full permitted lock.
+   * cornering budget: the truck's static rollover threshold is (track/2)/CG = 1.069 g and the
+   * tyres give 0.90 g, so 7.2 (0.73 g) is the most steering it may ever ask for at the speed it
+   * is doing — it sits above the 6.5 corner budget so the driver can actually hold its own plan,
+   * and below the 0.90 g the tyre would claw for. It was 6.0 (0.61 g), which was the OLD tyre's
+   * whole lateral grip; on μ 0.90 that cap left the driver unable to steer
+   * to its own speed plan.
+   *
+   * (History: the original 9.0 / 0.92 g was 1.5x the grip of the tyre the truck actually had,
+   * which is why it tripped the truck; the old "the truck rolls over at ~0.97 g" note was measured
+   * with the body already 6 deg into its roll — 0.97 g is the threshold at 6 deg, 1.069 g flat.)
    */
   aLatSteerCap: number;
   /**
@@ -319,7 +344,7 @@ export interface AiTuning {
 
 export const AI_TUNING: AiTuning = {
   maxSpeed: 15.5,
-  cornerG: 4.2,
+  cornerG: 6.5,
   brakeG: 4.6,
   over: 0.35,
   throttleMin: 0.5,
@@ -346,7 +371,7 @@ export const AI_TUNING: AiTuning = {
   landSpan: 1.5,
   maxJump: 5.0,
   kFFGain: 1.35,
-  aLatSteerCap: 6.0,
+  aLatSteerCap: 7.2,
   aLatSteerCapErr: 13.0,
   lineErrSlow: 1.5,
   lineErrGain: 0.07,
@@ -393,26 +418,28 @@ export const AI_TRUCK_GEOM = {
  * THE RATING -> PACE MAP (`racing.ts armHeat()` calls this). A rating is the bracket / career
  * strength, 0.70 .. 1.30 with 1.00 = the base pace. It scales BOTH ends of the driver:
  *   speed  = base * rating          (a 1.14 truck is 14 % quicker down the straight)
- *   corner = base * rating, capped  (a 1.14 truck carries 5.4 m/s² of lateral into a corner —
- *                                    89 % of grip — where a 0.80 truck carries 3.8 and 63 %)
+ *   corner = base * rating, capped  (a 0.80 truck carries 5.2 m/s² = 0.53 g into a corner where
+ *                                    the base driver carries 6.5 = 0.66 g)
  * Cornering is where most of a lap is won on all 11 layouts, and the truck's own engine already
  * caps a straight at ~32 mph, so scaling only the top speed made a 1.14 opponent barely
- * distinguishable from a 0.80 one. The cap is `RATING_CORNER_CAP` = 1.25x the base budget.
+ * distinguishable from a 0.80 one. THE CAP IS `RATING_CORNER_CAP` = 1.0 NOW — the rating can make
+ * an opponent slower in a corner but not faster than the base budget, because the base budget is
+ * already at the measured ceiling on wmt-fargo-2026-racing (see AiTuning.cornerG; at the old 1.25x
+ * multiplier the top opponent would ask for 8.1 m/s² = 0.83 g on a 0.90 g tyre and 0/4 of its
+ * heats finished upright there).
  */
-export const RATING_CORNER_CAP = 1.25;
+export const RATING_CORNER_CAP = 1.0;
 
 export function ratingPace(
-  rating: number, base: { speed: number; cornerG: number } = { speed: 15.0, cornerG: 4.7 },
+  rating: number, base: { speed: number; cornerG: number } = { speed: 15.0, cornerG: 6.5 },
 ): { maxSpeed: number; cornerG: number } {
   const r = Math.min(RATING_CORNER_CAP + 0.4, Math.max(0.6, Number.isFinite(rating) ? rating : 1));
   return {
     maxSpeed: base.speed * r,
-    // Cornering is capped at 1.25x the base budget (0.53 g on the shipped 4.2 base): it was 1.15x
-    // (0.49 g) because the truck was rolling over on its landings and any extra corner speed made
-    // it worse. Now that the landings hold (see tumbleUpY / aLatSteerCapErr) the cap can go back
-    // up — but 1.25 is where it stops: measured on world-finals-25 at 1.25 = 22.45/23.23 clean and
-    // detroit 21.66/21.67 clean, while 1.30 (0.56 g, 91 % of grip) put the second wf25 heat on its
-    // side (61.15 s, 1 re-spot).
+    // CORNERING NEVER EXCEEDS THE BASE BUDGET (RATING_CORNER_CAP = 1.0): a weaker opponent corners
+    // less than the base driver, a stronger one only goes faster down the straight. It was 1.25x
+    // of a 4.2 base (0.53 g) when the tyre gave 0.61 g laterally; on μ 0.90 the same 1.25x is
+    // 0.83 g, which is the number that put 4 of 4 Fargo heats on their lids in the audit above.
     cornerG: Math.min(base.cornerG * RATING_CORNER_CAP, base.cornerG * r),
   };
 }
