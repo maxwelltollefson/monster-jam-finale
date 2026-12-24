@@ -1007,15 +1007,28 @@ export function steerSpeedScale(speedMps: number): number {
 // the driver is asking for is the kinematic one, r = v tan(delta) / wheelbase, and it can never
 // exceed what the tyres can hold, mu g / v. When the truck yaws faster than that the extra
 // rotation is a slide, not a turn, and a torque about the body's up axis takes it back out.
-// 26 kN m per rad/s of excess, capped at 45 kN m (measured against the 6 800 kg m^2 yaw inertia:
-// 3.8 rad/s^2 of correction at full strength). 14 kN m was measured too and was not enough at
-// 40-45 mph (slip angle still 29-42 deg).
+//
+// IT WAS 26 kN m PER RAD/S, CAPPED AT 45 kN m, AND THAT WAS A FAKE INVISIBLE HAND. Measured on the
+// live truck: 30 mph straight line, a 2 rad/s yaw kick on the body, no steering. Time for the yaw
+// rate to fall under 0.5 rad/s: 0.12 s. Heading change: 9 deg. Speed left after 2 s of coasting:
+// 17.9 mph. With the assist OFF the same kick turns the truck 84 deg and it spins out at 3.9 mph.
+// So the torque was cancelling an impact-induced spin in about a quarter of a second — the driver's
+// report: "when the truck hits an obstacle and flips it around in the yaw direction it's just able
+// to stop on a dime". Against 6 278 kg m^2 of yaw inertia the old gain is 4.1 rad/s^2 of correction,
+// i.e. 0.24 s to erase a whole rad/s of yaw — a truck does not do that, its tyres do.
+//
+// IT IS NOW A THIRD OF THAT (9 kN m per rad/s, capped at 16 kN m). Same kick, same staging:
+// 0.21 s to 0.5 rad/s, 16 deg of heading, 14 deg of body slip, 10.2 mph left — the truck is now
+// knocked off line and has to be caught, which is what 5.4 tonnes does, and it still does not spin
+// out. The lift-off spin the assist was originally added for is unaffected: 40 mph, throttle shut,
+// 2.5 s of coasting gives 0.07-0.08 rad/s of yaw and 0-0.5 deg of slip at ANY of the gains measured
+// (26k, 9k, 6k), so the straight-line stability does not depend on the strong version.
 //   - below 6 m/s (13 mph) there is no assist at all: donuts, pivots and the garage are untouched
 //   - it fades in to full strength by 12 m/s (27 mph)
 //   - it needs 2+ wheels on the ground and an upright body, so nothing acts in the air or on a flank
 //   - it never adds or removes lateral force, so the skidpad's roll angle is unchanged
-const YAW_STAB_K = 26000;        // N·m per rad/s of excess yaw rate
-const YAW_STAB_MAX = 45000;      // N·m cap
+const YAW_STAB_K = 9000;         // N·m per rad/s of excess yaw rate (was 26000)
+const YAW_STAB_MAX = 16000;      // N·m cap (was 45000)
 const YAW_STAB_V0 = 6;           // m/s — no assist below this
 const YAW_STAB_V1 = 12;          // m/s — full strength from here
 /** Lateral μ the tyres can hold: sqrt(peak lateral curve x the body friction) = 0.61 g. */
@@ -1145,15 +1158,26 @@ const BUMP_STOP_FORCE = 30000;          // N
 /** Numeric guard past the end of the stop's travel (it is quadratic, so it can keep rising). */
 const BUMP_STOP_CAP = 300000;           // N
 
-// ---- the two hard stops (limiting strap and bump-stop bottom) ------------------------------------
+// ---- the hard stop (bump-stop bottom) ----------------------------------------------------------
 /**
- * The travel is bounded at BOTH ends by something that cannot be stretched: a 31 in (front) /
- * 36 in (rear) limiting strap at full droop, and the bump stop / gas wall at full bump. The old
- * model had neither — its droop was a 0.123 m fade of the gas force to zero, and below suspMin
- * there was nothing but the 220 kN asymptote of a curve called "solid rubber", so a 4 m drop went
- * 51 mm PAST the stop (measured).
+ * THE TRAVEL IS BOUNDED AT THE BOTTOM. The old model had nothing there but the 220 kN asymptote of
+ * a curve called "solid rubber", so a 4 m drop went 51 mm PAST the stop (measured).
  *
- * The stop here is a velocity-level clamp applied as a force on the body at the contact point:
+ * THE TOP END (THE LIMITING STRAP) IS NOT CLAMPED HERE, AND THAT IS DELIBERATE. It was, and it
+ * killed the launch: measured on the Glendale A kicker (75 m run-up, the docs/BACKFLIP-RESEARCH.md
+ * line) the truck went from 3/3 flights of 1.4-1.9 s to 0/5, and switching the strap clamp off (and
+ * NOTHING else) brought it straight back to 5/5 flights of 1.2-2.3 s and 165-468 deg of rotation.
+ * The reason is the model, not the truck: Jolt's wheel has NO unsprung mass, so "the shaft may not
+ * extend past maxLen" can only be enforced by holding the BODY down — i.e. by tying the chassis to
+ * the ground through the tyre. That is what a rigid tie does, but a real limiting strap does not:
+ * its tension is the weight of the wheel and axle (4.1 kN), and when the chassis rises the wheel
+ * simply comes off the ground with it. Jolt already enforces the droop limit exactly (`mSuspensionMax
+ * Length` — the ray can never extend past it), and the researched strap's own job — carrying the
+ * 8.25 kN of nitrogen force still pushing at full droop — is in the gas law (it replaced the old
+ * model's fade-to-zero top-out ramp). With the clamp gone the launch is back, and a truck pitched
+ * nose-up in the air hangs its front wheels at full droop as it should.
+ *
+ * The bottom stop is a velocity-level clamp applied as an impulse on the body at the contact point:
  * when the shaft is about to run out of travel, the body's closing speed ALONG THE SHOCK AXIS is
  * limited to what the remaining travel allows over STOP_LEAD steps. It is exact — the impulse is
  * divided by the effective mass of the body at that contact point (invMass + the local inverse
@@ -3372,8 +3396,8 @@ export function createTruck(
   const stopVec = new Jolt.Vec3(0, 0, 0);
 
   /**
-   * THE TWO HARD STOPS: the limiting strap at full droop (a 31 in front / 36 in rear strap, and
-   * the shock's own top-out washer) and the bottom of the bump-stop travel.
+   * THE HARD STOP: the bottom of the bump-stop travel, and ONLY that end (see the note above
+   * STOP_PEN for the measured reason the top-out strap clamp is not here).
    *
    * Why this exists at all: a gas spring cannot make a hard stop. The old model had a "solid
    * rubber" 220 kN asymptote and a wheel that went 51 mm PAST its stop at a 4 m drop (measured),
@@ -3409,22 +3433,16 @@ export function createTruck(
       // delta times one step), which is what makes the arrest land on the stop instead of past it.
       const L = wheel.GetSuspensionLength() - rawLenVel[i] * dt;
       const minLen = ax.geom.suspMin;
-      const maxLen = ax.geom.suspMax;
       // The arm window has to cover a whole step of travel at the speed the shaft is closing at,
       // or a 10 m/s landing can jump from "not near the stop" to "past it" in one step. The RAW
       // ray delta is used, not the 18/25 ms filtered speed: on a landing the filter lags by ~25 ms.
       const win = Math.max(STOP_WINDOW, Math.abs(rawLenVel[i]) * dt * 3 + STOP_PEN);
-      let dir = 0;
-      let allow = 0;
-      if (L < minLen + win) {
-        // bottoming out: the shaft may still close down to minLen - STOP_PEN, over STOP_LEAD steps
-        allow = Math.max(0, (L - (minLen - STOP_PEN)) / (STOP_LEAD * dt));
-        dir = 1;
-      } else if (L > maxLen - win) {
-        // the strap: the shaft may still extend up to maxLen + STOP_PEN
-        allow = Math.max(0, ((maxLen + STOP_PEN) - L) / (STOP_LEAD * dt));
-        dir = -1;
-      } else continue;
+      // ONE STOP, AT THE BOTTOM. The limiting strap at the top of the stroke is NOT clamped here —
+      // see the TOP-OUT note above applyHardStops: with Jolt's massless wheel a clamp there ties
+      // the chassis to the ground through the strap and kills the launch.
+      if (!(L < minLen + win)) continue;
+      const allow = Math.max(0, (L - (minLen - STOP_PEN)) / (STOP_LEAD * dt));
+      const dir = 1;
       const n = wheel.GetContactNormal();
       const cp = wheel.GetContactPosition();
       const com = body.GetCenterOfMassPosition();

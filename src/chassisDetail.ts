@@ -454,19 +454,25 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
   // Transfer case cradle, engine mounts, radiator mounts, fuel cell cradle.
   binFrame.push(boxAt(0.30, 0.05, 0.42, 0, -0.14, 0.12));                    // skid plate under the transfer case
   for (const s of [1, -1]) {
-    binFrame.push(boxAt(0.07, 0.10, 0.09, s * 0.24, 0.06, 0.72));            // engine mount
-    binFrame.push(boxAt(0.07, 0.10, 0.09, s * 0.24, 0.06, 1.20));
-    binFrame.push(boxAt(0.05, 0.42, 0.06, s * 0.30, 0.02, 1.92));            // radiator support
+    binFrame.push(boxAt(0.07, 0.10, 0.09, s * 0.24, 0.06, -0.34));           // engine mount (mid-engine)
+    binFrame.push(boxAt(0.07, 0.10, 0.09, s * 0.24, 0.06, -0.80));
+    binFrame.push(boxAt(0.05, 0.42, 0.06, s * 0.30, 0.02, -1.45));           // radiator support (rear basket)
   }
-  binFrame.push(boxAt(0.92, 0.05, 0.06, 0, -0.10, 1.92));
-  binFrame.push(boxAt(0.52, 0.32, 0.42, 0, 0.02, -0.72));                    // fuel cell cradle walls
-  binFrame.push(boxAt(0.50, 0.06, 0.06, 0, 0.19, -0.72));
+  binFrame.push(boxAt(0.92, 0.05, 0.06, 0, -0.10, -1.45));
+  binFrame.push(boxAt(0.52, 0.32, 0.42, 0, 0.02, -1.16));                    // fuel cell cradle walls
+  binFrame.push(boxAt(0.50, 0.06, 0.06, 0, 0.19, -1.16));
 
   // ============================================================ 2. engine bay ----
   //
+  // MID-ENGINED, like a real monster truck: the blown big block sits BEHIND the front axle, in the
+  // middle of the wheelbase, with the driver behind it — not over the front axle.
+  //   front axle at z = +HALF_BASE (+1.60), rear at -HALF_BASE (-1.60), wheelbase 3.20 m
+  //   EZ = -0.56  ->  (1.60 - (-0.56)) / 3.20 = 67.5 % of the wheelbase from the front axle
+  // (the reference layout for the kit: engine 60-75 %, transmission 50-60 %, transfer case ~45 %,
+  //  driver 35-45 %, fuel cell / radiator in the rear basket 85-95 %).
   // Supercharged big block: block, heads, valve covers, ribbed blower, intake hat + scoop,
   // 4-into-1 headers per side, radiator and shroud, fuel cell, fire bottle, battery, lines.
-  const EZ = 0.96;   // engine centre, under the cowl / front floor
+  const EZ = -0.56;  // engine centre: 67.5 % of the wheelbase
   binAlu.push(boxAt(0.36, 0.26, 0.66, 0, 0.02, EZ));                          // block
   binAlu.push(boxAt(0.30, 0.11, 0.58, 0, 0.17, EZ));                          // valley
   binFrame.push(boxAt(0.26, 0.15, 0.50, 0, -0.19, EZ));                       // oil pan
@@ -475,6 +481,19 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
     binAlu.push(boxAt(0.13, 0.08, 0.56, s * 0.20, 0.37, EZ));                 // valve cover
     binChrome.push(boxAt(0.135, 0.018, 0.57, s * 0.20, 0.415, EZ));           // cover rail
   }
+  // transmission: out of the FRONT of the block, forward to the transfer case (50-60 % of the
+  // wheelbase: z -0.32 .. 0). Casing, pan, tail housing, bellhousing.
+  binAlu.push(boxAt(0.24, 0.24, 0.36, 0, 0.00, EZ + 0.51));                   // transmission case
+  binAlu.push(boxAt(0.30, 0.10, 0.42, 0, 0.13, EZ + 0.51));                   // case top
+  binFrame.push(boxAt(0.20, 0.10, 0.30, 0, -0.16, EZ + 0.51));                // transmission pan
+  binAlu.push(boxAt(0.30, 0.30, 0.10, 0, 0.02, EZ + 0.36));                   // bellhousing
+  binAlu.push(boxAt(0.20, 0.20, 0.16, 0, 0.00, EZ + 0.72));                   // tail housing to t-case
+  // transfer case: low in the belly under the cab floor (~45 % of the wheelbase), with its two
+  // output yokes forward to the front diff and back to the rear diff.
+  binAlu.push(boxAt(0.30, 0.24, 0.30, 0, -0.02, 0.14));
+  binChrome.push(cylAt(new THREE.Vector3(0.10, -0.02, 0.30), new THREE.Vector3(0.10, -0.16, 0.52), 0.055, 0.045, 10));
+  binChrome.push(cylAt(new THREE.Vector3(-0.10, -0.02, -0.01), new THREE.Vector3(-0.10, -0.06, -0.30), 0.06, 0.05, 10));
+
   // blower: ribbed case, lid, intake hat, bug-catcher scoop
   binAlu.push(boxAt(0.30, 0.15, 0.46, 0, 0.47, EZ));
   for (let i = 0; i < 6; i++) binAlu.push(boxAt(0.315, 0.145, 0.028, 0, 0.47, EZ - 0.19 + i * 0.076));
@@ -496,35 +515,35 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
         new THREE.Vector3(s * 0.45, -0.16, z0 - 0.31),
       ], 0.030, 10, 8));
     }
-    // collector cone and tail pipe back under the frame
+    // collector cone and tail pipe back under the frame (short: the engine is at the back now)
     binChrome.push(cylAt(
       new THREE.Vector3(s * 0.45, -0.14, EZ - 0.60),
-      new THREE.Vector3(s * 0.41, -0.30, EZ - 0.95), 0.058, 0.045, 12));
+      new THREE.Vector3(s * 0.41, -0.30, EZ - 0.80), 0.058, 0.045, 12));
     binChrome.push(cylAt(
-      new THREE.Vector3(s * 0.41, -0.30, EZ - 0.95),
-      new THREE.Vector3(s * 0.36, -0.34, EZ - 1.45), 0.045, 0.042, 10));
+      new THREE.Vector3(s * 0.41, -0.30, EZ - 0.80),
+      new THREE.Vector3(s * 0.38, -0.34, EZ - 0.98), 0.045, 0.042, 10));
   }
 
-  // radiator + fan shroud + fan
-  binAlu.push(boxAt(0.46, 0.40, 0.07, 0, 0.06, 1.95));
-  binChrome.push(boxAt(0.44, 0.36, 0.02, 0, 0.06, 1.995));                    // core face
+  // radiator + fan shroud + fan: in the elevated rear basket BEHIND the rear shock mounts (85-95 %)
+  binAlu.push(boxAt(0.46, 0.40, 0.07, 0, 0.06, -1.45));
+  binChrome.push(boxAt(0.44, 0.36, 0.02, 0, 0.06, -1.495));                   // core face
   // shroud: a ring revolved about Z, parked behind the radiator
   const shroud = new THREE.CylinderGeometry(0.21, 0.21, 0.12, 16, 1, true);
   shroud.rotateX(Math.PI / 2);
-  binAlu.push(shroud.translate(0, 0.06, 1.86));
+  binAlu.push(shroud.translate(0, 0.06, -1.36));
   // fan: hub + six blades
   binChrome.push(cylAt(
-    new THREE.Vector3(0, 0.06, 1.80), new THREE.Vector3(0, 0.06, 1.90), 0.055, 0.045, 10));
+    new THREE.Vector3(0, 0.06, -1.30), new THREE.Vector3(0, 0.06, -1.40), 0.055, 0.045, 10));
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
-    binFrame.push(boxAt(0.16, 0.055, 0.012, Math.cos(a) * 0.11, 0.06 + Math.sin(a) * 0.11, 1.85, 0, 0, a));
+    binFrame.push(boxAt(0.16, 0.055, 0.012, Math.cos(a) * 0.11, 0.06 + Math.sin(a) * 0.11, -1.35, 0, 0, a));
   }
 
-  // fuel cell + straps + filler
-  binAlu.push(boxAt(0.42, 0.26, 0.34, 0, 0.03, -0.72));
-  binFrame.push(boxAt(0.44, 0.03, 0.36, 0, 0.16, -0.72));
-  binFrame.push(boxAt(0.44, 0.03, 0.36, 0, -0.10, -0.72));
-  binChrome.push(yCyl(0.16, 0.22, 0.045, 0.045, 10, false, 0.12, -0.72));
+  // fuel cell + straps + filler (rear basket, in front of the radiator)
+  binAlu.push(boxAt(0.42, 0.26, 0.34, 0, 0.03, -1.16));
+  binFrame.push(boxAt(0.44, 0.03, 0.36, 0, 0.16, -1.16));
+  binFrame.push(boxAt(0.44, 0.03, 0.36, 0, -0.10, -1.16));
+  binChrome.push(yCyl(0.16, 0.22, 0.045, 0.045, 10, false, 0.12, -1.16));
 
   // fire extinguisher: red bottle clamped to the cage beside the seat, nozzle up, hose down
   const BOTTLE_X = 0.34, BOTTLE_Y = 0.10, BOTTLE_Z0 = 0.18, BOTTLE_Z1 = 0.50;
@@ -550,30 +569,31 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
     new THREE.Vector3(BOTTLE_X, BOTTLE_Y - 0.04, BOTTLE_Z1),
     new THREE.Vector3(BOTTLE_X - 0.04, BOTTLE_Y - 0.16, BOTTLE_Z1 + 0.06), 0.012, 0.012, 6));
 
-  // battery + cables
-  binRubber.push(boxAt(0.22, 0.17, 0.26, -0.34, 0.05, -0.58));
-  binChrome.push(yCyl(0.13, 0.17, 0.014, 0.014, 6, false, -0.40, -0.52));
-  binChrome.push(yCyl(0.13, 0.17, 0.014, 0.014, 6, false, -0.28, -0.52));
-  binFrame.push(boxAt(0.26, 0.02, 0.30, -0.34, -0.05, -0.58));
+  // battery + cables: low in the right frame rail under the cab door
+  binRubber.push(boxAt(0.22, 0.17, 0.26, -0.34, 0.02, 0.56));
+  binChrome.push(yCyl(0.10, 0.14, 0.014, 0.014, 6, false, -0.40, 0.62));
+  binChrome.push(yCyl(0.10, 0.14, 0.014, 0.014, 6, false, -0.28, 0.62));
+  binFrame.push(boxAt(0.26, 0.02, 0.30, -0.34, -0.08, 0.56));
 
-  // braided lines: fuel, brake, cooler
+  // braided lines: fuel (cell -> engine), cooler (engine -> radiator), brake
   binRubber.push(bentTube([
-    new THREE.Vector3(0.16, 0.14, -0.56),
-    new THREE.Vector3(0.28, 0.22, -0.30),
-    new THREE.Vector3(0.30, 0.22, 0.30),
-    new THREE.Vector3(0.26, 0.16, EZ - 0.30),
+    new THREE.Vector3(0.16, 0.14, -1.02),
+    new THREE.Vector3(0.30, 0.24, -0.90),
+    new THREE.Vector3(0.34, 0.26, -0.70),
+    new THREE.Vector3(0.26, 0.16, EZ + 0.30),
   ], 0.011, 14, 6));
   binRubber.push(bentTube([
-    new THREE.Vector3(-0.18, 0.10, -0.56),
-    new THREE.Vector3(-0.30, 0.20, -0.20),
-    new THREE.Vector3(-0.28, 0.18, 0.40),
-    new THREE.Vector3(-0.22, 0.12, EZ - 0.32),
+    new THREE.Vector3(-0.18, 0.10, -1.02),
+    new THREE.Vector3(-0.32, 0.22, -1.00),
+    new THREE.Vector3(-0.30, 0.24, -1.20),
+    new THREE.Vector3(-0.22, 0.14, -1.38),
   ], 0.009, 12, 6));
   binRubber.push(bentTube([
     new THREE.Vector3(0.10, 0.02, 1.72),
     new THREE.Vector3(0.14, 0.14, 1.50),
-    new THREE.Vector3(0.16, 0.22, EZ + 0.30),
-  ], 0.010, 10, 6));
+    new THREE.Vector3(0.20, 0.24, 1.00),
+    new THREE.Vector3(0.16, 0.30, 0.40),
+  ], 0.010, 12, 6));
 
   // ============================================================ 3. cockpit ----
   //
@@ -878,7 +898,11 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
         axle: front ? 0 : 1,
         lx: sgn * side * 0.72,           // the shock clevis on the tube
         lz: sgn * EYE_Z[e],
-        res: e === EYE_Z.length - 1,     // one shock per corner carries the piggyback canister
+        res: true,                       // EVERY shock carries its own external (piggyback)
+                                         // reservoir canister: two shafts per corner, four tubes.
+                                         // (FELD: 2 shocks per corner; the reservoir IS the gas
+                                         // spring's volume — the physics keeps 2 shafts, see
+                                         // truck.ts GAS_SHAFT_AREA / the gas volume k_vol)
       });
     }
   }
