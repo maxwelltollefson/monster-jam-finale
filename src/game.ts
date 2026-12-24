@@ -26,7 +26,7 @@ export {
 } from './judging';
 // The 2-WHEEL SKILLS measurement (src/skills.ts): the tracker, its thresholds and its HUD.
 export {
-  SK, SKILL_TIME, SKILL_ATTEMPTS, SKILL_SETTLE, SKILL_COMPLETE, SKILL_BARS, SKILL_MANEUVERS, SkillTracker, skillHudView,
+  SK, SKILL_TIME, SKILL_ATTEMPTS, SKILL_SETTLE, SKILL_COMPLETE, SKILL_GRACE, SKILL_BARS, SKILL_MANEUVERS, SkillTracker, skillHudView,
   mountSkillHud, showSkillHud, setSkillHud, maneuverName,
 } from './skills';
 export type {
@@ -261,8 +261,9 @@ export class Game {
    *   - between the two attempts the tracker holds a SETTLE WINDOW (`SKILL_SETTLE`, src/skills.ts):
    *     after a judged attempt the next one cannot arm until the truck has been back on all four
    *     tyres, upright and driving clean for 2.0 s — so a bump or a hop coming off the landing is
-   *     never read as attempt 2 (the user's rule). The section machine itself is unchanged: it still
-   *     ends the moment `skills.sectionOver` (both attempts judged) or on the safety cap;
+   *     never read as attempt 2 (the user's rule). The section machine itself is unchanged: it
+   *     ends the moment `skills.sectionReady` (both attempts judged AND the roll-out beat played
+   *     out — `SKILL_GRACE`, the truck comes to rest first) or on the safety cap;
    *   - `game.skills` (a SkillTracker) measures the two attempts and produces the judgement instead
    *     of the freestyle RunTracker's six criteria.
    * A freestyle event simply leaves this false.
@@ -429,8 +430,14 @@ export class Game {
     // does. So the freestyle rollover end rule stands down in a skills section: the section ends
     // on its two attempts (or the safety cap), never on the roof.
     if (this.skillsMode) {
-      // the second attempt closed: the section is over and the judges score it NOW (no clock)
-      if (this.skills.sectionOver) {
+      // THE SECTION IS OVER the moment the second attempt closes — and the judges' card does NOT
+      // land on that step. The tracker holds a ROLL-OUT BEAT first (`SKILL_GRACE`): the HUD reads
+      // SECTION OVER, the truck is given its last beat to roll out and come to rest, and only
+      // then does `sectionReady` go true and the section is handed over (user: "I can't even
+      // finish my second move before it's judged me and moved to the title card" — measured
+      // before this: the career's card appeared on the SAME physics step the second attempt
+      // closed, with the truck still moving at 10.5 mph).
+      if (this.skills.sectionReady) {
         this.endRun('clock', this.skills.endCause === 'hits' ? 'both attempts landed' : 'two attempts used');
         return;
       }

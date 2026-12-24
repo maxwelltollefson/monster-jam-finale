@@ -47,16 +47,23 @@
  *            is not JUDGED there: a trick is only over when the truck is over it. So it stays open
  *            through the whole move and is closed — judged `landed` — only after THE COMPLETION
  *            HOLD (SKILL_COMPLETE): 1.5 s of FLAT-AND-QUIET time on all four tyres (SK.QUIET_*),
- *            with the hold going straight back to zero the moment the truck is back on two wheels
- *            or in the air. That is the user's rule: "It doesn't let me finish my trick before it
- *            judges me." A long wheelie that keeps going, a donut that keeps spinning, a truck that
- *            pops back up into the move or is still rolling up on two wheels therefore NEVER gets
- *            cut off — the attempt stays open and everything it did keeps accumulating. A FALL
- *            during an attempt (past ~72 deg) ends it as a failed attempt and still burns one of
- *            the two; the per-attempt safety cap (SKILL_ATTEMPT_CAP) closes it as `capped`,
- *   THE SECTION ENDS when the second attempt closes — the judges score at that instant. The 60 s
- *            clock is a SAFETY CAP only (SKILL_TIME): a section where nothing ever gets up on two
- *            wheels still ends, and with no attempt at all it is NO SCORE.
+ *            which includes NOT STILL ROLLING (speed under SK.QUIET_SPEED) — with the hold going
+ *            straight back to zero the moment the truck is back on two wheels or in the air. That
+ *            is the user's rule: "It doesn't let me finish my trick before it judges me." A long
+ *            wheelie that keeps going, a donut that keeps spinning, a truck that pops back up into
+ *            the move, a truck still rolling out after a big move therefore NEVER gets cut off —
+ *            the attempt stays open and everything it did keeps accumulating. A FALL during an
+ *            attempt ends it as a failed attempt and still burns one of the two — and a fall is
+ *            now SUSTAINED (SK.FALL_HOLD / SK.FALL_LONG): the truck has to actually go over and
+ *            stay over, so a wheelie that over-rotates past the balance point and drops back onto
+ *            its wheels SCORES (user: "it should not consider a slight over rotation on a wheelie
+ *            to be a miss"); the per-attempt safety cap (SKILL_ATTEMPT_CAP) closes it as `capped`,
+ *   THE SECTION ENDS when the second attempt closes — but the judges' card does not land on that
+ *            step: the tracker holds a ROLL-OUT BEAT (SKILL_GRACE, `rollOut`) — the HUD reads
+ *            SECTION OVER and the truck is given its last beat to roll out and come to rest, and
+ *            only then does `sectionReady` hand it over (`game.endRun`). The 60 s clock is a
+ *            SAFETY CAP only (SKILL_TIME): a section where nothing ever gets up on two wheels
+ *            still ends, and with no attempt at all it is NO SCORE.
  *   THE TWO ATTEMPTS MAY BE DIFFERENT MOVES (user: "They can be two different maneuvers"): a
  *            wheelie then a donut, a nose wheelie then a sky wheelie, or the same one twice. There
  *            is no picker and no pairing rule — each attempt is named, judged and scored on its own.
@@ -172,6 +179,27 @@ export const SKILL_SETTLE = 2.0;
  * AFTER the close.
  */
 export const SKILL_COMPLETE = 1.5;
+
+/**
+ * THE ROLL-OUT BEAT (s) — how long the section stays OPEN after its last attempt has been judged.
+ *
+ * THE RULE (user correction): "I can't even finish my second move before it's judged me and moved
+ * to the title card." The second attempt's close IS the end of the section, and the old rule
+ * handed the card over ON THE SAME PHYSICS STEP the second attempt closed — the truck was still
+ * rolling, still settling, sometimes still in the move, and the screen had already changed.
+ *
+ * So the section now ends in THREE beats, not two:
+ *   1. the second attempt CLOSES (the completion hold with the truck at rest) — the HUD reads
+ *      SECTION OVER and the tracker enters the ROLL-OUT beat;
+ *   2. the truck is allowed to roll out and COME TO REST: the beat ends as soon as the truck has
+ *      been at rest for `SK.GRACE_REST` (0.8 s) — or at most this long, so a driver who keeps
+ *      driving away still gets his card;
+ *   3. `sectionReady` goes true and `game.endRun` hands the section to the judges / the career.
+ *
+ * It is a WAIT, not a clock the player is scored against: nothing scores it, the two attempts are
+ * already banked, and the HUD says so (SECTION OVER) for the whole beat.
+ */
+export const SKILL_GRACE = 4.0;
 
 // -------------------------------------------------------------- thresholds ---
 
@@ -293,13 +321,60 @@ export const SK = {
   SPIN_GAP: 0.5,
   // ---- stumbles ----
   /** Nose-down pitch rate at the end of a wheelie that reads as the front slamming down (rad/s). */
-  SLAM_RATE: 2.5,
-  /** Past this up-vector y the truck is more than ~72 deg over: a FALL (a failed attempt). */
+  SLAM_RATE: 3.0,
+  /** Past this up-vector y the truck is more than ~72 deg over: the FALL LINE. */
   FALL_UP_Y: 0.30,
+  /**
+   * THE FALL IS SUSTAINED (s): the truck has to be past the fall line for this long before it
+   * counts as a fall. Was an INSTANTANEOUS test — one step below 0.30 marked the attempt `fell`
+   * and took the fellShare credit cut, which is what made "a slight over rotation on a wheelie"
+   * read as a miss (user: "it should not consider a slight over rotation on a wheelie to be a
+   * miss"). A wheelie that goes a bit past the balance point and comes back down is a normal
+   * monster-truck wheelie AND A SAVE, not a failed attempt. Measured reach: a real wheelie that
+   * goes over the balance point and drops back onto its wheels spends 0.2-2.0 s past the line,
+   * while a truck that actually ends up on its lid stays there for 3-8 s and more.
+   */
+  FALL_HOLD: 0.5,
+  /** Gap (s) the over-line test may drop out for without clearing the fall clock (a bounce). */
+  FALL_GAP: 0.20,
+  /**
+   * A FALL IN ANY CASE past this long continuously over the line (s): a truck that has been past
+   * 72 deg for 2.5 s is not coming back — the wheelie is done, whatever happens next.
+   *
+   * Measured reach (a monster truck on flat dirt at Allegiant 2026): a wheelie that goes over the
+   * balance point and drops back onto its wheels is over the line for 0.2-2.0 s (0.85 s for a
+   * tailgate tap, 1.1-1.2 s for a trip onto the back and a rock back onto the wheels, 2.0 s for a
+   * full sit on the tailgate), while a truck that actually ENDS UP over lies there for 3-8 s (and
+   * forever on its lid) — so 2.5 s is above every measured SAVE and below every measured fall,
+   * and the at-rest clause above catches a lid-down truck half a second after it stops.
+   */
+  FALL_LONG: 2.5,
+  /** Speed (mph) under which a truck past the fall line counts as having STOPPED there (2.2 mph,
+   *  the same rest speed the rollover rule in src/game.ts uses). */
+  FALL_REST_SPEED: 2.2,
+  /** |angular velocity| (rad/s) under which that tipped truck counts as not rocking (0.6, the
+   *  same gate src/game.ts uses). */
+  FALL_REST_SPIN: 0.6,
+  /**
+   * Seconds past the fall line that count as an OVER-ROTATION SCARE (s): the truck stood up over
+   * the balance point and came back down. It is NOT a fall, it does NOT cut the attempt's credit
+   * and it does NOT count against EXECUTION — it is one small mark on the section's cleanliness
+   * (SKILL_BARS.wobbleShare) and it clears the nose-slap latch, because the nose coming down
+   * after the truck has been that far over is the SAVE, not a slam.
+   */
+  WOBBLE_T: 0.15,
   /** Seconds before another fall can be counted. */
   FALL_COOLDOWN: 1.0,
   /** Vertical speed at touchdown below which the landing is a big hit (m/s). */
   BIG_HIT_YV: -5.5,
+  // ---- the section's ROLL-OUT beat (see SKILL_GRACE) ----
+  /**
+   * Speed (mph) under which the truck counts as AT REST for the roll-out beat (4 mph = a crawl;
+   * the truck is finished and stopping).
+   */
+  GRACE_SPEED: 4,
+  /** Seconds of at-rest that END the roll-out beat early (s). */
+  GRACE_REST: 0.8,
   // ---- the settle window between two judged attempts (the cooldown, see SKILL_SETTLE) ----
   /**
    * Seconds of CONTINUOUS clean settling owed before the next attempt can arm (the cooldown).
@@ -334,6 +409,23 @@ export const SK = {
   QUIET_UP_Y: 0.85,
   /** |yawRate| at or below which the truck is not turning or spinning (rad/s). */
   QUIET_YAW: 0.35,
+  /**
+   * Speed (mph) at or below which the truck is not STILL ROLLING: the truck has to have slowed to
+   * a crawl before the close can count it as done.
+   *
+   * THE RULE (user correction): "I can't even finish my second move before it's judged me and
+   * moved to the title card." The old quiet test had NO speed term, and a truck rolling back onto
+   * all four at 15-30 mph satisfies every other quiet condition (measured on a landed endo: the
+   * attempt CLOSED at 6.40 s with the truck still doing 10.5 mph, 2 s before it came to rest, and
+   * the roll-out is where a driver lines up the next move — so a wheelie that comes down and rears
+   * back up, or a truck still rolling to a stop after a big move, was being judged mid-trick and,
+   * on the second attempt, that close ended the whole section on the spot).
+   *
+   * 8 mph is a crawl: measured on the same beat the truck rolled 19 → 10.5 → 8 mph in 2.2 s off
+   * the throttle and came to rest at 8.9 s. A wheelie popped at speed (16-20 mph) is nowhere
+   * near it, so a re-pop mid-trick can never be read as "done".
+   */
+  QUIET_SPEED: 8,
   /** Smoothed |vertical speed| at or below which the truck is not bouncing (m/s). */
   QUIET_YVEL: 1.8,
   /** Smoothed |angular speed| at or below which the truck is not rocking or tumbling (rad/s). */
@@ -427,6 +519,12 @@ export interface SkillAttempt {
   landed: boolean;
   /** The truck went over (upY < FALL_UP_Y) — a failed attempt that still burned one. */
   fell: boolean;
+  /**
+   * The truck went over the balance point and CAME BACK DOWN (a single over-rotation scare:
+   * `SK.WOBBLE_T` past the fall line, then recovered). NOT a fall: the trick keeps its whole
+   * credit and it costs nothing in EXECUTION — it is one small mark on the section's cleanliness.
+   */
+  wobble: boolean;
   /** Cut off by the per-attempt safety cap. */
   capped: boolean;
   /** The nose slammed down at the end of a wheelie. */
@@ -457,6 +555,15 @@ export interface SkillSnapshot {
   attemptsLeft: number;
   /** Both attempts are gone: the section is over. */
   sectionOver: boolean;
+  /**
+   * THE ROLL-OUT BEAT: the section is over (both attempts judged) and the truck is being given
+   * its last beat to roll out and come to rest before the judges' card appears (see SKILL_GRACE).
+   */
+  rollOut: boolean;
+  /** Seconds still owed on the roll-out beat (0 when there is none). */
+  graceLeft: number;
+  /** The section is over AND the roll-out beat is done: the judges score now (`game.endRun`). */
+  sectionReady: boolean;
   /** Why it ended ('' while it has not): 'hits' = both landed, 'attempts' = used up without. */
   endCause: '' | 'hits' | 'attempts';
   /** The two attempts were DIFFERENT moves (the creativity credit). */
@@ -572,6 +679,12 @@ export const SKILL_BARS = {
   falls: 2,
   /** EXECUTION: nose slams that take the whole of their term. */
   slams: 2,
+  /**
+   * THE CLEAN FACTOR: what one over-rotation scare costs (SK.WOBBLE_T past the fall line, saved).
+   * Deliberately tiny — the trick keeps its whole credit and its EXECUTION is untouched; this is
+   * only the "style" mark a judge would make on the card for a wobble they saw.
+   */
+  wobble: 0.06,
 } as const;
 
 // ---------------------------------------------------------------- helpers ---
@@ -600,6 +713,8 @@ interface OpenAttempt {
   holdGapT: number;
   /** The nose was seen slapping down out of this wheelie (latched while it happens). */
   slamSeen: boolean;
+  /** The truck went over the balance point inside this attempt (the over-rotation scare). */
+  wobbleSeen: boolean;
   registered: boolean;
   /**
    * The move whose gate this attempt CLEARED — the move it reads as from the moment it counts.
@@ -647,15 +762,19 @@ function kindOfAttempt(a: OpenAttempt): SkillManeuverKind {
  * TWO attempts, and each may be a different move. An attempt opens when the truck gets into ANY
  * two-wheel state, becomes a real attempt (and burns one of the two) once it clears that move's
  * gate, and stays OPEN until the trick is over: it closes — a HIT, judged `landed` — only after
- * the truck has been FLAT AND QUIET on all four tyres (all four in contact, upY >= 0.85, not
- * turning, not bouncing, out of every two-wheel state) for `SKILL_COMPLETE` seconds (THE
+ * the truck has been FLAT AND QUIET AND STOPPED (all four in contact, upY >= 0.85, not turning,
+ * not bouncing, not still rolling — under `SK.QUIET_SPEED`) for `SKILL_COMPLETE` seconds (THE
  * COMPLETION HOLD), and any step back on two wheels or in the air sends that hold to zero. A fall
- * closes it as a failed attempt, and it still burns one; the per-attempt safety cap closes it as
- * `capped`.
+ * — past the fall line and STAYING there (`SK.FALL_HOLD` / `SK.FALL_LONG`) — closes it as a failed
+ * attempt, and it still burns one; the per-attempt safety cap closes it as `capped`.
  *
  * After EVERY closed attempt the tracker enters the SETTLE WINDOW (`cooling`): no new attempt can
  * open until the truck has been on all four tyres, upright and clean for SKILL_SETTLE seconds,
  * so an accidental bump after the landing counts for nothing.
+ *
+ * After the SECOND attempt closes the section is over — and the tracker starts the ROLL-OUT BEAT
+ * (`rollingOut` / `sectionReady`, SKILL_GRACE): the truck gets its last beat to roll out and come
+ * to rest before `game.endRun` hands the section to the judges.
  */
 export class SkillTracker {
   /** The clock the run has used (the safety cap counts this down). */
@@ -688,6 +807,23 @@ export class SkillTracker {
   private wasGrounded = true;
   private fallOn = false;
   private lastFallAt = -99;
+  // ---- the sustained fall rule (see SK.FALL_HOLD) ----
+  /** Seconds past the fall line (upY < SK.FALL_UP_Y), the fall clock. */
+  private overT = 0;
+  /** Seconds the over-line test has been off inside the fall clock (the gap tolerance). */
+  private overGapT = 0;
+  /** Seconds the truck has been STOPPED past the fall line (the "ended up on its lid" clock). */
+  private overRestT = 0;
+  // ---- the section's roll-out beat (see SKILL_GRACE) ----
+  /** The last attempt has closed: the truck is being allowed to roll out and come to rest. */
+  private graceOn = false;
+  /** Seconds the roll-out beat has been running. */
+  private graceT = 0;
+  /** Seconds of CONTINUOUS at-rest inside the roll-out beat. */
+  private graceRestT = 0;
+  /** The last pose's up vector and grounded flag (what `finish()` reads at the flag). */
+  private lastUpY = 1;
+  private lastGrounded = true;
   private prevX = 0; private prevZ = 0;
   // ---- the FLAT-AND-QUIET test the close rule reads (see SKILL_COMPLETE) ----
   /** Continuous airtime (s): 0 while a tyre is on the dirt. */
@@ -723,6 +859,9 @@ export class SkillTracker {
     this.stateNow = null;
     this.prevPitchDeg = 0; this.havePrev = false; this.pitchRate = 0;
     this.wasGrounded = true; this.fallOn = false; this.lastFallAt = -99;
+    this.overT = 0; this.overGapT = 0; this.overRestT = 0;
+    this.graceOn = false; this.graceT = 0; this.graceRestT = 0;
+    this.lastUpY = 1; this.lastGrounded = true;
     this.prevX = this.prevZ = 0;
     this.airT = 0; this.emaYVel = 0; this.emaAng = 0; this.quietNow = false;
     // the section starts ARMED: the first attempt may begin the moment the clock runs
@@ -755,6 +894,20 @@ export class SkillTracker {
   get holdLeft(): number { return this.completing ? Math.max(0, SK.COMPLETE_HOLD - this.att!.holdT) : 0; }
   /** Both attempts are gone: the section is over and the judges score. */
   get sectionOver(): boolean { return this.attemptsUsed >= SKILL_ATTEMPTS && !this.att; }
+  /**
+   * THE ROLL-OUT BEAT is running: the section is over (the second attempt closed) and the truck
+   * is being allowed to roll out and come to rest before the card appears (see SKILL_GRACE).
+   */
+  get rollingOut(): boolean { return this.sectionOver && this.graceOn; }
+  /** Seconds still owed on the roll-out beat (0 when there is none). */
+  get graceLeft(): number { return this.graceOn ? Math.max(0, SKILL_GRACE - this.graceT) : 0; }
+  /**
+   * THE SECTION IS READY TO BE SCORED: both attempts are judged AND the roll-out beat is over
+   * (the truck has come to rest, or the beat's ceiling ran out). This — not `sectionOver` — is
+   * what `game.endRun` waits for, so the judges' card never lands on the step the second attempt
+   * closed.
+   */
+  get sectionReady(): boolean { return this.sectionOver && !this.graceOn; }
   /**
    * THE SETTLE WINDOW (the cooldown): a judged attempt has just closed and the truck has not yet
    * been back on all four tyres, upright and clean for `SKILL_SETTLE`. While this is true NO new
@@ -851,6 +1004,8 @@ export class SkillTracker {
     const contact = snap.contact || [];
     const c0 = !!contact[0], c1 = !!contact[1], c2 = !!contact[2], c3 = !!contact[3];
     const grounded = !!snap.grounded || c0 || c1 || c2 || c3;
+    this.lastUpY = upY;
+    this.lastGrounded = grounded;
 
     // a teleport (reset, __MJ.place, the under-terrain snap) is not a maneuver: whatever is open
     // closes there — a real attempt is BANKED (the driver respotted after it, which is what the
@@ -884,18 +1039,44 @@ export class SkillTracker {
     if (grounded && !this.wasGrounded && yVel < SK.BIG_HIT_YV) this.bigHits++;
     this.wasGrounded = grounded;
 
-    // ---- a fall: past ~72 deg of tilt, once per scare ----
-    let fallEvent = false;
-    if (upY < SK.FALL_UP_Y) {
-      if (!this.fallOn && t - this.lastFallAt >= SK.FALL_COOLDOWN) {
-        this.fallOn = true;
-        this.lastFallAt = t;
-        this.falls++;
-        fallEvent = true;
-      }
-    } else if (upY > 0.6) {
-      this.fallOn = false;
+    // ---- a fall: the truck actually GOING OVER and STAYING over ----
+    // THE RULE (user correction): "it should not consider a slight over rotation on a wheelie to
+    // be a miss. Make it more lenient." The old rule was ONE STEP: `upY < FALL_UP_Y` (72 deg) at
+    // any instant marked the attempt `fell` — a wheelie that went a little past the balance point
+    // and dropped back onto its wheels (a tailgate tap, a save) was scored as a failed attempt,
+    // took the fellShare credit cut and the clean-factor tax with it. Measured: a 0.10 s
+    // over-rotation past the line cut a 0.405 wheelie to 0.182 and called it a MISS.
+    //
+    // Now the over condition has to HOLD. A fall is one of:
+    //   (1) STOPPED OVER: past the line for `FALL_HOLD` AND stopped there (|v| and |omega| under
+    //       the same rest gates src/game.ts's rollover rule uses) — the truck has ended up on its
+    //       lid / its side and is lying there;
+    //   (2) OVER FOR GOOD: past the line continuously for `FALL_LONG` (1.6 s) — whatever happens
+    //       after that, the truck went over (this is the flip-onto-its-back case that never comes
+    //       to rest because it is still rolling).
+    // A brief over-rotation that comes back down onto its wheels is NOT a fall: `overT` clears,
+    // the attempt stays open, the whole wheelie is credited and the only mark is a `wobble`
+    // (SK.WOBBLE_T past the line) on the card's cleanliness.
+    const ang = Math.abs(fin(snap.angSpeed));
+    const overNow = upY < SK.FALL_UP_Y;
+    if (overNow) {
+      this.overT += dt;
+      this.overGapT = 0;
+    } else {
+      this.overGapT += dt;
+      if (this.overGapT > SK.FALL_GAP) this.overT = 0;
     }
+    const stoppedOver = overNow && speedMph <= SK.FALL_REST_SPEED && ang < SK.FALL_REST_SPIN;
+    this.overRestT = stoppedOver ? this.overRestT + dt : 0;
+    let fallEvent = false;
+    if (!this.fallOn && t - this.lastFallAt >= SK.FALL_COOLDOWN
+      && ((this.overT >= SK.FALL_HOLD && this.overRestT >= SK.FALL_HOLD) || this.overT >= SK.FALL_LONG)) {
+      this.fallOn = true;
+      this.lastFallAt = t;
+      this.falls++;
+      fallEvent = true;
+    }
+    if (upY > 0.6) this.fallOn = false;      // back upright: a later fall is a new fall
 
     // ---- THE TWO-WHEEL FAMILY: every flavour the tracker can name, from the truck's own state ----
     // contact order is FL, FR, BL, BR (src/truck.ts), so the side pairs are (FL,BL) and (FR,BR).
@@ -976,17 +1157,19 @@ export class SkillTracker {
     // ---- THE FLAT-AND-QUIET TEST (the close rule) and THE SETTLED TEST (the cooldown) ----
     // QUIET is what decides WHEN THE TRICK IS OVER (see SKILL_COMPLETE): the truck is on ALL FOUR
     // TYRES, FLAT (upY >= 0.85, within ~32 deg of vertical), NOT TURNING (|yawRate| <= 0.35 rad/s,
-    // so a donut still easing round at half a radian a second is still a donut), NOT BOUNCING (the
-    // smoothed vertical speed and angular speed under their limits) and out of every two-wheel
-    // state. Nothing else — a truck still up on the rears, still spinning, still leaning on a side
-    // pair, still in the air or still rocking on its springs is NOT quiet, so the attempt stays
-    // open and keeps the whole trick.
+    // so a donut still easing round at half a radian a second is still a donut), NOT STILL ROLLING
+    // (speedMph <= SK.QUIET_SPEED — the roll-out after a big move used to be judged 1.5 s in with
+    // the truck still doing 10-30 mph) and NOT BOUNCING (the smoothed vertical speed and angular
+    // speed under their limits), out of every two-wheel state. Nothing else — a truck still up on
+    // the rears, still spinning, still leaning on a side pair, still in the air, still rocking on
+    // its springs or still driving away is NOT quiet, so the attempt stays open and keeps the
+    // whole trick.
     if (grounded) this.airT = 0; else this.airT += dt;
     const kSm = Math.min(1, dt / Math.max(1e-3, SK.QUIET_TAU));
     this.emaYVel += (Math.abs(yVel) - this.emaYVel) * kSm;
-    this.emaAng += (Math.abs(fin(snap.angSpeed)) - this.emaAng) * kSm;
+    this.emaAng += (ang - this.emaAng) * kSm;
     const quiet = grounded && c0 && c1 && c2 && c3 && upY >= SK.QUIET_UP_Y && !onKind
-      && Math.abs(yawRate) <= SK.QUIET_YAW && this.airT <= SK.QUIET_AIR
+      && Math.abs(yawRate) <= SK.QUIET_YAW && speedMph <= SK.QUIET_SPEED && this.airT <= SK.QUIET_AIR
       && this.emaYVel <= SK.QUIET_YVEL && this.emaAng <= SK.QUIET_ANG;
     this.quietNow = quiet;
     // SETTLED is the wider test the COOLDOWN reads: upright, on the ground, out of every two-wheel
@@ -1029,7 +1212,7 @@ export class SkillTracker {
         dur: zeroByKind(),
         q: zeroByKind(),
         peak: zeroByKind(),
-        rot: 0, rots: 0, gapT: 0, holdT: 0, holdGapT: 0, slamSeen: false,
+        rot: 0, rots: 0, gapT: 0, holdT: 0, holdGapT: 0, slamSeen: false, wobbleSeen: false,
         registered: false, kind: null, n: this.attemptsUsed + 1, openT: 0,
       };
     }
@@ -1070,6 +1253,12 @@ export class SkillTracker {
       // It is DELIBERATELY not "the fastest down-rotation anywhere while the truck is up": that
       // fired at -3.14 rad/s in the middle of a clean 0.81 s mound wheelie.
       if (a.registered && prevState === 'wheelie' && !wheelieOn && rate < -SK.SLAM_RATE) a.slamSeen = true;
+      // THE OVER-ROTATION SCARE (see SK.WOBBLE_T): the truck stood up over the balance point and
+      // came back down. That is the SAVE — the wheelie keeps its whole credit and its EXECUTION,
+      // and the nose that comes down after the truck has been that far over is the save, not a
+      // slam, so the slap latch is cleared for the rest of the attempt.
+      if (this.overT >= SK.WOBBLE_T) a.wobbleSeen = true;
+      if (a.wobbleSeen) a.slamSeen = false;
       if (a.registered) {
         // ---- THE COMPLETION HOLD: a real attempt is closed only when the trick is OVER ----
         // A registered attempt is the driver's trick until the truck has been FLAT AND QUIET for
@@ -1094,9 +1283,11 @@ export class SkillTracker {
         if (a.holdT >= SK.COMPLETE_HOLD) {
           this.closeAttempt(t, 'landed');
         } else if (a.openT >= SKILL_ATTEMPT_CAP) {
-          // the safety cap: a trick still going this long after it started is cut off, not judged
-          // as a landing — the judges are told it was cut off and score it as one
-          this.closeAttempt(t, 'capped');
+          // the safety cap: a trick still going this long after it started is cut off. A truck
+          // that is DOWN on all four tyres and upright at that moment has made its move and simply
+          // driven on (with the close now waiting for the truck to slow down, a driver who never
+          // stops would otherwise lose 40 % of a trick he landed) — that is a landing, not a cut-off
+          this.closeAttempt(t, (grounded && !onKind && upY >= SK.SETTLE_UP_Y) ? 'landed' : 'capped');
         } else if (fallEvent) {
           // went over while the attempt was still open: if the truck had already come down and was
           // settling (the move was MADE, and the crash is the aftermath) the trick is a hit; if it
@@ -1114,7 +1305,24 @@ export class SkillTracker {
       }
     }
 
-    if (upY < 0.3) this.endUpright = false;
+    // ---- THE ROLL-OUT BEAT (see SKILL_GRACE) ----
+    // The second attempt has closed and the section is over — but the card does not appear yet:
+    // the truck is given its last beat to roll out and come to rest (at rest for SK.GRACE_REST,
+    // or at most SKILL_GRACE so a driver who keeps driving away still gets his score). The HUD
+    // reads SECTION OVER for the whole beat.
+    if (this.graceOn) {
+      this.graceT += dt;
+      const atRest = grounded && upY >= SK.SETTLE_UP_Y && !onKind && speedMph <= SK.GRACE_SPEED
+        && Math.abs(yawRate) < SK.SPIN_YAW && this.emaYVel <= SK.QUIET_YVEL && this.emaAng <= SK.QUIET_ANG;
+      this.graceRestT = atRest ? this.graceRestT + dt : 0;
+      if (this.graceRestT >= SK.GRACE_REST || this.graceT >= SKILL_GRACE) {
+        this.graceOn = false;
+        this.graceT = 0;
+        this.graceRestT = 0;
+      }
+    }
+
+    if (this.overT >= SK.FALL_HOLD) this.endUpright = false;
   }
 
   /**
@@ -1126,7 +1334,11 @@ export class SkillTracker {
     // a registered attempt that was already DOWN and settling when the cap ran out has made its
     // move (the truck came back onto all four tyres) — it is a hit, not a cut-off trick; anything
     // still up on two wheels is the cap's
-    if (this.att) this.closeAttempt(this.clockUsed, this.att.holdT > 0 ? 'landed' : 'capped');
+    if (this.att) {
+      const down = this.att.holdT > 0
+        || (this.lastGrounded && !this.stateNow && this.lastUpY >= SK.SETTLE_UP_Y);
+      this.closeAttempt(this.clockUsed, down ? 'landed' : 'capped');
+    }
     if (!upright) this.endUpright = false;
   }
 
@@ -1151,9 +1363,10 @@ export class SkillTracker {
       registered: true,
       landed: end === 'landed',
       fell: end === 'fell',
+      wobble: a.wobbleSeen,
       capped: end === 'capped',
       slam,
-      clean: end === 'landed' && !slam,
+      clean: end === 'landed' && !slam && !a.wobbleSeen,
       score: 0,
       pts: 0,
       detail: '',
@@ -1167,11 +1380,16 @@ export class SkillTracker {
     this.attempts.sort((p, q) => p.n - q.n);
     // THE SETTLE WINDOW: a judged attempt — a hit OR a failed one — is always followed by the
     // cooldown, so the next attempt cannot arm on the bounce, the hop or the nose-kick that comes
-    // off this one. Nothing to arm after the second attempt: the section is over there.
+    // off this one. Nothing to arm after the second attempt: the section is over there, and the
+    // ROLL-OUT BEAT starts instead (SKILL_GRACE): the card waits for the truck to come to rest.
     if (this.attemptsUsed < SKILL_ATTEMPTS) {
       this.coolOn = true;
       this.coolT = 0;
       this.coolGapT = 0;
+    } else {
+      this.graceOn = true;
+      this.graceT = 0;
+      this.graceRestT = 0;
     }
   }
 
@@ -1198,6 +1416,9 @@ export class SkillTracker {
       attemptsUsed: this.attemptsUsed,
       attemptsLeft: this.attemptsLeft,
       sectionOver: this.sectionOver,
+      rollOut: this.rollingOut,
+      graceLeft: this.graceLeft,
+      sectionReady: this.sectionReady,
       endCause: this.endCause,
       twoMoves: this.twoMoves,
       cooling: this.coolOn,
@@ -1266,6 +1487,7 @@ export class SkillTracker {
     const fellN = att.filter((x) => x.fell).length;
     const slamN = att.filter((x) => x.slam).length;
     const cappedN = att.filter((x) => x.capped).length;
+    const wobbleN = att.filter((x) => x.wobble && !x.fell).length;
 
     // ---- SKILL: the two-wheel control — the best attempt carries most, but the second has to be
     //      there too (consistency is what judges reward when they only see two tries) ----
@@ -1312,17 +1534,17 @@ export class SkillTracker {
     const execution = clamp01(0.45 * landedQuality + 0.35 * noFall + 0.20 * noSlam);
 
     // the cleanliness factor the cards apply on top (a fall or a slammed nose costs; a clean pair
-    // of hits costs nothing)
-    const clean = clamp01(1 - 0.35 * fellN - 0.12 * slamN - 0.10 * cappedN);
+    // of hits costs nothing; an over-rotation SAVED is one small style mark — SKILL_BARS.wobble)
+    const clean = clamp01(1 - 0.35 * fellN - 0.12 * slamN - 0.10 * cappedN - B.wobble * wobbleN);
 
     const list = att.length
-      ? att.map((x) => `attempt ${x.n}: ${maneuverName(x.kind)} ${x.kind === 'donut' ? `${x.rot.toFixed(1)} rot` : `${x.dur.toFixed(2)} s at ${Math.abs(x.peak).toFixed(0)} deg`}${x.fell ? ' — went over' : x.capped ? ' — cut off' : ''}`).join(' · ')
+      ? att.map((x) => `attempt ${x.n}: ${maneuverName(x.kind)} ${x.kind === 'donut' ? `${x.rot.toFixed(1)} rot` : `${x.dur.toFixed(2)} s at ${Math.abs(x.peak).toFixed(0)} deg`}${x.fell ? ' — went over' : x.capped ? ' — cut off' : x.wobble ? ' — over-rotated, saved' : ''}`).join(' · ')
       : 'no attempt yet';
 
     const detail: Record<SkillKey, string> = {
       skill: `${list} → attempt scores ${ranked.length ? ranked.map((x) => x.score.toFixed(2)).join(' / ') : '—'} → ${pct(skill)}`,
       creativity: `moves ${pct(SH.bestMove)}/${pct(SH.secondMove)} · show ${pct(style)}${bestAtt ? ` (${maneuverName(bestAtt.kind)}${bestAtt.kind === 'donut' ? `, ${bestAtt.rot.toFixed(1)} rotations` : `, ${Math.abs(bestAtt.peak).toFixed(0)} deg`})` : ''} · two different moves ${different ? pct(different) : 'no'} · attempt 2 vs 1 ${pct(stepUp)} → ${pct(creativity)}`,
-      execution: `${completed}/${SKILL_ATTEMPTS} landed · ${fellN} fall${fellN === 1 ? '' : 's'} · ${slamN} nose slam${slamN === 1 ? '' : 's'}${cappedN ? ` · ${cappedN} cut off` : ''} → ${pct(execution)}`,
+      execution: `${completed}/${SKILL_ATTEMPTS} landed · ${fellN} fall${fellN === 1 ? '' : 's'} · ${slamN} nose slam${slamN === 1 ? '' : 's'}${cappedN ? ` · ${cappedN} cut off` : ''}${wobbleN ? ` · ${wobbleN} over-rotation saved` : ''} → ${pct(execution)}`,
     };
 
     return { raw: { creativity, skill, execution }, clean, detail };
@@ -1356,7 +1578,8 @@ export function attemptScore(a: SkillAttempt): number {
 
 /** The one-line physics a scorecard log row shows for an attempt. */
 export function attemptDetail(a: SkillAttempt): string {
-  const tail = a.fell ? ' — went over' : a.capped ? ' — cut off by the attempt cap' : a.slam ? ' — nose slapped down' : '';
+  const tail = a.fell ? ' — went over' : a.capped ? ' — cut off by the attempt cap'
+    : a.slam ? ' — nose slapped down' : a.wobble ? ' — past the balance point, saved it' : '';
   if (a.kind === 'donut') {
     return `${a.rot.toFixed(1)} rotations in ${a.dur.toFixed(1)} s${a.rots ? ` — ${a.rots} full 360${a.rots > 1 ? 's' : ''}` : ''}${tail}`;
   }
@@ -1476,6 +1699,11 @@ export interface SkillHudView {
   qualFrac: number;
   /** Both attempts are gone: SECTION OVER. */
   sectionOver: boolean;
+  /**
+   * THE ROLL-OUT BEAT: the section is over and the truck is being allowed to roll out and come
+   * to rest before the judges' card appears — SECTION OVER is on screen, the card is not.
+   */
+  rollOut: boolean;
   /**
    * THE COMPLETION HOLD: the trick is over and the truck is settling toward the judging — the
    * attempt is still OPEN, it has NOT been judged yet (nothing goes green until it closes).
@@ -1643,7 +1871,7 @@ export function skillHudView(tr: SkillTracker): SkillHudView {
   // still not judged (the pip stays IN PROGRESS), so the footer counts the hold down instead.
   const completing = s.completing && !cooling && !s.sectionOver;
   const sub = s.sectionOver
-    ? 'SECTION OVER — judges scoring'
+    ? (s.rollOut ? 'SECTION OVER — roll it out, the card is next' : 'SECTION OVER — judges scoring')
     : cooling
       ? 'get set — all four down before the next counts'
       : completing
@@ -1672,6 +1900,7 @@ export function skillHudView(tr: SkillTracker): SkillHudView {
     liveFrac,
     qualFrac,
     sectionOver: s.sectionOver,
+    rollOut: s.rollOut,
     completing,
     holdLeft: completing ? s.holdLeft : 0,
     holdFrac: completing ? s.holdFrac : 0,

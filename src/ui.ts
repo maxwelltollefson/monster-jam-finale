@@ -1,7 +1,7 @@
 import {
   Game, RunResult, JudgeCard, MoveRecord,
   loadLeaderboard, endReasonText, QUALIFY_TIME, EVENT_TIME, FINISH_WINDOW,
-  SKILL_ATTEMPTS, SKILL_SETTLE, SKILL_COMPLETE, maneuverName,
+  SKILL_ATTEMPTS, SKILL_SETTLE, SKILL_COMPLETE, SKILL_GRACE, SK, maneuverName,
 } from './game';
 import { installMenuChrome, refreshMenuChrome } from './menuUi';
 import { installShiftControls } from './shift';
@@ -665,7 +665,7 @@ export class Ui {
     if (this.scLogHead) this.scLogHead.textContent = isSkills ? 'Maneuver log' : 'Move log';
     if (this.scLegend) {
       this.scLegend.textContent = isSkills
-        ? `3 judges score the two attempts at the driver's chosen two-wheel maneuver 1–10 on CREATIVITY, SKILL and EXECUTION — an expert judge and the fans score it equally, and a judge's sub-scores are their own weights that add up to their card. The section is TWO ATTEMPTS: it ends the moment the second one lands, and a driver who never completes one scores nothing. An attempt is judged only when the trick is OVER — the truck back on all four wheels, upright and settled for ${SKILL_COMPLETE.toFixed(1)} s — so a front-tyre kiss, a bounce or a dip in a spin never splits a trick in two. After each attempt the truck has to be back on all four wheels and settled for ${SKILL_SETTLE.toFixed(1)} s before the next attempt can count — a bump or a hop coming off the landing is not a second trick.`
+        ? `3 judges score the two attempts at the driver's chosen two-wheel maneuver 1–10 on CREATIVITY, SKILL and EXECUTION — an expert judge and the fans score it equally, and a judge's sub-scores are their own weights that add up to their card. The section is TWO ATTEMPTS: it ends when the second one is judged, and a driver who never completes one scores nothing. An attempt is judged only when the trick is OVER — the truck back on all four wheels, upright, settled AND slowed to a stop for ${SKILL_COMPLETE.toFixed(1)} s — so a front-tyre kiss, a bounce, a dip in a spin or a truck still rolling out after a big move never splits a trick in two. After each attempt the truck has to be back on all four wheels and settled for ${SKILL_SETTLE.toFixed(1)} s before the next attempt can count — a bump or a hop coming off the landing is not a second trick. The last attempt is followed by a roll-out beat (up to ${SKILL_GRACE.toFixed(0)} s, or until the truck has come to rest) before the card appears, so the screen never changes while the truck is still moving. Going over the balance point and dropping back onto your wheels is a SAVE, not a fall: only a truck that stays past ~72 deg — stopped there, or over for ${SK.FALL_LONG.toFixed(1)} s — is scored as a miss.`
         : `3 judges score every run 1–10 on air, variety, difficulty, use of the track, saves and the finish; a judge's sub-scores are their own weights and add up to their card. A run must complete ${QUALIFY_TIME} s to score at all, and a big move inside the last ${FINISH_WINDOW} s is the finish the judges reward.`;
     }
 
