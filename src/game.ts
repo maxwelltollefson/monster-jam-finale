@@ -176,7 +176,7 @@ export interface SkillRunMeta {
 /** The one-line reason shown on the scorecard for a finished run. */
 export function endReasonText(r: RunResult, practice = false): string {
   if (practice) return 'PRACTICE RUN — no judges, no score';
-  // ---- 2-WHEEL SKILLS: two attempts at one maneuver, the section ends on the second one ----
+  // ---- 2-WHEEL SKILLS: two attempts (any two-wheel move each), the section ends on the second ----
   if (r.mode === 'skills') {
     const atts = r.skills ? r.skills.attempts : [];
     const label = atts.length
@@ -250,10 +250,14 @@ export class Game {
    *     only, so a run where nothing ever gets up on two wheels still ends;
    *   - a fall during an attempt burns the attempt instead of ending the run (that is the sport:
    *     you respot and take the second attempt), so the rollover end rule stands down here;
-   *   - an attempt is JUDGED only when the trick is over (THE COMPLETION HOLD, `SKILL_COMPLETE`):
-   *     the truck has to be back on all four tyres, upright, out of every two-wheel state and not
-   *     spinning for 0.8 s before the attempt closes as `landed` — so a front-tyre kiss, a bounce
-   *     or a dip in a spin neither ends the trick nor splits it into two attempts;
+   *   - an attempt is JUDGED only when the trick is over (THE COMPLETION HOLD, `SKILL_COMPLETE`
+   *     1.5 s): the truck has to be back on all four tyres, FLAT AND QUIET — all four in contact,
+   *     upY >= 0.85, not turning (|yawRate| <= 0.35 rad/s), not bouncing (the smoothed vertical and
+   *     angular speed under their limits) and out of every two-wheel state — for 1.5 s of
+   *     CONTINUOUS settled time, and any step back on two wheels or in the air sends that hold to
+   *     zero. So a wheelie that keeps going, a donut that keeps spinning, a truck that pops back up
+   *     into the move or is still rolling up on two wheels is NEVER judged early; the whole trick
+   *     lands in one attempt;
    *   - between the two attempts the tracker holds a SETTLE WINDOW (`SKILL_SETTLE`, src/skills.ts):
    *     after a judged attempt the next one cannot arm until the truck has been back on all four
    *     tyres, upright and driving clean for 2.0 s — so a bump or a hop coming off the landing is
@@ -316,10 +320,11 @@ export class Game {
 
   /**
    * Start a 2-WHEEL SKILLS section: one driver, TWO attempts, and the driver just drives — each
-   * attempt may be any two-wheel move (a wheelie, a nose wheelie or the donut) and the tracker
-   * NAMES the move it sees (there is no picker). This is the entry point the career mode calls
-   * (and `__MJ.startSkills()` in main.ts); it returns the phase so a scripted caller can assert
-   * the countdown began.
+   * attempt may be ANY two-wheel move (a wheelie, a sky wheelie, a nose wheelie, a bicycle or the
+   * donut) and the two may be different moves (user: "They can be two different maneuvers"). The
+   * tracker NAMES the move it sees on each attempt; there is no picker. This is the entry point the
+   * career mode calls (and `__MJ.startSkills()` in main.ts); it returns the phase so a scripted
+   * caller can assert the countdown began.
    */
   startSkills(driver: string, practice = false) {
     this.practice = !!practice;

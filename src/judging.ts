@@ -1354,11 +1354,14 @@ export function judgingRule() {
 // are the THREE the sport names for this event: CREATIVITY, SKILL and EXECUTION (an expert judge
 // and the fans score the section equally on them).
 //
-// The section itself is TWO ATTEMPTS at one chosen two-wheel maneuver (src/skills.ts): both
-// attempts are the input, the best one carries most of SKILL and the second has to be there too,
-// CREATIVITY reads the maneuver chosen plus the show inside it (and the step up from attempt 1 to
-// attempt 2 — variety is NOT a criterion: by the rules it is the same maneuver twice), and
-// EXECUTION reads whether the two attempts landed or went over.
+// The section itself is TWO ATTEMPTS (src/skills.ts), and they MAY BE DIFFERENT MOVES — a wheelie
+// then a donut, a nose wheelie then a sky wheelie, or the same one twice (user: "They can be two
+// different maneuvers"). There is no picker and no pairing rule: each attempt is named for the
+// move the tracker saw and judged on its own merits. Both attempts are the input, the best one
+// carries most of SKILL and the second has to be there too, CREATIVITY reads the moves the driver
+// went for plus the show inside them (and credits a genuinely different second move — variety IS
+// worth something, it is not required), and EXECUTION reads whether the attempts landed or went
+// over.
 //
 // The freestyle model above is NOT touched by any of this: `buildSkillCard` is its own function
 // and `scoreSkills` never writes to a freestyle accumulator.
@@ -1503,11 +1506,11 @@ function buildSkillCard(
 /**
  * Judge a 2-Wheel Skills section: the SAME Judgement shape the freestyle scorecard renders, so the
  * one scorecard screen shows both. Everything comes from the SkillTracker's measurement
- * (src/skills.ts) — the two attempts at the chosen maneuver; the only other inputs are the
- * driver's name and why the section ended.
+ * (src/skills.ts) — the two attempts, each named for the move the tracker saw (they may be
+ * different moves); the only other inputs are the driver's name and why the section ended.
  *
  * A section with NO attempt at all (the truck never got up on two wheels, or only ever hopped
- * short of the minimum) is unqualified and worth nothing: that is the sport's no-score / DNS path,
+ * short of the gate) is unqualified and worth nothing: that is the sport's no-score / DNS path,
  * and the career scores it last. A section whose two attempts were burned but did not land is
  * still scored — low, at the judges' floor — because the driver did attempt the maneuver.
  */
@@ -1523,15 +1526,23 @@ export function scoreSkills(
 
   const j = emptyJudgement(eventTime, s.clockUsed);
   j.mode = 'skills';
-  // the maneuver log, in the same MoveRecord shape the scorecard's log renders: one row per attempt
+  // the maneuver log, in the same MoveRecord shape the scorecard's log renders: one row per
+  // attempt, named for the move the tracker SAW on that attempt (they may be different moves —
+  // a wheelie then a donut is a legal section)
+  const moveId: Record<string, string> = {
+    wheelie: 'skill_wheelie', sky: 'skill_sky', nose: 'skill_nose', bicycle: 'skill_bicycle', donut: 'skill_donut',
+  };
+  const moveTier: Record<string, number> = {
+    wheelie: 1.2, sky: 1.5, nose: 1.3, bicycle: 1.3, donut: 1.0,
+  };
   const moves: MoveRecord[] = s.attempts.map((a: SkillAttempt) => ({
-    id: a.kind === 'wheelie' ? 'skill_wheelie' : 'skill_donut',
+    id: moveId[a.kind] || 'skill_wheelie',
     name: `Attempt ${a.n} · ${maneuverName(a.kind)}${a.landed ? '' : a.fell ? ' (over)' : ' (cut off)'}`,
-    family: (a.kind === 'wheelie' ? 'wheelie' : 'donut') as MoveFamily,
+    family: (a.kind === 'donut' ? 'donut' : 'wheelie') as MoveFamily,
     pts: a.pts,
     t: a.t,
     detail: a.detail,
-    tier: a.kind === 'wheelie' ? 1.2 : 1.0,
+    tier: moveTier[a.kind] ?? 1.0,
     repeat: false,
   }));
   j.moves = moves;

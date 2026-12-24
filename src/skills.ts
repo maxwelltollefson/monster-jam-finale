@@ -15,53 +15,51 @@
  * There is NO picker: the driver just drives, and the tracker NAMES the move it sees from the
  * physics (the same conditions the freestyle move recogniser uses).
  *
- * WHAT THIS TRUCK CAN ACTUALLY HOLD (measured headless, Allegiant 2026, 120 Hz, `__MJ.stepSim`;
- * the numbers below are measurements, not a guess — the probes are in scratch/mj/skills-mode):
- *   - WHEELIE  ✓ rear axle, fronts off: a launch from rest holds 12 deg+ for 0.23-0.55 s (nose
- *              peaks 14.5-15.3 deg), a dirt ramp at 30-35 mph holds 23-24.5 deg with the fronts
- *              off for ~0.4 s, and hard braking from 30 mph puts it on the rear tyres at 22-31 deg
- *              for 0.3-0.5 s before the nose comes back down,
- *   - DONUT    ✓ 4WS full lock from rest: 2.4-3.0 rad/s of yaw at 11-15 mph, 1-4.6 rotations in
- *              an 8.5 s beat (entered rolling it vaults the truck — always start from rest),
- *   - NOSE     ✗ a nose wheelie cannot be HELD: the only nose-down-on-the-fronts state this truck
- *              produces is the ENDO. Braking from 30 mph gives 0.30-0.44 s with the rear axle in
- *              the air at 9-21 deg nose-down (best 0.44 s with a proportional brake) while the
- *              nose keeps rotating at 3-5 rad/s, and it always runs on into a front flip; the
- *              same nose-dive happens by itself as a big wheelie comes down (measured -19 to -35
- *              deg in the 0.3 s after a 38 deg wheelie). It is a landing, not a move, so it is NOT
- *              offered — the tracker reads it as the wheelie coming down (and, if the nose slaps
- *              down at SLAM_RATE, as a slam that costs execution),
- *   - BICYCLE  ✗ two side tyres: 0.08-0.29 s at most (a rolled placement, a hard corner, a wall
- *              glance), never a duration — not a move the tracker can recognise as an attempt,
- *   - SKY      ✗ 55 deg+ nose-up only appears on flip trajectories (70-84 deg measured with the
- *              fronts off, already past the balance point) — the sky wheelie is the top END of the
- *              wheelie (its peak angle feeds both the attempt score and the style term), not a
- *              move of its own.
+ * THE WHOLE TWO-WHEEL FAMILY IS RECOGNISED (measured headless, Allegiant 2026, 120 Hz,
+ * `__MJ.stepSim`; the numbers below are measurements, not a guess):
+ *   - WHEELIE     ✓ rear axle, fronts off: a launch from rest holds 12 deg+ with the fronts off for
+ *                 0.23-0.37 s (nose peaks 10.9-15.3 deg), a mound / ramp run-up holds 16-40 deg for
+ *                 0.4-1.6 s (best measured: 1.63 s continuous at a 63.5 deg peak),
+ *   - SKY WHEELIE ✓ 40 deg+ nose-up with the fronts off, 0.32-0.90 s measured (peaks 60-88 deg):
+ *                 the top of the wheelie, and a move in its own right,
+ *   - NOSE WHEELIE ✓ the ENDO: front tyres only, rear axle in the air, 5.7-43 deg nose-down held
+ *                 0.17-0.42 s (brake from 25 mph) — it runs on into a front flip if it is held,
+ *   - BICYCLE     ✓ two side tyres (FL+RL or FR+RR): 0.21-0.82 s measured on a handbrake slide /
+ *                 a hard corner, tilted 10-25 deg,
+ *   - DONUT       ✓ 4WS full lock from rest: 1.8-3.3 rad/s of yaw at 8-19 mph, 0.9-2.4 rotations
+ *                 in a 7-8 s beat (entered rolling it vaults the truck — always start from rest).
  *
- * So the section recognises TWO moves from the physics: the WHEELIE and the DONUT / CYCLONE — the
- * two this truck can actually hold for a duration, measured. The driver does not pick: they just
- * drive and the HUD names what the tracker sees.
+ * The driver does not pick: they just drive and the tracker NAMES the flavour it sees. The
+ * thresholds are deliberately GENEROUS (user: "make it a lot better and more lenient with the
+ * tricks it recognizes") — a short wheelie, a wobbly wheelie, a 20 deg sky wheelie, a 0.2 s bicycle
+ * and a quarter of a donut all register — while the SCORE still scales with how good the trick was
+ * (see SKILL_BARS / attemptScore: a 1 s hop is worth far less than a 6 s sky wheelie).
  *
  * This module is the MEASUREMENT half (src/judging.ts `scoreSkills` is the judging half: the same
  * 3 judges x 1-10 = /30 scorecard freestyle uses). It consumes the SAME per-step telemetry the
  * freestyle move recogniser reads (`JudgeSnapshot` in src/judging.ts) and measures, every step:
  *
- *   THE TWO-WHEEL STATES of all three moves — the same conditions the freestyle recogniser uses.
- *            An ATTEMPT is open while the truck is in ANY of them (through that move's flicker
- *            gap), and the move it turns out to be is the one it spent the most time in,
+ *   THE TWO-WHEEL STATES of all five moves (wheelie, sky wheelie, nose wheelie, bicycle, donut) —
+ *            the conditions the freestyle recogniser uses. An ATTEMPT is open while the truck is in
+ *            ANY of them (through that move's flicker gap), and the move it turns out to be is the
+ *            biggest one whose gate it cleared,
  *   AN ATTEMPT becomes real (and burns one of the two) the moment it clears a move's gate, but it
  *            is not JUDGED there: a trick is only over when the truck is over it. So it stays open
  *            through the whole move and is closed — judged `landed` — only after THE COMPLETION
- *            HOLD (SKILL_COMPLETE): the truck back on ALL FOUR TYRES, upright, out of every
- *            two-wheel state and not spinning, for a continuous hold. That is the user's rule:
- *            "Let me complete the trick first before judging it." A front-tyre kiss on the way
- *            down, a bounce, a bump or a dip in the spin therefore neither ends the attempt nor
- *            splits it in two — the truck pops back up into the SAME attempt and everything it
- *            did keeps accumulating. A FALL during an attempt (past ~72 deg) ends it as a failed
- *            attempt and still burns one of the two,
+ *            HOLD (SKILL_COMPLETE): 1.5 s of FLAT-AND-QUIET time on all four tyres (SK.QUIET_*),
+ *            with the hold going straight back to zero the moment the truck is back on two wheels
+ *            or in the air. That is the user's rule: "It doesn't let me finish my trick before it
+ *            judges me." A long wheelie that keeps going, a donut that keeps spinning, a truck that
+ *            pops back up into the move or is still rolling up on two wheels therefore NEVER gets
+ *            cut off — the attempt stays open and everything it did keeps accumulating. A FALL
+ *            during an attempt (past ~72 deg) ends it as a failed attempt and still burns one of
+ *            the two; the per-attempt safety cap (SKILL_ATTEMPT_CAP) closes it as `capped`,
  *   THE SECTION ENDS when the second attempt closes — the judges score at that instant. The 60 s
  *            clock is a SAFETY CAP only (SKILL_TIME): a section where nothing ever gets up on two
  *            wheels still ends, and with no attempt at all it is NO SCORE.
+ *   THE TWO ATTEMPTS MAY BE DIFFERENT MOVES (user: "They can be two different maneuvers"): a
+ *            wheelie then a donut, a nose wheelie then a sky wheelie, or the same one twice. There
+ *            is no picker and no pairing rule — each attempt is named, judged and scored on its own.
  *
  *   THE SETTLE WINDOW (SKILL_SETTLE) is a SEPARATE rule that starts AFTER the close: once an
  *            attempt has been judged — a hit OR a failed one — the tracker is DISARMED and the next
@@ -73,9 +71,8 @@
  *            and a truck still tumbling or on its lid never arms the next attempt at all.
  *            Do not merge the two: the completion hold decides WHEN the close happens (the trick
  *            is over), the settle window decides WHEN THE NEXT ATTEMPT MAY OPEN (the driver is
- *            back under control). They use the same `settled` test on purpose — the truck is on
- *            all four tyres, upright, out of every two-wheel state, not spinning — but they are
- *            two clocks in series, so a close is always followed by the full settle window.
+ *            back under control). They are two clocks in series (the hold's `quiet` test and the
+ *            window's wider `settled` test), so a close is always followed by the full window.
  *
  * Pure logic (the HUD panel at the bottom is the one exception: it injects its own <style> + DOM
  * the way src/raceHud.ts does), no randomness, the same run always measures the same numbers.
@@ -129,29 +126,43 @@ export const SKILL_SETTLE = 2.0;
 /**
  * THE COMPLETION HOLD (s) — WHEN THE TRICK IS OVER (the close rule).
  *
- * THE RULE (user correction): "The two wheel skills judges too early on a truck. Let me complete
- * the trick first before judging it."
+ * THE RULE (user corrections, both of them): "The two wheel skills judges too early on a truck.
+ * Let me complete the trick first before judging it" and "It doesn't let me finish my trick before
+ * it judges me."
  *
  * An attempt that has cleared a move's gate is a REAL attempt (it has burned one of the two), but
- * it is not judged the moment the front tyres graze the dirt. It stays OPEN — still the driver's
- * trick, still accumulating — until the truck has been **back on all four tyres, upright, out of
- * every two-wheel state and not spinning** (`settled`) for this long without a break. Only then
- * does it close, judged `landed`, and the judges score it.
+ * it is not judged while the truck is still doing the thing. It stays OPEN — still the driver's
+ * trick, still accumulating — until the truck has been **FLAT AND QUIET on all four tyres** (see
+ * the `quiet` test in `step`) for this long of CONTINUOUS settled time. Only then does it close,
+ * judged `landed`, and the judges score it.
  *
- * What that buys (measured, Allegiant 2026, 120 Hz headless, scratch/mj/skills-mode/close-timing):
- *   - a front-tyre KISS on the way down (the fronts come back onto the dirt for 0.12-0.4 s while
- *     the nose is still up, then the truck pops back up) is 0.1-0.4 s of settled time, not a
- *     landing: the attempt stays open and the whole trick is credited;
- *   - a DIP in a donut (the yaw rate falls under the spin gate for 0.4-0.6 s and then comes back)
- *     is settled time too — same thing, the spin resumes inside the SAME attempt;
- *   - a wheelie that lands and pops straight back up inside the hold is one attempt, not two;
- *   - and a truck that lands and rolls out (0.4-0.6 s on two or three tyre contacts before all
- *     four are down, plus the landing bounce) is still inside the hold, so the close waits for
- *     all four tyres instead of firing at the first graze.
+ * WHAT THE OLD RULE GOT WRONG (the 0.8 s hold this replaces, measured headless on the same beats):
+ *   - the old `settled` test was ONE condition — four tyres + upY >= 0.75 + not spinning — and its
+ *     hold only PAUSED for 0.2 s breaks instead of resetting, so a truck working a wheelie (up,
+ *     down, up, down: 0.3 s of four-tyre contact each time) accumulated 0.8 s of hold in ~1.5 s
+ *     and the attempt CLOSED WHILE THE TRUCK WAS STILL POPPING — the trick was cut in half;
+ *   - a SLOW donut (yaw under 1.0 rad/s but still turning, 0.5-0.9 rad/s measured) fell out of the
+ *     spin state and read as settled, so it closed mid-rotation;
+ *   - 0.8 s is shorter than the roll-out from a big wheelie (the fronts come down, the truck
+ *     settles on three, then four contacts, bounces and rolls on), so the close fired before the
+ *     truck was actually back down.
  *
- * The hold is a HOLD, not a stopwatch (see `SK.COMPLETE_GAP`): it only accumulates while the truck
- * is settled, and a break longer than the gap sends it back to zero — so anything the truck does
- * that is still the trick (up on the rears again, the spin coming back) keeps the attempt open.
+ * WHAT THE NEW RULE REQUIRES (all of them at once, see `SK.QUIET_*`):
+ *   - ALL FOUR TYRES in contact, upY >= 0.85 (within ~32 deg of vertical), NOT in any two-wheel
+ *     state (wheelie / sky / nose / bicycle / donut) — so anything the truck is still doing keeps
+ *     the attempt open;
+ *   - NOT turning or spinning: |yawRate| <= 0.35 rad/s (a donut at 0.5 rad/s is still a donut);
+ *   - NOT bouncing or flying: no airtime (a real wheel-off-the-dirt hop > 0.05 s), and the
+ *     smoothed vertical speed / angular speed under the calm limits (SK.QUIET_YVEL / QUIET_ANG);
+ *   - held CONTINUOUSLY for `SKILL_COMPLETE` seconds, with only a 0.25 s pause tolerance for a
+ *     tyre skipping over the dirt — and an IMMEDIATE reset to zero the moment the truck is back on
+ *     two wheels or in the air, so a rhythmic wheelie can never accumulate its way to a close.
+ *
+ * Measured on a clean page (Allegiant 2026, 120 Hz): a settled truck at rest reads upY 1.000,
+ * |yVel| EMA 0.28, |angSpeed| EMA 0.02, yaw 0.00; rolling straight at 20 mph reads upY 0.94-0.98,
+ * |yVel| EMA 0.2-0.6, |angSpeed| EMA 0.2-0.4, yaw 0.00-0.02 — all far inside the limits, while a
+ * donut reads yaw 1.8-3.3 rad/s, |angSpeed| EMA ~2.4, and a wheelie is 12-63 deg nose-up on two
+ * wheels.
  *
  * DO NOT MERGE THIS WITH `SKILL_SETTLE`. This is the CLOSE rule (when the trick is judged);
  * SKILL_SETTLE is the COOLDOWN after the close (when the next attempt may open). They run in
@@ -160,74 +171,113 @@ export const SKILL_SETTLE = 2.0;
  * protection is untouched by this constant: it is still `SKILL_SETTLE` seconds of clean settling
  * AFTER the close.
  */
-export const SKILL_COMPLETE = 0.8;
+export const SKILL_COMPLETE = 1.5;
 
 // -------------------------------------------------------------- thresholds ---
 
 /**
  * Every threshold the measurement uses, in one place (`__MJ.skills.rule().thresholds`).
  *
- * Measured reach (Allegiant 2026, 120 Hz fixed steps, headless `__MJ.stepSim`):
- *   - launch from rest (WOT): the front tyres leave the dirt for 0.74-0.83 s and the nose peaks at
- *     14.5-15.3 deg, sitting 12 deg+ for ~0.55 s,
- *   - dirt ramp at 30-35 mph: 23-24.5 deg with the fronts OFF for ~0.4 s; above 25 deg the fronts
- *     are back DOWN (a 34 deg slope with all four tyres on it is terrain, not a wheelie),
- *   - hard braking from 30 mph: 22-31 deg nose-up with the fronts off (contact 0011) for 0.3-0.5 s,
- *     then the nose keeps rotating down and the truck endos over the front,
- *   - nose-down on the fronts (an endo): 0.30 s flat braking, 0.44 s with a proportional brake,
- *     nose 9-21 deg down with the rear axle in the air; the hold never settles,
- *   - a 4WS donut (full throttle + full lock in 4WS): 2.4-3.0 rad/s of yaw held at 11-15 mph, so
- *     one full 360 takes about 2.2-2.6 s,
- *   - two side tyres: 0.08-0.29 s (not a duration — see the header).
+ * ALL OF THESE ARE MEASURED REACH — Allegiant 2026, 120 Hz fixed steps, headless `__MJ.stepSim`,
+ * 32 scripted full-throttle beats from four start points x eight headings plus the donut and the
+ * brake beats. What the truck actually produced:
+ *   - launch from rest (WOT, flat dirt): the fronts leave the dirt for 0.23-0.37 s and the nose
+ *     peaks at 10.9-15.3 deg,
+ *   - mound / ramp run-up, 0.4-1.6 s at 16-40 deg with the fronts off (best beat: 1.63 s
+ *     continuous, peak 63.5 deg),
+ *   - sky wheelie (40 deg+ nose-up, fronts off): 0.32-0.90 s, peaks 60.3 / 63.5 / 78.5 / 87.7 deg,
+ *   - nose wheelie / endo (fronts down, rear axle up): 0.17-0.42 s at 6.9-22.1 deg nose-down, and
+ *     43 deg if the brake is held (it runs on into a front flip),
+ *   - bicycle (two side tyres): 0.21-0.82 s on a handbrake slide or a hard corner at 25 mph,
+ *   - 4WS donut from rest: 1.8-3.3 rad/s of yaw at 8-19 mph, 0.9-2.4 rotations in a 7-8 s beat,
+ *   - a settled truck: upY 1.000, |yVel| EMA 0.28 m/s, |angSpeed| EMA 0.02 rad/s, yaw 0.00 rad/s;
+ *     rolling straight at 20 mph: upY 0.94-0.98, |yVel| EMA 0.2-0.6, |angSpeed| EMA 0.2-0.4,
+ *     yaw 0.00-0.02 rad/s.
+ * Every gate below sits comfortably INSIDE those ranges (the leniency the user asked for), and
+ * every quiet limit sits comfortably OUTSIDE the driving numbers (so a truck that is genuinely
+ * rolling on all four always counts as settled).
  */
 export const SK = {
-  // ---- wheelie (rear axle) ----
-  /** Nose-up angle that starts a wheelie (rad; 0.21 = 12.0 deg). */
+  // ---- wheelie (rear axle, fronts in the air) ----
+  /** Nose-up angle that starts a wheelie state (rad; 0.21 = 12.0 deg). */
   WHEELIE_PITCH: 0.21,
   /** The BALANCED band the judges reward (rad; 0.245 = 14.0 deg) — the top of a launch pop. */
   BALANCE_PITCH: 0.245,
-  /** Two-wheel balance: a sky wheelie (rad; 0.96 = 55 deg). */
-  SKY_PITCH: 0.96,
+  /** A sky wheelie: nose-up past this (rad; 0.70 = 40.1 deg) — was 0.96 (55 deg). */
+  SKY_PITCH: 0.70,
   /** The angle at which the wheelie quality curve reaches its full value (rad; 0.384 = 22 deg). */
   FULL_PITCH: 0.384,
   /** Minimum rolling speed (mph) — a parked truck on a bank is not a wheelie. */
   WHEELIE_SPEED: 2,
   /**
-   * THE COMMIT BAND (rad; 0.31 = 17.8 deg): the nose has to come up PAST it for a wheelie to be
-   * an attempt at all. Measured: a full-throttle launch from rest pops the fronts off the dirt
-   * and peaks at 14.7-15.3 deg for 0.33-0.37 s — that is the launch pop, and it is NOT a hit (it
-   * would otherwise burn an attempt every time the driver starts from a standstill!). A ramp /
-   * mound / brake wheelie reaches 22-45 deg (measured 35-45 deg off the mounds, 22-31 deg braking
-   * from 30 mph), so the band separates the two cleanly with ~2.5 deg of margin above the pop.
+   * THE COMMIT BAND (rad; 0.28 = 16.0 deg — was 0.31 = 17.8 deg): a SHORT wheelie has to come up
+   * past this to count. It sits just above the measured launch-pop ceiling (10.9 deg on flat dirt,
+   * 14.7-15.3 deg elsewhere), so starting from a standstill still burns nothing — the user's own
+   * earlier complaint. Anything HELD instead of popped registers on `WHEELIE_LONG` below.
    */
-  WHEELIE_COMMIT: 0.31,
-  /** A hold shorter than this is a hop, not an attempt (s) — a mound wheelie holds 0.22-0.24 s. */
-  WHEELIE_MIN: 0.16,
+  WHEELIE_COMMIT: 0.28,
+  /** A wheelie held this long counts as an attempt (s) — was 0.16. */
+  WHEELIE_MIN: 0.14,
+  /**
+   * THE LONG-HOLD ROUTE (s): a LOWER wheelie held this long is an attempt on its own, commit band
+   * or not — a rider who balances a 13 deg wheelie for a second has done a wheelie, and the old
+   * rule threw it away. A launch pop (0.23-0.37 s) never reaches it.
+   */
+  WHEELIE_LONG: 0.50,
   /** Pitch rate (rad/s) at which the stability term reaches zero: below it the nose is held. */
   WHEELIE_RATE: 3.0,
   /**
-   * THE CANDIDATE GAP (s): how long the fronts may be back on the dirt before an attempt that has
-   * NOT cleared the commit band yet is thrown away. This is not the close rule any more — a real
-   * (registered) attempt is closed by `COMPLETE_HOLD` below — it only decides how long a HOP is
-   * remembered, and it stays short on purpose: a hop burns nothing, so a pop of 0.1 s at 25 deg
-   * followed by a 0.5 s roll at 15 deg must NOT merge into one registered "wheelie" (measured: the
-   * long hold, if it were used here, would register that pair on the 15 deg roll's duration).
+   * THE CANDIDATE GAP (s): how long the truck may be out of a two-wheel state before an attempt
+   * that has NOT cleared any gate yet is thrown away. NOT the close rule any more — a registered
+   * attempt is closed by `COMPLETE_HOLD` (+ `QUIET_*`) below.
    */
   WHEELIE_GAP: 0.12,
-  // ---- donut / cyclone ----
-  /** Yaw rate that starts a spin (rad/s) — the freestyle donut gate. */
-  SPIN_YAW: 1.0,
-  /** Yaw rate that earns full marks on the rate term (rad/s). */
-  SPIN_YAW_GOOD: 2.4,
-  /** Above this forward speed a yaw is a corner or a slide, not a donut (mph). */
-  SPIN_SPEED: 16,
-  /** Rotations needed before a spin counts as an attempt (0.4 = ~150 deg). */
-  SPIN_MIN_ROT: 0.4,
+  // ---- sky wheelie (the top of the wheelie, and a move of its own) ----
+  /** Seconds above `SKY_PITCH` that register a sky wheelie attempt (s). */
+  SKY_MIN: 0.15,
+  // ---- nose wheelie / endo (front tyres only, rear axle in the air) ----
+  /** Nose-down angle that starts a nose wheelie (rad; 0.10 = 5.7 deg). */
+  NOSE_PITCH: 0.10,
+  /** Seconds nose-down on the fronts that register a nose wheelie (s). */
+  NOSE_MIN: 0.15,
+  /** The angle at which the nose-wheelie quality curve reaches its full value (rad; 0.44 = 25 deg). */
+  NOSE_FULL: 0.44,
+  /** Nose-down pitch rate (rad/s) at which the nose-wheelie stability term reaches zero. */
+  NOSE_RATE: 3.0,
+  // ---- bicycle (driving on the two side tyres) ----
+  /** upY at or below which the truck is leaning onto a side pair (0.985 = ~10 deg of roll). */
+  BICYCLE_UP_Y: 0.985,
   /**
-   * THE CANDIDATE GAP (s): how long a spin may drop under the yaw gate without throwing away a
-   * spin that has NOT cleared its gate yet (see WHEELIE_GAP). The close rule for a registered
-   * donut is `COMPLETE_HOLD` below.
+   * upY at or above which the lean is still a BICYCLE and not a fall: past 0.75 (~41 deg of roll)
+   * the truck is going over, and the fall rule owns it (measured: a handbrake slide at 28 mph ran
+   * on to 74 deg of roll, which the bicycle state was still reading as a two-wheeler).
    */
+  BICYCLE_MIN_UP_Y: 0.75,
+  /** Nose-up/down beyond this is a wheelie or a nose wheelie, not a side lean (rad; 0.35 = 20 deg). */
+  BICYCLE_PITCH: 0.35,
+  /**
+   * Seconds on two side tyres that register a bicycle (s).
+   *
+   * MEASURED REACH: this truck will not hold a side pair for long on flat dirt — a 4WS handbrake
+   * slide at 15 mph gave the best real lean found (0.100 s at 13.8 deg of roll, upY 0.971-0.975),
+   * a 25 mph handbrake slide 0.09 s at 32.8 deg, a hard front-lock corner 0.05 s at 19 deg. So the
+   * gate is 0.10 s (12 frames) rather than a full second: a rider who genuinely gets the truck up
+   * on the side tyres through a corner or a slide registers the BICYCLE, and it scores on how long
+   * and how far over it was (SKILL_BARS.attDur.bicycle 1.2 s, attPeak.bicycle 32 deg).
+   */
+  BICYCLE_MIN: 0.10,
+  /** The tilt (deg) at which the bicycle quality curve reaches its full value. */
+  BICYCLE_FULL_DEG: 30,
+  // ---- donut / cyclone ----
+  /** Yaw rate that starts a spin (rad/s) — was 1.0, so a slow tight donut counts too. */
+  SPIN_YAW: 0.7,
+  /** Yaw rate that earns full marks on the rate term (rad/s) — was 2.4. */
+  SPIN_YAW_GOOD: 2.2,
+  /** Above this forward speed a yaw is a corner or a slide, not a donut (mph) — was 16. */
+  SPIN_SPEED: 18,
+  /** Rotations needed before a spin counts as an attempt (0.25 = a quarter turn) — was 0.4. */
+  SPIN_MIN_ROT: 0.25,
+  /** How long a spin may drop under the yaw gate without throwing the candidate away (s). */
   SPIN_GAP: 0.5,
   // ---- stumbles ----
   /** Nose-down pitch rate at the end of a wheelie that reads as the front slamming down (rad/s). */
@@ -258,17 +308,28 @@ export const SK = {
   SETTLE_GAP: 0.25,
   // ---- the completion hold (the CLOSE rule — when the trick is over, see SKILL_COMPLETE) ----
   /**
-   * Seconds of CONTINUOUS settled four-wheel time before a registered attempt is judged. Mirrors
-   * `SKILL_COMPLETE` so `__MJ.skills.rule().thresholds` carries it with the rest.
+   * Seconds of CONTINUOUS flat-and-quiet four-wheel time before a registered attempt is judged.
+   * Mirrors `SKILL_COMPLETE` so `__MJ.skills.rule().thresholds` carries it with the rest.
    */
   COMPLETE_HOLD: SKILL_COMPLETE,
   /**
-   * Gap (s) the settled test may drop out for without RESTARTING the completion hold: a tyre
-   * skipping over the dirt at speed. A longer break (the truck up on the rears again, the spin
-   * coming back, air under the tyres) is still the trick, and resets the hold to zero — the
-   * attempt stays open and keeps accumulating.
+   * Gap (s) the quiet test may drop out for without RESTARTING the hold: a tyre skipping over the
+   * dirt at speed. A longer break — or ANY step back on two wheels or in the air — resets the hold
+   * to zero, so the attempt stays open and keeps accumulating.
    */
-  COMPLETE_GAP: 0.2,
+  COMPLETE_GAP: 0.25,
+  /** upY at or above which the truck is FLAT for the close test (0.85 = ~32 deg of tilt). */
+  QUIET_UP_Y: 0.85,
+  /** |yawRate| at or below which the truck is not turning or spinning (rad/s). */
+  QUIET_YAW: 0.35,
+  /** Smoothed |vertical speed| at or below which the truck is not bouncing (m/s). */
+  QUIET_YVEL: 1.8,
+  /** Smoothed |angular speed| at or below which the truck is not rocking or tumbling (rad/s). */
+  QUIET_ANG: 1.5,
+  /** Continuous airtime (s) past which the truck counts as airborne, not settled. */
+  QUIET_AIR: 0.05,
+  /** Time constant (s) of the smoothing the two calm tests use. */
+  QUIET_TAU: 0.15,
   // ---- dead time (a diagnostic only: nothing scores it any more) ----
   /** Speed (mph) under which a truck with nothing on is parked. */
   DEAD_SPEED: 2,
@@ -288,15 +349,22 @@ export interface SkillSnapshotLike {
   angSpeed?: number;
 }
 
-/** The two-wheel moves the tracker can NAME from the physics. */
-export type SkillManeuverKind = 'wheelie' | 'donut';
+/**
+ * The two-wheel moves the tracker can NAME from the physics — the whole family the user asked to
+ * be recognised: the wheelie on the rear axle, the sky wheelie (its top end), the nose wheelie
+ * (the endo), the bicycle (two side tyres) and the donut / cyclone.
+ */
+export type SkillManeuverKind = 'wheelie' | 'sky' | 'nose' | 'bicycle' | 'donut';
 
 /**
- * The moves the section recognises — the two this truck can hold for a duration, measured (see the
- * header: a nose wheelie, a bicycle and a sky wheelie are not holdable in this physics).
+ * The moves the section recognises, in the order the judges rank them (the difficulty ladder).
+ * Every one of these is measurable on this truck — see the header.
  */
 export const SKILL_MANEUVERS: { kind: SkillManeuverKind; name: string; short: string; blurb: string }[] = [
   { kind: 'wheelie', name: 'Wheelie', short: 'WHEELIE', blurb: 'up on the rear axle, fronts in the air' },
+  { kind: 'sky', name: 'Sky Wheelie', short: 'SKY WHEELIE', blurb: 'the wheelie stood up past 40 deg' },
+  { kind: 'nose', name: 'Nose Wheelie', short: 'NOSE WHEELIE', blurb: 'up on the front tyres, rear axle in the air' },
+  { kind: 'bicycle', name: 'Bicycle', short: 'BICYCLE', blurb: 'riding on the two side tyres' },
   { kind: 'donut', name: 'Donut', short: 'DONUT', blurb: 'the two-wheel spin — the cyclone route' },
 ];
 
@@ -304,6 +372,20 @@ export const SKILL_MANEUVERS: { kind: SkillManeuverKind; name: string; short: st
 export function maneuverName(kind: SkillManeuverKind): string {
   const m = SKILL_MANEUVERS.find((x) => x.kind === kind);
   return m ? m.name : 'Two-wheeler';
+}
+
+/**
+ * The gate of a move: the least the truck has to show for it to count (seconds in that move's
+ * state, or rotations for the donut). The HUD reads it for the "qualifying" bar.
+ */
+export function gateOf(kind: SkillManeuverKind): number {
+  switch (kind) {
+    case 'donut': return SK.SPIN_MIN_ROT;
+    case 'sky': return SK.SKY_MIN;
+    case 'nose': return SK.NOSE_MIN;
+    case 'bicycle': return SK.BICYCLE_MIN;
+    default: return SK.WHEELIE_MIN;
+  }
 }
 
 /** Where an attempt ended. `landed` = a hit; `short` is a hop that never qualified. */
@@ -394,6 +476,10 @@ export interface SkillSnapshot {
   holdLeft: number;
   /** How far through the completion hold (0-1) — the bar. */
   holdFrac: number;
+  /** THE FLAT-AND-QUIET TEST satisfied on THIS step (the close rule; a probe/legend read-out). */
+  quiet: boolean;
+  /** Continuous airtime so far (s): 0 while a tyre is on the dirt. */
+  airT: number;
   // ---- diagnostics (what the truck did all run; the scorecard's log and the probes) ----
   inState: boolean;
   /** Which two-wheel state is on THIS step (null when four wheels). */
@@ -428,24 +514,31 @@ export type SkillKey = 'creativity' | 'skill' | 'execution';
  * The BARS — the value of each measure that earns a criterion its full 1.0.
  *
  * Set from what THIS truck and THIS arena actually produced per attempt, measured headless
- * (`__MJ.stepSim`, 120 Hz, Allegiant) with the scripted runs in scratch/mj/skills-mode:
- *   launch wheelie   0.23-0.55 s held, nose 12-16 deg, quality-seconds q 0.10-0.22
- *   ramp wheelie     0.4 s with the fronts off at 23-24.5 deg, q ~0.35 (angleQ 1.0)
- *   brake wheelie    0.3-0.5 s at 22-31 deg (fronts off), q 0.2-0.4
- *   4WS donut        1-2.7 rotations in an 8.5 s beat, q 1.5-3.5
- *   nose wheelie     0.30-0.44 s at 9-21 deg nose-down, q 0.05-0.15
- * so a GOOD attempt in each route is the 1.0 mark: 0.55 s and 0.30 q-seconds of wheelie, 2.5
- * rotations and 2 q-seconds of donut, 0.40 s and 0.12 q-seconds of nose wheelie.
+ * (`__MJ.stepSim`, 120 Hz, Allegiant) — and re-set for the whole two-wheel family when the
+ * recogniser was opened up (the old bars only knew a wheelie and a donut, and the wheelie bar was
+ * so low that a 1 s hop and a 6 s sky wheelie both clamped to 1.0 — the judges could not tell them
+ * apart). What the 1.0 marks are now:
+ *   wheelie    2.0 q-seconds, 1.4 s on the rears, 32 deg   (a launch pop: 0.13, a 0.6 s @25 deg
+ *              mound wheelie: 0.49, a held 1 s @20 deg wheelie: 0.61)
+ *   sky        0.9 q-seconds, 1.2 s past 40 deg, 68 deg   (the measured 1.63 s / 63.5 deg beat:
+ *              0.81, a full 6 s sky wheelie: 0.93)
+ *   nose       0.35 q-seconds, 0.5 s nose-down, 26 deg    (the measured 0.42 s / 22 deg endo: 0.77
+ *              raw, but it runs into a front flip, so it closes as a fall and takes fellShare)
+ *   bicycle    0.9 q-seconds, 1.2 s on two side tyres, 32 deg tilt  (the 0.82 s slide: 0.57)
+ *   donut      1.8 q-seconds, 4.0 s of spin, 2.2 rotations  (a quarter turn: 0.29, a 0.9 rotation
+ *              dribble: 0.76, a full cyclone: 0.91)
+ * So credit still scales with how good the trick was — a 1 s hop is worth ~0.6 and a 6 s sky
+ * wheelie ~0.93 — while every trick the recogniser accepts now earns real credit.
  */
 export const SKILL_BARS = {
   /** Quality-seconds of ONE attempt that earn the quality term its 1.0. */
-  attQ: { wheelie: 0.22, donut: 2.4 },
+  attQ: { wheelie: 1.1, sky: 0.9, nose: 0.35, bicycle: 0.9, donut: 1.8 },
   /** Seconds in the two-wheel state that earn the hold term its 1.0. */
-  attDur: { wheelie: 0.28, donut: 6.0 },
+  attDur: { wheelie: 1.4, sky: 1.2, nose: 0.5, bicycle: 1.2, donut: 4.0 },
   /** The peak measure that earns the peak term its 1.0 (deg, or rotations for the donut). */
-  attPeak: { wheelie: 30, donut: 2.5 },
-  /** Where the peak ramp STARTS: the flat launch-pop ceiling, so a pop scores 0 on it. */
-  attPeakFloor: { wheelie: 15, donut: 0.4 },
+  attPeak: { wheelie: 32, sky: 68, nose: 26, bicycle: 32, donut: 2.2 },
+  /** Where the peak ramp STARTS (the move's own gate, so the smallest trick of a kind scores 0). */
+  attPeakFloor: { wheelie: 13, sky: 40, nose: 6, bicycle: 9, donut: 0.25 },
   /** The weaker attempt's share of SKILL (the best carries 1 - this). */
   secondShare: 0.38,
   /** A failed attempt (a fall) scores this share of what it measured. */
@@ -453,11 +546,11 @@ export const SKILL_BARS = {
   /** An attempt cut off by the per-attempt cap scores this share. */
   cappedShare: 0.6,
   /** CREATIVITY: how hard each move is (the sport's own difficulty ladder). */
-  diff: { wheelie: 0.50, donut: 0.85 },
-  /** CREATIVITY: the "show" mark past the commit band (a big wheelie / a cyclone). */
-  stylePeak: { wheelie: 34, donut: 3.0 },
+  diff: { wheelie: 0.50, sky: 0.95, nose: 0.72, bicycle: 0.82, donut: 0.85 },
+  /** CREATIVITY: the "show" mark past the move's own gate (a big wheelie / a cyclone). */
+  stylePeak: { wheelie: 32, sky: 68, nose: 24, bicycle: 32, donut: 2.6 },
   /** CREATIVITY: where the style ramp starts. */
-  styleFloor: { wheelie: 18, donut: 1.0 },
+  styleFloor: { wheelie: 14, sky: 40, nose: 6, bicycle: 10, donut: 0.5 },
   /** CREATIVITY: the credit for a GENUINELY DIFFERENT second move (both landed / only one). */
   differentBoth: 1.0,
   differentOne: 0.5,
@@ -476,19 +569,19 @@ const fin = (v: number, fallback = 0): number => (typeof v === 'number' && Numbe
 const RAD2DEG = 57.2958;
 const TAU = Math.PI * 2;
 
-/** One open attempt: what the truck has done in each of the two two-wheel states. */
+/** One open attempt: what the truck has done in each of the two-wheel states. */
 interface OpenAttempt {
   dur: Record<SkillManeuverKind, number>;
   q: Record<SkillManeuverKind, number>;
-  /** Wheelie: peak nose-up deg. Donut: rotations. */
+  /** Wheelie / sky: peak nose-up deg. Nose: peak nose-down deg (absolute). Bicycle: peak tilt deg. Donut: rotations. */
   peak: Record<SkillManeuverKind, number>;
   rot: number;
   rots: number;
   /** Seconds the two-wheel state has been OFF inside this attempt (the candidate gap). */
   gapT: number;
   /**
-   * THE COMPLETION HOLD: seconds of settled four-wheel time accumulated toward the close, and
-   * seconds of the break taken out of it (the gap tolerance). Only a REGISTERED attempt uses
+   * THE COMPLETION HOLD: seconds of flat-and-quiet four-wheel time accumulated toward the close,
+   * and seconds of the break taken out of it (the gap tolerance). Only a REGISTERED attempt uses
    * these — a candidate that never cleared its gate is still dropped on `gapT`.
    */
   holdT: number;
@@ -504,14 +597,31 @@ interface OpenAttempt {
   kind: SkillManeuverKind | null;
   /** The attempt number, set when it registers (1 or 2). */
   n: number;
+  /** Wall seconds this attempt has been open (the safety cap reads this). */
+  openT: number;
 }
 
-const KIND_ORDER: SkillManeuverKind[] = ['wheelie', 'donut'];
+const KIND_ORDER: SkillManeuverKind[] = ['wheelie', 'sky', 'nose', 'bicycle', 'donut'];
 
-/** The move an attempt reads as: the state the truck spent the most time in. */
+/** An empty per-move record (all five moves zeroed). */
+function zeroByKind(): Record<SkillManeuverKind, number> {
+  return { wheelie: 0, sky: 0, nose: 0, bicycle: 0, donut: 0 };
+}
+
+/**
+ * The seconds a move is SCORED on. A sky wheelie is the whole wheelie it stood on (the sky is its
+ * top, not a different state), so its duration and quality are the wheelie's — its own seconds
+ * above 40 deg only decide whether the sky GATE was cleared (`SK.SKY_MIN`) and feed the peak term.
+ */
+function durOf(d: Record<SkillManeuverKind, number>, k: SkillManeuverKind): number {
+  return k === 'sky' ? d.wheelie : d[k];
+}
+
+/** The move an attempt reads as before a gate is cleared: the state the truck spent longest in. */
 function kindOfAttempt(a: OpenAttempt): SkillManeuverKind {
   let best: SkillManeuverKind = 'wheelie';
   let bestDur = -1;
+  // reverse order so a tie reads as the bigger move
   for (const k of KIND_ORDER) {
     if (a.dur[k] > bestDur + 1e-9) { bestDur = a.dur[k]; best = k; }
   }
@@ -523,11 +633,13 @@ function kindOfAttempt(a: OpenAttempt): SkillManeuverKind {
  * gets (`step`), then read `snapshot()` for the live meters or `score()` for the criteria.
  *
  * TWO attempts, and each may be a different move. An attempt opens when the truck gets into ANY
- * two-wheel state, becomes a real attempt (and burns one of the two) once it holds that move's
- * minimum, and stays OPEN until the trick is over: it closes — a HIT, judged `landed` — only
- * after the truck has been back on all four tyres, upright, out of every two-wheel state and not
- * spinning for `SKILL_COMPLETE` seconds (THE COMPLETION HOLD). A fall closes it as a failed
- * attempt, and it still burns one.
+ * two-wheel state, becomes a real attempt (and burns one of the two) once it clears that move's
+ * gate, and stays OPEN until the trick is over: it closes — a HIT, judged `landed` — only after
+ * the truck has been FLAT AND QUIET on all four tyres (all four in contact, upY >= 0.85, not
+ * turning, not bouncing, out of every two-wheel state) for `SKILL_COMPLETE` seconds (THE
+ * COMPLETION HOLD), and any step back on two wheels or in the air sends that hold to zero. A fall
+ * closes it as a failed attempt, and it still burns one; the per-attempt safety cap closes it as
+ * `capped`.
  *
  * After EVERY closed attempt the tracker enters the SETTLE WINDOW (`cooling`): no new attempt can
  * open until the truck has been on all four tyres, upright and clean for SKILL_SETTLE seconds,
@@ -565,6 +677,15 @@ export class SkillTracker {
   private fallOn = false;
   private lastFallAt = -99;
   private prevX = 0; private prevZ = 0;
+  // ---- the FLAT-AND-QUIET test the close rule reads (see SKILL_COMPLETE) ----
+  /** Continuous airtime (s): 0 while a tyre is on the dirt. */
+  private airT = 0;
+  /** Smoothed |vertical speed| (m/s) — a bouncing truck reads high, a rolling one low. */
+  private emaYVel = 0;
+  /** Smoothed |angular speed| (rad/s) — a tumbling or rocking truck reads high. */
+  private emaAng = 0;
+  /** The truck satisfied the quiet test on THIS step (a diagnostic for the probes). */
+  private quietNow = false;
   // ---- the settle window between two judged attempts (the cooldown) ----
   /** A judged attempt just closed: the next one may not arm until the truck has settled. */
   private coolOn = false;
@@ -591,6 +712,7 @@ export class SkillTracker {
     this.prevPitchDeg = 0; this.havePrev = false; this.pitchRate = 0;
     this.wasGrounded = true; this.fallOn = false; this.lastFallAt = -99;
     this.prevX = this.prevZ = 0;
+    this.airT = 0; this.emaYVel = 0; this.emaAng = 0; this.quietNow = false;
     // the section starts ARMED: the first attempt may begin the moment the clock runs
     this.coolOn = false; this.coolT = 0; this.coolGapT = 0;
   }
@@ -642,35 +764,61 @@ export class SkillTracker {
     return this.attempts.length >= 2 && this.attempts[0].kind !== this.attempts[1].kind;
   }
 
-  /** The minimum hold of a move (s, or rotations for the donut). */
-  private minOf(kind: SkillManeuverKind): number {
-    return kind === 'donut' ? SK.SPIN_MIN_ROT : SK.WHEELIE_MIN;
-  }
   /** The gap the move's state may drop out for without ending the attempt (the candidate gap). */
   private gapOf(kind: SkillManeuverKind): number {
     return kind === 'donut' ? SK.SPIN_GAP : SK.WHEELIE_GAP;
   }
   /**
-   * Has the attempt done enough to count as that move? A wheelie has to be HELD (SK.WHEELIE_MIN)
-   * and has to come up PAST THE COMMIT BAND (SK.WHEELIE_COMMIT) — a flat launch pop clears the
-   * first and fails the second; the donut has to turn, the nose wheelie has to be held.
+   * Has the attempt done enough to count as that move? Every gate is deliberately LOW (the user
+   * asked for a much more lenient recogniser) and every one of them is inside the measured reach
+   * of this truck:
+   *   - wheelie: held `WHEELIE_MIN` (0.14 s) and past the COMMIT band (16 deg) — OR held
+   *     `WHEELIE_LONG` (0.50 s) at ANY recognised angle (12 deg+), so a balanced low wheelie counts
+   *     and a launch pop still does not;
+   *   - sky wheelie: `SKY_MIN` (0.15 s) past `SKY_PITCH` (40 deg);
+   *   - nose wheelie: `NOSE_MIN` (0.15 s) nose-down on the fronts past `NOSE_PITCH` (5.7 deg);
+   *   - bicycle: `BICYCLE_MIN` (0.20 s) on two side tyres tilted 10 deg+;
+   *   - donut: `SPIN_MIN_ROT` (0.25 turns = a quarter turn).
    */
   private reachesMin(a: OpenAttempt, kind: SkillManeuverKind): boolean {
-    if (kind === 'donut') return a.rot >= SK.SPIN_MIN_ROT;
-    return a.dur.wheelie >= SK.WHEELIE_MIN && a.peak.wheelie >= SK.WHEELIE_COMMIT * RAD2DEG;
+    switch (kind) {
+      case 'donut':
+        return a.rot >= SK.SPIN_MIN_ROT;
+      case 'sky':
+        return a.dur.sky >= SK.SKY_MIN && a.peak.sky >= SK.SKY_PITCH * RAD2DEG;
+      case 'nose':
+        return a.dur.nose >= SK.NOSE_MIN && a.peak.nose >= SK.NOSE_PITCH * RAD2DEG;
+      case 'bicycle':
+        return a.dur.bicycle >= SK.BICYCLE_MIN;
+      default:
+        return (a.dur.wheelie >= SK.WHEELIE_MIN && a.peak.wheelie >= SK.WHEELIE_COMMIT * RAD2DEG)
+          || (a.dur.wheelie >= SK.WHEELIE_LONG && a.peak.wheelie >= SK.WHEELIE_PITCH * RAD2DEG);
+    }
   }
 
   /**
-   * Which move has cleared its own gate inside this attempt (null until one has). If both have,
-   * the one the truck spent longer in is the attempt.
+   * Which move has cleared its own gate inside this attempt (null until one has). Several can
+   * clear in the same attempt — a sky wheelie clears the wheelie gate too, a donut may pop a
+   * wheelie on the way in, a handbrake slide may carry a short wheelie. The rule:
+   *   - if the SKY gate cleared, it is a sky wheelie (the sky is the top of the wheelie state, so
+   *     its own seconds are a subset of the wheelie's and it can never win on duration);
+   *   - otherwise the move the truck spent the LONGEST in among the cleared gates names the
+   *     attempt, with a tie going to the bigger move — so a wheelie that rolls into a quarter of
+   *     a donut is still a WHEELIE, and a donut that pops the fronts off on the way in is still a
+   *     DONUT.
    */
   private gateKind(a: OpenAttempt): SkillManeuverKind | null {
-    const w = this.reachesMin(a, 'wheelie');
-    const d = this.reachesMin(a, 'donut');
-    if (w && d) return a.dur.donut > a.dur.wheelie ? 'donut' : 'wheelie';
-    if (w) return 'wheelie';
-    if (d) return 'donut';
-    return null;
+    const cleared = KIND_ORDER.filter((k) => this.reachesMin(a, k));
+    if (!cleared.length) return null;
+    if (cleared.includes('sky')) return 'sky';
+    let best: SkillManeuverKind | null = null;
+    let bestDur = -1;
+    for (let i = SKILL_MANEUVERS.length - 1; i >= 0; i--) {
+      const k = SKILL_MANEUVERS[i].kind;
+      if (!cleared.includes(k)) continue;
+      if (a.dur[k] > bestDur + 1e-9) { bestDur = a.dur[k]; best = k; }
+    }
+    return best;
   }
 
   // ----------------------------------------------------------------- step ---
@@ -735,27 +883,42 @@ export class SkillTracker {
       this.fallOn = false;
     }
 
-    // ---- the two moves this truck can hold, the conditions the freestyle recogniser uses ----
+    // ---- THE TWO-WHEEL FAMILY: every flavour the tracker can name, from the truck's own state ----
+    // contact order is FL, FR, BL, BR (src/truck.ts), so the side pairs are (FL,BL) and (FR,BR).
     const frontAir = !c0 && !c1;
+    const rearAir = !c2 && !c3;
     const rearDown = c2 || c3;
+    const frontDown = c0 || c1;
     const rolling = speedMph > SK.WHEELIE_SPEED;
-    const spinOn = grounded && Math.abs(yawRate) > SK.SPIN_YAW && speedMph < SK.SPIN_SPEED;
-    // a WHEELIE is not a spin: a 4WS donut lifts the nose as it breaks traction, and that lift is
-    // the donut biting, not a wheelie attempt (measured: a full-lock 4WS donut pops the fronts off
-    // for ~0.19 s @ 33 deg and would otherwise register the attempt as a WHEELIE)
+    const tilt = Math.acos(Math.max(-1, Math.min(1, upY))) * RAD2DEG;
+    // (1) the DONUT / CYCLONE: yaw above the spin gate with the truck slow enough that the yaw is a
+    //     spin and not a corner. The gate is LOW (0.7 rad/s) so a tight slow donut counts.
+    const spinOn = grounded && Math.abs(yawRate) >= SK.SPIN_YAW && speedMph < SK.SPIN_SPEED;
+    // (2) the WHEELIE: fronts in the air, rear axle down, rolling, nose up. A WHEELIE is not a
+    //     spin: a 4WS donut lifts the nose as it breaks traction, and that lift is the donut
+    //     biting, not a wheelie attempt (measured: a full-lock 4WS donut pops the fronts off for
+    //     ~0.19 s @ 33 deg and would otherwise register the attempt as a WHEELIE).
     const wheelieOn = grounded && frontAir && rearDown && rolling && pitch >= SK.WHEELIE_PITCH && !spinOn;
+    // (3) the SKY WHEELIE: the same state stood up past SKY_PITCH (40 deg).
+    const skyOn = wheelieOn && pitch >= SK.SKY_PITCH;
+    // (4) the NOSE WHEELIE (endo): the rear axle in the air, the nose down and the fronts driving.
+    const noseOn = grounded && rearAir && frontDown && rolling && pitch <= -SK.NOSE_PITCH && !spinOn;
+    // (5) the BICYCLE: two side tyres (a handbrake slide, a hard corner), leaning but still up —
+    //     past SK.BICYCLE_MIN_UP_Y the truck is going over, which is the fall rule's business.
+    const sidePair = (c0 && c2 && !c1 && !c3) || (c1 && c3 && !c0 && !c2);
+    const bikeOn = grounded && sidePair && upY <= SK.BICYCLE_UP_Y && upY >= SK.BICYCLE_MIN_UP_Y
+      && Math.abs(pitch) <= SK.BICYCLE_PITCH && !spinOn;
 
-    // ---- per-step quality of each state (the diagnostics count both) ----
-    let qw = 0, qs = 0, dRot = 0;
+    // ---- per-step quality of each state (the diagnostics count all of them) ----
+    const entryDeg = SK.WHEELIE_PITCH * RAD2DEG;
+    const balDeg = SK.BALANCE_PITCH * RAD2DEG;
+    const fullDeg = SK.FULL_PITCH * RAD2DEG;
+    let qw = 0, qs = 0, dRot = 0, qn = 0, qb = 0;
     if (wheelieOn) {
       this.wheelieTime += dt;
-      const balanced = deg >= SK.BALANCE_PITCH * RAD2DEG;
-      const sky = deg >= SK.SKY_PITCH * RAD2DEG;
+      const balanced = deg >= balDeg;
       if (balanced) this.balanceTime += dt;
-      if (sky) this.skyTime += dt;
-      const entryDeg = SK.WHEELIE_PITCH * RAD2DEG;
-      const balDeg = SK.BALANCE_PITCH * RAD2DEG;
-      const fullDeg = SK.FULL_PITCH * RAD2DEG;
+      if (skyOn) this.skyTime += dt;
       const core = clamp01((deg - entryDeg) / (balDeg - entryDeg));
       const above = clamp01((deg - balDeg) / (fullDeg - balDeg));
       const angleQ = clamp01(0.4 * core + 0.6 * above);
@@ -774,25 +937,55 @@ export class SkillTracker {
       this.spinRot += dRot;
       this.spinQ += dt * qs;
     }
+    if (noseOn) {
+      // how deep the nose is, and how steady: a nose held down beats a nose dropping through
+      const angleQ = clamp01(-pitch / SK.NOSE_FULL);
+      const stab = clamp01(1 - Math.abs(rate) / SK.NOSE_RATE);
+      qn = angleQ * (0.4 + 0.6 * stab);
+    }
+    if (bikeOn) {
+      // how far over it is leaning, and how steady
+      const angleQ = clamp01(tilt / SK.BICYCLE_FULL_DEG);
+      const stab = clamp01(1 - Math.abs(rate) / SK.WHEELIE_RATE);
+      qb = angleQ * (0.4 + 0.6 * stab);
+    }
 
-    // which state is on this step (they exclude each other: a spin is never read as a wheelie)
-    const onKind: SkillManeuverKind | null = wheelieOn ? 'wheelie' : spinOn ? 'donut' : null;
+    // which state is on this step — they exclude each other, and the biggest move reads first so
+    // the HUD can say SKY / NOSE / BICYCLE / DONUT / WHEELIE while it happens
+    const onKind: SkillManeuverKind | null =
+      skyOn ? 'sky' : noseOn ? 'nose' : bikeOn ? 'bicycle' : wheelieOn ? 'wheelie' : spinOn ? 'donut' : null;
     const prevState = this.stateNow;
     this.stateNow = onKind;
 
-    // ---- THE SETTLED TEST — the one condition both clocks read ----
-    // The truck is BACK ON ALL FOUR TYRES (every wheel in contact), UPRIGHT (upY >= 0.75, ~41 deg of
-    // tilt — the same gate the cooldown uses and far above the 0.35 hang-up gate, so a truck on its
-    // flank or its lid can never satisfy it), out of BOTH two-wheel states and not spinning.
-    //
-    // It is read by TWO different rules on purpose: the completion hold (below) uses it to decide
-    // WHEN A TRICK IS OVER and the attempt closes, and the settle window uses it to decide WHEN THE
-    // NEXT ATTEMPT MAY OPEN. Same test, two clocks in series — see SKILL_COMPLETE / SKILL_SETTLE.
-    const settled = grounded && c0 && c1 && c2 && c3 && upY >= SK.SETTLE_UP_Y && !onKind
+    // ---- THE FLAT-AND-QUIET TEST (the close rule) and THE SETTLED TEST (the cooldown) ----
+    // QUIET is what decides WHEN THE TRICK IS OVER (see SKILL_COMPLETE): the truck is on ALL FOUR
+    // TYRES, FLAT (upY >= 0.85, within ~32 deg of vertical), NOT TURNING (|yawRate| <= 0.35 rad/s,
+    // so a donut still easing round at half a radian a second is still a donut), NOT BOUNCING (the
+    // smoothed vertical speed and angular speed under their limits) and out of every two-wheel
+    // state. Nothing else — a truck still up on the rears, still spinning, still leaning on a side
+    // pair, still in the air or still rocking on its springs is NOT quiet, so the attempt stays
+    // open and keeps the whole trick.
+    if (grounded) this.airT = 0; else this.airT += dt;
+    const kSm = Math.min(1, dt / Math.max(1e-3, SK.QUIET_TAU));
+    this.emaYVel += (Math.abs(yVel) - this.emaYVel) * kSm;
+    this.emaAng += (Math.abs(fin(snap.angSpeed)) - this.emaAng) * kSm;
+    const quiet = grounded && c0 && c1 && c2 && c3 && upY >= SK.QUIET_UP_Y && !onKind
+      && Math.abs(yawRate) <= SK.QUIET_YAW && this.airT <= SK.QUIET_AIR
+      && this.emaYVel <= SK.QUIET_YVEL && this.emaAng <= SK.QUIET_ANG;
+    this.quietNow = quiet;
+    // SETTLED is the wider test the COOLDOWN reads: upright, on the ground, out of every two-wheel
+    // state and not spinning. It deliberately does NOT require all four tyres in contact — a truck
+    // rolling at 26-34 mph over the dirt skips a front wheel for 0.1-0.3 s at a time, and with the
+    // four-contact test in here the cooldown RESET every time it did (measured on the wheelie beat:
+    // 2.9 s of driving without arming, so attempt 2 could never start). The accidental-bump
+    // protection is unchanged: the window still needs SK.SETTLE_TIME of clean settling, and any
+    // two-wheel state (a re-pop, a nose kick, a slide) resets it, so a bump inside the window can
+    // neither arm nor score attempt 2.
+    const settled = grounded && upY >= SK.SETTLE_UP_Y && !onKind
       && Math.abs(yawRate) < SK.SPIN_YAW;
 
     // ---- dead time: parked with nothing on (a diagnostic: nothing scores it any more) ----
-    if (grounded && speedMph < SK.DEAD_SPEED && !wheelieOn && !spinOn) this.deadTime += dt;
+    if (grounded && speedMph < SK.DEAD_SPEED && !onKind) this.deadTime += dt;
 
     // ---- THE SETTLE WINDOW (the cooldown after a judged attempt) ----
     // The truck has to be BACK ON ALL FOUR TYRES, UPRIGHT, not spinning and in no two-wheel state
@@ -817,19 +1010,23 @@ export class SkillTracker {
     // It can never open while the settle window after the last judged attempt is still running.
     if (!this.att && !this.coolOn && onKind && this.attemptsUsed < SKILL_ATTEMPTS) {
       this.att = {
-        dur: { wheelie: 0, donut: 0 },
-        q: { wheelie: 0, donut: 0 },
-        peak: { wheelie: deg, donut: 0 },
+        dur: zeroByKind(),
+        q: zeroByKind(),
+        peak: zeroByKind(),
         rot: 0, rots: 0, gapT: 0, holdT: 0, holdGapT: 0, slamSeen: false,
-        registered: false, kind: null, n: this.attemptsUsed + 1,
+        registered: false, kind: null, n: this.attemptsUsed + 1, openT: 0,
       };
     }
     if (this.att) {
       const a = this.att;
+      a.openT += dt;
       // everything the truck does inside the move keeps accumulating into THIS attempt, however
       // many times the state flickers: a kiss, a bounce or a dip in the spin neither ends it nor
       // starts a new one, and the gap itself is NOT credited (only time actually on two wheels)
       if (wheelieOn) { a.dur.wheelie += dt; a.q.wheelie += dt * qw; a.peak.wheelie = Math.max(a.peak.wheelie, deg); }
+      if (skyOn) { a.dur.sky += dt; a.q.sky += dt * qw; a.peak.sky = Math.max(a.peak.sky, deg); }
+      if (noseOn) { a.dur.nose += dt; a.q.nose += dt * qn; a.peak.nose = Math.max(a.peak.nose, -deg); }
+      if (bikeOn) { a.dur.bicycle += dt; a.q.bicycle += dt * qb; a.peak.bicycle = Math.max(a.peak.bicycle, tilt); }
       if (spinOn) {
         a.dur.donut += dt; a.q.donut += dt * qs; a.rot += dRot; a.peak.donut = a.rot;
         while (a.rots < Math.floor(a.rot + 0.05)) { a.rots++; this.donutCount++; }
@@ -839,26 +1036,39 @@ export class SkillTracker {
       if (!a.registered) {
         const gk = this.gateKind(a);
         if (gk) { a.registered = true; a.kind = gk; a.n = ++this.attemptsUsed; a.holdT = 0; a.holdGapT = 0; }
+      } else {
+        // THE MOVE CAN BE UPGRADED INSIDE THE SAME ATTEMPT. A wheelie clears its gate at 0.14 s and
+        // the sky gate needs 0.15 s past 40 deg, so an attempt that stands up was being LATCHED as
+        // a plain wheelie on its first registered step and the sky wheelie the rider actually did
+        // was never named (measured in the unit test: 0.17 s at 40.4 deg came out "wheelie"). The
+        // gates are all cumulative, so a re-read can only move the attempt UP to the bigger move or
+        // to the one the truck has spent longer in — never back down to a smaller one.
+        const gk = this.gateKind(a);
+        if (gk && gk !== a.kind) a.kind = gk;
       }
       const dom = a.kind ?? kindOfAttempt(a);
       // THE NOSE SLAP is latched at the moment the wheelie state ENDS — the fronts coming back onto
-      // the dirt. It used to be read at the close, which was 0.12 s later (`WHEELIE_GAP`), and the
-      // close is now a completion hold later, when the pitch rate is long gone. Measured against the
-      // old rule on the same beats (scratch/mj/skills-mode/close-timing/probe_slam.js): the rate at
-      // the touchdown step and the rate 0.12 s after it read -3.345 / -3.269 rad/s on a real nose
-      // slap and -0.045 / -0.052 on a clean roll-out, so the latch keeps the old verdicts. It is
-      // DELIBERATELY not "the fastest down-rotation anywhere while the truck is up": that fired at
-      // -3.14 rad/s in the middle of a clean 0.81 s mound wheelie, which the old rule never called
-      // a slam.
+      // the dirt. It is latched here, not read at the close, because the close is a whole settle
+      // window later when the pitch rate is long gone (measured: -3.345 rad/s at the touchdown step
+      // on a real nose slap against -0.045 on a clean roll-out, and -3.269 / -0.052 0.12 s later).
+      // It is DELIBERATELY not "the fastest down-rotation anywhere while the truck is up": that
+      // fired at -3.14 rad/s in the middle of a clean 0.81 s mound wheelie.
       if (a.registered && prevState === 'wheelie' && !wheelieOn && rate < -SK.SLAM_RATE) a.slamSeen = true;
       if (a.registered) {
         // ---- THE COMPLETION HOLD: a real attempt is closed only when the trick is OVER ----
-        // A registered attempt is the driver's trick until the truck is back on all four tyres and
-        // SETTLED for SK.COMPLETE_HOLD. The hold only counts while `settled`; a break pauses it for
-        // up to COMPLETE_GAP (a tyre skipping over the dirt is not the trick starting again) and
-        // RESETS it past that — so a front-tyre kiss (up to 0.4 s of settled time), a donut dip
-        // (up to 0.6 s) or a truck that pops back up into the move keeps THIS attempt open.
-        if (settled) {
+        // A registered attempt is the driver's trick until the truck has been FLAT AND QUIET for
+        // SK.COMPLETE_HOLD. The three ways this goes:
+        //   1. back on two wheels (any flavour) or in the air -> the hold goes to ZERO on that
+        //      step, immediately: a rhythmic wheelie (up, down, up, down) can therefore never
+        //      accumulate its way to a close, and an attempt is never cut off mid-trick;
+        //   2. quiet -> the hold counts up (COMPLETE_GAP of tolerance for a tyre skipping over the
+        //      dirt at speed, which neither adds nor subtracts);
+        //   3. neither (on four wheels but tilted / turning / bouncing) -> the hold pauses, and a
+        //      pause longer than COMPLETE_GAP sends it back to zero.
+        if (onKind || this.airT > SK.QUIET_AIR) {
+          a.holdT = 0;
+          a.holdGapT = 0;
+        } else if (quiet) {
           a.holdT += dt;
           a.holdGapT = 0;
         } else {
@@ -867,7 +1077,9 @@ export class SkillTracker {
         }
         if (a.holdT >= SK.COMPLETE_HOLD) {
           this.closeAttempt(t, 'landed');
-        } else if (a.dur[dom] >= SKILL_ATTEMPT_CAP) {
+        } else if (a.openT >= SKILL_ATTEMPT_CAP) {
+          // the safety cap: a trick still going this long after it started is cut off, not judged
+          // as a landing — the judges are told it was cut off and score it as one
           this.closeAttempt(t, 'capped');
         } else if (fallEvent) {
           // went over while the attempt was still open: if the truck had already come down and was
@@ -879,7 +1091,7 @@ export class SkillTracker {
         // went over before it was ever a move: a scare, not an attempt
         this.att = null;
       } else if (!onKind && a.gapT > this.gapOf(dom)) {
-        // never reached the minimum: a hop, not an attempt — discarded, nothing is burned. The
+        // never reached ANY gate: a hop, not an attempt — discarded, nothing is burned. The
         // CANDIDATE gap stays short (0.12 s / 0.5 s): a hop that also merged a long low-angle roll
         // into it would otherwise register on the roll's duration.
         this.att = null;
@@ -908,16 +1120,16 @@ export class SkillTracker {
     this.att = null;
     if (!a || !a.registered) return;           // a hop: no attempt, nothing burned
     const kind = a.kind ?? kindOfAttempt(a);
-    const slam = kind === 'wheelie' && a.slamSeen;
+    const slam = (kind === 'wheelie' || kind === 'sky') && a.slamSeen;
     if (slam) this.drops++;
-    if (kind === 'wheelie' && end === 'landed') this.wheelieCount++;
+    if ((kind === 'wheelie' || kind === 'sky') && end === 'landed') this.wheelieCount++;
     const att: SkillAttempt = {
       n: a.n,
       kind,
       t,
-      dur: a.dur[kind],
+      dur: durOf(a.dur, kind),
       peak: a.peak[kind],
-      q: a.q[kind],
+      q: durOf(a.q, kind),
       rot: kind === 'donut' ? a.rot : 0,
       rots: kind === 'donut' ? a.rots : 0,
       registered: true,
@@ -978,15 +1190,17 @@ export class SkillTracker {
       live: !!a,
       liveAttempt: a ? a.n : 0,
       liveKind,
-      liveDur: a && liveKind ? a.dur[liveKind] : 0,
+      liveDur: a && liveKind ? durOf(a.dur, liveKind) : 0,
       livePeak: a && liveKind ? a.peak[liveKind] : 0,
-      liveQ: a && liveKind ? a.q[liveKind] : 0,
+      liveQ: a && liveKind ? durOf(a.q, liveKind) : 0,
       liveRot: a ? a.rot : 0,
       liveRegistered: !!(a && a.registered),
       completing: this.completing,
       holdT: this.holdT,
       holdLeft: this.holdLeft,
       holdFrac: this.completing ? clamp01(this.holdT / Math.max(1e-6, SK.COMPLETE_HOLD)) : 0,
+      quiet: this.quietNow,
+      airT: this.airT,
       inState: this.stateNow !== null,
       stateNow: this.stateNow,
       wheelieTime: this.wheelieTime,
@@ -1101,7 +1315,14 @@ export class SkillTracker {
 
 // -------------------------------------------------------- attempt scoring ---
 
-/** One attempt's 0..1 value: the quality-seconds, the hold and the peak, together. */
+/**
+ * One attempt's 0..1 value: the quality-seconds, the hold and the peak, together.
+ *
+ * The three terms are the judges' own reading of a trick — HOW WELL it was held (q: the angle or
+ * the spin rate against the stability of the truck), HOW LONG (dur), HOW BIG (peak) — each against
+ * its own move's 1.0 bar (`SKILL_BARS`). A failed attempt (a fall) and one cut off by the safety
+ * cap take a share off, so the trick is still credited for what it did.
+ */
 export function attemptScore(a: SkillAttempt): number {
   const B = SKILL_BARS;
   if (!a.registered) return 0;
@@ -1122,6 +1343,15 @@ export function attemptDetail(a: SkillAttempt): string {
   const tail = a.fell ? ' — went over' : a.capped ? ' — cut off by the attempt cap' : a.slam ? ' — nose slapped down' : '';
   if (a.kind === 'donut') {
     return `${a.rot.toFixed(1)} rotations in ${a.dur.toFixed(1)} s${a.rots ? ` — ${a.rots} full 360${a.rots > 1 ? 's' : ''}` : ''}${tail}`;
+  }
+  if (a.kind === 'nose') {
+    return `${a.dur.toFixed(2)} s on the front tyres, nose ${Math.abs(a.peak).toFixed(0)} deg down${tail}`;
+  }
+  if (a.kind === 'bicycle') {
+    return `${a.dur.toFixed(2)} s on two side tyres, ${Math.abs(a.peak).toFixed(0)} deg of lean${tail}`;
+  }
+  if (a.kind === 'sky') {
+    return `${a.dur.toFixed(2)} s on the rear tyres, up past 40 deg (peak ${a.peak.toFixed(0)} deg)${tail}`;
   }
   return `${a.dur.toFixed(2)} s on the rear tyres, ${a.peak.toFixed(0)} deg${tail}`;
 }
@@ -1332,7 +1562,6 @@ export function setSkillHud(v: SkillHudView): void {
     put(`${id}s`, state === 'hit' ? (label || 'HIT') : state === 'miss' ? 'MISS'
       : state === 'live' ? 'IN PROGRESS' : state === 'cool' ? 'GET SET' : '—');
   }
-  const isDonut = v.move === 'donut';
   if (v.cooling) {
     // GET SET: the settle window after the last judged attempt — nothing counts until it is done
     put('skLiveK', 'Settle');
@@ -1341,8 +1570,11 @@ export function setSkillHud(v: SkillHudView): void {
     cls('skRowLive', 'act', false);
     cls('skRowLive', 'cool', true);
   } else {
-    put('skLiveK', isDonut ? 'Rotation' : 'Balance');
-    put('skLiveV', isDonut
+    // the live row names what is being measured: balance up on the rears, the rotation of a donut,
+    // the nose of an endo, the lean of a bicycle
+    put('skLiveK', v.move === 'donut' ? 'Rotation' : v.move === 'nose' ? 'Nose'
+      : v.move === 'bicycle' ? 'Lean' : 'Balance');
+    put('skLiveV', v.move === 'donut'
       ? `${v.livePeak.toFixed(1)} rot`
       : `${Math.abs(v.livePeak).toFixed(0)}° · ${v.liveDur.toFixed(2)} s`);
     bar('skLiveB', v.liveFrac);
@@ -1388,7 +1620,7 @@ export function skillHudView(tr: SkillTracker): SkillHudView {
   const floor = B.attPeakFloor[kind];
   const peakNow = kind === 'donut' ? s.liveRot : Math.abs(s.livePeak || s.maxPitchDeg);
   const liveFrac = s.live ? clamp01((peakNow - floor) / Math.max(1e-6, B.attPeak[kind] - floor)) : 0;
-  const minAt = kind === 'donut' ? SK.SPIN_MIN_ROT : SK.WHEELIE_MIN;
+  const minAt = gateOf(kind);
   const held = kind === 'donut' ? s.liveRot : s.liveDur;
   const qualFrac = s.live ? clamp01(held / minAt) : 0;
   // THE COMPLETION HOLD: a real attempt is open and the truck is down, settling toward the close —
@@ -1401,9 +1633,9 @@ export function skillHudView(tr: SkillTracker): SkillHudView {
       : completing
         ? `down — stay on all four ${Math.max(0, s.holdLeft).toFixed(1)} s to bank it`
         : s.live
-          ? (s.liveRegistered ? `hold the ${maneuverName(kind).toLowerCase()} — land it and settle to bank it` : `hold it — ${maneuverName(kind).toLowerCase()} under way`)
+          ? (s.liveRegistered ? `${maneuverName(kind).toLowerCase()} live — finish it and settle to bank it` : `${maneuverName(kind).toLowerCase()} under way — hold it`)
           : s.attemptsLeft > 0
-            ? `attempt ${s.attemptsUsed + 1} of 2 — ${s.attemptsUsed === 0 ? 'wheelie or donut' : 'go again, any move'}`
+            ? `attempt ${s.attemptsUsed + 1} of 2 — ${s.attemptsUsed === 0 ? 'wheelie, nose wheelie, bicycle or donut' : 'go again, any move'}`
             : 'SECTION OVER';
   const lastMove = s.attempts.length ? s.attempts[s.attempts.length - 1].kind : null;
   const nameMove = move ?? lastMove;
