@@ -258,32 +258,6 @@ const ROCK_FREE_DIST = 1.5;          // m of ground covered since the rock start
 const ROCK_HOLDOFF = 0.4;            // s of quiet after a successful escape
 const ROCK_CUE = 'ROCKING';          // banner text (shares #msg with the replay banner)
 
-/**
- * Air pitch control: the wheels' torque reaction that a raycast vehicle never sees.
- *
- * A raycast vehicle applies thrust at the contact patch and gives the chassis NO axle reaction
- * torque, and off the ground it gives no pitch authority at all — which is why the truck would
- * not rotate in the air. Measured on the Allegiant miniflip ramp (the arena's backflip kicker,
- * 20.07 / 29.32, 1.80 m crest), full throttle at 120 Hz:
- *   approach 45 mph: pitch on the way up 89 deg, pitch rate at the lip 1.5 rad/s, air 2.7 s
- *   approach 30 mph: pitch 42 deg, rate 1.5 rad/s, air 1.0 s
- *   assist torque applied in the air: 0 N·m for the whole flight (the rate is already over the
- *   1.2 rad/s cap, so the fade closed the valve completely)
- *   a full backflip needs 2*pi in the air: 6.3 rad / 2.7 s = 2.3 rad/s, i.e. 4-6 rad/s of pitch
- *   rate as a real truck does it. 1.2 rad/s could never get there whatever the air time.
- * The body's pitch inertia measured 6 100 kg·m² (20 kN·m about its own X for one 1/120 s step
- * gave 0.0273 rad/s), so the numbers below are:
- *   AIR_PITCH_TORQUE 22 kN·m -> 3.6 rad/s² : the rate goes 1.5 -> 4.0 rad/s in 0.7 s
- *   AIR_PITCH_RATE_CAP 4.0 rad/s (229 deg/s, the low end of a real backflip's 4-6 rad/s)
- * which rotates 360 deg in a 1.8 s flight and 490 deg in 2.6 s — so it takes a fast run at the
- * ramp (a short run-up gives 1.0 s of air = 200 deg and lands on the wheels: no flip). Between
- * the ramp, the cap and the fade the assist cannot tumble the truck on its own; brake/reverse
- * gives the same authority the other way, so the driver stops the rotation to land it.
- */
-const AIR_PITCH_TORQUE = 22000;      // N·m at full driver input (pitch inertia measured 6.1k kg·m²)
-const AIR_PITCH_RATE_CAP = 4.0;      // rad/s — the assist fades to nothing as the rate reaches this
-const AIR_PITCH_DEADZONE = 0.05;     // input below this does nothing
-
 /** Standing-start throttle ramp so the tires hook up instead of instantly spinning. */
 const LAUNCH_RAMP_TIME = 0.25;       // s from zero to full throttle
 const LAUNCH_STANDSTILL_SPEED = 0.6; // m/s — above this the truck is already rolling
@@ -937,7 +911,7 @@ vec3 mjFinite3( vec3 c ) {
   // The truck is built on the flat top of the central platform (arena.spawn), the same spot
   // resetTruck() returns it to; the hard-coded (0, -14) fallback in truck.ts sat on the south
   // approach slope, where the rear axle hangs down the grade and the truck rolls away on its own.
-  const truck = createTruck(scene, ctx, mats, undefined, { spawn: arena.spawn });
+  const truck = createTruck(scene, ctx, mats, undefined, { spawn: arena.spawn, airPitchAssist: true });
 
   // ---------- mechanical wear & failure (src/damage.ts) ----------
   // One model, one reused snapshot struct, stepped once per fixed physics step from afterStep()
@@ -2645,60 +2619,6 @@ vec3 mjFinite3( vec3 c ) {
     return fwd;
   }
 
-  /**
-   * Air pitch control. A raycast vehicle never sees the torque reaction of the spinning
-   * wheels against the chassis, so a monster-truck driver's throttle/brake air control is
-   * added as a body torque about the truck's own X axis: throttle lifts the nose, brake or
-   * reverse drops it. The torque fades out as the pitch rate approaches AIR_PITCH_RATE_CAP,
-   * so the assist can never tumble the truck on its own.
-   */
-  function applyAirPitch(dt: number, inp: DriveInput, tel: TruckTelemetry) {
-    assist.airPitching = false;
-    assist.airPitchRate = 0;
-    // any wheel on the ground hands pitch control back to the tires
-    if (tel.contact.some((c) => c)) return;
-
-    const cmd = Math.max(-1, Math.min(1, inp.forward))
-      - Math.max(0, Math.min(1, Math.max(inp.brake, inp.handbrake)));
-    const mag = Math.abs(cmd);
-    if (mag < AIR_PITCH_DEADZONE) return;
-
-    const body = truck.body;
-    const Jolt = ctx.Jolt;
-    if (!body || !Jolt) return;
-    const hasTorque = typeof body.AddTorque === 'function';
-    const hasImpulse = typeof body.AddAngularImpulse === 'function';
-    if (!hasTorque && !hasImpulse) return; // build without it: skip silently
-
-    // body +X in world space (local +Z is the nose, +Y up); nose-up is a negative spin
-    // about that axis, so a positive command (throttle) wants want = -1.
-    const ax = assist.torqueAxis.set(1, 0, 0).applyQuaternion(truck.root.quaternion);
-    if (ax.lengthSq() < 1e-6) return;
-    ax.normalize();
-
-    const want = -Math.sign(cmd);
-    const av = body.GetAngularVelocity();
-    const spinX = av.GetX() * ax.x + av.GetY() * ax.y + av.GetZ() * ax.z;
-    assist.airPitchRate = spinX;
-    const along = spinX * want; // > 0 while already pitching the way the driver asked
-    if (along >= AIR_PITCH_RATE_CAP) return; // capped: the assist adds nothing more
-
-    // fade to zero at the cap so the rate can never run away
-    const headroom = 1 - along / AIR_PITCH_RATE_CAP;
-    const tau = want * AIR_PITCH_TORQUE * mag * headroom;
-
-    if (!airTorqueVec) airTorqueVec = new Jolt.Vec3(0, 0, 0);
-    if (hasTorque) {
-      airTorqueVec.Set(ax.x * tau, ax.y * tau, ax.z * tau);
-      body.AddTorque(airTorqueVec);
-    } else {
-      // impulse form: an impulse of torque * dt is the same thing once per step
-      airTorqueVec.Set(ax.x * tau * dt, ax.y * tau * dt, ax.z * tau * dt);
-      body.AddAngularImpulse(airTorqueVec);
-    }
-    assist.airPitching = true;
-  }
-
   function stepPhysics(dt: number) {
     const tStep = perf.sectionsOn ? performance.now() : 0;
     latchPrevTransform(truck);
@@ -2724,7 +2644,10 @@ vec3 mjFinite3( vec3 c ) {
     if (game.phase === 'running') {
       // the assist only reshapes the drive values; inputs stays untouched for HUD and audio
       truck.drive(assistedForward(dt, inp, tel, speedMps), inp.right, inp.brake, inp.handbrake);
-      applyAirPitch(dt, inp, tel);
+      // AIR PITCH is src/truck.ts's now (the AIR_PITCH block there); these keep the debug
+      // read-outs (__MJ.assist / state().airPitching / state().airPitchRate) in step with it.
+      assist.airPitching = truck.airPitching;
+      assist.airPitchRate = truck.airPitchRate;
       // A truck that ends up on its roof rolls off onto one side, chosen by the roll momentum it
       // arrived with. Nothing is applied while the truck is upright (src/rolloverAssist.ts).
       rolloverAssistStep(dt, truck, tel, terrainYAt, ctx.Jolt);
