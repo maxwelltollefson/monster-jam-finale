@@ -917,13 +917,20 @@
        nothing of its own is instrumented where it lives (main.ts: stadium built / field ready /
        shaders up / menu wired, plus watchFieldBuild on the arena's own counters) rather than
        given a blanket keep-alive — a genuinely hung fetch must still banner at STALL_MS;
+     - THE TRACK'S TEXTURES ARE PART OF THE BOOT. The paint atlas (4-15 MB of PNG per track) and
+       the dirt / apron maps are awaited before the splash is lifted — the player used to reach
+       the menu with the dirt still unpainted. They beat once per whole percent of bytes that
+       landed ("loading track paint · 47 %"), so a slow link shows an honest moving loader and a
+       stalled one stops beating and banners;
      - before the first heartbeat the window is PREBOOT_MS (30 s): that is the bundle + wasm still
        arriving, the one phase the game cannot heartbeat from;
      - the WALL CAP (60 s touch/narrow, 30 s desktop) shows a "still loading" notice that lets the
        boot keep running and clears itself when the game comes up. Only a real stall is fatal.
 
    Contract with src/main.ts (window.__MJBOOT):
-     done()                   first frame is up — dismiss the splash, clear the banner, stop the clock;
+     done()                   the first frame is up AND every texture the player can see on the
+                              track is loaded and on the GPU — dismiss the splash, clear the
+                              banner, stop the clock;
      fail(reason, msg)        the boot threw — same dismissal, banner carries the reason;
      progress(name, soft)     heartbeat from the boot (see src/bootProgress.ts);
      banner(show, t, m, why)  the "track X failed, driving the default instead" notice.

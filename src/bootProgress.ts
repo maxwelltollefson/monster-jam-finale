@@ -79,6 +79,72 @@ export function bootStage(name: string): void {
   }
 }
 
+/**
+ * Move the SPLASH's own bar (#bootBar / #bootTxt) from outside main.ts.
+ *
+ * The boot's `progress()` writes the bar and beats the watchdog in one call, but the two biggest
+ * downloads of the boot — the track's paint atlas (src/trackDecals.ts) and the track's own dirt /
+ * apron maps (src/trackTerrain.ts) — are started by the arena, which has no business knowing
+ * about the DOM. They call this instead, so the splash keeps telling the truth while they
+ * stream: the label names the asset, the bar moves with the bytes, and the watchdog gets a HARD
+ * beat (real bytes landed, not a ticker — a stalled request still banners at STALL_MS).
+ *
+ * Callers pass the same 0..100 scale `progress()` uses, so the bar never jumps backwards.
+ */
+export function bootBar(pct: number, label: string): void {
+  const want = Math.max(0, Math.min(100, Math.round(pct)));
+  // MONOTONIC: several systems write the bar (the boot's own stage sequence and the texture
+  // streams that report into it), so the one rule that keeps it honest is that it never goes
+  // backwards. A late write from a download that started when the boot was at 24 % cannot pull
+  // the bar back from 80 %.
+  const p = Math.max(barPct, want);
+  barPct = p;
+  if (typeof document !== 'undefined') {
+    const bar = document.getElementById('bootBar');
+    if (bar) (bar as HTMLElement).style.width = `${p}%`;
+    const txt = document.getElementById('bootTxt');
+    if (txt && label && txt.textContent !== label) txt.textContent = label;
+  }
+  if (label && label !== lastBarLabel) {
+    lastBarLabel = label;
+    bootStage(label);
+  }
+}
+let barPct = 0;
+let stagePct = 0;
+let lastBarLabel = '';
+
+/** Where the splash's bar currently is (0..100) — what a streaming download maps its bytes onto. */
+export function bootBarPct(): number {
+  return barPct;
+}
+
+/**
+ * A stage of the boot's own sequence (main.ts `progress()`): 8 %, 24 %, 56 % … The stage percent
+ * is remembered separately from the bar because the streaming downloads map their byte progress
+ * onto a window that STARTS at the boot's current stage (`bootStageBase`). Without that
+ * separation a stream that read the bar back would chase its own last write and creep past the
+ * stage it belongs to.
+ */
+export function bootStagePct(pct: number, label: string): void {
+  stagePct = Math.max(stagePct, Math.max(0, Math.min(100, Math.round(pct))));
+  bootBar(stagePct, label);
+}
+
+/** The boot's own stage percent — where a streaming download's progress window starts. */
+export function bootStageBase(): number {
+  return stagePct;
+}
+
+/**
+ * Bytes of ONE streamed download arriving: the soft "a request is in flight" beat (rate limited
+ * to 1/s) plus the running total that `bootState().bytes` reports. A request that never sends a
+ * byte buys nothing here, so a hung fetch is still a stall.
+ */
+export function bootBytes(url: string, loaded: number): void {
+  noteBytes(url, loaded);
+}
+
 /** Last reported stage, its age and the whole list — read by the probes. */
 export function bootState(): {
   elapsedMs: number; sinceStageMs: number; stage: string; pending: number;

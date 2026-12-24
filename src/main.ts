@@ -1,12 +1,17 @@
 import * as THREE from 'three';
 import { initPhysics, PhysicsCtx } from './physics';
-import { loadMaterials, Materials } from './assets';
+import {
+  loadMaterials, Materials, awaitMaterialTextures, materialTextureList, materialTextureProgress,
+} from './assets';
 import { createArena } from './arena';
+import { preloadTrackDecals } from './trackDecals';
+import { awaitTrackMaps, trackMapList, trackMapProgress } from './trackTerrain';
 import type { Arena } from './arena';
 import {
   DEFAULT_TRACK_ID,
   buildVenues,
   clearTrackFailure,
+  decalsUrl,
   consumeRaceArm,
   loadTrackDef,
   readTrackFailure,
@@ -70,7 +75,10 @@ import { rolloverAssistStep } from './rolloverAssist';
 import { batchWheels, mergeStaticByMaterial, mergeSummary, weldMirrorMaterials } from './truckMerge';
 import type { WheelBatch } from './truckMerge';
 import { Race, installRaceHandle } from './racing';
-import { bootElapsed, bootStage, bootSoftBeat, installBootHeartbeat, keepAlive, bootState } from './bootProgress';
+import {
+  bootElapsed, bootStage, bootSoftBeat, installBootHeartbeat, keepAlive, bootState, bootBar,
+  bootBarPct, bootStagePct, bootStageBase,
+} from './bootProgress';
 import { DamageModel, newDamageInput, loadDamageEnabled, saveDamageEnabled, DAMAGE, onDamageEnabledChange,
   failedSubsystems } from './damage';
 
@@ -304,19 +312,25 @@ const LAUNCH_STANDSTILL_SPEED = 0.6; // m/s — above this the truck is already 
 /** Strength (0..1) of the most recent landing, consumed by the camera shake. */
 let lastLandImpact = 0;
 
-const bootBar = document.getElementById('bootBar') as HTMLElement;
-const bootTxt = document.getElementById('bootTxt') as HTMLElement;
 const bootErr = document.getElementById('bootErr') as HTMLElement;
 
+/**
+ * A boot stage: the splash's bar + label and the watchdog's hard beat.
+ *
+ * The DOM write lives in src/bootProgress.ts (`bootBar`) because the boot is no longer the only
+ * writer: the texture streams that the boot now WAITS for (the track's paint atlas, its dirt and
+ * apron maps) report their own byte progress into the same bar. That function is monotonic, so
+ * the bar can never be pulled backwards by a late write from a download that started earlier.
+ */
 function progress(pct: number, label: string) {
-  if (bootBar) bootBar.style.width = `${pct}%`;
-  if (bootTxt) bootTxt.textContent = label;
+  // bootStagePct (not bootBar): it also records the boot's own stage percent, which is the base
+  // the streaming texture downloads map their byte progress onto (src/bootProgress.ts).
   // Heartbeat: this is what the inline watchdog in index.html listens to. It used to be a fixed
   // 15 s wall clock, so a cold iPhone that was still downloading was told "the game did not start
   // (last step: loading wreck models…)" while it was in fact still working. The watchdog now only
   // fires when nothing has reported progress for 15 s AND the main thread was idle (see
   // src/bootProgress.ts).
-  bootStage(label);
+  bootStagePct(pct, label);
 }
 
 /**
@@ -455,7 +469,8 @@ function bootFail(e: unknown, trackId: string): void {
   const raw = e && (e as any).stack ? String((e as any).stack) : String(e);
   console.error('[boot] failed to start', e);
   if (bootErr) bootErr.textContent = raw;
-  if (bootTxt) bootTxt.textContent = 'failed to start';
+  const bootTxtEl = document.getElementById('bootTxt');
+  if (bootTxtEl) bootTxtEl.textContent = 'failed to start';
   bootGuard()?.fail(raw,
     `Loading ${trackId} did not finish. Tap RETRY to try again, or switch to Allegiant 2026 Freestyle.`);
 }
@@ -549,12 +564,12 @@ async function main() {
   // (the hero truck body, the wreck GLBs and the track atlas are each asked for by more than one
   // system — with the cache on, the second ask is a hit).
   THREE.Cache.enabled = true;
-  // THE CRUSH-WRECK GLBS ARE NOT ON THE CRITICAL PATH. Their downloads (taxi 2.7 MB, bus 1.3 MB,
-  // police 1.2 MB, fire truck 0.1 MB) start here so they overlap the entire boot, and the wrecks
-  // are attached to the arena AFTER the first frame (`attachDeferred`, at the bottom of main()):
-  // a wreck is a static prop until the truck hits it, so the splash, the menu and the first
-  // seconds of driving do not have to wait for them. This is the stage the old watchdog used to
-  // expire in ("last step: loading wreck models…").
+  // THE CRUSH-WRECK GLBS START DOWNLOADING HERE, at the top of the boot, so they overlap all of
+  // it (taxi 2.7 MB, bus 1.3 MB, police 1.2 MB, fire truck 0.1 MB). They used to be attached to
+  // the arena AFTER the first frame (`attachDeferred`), i.e. the wrecked cars popped into the
+  // field while the player was already looking at it — the same class of bug as the paint. They
+  // are now AWAITED before the splash comes down (`attachWrecks` further down): 20 wrecks stand
+  // on the dirt the menu camera orbits, so they are part of "the track looks right".
   const carModelsPromise = loadCarModels([
     './assets/models/crush-taxi/taxi.glb',
     './assets/models/crush-police/police.glb',
@@ -564,6 +579,15 @@ async function main() {
   // The track is resolved first so its name is on screen for the whole boot (splash subtitle,
   // menu subtitle, HUD title): its meta.json is ~1 kB and the arena needs the same object below.
   const trackId = selectedTrackId();
+  // THE TRACK'S PAINT IS PART OF THE BOOT NOW (see src/trackDecals.ts and the `deferDecals`
+  // note at createArena below). Its atlas PNGs are 4-15 MB per track, so the download starts
+  // HERE, in parallel with Jolt, the arena, the props and the truck, and the boot AWAITS it
+  // before the splash comes down: the player used to get the menu (and a startable run) while
+  // the dirt was still unpainted, which is the report "sometimes I can load into the game before
+  // the texture of the paint for the track loads in". The download streams its bytes into the
+  // splash's own bar ("loading track paint · 47 %"), so a slow link keeps an honest, moving
+  // loader up instead of a stalled one. Failures are handled where the paint is built.
+  preloadTrackDecals(decalsUrl(trackId));
   const trackPromise = loadTrackDef(trackId);
   void trackPromise
     .then((def) => applyTrackText(trackDisplayName(def, trackId)))
@@ -789,11 +813,17 @@ vec3 mjFinite3( vec3 c ) {
   applyTrackText(trackDisplayName(track, trackId));
   // meta.json is a plain fetch: nothing in the loading manager reports it, so the beat is ours.
   bootStage(`track ${trackId} meta in`);
-  // `deferWrecks` + `deferDecals`: the crush wrecks (their layout came from the track's
-  // vehicles.json, their models are downloading since the top of main()) and the track's paint
-  // layer (its atlas PNGs) are attached by `attachDeferred` below, after the first frame — the
-  // arena build, the truck, the first frame and the menu never wait on them.
-  const arena = createArena(scene, ctx, mats, [], track, { deferWrecks: true, deferDecals: true });
+  // `deferWrecks`: the crush wrecks are still registered by hand below (their models are the
+  // `carModelsPromise` from the top of main(), and the arena's own register path cannot see
+  // them) — but the boot now AWAITS them before the first frame, so nothing pops into the field
+  // after the player is in: see `attachWrecks` further down.
+  //
+  // `deferDecals: false`: the track's paint layer (DecalRoad splines + its 4-15 MB of atlas
+  // PNGs) is AWAITED inside `arena.ready`. It used to be deferred past the first frame, which is
+  // the whole of the user's report — the menu came up and a run could start while the dirt was
+  // still bare, the paint appearing whenever the PNGs landed (measured 700 ms after the splash
+  // on a warm desktop load, seconds on a cold phone link).
+  const arena = createArena(scene, ctx, mats, [], track, { deferWrecks: true, deferDecals: false });
   // A beat and a yield right after the build: this is the first of the two long synchronous runs
   // the boot is made of, and the splash has not been able to repaint since progress(56).
   bootStage(`stadium built (${scene.children.length} objects${arena.stadium ? ', generated bowl' : ''})`);
@@ -2252,9 +2282,29 @@ vec3 mjFinite3( vec3 c ) {
     fieldBeats();
   }
   bootStage(`field ready (${arena.props.colliders.length} prop colliders)`);
-  // The props arrive asynchronously (they are GLB fetches), so the static-scene freeze and the
-  // truck detail budget are refreshed once they are in the scene. The crush wrecks are NOT in
-  // here any more — `attachDeferred` below adds them after the first frame.
+
+  // ---------- everything the player SEES ON THE TRACK is in before the splash comes down ----
+  //
+  // `arena.ready` now includes the paint layer (`deferDecals: false`), so the decal atlas PNGs
+  // are already in. What is still on the wire at this point is everything that used to be
+  // attached AFTER the first frame, and each of these is visible the moment the menu comes up:
+  //
+  //   - the track's own dirt / apron maps (2k JPEGs that REPLACE the generic sets the materials
+  //     were seeded with — the dirt literally changed texture a second into play);
+  //   - the arena's shared PBR sets (dirt, concrete, steel, rubber: the stadium and the props);
+  //   - the crush wrecks (their GLBs have been downloading since the top of main()) and the
+  //     Cookies pack — 20 wrecked cars sitting on the dirt the camera orbits at spawn.
+  //
+  // Each one reports where it is into the splash, so a slow link shows "loading track textures
+  // 4/9 · 61 %" instead of a frozen bar, and each is bounded: a texture that never arrives or
+  // 404s leaves its fallback in place and the boot still finishes.
+  progress(84, 'loading track textures…');
+  await settleSpawnTextures();
+  progress(88, 'rolling out the wrecks…');
+  const wrecksIn = await attachWrecks();
+  // The props, the paint and the wrecks are all in the scene now, so the static-scene freeze and
+  // the truck detail budget are computed against the field the player is actually going to see
+  // (they used to be computed without the wrecks, which made the first wreck of a run hitch).
   refreshSceneOpt();
   applyDetailBudget();
   // The truck was built before the track's terrain.json arrived (truck.ts wants a ground height at
@@ -2273,19 +2323,20 @@ vec3 mjFinite3( vec3 c ) {
   // ---------- shader warm-up (the first-use compile stall) ----------
   // three compiles a material's program the first time it is DRAWN, and that compile blocks the
   // frame it lands on. Measured on the phone proxy at 4x CPU throttle: the first frame that
-  // draws a new material costs 60-400 ms, and the same stall fires again when the crush wrecks
-  // attach after the first frame (fresh programs) — that is the "the game hitches when it
-  // starts" report. Both are avoidable: `renderer.compile(scene, camera)` builds every program
+  // draws a new material costs 60-400 ms, and the same stall used to fire again when the crush
+  // wrecks attached after the first frame (fresh programs) — that is the "the game hitches when
+  // it starts" report. Both are avoidable: `renderer.compile(scene, camera)` builds every program
   // for the current scene/camera graph up front, and one throwaway render then uploads the
   // textures and fills the depth pass. All of it happens behind the boot splash, and the frame
-  // loop starts from a state where every program it is about to use already exists.
+  // loop starts from a state where every program it is about to use already exists — including
+  // the wrecks' and the paint layer's, which are in the scene by the time this runs.
   const warmUp = { ms: 0, programs: 0, passes: 0 };
   /**
    * `blocking` = the boot path (the splash is up, nothing is on screen): renderer.compile() +
    * one render through the normal funnel, so every program, every texture upload, the shadow
    * map and the post chain exist before the first frame the player sees.
    *
-   * `async` = mid-play (the wrecks attach after the first frame): `compileAsync` links through
+   * `async` = mid-play (a later attach, e.g. a track switch's second pass): `compileAsync` links through
    * KHR_parallel_shader_compile without blocking the main thread — the synchronous compile of
    * those ~38 programs measured 435 ms unthrottled (1.5-2 s at 4x CPU throttle) and landed on a
    * gameplay frame. Then ONE render to bind what is left.
@@ -5341,37 +5392,92 @@ vec3 mjFinite3( vec3 c ) {
   setTimeout(() => { if (hint) hint.style.opacity = '0.25'; }, 9000);
 
   /**
-   * Attach everything the boot deliberately did NOT wait for, after the first frame. The wreck
-   * GLBs have been downloading since the top of main() (they overlap the whole boot) and the
-   * arena already holds the layout from the track's vehicles.json; `arena.wrecks.register` builds
-   * the wrecks with the models in hand (the same call the arena used to make inside `ready`), the
-   * optional Cookies pack registers itself as its GLBs land, and the track's paint layer settles
-   * whenever its atlas textures do. A wreck or a decal that cannot be built is a console warning
-   * and a field without it, never a failed boot.
+   * Await every TEXTURE the player can see on the track at spawn, then push each one onto the
+   * GPU — all of it behind the splash, before the first frame.
+   *
+   * Two classes of texture arrive here:
+   *   - the track's own surface maps (assets/tex/track/dirt_*.jpg, apron_*.jpg): they REPLACE the
+   *     generic 1k sets the arena materials were seeded with, so before this the dirt on screen
+   *     swapped texture a second or two after the splash came down (measured: the terrain mesh
+   *     was still showing `brown_mud_diff_2k` when the player could see it, and the apron had no
+   *     map at all);
+   *   - the arena's shared PBR sets (dirt, concrete, steel, rubber — the stadium and the props).
+   *
+   * `renderer.initTexture(t)` forces the upload NOW (it calls three's `setTexture2D`, which
+   * decodes and uploads the image synchronously) instead of leaving it to whichever material the
+   * first frame happens to draw. That is the difference between "the texture has arrived" and
+   * "the texture is on the GPU": a texture that is loaded but not yet uploaded still costs a
+   * decode stall on the frame that first uses it, and a mesh the first frame culls would not have
+   * its map ready when the camera swings onto it.
+   *
+   * Bounded on purpose: `awaitTrackMaps` / `awaitMaterialTextures` settle on a 404 as well (the
+   * fallback map stays), so a missing JPEG is a warning, never a hung boot.
    */
-  async function attachDeferred(): Promise<void> {
+  async function settleSpawnTextures(): Promise<number> {
+    const beat = setInterval(() => {
+      const t = trackMapProgress();
+      const m = materialTextureProgress();
+      const total = t.total + m.total;
+      const pending = t.pending + m.pending;
+      if (total > 0 && pending > 0) {
+        const done = total - pending;
+        bootBar(bootStageBase() + 3 * (done / total), `loading track textures ${done}/${total}…`);
+      }
+    }, 250);
+    let ms = 0;
+    const t0 = performance.now();
+    try {
+      await Promise.all([awaitTrackMaps(), awaitMaterialTextures()]);
+    } finally {
+      clearInterval(beat);
+      ms = performance.now() - t0;
+    }
+    // the paint layer's atlases (its promise settled inside `arena.ready`): the same upload
+    const decals: any = await arena.decals.catch(() => null);
+    let uploaded = 0;
+    const push = (t: any): void => {
+      if (!t || !t.image) return;
+      try { renderer.initTexture(t); uploaded++; } catch { /* an upload that fails is not a dead boot */ }
+    };
+    for (const t of trackMapList()) push(t);
+    for (const t of materialTextureList()) push(t);
+    const atlas = decals && Array.isArray(decals.atlasTextures) ? decals.atlasTextures : [];
+    for (const t of atlas) push(t);
+    console.info('[boot] spawn textures in and on the GPU', {
+      uploaded, trackMaps: trackMapList().length, sceneSets: materialTextureList().length,
+      atlases: atlas.filter((t: any) => !!t).length, waitedMs: Math.round(ms), atMs: bootElapsed(),
+    });
+    bootStage(`textures on the GPU (${uploaded} uploaded)`);
+    return uploaded;
+  }
+
+  /**
+   * The crush wrecks and the optional Cookies pack — 20 wrecked cars standing on the dirt the
+   * menu camera orbits, so they are part of the boot now instead of an after-the-first-frame
+   * pop-in. Their GLBs have been downloading since the top of main() and the arena already holds
+   * the layout from the track's vehicles.json; `arena.wrecks.register` builds the wrecks with the
+   * models in hand (the same call the arena makes inside `ready` when it is not deferred).
+   *
+   * A wreck or a pack that cannot be built is ONE console warning and a field without it — never
+   * a failed boot.
+   */
+  async function attachWrecks(): Promise<{ wrecks: number; cookies: number; models: number }> {
+    const out = { wrecks: 0, cookies: 0, models: 0 };
     try {
       const models = await carModelsPromise;
-      bootStage(`attaching ${models.length} wreck model(s)`);
+      out.models = models.length;
+      bootStage(`wreck models in (${out.models})`);
       const wrecks = arena.wrecks.register(models);
+      out.wrecks = wrecks.length;
       const cookies = await arena.wrecks.cookies;
-      await arena.decals;
-      // the static-scene freeze and the truck detail budget saw a scene without any of this
-      if (wrecks.length || cookies.length) {
-        refreshSceneOpt();
-        applyDetailBudget();
-        // the wrecks bring their own GLB materials, i.e. programs that have never been compiled:
-        // compile + draw them once here (the menu is up, nothing is on the critical path) so
-        // the first frame that sees a wreck does not pay for the compile
-        warmUpShaders('wrecks', false);
-        console.info('[boot] wrecks attached', {
-          wrecks: wrecks.length, cookies: cookies.length, models: models.length, atMs: bootElapsed(),
-        });
-      }
-      bootStage('background scene ready');
+      out.cookies = cookies.length;
+      console.info('[boot] wrecks attached', {
+        wrecks: out.wrecks, cookies: out.cookies, models: out.models, atMs: bootElapsed(),
+      });
     } catch (e) {
-      console.warn('[boot] deferred scene attach incomplete — the field plays without it', e);
+      console.warn('[boot] the crush wrecks could not be built — the field plays without them', e);
     }
+    return out;
   }
 
   // MULTIPLAYER: a pairing saved in sessionStorage means this page load was a track switch (the
@@ -5389,11 +5495,11 @@ vec3 mjFinite3( vec3 c ) {
   void loadSibling('tuningUi').catch(() => null);
 
   frame();
-  // The splash is down and the menu is live: from here on nothing is on the critical path, so the
-  // wrecks and the paint layer settle on the next idle slot (the page can be driven meanwhile).
-  const idle = (window as any).requestIdleCallback;
-  if (typeof idle === 'function') idle(() => void attachDeferred(), { timeout: 1500 });
-  else setTimeout(() => void attachDeferred(), 60);
+  // NOTHING IS DEFERRED PAST THE FIRST FRAME ANY MORE. The wrecks, the Cookies pack, the track's
+  // paint layer and its dirt / apron maps are all awaited above and uploaded to the GPU before
+  // the splash is lifted, so the first frame the player can see is the whole, painted track. What
+  // still settles later is pure UI (the career overlay, the tuning panel), never on the critical
+  // path, and the audio bank is decoded on the first gesture (no AudioContext before one).
 }
 
 main().catch((e) => {

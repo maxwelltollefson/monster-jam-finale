@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TerrainGrid, terrainHeightAt } from './trackTerrain';
+import { bootBar, bootBarPct, bootBytes, bootStageBase } from './bootProgress';
 
 // ---------------------------------------------------------------- track paint ----
 //
@@ -53,6 +54,181 @@ import { TerrainGrid, terrainHeightAt } from './trackTerrain';
 
 const DECALS_URL = './assets/track/decals.json';
 
+// ------------------------------------------------------- boot: the paint is part of it ----
+//
+// THE ATLAS PNGs ARE ON THE CRITICAL PATH. This layer used to be built inside the arena's
+// `ready` but NOT awaited by the boot (main.ts passed `deferDecals`), so the player went into the
+// menu and could start a run with the track still unpainted: the paint appeared whenever the
+// 4-11 MB of atlas PNGs (per track, in assets/tracks/<id>/tex/atlas_*.png) happened to land —
+// measured 700 ms after the splash on a warm desktop load, seconds on a cold phone link. The
+// user's report was exactly that: "I can load into the game before the texture of the paint for
+// the track loads in".
+//
+// So the download is now:
+//   * STARTED EARLY (`preloadTrackDecals`, called from main.ts while the arena is still
+//     building) so it overlaps terrain.json, the props and the colliders instead of queueing
+//     behind them;
+//   * READ AS A STREAM, so the splash can show real byte progress ("loading track paint 2/2 —
+//     47 %") and the watchdog gets a hard beat per percent — a stalled request still banners at
+//     its 15 s quiet window;
+//   * DECODED (await img.decode()) and, in main.ts, uploaded to the GPU (`renderer.initTexture`)
+//     before the boot declares itself ready;
+//   * AWAITED by the boot through `arena.ready` (main.ts passes `deferDecals: false`).
+//
+// A FAILED ATLAS IS NOT A FAILED BOOT: one atlas that 404s loses that atlas' ribbons, logs one
+// `[decals] ` warning and the rest of the track still paints; a bad decals.json drops the paint
+// layer to the same warning (arena catches it) and the game plays on bare dirt.
+
+/** How far the splash's bar may travel while the paint streams, from wherever the boot is. */
+const BAR_SPAN = 6;
+
+/** How long to wait for the browser's own pre-decode before using the element as-is (ms). */
+const DECODE_WAIT_MS = 250;
+
+interface DecalPreload {
+  doc: Promise<DecalDoc>;
+  textures: Promise<(THREE.Texture | null)[]>;
+}
+/** One preload per decals.json (module-level, so main.ts' early start and the arena's build
+ *  share ONE download). */
+const preloads = new Map<string, DecalPreload>();
+
+/**
+ * Fetch decals.json and the atlas PNGs, reporting into the splash. Returns immediately; the
+ * promises live in `preloads` for `buildTrackDecals` to pick up. Never rejects — a failure is
+ * reported by `buildTrackDecals` when it consumes the doc.
+ */
+export function preloadTrackDecals(url: string = DECALS_URL, label = 'loading track paint'): void {
+  ensurePreload(url, label);
+}
+
+function ensurePreload(url: string, label = 'loading track paint'): DecalPreload {
+  const hit = preloads.get(url);
+  if (hit) return hit;
+  const doc = (async () => {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`[decals] ${url} -> ${res.status} ${res.statusText}`);
+    return (await res.json()) as DecalDoc;
+  })();
+  // the paint stage: how many bytes of the atlas set have landed, across all atlases. The bar
+  // moves inside a 6-point window from wherever the boot currently is (it never goes backwards:
+  // bootBar() is monotonic), so the splash visibly creeps while 8-15 MB of PNG stream in.
+  const sizes: number[] = [];
+  const loaded: number[] = [];
+  let lastShare = -1;
+  let lastAt = 0;
+  const report = (i: number, got: number, total: number): void => {
+    sizes[i] = total;
+    loaded[i] = got;
+    let sumTotal = 0, sumLoaded = 0;
+    for (let k = 0; k < sizes.length; k++) {
+      const s = sizes[k] || 0;
+      sumTotal += s;
+      sumLoaded += Math.min(loaded[k] || 0, s || loaded[k] || 0);
+    }
+    const pct = sumTotal > 0 ? Math.min(1, sumLoaded / sumTotal) : 0;
+    const share = Math.round(pct * 100);
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    // one update per whole percent, at most ~8 a second: the label names the percent the player
+    // is waiting on, and every one of them is a HARD beat (bytes really landed) so a slow stream
+    // can never be mistaken for a hang while a stalled one stops beating altogether
+    if (share === lastShare || now - lastAt < 120) return;
+    lastShare = share;
+    lastAt = now;
+    bootBar(bootStageBase() + BAR_SPAN * pct, `${label} · ${share} %`);
+  };
+  const textures = doc.then((d) => Promise.all(d.atlas.images.map((im, i) =>
+    decodeAtlasTexture(im.url, (got, total) => report(i, got, total))
+      .then((tex) => {
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 8;
+        tex.wrapS = THREE.ClampToEdgeWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.generateMipmaps = true;
+        tex.needsUpdate = true;
+        return tex as THREE.Texture | null;
+      })
+      .catch((e) => {
+        // ONE clear line per lost atlas. This atlas' ribbons are dropped; the track still paints
+        // with the other one and the boot completes.
+        console.warn('[decals] atlas texture failed, that part of the paint layer is skipped', {
+          url: im.url, error: String((e && (e.message || e)) || e).slice(0, 200),
+        });
+        return null;
+      }))));
+  const entry: DecalPreload = { doc, textures };
+  preloads.set(url, entry);
+  return entry;
+}
+
+/**
+ * One atlas PNG: streamed (so the splash can count bytes), then decoded through an
+ * HTMLImageElement.
+ *
+ * NOT an ImageBitmap on purpose: three uploads an ImageBitmap with UNPACK_FLIP_Y_WEBGL ignored
+ * (the WebGL spec excludes it for that source type), and this layer's UVs depend on three's
+ * flipY upload — the same path `THREE.TextureLoader` uses. `img.decode()` is awaited so the
+ * pixels are decoded BEFORE the GPU upload instead of stalling a later frame.
+ */
+async function decodeAtlasTexture(
+  url: string, onBytes: (loaded: number, total: number) => void,
+): Promise<THREE.Texture> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url} -> ${res.status} ${res.statusText}`);
+  const total = Number(res.headers.get('content-length')) || 0;
+  const parts: BlobPart[] = [];
+  let loaded = 0;
+  const body = res.body;
+  if (body && typeof body.getReader === 'function') {
+    const reader = body.getReader();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      parts.push(value as unknown as BlobPart);
+      loaded += value.byteLength;
+      bootBytes(url, loaded);              // soft beat + the boot's byte counter
+      onBytes(loaded, total);              // hard beat + the visible bar when the % moves
+    }
+  } else {
+    const buf = await res.arrayBuffer();
+    parts.push(buf);
+    loaded = buf.byteLength;
+    bootBytes(url, loaded);
+    onBytes(loaded, total);
+  }
+  const blob = new Blob(parts, { type: res.headers.get('content-type') || 'image/png' });
+  const objUrl = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    img.decoding = 'async';
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error(`${url}: the atlas image could not be decoded`));
+      img.src = objUrl;
+    });
+    if (typeof img.decode === 'function') {
+      // BOUNDED, not awaited: on a page that is still fetching ~100 other resources, an image
+      // element that is not in the document can leave img.decode() pending FOREVER — measured
+      // here: both atlases reached `onload` (2048x1024) and `decode()` never settled, so the
+      // boot sat at its last percent ("loading track paint · 83 %") on a promise that never
+      // resolved. The element holds its pixels after onload regardless; the thing that really
+      // has to happen is the GPU upload, and main.ts forces that with renderer.initTexture.
+      // So give the pre-decode a moment and move on.
+      await Promise.race([
+        img.decode().catch(() => undefined),
+        new Promise<void>((r) => setTimeout(r, DECODE_WAIT_MS)),
+      ]);
+    }
+    return new THREE.Texture(img);
+  } finally {
+    // the element keeps its pixels; the blob URL has done its job
+    try { URL.revokeObjectURL(objUrl); } catch { /* ignore */ }
+  }
+}
+
 /** Flatness tolerance of one ribbon quad (m): split it across the width until its own patch of
  *  dirt is inside this. 2 cm is below the paint's own texel size (0.6-2.5 cm) at every range the
  *  chase camera sees, so the split never shows as a crease. */
@@ -84,6 +260,8 @@ export interface TrackDecalOpts {
 export interface TrackDecalResult {
   group: THREE.Group;
   meshes: THREE.Mesh[];
+  /** The atlas textures that made it in (null per atlas that failed) — main.ts uploads these. */
+  atlasTextures: (THREE.Texture | null)[];
   /** Splines that produced geometry. */
   roads: number;
   /** Splines dropped because they were degenerate or over budget. */
@@ -128,20 +306,17 @@ export async function buildTrackDecals(
   const aniso = opts.anisotropy ?? 8;
   const url = opts.url ?? DECALS_URL;
 
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`[decals] ${url} -> ${res.status} ${res.statusText}`);
-  const doc = (await res.json()) as DecalDoc;
-
-  const loader = new THREE.TextureLoader();
-  const textures = await Promise.all(doc.atlas.images.map((im) => loader.loadAsync(im.url)));
+  // decals.json + the atlas PNGs come from the shared preload (main.ts starts it while the
+  // arena is still building, so this is usually a promise that is already settling). The doc is
+  // required — without it there is no paint layer at all and the caller logs it. The TEXTURES are
+  // not: an atlas that failed is null here, its ribbons are dropped and the other atlas still
+  // paints the track.
+  const pre = ensurePreload(url);
+  const doc = await pre.doc;
+  const textures = await pre.textures;
   for (const t of textures) {
-    t.colorSpace = THREE.SRGBColorSpace;
+    if (!t) continue;
     t.anisotropy = aniso;
-    t.wrapS = THREE.ClampToEdgeWrapping;
-    t.wrapT = THREE.ClampToEdgeWrapping;
-    t.minFilter = THREE.LinearMipmapLinearFilter;
-    t.magFilter = THREE.LinearFilter;
-    t.generateMipmaps = true;
     t.needsUpdate = true;
   }
 
@@ -219,6 +394,9 @@ export async function buildTrackDecals(
   for (let a = 0; a < accs.length; a++) {
     const acc = accs[a];
     if (acc.verts === 0) continue;
+    // no texture for this atlas (it failed to load): its ribbons are dropped rather than drawn
+    // white, and the warning was already logged once by the preload
+    if (!textures[a]) { skipped += acc.roads; continue; }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(acc.pos, 3));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(acc.nrm, 3));
@@ -262,15 +440,19 @@ export async function buildTrackDecals(
 
   scene.add(group);
   const result: TrackDecalResult = {
-    group, meshes, roads, skipped, triangles, vertices,
+    group, meshes, atlasTextures: textures.slice(), roads, skipped, triangles, vertices,
     drawCalls: meshes.length, byAtlas,
   };
   // debug / verification handle (the headless checks read this)
   (globalThis as any).__MJ_DECALS = result;
   if (opts.log !== false) {
     console.info(`[decals] ${roads} paint splines, ${meshes.length} draw calls, `
-      + `${triangles} tris, ${vertices} verts, ${skipped} skipped`);
+      + `${triangles} tris, ${vertices} verts, ${skipped} skipped`
+      + `${textures.some((t) => !t) ? ' (an atlas texture failed)' : ''}`);
   }
+  // the paint is on the track: beat the watchdog with the real result, so the failure text (if
+  // anything after this hangs) names the paint layer honestly
+  bootBar(bootBarPct() + 1, `track paint in (${roads} splines, ${meshes.length} draw calls)`);
   return result;
 }
 

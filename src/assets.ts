@@ -41,20 +41,82 @@ export interface Materials {
 
 const TEX_BASE = './assets/tex/';
 
+/**
+ * The arena's shared PBR texture sets (dirt, concrete, steel, rubber) are the SURFACES of the
+ * stadium and the dirt the player is standing on, so they are part of the boot and not a
+ * fire-and-forget decoration.
+ *
+ * They are still STARTED here, before the arena exists (the downloads overlap the whole boot),
+ * but each one is tracked so the boot can AWAIT them before it declares itself ready:
+ * `awaitMaterialTextures()` below. The two reasons are the same reason:
+ *   - before, the first render drew the stadium / dirt with whatever had not landed yet, so the
+ *     surfaces swapped texture a second or two into play (and on a cold phone link, later);
+ *   - a texture that is `needsUpdate = true` while its image is still null makes three warn
+ *     `Texture marked for update but no image data found` on EVERY render, which is what the
+ *     eight-per-load console warnings were (src/trackTerrain.ts `ownTexture` clones these before
+ *     they are in).
+ */
+interface TrackedSet { map: THREE.Texture; nor: THREE.Texture; arm: THREE.Texture }
+const materialJobs: Promise<unknown>[] = [];
+const materialTextures: THREE.Texture[] = [];
+let materialJobsPending = 0;
+
+/**
+ * One texture plus the promise that settles when its image is in. `loader.load` hands the
+ * texture back synchronously (the materials below are built in the same tick), and its onLoad
+ * fires AFTER three has set `image` and `needsUpdate` — so resolving there is exactly "this
+ * texture is ready to upload". A 404 resolves too: a missing map is a rougher stadium, not a
+ * dead boot.
+ */
+function loadTrackedTexture(
+  loader: THREE.TextureLoader, url: string, label: string,
+): THREE.Texture {
+  let tex: THREE.Texture | null = null;
+  materialJobsPending++;
+  materialJobs.push(new Promise<void>((resolve) => {
+    const done = (): void => { materialJobsPending = Math.max(0, materialJobsPending - 1); resolve(); };
+    tex = loader.load(url, done, undefined, () => {
+      console.warn('[assets] texture failed, keeping the fallback', { url, label });
+      done();
+    });
+  }));
+  if (tex) materialTextures.push(tex);
+  return tex as unknown as THREE.Texture;
+}
+
 function loadSet(
   loader: THREE.TextureLoader, name: string, repeat: [number, number], aniso: number,
-): { map: THREE.Texture; nor: THREE.Texture; arm: THREE.Texture } {
+): TrackedSet {
   const b = `${TEX_BASE}${name}/${name}`;
-  const map = loader.load(`${b}_diff_2k.jpg`);
+  const map = loadTrackedTexture(loader, `${b}_diff_2k.jpg`, name);
   map.colorSpace = THREE.SRGBColorSpace;
-  const nor = loader.load(`${b}_nor_gl_2k.jpg`);
-  const arm = loader.load(`${b}_arm_2k.jpg`);
+  const nor = loadTrackedTexture(loader, `${b}_nor_gl_2k.jpg`, name);
+  const arm = loadTrackedTexture(loader, `${b}_arm_2k.jpg`, name);
   for (const t of [map, nor, arm]) {
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(repeat[0], repeat[1]);
     t.anisotropy = aniso;
   }
   return { map, nor, arm };
+}
+
+/** How many of the arena's shared texture sets are still on the wire (for the boot label). */
+export function materialTextureProgress(): { pending: number; total: number } {
+  return { pending: materialJobsPending, total: materialTextures.length };
+}
+
+/**
+ * Await every shared arena texture set. Never rejects: a texture that 404s leaves its material on
+ * the fallback colour, which is a rougher stadium, not a dead boot.
+ */
+export async function awaitMaterialTextures(): Promise<void> {
+  if (!materialJobs.length) return;
+  await Promise.allSettled(materialJobs.slice());
+}
+
+/** Every shared texture the arena's materials sample — main.ts pushes these to the GPU. */
+export function materialTextureList(): THREE.Texture[] {
+  return materialTextures.slice();
 }
 
 /** Son-uva Digger flank livery: purple/electric-blue slashes + orange flame licks + white logotype. */

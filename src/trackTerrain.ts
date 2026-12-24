@@ -416,28 +416,79 @@ export function buildTerrainCollider(ctx: PhysicsCtx, g: TerrainGrid): TerrainCo
 
 const TEX_TRACK = './assets/tex/track/';
 
-/** Copy of a texture that can carry its own repeat/offset without touching the shared original. */
+/**
+ * Copy of a texture that can carry its own repeat/offset without touching the shared original.
+ *
+ * `clone()` already marks the copy for upload (three's Texture.copy sets needsUpdate), so this
+ * does NOT set it again while the source image is still on the wire: a texture that is marked
+ * for update with `image === null` makes three print `WebGLRenderer: Texture marked for update
+ * but no image data found` on EVERY render until the image lands. The upload still happens —
+ * `setTexture2D` uploads as soon as the image is there, because the clone's version never
+ * matched its uploaded version — but the marking is done when there is something to mark.
+ */
 function ownTexture(t: THREE.Texture | null | undefined): THREE.Texture | null {
   if (!t) return null;
   const c = t.clone();
-  c.needsUpdate = true;
+  if (c.image) c.needsUpdate = true;
   return c;
+}
+
+/**
+ * The track's own surface maps (its dirt colour/normal/roughness and the apron's concrete set).
+ * They replace the generic 1k sets the assets module seeded the materials with, so they are
+ * VISIBLE ON THE TRACK AT SPAWN and the boot must not declare itself ready without them: they
+ * are tracked here and awaited in main.ts (`awaitTrackMaps`) instead of swapping texture a
+ * second or two into play.
+ */
+const trackMapJobs: Promise<unknown>[] = [];
+const trackMaps: THREE.Texture[] = [];
+let trackMapsPending = 0;
+
+/** How many track surface maps are still on the wire, for the boot label. */
+export function trackMapProgress(): { pending: number; total: number } {
+  return { pending: trackMapsPending, total: trackMaps.length };
+}
+
+/** The track surface maps the dirt / apron materials sample — main.ts pushes these to the GPU. */
+export function trackMapList(): THREE.Texture[] {
+  return trackMaps.slice();
+}
+
+/**
+ * Await every track surface map. Never rejects: a map that 404s leaves the seeded 1k set in
+ * place (the dirt still renders), which is not a failed boot.
+ */
+export async function awaitTrackMaps(): Promise<void> {
+  if (!trackMapJobs.length) return;
+  await Promise.allSettled(trackMapJobs.slice());
 }
 
 function loadTrackMap(
   file: string, srgb: boolean, onReady: (t: THREE.Texture) => void,
 ): void {
-  new THREE.TextureLoader().load(
-    `${TEX_TRACK}${file}`,
-    (tex) => {
-      tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-      tex.anisotropy = 8;
-      onReady(tex);
-    },
-    undefined,
-    () => { /* keep the fallback maps the assets module already loaded */ },
-  );
+  trackMapsPending++;
+  trackMapJobs.push(new Promise<void>((resolve) => {
+    const done = (): void => { trackMapsPending = Math.max(0, trackMapsPending - 1); resolve(); };
+    new THREE.TextureLoader().load(
+      `${TEX_TRACK}${file}`,
+      (tex) => {
+        tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.anisotropy = 8;
+        // the seeded clone this replaces was cloned before the image existed, so make sure the
+        // material rebuilds its shader with a texture that is ready to upload
+        trackMaps.push(tex);
+        onReady(tex);
+        done();
+      },
+      undefined,
+      () => {
+        // keep the fallback maps the assets module already loaded — but say so once
+        console.warn(`[terrain] ${file} did not load, the arena keeps the generic dirt map`);
+        done();
+      },
+    );
+  }));
 }
 
 /**
