@@ -298,7 +298,14 @@ const IDLE_BRAKE_PEDAL = 0.02;
 // 8.0): the driver asked for "a little bit more instant ... rev up quicker and rev down quicker".
 // 5 leads a stabbed pedal by ~0.14 (3 led by ~0.09) without ever reaching cmd = 1 on a part-throttle
 // press, which is what the old 10/25 did.
-const THROTTLE_LEAD = 5;
+//
+// 5 -> 2 WITH THE LOOSE CRANK (docs/ENGINE-RESPONSE-RESEARCH.md, the engine-response pass). The
+// lead and the crank inertia are one system: the lead exists only to keep the command ahead of
+// inputs.ts's own smoothing (THROTTLE_RATE 12/s now, so 0.25 s into a stabbed pedal ~0.95 of it
+// has already arrived), and with the crank at 0.50 kg m^2 the engine no longer needs to be led as
+// hard. Measured: 2 leads the 12/s pedal by ~0.13 at a full-throttle stab and never overshoots to
+// cmd = 1 at a part-throttle press. Set to 0 for the stock (laggy) pedal.
+const THROTTLE_LEAD = 2;
 /** Last pedal value drive() saw, for the lead above. One driven truck, one value. */
 let prevPedal = 0;
 
@@ -326,12 +333,17 @@ export function setPlayerTruck(t: Truck | null): void { playerTruck = t; }
 // omega - wheel omega at the clutch)) solved implicitly against the wheels every step. Everything
 // below is about keeping the crank's rpm tied to the driveline instead of free-revving:
 //
-//   mInertia 0.22 -> 0.90 kg m^2. At 0.22 the crank accelerated at 72 600 rpm/s: from idle to the
-//   7000 rpm limiter in 0.07 s (measured in neutral), which is the "instantly goes to rev limiter
-//   as soon as I touch it" report. 0.90 gives ~11 000 rpm/s: 1200 -> 6900 in 0.61 s measured, a
-//   fast but believable blower blip — and, just as important, it is a flywheel: at 0.22 the
-//   driveline could spin the wheels up to the limiter's road speed (30.8 mph) while the truck was
-//   still at 4 mph, and the truck could not put any of the engine's torque into the ground.
+//   mInertia 0.22 -> 0.90 -> 0.50 kg m^2. At 0.22 the crank accelerated at 72 600 rpm/s: from idle
+//   to the 7000 rpm limiter in 0.07 s (measured in neutral), which is the "instantly goes to rev
+//   limiter as soon as I touch it" report. 0.90 gave ~11 000-15 600 rpm/s (0.44-0.61 s to the
+//   limiter) — believable, but a real blown methanol 540 free-revs at 28 000-35 000 rpm/s (idle ->
+//   limiter in 0.20-0.25 s; docs/ENGINE-RESPONSE-RESEARCH.md). At 0.50 the sim measures
+//   28 590-28 977 rpm/s and idle -> limiter 0.242 s with a 6.0 Hz limiter bounce, and a live 300 ms
+//   neutral press reaches 7 600 rpm at 250 ms — BEFORE the keyup. It is still a flywheel: the
+//   driveline cannot spin the wheels to the limiter while the truck is crawling. The spin-down is
+//   NOT affected by this number: ENGINE_OVERRUN and CONVERTER_DECAY are rates (1/s) and the overrun
+//   term scales with J and is divided by J again in the same ODE (measured per-step fall k = 7.50
+//   and limiter -> 1 300 rpm = 0.542 s at BOTH inertias).
 //
 //   mAngularDamping 0.30 -> 0.35. Jolt's damping is the only thing that brings the rpm down when
 //   the clutch is open, and at 0.30 the crank coasted down with a 5.8 s time constant — "takes a
@@ -366,7 +378,7 @@ export function setPlayerTruck(t: Truck | null): void { playerTruck = t; }
 //   A rear-biased centre diff (35/65 and 25/75 through mEngineTorqueRatio) was measured too:
 //   0-28 2.041 / 2.129 s against 2.041 s at the stock 50/50 (Jolt's own mDifferentialLimitedSlip
 //   Ratio 1.4 already sends the torque to the slower axle), so the split stays stock.
-const ENGINE_INERTIA = 0.90;            // kg m² — crank + blower + flywheel
+const ENGINE_INERTIA = 0.50;            // kg m² — crank + blower + flywheel (see the note above)
 const ENGINE_ANGULAR_DAMPING = 0.35;    // 1/s — parasitic drag, always on
 const ENGINE_OVERRUN = 1.25;            // 1/s — closed-throttle spin-down with the clutch open
 
@@ -699,6 +711,15 @@ export interface TruckTuning {
    * key — the blown 540 sits at 68 % of the wheelbase, so the stock truck is 47.7 / 52.3.
    */
   cgZ: number;
+  /**
+   * 4-LINK LINK ANGLE, degrees in side view: how steeply the bars rise from the axle to the frame
+   * cradle. This is the anti-squat / anti-dive lever and it is the one a team actually turns —
+   * FELD's Grave Digger walk-round: "You've got little bolts right here that you can change the
+   * top and bottom four link where you can raise and lower the pinion on the rear end to give a
+   * better traction / less traction." See the LINK_ANTISQUAT block for the model and the numbers.
+   */
+  linkAngleFront: number;
+  linkAngleRear: number;
   massScale: number;
   // ---- the shocks themselves: the four adjusters a real bypass shock has ---------------------
   /** Nitrogen charge, psi at full extension. 336 = stock; the PUBLISHED band is 250–450. */
@@ -784,6 +805,18 @@ export const DEFAULT_TUNING: TruckTuning = {
   finalDrive: TRUCK.diffRatio,                   // 21.82
   cgOffset: -0.28,                               // 1.271 m CG height, 1.06 g static rollover threshold
   cgZ: -0.07,                                    // 47.7 % front / 52.3 % rear (inventory: -0.066)
+  // 4-link bars: 0 deg = the 0 %-anti-squat model every air number in this repo was measured on.
+  // The sim's own layout (axle centre 0.838 m up to the frame cradle at 1.393 m over the 1.524 m
+  // half-wheelbase) implies 0.555 / 1.524 = 0.364 -> 20 deg, worth AS = tan(20) x L / h_cg = 87 %.
+  // MEASURED on the Glendale flip ramps, 4 interleaved repeats per line over 5 lines, same page:
+  //   bar angle 0 deg  -> mean air 1.800 s, 15/20 multi-second flights
+  //   bar angle 20 deg -> mean air 1.505 s, 14/20
+  //   bar angle 40 deg -> mean air 1.557 s, 14/20
+  // i.e. the honest geometry TAKES LAUNCH PITCH AWAY (anti-squat is anti-nose-up by definition).
+  // The bar angle is UNVERIFIED in the research and it is the team's own lever, so it ships at 0
+  // (the verified air) and is dialable: see LINK_ANTISQUAT.
+  linkAngleFront: 0,
+  linkAngleRear: 0,
   massScale: 1,
   gasChargeFront: 320,                           // psi at full extension (PUB band 250-450)
   gasChargeRear: 351,
@@ -830,6 +863,8 @@ const TUNING_LIMITS: Record<keyof TruckTuning, TuningLimit> = {
   finalDrive: { min: 12, max: 24, step: 0.05, unit: ':1', label: 'Final drive' },
   cgOffset: { min: -0.30, max: 0.10, step: 0.01, unit: 'm', label: 'CG offset' },
   cgZ: { min: -0.50, max: 0.50, step: 0.01, unit: 'm', label: 'CG fore / aft (- = rearward)' },
+  linkAngleFront: { min: 0, max: 60, step: 0.5, unit: 'deg', label: '4-link angle (anti-dive) — front' },
+  linkAngleRear: { min: 0, max: 60, step: 0.5, unit: 'deg', label: '4-link angle (anti-squat) — rear' },
   massScale: { min: 0.8, max: 1.25, step: 0.01, unit: 'x', label: 'Mass' },
   gasChargeFront: { min: 150, max: 500, step: 1, unit: 'psi', label: 'Nitrogen charge — front' },
   gasChargeRear: { min: 150, max: 500, step: 1, unit: 'psi', label: 'Nitrogen charge — rear' },
@@ -1347,6 +1382,48 @@ const STOP_IMPULSE_CAP = 20000;         // N s (a 1.4 t corner at 14.7 m/s — a
 const STOP_PASSES = 6;
 /** Fallback inverse mass if Jolt will not give it (1 / 5,443 kg). */
 const SUSP_BODY_INV_MASS = 1 / 5443;
+
+// ---------------------------------------------------- the 4-link's ANTI-SQUAT ----
+//
+// THE GAP THIS CLOSES. Jolt's wheel is a ray with a drive torque on it, so the ONLY drive force
+// the chassis ever sees is the tyre thrust, applied at the contact patch. That is the textbook
+// 0 %-anti-squat (leaf-spring) case: the frame takes the whole nose-up moment F x h_CG from every
+// driven axle. A 4-link truck does not work that way.
+//
+// With the upper and lower bars equal-length and parallel in side view (Garza 2001: "equal length
+// links ... as long as they are vertically parallel to each other"), the axle housing cannot rotate
+// about its own centre and the side-view instant centre is at INFINITY along the bar. The bars
+// therefore react the axle's drive torque as a couple AND carry a vertical force on the frame:
+//
+//     F_v = F_long x tan(theta)          theta = the bar angle, rising from axle to cradle
+//
+// which is the classic trailing-arm anti-squat. Its size against the nose-up moment is the number
+// the trade quotes,  AS % = tan(theta) x wheelbase / h_CG x 100,  and at the stock 20 deg bar
+// (axle centre 0.838 m up to the cradle at 1.393 m over the 1.524 m half-wheelbase) it is 87 %.
+// With a 50/50 torque split 100 % of the nose-up moment is cancelled at 39.8 deg of bar.
+//
+// SIGN. The frame is pushed forward by both axles and the vertical reaction follows the bar line:
+// rear axle UP (the cradle is forward and above the axle) and front axle DOWN (the cradle is aft
+// and above). Both are nose-down, which is exactly what "anti-squat" and "anti-dive" mean — the
+// truck squats less and lifts its nose less under drive. MEASURED on the Glendale ramps (defaults
+// elsewhere, 4 interleaved repeats per line over the 5 lines, same page): bar angle 0 deg -> mean
+// air 1.800 s / 15 of 20 multi-second; 20 deg -> 1.505 s / 14 of 20; 40 deg -> 1.557 s / 14 of 20.
+// So this term is a REAL hole in the model and it is the team's lever (FELD 2007: the link bolts
+// "raise and lower the pinion ... to give a better traction / less traction"), but it is NOT what
+// gives the launch its wheelie: it takes pitch away, which is why it ships at 0 deg and the air
+// numbers were all measured at 0 % anti-squat. Dial it up for traction, not for flips.
+//
+// WHERE THE FORCE COMES FROM. `Wheel.GetLongitudinalLambda()` is the impulse the tyre actually
+// delivered this step (measured on this build: sum of the four lambdas 320 N s against m x dv
+// 305 N s, i.e. lambda / dt = 38.5 kN of thrust), so the term is driven by the traction the truck
+// really has, not by the engine's torque: a spinning wheel that cannot put its power down has
+// almost no lambda and almost no anti-squat, which is right.
+//
+// WHAT IT IS NOT: no new energy, no new state. Two force adds on the body, gated by the same
+// `side` and load-path blends and the axle's contact blend as every other shock force, so a truck
+// on its flank (buried rays reading 0 m) gets nothing.
+const LINK_AS_FORCE_CAP = 60000;        // N per axle — a numeric guard on a one-step lambda spike
+const DEG = Math.PI / 180;
 
 // ------------------------------------------------- suspension load blending ----
 //
@@ -1958,6 +2035,10 @@ export function suspensionModel(t?: TruckTuning): {
   frontCornerLoadN: number; rearCornerLoadN: number;
   /** CG position along the wheelbase, % from the front axle (52.3 % stock). */
   cgPctFromFront: number;
+  /** 4-link bar angles, degrees (the anti-squat / anti-dive lever, see LINK_ANTISQUAT). */
+  linkAngleFront: number; linkAngleRear: number;
+  /** The anti-squat each bar angle is worth, % of the nose-up drive moment: tan(a) x L / h_CG. */
+  antiSquatFrontPct: number; antiSquatRearPct: number;
   curve: SuspensionPoint[];      // the FRONT axle's (kept for any caller that wants one curve)
   damper: DamperPoint[];
   progressiveRatio: number;
@@ -2050,6 +2131,11 @@ export function suspensionModel(t?: TruckTuning): {
     splitFront, splitRear: 1 - splitFront,
     frontCornerLoadN: staticCornerLoad(true, tt), rearCornerLoadN: staticCornerLoad(false, tt),
     cgPctFromFront: (1 - splitFront) * 100,
+    linkAngleFront: tt.linkAngleFront, linkAngleRear: tt.linkAngleRear,
+    antiSquatFrontPct: Math.tan(tt.linkAngleFront * DEG) * TRUCK.wheelbase
+      / (TRUCK.originHeight + SUSP_RIDE_BOX_COM_Y + tt.cgOffset) * 100,
+    antiSquatRearPct: Math.tan(tt.linkAngleRear * DEG) * TRUCK.wheelbase
+      / (TRUCK.originHeight + SUSP_RIDE_BOX_COM_Y + tt.cgOffset) * 100,
     curve: fr.curve, damper: fr.damper,
     progressiveRatio: fr.fExtN > 0 ? fr.fBumpN / fr.fExtN : 0,
   };
@@ -3501,6 +3587,8 @@ export function createTruck(
     zone: [0, 0, 0, 0],
     bump: [0, 0, 0, 0],
     stop: [0, 0, 0, 0],
+    // the 4-link anti-squat forces this step, N: [front axle, rear axle] (see LINK_ANTISQUAT)
+    linkAs: [0, 0],
   };
   /** Scratch vector for the damper force (one per truck, no per-step allocation). */
   const damperForceVec = new Jolt.Vec3(0, 0, 0);
@@ -3508,6 +3596,9 @@ export function createTruck(
   const rollTorqueVec = new Jolt.Vec3(0, 0, 0);
   /** Scratch vector for the bent 4-link's yaw pull (src/damage.ts `linkYaw`). */
   const linkYawVec = new Jolt.Vec3(0, 0, 0);
+  /** Scratch vectors for the 4-link anti-squat term (see the LINK_ANTISQUAT block). */
+  const linkAsVec = new Jolt.Vec3(0, 0, 0);
+  const linkAsPoint = new Jolt.RVec3(0, 0, 0);
   /** m/s of forward speed at which the 4-link's pull torque is fully applied. Mirrors
    *  `DAMAGE.link.yawRefSpeed` (src/damage.ts) — kept local so truck.ts never imports the model. */
   const LINK_PULL_REF_SPEED = 9.0;
@@ -3706,6 +3797,62 @@ export function createTruck(
     for (let i = 0; i < 4; i++) suspDiag.stop[i] = stopImp[i];
   }
 
+  /**
+   * THE 4-LINK'S ANTI-SQUAT / ANTI-DIVE. See the LINK_ANTISQUAT block for the derivation.
+   *
+   * F_v = (sum of this axle's longitudinal impulses / dt) x tan(linkAngle), applied UP at the rear
+   * axle's frame point and DOWN at the front axle's — both nose-down. The point is the axle's own
+   * longitudinal station at the body's height, so the pitch lever arm is the real distance from
+   * the CG to that axle and there is no roll or yaw component (lateral offset 0).
+   *
+   * Blended by the same `side` (upright) and per-corner load-path / contact blends as the shocks:
+   * a truck lying on its shell has its rays buried (length 0 m) and must not be shoved, and the
+   * lambda of a wheel that is not really loaded is meaningless. Costs 4 lambda reads and at most
+   * two force adds, and only when the link angles are non-zero.
+   */
+  function applyLinkAntiSquat(): void {
+    const tanF = Math.tan(Math.max(0, tuning.linkAngleFront) * DEG);
+    const tanR = Math.tan(Math.max(0, tuning.linkAngleRear) * DEG);
+    if (!(tanF > 1e-6 || tanR > 1e-6)) return;
+    if (typeof body.AddForce !== 'function') return;
+    const sideNow = suspDiag.side;
+    if (!(sideNow > 0.02)) return;
+    let lamF = 0, lamR = 0;
+    let gateF = 0, gateR = 0;
+    for (let i = 0; i < 4; i++) {
+      const w = constraint.GetWheel(i);
+      let lam = 0;
+      try { lam = w.GetLongitudinalLambda(); } catch (e) { lam = 0; }
+      if (!Number.isFinite(lam)) lam = 0;
+      const gate = suspDiag.contact[i] * suspDiag.path[i];
+      if (i < 2) { lamF += lam; gateF += gate; } else { lamR += lam; gateR += gate; }
+    }
+    const invDt = 1 / SUSP_STEP_DT;
+    const bp = body.GetPosition();
+    // the axle's longitudinal station in world space: local +-halfBase rotated by the body quaternion
+    const qx = bodyQuat.x, qy = bodyQuat.y, qz = bodyQuat.z, qw = bodyQuat.w;
+    const halfBase = SUSP_HALF_BASE;
+    // local (0,0,z) -> world: x = 2(xz + wy) z, y = 2(yz - wx) z, z = (1 - 2(xx + yy)) z
+    const fwdX = 2 * (qx * qz + qw * qy);
+    const fwdZ = 1 - 2 * (qx * qx + qy * qy);
+    const apply = (lam: number, gate: number, tan: number, station: number, up: number): void => {
+      if (!(tan > 1e-6)) return;
+      const g = Math.min(1, gate * 0.5) * sideNow;
+      if (!(g > 0.01)) return;
+      let f = (lam * invDt) * tan * g * up;
+      if (!Number.isFinite(f) || Math.abs(f) < 1) return;
+      if (f > LINK_AS_FORCE_CAP) f = LINK_AS_FORCE_CAP;
+      else if (f < -LINK_AS_FORCE_CAP) f = -LINK_AS_FORCE_CAP;
+      linkAsVec.Set(0, f, 0);
+      linkAsPoint.Set(bp.GetX() + fwdX * station, bp.GetY(), bp.GetZ() + fwdZ * station);
+      body.AddForce(linkAsVec, linkAsPoint);
+      if (station > 0) suspDiag.linkAs[0] = f; else suspDiag.linkAs[1] = f;
+    };
+    suspDiag.linkAs[0] = 0; suspDiag.linkAs[1] = 0;
+    apply(lamR, gateR, tanR, -halfBase, 1);    // rear axle: UP  (cradle is forward & above)
+    apply(lamF, gateF, tanF, +halfBase, -1);   // front axle: DOWN (cradle is aft & above)
+  }
+
   /** Centre of the gas trick: secant stiffness + digressive, side-specific damping. */
   function updateSuspension(): void {
     syncFilterAlphas();
@@ -3862,6 +4009,9 @@ export function createTruck(
 
     // ---- the hard stops, solved as one system across the four corners ----
     applyHardStops();
+
+    // ---- the 4-link's anti-squat / anti-dive (see LINK_ANTISQUAT above) ----
+    applyLinkAntiSquat();
 
     // ---- roll damper (see the ROLL_DAMPING block): a torque about the forward axis that opposes
     // the body's roll rate. Faded in on the upright blend and on the number of LOADED wheels (not

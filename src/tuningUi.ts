@@ -751,6 +751,10 @@ function refreshShocks(): void {
   const cg = `Centre of gravity: ${fmt(m.cgHeightM, 3)} m above the dirt, ${fmt(m.cgPctFromFront, 1)} % of the `
     + `wheelbase back from the front axle (cgZ ${fmt(m.cgZ, 2)} m) — a MID-ENGINED truck, so the rear axle `
     + `carries ${fmt(m.splitRear * 100, 1)} % of the 12,000 lb. The rates, charges and damping above follow that load.`;
+  const links = `4-link bars: ${fmt(m.linkAngleRear, 1)}° rear / ${fmt(m.linkAngleFront, 1)}° front — `
+    + `anti-squat ${fmt(m.antiSquatRearPct, 0)} % / anti-dive ${fmt(m.antiSquatFrontPct, 0)} % of the `
+    + `nose-up drive moment (F_v = F_long · tan θ at the axle's frame cradle); the bars take that much `
+    + `pitch OUT of the springs under power. Steeper bars = more traction, less lift.`;
 
   let html = '<div class="mj-susp-head">SHOCKS — what these sliders add up to</div>';
   html += `<div class="mj-susp-ref">${REAL_TRUCK_LINE}</div>`;
@@ -764,6 +768,7 @@ function refreshShocks(): void {
   html += `<div class="mj-susp-line">${zones}</div>`;
   html += `<div class="mj-susp-line">${bars}</div>`;
   html += `<div class="mj-susp-line">${cg}</div>`;
+  html += `<div class="mj-susp-line">${links}</div>`;
   const wheelless = Math.sqrt(f.sprungKg / f.cornerMassKg);
   html += `<div class="mj-susp-line mj-susp-note">A real shock's adjusters are the nitrogen charge, the gas `
     + `volume (oil level — that is what sets the rate), the four bypass tubes and the two piston clickers; `

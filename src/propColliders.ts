@@ -46,8 +46,26 @@ import { LAYER_NON_MOVING, PhysicsCtx } from './physics';
 
 export type PropColliderKind = 'trimesh' | 'hull';
 
-/** Rubber-on-dirt feel. Jolt combines friction geometrically, so 0.8 on a 0.5 terrain = 0.63. */
-export const PROP_FRICTION = 0.8;
+/**
+ * Rubber-on-dirt feel — MEASURED, not guessed. Jolt combines friction geometrically, so 0.8 on a
+ * 0.5 terrain = 0.63 and 0.35 on the same terrain = 0.41.
+ *
+ * A prop is a STATIC body (infinite mass), so the ONLY thing that decides how much of the truck's
+ * speed survives a clip is how much of the impact the tangential friction can turn into a drag on
+ * the chassis. The momentum pass measured the clip case (Glendale A trench box, 30 mph, a rear-right
+ * corner 8 cm of overlap, 120 Hz): with 0.8 the truck came out of the clip with 25.6 % of its speed
+ * at +0.3 s, with 0.05 it kept 37 % and the graze went 41.8 -> 53.5 % at +1 s — the friction on the
+ * immovable prop was eating the momentum the truck should have carried THROUGH the hit.
+ *
+ * The props are painted plywood, steel plate and dirt berms, not rubber: the normal reaction still
+ * stops a dead-square hit (the impulse is normal-direction and friction-independent — measured, the
+ * square hit is unchanged), the friction only decides whether a GLANCING hit drags or glances. A
+ * real monster truck's tyre on a painted ramp face is worth far less than a rubber-on-rubber 0.8.
+ *
+ * Grips that were re-checked with the lower number and are unchanged (see the momentum report):
+ * a wheel-on-prop climb, landing on a container lid, driving over a crush car.
+ */
+export const PROP_FRICTION = 0.35;
 /** No bounce: the props are dirt and steel, not trampolines. */
 export const PROP_RESTITUTION = 0.0;
 
