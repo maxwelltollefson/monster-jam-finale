@@ -1571,29 +1571,36 @@ LAYOUTS = {
     "mj-detroit-2022-racing": {
         "lane_mode": "oval",
         "lane_width": 6.0,
-        # ROUND 7 - THE TURNS NO LONGER REACH THE RAMPS (user: "take the oval and just move it
-        # over a little bit so that you hit both side ramps and then shorten it a little bit so
-        # you don't hit the ramps during the turns"). Measured on round 6's R 12 / a1 39.4: the
-        # east leg sat at x 51.4 (correct - lane 0 centred on the table-top's 1.7 m top at
-        # x 50..56) but the SOUTH-EAST ARC ended at z = s2 - R = 4.5 and the table-top's dirt is
-        # already 0.15 m high at z 3.25, so the ramp had 1.25 m (lane 0) / 1.50 m (lane 1) of
-        # straight before its toe: the truck was still unwinding from the corner with its REAR
-        # axle 1.8 m inside the arc when its front wheels hit the face, and 0.3 m inside when
-        # they reached the 45 deg part. That is what "hitting the ramps during the turns" is.
-        # THE FIX IS THE CORNER RADIUS, because the run-in is s2 - R and BOTH other terms are
-        # pinned by the floor: s2 16.5 is the kicker's 1.5 m crest (z 12.5..17.5, and 0.25 m
-        # further south the crest's wheel-line roll doubles to 0.40), and the east leg has to
-        # stay at x 51.4 (the top's flat is 6.0 m wide and the lane pair spans 4.2 + 2.7 m).
-        # R 12 -> 9.5 moves the south-east arc end from z 4.5 to z 7.0 (run-in 4.0 / 3.75 m, the
-        # whole 3.05 m wheelbase on the straight before the face) and a1 goes 39.4 -> 41.9 to
-        # hold the east leg where the ramp is. R 9.25 would buy 0.25 m more; it measures minR
-        # 8.14, under the 8.0 target's margin, so 9.5 is the tightest corner that still reads
-        # minR 8.26-8.40. THE SHORTENING is the west leg: a0 -45 -> -42 pulls it in from x -57
-        # to x -51.5 (9.5 m of flat dirt still west of it, 22 m clear of the west ridge), lap
-        # 288.88 -> 282.34 m. NOTHING ELSE MOVED: s1 -30, s2 16.5, the gate at (-14,-30)
-        # heading 270, shift 4.2, dir -1, grid 0.5, laps 1.
-        "oval": {"axis": "x", "a0": -42.0, "a1": 41.9, "s1": -30.0, "s2": 16.5, "R": 9.5,
-                 "shift": [4.2, 0.0], "dir": -1, "gate_at": [-14.0, -30.0], "grid": 0.5},
+        # ROUND 8 - THE LOOP IS THE USER'S OWN RED LINE. He drew it on the floor's top-down sheet
+        # (scratch mj/detroit-draw/detroit-2022-floor-topdown.png) and, asked to resolve the two
+        # features the stroke runs over, chose "Keep the oval exactly as drawn - crosses KICKER 5
+        # on the south straight and clips the RAMP COMPLEX north tip" (his earlier "no kicker"
+        # note is superseded). THE DRAWING IS THE SPEC: read the marked-up JPEG back into world
+        # coords (scratch mj/arena-oval/round8/ring2.py - same pixel test and same pixel->world
+        # transform as mj/detroit-draw/read_drawing.py, but the ink's largest CONNECTED component
+        # and (min_r + max_r)/2 per 2 deg sector, so the centreline is always a point on the ink
+        # rather than inside the loop where a sector's ray runs tangent to the stroke), then fit
+        # the tool's rounded rectangle to that ring: ring 87.2 x 47.1 m, centroid (-1.3, -0.7),
+        # fitted a0 -33.75 / a1 31.56 / s1 -23.0 / s2 21.72 / R 10.5 = MAX DEVIATION 2.35 m,
+        # rms 1.03 m. The residue is the stroke's own wobble - the north straight tilts 0.45 m/m
+        # (z -21.8 at x -23 to -25.0 at x 28, which no straight straight can follow) and the
+        # corners are ~2.5 m wide freehand arcs. R is picked from the minR side, not the fit:
+        # R 8.5..12 all fit within 2.22..2.51 m, and 10.5 measures minR 9.18 / 9.31 against the
+        # 8.0 m target and the 5.32 m truck lock.
+        # LANE 1 IS SHIFTED 4.2 m WEST, not east: the drawn east leg (x a1 + R = 42.06) runs 6.9 m
+        # off the 1.73 m table-top's near-vertical face (flat dirt ends x 47.8, the face is x
+        # 48..49), so +4.2 m put the AI's right wheel line 0.06 m up its foot (worst wheel-line
+        # roll 0.06 vs 0.01) and 2.5 m of clearance; -4.2 m leaves 11.1 m and a flat leg.
+        # THE GATE IS THE APPROVED ONE, MOVED ONTO THE DRAWN STRAIGHT: (-14, -23) heading 270.
+        # It stays 13 m west of that straight's middle because lane 1 finishes on the SOUTH
+        # straight at its own grid slot (src/racing.ts tests each lane's own finish plane), 13.5 m
+        # past the ridge it lands off.
+        # s1 -23.0 / s2 21.72 are the two drawn straights and BOTH cross their feature for BOTH
+        # lanes: the south straight cuts the kicker table's 1.22 m ridge (dirt 0.15 m high from
+        # x -20.55 to -6.06, crest (-15.80, 21.72)) and the north straight clips the RAMP
+        # COMPLEX's north lobe (dirt 1.22 m high over x 4.24..17.24, crest (12.49, -23.0)).
+        "oval": {"axis": "x", "a0": -33.75, "a1": 31.56, "s1": -23.0, "s2": 21.72, "R": 10.5,
+                 "shift": [-4.2, 0.0], "dir": -1, "gate_at": [-14.0, -23.0], "grid": 0.5},
         "laps": 1,
         "meta": True,
         "grade_report": True,
@@ -1601,36 +1608,46 @@ LAYOUTS = {
         "turn_report": True,
         "route": "MJ_Detroit_2022R (the zip's separate RACING level, not the freestyle one) brings "
                  "NO DragTriggers gates, NO props at all (propCount 0) and a 2.05 m modal floor "
-                 "with 4.79 m of relief. THE COURSE IS AN OUTSIDE OVAL THAT GOES OVER THE TWO "
-                 "JUMPS ON THE OUTSIDE OF THE FLOOR: the 1.52 m SOUTH KICKER RIDGE (x -13.5..-9.5, "
-                 "z 12.5..17.5, apex (-11.5, 13..17)) and the 1.73 m EAST TABLE-TOP (x 48.5..59, "
-                 "flat top x 50..56, z -1..1, apex (52.5, -0.5)). Lane 0: START/FINISH on the "
-                 "north straight at (-14, -30) heading WEST, 28 m of straight to the north-west "
-                 "corner (the park's north wall - 0.18 m at z -26.5, 0.67 m at z -26.0 - is "
-                 "1.9 m south of the truck's tyre envelope), a 9.5 m "
-                 "radius corner into the west leg at x -51.5 (the flat dirt's west edge is "
-                 "x -61), south down x -51.5, a 9.5 m corner, EAST along z 16.5 OVER THE KICKER "
-                 "at x -11.5 (apex 1.52 m, 4.5 m of ridge) and on to the east end, a 9.5 m "
-                 "corner whose exit is at z 7.0, NORTH up x 51.4 OVER THE EAST TABLE-TOP at "
-                 "z -3..3 - 4.0 m of STRAIGHT before the ramp's toe, 6.5 m of ramp, 17 m of "
-                 "straight after it - a 9.5 m corner and back west along z -30 to the gate: one "
-                 "CLOSED lap of 282.3 m, run once. BOTH RAMPS ARE ON THE STRAIGHTS: the corner "
-                 "arcs end 4.0 m (lane 0) / 3.75 m (lane 1) before the table-top's toe and "
-                 "28.8 / 24.3 m before the kicker's, so the whole 3.05 m wheelbase is on the "
-                 "straight when the front wheels reach the face. Lane 1 is the same loop "
-                 "translated 4.2 m EAST (a translation, so the two lanes are the same length to "
-                 "0.3 m), rotated half a lap so it GRIDS ON THE OPPOSITE SIDE at (18.1, 16.5) "
-                 "heading EAST: the two grids are 56.5 m apart and 173.0 deg apart at the loop "
-                 "centre, both in the middle of a straight. Lane 1 crosses the east table-top "
-                 "at x 55.6 (crest 1.72) and the kicker 4.2 m further along at z 16.5 (crest "
-                 "1.52, the same 1.52 the fine 0.25 m scan reads - verify.laneJumps is sampled "
-                 "on the 2 m waypoints and reads 1.30 on this lane). MEASURED: lanes 282.34 / "
-                 "282.03 m, min radius 8.40 / 8.26 m against the 5.32 m truck lock and the 8.0 m "
-                 "target, cross-slope (lean) 0.006 / 0.081, worst wheel-line roll 0.20 / 0.25 m, "
-                 "0 off-dirt, 999 clearance (no prop on this level), the two crush cars 15.8 m "
-                 "away, both grid slots 0.000 m of tyre-envelope relief, the whole loop 11.1 m "
-                 "inside the soft boundary's limit. Every number is measured in verify, "
-                 "including verify.laneJumps and verify.laneRampTurns.",
+                 "with 4.79 m of relief. THE COURSE IS THE USER'S OWN HAND-DRAWN LOOP: he marked "
+                 "it on the floor's top-down sheet and, asked to resolve the two features his "
+                 "stroke runs over, said 'Keep the oval exactly as drawn - crosses KICKER 5 on "
+                 "the south straight and clips the RAMP COMPLEX north tip'. The drawing was read "
+                 "back off the marked-up JPEG (9 px per m: ML 104 / MT 116, x from -71, z from "
+                 "-43.5) as an 87.2 x 47.1 m ring round the central cluster, centroid (-1.3, "
+                 "-0.7), and the tool's rounded rectangle fitted to it: a0 -33.75, a1 31.56, "
+                 "s1 -23.0, s2 21.72, R 10.5 - the authored centreline is within 2.35 m of his "
+                 "stroke everywhere (rms 1.03 m; the stroke itself is 2.6-5.0 m thick and its "
+                 "north straight tilts 0.45 m/m, which no straight straight can follow). Lane 0: "
+                 "START/FINISH on the NORTH straight at (-14, -23) heading WEST, 19.8 m of "
+                 "straight to a 10.5 m corner, SOUTH down the WEST leg at x -44.25, a 10.5 m "
+                 "corner, EAST along z 21.72 OVER THE KICKER TABLE'S 1.22 m RIDGE (dirt from "
+                 "x -20.55 to -6.06, crest at (-15.80, 21.72) - two 1.22 m crests with a 0.92 m "
+                 "saddle between them), the SE corner, NORTH up the EAST leg at x 42.06, the NE "
+                 "corner, WEST along z -23.0 OVER THE RAMP COMPLEX'S NORTH LOBE (dirt from "
+                 "x 17.24 to 4.24, crest at (12.49, -23.0) - the same two-crest 1.22 m / 0.92 m "
+                 "profile) and back west to the gate: ONE CLOSED LAP of 243.6 m, run once. BOTH "
+                 "RAMPS ARE ON THE STRAIGHTS AND NEITHER IS IN A TURN: no sample of either "
+                 "crossing is inside a corner-arc box, and the shortest straight run-in is "
+                 "10.25 m (lane 1, the north lobe) against the 3.05 m wheelbase (verify."
+                 "laneRampTurns). NOTHING ELSE ON THE FLOOR IS TOUCHED: the line clears the "
+                 "1.84 m table-top by 10.7 m, the 1.54 m ridge-top by 11.0 m and the 1.73 m "
+                 "east table-top by 6.9 m (lane 0) / 11.1 m (lane 1). Lane 1 is the same loop "
+                 "translated 4.2 m WEST (a translation, so the two lanes are the same length to "
+                 "the centimetre), rotated half a lap so it GRIDS ON THE OPPOSITE SIDE at "
+                 "(7.61, 21.72) heading EAST: the two grids are 49.7 m apart and 171.4 deg apart "
+                 "at the loop centre, both in the middle of a straight, both 0.004 m of "
+                 "tyre-envelope relief. The shift is WEST rather than east because the drawn "
+                 "east leg runs 6.9 m off the 1.73 m table-top's near-vertical face (flat dirt "
+                 "ends at x 47.8, the face stands at x 48..49): 4.2 m east put the AI's right "
+                 "wheel line up its foot (worst wheel-line roll 0.06 vs 0.01). MEASURED: lanes "
+                 "243.64 / 243.64 m (ratio 1.000), min radius 9.18 / 9.31 m against the 5.32 m "
+                 "truck lock and the 8.0 m target, cross-slope (lean) 0.006 / 0.003, worst "
+                 "wheel-line roll 0.01 m anywhere on the lap, climb grade 0.289 / 0.292 and "
+                 "drop 0.378 / 0.447 (the ridge's east face), 0 off-dirt, 999 clearance (no "
+                 "prop on this level), the two crush cars 15.8 m away, both grid slots 0.004 m "
+                 "of tyre-envelope relief, the whole loop 17.9 m inside the soft boundary's "
+                 "limit. Every number is measured in verify, including verify.laneJumps and "
+                 "verify.laneRampTurns.",
     },
     "atlanta-2009-racing": {
         "lane_mode": "oval",
