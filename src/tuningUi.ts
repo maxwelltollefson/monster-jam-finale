@@ -299,10 +299,34 @@ function refreshGraphics(): void {
 /** Repaint the DAMAGE switch from the value actually in effect. */
 function refreshDamageSwitch(): void {
   if (!damageBtn) return;
-  const on = loadDamageEnabled();
+  const locked = careerDamageLocked();
+  const on = locked || loadDamageEnabled();
   damageBtn.classList.toggle('on', on);
+  damageBtn.classList.toggle('off', !on);
   damageBtn.setAttribute('aria-checked', on ? 'true' : 'false');
-  damageBtn.textContent = on ? 'ON' : 'OFF';
+  damageBtn.textContent = on ? (locked ? 'ON · CAREER' : 'ON') : 'OFF';
+  // THE CAREER RULE: mechanical damage is ALWAYS on in a career (main.ts forces the model on for
+  // every career run and never writes the setting) — so the switch must not offer to turn it off.
+  damageBtn.disabled = locked;
+  damageBtn.setAttribute('aria-disabled', locked ? 'true' : 'false');
+  damageBtn.title = locked
+    ? 'Career: damage is always on — it cannot be switched off while a career event is running'
+    : '';
+}
+
+/**
+ * Is mechanical damage locked on right now? True while a career event is under way: the career's
+ * own rule (src/career.ts) is damage-on with no toggle, and main.ts forces the model on for the
+ * run. Outside a career event the player's own setting applies and the switch is theirs.
+ */
+function careerDamageLocked(): boolean {
+  try {
+    if (!career.hasCareer()) return false;
+    const pr = career.progress();
+    return pr.eventRunning === true || pr.compRunning === true;
+  } catch {
+    return false;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -853,6 +877,8 @@ function buildPanel(): void {
   if (damageBtn) {
     damageBtn.addEventListener('click', (ev) => {
       ev.preventDefault();
+      // locked ON while a career event is running (see careerDamageLocked): the click does nothing
+      if (careerDamageLocked()) { refreshDamageSwitch(); return; }
       setDamageEnabledPersisted(!loadDamageEnabled());
       refreshDamageSwitch();
     });

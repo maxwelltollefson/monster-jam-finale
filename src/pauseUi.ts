@@ -38,6 +38,7 @@ import {
 } from './quality';
 import type { GraphicsSetting } from './quality';
 import { setManual, shiftIsManual } from './shift';
+import * as career from './career';
 
 export const PAUSE_ID = 'mj-pause';
 export const PAUSE_STYLE_ID = 'mj-pause-style';
@@ -79,6 +80,21 @@ export interface PauseHooks {
   /** The quality preset actually running right now (e.g. 'balanced') — shown under the graphics row. */
   graphicsNow(): string;
   context(): PauseContext;
+}
+
+/**
+ * Is mechanical damage locked on? True while a career event is under way — the career's own rule
+ * is damage-on with no toggle (src/career.ts) and main.ts forces the model on for every career run,
+ * so the switch must not offer to turn it off. Outside a career event the player's setting applies.
+ */
+function careerDamageLocked(): boolean {
+  try {
+    if (!career.hasCareer()) return false;
+    const pr = career.progress();
+    return pr.eventRunning === true || pr.compRunning === true;
+  } catch {
+    return false;
+  }
 }
 
 export interface PauseApi {
@@ -311,8 +327,15 @@ function build(h: PauseHooks): PauseApi | null {
   sound.addEventListener('click', () => { try { h.sound.set(!h.sound.get()); } catch { /* ignore */ } refresh(); });
   body.appendChild(sound);
 
-  const damage = row('mj-pause-damage', () => 'Mechanical damage', () => (h.damage.get() ? 'ON' : 'OFF'));
-  damage.addEventListener('click', () => { try { h.damage.set(!h.damage.get()); } catch { /* ignore */ } refresh(); });
+  const damage = row('mj-pause-damage', () => 'Mechanical damage', () =>
+    (careerDamageLocked() ? 'ON · CAREER' : (h.damage.get() ? 'ON' : 'OFF')));
+  damage.addEventListener('click', () => {
+    // THE CAREER RULE: a career event runs with damage ON and no toggle (src/career.ts; main.ts
+    // forces the model on for the run) — the pause row must not offer to switch it off.
+    if (careerDamageLocked()) { refresh(); return; }
+    try { h.damage.set(!h.damage.get()); } catch { /* ignore */ }
+    refresh();
+  });
   body.appendChild(damage);
 
   const cam = row('mj-pause-camera', () => 'Camera', () => String(h.camera.get() || 'chase').toUpperCase());
@@ -406,11 +429,15 @@ function build(h: PauseHooks): PauseApi | null {
       : 'AUTO: the gearbox shifts itself. MANUAL adds the gear badge and the shifter.';
 
     // the three switches
-    for (const [b, on] of [[sound, h.sound.get()], [damage, h.damage.get()]] as [HTMLButtonElement, boolean][]) {
+    const dmgLocked = careerDamageLocked();
+    for (const [b, on] of [[sound, h.sound.get()], [damage, dmgLocked || h.damage.get()]] as [HTMLButtonElement, boolean][]) {
       b.classList.toggle('on', on);
       b.classList.toggle('off', !on);
       (b as any)._paint?.();
     }
+    damage.disabled = dmgLocked;
+    damage.setAttribute('aria-disabled', dmgLocked ? 'true' : 'false');
+    damage.title = dmgLocked ? 'Career: damage is always on — it cannot be switched off during a career event' : '';
     (cam as any)._paint?.();
     // the two panel rows (their label is static, but a paint keeps them honest if it ever is not)
     (tune as any)._paint?.();
