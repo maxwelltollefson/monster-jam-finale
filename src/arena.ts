@@ -6,7 +6,7 @@ import { mergeStaticByMaterial, mergeSummary, MergeStats } from './truckMerge';
 import { Materials } from './assets';
 import { buildDirt, Dirt } from './ruts';
 import { buildCars, Cars, CarModel, CarSpot, CrushCar, addCookieCars } from './crush';
-import { addPropColliders, describePropColliders, flatPlatesSkipped, PropColliderInfo, PROP_FRICTION } from './propColliders';
+import { addPropColliders, buriedRampPartsSkipped, describePropColliders, flatPlatesSkipped, PropColliderInfo, PROP_FRICTION } from './propColliders';
 import {
   TerrainGrid, TerrainBounds, makeTerrainGrid, terrainHeightAt, terrainSlopeAt,
   terrainBounds, terrainMaxHeight, buildTerrainCollider, TerrainCollider, makeApronMaterial,
@@ -1083,11 +1083,16 @@ export interface Arena {
     /** Props lowered onto the dirt because they floated above it. */
     seated: number;
     /**
-     * Props DRAWN but deliberately not collided because the level's sculpted dirt swallowed their
-     * own ramp face (trackPolish.ts BURIED_RAMP: the ATL container boxes whose `Trench_Box_Ramp_A/B`
-     * backflip ramp is 86-100 % underground — a collider there is a wall across the launch face).
+     * Collider PARTS skipped because the level's own sculpted dirt has swallowed that material
+     * (trackPolish.ts BURIED_RAMP — the ATL container boxes' `Trench_Box_Ramp_A/B` backflip face,
+     * 80-100 % of it under the terrain: the dirt IS the ramp there, so a body for that material
+     * would be an invisible surface over the launch face).
+     *
+     * It counts MATERIALS, not props: the container body and the dirt pile on the lid of the same
+     * box are built exactly as before, so the box is a real, solid, landable object. (This counter
+     * used to be `noCollide`, a whole-prop switch that took the containers out of the world.)
      */
-    noCollide: number;
+    buriedRampSkipped: number;
     /** Untextured prop materials re-dressed with a dust-toned albedo (trackPolish.ts). */
     dressed: number;
     /**
@@ -1098,8 +1103,8 @@ export interface Arena {
     /** Per-prop placement decisions, for the headless checks. */
     placement: {
       model: string; action: string; reason: string; dropped: number; float: number; proud: number;
-      /** drawn but not collided (see `noCollide` above). */
-      noCollide?: boolean;
+      /** materials of this prop that got no collider body (see `buriedRampSkipped` above). */
+      skipMats?: string[];
       /** share of the prop's own ramp face that is under the dirt (0..1, -1 = no ramp material). */
       rampBuried?: number;
     }[];
@@ -1191,7 +1196,7 @@ export function createArena(
   // The authored prop colliders (filled in `ready`, once each GLB has been placed).
   const props: Arena['props'] = {
     colliders: [], bodiesBefore: 0, bodiesAfter: 0, friction: PROP_FRICTION, ready: false,
-    hidden: 0, levelHidden: 0, hiddenByGroup: 0, seated: 0, noCollide: 0, dressed: 0, flatSkipped: 0, placement: [],
+    hidden: 0, levelHidden: 0, hiddenByGroup: 0, seated: 0, buriedRampSkipped: 0, dressed: 0, flatSkipped: 0, placement: [],
   };
 
   // Under-terrain safety floor with its top at y 0: the terrain minimum is 0 and the dirt floor
@@ -1448,7 +1453,7 @@ export function createArena(
     props.bodiesBefore = bodyCount(ctx);
     const placement: {
       model: string; action: string; reason: string; dropped: number; float: number; proud: number;
-      noCollide?: boolean; rampBuried?: number;
+      skipMats?: string[]; rampBuried?: number;
     }[] = [];
     for (const { p, object } of placedProps) {
       if (!object) { console.warn('[props] not placed, no collider:', p.model); continue; }
@@ -1482,7 +1487,7 @@ export function createArena(
       placement.push({
         model: p.model, action: placed.action, reason: placed.reason,
         dropped: +placed.dropped.toFixed(3), float: +placed.float.toFixed(3), proud: +placed.proud.toFixed(3),
-        noCollide: placed.collide === false, rampBuried: +placed.rampBuried.toFixed(2),
+        skipMats: placed.skipMats, rampBuried: +placed.rampBuried.toFixed(2),
       });
       if (dressed.materials > 0) props.dressed += dressed.materials;
       if (placed.action === 'hidden') {
@@ -1495,21 +1500,19 @@ export function createArena(
         continue;                             // nothing visible: no collider either
       }
       if (placed.action === 'seated') props.seated += 1;
-      // The level sculpted the dirt over this prop's own ramp face: the dirt is the ramp there, so
-      // the prop is DRAWN (it is the level's art) and NOT collided — a body there would be a wall
-      // across the crest of the launch face. Measured on glendale-wf-freestyle's backflip ramp:
-      // the truck hit the ATL container box at 25 mph and was thrown 2.9 s / 159 deg onto its
-      // lid; without the box's bodies it launches at 39.7 deg off the dirt with 1.9 s of air.
-      if (placed.collide === false) {
-        props.noCollide += 1;
-        continue;
-      }
       if (!p.collide) continue;              // visual only (level art that was still worth loading)
-      const info = addPropColliders(ctx, object, { model: p.model, pos: p.pos, yawDeg: p.yawDeg, scale: p.scale });
+      // One body per MATERIAL, minus any material the level's own sculpted dirt has swallowed
+      // (`placed.skipMats`: the ATL container boxes' buried `Trench_Box_Ramp_A/B` backflip face —
+      // the dirt is the ramp there). Everything else on the prop — the container body the player
+      // runs into and lands on, and the dirt pile on its lid — keeps its body exactly as before.
+      const info = addPropColliders(ctx, object, {
+        model: p.model, pos: p.pos, yawDeg: p.yawDeg, scale: p.scale, skip: placed.skipMats,
+      });
       if (info) props.colliders.push(info);
     }
     props.placement = placement;
     props.flatSkipped = flatPlatesSkipped();
+    props.buriedRampSkipped = buriedRampPartsSkipped();
     props.bodiesAfter = bodyCount(ctx);
     props.ready = true;
     const addedBodies = props.bodiesAfter - props.bodiesBefore;
@@ -1521,7 +1524,7 @@ export function createArena(
       levelHidden: props.levelHidden,
       hiddenByGroup: props.hiddenByGroup,
       seated: props.seated,
-      noCollide: props.noCollide,
+      buriedRampSkipped: props.buriedRampSkipped,
       dressedMaterials: props.dressed,
       flatSkipped: props.flatSkipped,
       bodies: addedBodies,

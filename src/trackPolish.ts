@@ -166,10 +166,14 @@ export interface PlacementResult {
   proud: number;
   box: { min: [number, number, number]; max: [number, number, number] };
   /**
-   * FALSE when the prop must be DRAWN but must not be collided — see `buriedRamp` below. The
-   * arena skips `addPropColliders` for those, so the dirt stays the only surface there.
+   * MATERIALS on this prop whose OWN geometry the level's sculpted dirt has swallowed — the
+   * COLLIDER BUILDER MUST MAKE NO JOLT BODY FOR THESE, and for no others (`rampBurial` below).
+   * Empty for every prop the rule does not fire on.
+   *
+   * It is a per-MATERIAL list, never a per-prop switch: the ATL container box the ramp hangs off
+   * is a real, solid, landable object and keeps its body, and so does the dirt pile on its lid.
    */
-  collide: boolean;
+  skipMats: string[];
   /**
    * How much of the prop's own ramp face the level's sculpted dirt has swallowed, 0..1, measured
    * over its `/ramp/i` material's vertices. -1 when the prop carries no such material (nothing
@@ -179,41 +183,53 @@ export interface PlacementResult {
 }
 
 /**
- * A prop whose own RAMP face the level's sculpted dirt has swallowed is DRAW-ONLY: no collider.
+ * A prop MATERIAL whose own geometry the level's sculpted dirt has swallowed gets NO collider
+ * body — that material only. Never the whole prop.
  *
  * The imported BeamNG Monster Jam levels bury their ramp furniture in the dirt they sculpted in
- * its place, and the level agrees with that: `Trench_Box_Ramp_A/B` is the backflip ramp that hangs
- * off the ATL container box (`ATLTrenchBoxColorA/B.dae` — the `atltrenchboxcolora/b` props on
- * glendale-wf-freestyle / -racing / -custom-skills, atlanta-25-freestyle and atlanta-2025-racing),
- * and in every one of those placements 86-100 % of that ramp's vertices are UNDER the terrain:
- * measured on the shipped data, its top edge sits level with the dirt at the prop's own origin
- * (0.10-0.24 m off, 14 placements) while the box body around it stands 1.1-1.4 m proud of the
- * ramp's crest as a flat-topped, vertical-walled slab.
+ * its place, and the level agrees with that. `ATLTrenchBoxColorA/B.dae` — the
+ * `atltrenchboxcolora/b` props on glendale-wf-freestyle / -racing / -custom-skills,
+ * atlanta-25-freestyle and atlanta-2025-racing (40 placements) — is three materials:
  *
- * That slab is the "misplaced container box" at the backflip ramps: collided, it is a wall across
- * the crest of the dirt kicker the player actually launches from. Measured on
- * glendale-wf-freestyle's backflip ramp at (74.3, -93.0), truck driven at it at 25 mph:
+ *   `TrenchBoxColorB`       the container body        (this is the box you hit and land on)
+ *   `DirtTrenchBoxColorB`   the dirt pile on its lid  (the landing surface)
+ *   `Trench_Box_Ramp_B`     the backflip ramp leaning on the box's +z side (47 deg, 3.27 m wide)
  *
- *   with the box's bodies   launch pitch 64.4 deg, 2.9 s of air, 159 deg of rotation,
- *                           minUpY -0.62 — thrown over backwards, lands on its lid
- *   with the box's bodies   launch pitch 39.7 deg, 1.9 s of air, lands upright at upY 0.88 on
- *   removed (this rule)     the throttle-cut run (1.5 s air), maxY 6.6 m
+ * Measured on the shipped data for glendale-wf-freestyle's two backflip ramps — the ones at
+ * (75.16, -93.15) and (75.13, -163.07), 0.43 m of seat applied — against terrain.json:
  *
- * The dirt kicker under the box is the level's real launch face (its crest is 2.13 m and the box's
- * own ramp top is 2.24 m — the same surface), so the box is drawn exactly where the level put it
- * and simply does not collide. Nothing else about the prop changes: it is not hidden, not moved,
- * and the rest of its materials are unchanged.
+ *   material                vertices above the dirt   convex hull above the dirt
+ *   Trench_Box_Ramp_B            7.3 %                 worst +0.08 / +0.09 m, 1.1-1.5 % of
+ *                                                      cells over 5 cm (it is FLUSH with the dirt)
+ *   TrenchBoxColorB             79.3 %                 +2.59 m (top 3.17 vs a 2.13 m dirt crest:
+ *                                                      1.04 m proud, more where the mound falls
+ *                                                      away — a flat-topped, vertical-walled slab)
+ *   DirtTrenchBoxColorB        100.0 %                 +1.96 m (top 3.47)
+ *
+ * The sculpted dirt IS the ramp: the level painted its yellow/blue decks on the terrain and
+ * filled in the metal piece, so the metal ramp's own body can add nothing the dirt does not
+ * already do — a body there is an INVISIBLE surface over the launch face (the truck launches off
+ * the dirt and lands on something it cannot see). That is the whole of this rule: 86-100 % of
+ * the ramp material's vertices are under the terrain, so the ramp material gets no body.
+ *
+ * The REST of the prop is a real object and keeps its bodies. Skipping the whole prop (what this
+ * rule used to do at 75 % buried) took the container box out of the world with it and the player
+ * drove straight through a shipping container: "the shipping containers or boxes that were on the
+ * backflip ramps are no longer real objects that interact with the truck."
  *
  * The rule is deliberately narrow — it needs BOTH a `/ramp/i` material buried in the dirt AND a
  * `/trench/i` container body on the same prop. That is what separates these boxes from the props
- * that look similar and must keep their collider: the 8-pack ramps (`8pack_blue`, `8packnew`,
- * `miniflip`) also have their `8Pack_Ramps*` material underground, but what stands proud of the
- * dirt there is the tyre stack the truck rides over, and Allegiant's `miniflip` / `trenchbox`
- * (the reference arena, deliberately buried up to 1.96 m) carry no trench+ramp pair at all.
+ * that look similar and must keep every collider they have: the 8-pack ramps (`8pack_blue`,
+ * `8packnew`, `miniflip`) also have their `8Pack_Ramps*` material underground, but what stands
+ * proud of the dirt there is the tyre stack the truck rides over, and Allegiant's `miniflip` /
+ * `trenchbox` (the reference arena, deliberately buried up to 1.96 m) carry no trench+ramp pair
+ * at all. A trench box whose ramp is NOT buried (under BURIED_RAMP) keeps its ramp body too —
+ * measured on the shipped data, atlanta-2025-racing's `atltrenchboxcolora` lands just under the
+ * line (0.75 to two decimals) and keeps all three of its bodies, ramp included.
  */
 const RAMP_PART = /ramp/i;
 const CONTAINER_PART = /trench/i;
-/** Share of a container's ramp material that has to be under the dirt before it stops colliding. */
+/** Share of a ramp MATERIAL's own geometry that has to be under the dirt before it gets no body. */
 const BURIED_RAMP = 0.75;
 /** Vertices measured per ramp mesh (one Glendale trench-box ramp has 2 479; a 600-point subsample
  *  read 0.72-0.74 on the two backflip ramps and missed the very rule this is here to fire). */
@@ -247,7 +263,7 @@ export function polishPropPlacement(
       min: [box.min.x, box.min.y, box.min.z],
       max: [box.max.x, box.max.y, box.max.z],
     },
-    collide: true, rampBuried: -1,
+    skipMats: [], rampBuried: -1,
   };
   if (!Number.isFinite(box.min.x) || !Number.isFinite(box.max.x)) return res;
 
@@ -259,8 +275,6 @@ export function polishPropPlacement(
   res.ground = fp.centre;
   res.proud = box.max.y - fp.centre;
   res.float = box.min.y - fp.min;
-
-  res.rampBuried = buriedRamp(root, grid);
 
   if (opts.levelHidden) {
     // the level hid this placement: it is not part of the level's art, so it is neither drawn
@@ -285,59 +299,77 @@ export function polishPropPlacement(
     res.dropped = drop;
     res.action = 'seated';
   }
-  // How much of the prop's own ramp the dirt has swallowed, measured LAST so it describes the
-  // props's final placement (a seated prop sits lower than the level's own numbers). See
-  // BURIED_RAMP above.
-  res.rampBuried = buriedRamp(root, grid);
-  if (res.rampBuried >= BURIED_RAMP) {
-    // the level sculpted the dirt over this prop's ramp: the dirt IS the ramp there, so the prop
-    // is drawn (it is the level's art, and its box body reads as the container it is) but it must
-    // not collide — a collider would be a wall across the crest of the launch face.
-    res.collide = false;
-  }
+  // Which MATERIALS of the prop the dirt has swallowed, measured LAST so it describes the prop's
+  // final placement (a seated prop sits lower than the level's own numbers). See BURIED_RAMP
+  // above: this is a list of materials the collider builder skips, never a whole-prop switch —
+  // the container box and the dirt pile on its lid keep their bodies and stay real obstacles.
+  const burial = rampBurial(root, grid);
+  res.rampBuried = burial.share;
+  res.skipMats = burial.skip;
   return res;
 }
 
+/** One ramp material's burial against the terrain, and the rule's verdict for it. */
+interface RampBurial {
+  /** Share of the prop's ramp geometry that is under the terrain, 0..1; -1 = nothing measured. */
+  share: number;
+  /** The ramp MATERIAL names whose own share is >= BURIED_RAMP: no body for these, and only these. */
+  skip: string[];
+}
+
 /**
- * Share of the prop's ramp material that lies below the terrain, 0..1 — or -1 when the prop is not
- * a container-with-a-ramp (it needs a `/trench/i` body AND a `/ramp/i` face, see BURIED_RAMP).
- * World-space vertex positions are read off each mesh's own matrixWorld, the same geometry
- * propColliders.ts builds its bodies from. Every vertex of the ramp material is measured (up to
- * RAMP_SAMPLES) — a subsample swings these props by 12 points, which is the difference between
- * the backflip ramp and the two east-bank boxes on Glendale.
+ * Measure a container-with-a-ramp's ramp MATERIAL(S) against the terrain and name the ones the
+ * dirt has swallowed (see BURIED_RAMP above).
+ *
+ * Per material, because that is the granularity the collider is built at: `propColliders.ts`
+ * makes one Jolt body per glTF material, so dropping a buried `/ramp/i` face is a matter of not
+ * building THAT body. World-space vertex positions are read off each mesh's own matrixWorld, the
+ * same geometry propColliders.ts builds its bodies from. Every vertex of the ramp material is
+ * measured (up to RAMP_SAMPLES) — a subsample swings these props by 12 points, which is the
+ * difference between the backflip ramp and the two east-bank boxes on Glendale.
+ *
+ * -1 / [] for anything that is not a container-with-a-ramp: the prop needs BOTH a `/trench/i`
+ * body AND a `/ramp/i` face (see BURIED_RAMP).
  */
-function buriedRamp(root: THREE.Object3D, grid: TerrainGrid): number {
+function rampBurial(root: THREE.Object3D, grid: TerrainGrid): RampBurial {
   let container = false;
   let ramp = false;
-  root.traverse((o: any) => {
-    if (!o.isMesh) return;
-    const mats: THREE.Material[] = Array.isArray(o.material) ? o.material : [o.material];
-    for (const m of mats) {
-      const n = (m && m.name) || '';
-      if (CONTAINER_PART.test(n)) container = true;
-      if (RAMP_PART.test(n)) ramp = true;
-    }
-  });
-  if (!container || !ramp) return -1;
-
-  let under = 0, total = 0;
+  const per = new Map<string, { under: number; total: number }>();
   const v = new THREE.Vector3();
   root.updateMatrixWorld(true);
   root.traverse((o: any) => {
     if (!o.isMesh || !o.geometry) return;
     const mats: THREE.Material[] = Array.isArray(o.material) ? o.material : [o.material];
     const names = mats.map((m) => (m && m.name) || '');
-    if (!names.some((n) => RAMP_PART.test(n))) return;
+    for (const n of names) {
+      if (CONTAINER_PART.test(n)) container = true;
+      if (RAMP_PART.test(n)) ramp = true;
+    }
+    const name = names.find((n) => RAMP_PART.test(n));
+    if (!name) return;                        // not a ramp material: nothing to measure here
     const pos = o.geometry.getAttribute('position');
     if (!pos || !pos.count) return;
+    // three's GLTFLoader builds one Mesh per glTF primitive, so a mesh carries ONE material and
+    // its vertex count is that material's vertex count.
+    const acc = per.get(name) || { under: 0, total: 0 };
+    per.set(name, acc);
     const step = Math.max(1, Math.floor(pos.count / RAMP_SAMPLES));
     for (let i = 0; i < pos.count; i += step) {
       v.fromBufferAttribute(pos as any, i).applyMatrix4(o.matrixWorld);
-      total++;
-      if (v.y <= terrainHeightAt(grid, v.x, v.z) + 0.02) under++;
+      acc.total++;
+      if (v.y <= terrainHeightAt(grid, v.x, v.z) + 0.02) acc.under++;
     }
   });
-  return total ? under / total : -1;
+  if (!container || !ramp || !per.size) return { share: -1, skip: [] };
+
+  let under = 0, total = 0;
+  const skip: string[] = [];
+  for (const [name, acc] of per) {
+    under += acc.under;
+    total += acc.total;
+    if (acc.total > 0 && acc.under / acc.total >= BURIED_RAMP) skip.push(name);
+  }
+  return { share: total ? under / total : -1, skip };
 }
 
 /**

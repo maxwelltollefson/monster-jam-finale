@@ -92,6 +92,11 @@ export interface PropColliderInfo {
   /** Total source triangles across every part. */
   sourceTris: number;
   parts: PropColliderPart[];
+  /**
+   * Materials of this prop that deliberately got NO body (`spec.skip`, see `buriedRampPartsSkipped`).
+   * Empty for every prop where the rule does not fire.
+   */
+  skipped: string[];
   /** Highest world y any collider vertex reaches (the visual top of the prop). */
   topY: number;
   minY: number;
@@ -209,6 +214,17 @@ let flatSkipped = 0;
 /** Flat plates the collider builder has skipped since boot (no body was made for them). */
 export function flatPlatesSkipped(): number { return flatSkipped; }
 
+/**
+ * How many collider parts have been skipped because the level's own sculpted dirt has swallowed
+ * that MATERIAL's geometry (`spec.skip` — the ATL container boxes' buried `Trench_Box_Ramp_A/B`
+ * backflip face, measured in trackPolish.ts BURIED_RAMP). Read by the boot log as
+ * `props.buriedRampSkipped`: it counts PARTS, not props — the props themselves are still placed,
+ * drawn and collided, just without that one body.
+ */
+let buriedSkipped = 0;
+/** Collider parts skipped since boot because their geometry is under the terrain. */
+export function buriedRampPartsSkipped(): number { return buriedSkipped; }
+
 function makeShapeSettings(Jolt: any, kind: PropColliderKind, s: Soup): { settings: any; points: number } | null {
   if (kind === 'trimesh') {
     const verts = new Jolt.VertexList();
@@ -251,11 +267,16 @@ function kindFor(model: string, material: string): PropColliderKind {
  * Builds one Jolt static body per material of a placed prop, straight from the rendered mesh.
  * `root` must already be in the scene and positioned (its matrixWorld is what gets read).
  * Never throws: a shape Jolt rejects is warned about and skipped, so the arena still boots.
+ *
+ * `spec.skip` names MATERIALS of this prop that must get no body (the level's own sculpted dirt
+ * has swallowed them — see `buriedRampPartsSkipped` and trackPolish.ts BURIED_RAMP). It is a
+ * per-material filter: every other material on the same prop is built exactly as before, so a
+ * container box with a buried ramp face is still a solid, landable object.
  */
 export function addPropColliders(
   ctx: PhysicsCtx,
   root: THREE.Object3D,
-  spec: { model: string; pos: [number, number, number]; yawDeg: number; scale: number },
+  spec: { model: string; pos: [number, number, number]; yawDeg: number; scale: number; skip?: string[] },
 ): PropColliderInfo | null {
   const { Jolt, bodyInterface } = ctx;
   let soups: Soup[];
@@ -271,6 +292,10 @@ export function addPropColliders(
   }
 
   const parts: PropColliderPart[] = [];
+  const skipped: string[] = [];
+  // material names are matched case-insensitively (a level's skin table and its compiled shape
+  // disagree on case), like kindFor()
+  const skipSet = new Set((spec.skip || []).map((n) => String(n).toLowerCase()));
   let sourceTris = 0;
   let topY = -Infinity, minY = Infinity;
 
@@ -288,6 +313,13 @@ export function addPropColliders(
     }
     topY = Math.max(topY, max[1]);
     minY = Math.min(minY, min[1]);
+
+    // The level's sculpted dirt has swallowed THIS material (trackPolish.ts BURIED_RAMP: the ATL
+    // container box's Trench_Box_Ramp_A/B face, 80-100 % of it under the terrain, its own convex
+    // hull within 8-12 cm of the dirt). The dirt IS the ramp there, so a body for this material
+    // is an invisible surface over the launch face — no body for it, and only for it: the
+    // container body and the dirt pile on its lid on this same prop still collide.
+    if (skipSet.has(soup.material.toLowerCase())) { buriedSkipped++; skipped.push(soup.material); continue; }
 
     // A plate 1-2 cm thick is a decal, not an obstacle (see FLAT_PLATE_M): no body for it. A prop
     // whose parts are ALL flat returns null, so the caller places the artwork with no collider.
@@ -323,7 +355,7 @@ export function addPropColliders(
   if (!parts.length) return null;
   return {
     model: spec.model, pos: spec.pos, yawDeg: spec.yawDeg, scale: spec.scale,
-    sourceTris, parts, topY, minY,
+    sourceTris, parts, skipped, topY, minY,
   };
 }
 
@@ -332,6 +364,7 @@ export function describePropColliders(info: PropColliderInfo): string {
   const parts = info.parts
     .map((p) => `${p.material}:${p.kind}(${p.sourceTris} tris, ${p.points} pts)`)
     .join(' + ');
+  const skipped = info.skipped.length ? ` [no body: ${info.skipped.join(', ')} — buried in the dirt]` : '';
   return `${info.model} @ (${info.pos[0]}, ${info.pos[1]}, ${info.pos[2]}) yaw ${info.yawDeg} x${info.scale}: `
-    + `${parts} -> y ${info.minY.toFixed(3)}..${info.topY.toFixed(3)}`;
+    + `${parts}${skipped} -> y ${info.minY.toFixed(3)}..${info.topY.toFixed(3)}`;
 }
