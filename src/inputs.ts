@@ -1,4 +1,7 @@
 /** Unified driver input: keyboard, gamepad, touch. Sim-first, input smoothing only on touch/keyboard ramps. */
+import {
+  ACTION_CONTROLS, buttonValue, controlMapStore, readBindingValue,
+} from './controlMap';
 
 export type Action = 'steerMode' | 'camera' | 'reset' | 'start';
 
@@ -81,19 +84,31 @@ export class Inputs {
   private brakeVal = 0;
   private prevHandbrake = 0;
   private listeners: ((a: Action) => void)[] = [];
-  private gpPrev: boolean[] = [];
+  /** Edge state of the four pad ACTIONS, keyed by CONTROL (not by button index) so a remap through
+   *  the mapping screen can never re-fire or swallow an edge. */
+  private gpPrev = new Map<string, boolean>();
 
   constructor(private el: HTMLElement) {
     this.touch = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || navigator.maxTouchPoints > 1;
     window.addEventListener('keydown', (e) => this.onKey(e, true));
     window.addEventListener('keyup', (e) => this.onKey(e, false));
     if (this.touch) this.setupTouch();
+    // Pad presence (see `padActive()` at the bottom of this file): hook the two events, take the
+    // first sample, and announce the initial state on the next tick — the HUD that hides the
+    // on-screen buttons is built later in the boot than this constructor runs.
+    wirePadEvents();
+    notePad(firstPad());
+    try { setTimeout(() => dispatchPadState(padActiveState, padActiveId), 0); } catch { /* ignore */ }
   }
 
   onAction(cb: (a: Action) => void) { this.listeners.push(cb); }
   private emit(a: Action) { this.listeners.forEach((cb) => cb(a)); }
 
   private onKey(e: KeyboardEvent, down: boolean) {
+    // A settings modal (src/controlSettings.ts) owns the keyboard while it is open: its keys must
+    // not fly the truck behind the panel, and the browser's own default (arrow keys in a list,
+    // Space on a focused button) must survive, so this returns before preventDefault.
+    if (driverKeysSuppressed) return;
     const k = e.key.toLowerCase();
     if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
     if (down) {
@@ -159,28 +174,44 @@ export class Inputs {
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     for (const p of pads) {
       if (!p || !p.connected) continue;
-      const ax = p.axes[0] ?? 0;
-      const rt = p.buttons[7]?.value ?? 0;
-      const lt = p.buttons[6]?.value ?? 0;
-      const steer = Math.abs(ax) > 0.08 ? ax : 0;
-      // edge-trigger actions
-      const pressed = (i: number) => !!(p.buttons[i] && p.buttons[i].pressed);
-      const edges: [number, Action][] = [[1, 'steerMode'], [3, 'camera'], [2, 'reset'], [0, 'start']];
-      for (const [i, act] of edges) {
-        const now = pressed(i);
-        if (now && !this.gpPrev[i]) this.emit(act);
-        this.gpPrev[i] = now;
+      // The pad read is driven by the BINDING MAP (src/controlMap.ts): every control below asks
+      // `readBindingValue(p, map.bindings[<control>])`, and with the stock map that is arithmetically
+      // the reader this file has always had — `p.axes[0]` with a 0.08 deadzone, `axes[2]` with 0.18,
+      // buttons 6/7 gated at 0.02, buttons 0..3 on `.pressed`. Nothing else changed.
+      notePad(p);                                  // pad presence (mj-pad-state), see padActive()
+      const m = controlMapStore.get();
+      const b = m.bindings;
+      // ---- steering: a PAIR of bindings on the same axis (default axis 0, − left / + right), so
+      // one stick still drives both ways and a remapped axis keeps working on both. right − left
+      // is exactly the old `|ax| > 0.08 ? ax : 0`.
+      const steer = readBindingValue(p, b.steerRight) - readBindingValue(p, b.steerLeft);
+      // ---- edge-triggered actions (camera / reset / steer mode / start): the same four actions on
+      // the same default buttons (Y / X / B / A), but read through their bindings so a remap moves
+      // them and the edge is tracked per CONTROL.
+      for (const c of ACTION_CONTROLS) {
+        const now = readBindingValue(p, b[c.id]) > 0.5;
+        if (now && this.gpPrev.get(c.id) !== true) this.emit(c.action as Action);
+        this.gpPrev.set(c.id, now);
       }
-      const fwd = (rt > 0.02 ? rt : 0) - (lt > 0.02 ? lt : 0);
+      // ---- throttle / brake: analog (RT/LT by default, a wheel's pedal axis once remapped). The
+      // binding's own deadzone gates each side, which is the old `(rt > 0.02 ? rt : 0) - (lt > 0.02
+      // ? lt : 0)`.
+      const fwd = readBindingValue(p, b.throttle) - readBindingValue(p, b.brakeReverse);
       // RIGHT STICK = the REAR axle's own steer, independent of the left stick: push it right and
       // the rear wheels point right while the fronts stay where the left stick has them (rear-only
       // steering, or a crab walk when the two sticks disagree). Standard XInput mapping: axes[0/1]
       // left stick, axes[2/3] right stick. Deadzone 0.18 so a resting stick never adds rear lock.
-      const rxRaw = p.axes[2] ?? 0;
-      const rear = Math.abs(rxRaw) > 0.18 ? rxRaw : 0;
-      const brake = (p.buttons[0]?.pressed ? 0.0 : 0) || 0;
-      return { forward: fwd, right: steer, brake, handbrake: p.buttons[0]?.pressed ? 1 : 0, rearSteer: rear };
+      // REAR STEER INVERT (the mapping screen's flip) negates this ONE result — the same sign flip
+      // a binding's own INVERT does — and nothing else: the keyboard A/D quick turn below is not a
+      // pad read and never passes through here.
+      let rear = readBindingValue(p, b.rearSteerRight) - readBindingValue(p, b.rearSteerLeft);
+      if (m.rearSteerInvert) rear = -rear;
+      const handbrake = readBindingValue(p, b.handbrake) > 0.5 ? 1 : 0;
+      const brake = 0;
+      return { forward: fwd, right: steer, brake, handbrake, rearSteer: rear };
     }
+    // No pad at all: keep the presence flag honest (a pad unplugged between frames flips here too).
+    notePad(null);
     return null;
   }
 
@@ -188,6 +219,9 @@ export class Inputs {
   sample(dt: number): DriveInput {
     // ---- target steering ----
     const k = this.keys;
+    // While a settings modal holds the keyboard nothing held there may reach the truck: drop the
+    // set so no key is left stuck down when the modal closes (the pad still drives — see onKey).
+    if (driverKeysSuppressed) k.clear();
     let steerTarget = 0;
     // Desktop layout: LEFT/RIGHT ARROWS steer the front axle. A/D drive the REAR axle's own steer,
     // independently of the fronts (rearSteer below is the rear wheels' physical direction, +1 =
@@ -291,4 +325,147 @@ export class Inputs {
   private reverseLockWall = 0;
   /** True on the step after a lock-up window, so the brakes can let go at once. */
   private wasLocked = false;
+
+  /** Pad presence for this instance (`__MJ.inputs.padActive()`), same answer as the module export. */
+  padActive(): boolean { return padActive(); }
 }
+
+// ------------------------------------------------------------------------------------------------
+// PAD PRESENCE — "if I Bluetooth a connection to a controller on mobile or iPhone I want the
+// onscreen button to not show up." (user)
+//
+// The on-screen touch controls listen for `mj-pad-state` on window and/or poll `padActive()`.
+//
+// THE RULE: a pad is ACTIVE while at least one gamepad is connected AND IT HAS ACTUALLY PRODUCED
+// INPUT within the last PAD_IDLE_MS (10 s). "Produced input" means any button or axis value moved
+// by more than PAD_MOVE_EPS (0.05) since the PREVIOUS sample. Two consequences, both deliberate:
+//   * a controller that is merely PAIRED and lying on the seat (the phone case: Bluetooth menu,
+//     then nothing) leaves the touch controls exactly where they are, and the first press or stick
+//     movement takes them away — which is the moment the driver has switched to the pad;
+//   * a wheel whose pedals REST at ±1.0 is not "producing input" either, because movement is
+//     measured against the previous sample and never against zero. A resting end-stop cannot fake
+//     activity the way an `|axis| > 0.02` test would.
+//
+// `navigator.getGamepads()` is polled on every physics step (the array can go stale and the two
+// events alone miss a pad that is already connected when the page boots); the events are hooked
+// for the instant answer, and every FLIP of the state dispatches on window:
+//     window.dispatchEvent(new CustomEvent('mj-pad-state', { detail: { active, id } }))
+// once on boot with the initial value too, so a page loaded with a pad already in use settles
+// without waiting for a change.
+// ------------------------------------------------------------------------------------------------
+
+/** A connected pad that has been quiet for longer than this stops counting as in use. */
+const PAD_IDLE_MS = 10000;
+/** How far a button/axis must move between samples to count as input. */
+const PAD_MOVE_EPS = 0.05;
+
+/**
+ * True while a settings modal (the controller mapping screen, src/controlSettings.ts) is open: the
+ * keyboard belongs to the panel then, so this file ignores it (no `preventDefault`, no key set, no
+ * A/D quick turn, no R/C/T actions). The PAD keeps being read — the mapping screen shows a live
+ * button/axis read-out and captures presses.
+ */
+let driverKeysSuppressed = false;
+export function suppressDriverKeys(on: boolean): void { driverKeysSuppressed = on === true; }
+export function driverKeysAreSuppressed(): boolean { return driverKeysSuppressed; }
+
+let padActiveState = false;
+let padActiveId = '';
+/** performance.now() of the last real movement; −1 = this pad has not moved yet. */
+let padLastInputAt = -1;
+let padPrevId = '';
+const padPrevB: number[] = [];
+const padPrevA: number[] = [];
+let padWired = false;
+
+function nowMs(): number {
+  return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+}
+
+/** The first connected gamepad right now, or null. Polls: the array can be stale. */
+function firstPad(): Gamepad | null {
+  if (typeof navigator === 'undefined' || !navigator.getGamepads) return null;
+  let pads: any;
+  try { pads = navigator.getGamepads(); } catch { return null; }
+  if (!pads) return null;
+  for (const p of pads) { if (p && p.connected) return p as Gamepad; }
+  return null;
+}
+
+function dispatchPadState(active: boolean, id: string): void {
+  try {
+    if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
+    window.dispatchEvent(new CustomEvent('mj-pad-state', { detail: { active, id } }));
+  } catch { /* CustomEvent unavailable (a node shim) — the polled answer still works */ }
+}
+
+function updatePadActive(active: boolean, id: string): void {
+  if (active === padActiveState) { padActiveId = id; return; }
+  padActiveState = active;
+  padActiveId = id;
+  dispatchPadState(active, id);
+}
+
+function wirePadEvents(): void {
+  if (padWired || typeof window === 'undefined') return;
+  padWired = true;
+  try {
+    window.addEventListener('gamepadconnected', () => { notePad(firstPad()); });
+    window.addEventListener('gamepaddisconnected', () => { notePad(firstPad()); });
+  } catch { /* ignore */ }
+}
+
+/**
+ * Fold one pad sample into the presence state. Allocation-free (the previous values live in two
+ * reused arrays) because this runs on every physics step.
+ */
+function notePad(p: Gamepad | null): void {
+  const t = nowMs();
+  if (!p) {
+    padPrevId = '';
+    padPrevB.length = 0;
+    padPrevA.length = 0;
+    padLastInputAt = -1;
+    updatePadActive(false, '');
+    return;
+  }
+  const id = p.id || 'Gamepad';
+  // A device we have not seen before: adopt its current pose as the baseline, so simply plugging a
+  // pad in (or a pedal resting at an end stop) is not mistaken for a press.
+  const fresh = id !== padPrevId;
+  if (fresh) { padPrevId = id; padPrevB.length = 0; padPrevA.length = 0; }
+  let d = 0;
+  const nb = p.buttons ? p.buttons.length : 0;
+  for (let i = 0; i < nb; i++) {
+    const v = buttonValue(p, i);
+    const prev = padPrevB[i];
+    if (!fresh && prev !== undefined) { const dd = Math.abs(v - prev); if (dd > d) d = dd; }
+    padPrevB[i] = v;
+  }
+  const na = p.axes ? p.axes.length : 0;
+  for (let i = 0; i < na; i++) {
+    const raw = p.axes[i];
+    const v = (typeof raw === 'number' && Number.isFinite(raw)) ? raw : 0;
+    const prev = padPrevA[i];
+    if (!fresh && prev !== undefined) { const dd = Math.abs(v - prev); if (dd > d) d = dd; }
+    padPrevA[i] = v;
+  }
+  padPrevB.length = nb;
+  padPrevA.length = na;
+  if (d > PAD_MOVE_EPS) padLastInputAt = t;
+  const active = padLastInputAt >= 0 && (t - padLastInputAt) <= PAD_IDLE_MS;
+  updatePadActive(active, active ? id : '');
+}
+
+/**
+ * Is a controller in use right now? Polls `navigator.getGamepads()` and folds the sample into the
+ * presence state, so calling this is always up to date and the `mj-pad-state` event stays in step.
+ * Rule: connected AND has produced input within the last 10 s (see the block comment above).
+ */
+export function padActive(): boolean {
+  notePad(firstPad());
+  return padActiveState;
+}
+
+/** The id of the pad the last flip referred to ('' when inactive). */
+export function activePadId(): string { return padActiveId; }

@@ -4,6 +4,8 @@ import {
   SKILL_ATTEMPTS, SKILL_SETTLE, SKILL_COMPLETE, maneuverName,
 } from './game';
 import { installMenuChrome, refreshMenuChrome } from './menuUi';
+import { installShiftControls } from './shift';
+import { padActive } from './inputs';
 import { peek as careerPeek, SAVE_KEY as CAREER_SAVE_KEY } from './career';
 import {
   LevelLock, SWITCH_TO_FREESTYLE_LABEL, TrackIndexRow, consumeFreeArm, levelLockFor, loadTrackIndex,
@@ -179,6 +181,11 @@ export class Ui {
   private race = false;
   private names: string[] = ['', '', '', ''];
 
+  // controller presence (see `wirePadHiding`): body.mj-pad hides the on-screen touch controls
+  private padWired = false;
+  private padOn = false;
+  private padPoll: any = null;
+
   // chassis panel element cache (filled on first setChassis call)
   private chCached = false;
   private chBars: (HTMLElement | null)[] = [null, null, null, null];
@@ -222,6 +229,10 @@ export class Ui {
   constructor(private hooks: UiHooks) {
     ensureScorecardCss();
     installMenuChrome();
+    // MANUAL gearbox: mount the in-run shifter (the gear badge + UP/DOWN pair) and the menu's
+    // AUTO / MANUAL row. Nothing of it is visible unless the setting is MANUAL (body.mj-manual).
+    installShiftControls();
+    this.wirePadHiding();
     // the shipped sub-labels, captured before any lock can rewrite them
     for (const id of ['modeEvent', 'modePractice', 'modeRace']) {
       const i = $(id)?.querySelector('i');
@@ -241,6 +252,46 @@ export class Ui {
     // boot because the index happened to fail. Where it is APPLIED waits for the layout lock.
     this.freeArmPending = consumeFreeArm();
     this.askIndexOnce();          // the layout lock needs the tracks index (cached, no extra fetch)
+  }
+
+  /**
+   * CONTROLLER PRESENCE — "if I Bluetooth a connection to a controller on mobile or iPhone I want
+   * the onscreen button to not show up." (user)
+   *
+   * `src/inputs.ts` owns the detection: `padActive()` is true while a gamepad is CONNECTED AND HAS
+   * PRODUCED INPUT within the last 10 s (a pad merely paired and lying on the seat does not take
+   * the controls away), and it dispatches `mj-pad-state` on window on every flip plus once at boot.
+   * This method only mirrors that into `body.mj-pad`, which is what index.html's CSS uses to hide
+   * `#touch` (steering pad, GAS, BRAKE, the 4WS pill, the touch CAM toggle) and the two manual
+   * shift buttons. The gear BADGE stays — the player must still be able to read the gear — and
+   * so does everything that is not a touch control (menu, mute, HUD panels).
+   *
+   * Belt and braces, because an iPhone with a Bluetooth pad is exactly the case where the first
+   * signal can be missed: the event is hooked, `padActive()` is read once at boot (a page loaded
+   * with the pad already in use starts with the controls hidden), and a light 500 ms poll catches
+   * a flip that arrived before this listener existed.
+   */
+  private wirePadHiding(): void {
+    if (this.padWired) return;
+    this.padWired = true;
+    const apply = (on: boolean): void => {
+      const want = on === true;
+      if (want === this.padOn && document.body.classList.contains('mj-pad') === want) return;
+      this.padOn = want;
+      document.body.classList.toggle('mj-pad', want);
+    };
+    try {
+      window.addEventListener('mj-pad-state', (e: Event) => {
+        const d = (e as CustomEvent<{ active?: boolean }>).detail;
+        apply(!!(d && d.active));
+      });
+    } catch { /* no window: the poll below still runs */ }
+    try { apply(padActive()); } catch { /* ignore */ }
+    try {
+      this.padPoll = setInterval(() => {
+        try { apply(padActive()); } catch { /* never let a pad poll break the HUD */ }
+      }, 500);
+    } catch { /* no timers */ }
   }
 
   /**

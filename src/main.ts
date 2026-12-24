@@ -27,9 +27,10 @@ import { getSelectedTruckId, onTruckChange, setSelectedTruckOverride } from './t
 import { loadCarModels, setWreckMerge, wrecksMerged } from './crush';
 import {
   createTruck, TRUCK, Truck, TruckTelemetry, SteerMode, readBodyTransform, applyInterpolatedTransform, latchPrevTransform,
-  SPAWN_RIDE_DROP, setTruckStepDt, uprightSpawnPose, truckUpY, upYOfQuat,
+  SPAWN_RIDE_DROP, setTruckStepDt, uprightSpawnPose, truckUpY, upYOfQuat, setPlayerTruck,
 } from './truck';
 import { Inputs, DriveInput } from './inputs';
+import './controlSettings';   // mounts the CONTROLS tab + the controller mapping screen (self-booting)
 import {
   Game, TruckSnapshot, judgeRun, QUALIFY_TIME,
   ROLLOVER_UP_Y, ROLLOVER_SPEED, ROLLOVER_SPIN, ROLLOVER_HOLD,
@@ -938,6 +939,7 @@ vec3 mjFinite3( vec3 c ) {
   // resetTruck() returns it to; the hard-coded (0, -14) fallback in truck.ts sat on the south
   // approach slope, where the rear axle hangs down the grade and the truck rolls away on its own.
   const truck = createTruck(scene, ctx, mats, undefined, { spawn: arena.spawn });
+  setPlayerTruck(truck);        // the manual gearbox is the PLAYER's: the AI keeps the automatic box
 
   // ---------- mechanical wear & failure (src/damage.ts) ----------
   // One model, one reused snapshot struct, stepped once per fixed physics step from afterStep()
@@ -2995,7 +2997,7 @@ vec3 mjFinite3( vec3 c ) {
     if (hudLast.spd !== v && (el = hudEl('spd'))) { hudLast.spd = v; el.textContent = v; }
     v = tel.rpm.toFixed(0);
     if (hudLast.rpm !== v && (el = hudEl('rpm'))) { hudLast.rpm = v; el.textContent = v; }
-    v = String(tel.gear);
+    v = tel.gear < 0 ? 'R' : tel.gear === 0 ? 'N' : String(tel.gear);
     if (hudLast.gear !== v && (el = hudEl('gear'))) { hudLast.gear = v; el.textContent = v; }
     // The rpm bar is a COMPOSITED update, not a layout one: index.html styles `.bar > i` at
     // width 0 %, and rewriting style.width every tick invalidated layout for the HUD row. The

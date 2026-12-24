@@ -6,6 +6,7 @@ import { Materials } from './assets';
 import { tryHeroBody } from './heroModel';
 import { buildChassisDetail } from './chassisDetail';
 import type { TruckDamageHooks, DamageInput } from './damage';
+import { shiftAdoptGear, shiftGear, shiftIsManual, shiftNoteShifting, shiftNoteSpeed } from './shift';
 
 /** Real Son-uva Digger figures (see SPEC): 66x43 tires, 12,000 lb, 4-link, blown methanol big block. */
 export const TRUCK = {
@@ -183,6 +184,23 @@ const IDLE_BRAKE_PEDAL = 0.02;
 const THROTTLE_LEAD = 5;
 /** Last pedal value drive() saw, for the lead above. One driven truck, one value. */
 let prevPedal = 0;
+
+// ------------------------------------------------------------------ manual gearbox ----
+/**
+ * WHICH TRUCK THE MANUAL GEARBOX BELONGS TO (src/shift.ts owns the setting and the gear).
+ *
+ * The player's truck is the one main.ts builds at boot (`createTruck(...)` — racing.ts builds the
+ * AI truck much later, when a race starts), so the FIRST truck created is the driver's and the
+ * manual gearbox is applied to that one only. The AI truck keeps the automatic box whatever the
+ * setting says: `drive()` checks `truck === playerTruck` before it touches the transmission.
+ *
+ * If main.ts ever wants to say so explicitly instead of relying on the creation order, the one
+ * line it needs is `setPlayerTruck(truck)` (same as the boot call below) in place of the
+ * auto-registration in createTruck().
+ */
+let playerTruck: Truck | null = null;
+/** Point the manual gearbox at a specific truck (defaults to the first one built). */
+export function setPlayerTruck(t: Truck | null): void { playerTruck = t; }
 
 // ------------------------------------------------------------------ engine ----
 //
@@ -2565,6 +2583,22 @@ export function createTruck(
   /** True while the crank is decoupled from the wheels (latched on a lift, cleared on re-coupling). */
   let converterOpen = false;
 
+  // ---------- MANUAL GEARBOX state (src/shift.ts owns the setting, the gate and the shifter) ----
+  // The box's mode is switched in drive(): Manual/DOWN_BLOCK/UP_BLOCK while the setting is on, the
+  // automatic schedule otherwise. All four are per-truck, so the AI truck (racing.ts) can never be
+  // dragged into the player's manual gear.
+  /** True while THIS truck is running the manual box (player truck AND the setting on). */
+  let manualOn = false;
+  /** The gear currently written into the box (-1 reverse, 0 neutral, 1, 2). */
+  let manualGear: number = 1;
+  /** Seconds of zero-clutch dead time left on the shift in progress. */
+  let manualShiftT = 0;
+  /** Seconds of clutch RELEASE left after that dead time, and its full length (the ramp's divisor). */
+  let manualReleaseT = 0;
+  let manualReleaseDur = CLUTCH_RELEASE_TIME;
+  /** The clutch friction written into the box this step (0 = drive disconnected). */
+  let manualFriction = 1;
+
   /**
    * Push the damage levers onto the live vehicle. Writes only what changed, so a healthy truck
    * costs a handful of comparisons per step and the model is free when the player turns damage off.
@@ -3319,6 +3353,92 @@ export function createTruck(
     },
 
     drive(forward, right, brake, handbrake) {
+      // ============================================================================================
+      // MANUAL TRANSMISSION (src/shift.ts owns the setting, the gear gate and the shifter UI)
+      // ============================================================================================
+      // WHAT THIS DOES. In MANUAL the Jolt box is put in ETransmissionMode::Manual and the gear is
+      // written straight into it with `transmission.Set(gear, clutchFriction)` every step — the
+      // mode in which Jolt's own VehicleTransmission::Update() does NOTHING (no rpm up shift, no
+      // road-speed down shift, no drop to neutral at a crawl). So the box HOLDS the gear the player
+      // picked: 2nd from a standstill lugs, 1st sits on the rev limiter and never changes up.
+      //
+      // THE SHIFT DEAD TIME IS THE AUTOMATIC BOX'S OWN: manualShiftT counts GEAR_SWITCH_TIME of
+      // clutch friction 0 (exactly what Jolt sets during its own `mGearSwitchTimeLeft`, and what
+      // makes the auto 1->2 cost 0.07 s), then manualReleaseT ramps the friction 0 -> 1 over
+      // CLUTCH_RELEASE_TIME (Jolt's own `mClutchFriction = 1 - mClutchReleaseTimeLeft /
+      // mClutchReleaseTime`). Both are scaled by damage.shiftScale exactly as the auto box's are,
+      // and a shift OUT of neutral has no dead time — `mGearSwitchTimeLeft = old_gear != 0 ?
+      // mSwitchTime : 0` in Jolt — only the release ramp. Nothing new was tuned: the same two
+      // constants, the same mechanism, the same dead time.
+      //
+      // REVERSE is a real selectable gear: the box's own mReverseGearRatios entry (-1.82), the
+      // ratio the automatic truck has always driven in reverse. The pedal stays POSITIVE — Jolt
+      // feeds the engine `abs(mForwardInput)` and takes the direction from the ratio's sign, so
+      // gas in reverse backs the truck up. That is why a NEGATIVE pedal has to become the brake
+      // here (see the pedal note below): left alone, holding S in 1st would be read as abs(1) and
+      // drive the truck FORWARD off the brake button.
+      //
+      // ONLY THE PLAYER'S TRUCK. `playerTruck` is the first truck createTruck() builds (main.ts at
+      // boot); the AI truck in src/racing.ts is created later and keeps the automatic box.
+      const manualTarget = truck === playerTruck && shiftIsManual();
+      if (manualTarget !== manualOn) {
+        manualOn = manualTarget;
+        if (transmission) {
+          if (manualOn) {
+            // ADOPT the gear the automatic box is in, so flipping the setting mid-drive cannot
+            // slam 1st at 40 mph. The auto box sits in neutral at a crawl; shiftAdoptGear() turns
+            // that into 1st, which is where a manual truck starts anyway.
+            shiftAdoptGear(transmission.GetCurrentGear());
+            manualGear = shiftGear();
+            manualShiftT = 0; manualReleaseT = 0; manualFriction = 1;
+            transmission.Set(manualGear, 1);
+          } else {
+            // BACK TO THE AUTOMATIC BOX: hand the gear back and force the road-speed schedule to
+            // be rewritten on the next step (both thresholds compare against the last value
+            // pushed, and NaN never equals itself).
+            shiftDownSet = NaN; shiftUpSet = NaN;
+          }
+          transmission.mMode = manualOn ? Jolt.ETransmissionMode_Manual : Jolt.ETransmissionMode_Auto;
+        }
+      }
+      if (manualOn && transmission) {
+        const want = shiftGear();
+        if (want !== manualGear) {
+          // A SHIFT: dead time, then the release ramp (Jolt's own two ramps, see the note above).
+          const from = manualGear;
+          manualGear = want;
+          const scale = Math.max(1, damage.shiftScale);
+          manualShiftT = from !== 0 ? GEAR_SWITCH_TIME * scale : 0;
+          manualReleaseDur = CLUTCH_RELEASE_TIME * scale;
+          manualReleaseT = manualReleaseDur;
+          manualFriction = 0;
+        } else if (manualShiftT > 0) {
+          manualShiftT = Math.max(0, manualShiftT - SUSP_STEP_DT);
+          manualFriction = 0;
+        } else if (manualReleaseT > 0) {
+          manualReleaseT = Math.max(0, manualReleaseT - SUSP_STEP_DT);
+          manualFriction = 1 - manualReleaseT / manualReleaseDur;
+        } else {
+          manualFriction = 1;
+        }
+        transmission.Set(manualGear, manualFriction);
+        // the HUD badge's dead-time blink, and NOTHING is a no-op when no gear is moving
+        shiftNoteShifting(manualShiftT > 0 || manualReleaseT > 0);
+      }
+      if (manualOn) {
+        // Signed road speed down the body's own +Z, the input the reverse gate in src/shift.ts
+        // uses: R is refused while the truck is still rolling forward faster than 3 mph, and
+        // 1st/2nd are refused while it is rolling backwards faster than that.
+        const gv = body.GetLinearVelocity();
+        const gq = body.GetRotation();
+        const gqx = gq.GetX(), gqy = gq.GetY(), gqz = gq.GetZ(), gqw = gq.GetW();
+        const gfx = 2 * (gqx * gqz + gqw * gqy);
+        const gfy = 2 * (gqy * gqz - gqw * gqx);
+        const gfz = 1 - 2 * (gqx * gqx + gqy * gqy);
+        shiftNoteSpeed((gv.GetX() * gfx + gv.GetY() * gfy + gv.GetZ() * gfz) * 2.2369363);
+      }
+      // ======================= end of the manual gearbox's mode/gear handling =====================
+
       // What the driver is asking for, latched for the rollover assist (it stands down while the
       // pedals are being worked — a truck on its side is being saved, not parked).
       truck.lastInput.forward = forward;
@@ -3337,6 +3457,18 @@ export function createTruck(
       // held the brakes and rolled forwards: reverse never engaged. Snapping a pedal this small to
       // exactly 0 lets the box drop to neutral, the truck actually stops, and reverse comes in.
       if (Math.abs(forward) < IDLE_BRAKE_PEDAL) forward = 0;
+      // MANUAL: A NEGATIVE PEDAL IS THE BRAKE, NEVER A REVERSE THROTTLE. Jolt's controller feeds
+      // the engine `abs(mForwardInput)` and takes the direction from the transmission ratio's
+      // sign (WheeledVehicleController::PostCollide), so with the manual box holding 1st a
+      // negative pedal would be full throttle FORWARD — the S key and the touch BRAKE button
+      // would accelerate. Reverse is selected with the shifter in manual (src/shift.ts), so the
+      // pedal's -1 is folded into the brake instead, which is what those two buttons mean here.
+      // (The automatic reverse throw in src/inputs.ts is untouched; this branch only exists while
+      // the manual box is on, so the automatic truck below is byte-for-byte the old code.)
+      if (manualOn && forward < -IDLE_BRAKE_PEDAL) {
+        brake = Math.max(brake, Math.min(1, -forward));
+        forward = 0;
+      }
       // Idle brake (see IDLE_BRAKE_* above): with nobody on the pedals and the truck crawling, a
       // small brake floor stops it creeping down a grade. Nothing above 1 m/s is touched.
       if (brake < IDLE_BRAKE_INPUT && handbrake < IDLE_BRAKE_INPUT && Math.abs(forward) < IDLE_BRAKE_PEDAL) {
@@ -3873,6 +4005,10 @@ export function createTruck(
   void tryHeroBody(root, shellGroup);
   truck.prevPos.copy(root.position);
   truck.setSteerMode('FWD');
+  // THE MANUAL GEARBOX BELONGS TO THE DRIVER'S TRUCK: main.ts builds it at boot, before anything
+  // else calls createTruck() (racing.ts builds the AI truck when a race starts), so the first one
+  // is the player's. See the manual-gearbox note in drive().
+  if (!playerTruck) playerTruck = truck;
   return truck;
 }
 

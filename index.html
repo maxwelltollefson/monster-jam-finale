@@ -136,6 +136,13 @@
   /* ---------- touch controls ---------- */
   #touch { position: fixed; inset: 0; z-index: 20; display: none; }
   #touch.on { display: block; }
+  /* A CONTROLLER IS DRIVING (body.mj-pad, set by src/ui.ts from inputs.padActive()): every
+     on-screen touch control goes — the steering pad, GAS/BRAKE, the 4WS pill and the CAM toggle.
+     `display: none` + `pointer-events: none`, so there is no ghost hit area left behind, and it
+     costs no layout (everything inside #touch is absolutely positioned over the canvas). The mute
+     button and the HUD panels stay (chrome, not a touch-only control); the manual gear badge stays
+     (the player must still be able to read the gear) — only its two buttons hide, see #shiftDock. */
+  body.mj-pad #touch { display: none; pointer-events: none; }
   #steerPad { position: absolute; left: calc(14px + var(--safe-l)); bottom: calc(90px + var(--safe-b));
     width: 190px; height: 190px; border-radius: 50%; background: rgba(255,255,255,.07);
     border: 2px solid rgba(255,255,255,.22); touch-action: none; }
@@ -161,6 +168,64 @@
     border: 2px solid rgba(255,255,255,.28); display: flex; align-items: center; justify-content: center;
     gap: 4px; font-weight: 800; font-size: 12px; letter-spacing: 1px; touch-action: none; }
   #camBtn b { font-size: 15px; line-height: 1; }
+
+  /* ---------- MANUAL TRANSMISSION dock (src/shift.ts) ----------
+     OFF unless the gearbox setting is MANUAL: `body.mj-manual` is the only thing that ever gives
+     #shiftDock a display value, so with the setting off (the default) nothing here exists on
+     screen — same pixels, same layout, same DOM as before.
+     ON it is ONE compact row: the GEAR BADGE plus an UP/DOWN pair, 52 px tall, 46+ px targets.
+     It lives OUTSIDE #touch so the badge is still there on a desktop (keyboard shifting) and on a
+     phone with a controller connected, where the two BUTTONS are hidden (body.mj-pad) but the gear
+     the player is in must still be readable. The badge is the FIRST child and the row is anchored
+     on the badge's side (portrait: left; landscape: right + row-reverse), so hiding the buttons
+     cannot move it.
+     PLACEMENT (measured, 390x844 / 844x390 / 320x568 / 768x1024+1024x768):
+       portrait   left of the steering pad's top edge, x 14-194, y above the pad — clear of #drive
+                  (bottom-left), #chassis (top-left) and the pedals (right column);
+       short landscape (<=560 px tall)  bottom, in the empty band between the steering pad and the
+                  BRAKE pedal (the left thumb's own side, so the right thumb stays on the gas). */
+  #shiftDock { position: fixed; z-index: 21; display: none; pointer-events: none;
+    left: calc(14px + var(--safe-l)); bottom: calc(296px + var(--safe-b));
+    gap: 6px; align-items: center; flex-direction: row; }
+  body.mj-manual #shiftDock { display: flex; }
+  body.mj-menu-open #shiftDock { visibility: hidden; }
+  /* a controller is driving: the on-screen shifters go, the gear badge stays */
+  body.mj-pad .shiftBtn { display: none; }
+  #gearBadge { width: 52px; height: 52px; border-radius: 12px; display: flex; align-items: center;
+    justify-content: center; font-weight: 900; font-size: 26px; line-height: 1; letter-spacing: 0;
+    background: rgba(8,10,14,.62); border: 2px solid rgba(255,255,255,.34); color: #fff;
+    font-variant-numeric: tabular-nums; pointer-events: none; }
+  #gearBadge.rev { background: rgba(255,90,70,.34); border-color: rgba(255,120,100,.75); }
+  #gearBadge.neut { background: rgba(255,212,0,.22); border-color: rgba(255,212,0,.6); }
+  #gearBadge.shift { animation: gearShift .11s steps(2, end) infinite; }
+  @keyframes gearShift { from { opacity: 1; } to { opacity: .45; } }
+  #gearBadge.deny { border-color: #ff3b30; color: #ff8d8d;
+    animation: gearDeny .14s steps(2, end) 2; }
+  @keyframes gearDeny { from { background: rgba(255,59,48,.55); } to { background: rgba(8,10,14,.62); } }
+  .shiftBtn { width: 58px; height: 52px; border-radius: 12px; display: flex; align-items: center;
+    justify-content: center; font-size: 17px; line-height: 1; touch-action: none;
+    background: rgba(255,255,255,.10); border: 2px solid rgba(255,255,255,.28); color: #fff;
+    pointer-events: auto; -webkit-user-select: none; user-select: none; }
+  .shiftBtn.down { background: rgba(255,180,60,.45); }
+  .shiftBtn.atEnd { opacity: .38; }
+  @media (prefers-reduced-motion: reduce) {
+    #gearBadge.shift, #gearBadge.deny { animation: none; }
+  }
+  @media (orientation: landscape) and (max-height: 560px) {
+    /* right next to the steering pad, in the band between it and the BRAKE pedal; row-reverse so
+       the GEAR BADGE (first child) sits at the anchored right edge and never moves when the two
+       buttons are hidden for a controller. */
+    #shiftDock { left: auto; right: calc(148px + var(--safe-r)); bottom: calc(20px + var(--safe-b));
+      flex-direction: row-reverse; }
+  }
+  /* very narrow portrait (320 px phones): the row shrinks to 3 x 46 px, which keeps it out of the
+     GAS pedal's left edge (measured at 320x568: the full-size row reached x 194 against the pedal's
+     186; this one ends at x 160). 46 px is the target floor, not a compromise on it. */
+  @media (max-width: 380px) {
+    #shiftDock { gap: 4px; }
+    #gearBadge { width: 46px; height: 46px; font-size: 22px; }
+    .shiftBtn { width: 46px; height: 46px; font-size: 15px; }
+  }
 
   /* Master mute: lives OUTSIDE #touch so it is there on desktop and on phones, top-left where
      nothing else sits (CAM is nudged right to make room for it). 46 px, >= 44 px target. */
@@ -331,6 +396,9 @@
   .mjSec { margin: 0; font-size: 10px; font-weight: 800; letter-spacing: .2em;
     text-transform: uppercase; color: var(--mj-txt3); }
   .mjSeg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  /* TRANSMISSION (src/shift.ts): the AUTO / MANUAL setting row under the mode control — the same
+     pills, two columns instead of three. AUTO is the game as it always was. */
+  .mjTransSeg { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* the mode pills keep their ids and their .on/.off classes (src/ui.ts toggles them) */
   #menu .pill { display: flex; flex-direction: column; align-items: center; justify-content: center;
     gap: 1px; min-height: clamp(46px, 7vh, 58px); padding: 6px 6px; border-radius: 11px;
@@ -1161,6 +1229,19 @@
            the menu offers this instead (src/ui.ts → tracks.switchToFreestyleLayout; hidden on every
            freestyle layout, i.e. the shipped default) -->
       <button id="layoutSwitch" class="mjSwitch" type="button" hidden>SWITCH TO FREESTYLE LAYOUT</button>
+      <!-- TRANSMISSION (src/shift.ts): AUTO is the game as it has always been — the box shifts
+           itself and no shift control appears in the run. MANUAL hands the gears to the player: a
+           compact UP/DOWN pair and the gear badge appear in the run, and R is selectable. The
+           choice is remembered (localStorage `mj-shift-v1`). -->
+      <span class="mjSec" id="transLbl">Transmission</span>
+      <div class="mjSeg mjTransSeg" id="transSeg" role="group" aria-labelledby="transLbl">
+        <button id="transAuto" class="pill on" type="button" aria-pressed="true">
+          <b>AUTO</b><i>shifts itself</i>
+        </button>
+        <button id="transManual" class="pill" type="button" aria-pressed="false">
+          <b>MANUAL</b><i>you shift</i>
+        </button>
+      </div>
     </section>
 
     <!-- SECONDARY: everything that is not "start the run", one tile each -->
@@ -1287,6 +1368,16 @@
 </div>
 
 <div id="muteBtn" role="button" aria-label="Mute sound" aria-pressed="false">&#128266;</div>
+
+<!-- MANUAL TRANSMISSION dock (src/shift.ts). display:none unless body.mj-manual (the gearbox
+     setting is MANUAL), so with the setting off this is invisible and inert: the screen is exactly
+     what it was. Order matters — the GEAR BADGE is first so it stays put at the anchored edge when
+     the two shift buttons are hidden for a connected controller (body.mj-pad). -->
+<div id="shiftDock">
+  <div id="gearBadge" role="status" aria-label="Gear">1</div>
+  <div class="shiftBtn" id="shiftDown" role="button" aria-label="Shift down">&#9660;</div>
+  <div class="shiftBtn" id="shiftUp" role="button" aria-label="Shift up">&#9650;</div>
+</div>
 
 <div id="boot">
   <div class="brand">Monster Jam</div>
