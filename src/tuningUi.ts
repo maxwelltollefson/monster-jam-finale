@@ -681,9 +681,10 @@ let shocksEl: HTMLElement | null = null;
 
 /** The researched reference, shown next to the live numbers so a custom setup has a datum. */
 const REAL_TRUCK_LINE =
-  'Real Monster Jam truck: 25 in front / 30 in rear travel · 336 psi at droop, 544 at ride, 1,481 at full bump '
-  + '· 27.0 / 22.5 kN/m at ride · 0.85 / 0.78 Hz on the 943 kg sprung corner · 0.35 / 0.55 damping ratio '
-  + '(3,536 / 5,556 N·s/m) · bypass 1.00x to 65 %, 1.78x to 85 %, 4.0x after · bump stops 84 % / 80 % '
+  'Real Monster Jam truck (MID-ENGINED, so rear-biased): 47.7 % front / 52.3 % rear · 25 in front / 30 in rear travel '
+  + '· 320 / 351 psi at droop, 519 / 558 at ride, 1,410 / 1,516 at full bump '
+  + '· 25.8 / 23.6 kN/m at ride · 0.86 / 0.77 Hz on the 880 / 1,005 kg sprung corners · 0.35 / 0.55 damping ratio '
+  + '(3,537 / 5,556 N·s/m) · bypass 1.00x to 65 %, 1.78x to 85 %, 4.0x after · bump stops 84 % / 80 % '
   + '· sway bars 88.6 / 70.9 kN·m/rad.';
 
 function fmt(v: number, d = 1): string {
@@ -705,6 +706,12 @@ function refreshShocks(): void {
   const f = m.front, r = m.rear;
   const rows: [string, string, string][] = [
     ['', 'FRONT', 'REAR'],
+    ['STATIC LOAD (this corner)', `${fmt(f.cornerLoadN / 1000, 2)} kN`, `${fmt(r.cornerLoadN / 1000, 2)} kN`],
+    ['Weight share', `${fmt(m.splitFront * 100, 1)} %`, `${fmt(m.splitRear * 100, 1)} %`],
+    ['Corner mass / sprung', `${fmt(f.cornerMassKg, 0)} / ${fmt(f.sprungKg, 0)} kg`,
+      `${fmt(r.cornerMassKg, 0)} / ${fmt(r.sprungKg, 0)} kg`],
+    ['Ride compression (from droop)', `${fmt(f.rideCompIn, 1)} in (${fmt(f.rideCompM, 3)} m)`,
+      `${fmt(r.rideCompIn, 1)} in (${fmt(r.rideCompM, 3)} m)`],
     ['Travel (stroke)', `${fmt(f.strokeM * 39.3701, 1)} in`, `${fmt(r.strokeM * 39.3701, 1)} in`],
     ['Bump / droop from ride', `${fmt(f.bumpTravelM * 39.37, 1)} / ${fmt(f.droopTravelM * 39.37, 1)} in`,
       `${fmt(r.bumpTravelM * 39.37, 1)} / ${fmt(r.droopTravelM * 39.37, 1)} in`],
@@ -719,7 +726,7 @@ function refreshShocks(): void {
     ['Bump / ride force ratio', `${fmt(f.bumpRideRatio, 2)}x`, `${fmt(r.bumpRideRatio, 2)}x`],
     ['Wheel rate at ride', `${fmt(f.kRideNm / 1000, 1)} kN/m`, `${fmt(r.kRideNm / 1000, 1)} kN/m`],
     ['... at full bump', `${fmt(f.kBumpNm / 1000, 0)} kN/m`, `${fmt(r.kBumpNm / 1000, 0)} kN/m`],
-    ['Ride frequency (943 kg sprung)', `${fmt(f.rideHz, 3)} Hz`, `${fmt(r.rideHz, 3)} Hz`],
+    ['Ride frequency (each axle\'s sprung)', `${fmt(f.rideHz, 3)} Hz`, `${fmt(r.rideHz, 3)} Hz`],
     ['... where it ACTUALLY rests', `${fmt(f.staticHz, 3)} Hz`, `${fmt(r.staticHz, 3)} Hz`],
     ['Static ride height vs stock', `${f.staticLiftM >= 0 ? '+' : ''}${fmt(f.staticLiftM * 1000, 0)} mm (${fmt(f.staticLenM, 3)} m)`,
       `${r.staticLiftM >= 0 ? '+' : ''}${fmt(r.staticLiftM * 1000, 0)} mm (${fmt(r.staticLenM, 3)} m)`],
@@ -738,8 +745,12 @@ function refreshShocks(): void {
     + `${fmt(m.valves.mRebClick, 2)}x`;
   const bars = `Sway bars: front ${fmt(m.swayFrontKnmRad, 1)} kN·m/rad (${fmt(m.swayFrontNm, 0)} N/m), `
     + `rear ${fmt(m.swayRearKnmRad, 1)} kN·m/rad (${fmt(m.swayRearNm, 0)} N/m)`
-    + ` · corner load ${fmt(m.tuning.massScale * 13.35, 2)} kN · sprung corner ${fmt(m.sprungKg, 0)} kg `
-    + `(corner ${fmt(m.cornerMassKg, 0)} - unsprung ${fmt(m.unsprungKg, 0)})`;
+    + ` · corner load ${fmt(f.cornerLoadN / 1000, 2)} kN front / ${fmt(r.cornerLoadN / 1000, 2)} kN rear`
+    + ` · sprung corner ${fmt(f.sprungKg, 0)} / ${fmt(r.sprungKg, 0)} kg (corner ${fmt(f.cornerMassKg, 0)} / `
+    + `${fmt(r.cornerMassKg, 0)} - unsprung ${fmt(m.unsprungKg, 0)})`;
+  const cg = `Centre of gravity: ${fmt(m.cgHeightM, 3)} m above the dirt, ${fmt(m.cgPctFromFront, 1)} % of the `
+    + `wheelbase back from the front axle (cgZ ${fmt(m.cgZ, 2)} m) — a MID-ENGINED truck, so the rear axle `
+    + `carries ${fmt(m.splitRear * 100, 1)} % of the 12,000 lb. The rates, charges and damping above follow that load.`;
 
   let html = '<div class="mj-susp-head">SHOCKS — what these sliders add up to</div>';
   html += `<div class="mj-susp-ref">${REAL_TRUCK_LINE}</div>`;
@@ -752,11 +763,12 @@ function refreshShocks(): void {
   html += '</table>';
   html += `<div class="mj-susp-line">${zones}</div>`;
   html += `<div class="mj-susp-line">${bars}</div>`;
-  const wheelless = Math.sqrt(m.sprungKg / m.cornerMassKg);
+  html += `<div class="mj-susp-line">${cg}</div>`;
+  const wheelless = Math.sqrt(f.sprungKg / f.cornerMassKg);
   html += `<div class="mj-susp-line mj-susp-note">A real shock's adjusters are the nitrogen charge, the gas `
     + `volume (oil level — that is what sets the rate), the four bypass tubes and the two piston clickers; `
     + `those are the sliders above. Two things the sim cannot do: Jolt's wheel has no unsprung mass, so the `
-    + `dampers act on the whole ${fmt(m.cornerMassKg, 0)} kg corner instead of the ${fmt(m.sprungKg, 0)} kg sprung part `
+    + `dampers act on the whole ${fmt(f.cornerMassKg, 0)} kg front corner instead of the ${fmt(f.sprungKg, 0)} kg sprung part `
     + `— the ratios the truck actually feels are ${fmt(m.tuning.compressionDamping * wheelless, 2)} / `
     + `${fmt(m.tuning.reboundDamping * wheelless, 2)} and it rides at ${fmt(m.front.rideHz * wheelless, 2)} Hz front / `
     + `${fmt(m.rear.rideHz * wheelless, 2)} Hz rear — and there is no tyre spring under the wheel, so a landing `

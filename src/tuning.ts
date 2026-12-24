@@ -41,7 +41,10 @@ export interface TruckTuning {
   tirePressureRear: number;
   engineTorqueScale: number;
   finalDrive: number;
+  /** CG height offset, m (negative = lower = harder to roll over). Stock -0.28 -> CG 1.271 m. */
   cgOffset: number;
+  /** CG fore/aft, m (+ = forward). Splits the static weight: front share = 0.5 + cgZ / wheelbase. */
+  cgZ: number;
   massScale: number;
   /** Nitrogen charge at full extension, psi (published band 250–450; 336 = the real truck). */
   gasChargeFront: number;
@@ -116,7 +119,7 @@ export const TUNING_KEYS: TuningKey[] = [
   'zone1EndPct', 'zone2EndPct', 'zoneTopPct', 'zoneTransMult', 'zoneBumpMult', 'zoneTopMult',
   'bumpEngageFrontPct', 'bumpEngageRearPct', 'bumpForceFrontKn', 'bumpForceRearKn',
   'antiRollFront', 'antiRollRear',
-  'rideHeight', 'travel', 'cgOffset',
+  'rideHeight', 'travel', 'cgOffset', 'cgZ',
   'tirePressureFront', 'tirePressureRear',
   'engineTorqueScale', 'finalDrive',
   'massScale',
@@ -126,7 +129,7 @@ export const TUNING_GROUPS: TuningGroup[] = [
   {
     key: 'chassis',
     title: 'CHASSIS',
-    keys: ['rideHeight', 'travel', 'cgOffset', 'antiRollFront', 'antiRollRear'],
+    keys: ['rideHeight', 'travel', 'cgOffset', 'cgZ', 'antiRollFront', 'antiRollRear'],
   },
   {
     key: 'springs',
@@ -156,18 +159,22 @@ export const TUNING_GROUPS: TuningGroup[] = [
 // ---------------------------------------------------------------------------
 
 /**
- * Stock baseline — a mirror of `DEFAULT_TUNING` in `src/truck.ts`: the REAL MONSTER JAM TRUCK.
- * Every value here is the researched one (docs/SUSPENSION-RESEARCH.md §6): 27.0 / 22.5 kN/m at
- * ride, 336 psi of nitrogen, 0.35 / 0.55 of critical damping, 88.6 / 70.9 kN·m/rad sway bars,
- * 30 in of rear travel (25 in front), the 65 % / 85 % bypass zones and the 84 % / 80 % hydraulic
- * bump stops. Only used while the truck module's own numbers are unavailable, so the sliders still
- * have a sane domain and a sane reference.
+ * Stock baseline — a mirror of `DEFAULT_TUNING` in `src/truck.ts`: the REAL MONSTER JAM TRUCK, and
+ * since the mid-engine pass a REAR-BIASED one. Every value here is the researched one
+ * (docs/SUSPENSION-RESEARCH.md §6) SCALED BY THE CORNER LOAD that the mid-engine weight split puts
+ * on that axle: the truck is 47.7 % front / 52.3 % rear (a blown 540 at 68 % of the wheelbase), so
+ * the front corner holds 12.74 kN instead of 13.35 and the rear 13.96 kN, and the research's own
+ * rule ("scale every force and rate on that axle by the actual corner load — k_ride is linear in
+ * it") gives 25.8 / 23.6 kN/m at ride and 320 / 351 psi of nitrogen. 0.35 / 0.55 of critical
+ * damping, 88.6 / 70.9 kN·m/rad sway bars, 30 in of rear travel (25 in front), the 65 % / 85 %
+ * bypass zones and the 84 % / 80 % hydraulic bump stops are unchanged. Only used while the truck
+ * module's own numbers are unavailable, so the sliders still have a sane domain and a reference.
  */
 export const FALLBACK_TUNING: TruckTuning = {
-  springRateFront: 27.0,
-  springRateRear: 22.5,
-  gasChargeFront: 336,
-  gasChargeRear: 336,
+  springRateFront: 25.8,
+  springRateRear: 23.6,
+  gasChargeFront: 320,
+  gasChargeRear: 351,
   rideTrimFL: 0, rideTrimFR: 0, rideTrimBL: 0, rideTrimBR: 0,
   damping: 0.45,
   compressionDamping: 0.35,
@@ -187,6 +194,7 @@ export const FALLBACK_TUNING: TruckTuning = {
   engineTorqueScale: 1,
   finalDrive: 21.82,
   cgOffset: -0.28,
+  cgZ: -0.07,
   massScale: 1,
 };
 
@@ -201,19 +209,19 @@ type FallbackLimit = { min: number; max: number; step: number; unit: string; lab
 const FALLBACK_LIMITS: Record<TuningKey, FallbackLimit> = {
   springRateFront: {
     min: 5, max: 60, step: 0.1, unit: 'kN/m', label: 'Spring rate at ride — front',
-    hint: 'Front wheel rate at ride height. Real truck: 27.0 kN/m (25 in stroke, 1.5x gas volume, 13.4 kN corner load). On a coil-less truck this is the GAS VOLUME: lower = more gas = softer and more linear.',
+    hint: 'Front wheel rate at ride height. Real truck: 25.8 kN/m — the researched 27.0 kN/m scaled by the corner load this axle actually carries on a MID-ENGINED truck (47.7 % of 12,000 lb = 12.74 kN, not 13.35). On a coil-less truck this is the GAS VOLUME: lower = more gas = softer and more linear.',
   },
   springRateRear: {
     min: 5, max: 60, step: 0.1, unit: 'kN/m', label: 'Spring rate at ride — rear',
-    hint: 'Rear wheel rate at ride height. Real truck: 22.5 kN/m — 17 % softer than the front, with 20 % more bump travel (30 in vs 25).',
+    hint: 'Rear wheel rate at ride height. Real truck: 23.6 kN/m — 9 % softer than the front, with 20 % more bump travel (30 in vs 25), scaled by the 13.96 kN corner the rear carries (52.3 %).',
   },
   gasChargeFront: {
     min: 150, max: 500, step: 1, unit: 'psi', label: 'Nitrogen charge — front',
-    hint: 'Nitrogen pressure in the front shocks at full extension. Real truck: 336 psi (FELD quote the class at 250-450 psi). This is the ride-height adjuster: Fox say "add or subtract pressure to get the correct ride height".',
+    hint: 'Nitrogen pressure in the front shocks at full extension. Real truck: 320 psi (FELD quote the class at 250-450 psi) — the charge that holds THIS axle\'s 12.74 kN corner at the 45 % ride point. The charge is the ride-height adjuster: Fox say "add or subtract pressure to get the correct ride height", and the front/rear pair is what levels a split truck.',
   },
   gasChargeRear: {
     min: 150, max: 500, step: 1, unit: 'psi', label: 'Nitrogen charge — rear',
-    hint: 'Nitrogen pressure in the rear shocks at full extension. Real truck: 336 psi at full droop, 544 psi at ride, 1,481 psi at full bump.',
+    hint: 'Nitrogen pressure in the rear shocks at full extension. Real truck: 351 psi at full droop (519 front / 558 rear at ride, 1,410 / 1,516 at full bump) — heavier axle, more nitrogen.',
   },
   rideTrimFL: {
     min: -0.05, max: 0.05, step: 0.005, unit: 'm', label: 'Corner trim FL',
@@ -321,7 +329,11 @@ const FALLBACK_LIMITS: Record<TuningKey, FallbackLimit> = {
   },
   cgOffset: {
     min: -0.3, max: 0.1, step: 0.01, unit: 'm', label: 'CG offset',
-    hint: 'Centre-of-gravity height. Negative = lower and much harder to roll over.',
+    hint: 'Centre-of-gravity HEIGHT. Negative = lower and much harder to roll over. Stock -0.28 -> the CG sits 1.271 m above the dirt, 1.06 g static rollover threshold.',
+  },
+  cgZ: {
+    min: -0.5, max: 0.5, step: 0.01, unit: 'm', label: 'CG fore / aft (- = rearward)',
+    hint: 'Centre of gravity ALONG the truck — the mid-engine key. Negative = rearward = more load on the rear axle: front share = 50 % + cgZ / 3.048 m, so the stock -0.07 is 47.7 % front / 52.3 % rear (12.74 kN a front corner, 13.96 kN a rear). The springs, the charges and the critical damping all follow this load, so the truck stays level wherever you put it.',
   },
   tirePressureFront: {
     min: 6, max: 14, step: 0.5, unit: 'psi', label: 'Tire pressure — front',
@@ -513,8 +525,8 @@ export function sanitizeTuning(partial?: Partial<TruckTuning> | null, base?: Par
 /**
  * Presets are authored as multipliers (`mul`) and/or offsets (`add`) of the stock tuning rather
  * than as absolute numbers, so they stay meaningful whatever units/scale `src/truck.ts` uses.
- * `add` is what the offset-shaped fields need: `rideHeight` defaults to 0 and `cgOffset` to
- * -0.14, where "x0.8" would do nothing (or, for the negative CG, move the wrong way).
+ * `add` is what the offset-shaped fields need: `rideHeight` defaults to 0, `cgOffset` to -0.28 and
+ * `cgZ` to -0.07, where "x0.8" would do nothing (or, for the negative CG, move the wrong way).
  * They are expanded to concrete `Partial<TruckTuning>` once, at module load.
  */
 type PresetSpec = {
@@ -563,7 +575,7 @@ const PRESET_SPECS: PresetSpec[] = [
   {
     id: 'wheelie',
     name: 'WHEELIE',
-    blurb: 'Stiff rear, dead-soft front, short gears. Stand it straight up.',
+    blurb: 'Stiff rear, dead-soft front, short gears, CG back. Stand it straight up.',
     mul: {
       springRateFront: 0.72, springRateRear: 1.35, damping: 1.05,
       compressionDamping: 1.0, reboundDamping: 1.1,
@@ -572,7 +584,8 @@ const PRESET_SPECS: PresetSpec[] = [
       tirePressureFront: 0.88, tirePressureRear: 1.1,
       engineTorqueScale: 1.24, finalDrive: 1.18, massScale: 1,
     },
-    add: { rideHeight: 0.02, cgOffset: 0.08 },
+    // cgZ -0.12 on top of the stock -0.07 = -0.19 m: 43.8 % front, i.e. 9.3 kN less on the nose.
+    add: { rideHeight: 0.02, cgOffset: 0.08, cgZ: -0.12 },
   },
   {
     id: 'monster-climb',
@@ -681,6 +694,40 @@ export function migrateLegacyTuning(saved: any): boolean {
     }
   }
   return changed;
+}
+
+/**
+ * A SAVED SETUP FROM BEFORE THE MID-ENGINE SPLIT STILL LOADS — converted, not reset.
+ *
+ * A pre-split save has no `cgZ`, and its spring rates and nitrogen charges were authored against a
+ * 50/50 truck (13,350 N a corner). The stock truck is now 47.7 % front / 52.3 % rear, so the SAME
+ * SHOCK (same shafts, same 1.5x gas volume, same ride height) gives a different rate and needs a
+ * different charge on each axle — the research's own rule, k_ride linear in the corner load. So
+ * the saved rates and charges are scaled by the axle's new share, which keeps the set-up the
+ * player tuned the same shock. A custom CG (cgOffset) and everything else are left alone.
+ */
+export function migrateMidEngineTuning(saved: any): boolean {
+  if (!saved || typeof saved !== 'object') return false;
+  if (typeof saved.cgZ === 'number' && Number.isFinite(saved.cgZ)) return false;  // already split
+  let cgZ = FALLBACK_TUNING.cgZ;
+  let wheelbase = 3.048;
+  try {
+    const d = TRUCK_MOD.DEFAULT_TUNING;
+    if (d && typeof d.cgZ === 'number' && Number.isFinite(d.cgZ)) cgZ = d.cgZ;
+    const wb = TRUCK_MOD.TRUCK && TRUCK_MOD.TRUCK.wheelbase;
+    if (typeof wb === 'number' && Number.isFinite(wb) && wb > 1) wheelbase = wb;
+  } catch { /* the fallbacks stand */ }
+  const share = Math.max(0.05, Math.min(0.95, 0.5 + cgZ / wheelbase));
+  const rF = share / 0.5;
+  const rR = (1 - share) / 0.5;
+  const scale = (key: string, r: number) => {
+    const v = saved[key];
+    if (typeof v === 'number' && Number.isFinite(v) && v > 0) saved[key] = +(v * r).toFixed(3);
+  };
+  scale('springRateFront', rF); scale('springRateRear', rR);
+  scale('gasChargeFront', rF); scale('gasChargeRear', rR);
+  saved.cgZ = cgZ;
+  return true;
 }
 
 /** The suspension readout for the panel: `suspensionModel()` from src/truck.ts, or null. */
@@ -796,6 +843,7 @@ export class TuningStore {
     }
     if (!parsed || typeof parsed !== 'object') return;
     try { migrateLegacyTuning(parsed); } catch { /* a weird save still gets sanitised below */ }
+    try { migrateMidEngineTuning(parsed); } catch { /* ditto */ }
     this.current = sanitizeTuning(parsed);
     this.emit();
   }

@@ -26,16 +26,24 @@ import { shiftAdoptGear, shiftGear, shiftIsManual, shiftNoteShifting, shiftNoteS
 // The numbers, and where each one comes from (PUB = published, DER = derived from PUB, EST = the
 // research's estimate, with the arithmetic shown there):
 //   shafts            2 x 1.875 in dia (2 shocks/corner) -> A_c 3.562e-3 m2      EST (fits the PUB 250-450 psi band)
-//   charge            336 psi at full extension, 544 at ride, 1,481 at full bump  DER, inside the PUB 250-450 band
-//   gas volume        3.39 L/corner front, 4.07 L rear (1.5x the swept volume)    DER
-//   gas exponent      1.35 (nitrogen, polytropic)                                 PUB-ish
-//   corner force      8.25 kN full droop / 13.36 kN ride / 36.37 kN full bump      DER (2.72x bump/ride)
-//   wheel rate        27.0 kN/m front / 22.5 kN/m rear at ride                     DER
+//   weight split      FRONT 47.7 % / REAR 52.3 % — a MID-ENGINED truck              DER (component inventory,
+//                     (blown 540 at 68 % of the wheelbase, driver central,                  see the block above
+//                     radiator + fuel cell in the rear basket)                           axleShareFront())
+//   corner load       12,737 N front / 13,963 N rear — NOT 4 x 13,350 N             DER (split x 53,400 N)
+//   charge            320 psi front / 351 psi rear at full extension, 519 / 558     DER, inside the PUB 250-450 band
+//                     at ride, 1,410 / 1,516 at full bump
+//   gas volume        3.40 L/corner front, 4.08 L rear (1.5x the swept volume)      DER
+//   gas exponent      1.35 (nitrogen, polytropic)                                   PUB-ish
+//   corner force      7.87 / 8.63 kN full droop, 12.74 / 13.96 at ride,             DER (2.72x bump/ride)
+//                     34.7 / 37.9 kN full bump
+//   wheel rate        25.8 kN/m front / 23.6 kN/m rear at ride                      DER (the researched 27.0/22.5
+//                     scaled by the corner load, exactly as the research asks)
 //   stroke            25 in (0.635 m) front / 30 in (0.762 m) rear                 PUB (Bigfoot 18)
 //   ride position     0.45 of the stroke from full extension                       EST, bracketed by 2 PUB rules
-//   ride frequency    0.852 Hz front / 0.778 Hz rear on the 943 kg sprung corner   DER
+//   ride frequency    0.862 Hz front / 0.771 Hz rear on the 880 / 1,005 kg         DER
+//                     sprung corners (was 0.852 / 0.778 on the 50/50 943 kg corner)
 //   damper            digressive, knee 0.254 m/s (King's 10 in/s), h 0.30,         EST/PUB
-//                     c_low 3,536 N s/m compression / 5,556 rebound (1.57:1)
+//                     c_low 3,537 N s/m compression / 5,556 rebound (1.57:1)
 //   bypass zones      1.00x 0-65 %, 1.78x 65-85 %, 4.00x 85-100 % (piston only)    PUB extents (ICON) + EST factors
 //                     rebound: 4.00x in the last 15 % into droop ("top-out zone") PUB mechanism
 //   adjusters         24 clicks per tube (4 clicks x 6 turns), 0.60-1.56x          PUB count, EST span
@@ -43,7 +51,7 @@ import { shiftAdoptGear, shiftGear, shiftIsManual, shiftNoteShifting, shiftNoteS
 //                     compression clicker 20 positions 0.80-1.20x                  PUB count, EST span
 //   bump stop         hydraulic, engages 84 % front / 80 % rear, 30 kN over       PUB travel, EST rate
 //                     the last 4 in / 6 in, F = F_max (s/s_max)^2
-//   top-out           hard strap, the gas still pushing 8.25 kN                    DER
+//   top-out           hard strap, the gas still pushing 7.87 / 8.63 kN             DER
 //   sway bar          front 12,000 N/m = 88.6 kN m/rad, rear 9,600 = 70.9           PUB (bars 1.25-2.0 in,
 //                     (the researched range is 90-160 / 70-110 kN m/rad)           "nearly all modern day
 //                                                                                    Monster Trucks")
@@ -51,8 +59,9 @@ import { shiftAdoptGear, shiftGear, shiftIsManual, shiftNoteShifting, shiftNoteS
 // WHAT IS STILL NOT PUBLISHED (marked UNVERIFIED in the research): any monster-truck shock's bore,
 // shaft, oil or gas volume; any dyno table (lbf at in/s) for one — the damper above is a modelled
 // curve anchored on the published knee and on standard damping-ratio practice, not a measurement;
-// the front/rear weight split (50/50 assumed); link lengths. See the report in
-// scratch/mj/suspension-1to1 for the as-implemented vs researched table.
+// the front/rear weight split (UNV — the 47.7 / 52.3 above is DERIVED from a component inventory,
+// not quoted); link lengths. See the report in scratch/mj/susp1to1 for the as-implemented vs
+// researched table.
 // ══════════════════════════════════════════════════════════════════════════════════════════════
 
 /** Suspension geometry of one axle. Everything is derived from the stroke and the ride fraction. */
@@ -124,9 +133,12 @@ export const TRUCK = {
   // 575.7 kg *effective* mass, which is a property of the old spring mode, not of the truck; on the
   // real sprung corner the researched wheel rates (27.0 / 22.5 kN/m) are 0.852 / 0.778 Hz — below a
   // family car, which is exactly why these trucks lean and why the sway bars are mandatory.
-  suspFrequency: 0.852,          // Hz — front (27.0 kN/m at ride on 943 kg), see suspensionModel()
-  suspFrequencyFront: 0.852,
-  suspFrequencyRear: 0.778,      // Hz — rear (22.5 kN/m; 17 % softer, 20 % more bump travel)
+  // WITH THE MID-ENGINE SPLIT the corner masses are 1,298 kg front / 1,423 kg rear (18 kg a corner
+  // apiece) and the rates follow the load, so the two ends land at 0.862 / 0.771 Hz — the same
+  // springs, ~1 % further apart because the 418 kg of unsprung mass per corner does not shrink.
+  suspFrequency: 0.862,          // Hz — front (25.8 kN/m at ride on 880.4 kg sprung), see suspensionModel()
+  suspFrequencyFront: 0.862,
+  suspFrequencyRear: 0.771,      // Hz — rear (23.6 kN/m on 1,005.4 kg sprung)
   // VALVING: two real damping ratios, against the researched critical damping for the corner
   // (c_crit = 2 sqrt(k_ride x 943 kg) = 10,103 N s/m front). 0.35 compression / 0.55 rebound is
   // the research's pick inside the published bands (0.3-0.4 for filtering bumps, 0.5-1.0 for body
@@ -681,6 +693,12 @@ export interface TruckTuning {
   engineTorqueScale: number;
   finalDrive: number;
   cgOffset: number;
+  /**
+   * LONGITUDINAL CG, m in body space (+ = forward, - = toward the tail). This is what splits the
+   * static weight between the axles: front share = 0.5 + cgZ / wheelbase. It is the mid-engine
+   * key — the blown 540 sits at 68 % of the wheelbase, so the stock truck is 47.7 / 52.3.
+   */
+  cgZ: number;
   massScale: number;
   // ---- the shocks themselves: the four adjusters a real bypass shock has ---------------------
   /** Nitrogen charge, psi at full extension. 336 = stock; the PUBLISHED band is 250–450. */
@@ -728,18 +746,33 @@ export interface TruckTuning {
  * -0.28 is the anti-flip setting. Measured on the flat 27 mph skidpad: CG 1.362 -> 1.282 m above the
  * dirt, static rollover threshold (track/2)/CG 0.998 -> 1.060 g, peak roll 4.68 -> 3.69 deg, and the
  * roll moment drops 8 %. It is deliberately inside the -0.30 slider limit so the panel can still
- * take the last 2 cm.
+ * take the last 2 cm. A HORIZONTAL move does not change it: the mid-engine kit moved every
+ * component within the same frame band, so the CG height (1.271 m above the dirt, measured) and
+ * this key are unchanged by it.
  *
  * `damping`, `compressionDamping` and `reboundDamping`: the truck runs coil-less nitrogen shocks
  * with separate compression and rebound tubes, so the valving is two numbers. `damping` is kept as
  * the base (the average of the two, 0.34 here, and the value an old saved tuning that only knows
  * about `damping` seeds both sides with) — see sanitizeTuning.
+ *
+ * THE SPRING RATES AND CHARGES ARE THE MID-ENGINE TRUCK'S. The stock truck is 47.7 % front /
+ * 52.3 % rear (see the inventory above the axleShareFront() block), so the front corner holds
+ * 12.74 kN instead of 13.35 and the rear 13.96 kN. The research's own rule for a split
+ * ("scale every force and rate on that axle by the actual corner load — k_ride is linear in it")
+ * then gives, at the same 1.5x gas volume and the same 25/30 in strokes:
+ *    rate  front 27.005 x 12736.8/13350 = 25.79 -> 25.8 kN/m ; rear 22.504 x 13963.2/13350 = 23.56 -> 23.6
+ *    charge front 335.8 x 12736.8/13350 = 320.4 -> 320 psi ; rear 335.8 x 13963.2/13350 = 351.2 -> 351
+ * The shock HARDWARE is the same shock as before (same shafts, same 1.5x gas volume): the rate
+ * follows the load because on a coil-less truck the rate IS the gas volume and the corner load.
+ * The ride frequencies follow: 0.8616 Hz front / 0.7711 Hz rear on the sprung corners (880.4 /
+ * 1005.4 kg) against 0.8517 / 0.7775 on the 50/50 942.75 kg corner — the 418 kg of tyre and axle
+ * per corner does not shrink with the load, so the split widens the two ends by ~1 %.
  */
 export const DEFAULT_TUNING: TruckTuning = {
-  springRateFront: 27.0,                         // kN/m at ride = the researched front shock
-  springRateRear: 22.5,                          // kN/m = 17 % softer, 30 in stroke
+  springRateFront: 25.8,                         // kN/m at ride — 27.005 x the 0.954 front load share
+  springRateRear: 23.6,                          // kN/m — 22.504 x the 1.046 rear load share
   damping: TRUCK.suspDampingRatio,               // 0.45 (the mean of the two below)
-  compressionDamping: TRUCK.suspCompressionDamping, // 0.35 -> c_low 3,536 N s/m
+  compressionDamping: TRUCK.suspCompressionDamping, // 0.35 -> c_low 3,537 N s/m
   reboundDamping: TRUCK.suspReboundDamping,      // 0.55 -> c_low 5,556 N s/m (1.57:1 bias)
   antiRollFront: +(TRUCK.antiRollFront * TRUCK.track * TRUCK.track / 1000).toFixed(1), // 88.6 kN m/rad
   antiRollRear: +(TRUCK.antiRollRear * TRUCK.track * TRUCK.track / 1000).toFixed(1),   // 70.9 kN m/rad
@@ -749,10 +782,11 @@ export const DEFAULT_TUNING: TruckTuning = {
   tirePressureRear: 8,
   engineTorqueScale: 1,
   finalDrive: TRUCK.diffRatio,                   // 21.82
-  cgOffset: -0.28,                               // 1.282 m CG height, 1.06 g static rollover threshold
+  cgOffset: -0.28,                               // 1.271 m CG height, 1.06 g static rollover threshold
+  cgZ: -0.07,                                    // 47.7 % front / 52.3 % rear (inventory: -0.066)
   massScale: 1,
-  gasChargeFront: 336,                           // psi at full extension (PUB band 250-450)
-  gasChargeRear: 336,
+  gasChargeFront: 320,                           // psi at full extension (PUB band 250-450)
+  gasChargeRear: 351,
   rideTrimFL: 0, rideTrimFR: 0, rideTrimBL: 0, rideTrimBR: 0,
   bypassCompShort: 10,                           // the 24-click adjuster's nominal position (1.00x)
   bypassCompLong: 10,
@@ -795,6 +829,7 @@ const TUNING_LIMITS: Record<keyof TruckTuning, TuningLimit> = {
   engineTorqueScale: { min: 0.6, max: 1.4, step: 0.01, unit: 'x', label: 'Engine torque' },
   finalDrive: { min: 12, max: 24, step: 0.05, unit: ':1', label: 'Final drive' },
   cgOffset: { min: -0.30, max: 0.10, step: 0.01, unit: 'm', label: 'CG offset' },
+  cgZ: { min: -0.50, max: 0.50, step: 0.01, unit: 'm', label: 'CG fore / aft (- = rearward)' },
   massScale: { min: 0.8, max: 1.25, step: 0.01, unit: 'x', label: 'Mass' },
   gasChargeFront: { min: 150, max: 500, step: 1, unit: 'psi', label: 'Nitrogen charge — front' },
   gasChargeRear: { min: 150, max: 500, step: 1, unit: 'psi', label: 'Nitrogen charge — rear' },
@@ -899,10 +934,27 @@ const FRICTION_LONGITUDINAL_ORIGINAL: [number, number][] = [
 /**
  * LATERAL FRICTION vs slip angle (degrees) — the base curve (GRIP_SCALE / GRIP_LAT_SCALE and
  * gripScale(psi) decide what actually lands on the tyres). The 5 deg peak is the grip limit; the
- * 15/35 deg tail is what a sliding tyre still gives.
+ * 15/35/60 deg tail is what a sliding tyre still gives.
+ *
+ * THE TAIL FALLS OFF NOW — IT USED TO SIT AT 73 % OF THE PEAK ALL THE WAY OUT.
+ * "if I spun around, say I was going really fast, jumped over a jump but my rear right tire hit
+ * another obstacle, it would spin me around and then I wouldn't continue going forward like I was,
+ * so the momentum completely stopped instead of actually continuing to go forward like it would in
+ * real life." Measured on the Glendale A trench box (a corner clip at 30 mph, 120 Hz): the clip
+ * itself spins the truck to 4-6 rad/s and the truck is then at 60-90 deg of SLIP, where the old
+ * curve (flat 0.92/1.26 = 73 % of peak from 35 deg out, Jolt clamps at the last point) still gave
+ * 0.45-0.63 g of sideways drag and scrubbed the remaining 18 mph to a stop in 1.2 s.
+ *
+ * A real tyre's force falls to ~40-55 % of its peak at 45-90 deg of slip, so the truck slides
+ * instead of stopping. Peak and breakaway are UNTOUCHED (1.05 / 1.26 at 0 / 5 deg): every steady
+ * cornering number — peak lateral g, the full-lock skidpad's roll, the slalom — lives on the 5-8
+ * deg part of this curve and does not move. Only a tyre that is already past its peak and sliding
+ * sideways is different:
+ *   old tail  15 deg 1.12 (89 %), 35 deg 0.92 (73 %)  [flat from there]
+ *   new tail  15 deg 1.02 (81 %), 35 deg 0.66 (52 %), 60 deg 0.55 (44 %)  [flat from there]
  */
 const FRICTION_LATERAL_ORIGINAL: [number, number][] = [
-  [0.0, 1.05], [5.0, 1.26], [15.0, 1.12], [35.0, 0.92],
+  [0.0, 1.05], [5.0, 1.26], [15.0, 1.02], [35.0, 0.66], [60.0, 0.55],
 ];
 
 /**
@@ -1017,18 +1069,26 @@ export function steerSpeedScale(speedMps: number): number {
 // to stop on a dime". Against 6 278 kg m^2 of yaw inertia the old gain is 4.1 rad/s^2 of correction,
 // i.e. 0.24 s to erase a whole rad/s of yaw — a truck does not do that, its tyres do.
 //
-// IT IS NOW A THIRD OF THAT (9 kN m per rad/s, capped at 16 kN m). Same kick, same staging:
-// 0.21 s to 0.5 rad/s, 16 deg of heading, 14 deg of body slip, 10.2 mph left — the truck is now
-// knocked off line and has to be caught, which is what 5.4 tonnes does, and it still does not spin
-// out. The lift-off spin the assist was originally added for is unaffected: 40 mph, throttle shut,
-// 2.5 s of coasting gives 0.07-0.08 rad/s of yaw and 0-0.5 deg of slip at ANY of the gains measured
-// (26k, 9k, 6k), so the straight-line stability does not depend on the strong version.
+// IT IS 26 kN m PER RAD/S, CAPPED AT 45 kN m — THE ORIGINAL GAIN, RESTORED. It was cut to 9,000 /
+// 16,000 on the theory that it was killing impact spins; the driver has since said the opposite
+// ("I think the spinning was fine previously ... the main issue that I had was if I spun around
+// say I was going really fast jumped over a jump but my rear right tire hit another obstacle it
+// would spin me around and then I wouldn't continue going forward like I was"), so the gain goes
+// back to what it was and the LOST TRANSLATION is chased separately (see the momentum block in
+// applyTractionForces / the report).
+//
+// Measured at this gain, 30 mph straight line, a 2 rad/s yaw kick on the body, no steering: the
+// yaw rate is back under 0.5 rad/s in 0.12 s, 9 deg of heading, 17.9 mph left after 2 s of
+// coasting. With the assist OFF the same kick turns the truck 84 deg and it spins out at 3.9 mph.
+// Against 6 305 kg m^2 of pitch / 6 597 of yaw inertia the gain is 4.1 rad/s^2 of correction. The
+// assist is a TORQUE ONLY — it never touches the linear velocity (see the block that applies it):
+// it cannot be what stops the truck going forwards.
 //   - below 6 m/s (13 mph) there is no assist at all: donuts, pivots and the garage are untouched
 //   - it fades in to full strength by 12 m/s (27 mph)
 //   - it needs 2+ wheels on the ground and an upright body, so nothing acts in the air or on a flank
 //   - it never adds or removes lateral force, so the skidpad's roll angle is unchanged
-const YAW_STAB_K = 9000;         // N·m per rad/s of excess yaw rate (was 26000)
-const YAW_STAB_MAX = 16000;      // N·m cap (was 45000)
+const YAW_STAB_K = 26000;        // N·m per rad/s of excess yaw rate
+const YAW_STAB_MAX = 45000;      // N·m cap
 const YAW_STAB_V0 = 6;           // m/s — no assist below this
 const YAW_STAB_V1 = 12;          // m/s — full strength from here
 /** Lateral μ the tyres can hold: sqrt(peak lateral curve x the body friction) = 0.61 g. */
@@ -1094,13 +1154,98 @@ const GAS_SHAFT_AREA = SHOCKS_PER_CORNER * Math.PI * 0.25 * SHOCK_SHAFT_DIA * SH
 const GAS_EXPONENT = 1.35;
 /** Gas volume at full extension as a multiple of the swept volume (research: use 1.3-1.7). */
 const GAS_KVOL_STOCK = 1.5;
-/** Corner load the stock truck carries at rest — 12,000 lb over four tires (13,349.7 N). */
+/** A 50/50 corner load — 12,000 lb over four tires (13,349.7 N). The datum for everything below. */
 const SUSP_STATIC_CORNER_LOAD = 13350; // N
+/** The whole truck's static load, 4 x 13,350 = 53,400 N (5,443 kg x 9.81 = 53,396 N). */
+const SUSP_TOTAL_LOAD = 4 * SUSP_STATIC_CORNER_LOAD;
 /** Real corner mass (5443 / 4) and the unsprung part of it (tyre+wheel 293 PUB + half an axle 125). */
 const SUSP_CORNER_MASS = 5443 / 4;     // 1360.75 kg
 const SUSP_UNSPRUNG_MASS = 418;        // kg
 /** What the springs and dampers actually have to hold and damp: the SPRUNG corner, 942.75 kg. */
 const SUSP_SPRUNG_MASS = SUSP_CORNER_MASS - SUSP_UNSPRUNG_MASS;
+/** Gravity the static load model is built on (Jolt's own -9.81) — kg <-> N for one corner. */
+const SUSP_GRAVITY = 9.81;
+/** Half the wheelbase: the four wheel mounts sit at z = ±HALF_BASE in body space (1.524 m). */
+const SUSP_HALF_BASE = TRUCK.wheelbase * 0.5;
+/**
+ * The ride-box compound's own centre of mass in body space, y (measured 0.158 on this build). The
+ * CG keys are offsets against THAT, so the CG height above the dirt is originHeight + this + cgOffset
+ * (1.39 + 0.158 - 0.28 = 1.268 m designed; measured 1.263 with the truck settled on its tyres).
+ */
+const SUSP_RIDE_BOX_COM_Y = 0.1579;
+
+// ══════════════════════════ THE MID-ENGINE WEIGHT SPLIT (and why it is not 50/50) ═══════════════
+//
+// THE ENGINE IS NO LONGER OVER THE FRONT AXLE. `src/chassisDetail.ts` builds a blown 540 big block
+// at 67.5 % of the wheelbase (body z = -0.56: behind the cab, ahead of the rear axle), the
+// transmission in front of it at 52 %, the transfer case in the belly at 45 %, the driver central-
+// high, and the radiator + fuel cell in the rear basket at 88-98 %. The four corner loads were
+// still the constant 13,350 N each, i.e. a 50/50 truck — the mass model had not followed the
+// hardware. This is that.
+//
+// THE RESEARCH MARKS THE SPLIT "UNVERIFIED" (docs/SUSPENSION-RESEARCH.md §6: "front / rear weight
+// split — assumed 50/50; not published — UNV. If the real truck is rear-biased, scale every force
+// and rate on that axle by the actual corner load (k_ride is linear in it)"). So it is DERIVED
+// here from a component inventory rather than quoted, and the inventory is in the report:
+//
+//   item                                        kg    body z (m)   frac of the 3.048 m wheelbase
+//   blown 540 (iron block, alloy heads, 8-71     450     -0.56      68.4 %   EST: bare iron BBC
+//     blower + hat + scoop, headers, pump)                             block 136 kg, dressed long
+//                                                                      block ~320, blower+intake ~70,
+//                                                                      headers ~30, accessories ~25
+//   Powerglide 2-speed + converter + fluid        95     -0.05      51.7 %   EST (box 59 + converter
+//                                                                              20 + 12 L of fluid 11)
+//   transfer case + yokes                         60     +0.14      45.4 %   EST
+//   fuel cell + 50 L of methanol + cradle         80     -1.16      88.1 %   EST (methanol 0.79 kg/L)
+//   radiator + coolant + fan + shroud             45     -1.45      97.6 %   EST
+//   battery + cables                              30     +0.56      31.6 %   EST (~25 kg battery)
+//   driver + seat + belts                        110     +0.30      40.2 %   EST (90 kg driver)
+//   axles (2 x 250) + the four 360 kg wheels    1940   z = ±1.524    0 / 100 %  PUB-ish, and they are
+//                                                                SYMMETRIC, so they bias nothing
+//   tube frame + cage + body shell + 4-link +   2633    evenly        50 %
+//      shafts + plumbing (the remainder)
+//   -------------------------------------------------------------------------------------------------
+//   total                                       5443
+//
+//   moment about mid-wheelbase from the seven located items = +117 kg·wheelbase
+//   -> CG 117 / 5443 = 0.0215 of the wheelbase BEHIND the midpoint = 52.15 % from the front axle
+//   -> FRONT 47.85 % / REAR 52.15 %   (cgZ = -0.066 m; the slider grid is 10 mm -> stock -0.07 m,
+//      which is front 47.70 / rear 52.30 and is what the model runs)
+//
+// For scale: the same inventory with the engine back over the front axle (z = +0.61) puts the CG at
+// 47.6 % (52.4 / 47.6 FRONT biased). So the move is worth ~5 points of weight distribution — the
+// two layouts straddle 50/50, which is what a 5.4 t truck with a 450 kg engine moves by.
+//
+// The CG HEIGHT does not move: every component that moved went horizontally, inside the same frame
+// band, so `cgOffset` stays -0.28 (CG 1.271 m above the dirt). What DOES move is the pitch/yaw
+// inertia, because the reference point it is measured about moves (see referenceInverseInertia).
+
+/**
+ * FRONT AXLE'S SHARE of the static weight, from the longitudinal CG: take moments about the rear
+ * contact patch, F_front x wheelbase = W x (halfBase + cgZ). Rearward CG (cgZ < 0) -> less front.
+ */
+export function axleShareFront(cgZ: number): number {
+  const z = Number.isFinite(cgZ) ? Math.max(-0.9 * SUSP_HALF_BASE, Math.min(0.9 * SUSP_HALF_BASE, cgZ)) : 0;
+  return 0.5 + z / (2 * SUSP_HALF_BASE);
+}
+
+/** Static corner load (N) on ONE corner of an axle. `front` picks the axle, `t` the mass scale. */
+export function staticCornerLoad(front: boolean, t: TruckTuning): number {
+  const f = axleShareFront(t.cgZ);
+  const scale = Number.isFinite(t.massScale) && t.massScale > 0 ? t.massScale : 1;
+  return SUSP_TOTAL_LOAD * scale * (front ? f : 1 - f) * 0.5;
+}
+
+/** The corner mass (kg) that load corresponds to — what the spring has to hold, tyre included. */
+export function staticCornerMass(front: boolean, t: TruckTuning): number {
+  return staticCornerLoad(front, t) / SUSP_GRAVITY;
+}
+
+/** The SPRUNG part of that corner: what the rate's ride frequency is measured on. */
+export function staticSprungMass(front: boolean, t: TruckTuning): number {
+  const scale = Number.isFinite(t.massScale) && t.massScale > 0 ? t.massScale : 1;
+  return Math.max(120, staticCornerMass(front, t) - SUSP_UNSPRUNG_MASS * scale);
+}
 /** Bypass knee: 10 in/s of shaft speed — where a real shock's "low speed" ends (King). */
 const DAMPER_KNEE = 0.254;             // m/s
 /**
@@ -1462,6 +1607,8 @@ export interface AxleShock {
   kExtNm: number; kRideNm: number; kBumpNm: number;
   /** The physical ride frequency at the DESIGN ride point (the rate the geometry was sized for). */
   rideHz: number;
+  /** This axle's static corner load (N), the corner mass (kg) and the sprung part of it (kg). */
+  cornerLoadN: number; cornerMassKg: number; sprungKg: number;
   /** Where the truck ACTUALLY rests with this charge (m of length) and what it is worth there. */
   staticLenM: number; staticRateNm: number; staticHz: number;
   /** How far that is from the designed ride length, m (+ = the truck sits higher than stock). */
@@ -1510,8 +1657,9 @@ export function gasKVol(rateNm: number, stroke: number, load: number): number {
 }
 
 /** The ride frequency (Hz) a wheel rate gives on the sprung corner — what the panel reports. */
-export function rideHzOf(rateNm: number, massScale = 1): number {
-  return Math.sqrt(Math.max(1, rateNm) / (SUSP_SPRUNG_MASS * Math.max(0.05, massScale))) / (2 * Math.PI);
+export function rideHzOf(rateNm: number, massScale = 1, sprungKg = SUSP_SPRUNG_MASS): number {
+  const m = Math.max(50, (Number.isFinite(sprungKg) ? sprungKg : SUSP_SPRUNG_MASS) * Math.max(0.05, massScale));
+  return Math.sqrt(Math.max(1, rateNm) / m) / (2 * Math.PI);
 }
 
 /**
@@ -1669,8 +1817,12 @@ export function damperCoeff(shaftMps: number, cLow: number): number {
 
 /** Build one axle's shock package from the tuning. `trimM` is that corner's ride-height trim. */
 export function axleShock(front: boolean, t: TruckTuning, trimM = 0): AxleShock {
-  const load = SUSP_STATIC_CORNER_LOAD * t.massScale;
-  const mSprung = SUSP_SPRUNG_MASS * t.massScale;
+  // THE CORNER LOAD IS PER AXLE NOW (see the mid-engine block above): 12.74 kN a corner at the
+  // front, 13.96 kN at the rear on the stock 47.7 / 52.3 truck, instead of 4 x 13.35 kN. It is the
+  // one number the whole shock package hangs off — the gas volume that makes the rate, the charge
+  // that holds the ride height and the critical damping are all linear in it.
+  const load = staticCornerLoad(front, t);
+  const mSprung = staticSprungMass(front, t);
   const strokeRear = Math.max(0.20, t.travel);
   const stroke = front ? strokeRear * (SUSP_STROKE_FRONT / SUSP_STROKE_REAR) : strokeRear;
   const geom = axleGeomFor(stroke);
@@ -1709,14 +1861,15 @@ export function axleShock(front: boolean, t: TruckTuning, trimM = 0): AxleShock 
     front, geom,
     gasArea: GAS_SHAFT_AREA,
     gasVolExt, kVol,
+    cornerLoadN: load, cornerMassKg: load / SUSP_GRAVITY, sprungKg: mSprung,
     chargePa: p0, chargePsi: p0 / 6894.757,
     fExtN: fAt(0), fRideN: fAt(xRide), fBumpN: fAt(stroke),
     pExtPa: gasPressureAt(pack, 0), pRidePa: gasPressureAt(pack, xRide), pBumpPa: gasPressureAt(pack, stroke),
     kExtNm: kAt(0), kRideNm: kAt(xRide), kBumpNm: kAt(stroke),
-    rideHz: rideHzOf(kRide, t.massScale),
+    rideHz: rideHzOf(kRide, t.massScale, mSprung),
     staticLenM: staticLen,
     staticRateNm: staticRate,
-    staticHz: rideHzOf(staticRate, t.massScale),
+    staticHz: rideHzOf(staticRate, t.massScale, mSprung),
     staticLiftM: staticLen - geom.rideLen,      // + = the truck sits HIGHER than stock
     cLowComp: Math.max(0, t.compressionDamping) * cCrit,
     cLowReb: Math.max(0, t.reboundDamping) * cCrit,
@@ -1768,7 +1921,10 @@ export interface AxleReport {
   fBumpTotalN: number;
   kExtNm: number; kRideNm: number; kBumpNm: number;
   rideHz: number;
+  cornerLoadN: number; cornerMassKg: number; sprungKg: number;
   staticLenM: number; staticRateNm: number; staticHz: number; staticLiftM: number;
+  /** Ride compression from full droop (m and in) — where this axle's shock sits at rest. */
+  rideCompM: number; rideCompIn: number;
   cCritNsM: number; cLowCompNsM: number; cLowRebNsM: number; zComp: number; zReb: number; biasReb: number;
   bumpStopTravelM: number; bumpStopEngageFrac: number; bumpStopEngageLenM: number; bumpStopForceN: number;
   curve: SuspensionPoint[];
@@ -1791,6 +1947,17 @@ export function suspensionModel(t?: TruckTuning): {
   valves: ValveSet;
   cornerMassKg: number; unsprungKg: number; sprungKg: number;
   swayFrontNm: number; swayRearNm: number; swayFrontKnmRad: number; swayRearKnmRad: number;
+  // ---- the weight distribution the mid-engine layout puts on the springs ----
+  /** Longitudinal CG, m in body space (+ forward) — the `cgZ` tuning key. */
+  cgZ: number;
+  /** CG height above the DIRT at the design ride height, m (body origin 1.39 m - cgOffset). */
+  cgHeightM: number;
+  /** Front / rear static weight share, 0..1 (0.477 / 0.523 stock). */
+  splitFront: number; splitRear: number;
+  /** Static load on ONE front / ONE rear corner, N. */
+  frontCornerLoadN: number; rearCornerLoadN: number;
+  /** CG position along the wheelbase, % from the front axle (52.3 % stock). */
+  cgPctFromFront: number;
   curve: SuspensionPoint[];      // the FRONT axle's (kept for any caller that wants one curve)
   damper: DamperPoint[];
   progressiveRatio: number;
@@ -1845,8 +2012,11 @@ export function suspensionModel(t?: TruckTuning): {
       fBumpTotalN: ax.fBumpN + ax.bumpForce,
       kExtNm: ax.kExtNm, kRideNm: ax.kRideNm, kBumpNm: ax.kBumpNm,
       rideHz: ax.rideHz,
+      cornerLoadN: ax.cornerLoadN, cornerMassKg: ax.cornerMassKg, sprungKg: ax.sprungKg,
       staticLenM: ax.staticLenM, staticRateNm: ax.staticRateNm, staticHz: ax.staticHz,
       staticLiftM: ax.staticLiftM,
+      // the ride compression this axle's shock is under at the length it actually rests at
+      rideCompM: ax.geom.suspMax - ax.staticLenM, rideCompIn: (ax.geom.suspMax - ax.staticLenM) / 0.0254,
       cCritNsM: ax.cCrit, cLowCompNsM: ax.cLowComp, cLowRebNsM: ax.cLowReb,
       zComp: tt.compressionDamping, zReb: tt.reboundDamping,
       biasReb: ax.cLowComp > 0 ? ax.cLowReb / ax.cLowComp : 0,
@@ -1862,6 +2032,7 @@ export function suspensionModel(t?: TruckTuning): {
   const fr = report(true);
   const rr = report(false);
   const track = TRUCK.track;
+  const splitFront = axleShareFront(tt.cgZ);
   return {
     tuning: tt,
     front: fr, rear: rr,
@@ -1874,6 +2045,11 @@ export function suspensionModel(t?: TruckTuning): {
     cornerMassKg: SUSP_CORNER_MASS, unsprungKg: SUSP_UNSPRUNG_MASS, sprungKg: SUSP_SPRUNG_MASS,
     swayFrontNm: swayDiffFromKnmRad(tt.antiRollFront), swayRearNm: swayDiffFromKnmRad(tt.antiRollRear),
     swayFrontKnmRad: tt.antiRollFront, swayRearKnmRad: tt.antiRollRear,
+    cgZ: tt.cgZ,
+    cgHeightM: TRUCK.originHeight + SUSP_RIDE_BOX_COM_Y + tt.cgOffset,   // 1.268 m designed
+    splitFront, splitRear: 1 - splitFront,
+    frontCornerLoadN: staticCornerLoad(true, tt), rearCornerLoadN: staticCornerLoad(false, tt),
+    cgPctFromFront: (1 - splitFront) * 100,
     curve: fr.curve, damper: fr.damper,
     progressiveRatio: fr.fExtN > 0 ? fr.fBumpN / fr.fExtN : 0,
   };
@@ -2853,22 +3029,27 @@ export function createTruck(
   } catch (err) {
     console.warn('[truck] compound COM probe failed — shell hull keeps the legacy COM', err);
   }
-  const makeChassisShape = (cgY: number): any => {
+  const makeChassisShape = (cgY: number, cgZ = 0): any => {
     // COM stays on the frame (offset 0, was +0.02): the mass sits ~1.40 m off the ground, under the
     // collider volume, so the tall soft body still resists tipping — and body.GetPosition() is then
-    // exactly the body origin the visuals are authored around. DEFAULT_TUNING.cgOffset = -0.14 m is
+    // exactly the body origin the visuals are authored around. DEFAULT_TUNING.cgOffset = -0.28 m is
     // the stock value: lower CG, resists roll-over without killing articulation.
+    //
+    // `cgZ` is the LONGITUDINAL CG (the mid-engine key, see axleShareFront). It moves the COM aft
+    // along the frame, which is what splits the static load: with the springs carrying the split
+    // that the same number derives, the truck still sits LEVEL at the design ride height (the two
+    // front corners push 12.74 kN, the two rear 13.96 kN, and the moments about the CG balance).
     const offShapeSettings = new Jolt.OffsetCenterOfMassShapeSettings(
       new Jolt.Vec3(
         RIDE_COM.x - FULL_COM.x,
         RIDE_COM.y - FULL_COM.y + cgY,
-        RIDE_COM.z - FULL_COM.z,
+        RIDE_COM.z - FULL_COM.z + cgZ,
       ),
       compoundOf(chassisBoxesFull),
     );
     return offShapeSettings.Create();
   };
-  let shapeResult: any = makeChassisShape(tuning.cgOffset);
+  let shapeResult: any = makeChassisShape(tuning.cgOffset, tuning.cgZ);
   const chassisShape = shapeResult.Get();
 
   /**
@@ -2877,9 +3058,20 @@ export function createTruck(
    * 2.1 (measured: 6 570 / 5 958 / 1 594 -> 10 506 / 10 070 / 3 389 kg m2 at 5 443 kg), which would
    * slow every yaw and roll response, so the finished body is pinned back to this. The collision
    * shape changes, the rotational dynamics do not.
+   *
+   * IT IS MEASURED ABOUT THE SAME COM THE BODY HAS, so both CG keys move it by the parallel-axis
+   * term (Jolt shifts the tensor when the offset shape moves the COM). Measured on this build with
+   * cgOffset -0.28 / cgZ 0, in BODY axes (x = lateral = pitch, y = up = yaw, z = forward = roll):
+   *   Ixx 6,278 / Iyy 6,570 / Izz 1,914 kg m²   (GetInverseInertiaDiagonal() returns them in
+   *   DESCENDING order with a 180 deg rotation in the axis (1,1,0) — 6,570 / 6,278 / 1,914 is the
+   *   same tensor, and reading those three as pitch/yaw/roll is what the earlier audit did.)
+   * Moving the COM 0.07 m aft adds m dx² = 5,443 x 0.0049 = 26.7 kg m² to the PITCH and YAW terms
+   * and nothing to roll: 6,305 / 6,597 / 1,914. The tensor is a uniform-density one (the ride
+   * boxes), so it does not know where the engine is and cannot show the real mid-engine pitch
+   * inertia falling — what it does show is the reference point moving. See the report.
    */
-  const referenceInverseInertia = (cgY: number, mass: number) => {
-    const off = new Jolt.OffsetCenterOfMassShapeSettings(new Jolt.Vec3(0, cgY, 0), compoundOf(chassisBoxes));
+  const referenceInverseInertia = (cgY: number, mass: number, cgZ = 0) => {
+    const off = new Jolt.OffsetCenterOfMassShapeSettings(new Jolt.Vec3(0, cgY, cgZ), compoundOf(chassisBoxes));
     const sr = off.Create();
     const bcs = new Jolt.BodyCreationSettings(
       sr.Get(), new Jolt.RVec3(0, 0, 0), noRot, Jolt.EMotionType_Dynamic, LAYER_MOVING,
@@ -2923,7 +3115,7 @@ export function createTruck(
   // body back onto the ride-box tensor (same mass, same COM). Guarded — a binding that cannot do
   // this keeps the shape-derived inertia, and the truck still drives.
   try {
-    const ref = referenceInverseInertia(tuning.cgOffset, TRUCK.mass * tuning.massScale);
+    const ref = referenceInverseInertia(tuning.cgOffset, TRUCK.mass * tuning.massScale, tuning.cgZ);
     const mp = body.GetMotionProperties();
     if (mp && ref) mp.SetInverseInertia(ref.invI, ref.rot);
   } catch (err) {
@@ -3517,7 +3709,6 @@ export function createTruck(
   /** Centre of the gas trick: secant stiffness + digressive, side-specific damping. */
   function updateSuspension(): void {
     syncFilterAlphas();
-    const load = SUSP_STATIC_CORNER_LOAD * tuning.massScale;
     const bq = body.GetRotation();
     const qx = bq.GetX(), qy = bq.GetY(), qz = bq.GetZ(), qw = bq.GetW();
     bodyQuat.set(qx, qy, qz, qw);
@@ -3884,8 +4075,10 @@ export function createTruck(
   }
 
   // COM offset the live body's chassis shape currently carries, and whether this Jolt build lets
-  // us swap that shape at all (see applyTuning).
+  // us swap that shape at all (see applyTuning). Both CG keys are tracked: they move the COM in
+  // two axes and the shape is rebuilt (and the inertia re-pinned) when either one changes.
   let appliedCg = tuning.cgOffset;
+  let appliedCgZ = tuning.cgZ;
   let cgLive = true;
 
   /**
@@ -4098,12 +4291,21 @@ export function createTruck(
       if (mp) mp.ScaleToMass(TRUCK.mass * t.massScale);
 
       // --- centre of gravity -----------------------------------------------------------------
-      if (cgLive && Math.abs(t.cgOffset - appliedCg) > 1.0e-4) {
+      // BOTH axes: cgOffset (height, the anti-flip key) and cgZ (fore/aft, the mid-engine key that
+      // splits the static load). The swap keeps mass and inertia untouched on its own, so the
+      // inertia is re-pinned straight after from the ride-box tensor about the NEW COM.
+      if (cgLive && (Math.abs(t.cgOffset - appliedCg) > 1.0e-4 || Math.abs(t.cgZ - appliedCgZ) > 1.0e-4)) {
         try {
-          const res = makeChassisShape(t.cgOffset);
+          const res = makeChassisShape(t.cgOffset, t.cgZ);
           bodyInterface.SetShape(body.GetID(), res.Get(), false, Jolt.EActivation_Activate);
           shapeResult = res;         // the body holds its own ref; this keeps ours alive too
           appliedCg = t.cgOffset;
+          appliedCgZ = t.cgZ;
+          try {
+            const ref = referenceInverseInertia(t.cgOffset, TRUCK.mass * t.massScale, t.cgZ);
+            const mpi = body.GetMotionProperties();
+            if (mpi && ref) mpi.SetInverseInertia(ref.invI, ref.rot);
+          } catch (err) { /* the pinned tensor stays as it was — the COM still moved */ }
         } catch (err) {
           cgLive = false;            // build-time-only COM on this build; keep the rest working
         }
