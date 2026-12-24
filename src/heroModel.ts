@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TRUCK } from './truck';
+import { attachShell, detachShell } from './shellDamage';
 import {
   DEFAULT_TRUCK_ID,
   applyTruckSkin,
@@ -95,8 +96,32 @@ function unmountBody(st: HeroState): void {
   st.body = null;
   st.appliedFamily = null;
   if (!old) return;
+  // The damageable shell lives on the body (src/shellDamage.ts): it goes with it, so a body swap
+  // starts intact and no debris outlives the panel it came from.
+  detachShell(old);
   old.removeFromParent();
   disposeTruckBody(old);
+}
+
+/**
+ * THE PLAYER'S TRUCK, and only that one, gets a damageable shell.
+ *
+ * heroModel keeps ONE state and every truck calls tryHeroBody: the player's at boot, the AI
+ * opponent's (src/racing.ts mountOpponent) and the net ghost's (applyTruckBodyTo). Only the
+ * player's body is panelised (8 meshes + a crack mesh per cracked panel, see src/shellDamage.ts)
+ * — the others keep their single merged shell. main.ts publishes the player's truck on
+ * `__MJ.truck`, so identity is checked against it when it is there, and the first root a body
+ * was ever mounted on is the fallback (main.ts builds the player's truck at boot, before
+ * anything else can create one — see the `playerTruck` note in src/truck.ts).
+ */
+let firstRoot: THREE.Group | null = null;
+function isPlayerRoot(root: THREE.Group): boolean {
+  if (!firstRoot) firstRoot = root;
+  try {
+    const t = (window as any).__MJ?.truck?.root;
+    if (t) return root === t;
+  } catch { /* boot ordering: fall through to the first-root rule */ }
+  return root === firstRoot;
 }
 
 /** Catalog row for an id, degrading to the default truck rather than to no truck. */
@@ -260,6 +285,12 @@ async function runApply(st: HeroState, wantId: string, opts: HeroOpts): Promise<
   st.appliedFamily = def?.family ?? '';
   st.attemptOk = true;
   st.shellGroup.visible = false;     // procedural shell out, converted body in
+  // Damageable fibreglass shell (src/shellDamage.ts): the painted outer skin is split into the
+  // roof / hood / fenders / doors / rear quarters so a rollover can crack it, hole it and tear a
+  // panel off. The player's truck only — the AI and the net ghost keep the merged shell.
+  if (isPlayerRoot(st.root)) {
+    try { attachShell(body, st.root); } catch (e) { console.warn('[hero] shell panelise skipped', e); }
+  }
   const skinUrls = Array.isArray((body.userData as any)?.mjSkin) ? (body.userData as any).mjSkin : [];
   console.info(
     `[hero] body ${st.appliedId}${viaLegacy ? ' (legacy hero/body.glb)' : ''} mounted, ` +

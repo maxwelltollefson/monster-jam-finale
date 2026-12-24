@@ -19,6 +19,12 @@
  * The sibling `src/trucks.ts` catalog is optional: it is pulled in lazily (and defensively) so
  * this module builds and runs on its built-in list whether or not it exists yet.
  *
+ * REPAIR SHELL. The truck's fibreglass shell takes its own damage during a run (a rollover
+ * cracks the roof, punctures it and tears the panel off — src/shellDamage.ts) and it is put back
+ * HERE: one button in the action bar, shown only while there is something to repair. It is a
+ * separate model from the mechanical wear in src/damage.ts, so nothing about the career's
+ * engine/trans rules moves when the shell is mended.
+ *
  * Public API:
  *   openGarage(opts?: { onClose?: (id: string) => void }): Promise<void>
  *   closeGarage(): void
@@ -27,6 +33,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { repairShell, shellDamaged } from './shellDamage';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -532,6 +539,12 @@ function compositeThumb(buf: Uint8Array, w: number, h: number): string | null {
  * the classes it shares with them — the garage owns its own look without editing index.html.
  */
 const GARAGE_CSS = `
+  /* REPAIR SHELL (src/shellDamage.ts): a repair the MECHANICAL damage model never needs — the
+     fibreglass is a separate model and the garage is where it is mended. Accent when there is
+     something to fix, dimmed when the shell is already whole. */
+  #garageRepair { border-color: rgba(255,212,0,.55); color: #ffd400; }
+  #garageRepair.gRepairOn { background: rgba(255,212,0,.16); box-shadow: 0 0 0 1px rgba(255,212,0,.35) inset; }
+  #garageRepair[disabled] { opacity: .42; cursor: default; border-color: rgba(255,255,255,.18); color: #cfd3da; }
 #garage .gSearchRow { position: sticky; top: -2px; z-index: 4; display: grid; align-items: center;
   grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 2px 0 8px;
   background: linear-gradient(180deg, rgba(7,9,13,.99) 58%, rgba(7,9,13,0)); }
@@ -1193,6 +1206,8 @@ class Garage {
   private thumbIO: IntersectionObserver | null = null;
   private thumbRendered = 0;
   private thumbFailed = 0;
+  /** The REPAIR SHELL button (created on mount: the shell damage is this build's own module). */
+  private repairBtn: HTMLButtonElement | null = null;
 
   // loop
   private raf = 0;
@@ -1213,6 +1228,7 @@ class Garage {
     this.toastEl = byId('garageToast');
 
     byId('garageBtn')?.addEventListener('click', () => { void openGarage(); });
+    this.mountRepairButton();
     byId('garageBack')?.addEventListener('click', () => this.back());
     byId('garageSelect')?.addEventListener('click', () => this.commit());
     byId('garageTune')?.addEventListener('click', () => { void this.openTune(); });
@@ -1222,6 +1238,48 @@ class Garage {
     // reach the sim underneath. keyup is deliberately NOT swallowed — a key held
     // when the garage opened still gets released in inputs.ts.
     window.addEventListener('keydown', this.onKeyDown, true);
+  }
+
+  // ---------------------------------------------------------------- REPAIR SHELL
+
+  /**
+   * The REPAIR SHELL button. It is created here rather than in index.html because the shell
+   * damage is this pass's own module (`src/shellDamage.ts`) and index.html is another agent's
+   * file — the garage already injects its own search row and CSS the same way.
+   */
+  private mountRepairButton(): void {
+    if (this.repairBtn) return;
+    const row = byId('garageBack')?.parentElement;
+    if (!row) return;
+    const btn = document.createElement('button');
+    btn.id = 'garageRepair';
+    btn.type = 'button';
+    btn.className = 'gBtn';
+    btn.textContent = 'REPAIR SHELL';
+    btn.title = 'Put the fibreglass panels back on the truck';
+    btn.addEventListener('click', () => this.repairShellNow());
+    row.insertBefore(btn, byId('garageBack'));
+    this.repairBtn = btn;
+    this.syncRepairButton();
+  }
+
+  /** Click: mend every panel and drop the debris (a no-op with a message when nothing is off). */
+  private repairShellNow(): void {
+    if (!shellDamaged()) { this.flash('the shell is already intact'); this.syncRepairButton(); return; }
+    const ok = repairShell();
+    this.flash(ok ? 'shell repaired — every panel is back on' : 'no fibreglass shell on this truck');
+    this.syncRepairButton();
+  }
+
+  /** Label + state from the shell itself (nothing to repair -> the button says so and is dimmed). */
+  private syncRepairButton(): void {
+    const btn = this.repairBtn;
+    if (!btn) return;
+    const hurt = shellDamaged();
+    btn.classList.toggle('gRepairOn', hurt);
+    btn.disabled = !hurt;
+    btn.textContent = hurt ? 'REPAIR SHELL' : 'SHELL OK';
+    btn.setAttribute('aria-pressed', hurt ? 'true' : 'false');
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
@@ -1497,6 +1555,7 @@ class Garage {
     setText('garageTruckDriver', pick ? pick.driver || '—' : '—');
     setText('garageLockedName', locked ? locked.name : '—');
     setText('garagePickName', pick ? pick.name : '—');
+    this.syncRepairButton();
   }
 
   /** Highlight a truck (and swap the preview when the garage is showing it). */

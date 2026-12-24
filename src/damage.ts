@@ -48,9 +48,18 @@
  *
  * Cost: one `step()` per fixed physics step, O(1), no allocation (all state is fixed fields, the
  * snapshot is a reused struct owned by the caller).
+ *
+ * THE FIBREGLASS SHELL. `step()` also advances src/shellDamage.ts — the painted outer shell of
+ * the imported hero body (roof, hood, fenders, doors, rear quarters as separate panels), which
+ * cracks and tears panels off in a rollover. It is a SEPARATE state: none of the subsystems
+ * above read it, it fails no bit and it drives no lever; it rides along in `state().shell` and
+ * `hud().shell` so the readout sees it, and `reset()` repairs it with the rest of the truck
+ * (except on the R-key respawn, where it stays as it is, like a bent 4-link). The garage's
+ * REPAIR SHELL button calls `repairShell()` from src/shellDamage.ts directly.
  */
 
 import { TRUCK } from './truck';
+import { repairShell, shellStep, shellSummary } from './shellDamage';
 
 /** localStorage key for the ON/OFF switch (a SETTING, not tuning — see src/tuningUi.ts). */
 export const DAMAGE_KEY = 'mj-damage-v1';
@@ -410,6 +419,13 @@ export interface DamageState {
     travelScale: number[]; drag: number[]; linkSteer: number; linkYaw: number;
     grind: number; sputter: number;
   };
+  /**
+   * The FIBREGLASS SHELL (src/shellDamage.ts) — a separate model with its own state that rides
+   * along here (per-panel stage, wear and debris count) so the HUD, the damage summary and the
+   * career's repair rules can see it in one place. Nothing mechanical reads it and it drives no
+   * physics lever: the shell is the painted glass.
+   */
+  shell?: ReturnType<typeof shellSummary>;
 }
 
 // --------------------------------------------------------------------------- helpers ----
@@ -568,6 +584,11 @@ export class DamageModel {
     this.rng = 0x9e3779b9;
     this.steps = 0;
     this.clearEffects();
+    // The fibreglass shell is repaired with the rest of the truck on a fresh run / reset, and
+    // KEPT on the R-key respawn (keepLink), exactly like a bent 4-link: a shell that has been
+    // rolled over stays rolled over for the rest of the run. The garage's REPAIR SHELL
+    // (src/garage.ts → src/shellDamage.ts repairShell) is the one that puts panels back mid-run.
+    if (!keepLink) repairShell();
   }
 
   /** Back to a stock, undamaged truck (the toggle was switched OFF). */
@@ -637,6 +658,12 @@ export class DamageModel {
       this.clearEffects();
       return;
     }
+
+    // THE FIBREGLASS SHELL (src/shellDamage.ts) rides this same step: it reads the post-step
+    // snapshot (upY, rollSin, the velocity change across the step) and keeps its own state. It
+    // writes nothing here — no lever, no wear value, no failed bit — and the switch above is its
+    // switch too: damage OFF means a truck that stays new, shell included.
+    shellStep(s);
 
     const T = DAMAGE;
     const rpm = s.rpm > 0 ? s.rpm : 0;
@@ -1075,6 +1102,8 @@ export class DamageModel {
       tieBroken: [this.tieBroken[0], this.tieBroken[1]],
       worst,
       events: { ...this.events },
+      // the fibreglass shell rides along for the readout (null while the procedural shell is on)
+      shell: shellSummary(),
       effects: {
         power: e.power, steerAuthority: e.steerAuthority, clutchScale: e.clutchScale,
         shiftScale: e.shiftScale, rearTorqueRatio: e.rearTorqueRatio, rearSplit: e.rearSplit,
@@ -1092,6 +1121,8 @@ export class DamageModel {
   hud(): {
     enabled: boolean; worst: number; pips: number[]; failed: number; stages: number[];
     link: number; linkStage: number; linkSide: number;
+    /** The fibreglass shell: how many panels are off intact and how much debris is on the dirt. */
+    shell?: { worst: number; damaged: number; gone: number; debris: number } | null;
   } {
     // pip order: engine, trans, ring, rear, FL, FR, BL, BR, tieL, tieR
     const pips = [this.wEngine, this.wTrans, this.wRing, this.wRear,
@@ -1107,11 +1138,13 @@ export class DamageModel {
     }
     if (this.wLink > worst) worst = this.wLink;
     if (this.enabled) failed = this.failed();
+    const sh = shellSummary();
     return {
       enabled: this.enabled, worst, pips, failed, stages,
       link: this.wLink,
       linkStage: this.wLink >= DAMAGE.failed ? 3 : this.wLink >= DAMAGE.critical ? 2 : this.wLink >= DAMAGE.worn ? 1 : 0,
       linkSide: this.linkSide,
+      shell: sh ? { worst: sh.worst, damaged: sh.damaged, gone: sh.gone, debris: sh.debris } : null,
     };
   }
 
