@@ -1289,8 +1289,13 @@ LAYOUTS = {
         # through +z), then 68.5 m back EAST along z -7.5 to the FINISH at x 36. Lane 1 mirrors
         # about z 0.115 (legs z +30.6 -> +7.7), so the two lanes grid 61.2 m apart and finish
         # 15.2 m apart side by side.
+        "ai": {"cornerGScale": 0.8,
+               "note": "measured: the stock corner budget (0.66 g) sends the AI 7.3 m off the lane "
+                       "through the west hairpin (it lands from the rim whoop, understeers and "
+                       "slides across the infield, 7.6 s per lap off-line); at 0.8x it holds the "
+                       "arc, worst deviation 2.8 m, and the lap is FASTER (16.0 s vs 16.8 s)"},
         "pose": (36.0, -30.5, 270.0),
-        "cmds": [("S", 70.5), ("T", 180.0, 11.5), ("S", 70.5)],
+        "cmds": [("S", 72.5), ("T", 180.0, 11.5), ("S", 72.5)],
         "start_line": {"a": [36.0, -30.5], "b": [36.0, 30.73], "headingDeg": 270.0,
                        "width": 71.23, "from": ["authored"]},
         "finish_line": {"a": [36.0, -7.5], "b": [36.0, 7.73], "headingDeg": 90.0, "width": 25.23},
@@ -2979,6 +2984,14 @@ def build_one(track_id: str) -> dict:
             out["laneMode"] = spec["lane_mode_note"]
         if spec.get("method_note"):
             out["methodNote"] = spec["method_note"]
+        # OPTIONAL PER-TRACK AI TUNING. A layout can ask for a gentler (or bolder) AI than the
+        # global AiTuning by carrying an `ai` block: src/racing.ts reads `ai.cornerGScale` and
+        # multiplies the rating-scaled cornering budget by it. It exists because a lane can be
+        # geometrically legal and still be past what the truck can hold: Houston's 11.5 m hairpin
+        # with a rim whoop on it put the AI 7 m off-line at the stock 0.66 g, and 0.8x brings it
+        # back to 2.8 m with a FASTER lap (it stops scrubbing the slide).
+        if spec.get("ai"):
+            out["ai"] = dict(spec["ai"])
     path = os.path.join(TRACKS, track_id, "racing.json")
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(out, fh, indent=1)

@@ -510,6 +510,12 @@ export interface RaceLayout {
    * layouts that exist today, flag or no flag.
    */
   gridSlopeOk?: boolean;
+  /**
+   * OPTIONAL PER-TRACK AI TUNING (racing.json `ai`): only `cornerGScale` is read today — a
+   * multiplier on the rating-scaled lateral budget the AI plans its corner speeds with. See
+   * Race.startBracket() for why Houston 26 Fall needs 0.8. Absent = the stock tuning.
+   */
+  ai?: { cornerGScale?: number };
 }
 
 /** A finish/checkpoint plane in the XZ plane: through (px,pz), travel normal (nx,nz). */
@@ -721,11 +727,16 @@ export function sanitizeLayout(raw: any, id: string): RaceLayout | null {
   if (!(laps >= 1)) laps = 1;
   if (laps > 12) laps = 12;
 
+  const aiRaw = raw.ai && typeof raw.ai === 'object' ? raw.ai : null;
+  const aiScale = aiRaw ? num(aiRaw.cornerGScale, NaN) : NaN;
   return {
     id: String(raw.id || id),
     lanes,
     startLine,
     finishLine,
+    // kept through sanitising: without this the per-track AI block was dropped here and the race
+    // never saw it (measured: aiTune().driver.cornerG stayed 6.5 with the file saying 0.8)
+    ...(Number.isFinite(aiScale) ? { ai: { cornerGScale: aiScale } } : {}),
     lapLength,
     laps,
     source: String(raw.source || 'racing.json'),
@@ -1543,9 +1554,17 @@ export class Race {
     // corners at 63 % — the top end alone is capped by the truck's own engine (~32 mph) and could
     // not tell them apart. `laneBalance` still trims the top end for an unequal lane.
     const pace = ratingPace(rating, { speed: AI_BASE_SPEED, cornerG: AI_TUNING.cornerG });
+    // PER-TRACK AI CORNER BUDGET (racing.json `ai.cornerGScale`, written by tools/build_race_lanes.py).
+    // A lane can be legal and still be past what the truck can hold: Houston 26 Fall's 11.5 m
+    // west hairpin has the level's own rim whoop sitting on the arc, and at the stock 0.66 g the
+    // AI lands from it, understeers and slides 7 m across the infield before it rejoins. 0.8x
+    // there holds the arc (worst deviation 2.8 m) and laps FASTER (16.0 s against 16.8 s) because
+    // it stops scrubbing the slide. Absent or 1.0 = the old behaviour, every other track unchanged.
+    const aiScaleRaw = Number((this.layout as any)?.ai?.cornerGScale);
+    const aiScale = Number.isFinite(aiScaleRaw) ? clamp(aiScaleRaw, 0.3, 1.5) : 1;
     const tuning: Partial<AiTuning> = {
       maxSpeed: this.aiPaceOverride ?? pace.maxSpeed * laneBalance,
-      cornerG: pace.cornerG,
+      cornerG: pace.cornerG * aiScale,
       ...this.aiTuningOverride,            // probe overrides win
     };
     this.aiDriver = new AiDriver(
