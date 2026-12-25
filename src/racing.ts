@@ -75,8 +75,21 @@ const GRID_FLAT_SEARCH_M = 20;
 const UPRIGHT_SLOPE_MIN = 0.75;
 /** Speed (m/s) the bracket's nominal pace assumes on this track, for simulation. */
 const NOMINAL_SPEED = 12.5;
-/** AI top speed (m/s) before its rating / rubber band. */
-const AI_BASE_SPEED = 15.0;
+/**
+ * AI top speed (m/s) before its rating / rubber band.
+ *
+ * IT WAS 15.0 — 33.6 mph — AND THAT WAS THE SINGLE BIGGEST REASON THE AI FELT BAD. The truck it
+ * drives reaches 28.9 m/s (64.7 mph) on flat dirt in six seconds (measured: full throttle from
+ * rest on Houston 26 Fall's 75 m straight, auto box, 0-6.4 m/s in 1 s, 6.4-12.0 in the next,
+ * 12.0-16.6, 16.6-21.7, 21.7-26.4, 26.4-28.9, still creeping) and the player's truck is not capped
+ * at all, so on any lane with a straight the old AI simply drove away from the start line at half
+ * the speed the player could reach: measured against the lane's own theoretical best lap it was
+ * 117-234 % of it, and more than half of that gap was the cap, not the driving (allegiant 18.95 s
+ * against its own plan's 18.25 s but a 16.19 s theory). 26.0 m/s is 87 % of what the truck really
+ * does, so the top rating (1.14) asks for 29.6 m/s — right at the truck's own limit — while the
+ * floor rating (0.80) asks for 20.8 m/s, which still needs a clean launch to live with.
+ */
+const AI_BASE_SPEED = 26.0;
 /** Rubber band: ±fraction of top speed per 10 m of gap, and its clamp. */
 const BAND_PER_10M = 0.055;
 const BAND_MIN = 0.93;
@@ -949,10 +962,19 @@ function hash32(s: string): number {
 }
 const hash01 = (s: string): number => (hash32(s) % 100000) / 100000;
 
-/** A truck's strength rating, 0.80..1.14, from its own name (stable across reloads). */
+/**
+ * A truck's strength rating, 0.88..1.14, from its own name (stable across reloads).
+ *
+ * THE FLOOR WAS 0.80 AND THAT WAS A PUSHOVER (see AI_BASE_SPEED): at 0.80 a rival ran 20.8 m/s
+ * against the 26.0 the base driver gets and 5.2 m/s2 of cornering against 6.5 — a rival a player
+ * could beat at half throttle. The floor is now 0.88 (22.9 m/s, 5.72 m/s2) so the weakest truck in
+ * the field still has to be driven round, and the ceiling stays 1.14 (29.6 m/s — the truck's own
+ * measured 28.9 m/s flat-dirt limit, so the top rating cannot cheat). The spread is unchanged in
+ * SHAPE (a 30 % range in top speed), it just no longer starts below what the truck can do.
+ */
 export function truckRating(id: string, name: string): number {
   const r = hash01(`${id}|${name}|rating`);
-  return +(0.80 + 0.34 * r).toFixed(4);
+  return +(0.88 + 0.26 * r).toFixed(4);
 }
 
 /** Small deterministic race-to-race variation (±1.5 %) so simulated heats are not identical. */
@@ -1432,11 +1454,13 @@ export class Race {
     this.active = true;
     this.h.game.raceMode = true;
     this.ensureAi();
-    // The career's rating is a 0..1 roster strength; the race AI is driven at 0.80..1.14 of the
+    // The career's rating is a 0..1 roster strength; the race AI is driven at 0.88..1.14 of the
     // base top speed, so the two scales are mapped onto each other here — a 0.33 arena rookie
-    // drives at 0.91, a 0.94 stadium headliner at 1.16, i.e. inside the band the menu bracket seeds.
+    // drives at 0.96, a 0.94 stadium headliner at 1.14, i.e. inside the band the menu bracket seeds.
     const cr = Number.isFinite(opts.rating as number) ? Number(opts.rating) : 0.5;
-    const rating = clamp(0.78 + 0.40 * cr, 0.7, 1.3);
+    // the career's 0..1 strength onto the same scale the menu bracket seeds (see truckRating):
+    // 0.86 at the bottom of the roster, 1.16 at the top — the old 0.78 floor was a pushover.
+    const rating = clamp(0.86 + 0.30 * cr, 0.86, 1.3);
     const opp: BracketTruck = {
       id: String(opts.truckId || ''),
       name: String(opts.name || opts.driver || 'Opponent'),

@@ -175,6 +175,15 @@ export interface AiTuning {
   curvSmooth: number;
   /** Solve the jump: cap the launch speed at a crest so the landing makes the next corner. */
   jumpPlan: boolean;
+  /**
+   * GENTLE-CREST margin (0 disables the rule): the plan is capped at `sqrt(g * crestG / |h''|)`
+   * wherever the lane's height profile is convex, which is the speed at which the truck's own
+   * weight can no longer hold it on the dirt. 1.0 is the exact take-off speed; it ships at 0.50
+   * because the smoothed height profile underestimates a real crest: at 0.85 Houston's 0.47 m
+   * rise still flew the truck 13 m off its lane, at 0.50 it stays down. See the GENTLE CRESTS note
+   * in buildLaneModel for the measurement.
+   */
+  crestG: number;
   /** Fraction of the ramp grade's vertical speed the CG actually leaves the lip with. */
   launchGain: number;
   /**
@@ -264,6 +273,15 @@ export interface AiTuning {
   /** Total tilt past which the driver lifts REGARDLESS of speed: past 90 deg it is not climbing. */
   lidUpY: number;
   /**
+   * s the lean/tilt gates may hold the pedals at zero while the truck is NOT MOVING. A truck that
+   * has come to rest leaning is not going over — it is sitting on something (a prop, a bank, its
+   * own sill), and holding the pedals at zero for ever is a deadlock, not a save: measured on
+   * atlanta-2009, the AI came to rest on its flank at 37 deg (upY 0.80, so the re-spot's 0.25 never
+   * fired) and sat with zero throttle for the remaining 125 s of the heat — a DNF. Past this the
+   * driver lets the stuck/reverse logic try to rock itself off whatever it is resting on.
+   */
+  tumbleMaxT: number;
+  /**
    * THE LEAN GUARD: |roll| (rad) at which the driver starts giving back steering and throttle, and
    * the roll at which it has given all of `leanSteer` of the steering and ALL of the throttle (it
    * also scales the trip guard `aLatSteerCap`). A truck that is up on two wheels does not need more
@@ -340,12 +358,38 @@ export interface AiTuning {
   avoidStepUp: number;
   avoidGrade: number;
   avoidStopGap: number;
+  /**
+   * REJOIN — what happens after the truck has been knocked or has spun OFF its lane.
+   *
+   * WHY IT EXISTS (measured on Houston 26 Fall, World Finals 25 and Indy 2008). The aim point is
+   * `lane point at s + look`, and `s` is the race's own lane projection, which is windowed to
+   * +-45 m and CLAMPED to the lane's length. A truck that ends up 20-60 m off the lane therefore
+   * has two compounding faults: `s` pins at the lane's end (so the aim point stops moving and the
+   * driver circles it for ever — Houston ran 131 s of a 181 m lap, 61 m off its lane, World Finals
+   * 98.8 s of 273 m), and the lateral trim term `-kLatTrim * eLat` swings the aim point 21 m out
+   * sideways at a 60 m error. Neither is recoverable by any tuning of the other terms: the truck
+   * has to be TOLD where its lane is.
+   *
+   * So when |lateral error| exceeds `rejoinErr` the driver drops the racing line, finds the NEAREST
+   * point of the lane by a full-path projection (one scan, only while off-line), aims a short
+   * `rejoinLook` metres up the lane from there with no apex cut and no chord correction, trims its
+   * speed to `rejoinSpeed`, and holds that until it is back inside `rejoinErr`. The lateral trim
+   * itself is clamped to `trimMax` in every case, so no error, however large, can move the aim
+   * point further than that.
+   */
+  rejoinErr: number;
+  /** Metres up the lane the aim point sits while rejoining (short: the lane may be behind us). */
+  rejoinLook: number;
+  /** Speed cap (m/s) while off the lane and coming back to it. */
+  rejoinSpeed: number;
+  /** Most the lateral-error trim may move the aim point (m). */
+  trimMax: number;
 }
 
 export const AI_TUNING: AiTuning = {
   maxSpeed: 15.5,
   cornerG: 6.5,
-  brakeG: 4.6,
+  brakeG: 5.6,
   over: 0.35,
   throttleMin: 0.5,
   throttleBand: 2.2,
@@ -366,18 +410,20 @@ export const AI_TUNING: AiTuning = {
   curvSpan: 2.0,
   curvSmooth: 1.0,
   jumpPlan: true,
+  crestG: 0.50,
   launchGain: 0.45,
   landGrade: 0,
   landSpan: 1.5,
   maxJump: 5.0,
   kFFGain: 1.35,
   aLatSteerCap: 7.2,
-  aLatSteerCapErr: 13.0,
+  aLatSteerCapErr: 8.5,
   lineErrSlow: 1.5,
   lineErrGain: 0.07,
   tumbleUpY: 0.85,
   pitchLiftMinSpeed: 1.5,
   lidUpY: 0.15,
+  tumbleMaxT: 1.2,
   tumbleRoll: 0.50,
   leanRoll: 0,
   leanRollFull: 0.55,
@@ -388,7 +434,7 @@ export const AI_TUNING: AiTuning = {
   rampLook: 2.5,
   rampOverOk: 1.2,
   brakeLook: 2.5,
-  brakeDead: 0.35,
+  brakeDead: 0.9,
   rampBrakeMax: 0.5,
   stuckSpeed: 0.9,
   stuckTime: 0.9,
@@ -405,6 +451,10 @@ export const AI_TUNING: AiTuning = {
   avoidStepUp: 0.35,
   avoidGrade: 0.30,
   avoidStopGap: 4.0,
+  rejoinErr: 4.0,
+  rejoinLook: 5.0,
+  rejoinSpeed: 7.5,
+  trimMax: 3.0,
 };
 
 /** Truck geometry the steering maths needs (defaults match truck.ts TRUCK). */
@@ -431,7 +481,7 @@ export const AI_TRUCK_GEOM = {
 export const RATING_CORNER_CAP = 1.0;
 
 export function ratingPace(
-  rating: number, base: { speed: number; cornerG: number } = { speed: 15.0, cornerG: 6.5 },
+  rating: number, base: { speed: number; cornerG: number } = { speed: 26.0, cornerG: 6.5 },
 ): { maxSpeed: number; cornerG: number } {
   const r = Math.min(RATING_CORNER_CAP + 0.4, Math.max(0.6, Number.isFinite(rating) ? rating : 1));
   return {
@@ -797,6 +847,42 @@ function buildLaneModel(
       return { sL: i * ds + vv * 3.0, vL: Math.hypot(vv, vUp - GRAVITY * 3.0) };
     };
     const vBefore = Float64Array.from(v);
+    // ---- GENTLE CRESTS (AiTuning.crestG): a rise does not have to be a RAMP to launch the truck.
+    // The ballistic scan below needs a lip (grade > 0.10) and takes its launch speed from that
+    // grade, but a truck leaves the ground as soon as the dirt's own VERTICAL CURVATURE is tighter
+    // than gravity can hold it: v^2 * |h''| > g. Houston 26 Fall's return leg climbs 0.47 m over
+    // 12 m and drops it again — grade 0.07 up, -0.10 down, never a "ramp" — and at 17 m/s the AI
+    // flew 1.3 s and landed 13 m off its lane on the east block (measured: airborne from s 161,
+    // dev 0.05 -> 13.33 m). Its own plan had no cap there at all. So cap the plan at
+    // sqrt(g * crestG / |h''|) wherever the height profile is convex, on a 2 m stencil of the
+    // SMOOTHED height (a 5-10 cm dirt bump is not a crest: at 0.5 m sampling the raw second
+    // difference reads 5.6 m/s caps on the flat of allegiant's start straight), and never on a
+    // ramp face — a lip is the ballistic scan's business.
+    if (T.crestG > 0) {
+      const hs = new Float64Array(n);
+      const sm = Math.max(1, Math.round(2.0 / ds));
+      for (let i = 0; i < n; i++) {
+        let sum = 0, cnt = 0;
+        for (let j = Math.max(0, i - sm); j <= Math.min(n - 1, i + sm); j++) { sum += h![j]; cnt++; }
+        hs[i] = sum / Math.max(1, cnt);
+      }
+      const m2 = Math.max(2, Math.round(2.0 / ds));           // 2 m each side
+      const den = (m2 * ds) * (m2 * ds);
+      for (let i = m2; i < n - m2; i++) {
+        let gmax = 0;
+        for (let j = Math.max(0, i - m2); j <= i; j++) if (grade![j] > gmax) gmax = grade![j];
+        if (gmax > 0.10) continue;                            // a ramp: the scan below caps it
+        const d2 = (hs[i + m2] - 2 * hs[i] + hs[i - m2]) / den;
+        if (!(d2 < -1e-4)) continue;                          // convex only (a crest)
+        const vCap = Math.sqrt((GRAVITY * T.crestG) / -d2);
+        if (vCap < corner[i]) {
+          corner[i] = vCap;
+          crest![i] = 1;
+          vCrest![i] = vCap;
+          sLand![i] = i * ds + 1;
+        }
+      }
+    }
     for (let i = 4; i < n - 4; i++) {
       // a crest: the dirt was climbing and has stopped climbing (a ramp lip, a mound top)
       if (!(grade[i - 1] > 0.10 && grade[i + 1] <= 0.02)) continue;
@@ -924,6 +1010,8 @@ export class AiDriver {
   private probeT = 0;
   /** Seconds airborne. */
   private airT = 0;
+  /** Seconds the lean/tilt gate has held the pedals at zero with the truck stopped (see tumbleMaxT). */
+  private tumbleT = 0;
   /** Brake hysteresis: true while braking until the speed is back inside the plan. */
   private braking = false;
   /** The detour round a stopped truck on the lane (null = driving the lane itself). */
@@ -952,6 +1040,7 @@ export class AiDriver {
     this.deadT = 0;
     this.probeT = 0;
     this.airT = 0;
+    this.tumbleT = 0;
     this.braking = false;
     this.prevYawT = 0;
     this.detour = null;
@@ -1137,7 +1226,12 @@ export class AiDriver {
     const rollGate = T.tumbleRoll > 0 && rollAbs > T.tumbleRoll;          // on two wheels, always
     const tiltGate = !(Math.abs(pose.speed) < T.pitchLiftMinSpeed)        // pitched while MOVING
       && T.tumbleUpY > 0 && pose.upY < T.tumbleUpY;
-    if (lidGate || rollGate || tiltGate) {
+    const gate = lidGate || rollGate || tiltGate;
+    // A LEANING TRUCK THAT HAS STOPPED IS NOT GOING OVER (see AiTuning.tumbleMaxT): the gate may
+    // not hold the pedals at zero for ever, or a truck resting on its flank against a prop with
+    // upY 0.80 never moves and never re-spots. lidGate (past 90 deg) always holds.
+    if (!gate || lidGate || moving) this.tumbleT = 0; else this.tumbleT += dt;
+    if (gate && (lidGate || this.tumbleT < T.tumbleMaxT)) {
       const stepT = T.steerRate * dt;
       this.steer += clamp(-this.steer, -stepT, stepT);
       this.braking = false;
@@ -1207,15 +1301,35 @@ export class AiDriver {
     }
 
     // ---- lane sample: heading error, lateral error, curvature ----
-    const kNow = this.at(M.k, sc, M);
-    const kAhead = this.at(M.k, sc + T.kFeedDist, M);
-    const yawLane = Math.atan2(this.at(M.tx, sc, M), this.at(M.tz, sc, M));
+    // REJOIN (see AiTuning.rejoinErr): a truck this far off its lane is not racing any more. The
+    // race's own `s` is windowed to +-45 m and clamped to the lane's length, so a truck that ends
+    // up 20-60 m away pins `s` at the lane's end and then chases one fixed point for ever (Houston
+    // 26 Fall: 131 s for a 181 m lap, 61 m off its lane). So we find the NEAREST point of the lane
+    // ourselves — one full-path projection, only while off-line — and steer at a short aim point up
+    // from there. Off-line the racing line's apex cut and chord correction are dropped entirely:
+    // both assume the truck is ON the lane.
+    let rejoining = false;
+    let scAim = sc;
+    {
+      // allocation-free: this runs every fixed step (leftOf() builds an object)
+      const xs0 = this.at(M.x, sc, M), zs0 = this.at(M.z, sc, M);
+      const tx0 = this.at(M.tx, sc, M), tz0 = this.at(M.tz, sc, M);
+      const e0 = (pose.x - xs0) * tz0 - (pose.z - zs0) * tx0;
+      if (T.rejoinErr > 0 && Math.abs(e0) > T.rejoinErr) {
+        const pr = projectOnPath(this.path, pose.x, pose.z, M.length * 0.5, M.length + 1);
+        if (Number.isFinite(pr.dist) && pr.dist < Math.abs(e0)) scAim = clamp(pr.s, 0, M.length);
+        rejoining = true;
+      }
+    }
+    const kNow = this.at(M.k, scAim, M);
+    const kAhead = this.at(M.k, scAim + T.kFeedDist, M);
+    const yawLane = Math.atan2(this.at(M.tx, scAim, M), this.at(M.tz, scAim, M));
     const eYaw = wrapPi(yawLane - pose.yaw);
     const lx = Math.cos(yawLane), lz = -Math.sin(yawLane);          // the lane's "left"
-    let eLat = (pose.x - this.at(M.x, sc, M)) * lx + (pose.z - this.at(M.z, sc, M)) * lz;
+    let eLat = (pose.x - this.at(M.x, scAim, M)) * lx + (pose.z - this.at(M.z, scAim, M)) * lz;
     // LINE CUT: in a corner the reference moves a few tenths of a metre inside, which shortens
     // the path and the steering work (full cut from an 8 m radius up, nothing on a straight)
-    if (T.cutMax > 0 && Math.abs(kAhead) > 1e-3) {
+    if (!rejoining && T.cutMax > 0 && Math.abs(kAhead) > 1e-3) {
       const t = clamp(Math.abs(kAhead) / 0.125, 0, 1);
       eLat -= Math.sign(kAhead) * T.cutMax * t;
     }
@@ -1239,7 +1353,7 @@ export class AiDriver {
       info.brake = 0;
       info.steer = this.steer;
       info.targetSpeed = vMax;
-      info.planSpeed = Math.min(vMax, this.at(M.v, sc, M));
+      info.planSpeed = Math.min(vMax, this.at(M.v, scAim, M));
       info.errorYaw = eYaw;
       info.errorLat = eLat;
       info.curvature = kNow;
@@ -1304,16 +1418,23 @@ export class AiDriver {
     }
     // the lane error the driver steers on, measured against the line it is actually holding
     const eLatRef = eLat - offNow;
-    const kMid = this.at(M.k, sc + look * 0.5, M);
-    const chordCut = (kMid * look * look) / 8;                      // + = the chord cuts left
+    // The aim distance: `look` while racing, a short `rejoinLook` while off the lane (the lane may
+    // be behind the truck, and a long aim point only makes it circle).
+    const lookAim = rejoining ? Math.max(1.5, T.rejoinLook) : look;
+    const kMid = this.at(M.k, scAim + lookAim * 0.5, M);
+    const chordCut = (kMid * lookAim * lookAim) / 8;                // + = the chord cuts left
     const apexCut = T.cutMax * clamp(Math.abs(kMid) / 0.125, 0, 1) * Math.sign(kMid);   // + = left
     // ...and a fraction of the live lane error, so a pursuit that is running wide in a corner
     // pulls itself back instead of keeping its steady-state offset. On a detour the apex cut is
     // dropped (it would tuck the line back in towards the truck being passed) and the aim point
-    // moves onto the detour line.
-    const lateral = (offNow !== 0 ? 0 : apexCut) - chordCut - T.kLatTrim * eLatRef + offAim;
-    const tgtX = this.at(M.x, sc + look, M) + lateral * lx;
-    const tgtZ = this.at(M.z, sc + look, M) + lateral * lz;
+    // moves onto the detour line. The trim is CLAMPED to `trimMax` (see AiTuning.rejoinErr): at a
+    // 60 m error it used to swing the aim point 21 m sideways and the truck circled for ever.
+    const trim = clamp(eLatRef, -T.trimMax, Math.max(0.1, T.trimMax));
+    const lateral = rejoining
+      ? 0
+      : (offNow !== 0 ? 0 : apexCut) - chordCut - T.kLatTrim * trim + offAim;
+    const tgtX = this.at(M.x, scAim + lookAim, M) + lateral * lx;
+    const tgtZ = this.at(M.z, scAim + lookAim, M) + lateral * lz;
     const dx = tgtX - pose.x, dz = tgtZ - pose.z;
     const dist = Math.max(1.0, Math.hypot(dx, dz));
     const err = wrapPi(Math.atan2(dx, dz) - pose.yaw);
@@ -1353,29 +1474,37 @@ export class AiDriver {
     this.steer += clamp(want - this.steer, -maxStep, maxStep);
 
     // ---- pedals from the plan, with hysteresis ----
-    let target = Math.min(vMax, this.at(M.v, sc, M));
+    let target = Math.min(vMax, this.at(M.v, scAim, M));
     // off the line: trim the speed so the tyres have something left to steer back with
     const errAbs = Math.abs(eLatRef);
     if (errAbs > T.lineErrSlow) target *= clamp(1 - (errAbs - T.lineErrSlow) * T.lineErrGain, 0.6, 1);
+    // REJOINING (see AiTuning.rejoinErr): off the lane the racing plan is meaningless — the truck is
+    // not where the plan assumes. Close the error at `rejoinSpeed` and pick the racing plan back up
+    // once it is inside `rejoinErr` again.
+    if (rejoining && target > T.rejoinSpeed) target = T.rejoinSpeed;
     // A DETOUR round a stopped truck is driven at `avoidSpeed`, not at racing speed: the truck is
     // off its lane and the line may be a little rougher than the lane itself.
     if (offNow !== 0 && target > T.avoidSpeed) target = T.avoidSpeed;
     // ...and a truck with nowhere to go round it is closed up behind and held (see AVOIDANCE)
     if (holdFor < Infinity) target = Math.min(target, Math.max(0, holdFor) * 0.9);
-    // a ramp face: braking on it unloads the rear axle and pitches the nose down at the lip, so
-    // only a real overspeed is worth a brake there
+    // A RAMP FACE — AND THE LIP ITSELF: braking on one unloads the rear axle and pitches the nose
+    // down, so only a real overspeed is worth a brake there. The look has to reach BACKWARDS as
+    // well as forwards: measured on Tacoma, the driver crested the first ramp at 10.8 m/s with the
+    // plan dropping just ahead of it, asked for a FULL brake (1.00) on the flat lip (the forward
+    // look saw only level ground, because the face was behind it), the nose went 34 -> 57 -> 80
+    // degrees down and the truck endoed onto its lid — a re-spot and 45 s of a 255 m lap.
     let onRamp = false;
     if (M.grade) {
-      for (let d = 0; d <= T.rampLook; d += M.ds) {
-        if (this.at(M.grade, sc + d, M) > T.rampGrade) { onRamp = true; break; }
+      for (let d = -T.rampLook; d <= T.rampLook; d += M.ds) {
+        if (this.at(M.grade, scAim + d, M) > T.rampGrade) { onRamp = true; break; }
       }
     }
-    // BRAKE FEED-FORWARD off the plan's own slope (see AiTuning.brakeLook): `back()` sized every
+    // BRAKE FEED-FORWARD off the plan's own slope (see AiTuning.brakeDead): `back()` sized every
     // braking distance on a FULL brake at `brakeG`, so the pedal asks for the deceleration the
     // plan needs over the next `brakeLook` metres instead of a fraction of the speed error.
     const dv = target - pose.speed;
     const bLook = Math.max(0.5, T.brakeLook);
-    const vAhead = Math.min(vMax, this.at(M.v, sc + bLook, M));
+    const vAhead = Math.min(vMax, this.at(M.v, scAim + bLook, M));
     const aReq = (pose.speed * pose.speed - vAhead * vAhead) / (2 * bLook);
     if (this.braking) {
       // release: the demand has gone (with a little hysteresis so the pedal cannot chatter)
