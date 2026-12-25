@@ -644,7 +644,7 @@ def render_map(track_id: str, out_path: str, lanes: bool = True, px_per_m: float
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["map", "build", "verify"], nargs="?", default="map")
+    ap.add_argument("cmd", choices=["map", "build", "verify", "allowance"], nargs="?", default="map")
     ap.add_argument("--out", default=DEFAULT_OUT, help="folder for the map PNGs")
     ap.add_argument("--lanes", action="store_true", help="draw the racing.json lanes on the map")
     ap.add_argument("--no-gates", action="store_true",
@@ -673,6 +673,9 @@ def main(argv=None) -> int:
 
     if a.cmd == "build":
         return build_tracks(tracks, index=not a.no_index)
+    if a.cmd == "allowance":
+        # every racing.json that SHIPS (the tool's own RACING_TRACKS table is behind two of them)
+        return report_allowance([a.track] if a.track else None)
     return verify_tracks(tracks, a.out)
 
 
@@ -929,6 +932,144 @@ def lane_jump_rules(T: "Terrain", floor: float, wp: list, lane_width: float,
         else:
             i += 1
     return out
+
+
+# ------------------------------------------------- THE OUT-OF-LANE TURN ALLOWANCE ---
+# THE ONE NUMBER THIS TOOL AND src/racing.ts MUST AGREE ON. The judge's out-of-lane threshold is
+# no longer a constant: it is a function of how tight the lane is at each metre (`halfWidth + 2 m`
+# on a straight, more in a corner — a racing line runs wide at the exit and cuts the apex on the
+# inside, and the user's report was "you kinda have to go wide on them, or sometimes you can cut
+# them a little short"). `src/racing.ts buildTurnAllowance()` computes it at lane load from the
+# SHIPPED waypoints; the functions below are the same arithmetic in Python, so `verify` / this
+# report can print the table the game actually enforces WITHOUT the racing.json files having to
+# carry the array (they do not, and the 10 files that are not byte-stable on a rebuild stay
+# untouched).
+TURN_LOCK_RADIUS_M = 3.048 / math.tan(0.52)     # TRUCK.wheelbase / tan(TRUCK.frontSteer) = 5.32 m
+OUT_OF_LANE_MARGIN_M = 2.0                      # src/racing.ts OUT_OF_LANE_MARGIN_M
+TURN_ALLOW_DS = 0.5                             # src/racing.ts TURN_ALLOW_DS
+_CURV_SPAN = 2.0                                # AI_TUNING.curvSpan
+_CURV_SMOOTH = 1.0                              # AI_TUNING.curvSmooth
+_CURV_MIN_RADIUS = 2.6                          # AI_TUNING.minRadius
+
+
+def _runtime_path(wp: list, laps: int = 1, closed: bool = None) -> tuple:
+    """`buildLaneRuns()`'s path: the closed decision, the closing segment, the lap unroll."""
+    pts = [(float(p[0]), float(p[1])) for p in wp]
+    lap = [(a[0], a[1]) for a in pts]
+    lap_len = sum(math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
+                  for i in range(1, len(pts)))
+    if closed is None:
+        gap = math.hypot(pts[0][0] - pts[-1][0], pts[0][1] - pts[-1][1])
+        closed = gap < max(6.0, lap_len * 0.08)
+    base = list(lap)
+    if closed and math.hypot(base[0][0] - base[-1][0], base[0][1] - base[-1][1]) > 1e-3:
+        base = base + [base[0]]
+    n = max(1, int(laps)) if closed else 1
+    full = list(base)
+    for _ in range(1, n):
+        full = full + (base[1:] if closed else base)
+    cum = [0.0]
+    for i in range(1, len(full)):
+        cum.append(cum[-1] + math.hypot(full[i][0] - full[i - 1][0], full[i][1] - full[i - 1][1]))
+    return full, cum, cum[-1], closed, n
+
+
+def _point_at(pts: list, cum: list, total: float, s: float) -> tuple:
+    s = min(max(s, 0.0), total)
+    k = 1
+    while k < len(cum) - 1 and cum[k] < s:
+        k += 1
+    seg = cum[k] - cum[k - 1]
+    t = 0.0 if seg <= 1e-9 else (s - cum[k - 1]) / seg
+    return (pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * t,
+            pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * t)
+
+
+def lane_turn_allowance(wp: list, lane_width: float = 6.0, laps: int = 1, closed: bool = None) -> dict:
+    """THE OUT-OF-LANE ALLOWANCE ALONG ONE LANE, exactly as `src/racing.ts buildTurnAllowance()`
+    computes it: `halfWidth + 2.0 + swing(R)` where `swing = min(halfWidth, halfWidth * Rv / R)`,
+    R from the lane model's own curvature (0.5 m samples, Menger over +-2 m, moving average over
+    +-1 m, two passes, clamped to 1/minRadius 2.6 m) and Rv the truck's full-lock radius 5.32 m.
+
+    Returns {ds, base, max, allow[], corners[]}; `corners` are the s ranges where the swing is
+    worth >= 5 cm, with the tightest radius in each. Read-only: nothing here touches a file.
+    """
+    pts, cum, total, is_closed, n_laps = _runtime_path(wp, laps, closed)
+    ds = TURN_ALLOW_DS
+    hw = float(lane_width) / 2.0
+    base = hw + OUT_OF_LANE_MARGIN_M
+    n = max(3, int(math.ceil(total / ds)) + 1)
+    xs = [0.0] * n
+    zs = [0.0] * n
+    for i in range(n):
+        xs[i], zs[i] = _point_at(pts, cum, total, min(total, i * ds))
+    span = max(1, int(round(_CURV_SPAN / ds)))
+    k = [0.0] * n
+    for i in range(n):
+        a, b = max(0, i - span), min(n - 1, i + span)
+        abx, abz = xs[i] - xs[a], zs[i] - zs[a]
+        bcx, bcz = xs[b] - xs[i], zs[b] - zs[i]
+        acx, acz = xs[b] - xs[a], zs[b] - zs[a]
+        den = math.hypot(abx, abz) * math.hypot(bcx, bcz) * math.hypot(acx, acz)
+        k[i] = (-2.0 * (abx * bcz - abz * bcx)) / den if den > 1e-6 else 0.0
+    sm = max(1, int(round(_CURV_SMOOTH / ds)))
+    for _ in range(2):
+        acc = [0.0] * n
+        for i in range(n):
+            lo, hi = max(0, i - sm), min(n - 1, i + sm)
+            acc[i] = sum(k[lo:hi + 1]) / (hi - lo + 1)
+        k = acc
+    kmax = 1.0 / max(1.0, _CURV_MIN_RADIUS)
+    allow = []
+    for i in range(n):
+        ak = min(kmax, abs(k[i]))
+        allow.append(base + min(hw, hw * TURN_LOCK_RADIUS_M * ak))
+    # the s ranges where the swing is worth naming
+    corners = []
+    start = -1
+    for i in range(n + 1):
+        over = i < n and allow[i] > base + 0.05
+        if over and start < 0:
+            start = i
+        elif not over and start >= 0:
+            seg = allow[start:i]
+            j = start + seg.index(max(seg))
+            corners.append({
+                "s0": round(start * ds, 2), "s1": round((i - 1) * ds, 2),
+                "maxAllowM": round(max(seg), 2), "atS": round(j * ds, 2),
+                "minR": round(1.0 / abs(k[j]), 2) if abs(k[j]) > 1e-9 else None,
+            })
+            start = -1
+    return {"ds": ds, "base": round(base, 2), "max": round(max(allow), 2), "allow": allow,
+            "corners": corners, "length": round(total, 2), "closed": is_closed, "laps": n_laps}
+
+
+def report_allowance(tracks=None) -> int:
+    """`allowance` command: print the out-of-lane allowance table the RUNTIME will judge with.
+
+    Reads the SHIPPED racing.json files (never writes): this is the audit trail for the rule, so
+    it must print what ships, not what the spec table would build.
+    """
+    ids = list(tracks) if tracks else sorted(
+        d for d in os.listdir(TRACKS) if os.path.isfile(os.path.join(TRACKS, d, "racing.json")))
+    print("%-27s %-4s %7s %7s %7s %7s  %s" %
+          ("track", "lane", "len", "straight", "max", "worstR", "corners (s0..s1 @ max, R)"))
+    for tid in ids:
+        doc = load_json(tid, "racing.json")
+        if not doc:
+            print("%-27s (no racing.json)" % tid)
+            continue
+        for li, lane in enumerate(doc.get("lanes", [])):
+            a = lane_turn_allowance(lane["waypoints"], float(lane.get("width", 6.0)),
+                                    int(doc.get("laps", 1)), lane.get("closed"))
+            worst = min((c["minR"] for c in a["corners"] if c["minR"]), default=None)
+            cs = " ".join("%.0f..%.0f@%.2f%s" % (c["s0"], c["s1"], c["maxAllowM"],
+                                                 (",R%.1f" % c["minR"]) if c["minR"] else "")
+                          for c in a["corners"])
+            print("%-27s %-4d %7.1f %7.2f %7.2f %7s  %s" %
+                  (tid, li, a["length"], a["base"], a["max"],
+                   ("%.2f" % worst) if worst else "-", cs or "(straight all the way)"))
+    return 0
 
 
 def corner_arc_boxes(o: dict, dx: float = 0.0, dz: float = 0.0) -> list:

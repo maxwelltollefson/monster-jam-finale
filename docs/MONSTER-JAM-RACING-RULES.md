@@ -1290,7 +1290,7 @@ beat 16.044" directly.
 | **B4** | apply at the finish | `src/racing.ts`: `Race.syncRunner` finish block (`r.time = this.elapsed;` → raw + penalised), new `playerRawTime` / `aiRawTime` on `Race`, cleared in `armHeat` | — | do not splice `this.elapsed` mid-run; do not touch `endHeat` / `decideHeat` (and especially not while the sibling agent is in them); watch the `HEAT_GRACE` comparison |
 | **B5** | the HUD says the sentence | `src/raceHud.ts`: `#rhYouTime` / `#rhAiTime` / add `#rhReact`; `RaceHudView` add `playerPenaltyS` / `aiPenaltyS` / `playerRawTime` / `aiRawTime`; `Race.view()`; `banner(…, 'info')` | — | do not use `'lose'` for a penalty; do not hide the raw time |
 | **B5b** | **paint the ramp lines** | `src/racing.ts`: `Race.buildGuidance()` / `syncGuidance()`; `src/raceGuidance.ts` (two quads per jump at `±halfWidthM`) | the same `jumps[]` + `halfWidthM` | do this — a 5 s penalty judged against an invisible line reads as random |
-| **B7** | out-of-lane = 5 s | `src/racing.ts`: `Race.syncRunner` (lateral offset), `r.penalties`, applied in the B4 finish block | `lane.width` already exists (6.0 m) | do not use `width/2` — the shipped AI's measured deviation floor is 2.3–3.7 m; use `width/2 + 2.0` m and demand **0 fires** on the 15-layout audit |
+| **B7** | out-of-lane = 5 s | `src/racing.ts`: `Race.syncRunner` (lateral offset), `r.penalties`, applied in the B4 finish block | `lane.width` already exists (6.0 m) | do not use `width/2` — the shipped AI's measured deviation floor is 2.3–3.7 m; use `width/2 + 2.0` m and demand **0 fires** on the 15-layout audit. **Corner leniency added in §9.9**: the threshold is a precomputed per-lane table (`halfWidth + 2 + swing(R)`), 5.00 m on a straight → 6.0–7.5 m in the corners |
 | **C1** | AI shut off for impeding | `src/racing.ts`: `Race.aiSafety` | none | do not add a player shut-off |
 | **C2** | penalised time decides, both shown | no change to `endHeat` / `decideHeat`; display only | — | do not invent a tie rule and call it Monster Jam |
 | **C3** | re-enter `'staged'` on a resume | `Race.postStep` start state machine | — | no driver-caused re-run; no double-red re-run |
@@ -1615,10 +1615,112 @@ existing `'grid'` hold in `preStep`, which now also covers `elapsed < aiHoldS`. 
   over the crest at the lane's edges.
 * Out-of-lane: `lane.halfWidthM + 2.0 m` = 5.0 m on a 6 m lane, 0.5 s minimum, one per excursion,
   re-armed after 1.0 s back inside. Measured: 4.9 m off for 75 m → **no penalty**; 6.5 m off → one
-  (+5.0); 8.0 m off → still one.
+  (+5.0); 8.0 m off → still one. **SUPERSEDED IN CORNERS by §9.9** — the 5.0 m constant is now the
+  STRAIGHT value and the corner value is 6.0–7.5 m depending on how tight the corner is.
 * **The 15-layout AI audit (player parked AWAY, the AI's own driving): 0 missed-ramp penalties,
   0 out-of-lane penalties, 0 s over the limit, 0 respawns, on every layout.** Worst AI offset
   2.59–4.76 m (fargo 3.89, atlanta-25-freestyle 4.76) against the 5.0 m line.
+
+## 9.9 THE TURN ALLOWANCE — the out-of-lane rule follows the corner
+
+The user: *"Give more leniency on the turns as you kinda have to go wide on them, or sometimes you
+can cut them a little short. There can be some more leniency on the turns."* The rule was one
+constant measured from the lane CENTRELINE, and a racing line is not the centreline: you run wide
+at the exit and you cut the apex on the inside. So the threshold is now a function of the lane.
+
+### The formula (derived, not tuned)
+
+    allowance(s) = halfWidth + OUT_OF_LANE_MARGIN_M (2.0) + swing(R(s))
+    swing(R)     = min(halfWidth, halfWidth * Rv / R)          Rv = TURN_LOCK_RADIUS_M
+
+`Rv` is the truck's own turn-in limit: `TRUCK.wheelbase / tan(TRUCK.frontSteer)` =
+3.048 / tan(0.52 rad) = **5.32 m** (the "5.32 m lock" the lane audits quote). A vehicle whose
+achievable curvature is bounded by 1/Rv cannot follow a lane arc of radius R: the curvature error
+(1/Rv − 1/R) integrates twice into lateral offset over the corner's own arc, and the fraction of
+the lane half-width that has to be absorbed outside the lane to do it is `halfWidth × Rv / R` —
+a whole half-width at the truck's own lock radius, half of it in a corner twice the lock radius,
+**zero on a straight**. The `min(halfWidth, …)` cap stops a curvature spike buying more than one
+lane half-width. Every corner on all 15 layouts is taken below 11.2 m/s (`steerSpeedScale` is 1.0
+there — the AI's own plan puts corner speeds at 6.2–9.8 m/s), so the full-lock radius is the right
+Rv; a truck at 14 m/s has less lock and needs MORE room, so this is the conservative end.
+
+`R(s)` is the curvature the AI's lane model already computes — 0.5 m samples, a 4 m Menger stencil
+over ±`AI_TUNING.curvSpan` (2.0 m), a moving average over ±`AI_TUNING.curvSmooth` (1.0 m), two
+passes, clamped to 1/`minRadius` (2.6 m). That is the corner the TRUCK is asked to hold, measured
+on the same polyline `projectOnPath()` measures `lat` against (the tool's own `min_radius()` 2.5 m
+stencil reads 9–12 % tighter; it is the `verify.minRadiusM` number, not the judge's).
+
+**PRECOMPUTED ONCE PER HEAT** in `buildLaneRuns()` (`buildTurnAllowance()`), stored on the lane as
+`turnAllow: Float32Array` at 0.5 m spacing (410 samples on allegiant's 204 m lane, 1 022 on
+tacoma's 510 m). The judge in `syncRunner` is **one array read** — no curvature maths, no
+allocation, nothing per step. Kept unchanged: the 5-second penalty, the 0.5 s hold, one penalty
+per excursion, the 1.0 s re-arm, and "nothing is judged after the finish".
+
+### The numbers, all 15 layouts (`python tools/build_race_lanes.py allowance`)
+
+Straight value 5.00 m everywhere except world-finals-25 (7.17 m lane → 5.58 m). Corner values:
+
+| track | tightest R | old | new | s ranges (allowance @ R) |
+|---|---|---|---|---|
+| allegiant-2026-racing | 8.86 | 5.00 | **6.80** | 58–91, 164–198 (both R8.9) |
+| las-vegas-fs-mania | 8.45 / 13.25 | 5.00 | **6.89** / 6.21 | lane 0: 15–35, 63–103 (R8.4) |
+| sunrise-2026-racing | 9.29 | 5.00 | **6.72** | 4 corners, 16–58 … 236–278 (R9.3) |
+| wmt-albuquerque-2026-racing | 9.80 | 5.00 | **6.63** | 4–8 corners (R9.8) |
+| world-finals-25-racing | 9.83 | 5.58 | **7.53** | 122–164 (R9.8) |
+| mj-detroit-2022-racing | 10.26 | 5.00 | **6.56** | 4 corners, 16–39 … 178–202 (R10.3) |
+| houston-26-fall-racing | 11.31 | 5.00 | **6.41** | 70–111 — the west hairpin (R11.3) |
+| wmt-fargo-2026-racing | 10.99 | 5.00 | **6.45** | 52–92, 145–185 (R11.0) |
+| wmt-tacoma-2026-racing | 11.81 | 5.00 | **6.35** | 8 corners, 16–41 … 432–456 (R11.8) |
+| wmt-nashville-2026-racing | 11.79 | 5.00 | **6.35** | 4 corners, 24–68 … 246–290 (R11.8) |
+| indy-2008-racing | 11.62 | 5.00 | **6.37** | 8 corners, 33–58 … 512–538 (R11.6) |
+| glendale-wf-racing | 11.76 | 5.00 | **6.36** | 168–212 (R11.8) + two R22 shoulders @ 5.72 |
+| atlanta-2025-racing | 11.80 | 5.00 | **6.35** | 214–256 (R11.8) |
+| atlanta-2009-racing | 15.70 | 5.00 | **6.02** | 4 broad corners, 7–36 … 232–262 (R15.7) |
+| atlanta-25-freestyle | straight | 5.00 | **5.00** | none — the drag strip is unchanged |
+
+**NO CLIFF**: the swing ramps in over 6–10 m of arc before a corner (allegiant lane 0 measured at
+s 55 → 5.00, s 60 → 5.87, s 70 → 6.78, s 88.5 → 5.80, s 95 → 5.00) because the curvature is the
+lane model's own smoothed stencil, not a step at the corner's edge.
+
+### Verification, with the numbers
+
+| check | result |
+|---|---|
+| live table vs the Python tool | allegiant / houston / tacoma **0 cm** difference over every sample; world-finals-25 1 cm (Float32 rounding), 410/364/1 022/549 samples, same length |
+| the shipped AI, 15 layouts, player parked away | **0 penalties, 0 respawns** on every layout |
+| worst AI offset vs the new allowance | atlanta-25-freestyle 4.76 m vs 5.00 (**0.24 m** of margin — a straight, so unchanged); then atlanta-2025 4.47 vs 5.00 (0.895 of the limit, at s 209.8, a straight); indy 4.06 vs 5.00; the CORNERS are the roomy ones now: allegiant 3.14 vs 6.77 (0.62), houston 2.59 vs 6.39 (0.41), tacoma 2.95 vs 6.34 (0.47) |
+| AI lap times (official = its own lap, 0 penalties) | houston 16.375, allegiant 17.150, indy 44.600, tacoma 44.017 — **bit-identical to before the change** |
+| the judge's exact boundary, corner s75 (allowance 6.78) | 4.9 → none, 6.0 → none, 6.5 → none, **6.7 → none**, **7.2 → +5.0** |
+| ... second corner s180 (allowance 6.78) | 6.5 → none, 7.2 → +5.0 |
+| the judge's exact boundary, STRAIGHT s120 (allowance 5.00) | 4.9 → none, **5.2 → +5.0**, 6.5 → +5.0; also s30 and s150 at 6.5 → +5.0 |
+| a driven WIDE line (`__TL.scriptedLine`: `cornerG 9.5`, `lookM 13` — a hot entry and a late turn-in, **5.58 m** of run-wide in allegiant's first corner) | OLD rule replayed over the SAME measured series: **1 penalty at s 86.2** (0.57 s beyond 5.0). NEW rule, the game's own judge: **0 penalties** — and the offline replay of the new table on that series also reads 0, so the replay and the game agree |
+| a big plow-wide (`cornerG 10.5`, 7.52 m off) | OLD 2 penalties (s 85.8, 196.1) → NEW **1**, at s 198.6, which is the STRAIGHT after the corner's exit (corner allowance ran out at s 198) |
+| a genuine off-course excursion (`cornerG 11.5`, 9.28 m off) | OLD 3, NEW 3 — the rule has not been disabled |
+| the INSIDE, same allowance (`__TL.holdOffset`, pinned 1.5 s) | corner s75 (allowance 6.78): **6.0 m inside → none, 6.5 m inside → none, 7.2 m inside → +5.0**; straight s120 (5.00): 6.0 m inside → **+5.0** |
+| a straight-line excursion | aimed 7 m outside on allegiant's s 105–140 straight → **6.0 m measured → +5.0 s at s 114.2** |
+| a driven CUT line | a cut apex itself only ever reaches 2–3 m (inside the lane, never near any threshold): `offsetM +2.0` measured 5.18 m at most and booked NO out-of-lane; what a cut costs is the EXIT swing (the wide-line rows above) and, on allegiant, the ramp it genuinely misses at s 38.75 (`|lat| + 1.3589 > 3.0`) |
+| race-step cost (600 steps × 3, medians) | before 0.327 / 0.312 / 0.396 ms vs after 0.333 / 0.298 / 0.395 ms (allegiant / houston / indy) — identical inside the ±0.05 spread |
+| `npx tsc --noEmit -p tsconfig.json` | passes |
+| racing.json files | **not touched at all** — 0 of the 15 modified; the allowance is derived from the waypoints at lane load, so it can never drift from the lane the AI drives |
+
+### The missed-ramp white lines: MEASURED, NOT WEAKENED
+
+Asked to check whether a ramp that sits in a corner should have its judged face widened. Measured
+on the 7 layouts that have ramps (`ramp_corners.json`, `ramp_approach.json`):
+
+* **No judged ramp edge is in a corner.** All 26 `lanes[].jumps` entries have |k| = 0 at `s1` (the
+  point the judge waits for); the nearest corner is 12–17 m BEHIND `s1` on three of them
+  (nashville's two, world-finals-25's west-bank ramp at s 173.42, detroit lane 1).
+* **The AI's own lat at every `s1` is inside the face** with 0.24–1.5 m to spare: detroit lane 1
+  −1.404 m of the 1.641 m the front-tyre test allows (86 %), nashville −1.262 (77 %),
+  world-finals-25 −1.635 of 2.226 (73 %), everything else ≤ 1.12 m.
+* **A deliberately CUT line** (pure pursuit aimed 2.0 m inside, 6 m look) reads 2.05 m at
+  world-finals-25's corner ramp — inside the 2.226 m limit by 0.18 m — and MISSES the straight
+  ramps (3.81 m at s 198.41), which is the rule working: you have to take the ramp between the
+  lines. Widening that face would let a truck drive off the 7.17 m wide bank ramp entirely.
+
+So the jump faces are **unchanged**. The one thin margin (0.18 m for a forced cut through
+world-finals-25's bank) is reported rather than papered over.
 
 ## 9.6 The one `src/main.ts` change (two lines of logic)
 

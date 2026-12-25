@@ -189,16 +189,35 @@ const RAMP_PENALTY_S = 5;
  * Toro Loco for getting out of the race lane"). This is the "driving around an obstacle" case the
  * game can actually judge — there is no turnpod prop in any of the 15 racing.json files.
  *
- * THE THRESHOLD IS `lane.width/2 + 2.0 m` (5.0 m on a 6 m lane), NOT `width/2`: the shipped AI's
- * measured deviation floor is 2.3-3.7 m (it accumulates inside corners at the plan's own corner
- * speed), so `width/2` would penalise the AI on every lap of every track. The 2 m margin is [EST]
- * and the number it has to satisfy is 0 fires on the 15-layout audit.
+ * THE THRESHOLD IS `lane.width/2 + 2.0 m` ON A STRAIGHT (5.0 m on a 6 m lane), NOT `width/2`: the
+ * shipped AI's measured deviation floor is 2.3-3.7 m (it accumulates inside corners at the plan's
+ * own corner speed), so `width/2` would penalise the AI on every lap of every track. The 2 m
+ * margin is [EST] and the number it has to satisfy is 0 fires on the 15-layout audit.
+ *
+ * ...AND IN A CORNER IT IS `halfWidth + 2.0 + SWING(R)` — see `buildTurnAllowance()` below. A
+ * racing line is not the lane centreline: you run wide at the exit and you cut the apex on the
+ * inside, and the tighter the corner the more of the lane you have to borrow outside it. One
+ * constant therefore penalised a completely normal corner line, which is the user's report
+ * ("you kinda have to go wide on them, or sometimes you can cut them a little short"). The
+ * straight is unchanged.
  */
 const OUT_OF_LANE_MARGIN_M = 2.0;
 /** A penalty needs this long outside (s): a wheel over the line on a corner exit is not an offence. */
 const OUT_OF_LANE_MIN_S = 0.5;
 /** ...and the latch resets only after this long back inside (s). */
 const OUT_OF_LANE_RESET_S = 1.0;
+/**
+ * Sampling of the precomputed turn allowance along the lane (m). The judge indexes this table by
+ * `r.s` — a Float32Array read, no curvature maths and no allocation per step.
+ */
+const TURN_ALLOW_DS = 0.5;
+/**
+ * THE STEERING LOCK THE SWING IS DERIVED FROM, in metres: `wheelbase / tan(frontSteer)` =
+ * 3.048 / tan(0.52) = 5.32 m. Everything in the swing comes from the truck's own geometry — there
+ * is no tuned number in it. A bigger lock (smaller radius) buys LESS corner room, a longer truck
+ * MORE, and that is the correct direction for both.
+ */
+const TURN_LOCK_RADIUS_M = TRUCK.wheelbase / Math.tan(TRUCK.frontSteer);
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 const smoothstep01 = (x: number, lo: number, hi: number): number => {
@@ -728,6 +747,17 @@ interface LaneRun {
    * the ramp-line judge are both measured against it.
    */
   halfWidthM: number;
+  /**
+   * THE OUT-OF-LANE ALLOWANCE ALONG THIS LANE, precomputed once in `buildLaneRuns()` (see
+   * `buildTurnAllowance`): `allow[i]` is the lateral offset (m from the centreline) a legal line
+   * may hold at `s = i * TURN_ALLOW_DS`. On a straight it is `halfWidthM + OUT_OF_LANE_MARGIN_M`
+   * (the shipped 5.0 m); in a corner it grows by the turn swing and never shrinks below the
+   * straight value. The judge reads ONE element per step — no curvature maths, no allocation.
+   */
+  turnAllow: Float32Array;
+  /** The straight-line threshold this lane's table starts from (m), and its maximum (m). Probes. */
+  turnAllowBase: number;
+  turnAllowMax: number;
 }
 
 const num = (v: any, d = 0): number => (Number.isFinite(Number(v)) ? Number(v) : d);
@@ -968,6 +998,91 @@ export function sanitizeLayout(raw: any, id: string): RaceLayout | null {
   };
 }
 
+/**
+ * THE TURN ALLOWANCE — how far off the lane centreline a LEGAL line may be at each metre of a
+ * lane, precomputed ONCE per heat in `buildLaneRuns()` and read by the judge as one array index.
+ *
+ * WHY A FUNCTION OF THE LANE AND NOT ONE CONSTANT. The user: "Give more leniency on the turns as
+ * you kinda have to go wide on them, or sometimes you can cut them a little short." A racing line
+ * through a corner is not the lane centreline — you run WIDE at the exit and you CUT the apex on
+ * the inside — and the tighter the corner, the more of the lane you have to borrow outside it. A
+ * constant threshold measured against the centreline therefore punishes a completely normal corner
+ * line while being right on a straight.
+ *
+ *   allowance(s) = halfWidth + OUT_OF_LANE_MARGIN_M + swing(R(s))
+ *   swing(R)     = min(halfWidth, halfWidth * Rv / R)      Rv = TURN_LOCK_RADIUS_M (5.32 m)
+ *
+ * WHERE THE SWING COMES FROM (derived, not tuned). Rv is the tightest arc the truck can hold:
+ * `TRUCK.wheelbase / tan(TRUCK.frontSteer)` = 3.048 / tan(0.52 rad) = 5.32 m. A vehicle whose
+ * achievable curvature is bounded by 1/Rv cannot follow a lane arc of radius R: the curvature
+ * error (1/Rv - 1/R) integrates twice into lateral offset over the corner's arc length, and the
+ * fraction of the lane half-width that has to be absorbed outside the lane to do it is
+ * `halfWidth * Rv / R` — the whole half-width at the truck's own lock radius, half of it in a
+ * corner twice the lock radius, none at all on a straight. The `min(halfWidth, ...)` cap stops a
+ * curvature spike buying more than one lane half-width of room.
+ *
+ * WHAT IT WORKS OUT TO ON THE SHIPPED LANES (measured, all 15, worst corner each):
+ *   R 8.5-8.9  (las-vegas, allegiant)  +1.80..1.89  -> allow 6.80-6.89 m
+ *   R 9.3-9.9  (sunrise, albuquerque, wf25) +1.62..1.94 -> allow 6.62-7.53
+ *   R 10.3-11.3 (detroit, fargo, houston, tacoma, nashville, indy, glendale) +1.35..1.56 -> 6.35-6.56
+ *   R 11.9-15.8 (atlanta-2025, atlanta-2009) +1.01..1.35 -> 6.02-6.35
+ *   straight (any |k| = 0) +0.00 -> 5.00 m — the shipped rule, unchanged.
+ *
+ * NO CLIFF: the curvature is the lane model's OWN stencil (a 4 m Menger over +-AI_TUNING.curvSpan,
+ * then a moving average over +-AI_TUNING.curvSmooth, two passes), so the swing ramps in over
+ * 6-10 m of arc before a corner rather than stepping, and the judge's 0.5 s hold is on top of it.
+ * The curvature is the one the AI plans its corner speeds on, i.e. the corner the TRUCK is asked
+ * to hold, computed from the same polyline `projectOnPath()` measures `lat` against.
+ *
+ * COST: n = length/0.5 samples (410 on a 204 m lane, 1 145 on indy's 572 m one), 4 Float64Arrays
+ * allocated once per heat inside buildLaneRuns(). The per-step judge is one Float32Array read.
+ */
+function buildTurnAllowance(path: Path2, halfWidthM: number): { table: Float32Array; base: number; max: number } {
+  const ds = TURN_ALLOW_DS;
+  const base = halfWidthM + OUT_OF_LANE_MARGIN_M;
+  const n = Math.max(3, Math.ceil(path.length / ds) + 1);
+  const x = new Float64Array(n), z = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const p = pointAt(path, Math.min(path.length, i * ds));
+    x[i] = p.x; z[i] = p.z;
+  }
+  // Menger curvature over +-curvSpan, the same stencil and sign convention as the lane model
+  // (left-positive; the judge only ever reads |k|).
+  const span = Math.max(1, Math.round(AI_TUNING.curvSpan / ds));
+  let k = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = Math.max(0, i - span), b = Math.min(n - 1, i + span);
+    const abx = x[i] - x[a], abz = z[i] - z[a];
+    const bcx = x[b] - x[i], bcz = z[b] - z[i];
+    const acx = x[b] - x[a], acz = z[b] - z[a];
+    const den = Math.hypot(abx, abz) * Math.hypot(bcx, bcz) * Math.hypot(acx, acz);
+    k[i] = den > 1e-6 ? (-2 * (abx * bcz - abz * bcx)) / den : 0;
+  }
+  const smooth = Math.max(1, Math.round(AI_TUNING.curvSmooth / ds));
+  for (let pass = 0; pass < 2; pass++) {
+    const acc = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      let sum = 0, cnt = 0;
+      for (let j = Math.max(0, i - smooth); j <= Math.min(n - 1, i + smooth); j++) { sum += k[j]; cnt++; }
+      acc[i] = sum / Math.max(1, cnt);
+    }
+    k = acc;
+  }
+  const kMax = 1 / Math.max(1.0, AI_TUNING.minRadius);
+  const table = new Float32Array(n);
+  let max = base;
+  for (let i = 0; i < n; i++) {
+    const ak = Math.min(kMax, Math.abs(k[i]));
+    // the swing: one lane half-width at the truck's own lock radius, proportionally less in a
+    // faster corner, nothing on a straight
+    const swing = Math.min(halfWidthM, halfWidthM * TURN_LOCK_RADIUS_M * ak);
+    const v = base + swing;
+    table[i] = v;
+    if (v > max) max = v;
+  }
+  return { table, base, max };
+}
+
 /** Turn a layout into the runtime lane structures (paths, finish planes, checkpoints). */
 export function buildLaneRuns(layout: RaceLayout): LaneRun[] {
   const runs: LaneRun[] = [];
@@ -1016,6 +1131,13 @@ export function buildLaneRuns(layout: RaceLayout): LaneRun[] {
         checkpoints.push({ plane: makePlane([p.x, p.z], p.tx, p.tz, 8), s });
       }
     }
+    // THE MANDATORY OBSTACLES + the lane's own half-width, resolved once per layout (not per
+    // step): the judge in syncRunner reads only these numbers.
+    const halfWidthM = (Number.isFinite(Number(lane.width)) && Number(lane.width) > 2
+      ? Number(lane.width) : 6.0) / 2;
+    // THE OUT-OF-LANE ALLOWANCE ALONG THE LANE, built once here (not per step): the judge reads
+    // one Float32Array element. See buildTurnAllowance() for the derivation.
+    const turn = buildTurnAllowance(path, halfWidthM);
     runs.push({
       def: lane,
       path,
@@ -1027,10 +1149,10 @@ export function buildLaneRuns(layout: RaceLayout): LaneRun[] {
       finishOwn: ownFinish,
       checkpoints,
       start: { x: lane.start[0], z: lane.start[1], headingDeg: lane.start[2] },
-      // THE MANDATORY OBSTACLES + the lane's own half-width, resolved once per layout (not per
-      // step): the judge in syncRunner reads only these numbers.
-      halfWidthM: (Number.isFinite(Number(lane.width)) && Number(lane.width) > 2
-        ? Number(lane.width) : 6.0) / 2,
+      halfWidthM,
+      turnAllow: turn.table,
+      turnAllowBase: turn.base,
+      turnAllowMax: turn.max,
       jumps: (lane.jumps || [])
         .map((j) => ({
           s0: j.s0,
@@ -2121,6 +2243,48 @@ export class Race {
   /** The dirt height under a world point — the sampler the AI's jump plan reads (`__RACE.groundY`). */
   groundYAt(x: number, z: number): number {
     return this.h.groundY(x, z);
+  }
+
+  /**
+   * THE TURN ALLOWANCE THIS HEAT IS JUDGED AGAINST (`__RACE.allowance()`): per lane, the
+   * straight-line threshold, the corner maximum, and the s ranges where the swing actually
+   * raises the limit — plus `at(s)` to read the table the way the judge does. Probes only; the
+   * judge reads `lane.turnAllow` directly.
+   */
+  allowanceReport(): any {
+    return this.lanes.map((l, i) => {
+      const t = l.turnAllow;
+      const base = l.turnAllowBase;
+      let maxAt = 0, maxV = -1;
+      for (let k = 0; k < t.length; k++) if (t[k] > maxV) { maxV = t[k]; maxAt = k * TURN_ALLOW_DS; }
+      // the s ranges where the swing is worth naming (>= 5 cm above the straight threshold)
+      const runs: Array<{ s0: number; s1: number; max: number; atS: number }> = [];
+      let start = -1, runMax = 0, runAt = 0;
+      for (let k = 0; k <= t.length; k++) {
+        const over = k < t.length && t[k] > base + 0.05;
+        if (over) {
+          if (start < 0) { start = k; runMax = 0; runAt = k * TURN_ALLOW_DS; }
+          if (t[k] > runMax) { runMax = t[k]; runAt = k * TURN_ALLOW_DS; }
+        } else if (start >= 0) {
+          runs.push({ s0: +(start * TURN_ALLOW_DS).toFixed(2), s1: +((k - 1) * TURN_ALLOW_DS).toFixed(2),
+            max: +runMax.toFixed(2), atS: +runAt.toFixed(2) });
+          start = -1;
+        }
+      }
+      return {
+        lane: i, length: +l.length.toFixed(2), halfWidthM: l.halfWidthM,
+        baseM: +base.toFixed(2), maxM: +maxV.toFixed(2), maxAtS: +maxAt.toFixed(2),
+        samples: t.length, ds: TURN_ALLOW_DS,
+        corners: runs,
+        /** the whole table, rounded to cm — probes only, so a host can replay the judge offline */
+        tableCm: Array.from(t, (v) => Math.round(v * 100)),
+        at: (s: number): number => {
+          const f = s / TURN_ALLOW_DS;
+          const k = f <= 0 ? 0 : f >= t.length - 1 ? t.length - 1 : (f | 0);
+          return +t[k].toFixed(3);
+        },
+      };
+    });
   }
 
   /** The AI driver's measured lane + speed plan (`__RACE.aiProfile()`): probes and audits. */
@@ -3420,11 +3584,18 @@ export class Race {
         }
         // ---- OUT OF THE RACE LANE: 5 SECONDS, once per excursion ----
         // "Five-second penalty will be assessed on El Toro Loco for getting out of the race lane."
-        // The threshold is the lane's own half-width PLUS 2 m (see OUT_OF_LANE_MARGIN_M: the shipped
-        // AI's measured deviation floor is 2.3-3.7 m, so width/2 would fire on every lap of every
-        // track), it has to hold for OUT_OF_LANE_MIN_S, and the latch only re-arms after
-        // OUT_OF_LANE_RESET_S back inside — the same hysteresis shape as the AI's own AVOIDANCE.
-        const limit = lane.halfWidthM + OUT_OF_LANE_MARGIN_M;
+        // THE THRESHOLD FOLLOWS THE CORNER: `lane.turnAllow` is the precomputed allowance along
+        // this lane (see buildTurnAllowance) — `width/2 + 2 m` on a straight (5.0 m on a 6 m lane)
+        // growing by the turn swing to 6.0-7.5 m in the corners, because a racing line runs wide
+        // at the exit and cuts the apex on the inside and the tighter the corner the more of the
+        // lane it has to borrow. It has to hold for OUT_OF_LANE_MIN_S, and the latch only re-arms
+        // after OUT_OF_LANE_RESET_S back inside — the same hysteresis shape as the AI's AVOIDANCE.
+        // ONE array read: no curvature maths, no allocation, nothing per step.
+        const fAllow = r.s / TURN_ALLOW_DS;
+        const iAllow = fAllow <= 0 ? 0
+          : fAllow >= lane.turnAllow.length - 1 ? lane.turnAllow.length - 1
+          : (fAllow | 0);
+        const limit = lane.turnAllow[iAllow];
         if (lat > limit) {
           r.offT += dt;
           r.offClearT = 0;
@@ -3688,6 +3859,8 @@ export class Race {
         /** THE MANDATORY OBSTACLES this lane is judged on (arc length per lap, + the line width) */
         jumps: l.jumps.map((j) => ({ s0: j.s0, s1: j.s1, halfWidthM: j.halfWidthM, apexM: j.apexM })),
         halfWidthM: l.halfWidthM,
+        /** THE OUT-OF-LANE ALLOWANCE this lane is judged against: straight value and corner max */
+        turnAllowM: { base: +l.turnAllowBase.toFixed(2), max: +l.turnAllowMax.toFixed(2), ds: TURN_ALLOW_DS },
       })),
       round: this.roundName, heat: this.heatLabel,
       net: this.netMode ? {
@@ -3850,6 +4023,12 @@ export interface RaceApi {
   groundY(x: number, z: number): number;
   /** The AI driver's measured lane + speed plan: curvature, corner limits, plan, ramps. */
   aiProfile(step?: number): any;
+  /**
+   * THE TURN ALLOWANCE the out-of-lane rule is judged against this heat: per lane, the straight
+   * threshold `halfWidth + 2 m`, the corner maximum, and the `s` ranges where the swing raises
+   * the limit, plus `at(s)` to read the table the way the judge does.
+   */
+  allowance(): any[];
 }
 
 /** Wire the `__RACE` debug handle (main.ts calls this once at boot). */
@@ -3951,6 +4130,7 @@ export function installRaceHandle(race: Race, helpers: {
     },
     groundY(x: number, z: number) { return race.groundYAt(x, z); },
     aiProfile(step?: number) { return race.aiProfile(step ?? 2); },
+    allowance() { return race.allowanceReport(); },
   };
   return api;
 }
