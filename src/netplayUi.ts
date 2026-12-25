@@ -182,7 +182,7 @@ export function createNetUi(session: NetSession, hooks: NetUiHooks): NetUiApi {
           <div class="nBrand">Monster Jam · two devices</div>
           <h1 id="nTitle">MULTIPLAYER</h1>
         </div>
-        <button id="nClose" class="nBtn ghost" type="button">CLOSE</button>
+        <button id="nClose" class="nBtn ghost" type="button" data-act="close">CLOSE</button>
       </div>
       <div class="nStatus" id="nStatus">not in a room</div>
       <div class="nBody" id="nBody"></div>
@@ -241,12 +241,29 @@ export function createNetUi(session: NetSession, hooks: NetUiHooks): NetUiApi {
       case 'next': session.nextRound(); break;
       case 'rematch': session.rematch(); break;
       case 'leave': session.leave(); render(); break;
-      case 'close': session.open = false; render(); break;
+      case 'close': closeLobby(); break;
       default: break;
     }
   });
+  /**
+   * CLOSE / BACK / Escape out of the lobby. Always hides the overlay (that is what the player
+   * asked for) and, if we were only announcing or hunting for a room, tears that down too — a
+   * host who closed the screen must not leave a code advertising to nobody. A live PAIRED match
+   * keeps its own LEAVE MATCH / CANCEL buttons (this must not silently leave a match in progress).
+   */
+  function closeLobby(): void {
+    const v = session.view();
+    session.open = false;
+    try {
+      if (v.state === 'hosting' || v.state === 'joining') session.leave();
+    } catch { /* the overlay still closes even if the leave throws */ }
+    lastBodyKey = '';
+    render();
+  }
+
   overlay.addEventListener('keydown', (ev) => {
     const e = ev as KeyboardEvent;
+    if (e.key === 'Escape') { e.preventDefault(); closeLobby(); return; }
     if (e.key === 'Enter') {
       const t = e.target as HTMLElement | null;
       if (t && t.getAttribute && t.getAttribute('data-act') === 'joinInput') {
