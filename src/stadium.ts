@@ -54,10 +54,15 @@ import { floodLayout } from './trackPolish';
 /** Seating rows in the bowl; the 26 rows of the Allegiant arena (26 x 0.84 = 21.8 m of seating). */
 export const STADIUM_ROWS = 26;
 /** Height gained per row (m) and depth of a row (m): a 40.6 degree stand, as on Allegiant. */
-const RISE = 0.84;
-const RUN = 0.98;
+export const STADIUM_RISE = 0.84;
+export const STADIUM_RUN = 0.98;
+const RISE = STADIUM_RISE;
+const RUN = STADIUM_RUN;
 /** Height of the first seat deck above the dirt edge - the inner barrier wall's top (m). */
-const WALL_Y = 1.55;
+/** Height of the first seat deck above the dirt edge (the barrier wall's top); exported for the
+ *  camera's stands clearance (src/arena.ts cameraBowl). */
+export const STADIUM_WALL_Y = 1.55;
+const WALL_Y = STADIUM_WALL_Y;
 /** The barrier wall stands this far outside the bowl line, in front of the first row. */
 const WALL_S = 0.2;
 /** Where the wall's foot sits: below the apron so no gap can open under it (absolute y). */

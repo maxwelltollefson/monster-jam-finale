@@ -14,7 +14,7 @@ import {
 } from './trackTerrain';
 import { dressImportedProp, polishPropPlacement, floodLayout } from './trackPolish';
 import { buildTrackDecals } from './trackDecals';
-import { buildStadium } from './stadium';
+import { buildStadium, STADIUM_RISE, STADIUM_RUN, STADIUM_WALL_Y } from './stadium';
 import {
   TrackDef, DEFAULT_TRACK_ID, applyTrackShape, decalsUrl, loadTrackTerrain, propsUrl,
   vehiclesUrl,
@@ -1133,6 +1133,19 @@ export interface Arena {
     structureTriangles: number;
     drawCalls: number;
   } | null;
+
+  /**
+   * The seating bowl as plain numbers, for the CAMERA (src/main.ts standsFloorY): the chase camera
+   * has to know how high the seats are under it so it can lift over them instead of clipping
+   * through them when the truck backs into the wall. Same superellipse the seats are built from:
+   * a generated stadium reports the fit it used, Allegiant reports its own hand-fitted 42 x 68 bowl.
+   * `y0` is the height of the first seat deck (the barrier wall's top), `rise`/`run` one row's step,
+   * `rows` the row count. Nothing per-track here - it is the number the builder used.
+   */
+  cameraBowl: {
+    cx: number; cz: number; a: number; b: number; n: number;
+    rows: number; rise: number; run: number; y0: number;
+  } | null;
 }
 
 export function createArena(
@@ -1226,13 +1239,20 @@ export function createArena(
   // the frustum can drop the sectors behind the camera.
   let crowd: { count: number; inst: THREE.InstancedMesh[] };
   let stadiumInfo: Arena['stadium'] = null;
+  let cameraBowl: Arena['cameraBowl'] = null;
   if (isAllegiant) {
     const a = buildAllegiantStadium(scene, mats);
     crowd = { count: a.count, inst: a.inst ? [a.inst] : [] };
+    // Allegiant's own hand-fitted bowl: the literal its seats are built from (see BOWL above).
+    cameraBowl = { cx: 0, cz: 0, a: BOWL.a, b: BOWL.b, n: BOWL.n, rows: BOWL.rows, rise: BOWL.rise, run: BOWL.run, y0: BOWL.y0 };
   } else {
     try {
       const built = buildStadium({ scene, mats }, gb, { fit: track?.stadium ?? null });
       crowd = { count: built.crowdCount, inst: built.crowdInstances };
+      cameraBowl = {
+        cx: built.fit.cx, cz: built.fit.cz, a: built.fit.a, b: built.fit.b, n: built.fit.n,
+        rows: built.fit.rows, rise: STADIUM_RISE, run: STADIUM_RUN, y0: STADIUM_WALL_Y,
+      };
       stadiumInfo = {
         generated: true,
         bowl: {
@@ -1563,5 +1583,6 @@ export function createArena(
     get decals() { return decalsHook.promise; },
     crowdCount: crowd.count,
     crowdInstances: crowd.inst, terrain, spawn, spawnPad, props, boundary, stadium: stadiumInfo,
+    cameraBowl,
   };
 }

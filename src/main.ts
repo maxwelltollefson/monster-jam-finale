@@ -223,6 +223,8 @@ const CAM_DIST = 12.4;
 const CAM_HEIGHT = 4.9;
 const CAM_LOOK_AHEAD = 4.6;
 const CAM_LOOK_Y = 1.9;
+/** Air between the chase lens and the seat deck under it when it has to lift over the stands. */
+const CAM_STANDS_CLEAR = 1.1;
 const CAM_FOV_BASE = 58;
 const CAM_FOV_SPEED_GAIN = 0.22;
 const CAM_FOV_SPEED_CAP = 40; // mph
@@ -245,6 +247,20 @@ const CAM_FOV_REST = 62;
  * frame, which reads as a normal wide cockpit/hood view.
  */
 const CAM_FOV_ONBOARD = 80;
+/**
+ * The driver's eye in the truck's own frame (metres: `y` up from the frame origin, `z` forward
+ * toward the nose). It used to be (1.66, 0.95) — AT THE WINDSCREEN: a hood-cam, only the bonnet
+ * along the bottom of the frame and no cab around the view (the player: "sink the in car camera
+ * into the body a little bit more so that it's closer to an actual seated position in the truck
+ * instead of being on the windshield"). These numbers are back in the cab and a touch lower, and
+ * they are the deepest the eye can go without the body getting in the way: measured on Allegiant
+ * with the eye at (1.63, 0.80) the truck covers 25-30 % of the frame (the bonnet along the bottom,
+ * the ground and the ramps ahead clear); at (1.58, 0.62) the cowl/roll bar crosses the frame at
+ * 65 % down from the top and cuts the terrain you are driving over in half, which is why it stops
+ * here. Screen coverage at the old windscreen eye was 15-20 %.
+ */
+const CAM_EYE_Y = 1.63;
+const CAM_EYE_Z = 0.80;
 /** Landing shake: peak metres of jitter for a full-strength impact. */
 const CAM_SHAKE_MAX = 0.16;
 const CAM_SHAKE_DECAY = 7;
@@ -3149,6 +3165,39 @@ vec3 mjFinite3( vec3 c ) {
 
   let menuAngle = 0;
 
+  /**
+   * HOW HIGH THE SEATS ARE UNDER A POINT, or -Infinity when the point is not over them.
+   *
+   * The chase lens trails 12.4 m behind the truck, so backing into the barrier wall puts it 10-13 m
+   * INSIDE the seating bowl — where the stands are 10 m high and the lens is at 4.9 m, i.e. buried
+   * in the seats (the user: "make it so that the camera never clips into the stands. Like rotate it
+   * up or something if I back into the stands"). This is the analytic answer: the bowl is the
+   * superellipse the seats are generated from (arena.cameraBowl, both Allegiant's hand-fitted
+   * 42 x 68 one and every generated stadium's fit), so the height under a point is one bisection
+   * over that curve — no raycast, no per-frame allocation, ~12 pow() calls and only when the lens
+   * is actually outside the bowl line.
+   */
+  function standsFloorY(x: number, z: number): number {
+    const bowl = arena.cameraBowl;
+    if (!bowl) return -Infinity;
+    const X = Math.abs(x - bowl.cx), Z = Math.abs(z - bowl.cz);
+    // superellipse metric at the bowl line: <= 1 is still over the dirt/apron, nothing to clear
+    if (Math.pow(X / bowl.a, bowl.n) + Math.pow(Z / bowl.b, bowl.n) <= 1) return -Infinity;
+    // solve |X/(a+s)|^n + |Z/(b+s)|^n = 1 for s = metres outside the bowl line. Strictly decreasing
+    // in s, so 12 bisection steps put s inside 64/4096 = 16 mm — a twentieth of a seat row.
+    let lo = 0, hi = 64;
+    for (let i = 0; i < 12; i++) {
+      const mid = (lo + hi) / 2;
+      if (Math.pow(X / (bowl.a + mid), bowl.n) + Math.pow(Z / (bowl.b + mid), bowl.n) > 1) lo = mid;
+      else hi = mid;
+    }
+    const s = (lo + hi) / 2;
+    // the deck climbs one `rise` per `run` of depth from the first seat (y0 = the wall's top) all
+    // the way out. Past the last row the linear form keeps over the upper-deck facade and roof
+    // edge instead of levelling off under them — the lens can only ever need the near rows.
+    return bowl.y0 + (s / bowl.run) * bowl.rise + CAM_STANDS_CLEAR;
+  }
+
   /** Ease the lens home when the chase cam is not driving it. */
   function relaxFov(dt: number, target = CAM_FOV_REST) {
     camFov += (target - camFov) * (1 - Math.exp(-dt * 4));
@@ -3194,7 +3243,7 @@ vec3 mjFinite3( vec3 c ) {
       // roof/pillars/shell covered 60-70 % of the picture whatever the FOV — the lens looked
       // embedded in the body. 8 cm higher and 45 cm forward clears all of it: only the hood
       // shows along the bottom of the frame.
-      tmpV.set(0, 1.66, 0.95).applyQuaternion(truck.root.quaternion).add(p);
+      tmpV.set(0, CAM_EYE_Y, CAM_EYE_Z).applyQuaternion(truck.root.quaternion).add(p);
       camera.position.copy(tmpV);
       camera.quaternion.copy(truck.root.quaternion);
       const flip = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
@@ -3219,12 +3268,21 @@ vec3 mjFinite3( vec3 c ) {
     const height = CAM_HEIGHT * (wideView ? 0.90 : 1);
     tmpV.copy(p).addScaledVector(tmpF, -dist);
     tmpV.y = p.y + height;
+    // ...and if that spot is inside the seating bowl, climb over it: the lens keeps looking at the
+    // truck, so lifting it IS the "rotate up" the player asked for — and it lifts BEFORE the ease
+    // so the move is smooth rather than a pop.
+    const over = standsFloorY(tmpV.x, tmpV.z);
+    if (over > tmpV.y) tmpV.y = over;
     const kPos = 1 - Math.exp(-dt * 3.2);
     camPos.lerp(tmpV, kPos);
     // look target: slightly ahead of the truck
     tmpV.copy(p).addScaledVector(tmpF, CAM_LOOK_AHEAD);
     tmpV.y = p.y + CAM_LOOK_Y;
     camLook.lerp(tmpV, 1 - Math.exp(-dt * 6.5));
+    // HARD FLOOR: the eased position gets the same clearance, so no frame can be drawn with the
+    // lens inside a seat even while it is still climbing out (the ease lags the target).
+    const floorY = standsFloorY(camPos.x, camPos.z);
+    if (camPos.y < floorY) camPos.y = floorY;
     camera.position.copy(camPos);
     camera.lookAt(camLook);
 
