@@ -583,7 +583,16 @@ const DOWN_1_N_MPH = 3.0;               // mph — 1st -> neutral: basically sto
  * 5,870-7,600 rpm through it and clips the limiter 3 times per launch (a 0.10 s fuel cut each,
  * the same bounce the converter gives a wheelspin launch), i.e. it saws between ~6,100 and 7,600.
  */
-const UP_1_2_MPH = 35;                  // mph — 1st -> 2nd (7,084 rpm in 1st; peak power is 7,500)
+const UP_1_2_MPH = 32.5;                // mph — 1st -> 2nd (6,578 rpm in 1st; peak power is 7,500).
+/**
+ * 35 -> 32.5 mph: the user asked for the 1 -> 2 shift "a little sooner". 35 mph was 7,084 rpm of
+ * wheel speed (93 % of the 7,600 redline, inside the 7,000-7,500 peak-power plateau); 32.5 is
+ * 6,578 rpm, 87 % of the redline and still above the 6,000 rpm point where the blown-540 curve
+ * starts to fall off (1.00 flat 2,800-6,000, 0.95 at 7,000), so 1st still pulls hard up to the
+ * change and 2nd catches higher in its own powerband. The 20 mph 2 -> 1 rule is untouched, so
+ * the hystereses band is 12.5 mph instead of 15. A research pass into what real Monster Jam
+ * drivers do (docs/SHIFT-POINT-RESEARCH.md) says where this sits against the real thing.
+ */
 /** mShiftUpRPM values the schedule writes (below every rpm = shift allowed, above = blocked). */
 const UP_ALLOW_RPM = -1;
 const UP_BLOCK_RPM = 1e6;
