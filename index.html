@@ -112,9 +112,14 @@
   /* short landscape (<=560 px tall, where the right edge is the pedals and the bottom-left the
      steering pad): the band between the CAM button (ends x 78) and the clock (starts x 276-365). */
   @media (orientation: landscape) and (max-height: 560px) {
-    /* side by side again (the band is wide but only ~60 px tall), and smaller */
-    #dmg { right: auto; left: calc(86px + var(--safe-l)); top: calc(4px + var(--safe-t));
-      flex-direction: row; align-items: flex-start; gap: 5px; padding: 2px 4px; }
+    /* side by side again (the band is wide but only ~60 px tall), and smaller.
+       IT STARTS AT x 140, NOT 86: #camBtn is at left 68 + 64 wide = x 68..132 in this layout, and
+       the indicator used to sit ON TOP of it (the user: "When in landscape mode the damage
+       indicator is over top of the camera change button"). max-width keeps it out of the centred
+       clock as well, and overflow:hidden stops a long subsystem list from widening it into one. */
+    #dmg { right: auto; left: calc(140px + var(--safe-l)); top: calc(4px + var(--safe-t));
+      flex-direction: row; align-items: flex-start; gap: 5px; padding: 2px 4px;
+      max-width: calc(50vw - 220px); overflow: hidden; }
     #dmgMap { width: 32px; height: 40px; }
     #dmgSide { font-size: 8.5px; padding-top: 0; }
     /* the race strip starts at x 214 there, so the top band is still clear */

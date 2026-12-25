@@ -633,6 +633,11 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
     // the overlay's 57) steps aside — see the CSS rule. It comes back the moment the overlay is
     // closed, which is the only way out of career mode.
     try { document.body.classList.toggle('mj-career-open', vis); } catch { /* ignore */ }
+    // The MECHANICAL DAMAGE switch locks while the career owns the screen (src/tuningUi.ts and
+    // src/pauseUi.ts both ask careerDamageLocked()): tell them the answer just changed, or the
+    // switch keeps whatever it painted last (measured: it stayed 'ON · CAREER' / disabled after
+    // the overlay closed and no longer locked a thing).
+    try { window.dispatchEvent(new CustomEvent('mj-career-ui', { detail: { open: vis } })); } catch { /* ignore */ }
   }
 
   /** Remember the player's own exit for the tab: main.ts reads this at boot so a reload does not

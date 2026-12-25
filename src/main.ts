@@ -3993,8 +3993,18 @@ vec3 mjFinite3( vec3 c ) {
       return !!s && s.v === 1 && !!s.event;
     } catch { return false; }
   }
-  /** This boot belongs to the career: a track switch, or an event in the save he has not closed. */
-  let careerBootOpen = !!careerResume || (careerSaveMidEvent() && !careerClosedByPlayer());
+  /**
+   * This boot belongs to the career ONLY when it is a track switch (`mj-career-resume`: the event's
+   * venue is another level, so the page reloaded mid-event and the overlay must come straight back
+   * on the running competition).
+   *
+   * IT USED TO ALSO RE-OPEN ON AN EVENT IN THE SAVE (careerSaveMidEvent), which meant every plain
+   * reload - opening the app, refreshing the tab, an iOS tab restore - dropped the player straight
+   * onto the CAREER page. The user: "When I reload the first thing that hits me is the career page
+   * but I don't want that. I want it to be just the main menu." So a plain boot is the main menu
+   * now; the CAREER tile is one tap away and resumes the event in the save exactly as before.
+   */
+  let careerBootOpen = !!careerResume;
   /** The menu is down and the career lock is on until the overlay has had its chance to open. */
   let careerBootHold = careerBootOpen;
   /** True while this boot itself has put the menu away (so it can be put back on a failure). */

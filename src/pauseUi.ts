@@ -89,6 +89,14 @@ export interface PauseHooks {
  */
 function careerDamageLocked(): boolean {
   try {
+    // ONLY while the career is the screen or a career competition is in flight (see the same
+    // helper in src/tuningUi.ts): career.progress().eventRunning is true for as long as the SAVE
+    // holds an event, which locked the switch in free play too.
+    const hooks = (window as any).__CAREER_HOOKS;
+    let inRun = false;
+    try { inRun = !!hooks?.pending?.(); } catch { inRun = false; }
+    const uiOpen = (window as any).__CAREER_UI?.isOpen?.() === true;
+    if (!uiOpen && !inRun) return false;
     if (!career.hasCareer()) return false;
     const pr = career.progress();
     return pr.eventRunning === true || pr.compRunning === true;
@@ -340,6 +348,8 @@ function build(h: PauseHooks): PauseApi | null {
 
   const cam = row('mj-pause-camera', () => 'Camera', () => String(h.camera.get() || 'chase').toUpperCase());
   cam.addEventListener('click', () => { try { h.camera.toggle(); } catch { /* ignore */ } refresh(); });
+  // the damage row's lock follows the career overlay (src/careerUi.ts dispatches this on show())
+  window.addEventListener('mj-career-ui', () => { try { refresh(); } catch { /* ignore */ } });
   body.appendChild(cam);
 
   // ---- the two sub-panels ------------------------------------------------------------------

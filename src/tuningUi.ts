@@ -321,6 +321,17 @@ function refreshDamageSwitch(): void {
  */
 function careerDamageLocked(): boolean {
   try {
+    // ONLY while the career is the screen or a career competition is in flight. It used to ask
+    // career.progress().eventRunning, which stays true for as long as a career SAVE has an event
+    // in it — so a player with a career on file could not switch damage off in FREE PLAY either
+    // (the user: "when I'm not in career it won't let me turn off damage"). The career overlay
+    // being open (__CAREER_UI.isOpen) or a competition pending (__CAREER_HOOKS.pending) is the
+    // real test; everywhere else the player's own mj-damage-v1 setting rules.
+    const hooks = (window as any).__CAREER_HOOKS;
+    let inRun = false;
+    try { inRun = !!hooks?.pending?.(); } catch { inRun = false; }
+    const uiOpen = (window as any).__CAREER_UI?.isOpen?.() === true;
+    if (!uiOpen && !inRun) return false;
     if (!career.hasCareer()) return false;
     const pr = career.progress();
     return pr.eventRunning === true || pr.compRunning === true;
@@ -883,6 +894,9 @@ function buildPanel(): void {
       refreshDamageSwitch();
     });
     refreshDamageSwitch();
+    // the career overlay opening/closing changes whether the switch is locked (src/careerUi.ts
+    // dispatches this on every show()) - repaint, or it keeps the last state it painted
+    window.addEventListener('mj-career-ui', () => { try { refreshDamageSwitch(); } catch { /* ignore */ } });
   }
 
   // SETTINGS: the GRAPHICS row (persists to localStorage `mj-graphics-v1`, applied by main.ts)
