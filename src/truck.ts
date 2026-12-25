@@ -583,7 +583,13 @@ const DOWN_1_N_MPH = 3.0;               // mph — 1st -> neutral: basically sto
  * 5,870-7,600 rpm through it and clips the limiter 3 times per launch (a 0.10 s fuel cut each,
  * the same bounce the converter gives a wheelspin launch), i.e. it saws between ~6,100 and 7,600.
  */
-const UP_1_2_MPH = 32.5;                // mph — 1st -> 2nd (6,578 rpm in 1st; peak power is 7,500).
+const UP_1_2_MPH = 30;                  // mph — 1st -> 2nd (6,072 rpm in 1st; peak power is 7,500).
+/**
+ * 32.5 -> 30 mph: the user asked for 30 after the research pass (docs/SHIFT-POINT-RESEARCH.md).
+ * 30 mph is 6,072 rpm of wheel speed in 1st = 80 % of the 7,600 limiter, at the low end of the
+ * 29-33 mph band that document calls defensible against a real Powerglide truck, which changes
+ * at the limiter (7,500-8,000 rpm) with the tyres lit and only 15-30 mph of road speed showing.
+ */
 /**
  * 35 -> 32.5 mph: the user asked for the 1 -> 2 shift "a little sooner". 35 mph was 7,084 rpm of
  * wheel speed (93 % of the 7,600 redline, inside the 7,000-7,500 peak-power plateau); 32.5 is

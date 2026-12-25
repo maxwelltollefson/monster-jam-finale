@@ -62,6 +62,8 @@ declare global {
 export const CONTROLS_PANEL_ID = 'mj-ctl-panel';
 export const CONTROLS_SCRIM_ID = 'mj-ctl-scrim';
 export const CONTROLS_TAB_ID = 'mj-ctl-tab';
+/** The in-menu link that replaces the floating tab on a TOUCH device (see the CSS note). */
+export const CONTROLS_LINK_ID = 'mj-ctl-link';
 export const CONTROLS_STYLE_ID = 'mj-ctl-style';
 export const CONTROLS_CAPTURE_ID = 'mj-ctl-capture';
 
@@ -190,7 +192,22 @@ const CSS = `
 /* On a PHONE the tab lives in the free top-left band under the mute button, and only while the
    menu is up: during a run the touch pad (y 110-300 at 844x390) and the title/chassis panels own
    every usable corner, and the mapping screen is a before-you-drive screen anyway. */
-body.mj-touch #${CONTROLS_TAB_ID}{left:calc(14px + var(--safe-l,0px));top:calc(62px + var(--safe-t,0px));}
+/* PHONES: the floating tab used to sit at (14,62) - measured 390x844 tab [14,62,98,46] against the
+   menu panel .mjMenu [34,99,322,706], and 844x390 tab [14,62,98,46] against .mjMenu [34,75,776,296],
+   i.e. ON TOP OF THE MAIN MENU (the user: "The controls button on mobile at least is over top of
+   the main menu"). There is no clear corner on a phone with the menu up, so on touch the floating
+   tab is GONE and a small link inside the menu footer takes its place - it is laid out in the
+   panel, so it cannot overlap anything. Desktop keeps the tab. */
+body.mj-touch #${CONTROLS_TAB_ID}{display:none;}
+#${CONTROLS_LINK_ID}{display:none;align-items:center;justify-content:center;gap:6px;margin:2px auto 0;
+  padding:8px 14px;min-height:36px;border-radius:10px;cursor:pointer;
+  border:1px solid rgba(255,255,255,.16);background:rgba(12,14,20,.55);
+  color:#cfd6e4;font-family:inherit;font-size:11px;font-weight:900;letter-spacing:.14em;
+  text-transform:uppercase;touch-action:manipulation;-webkit-tap-highlight-color:transparent;}
+body.mj-touch #${CONTROLS_LINK_ID}{display:inline-flex;}
+#${CONTROLS_LINK_ID}:active{color:#ffd23f;}
+body.mj-garage-open #${CONTROLS_LINK_ID},
+body.mj-career-open #${CONTROLS_LINK_ID}{display:none;}
 body.mj-touch:not(.mj-menu-open) #${CONTROLS_TAB_ID}{display:none;}
 body.mj-garage-open #${CONTROLS_TAB_ID},
 body.mj-career-open #${CONTROLS_TAB_ID}{display:none;}
@@ -232,6 +249,8 @@ interface RowRefs {
 let panelEl: HTMLElement | null = null;
 let scrimEl: HTMLElement | null = null;
 let tabEl: HTMLElement | null = null;
+/** The in-menu link the touch layout uses instead of the floating tab. */
+let linkEl: HTMLElement | null = null;
 let bodyEl: HTMLElement | null = null;
 let devNameEl: HTMLElement | null = null;
 let devLineEl: HTMLElement | null = null;
@@ -985,12 +1004,29 @@ export function mountControlsTab(): void {
   document.body.appendChild(tab);
   tabEl = tab;
   if (isOpen) tab.classList.add('hidden');
+
+  // THE PHONE LINK (see the CSS note): a touch device gets a small button inside the menu footer
+  // instead of the floating tab, so nothing lands on top of the main menu.
+  if (!document.getElementById(CONTROLS_LINK_ID)) {
+    const ver = document.getElementById('menuVersion');
+    const link = document.createElement('button');
+    link.id = CONTROLS_LINK_ID;
+    link.type = 'button';
+    link.textContent = 'Controls';
+    link.setAttribute('aria-label', 'Controller settings');
+    link.addEventListener('click', (ev) => { ev.preventDefault(); openControls(); });
+    if (ver && ver.parentNode) ver.parentNode.insertBefore(link, ver);
+    else document.body.appendChild(link);
+    linkEl = link;
+  }
 }
 
 export function unmountControlsTab(): void {
   tabWanted = false;
   if (tabEl && tabEl.parentNode) tabEl.parentNode.removeChild(tabEl);
   tabEl = null;
+  if (linkEl && linkEl.parentNode) linkEl.parentNode.removeChild(linkEl);
+  linkEl = linkEl && linkEl.parentNode ? linkEl : null;
 }
 
 // ----------------------------------------------------------------------- state ----
