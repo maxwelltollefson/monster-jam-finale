@@ -65,7 +65,10 @@ RACING_TRACKS = ("allegiant-2026-racing", "world-finals-25-racing",
                  # (sub-3 m corners, one lane 30 m against the other's 103 m), so each is an
                  # authored two-lane straight sprint on its longest clean flat lane.
                  "wmt-fargo-2026-racing", "wmt-nashville-2026-racing",
-                 "wmt-albuquerque-2026-racing", "wmt-tacoma-2026-racing")
+                 "wmt-albuquerque-2026-racing", "wmt-tacoma-2026-racing",
+                 # the 2026-12 import batch #2: Indy 2008 (the RCA Dome arena) ships no DragTriggers
+                 # at all, and Houston 2026 Fall's own gates define an OPEN mirror pair.
+                 "indy-2008-racing", "houston-26-fall-racing")
 
 # The shared MJTrackPropPack meshes the arena loads for a prop whose own row carries no `url`
 # (src/arena.ts TRACK_BASE = ./assets/models/track/): model -> its glb bbox (x, y, z) in metres.
@@ -1133,6 +1136,189 @@ def heading360(a, b) -> float:
 # reproduces the same field.
 
 LAYOUTS = {
+    # ------------------------------------------------------------------ the 2026-12 import batch #2
+    # INDY 2008 (the RCA Dome arena, Indy2008Custom.zip). An ARENA OVAL ROUND THE ISLAND, the
+    # Sunrise shape, and the floor decides every number:
+    #   * the drivable dirt is 69 x 125 m - x -17.5..51.5, z -55..70, rounded at the south-east and
+    #     south-west corners, with the arena's entry stub x -12..-5.5 running north to z -63. Its
+    #     modal floor is 0.20 m; outside it the terrain is 0.00 (the apron under the dirt).
+    #   * ONE sculpted ramp island sits in the middle: relief x 1..40.5, z -27..40.5, apex 2.77 m at
+    #     (7, -20) on the north-west block and 2.41 m at (14.5, 35.5) on the south one. The level
+    #     paints its own ramp art with the RCADomeRamp1..6 decals, ALL with their RUN ALONG X
+    #     (Ramp1 x 17.1..29.4 at z -20.4, 16.6 m wide; Ramp2 x 0.2..12 at z -17.8; Ramp3 x 6.7..27.6
+    #     at z 6.3; Ramp4 x 4.5..27.7 at z 33.4; Ramp5 x -8.5..1.2 at z -11.4; Ramp6 x 26.5..33.1 at
+    #     z 25.5), i.e. the island is built to be jumped travelling EAST-WEST.
+    #   * it paints the racing loop round that island too (decals.json BM_Dirt_Smooth 10.3 m wide:
+    #     a west leg at x -12, an east leg at x 44.7..46.6, a north loop at z -40..-48 and a south
+    #     one at z 53..60) and its corridor width is what sets the oval: the west apron is
+    #     17.5 m (x -17.5..0) and the east one 11 m (x 40.5..51.5), and the east one is PINCHED at
+    #     z 19..29 by the island's east lobe (to x 40.5, apex 1.49 at (29.5, 25.5), decal Ramp6).
+    # THE LANE PAIR IS SHIFTED ALONG THE STRAIGHT (`shift: [0, -6]`, a pure Z translation, the
+    # sunrise/nashville method): the lanes are COLLINEAR on the two long N-S legs - lane 1 is 6 m
+    # further along the same line - and 6 m apart side by side on the two E-W legs. That is what
+    # makes the 11 m east corridor usable: it has to hold ONE lane (its 3.81 m tyre envelope), not
+    # two. A 4.2 m sideways shift was measured and rejected: x 45 + 4.2 = 49.2 is 1.6 m outside the
+    # soft boundary's resistance band (its inner edge is x 47.6).
+    # WHERE EACH LEG MEASURED (wheel lines at +-1.3589 m, max |left-right| and the 9-sample tyre
+    # envelope): west x -12 -> roll 0.02 m; x -8 is flat at its CENTRE but its right wheel line
+    # rides the 1.02 m Ramp5 flank (roll 0.84, rejected); east x 42 -> roll 0.60 (the lobe's east
+    # flank), x 44 -> 0.09, x 45 -> 0.00; north leg z -28 -> roll 0.54 (Ramp2's north toe), z -30
+    # -> 0.01, z -40 -> 0.00; south leg z 42 -> 0.31, z 44 -> 0.03, z 56 -> 0.00.
+    # WHAT THE LANES DRIVE OVER: the level's own six 0.4-0.6 m rim whoops, three on each straight
+    # (west leg: (-12,-24.9), (-12,-8.0), (-12,-4.0); east leg: (45,17.0), (45,21.0), (45,36.9)),
+    # which is exactly where the level paints its lanes - BM_Dirt_Smooth runs over all of them. The
+    # big island jumps are left as OPTIONAL features inside the loop, as the arena rule asks.
+    # THE DIRECTION is the arena's own: its entry road (BM_Water_B / BM_Dirt_Smooth at x -9.5,
+    # z -69.5..-32.8) comes in from the north and joins the track at the north end of the WEST leg,
+    # so the loop runs SOUTH down the west leg, east along the south leg, north up the east leg and
+    # west along the north leg. `dir: -1` (the mirror of it) is the alternative if the user wants
+    # the race the other way round.
+    # THE GATE STANDS IN THE MIDDLE OF THE 72 m WEST STRAIGHT at (-12, 8) - the loop's straightest
+    # and flattest section - so lane 1, half a lap round and 6 m along, grids at (45, 2): the two
+    # grids are 57.3 m apart on OPPOSITE SIDES of the island with headings 180 deg apart.
+    # NO PROPS at all on this level (propCount 0), so minClearanceM is 999 and the only obstacles
+    # are its 36 crush cars: the loop clears the nearest by 4.54 m (lane 0) / 2.57 m (lane 1) - a
+    # row of them stands at z -31..-35 north of the island, and that row is why lane 1's north leg
+    # is at z -46 and not at the z -34 a +6 m shift would have put it on (0.75 m from
+    # legran_body_sedan#32). Every number is measured in verify.
+    "indy-2008-racing": {
+        "lane_mode": "oval",
+        "lane_width": 6.0,
+        "oval": {"axis": "z", "a0": -28.0, "a1": 44.0, "s1": -12.0, "s2": 45.0, "R": 12.0,
+                 "shift": [0.0, -6.0], "gate_at": [-12.0, 8.0], "grid": 0.5},
+        "laps": 2,
+        "meta": True,
+        "grade_report": True,
+        "jump_report": True,
+        "lane_mode_note": "oval: one closed loop round the island. Lane 1 is the SAME loop rotated half a lap "
+                          "(opposite sides of the track, start line == finish line) and translated 6 m ALONG "
+                          "the two long N-S straights (shift [0,-6], a pure Z translation), so the lanes are "
+                          "COLLINEAR on those straights - lane 1 is 6 m further along the same line - and 6 m "
+                          "apart side by side on the two E-W legs. That is what the 11 m east corridor needs: "
+                          "it holds ONE lane (3.81 m of tyre envelope), not two (sunrise/nashville method).",
+        "route": "Indy2008Custom (the zip's RACING layout; the art folder is the RCA Dome, and the "
+                 "freestyle build is Indy2008CustomFS) ships NO DragTriggers group at all, so "
+                 "nothing can be derived and the whole course is authored. THE FLOOR: 69 x 125 m "
+                 "of dirt (x -17.5..51.5, z -55..70, rounded at the south corners) at a 0.20 m "
+                 "modal floor, an entry stub x -12..-5.5 running north to z -63, and ONE sculpted "
+                 "RAMP ISLAND in the middle (relief x 1..40.5, z -27..40.5; 2.77 m apex at (7,-20) "
+                 "on the north-west block, 2.41 m at (14.5,35.5) on the south one, 1.66 m on the "
+                 "north-east block, 1.49 m on the east lobe at (29.5,25.5), a 1.03 m central "
+                 "plateau and a 1.02 m kicker at (-5,-13)). The level's RCADomeRamp1..6 decals "
+                 "give every one of those ramps a run ALONG X, and its BM_Dirt_Smooth paint (10.3 "
+                 "m wide) lays the racing loop AROUND the island: a west leg at x -12, an east leg "
+                 "at x 44.7..46.6, a north loop at z -40..-48 and a south one at z 53..60. THE "
+                 "AUTHORED COURSE IS THAT LOOP: a CLOSED oval round the island, x -12..45 and z "
+                 "-40..56, four 12 m corners, one 285.3 m lap run 2 times. Lane 0: START/FINISH IN "
+                 "THE MIDDLE OF THE 72 m WEST STRAIGHT at (-12, 8.0) heading SOUTH (dir +1, the "
+                 "arena's own entry road arrives at the north end of this leg), 67.4 m down the "
+                 "west leg over the level's three rim whoops (0.47/0.41/0.47 m at z -23.9, -8.0 "
+                 "and -4.0), a 12 m corner at the south-west end, 33 m EAST along z 56, a 12 m "
+                 "corner, NORTH up the east leg at x 45 over its three whoops (0.50/0.52/0.48 m at "
+                 "z 17, 21 and 37), a 12 m corner, and 33 m WEST along z -40. Lane 1 is the SAME "
+                 "loop rotated half a lap and translated 6 m SOUTH (`shift: [0,-6]`, a pure Z "
+                 "translation, so the lanes are COLLINEAR on both N-S legs and 6 m apart side by "
+                 "side on the two E-W legs), so it GRIDS ON THE OPPOSITE SIDE at (45, 2.0) "
+                 "heading NORTH: the two grids are 57.3 m apart, both on dead-flat dirt, and the "
+                 "two lanes are the same length to 0.2 m (285.3 / 285.1). The 11 m east corridor "
+                 "is what forces the shift ALONG the straight and it is also why the east leg is "
+                 "at x 45 and not at the x 49.2 a 4.2 m sideways shift would have put lane 1 on "
+                 "(1.6 m outside the soft boundary's resistance band). THE ISLAND'S BIG JUMPS ARE "
+                 "OPTIONAL FEATURES INSIDE THE LOOP, as the arena rule asks; the only ramps the "
+                 "lanes cross are the level's own 0.4-0.6 m rim whoops, which its paint runs over. "
+                 "MEASURED: min radius 10.72 / 10.72 m against the 5.32 m truck lock and the 8.0 "
+                 "m target, worst wheel-line roll 0.02 / 0.05 m, worst tyre-envelope relief 0.49 "
+                 "/ 0.53 m (a whoop itself), cross-slope 0.008 / 0.020, 0 boundary-band waypoints, "
+                 "0 off-dirt, 999 solid-prop clearance (this level places no prop at all) with the "
+                 "nearest of its 36 crush cars 4.54 / 2.57 m away. Every number is measured in "
+                 "verify, including verify.laneJumps and verify.rampClimb.",
+    },
+    # HOUSTON 2026 FALL (Reliant Stadium, Houston26Fall.zip). THIS ONE HAS ITS OWN GATES, and they
+    # are the whole layout: DragTriggersL/R bring startTrigL (-38.24, -14.81) and startTrigR
+    # (-38.24, +15.04) - side by side, 29.85 m apart, mirror images about z = 0.115 - plus a SHARED
+    # finishTrigL/R beam at x = 0.637 spanning z -17.5..+17.5, and three checkpoint doors per lane
+    # (cp1L (10.48,-19.13) crossed along Z, cp2L (-31.41, z -13.07..-3.07) and cp3L (0.64, z
+    # -38.79..-23.79) crossed along X). Start and finish are different lines, so this is an OPEN
+    # two-lane course with the lanes MIRRORED, the Allegiant / World Finals 25 / Fargo shape - not
+    # an arena oval. THE DIRECTION IS THE LEVEL'S: its resetTrigL sits 5.7 m WEST of the start gate
+    # and its prestageTrigL just east of it, the same reset-behind-the-line arrangement that puts
+    # atlanta-2025's lane heading west off its own gates, so the trucks launch EAST.
+    # THE FLOOR: 155 x 117 m of dead-flat dirt (x -81.25..73.75, z -46.25..70.6, modal floor 0.00)
+    # with three sculpted features in the L half (the R half is their mirror): the WEST COMPLEX
+    # (x -28.8..-1.2, z -25..0; along z -14.81 a 1.59 m and a 2.06 m crest with a 1.20 m saddle
+    # between, 0.43 grade up and -0.37 down; along z -10 a 1.51 m TABLE-TOP with a 12 m flat top
+    # from x -21 to -9), the EAST BLOCK (x 11.2..30, z -25..-3.8, up to 1.80 m) and a lone 0.73 m
+    # mound at (4,-19.5). The level paints its 10 m BM_Dirt_Track ribbon along z -14.9 and z -30.5
+    # and its BM_Paint_Base2 bands over both blocks, i.e. the start straight and the return leg are
+    # the level's own.
+    # THE COURSE (lane 0 = the L lane, lane 1 = its mirror about z 0.115 = the R lane, which starts
+    # at the level's own startTrigR to the centimetre): START on startTrigL at (-38.24, -14.81)
+    # heading EAST, 36.9 m along z -14.81 OVER THE WEST COMPLEX (its 2.06 m crest at x -18.3 - the
+    # jump is taken SQUARE, both axles straight, the ramp's own run along x), then a 10 m radius
+    # turn north, a second 10 m turn west, 43.7 m WEST along z -34.81 through the cp3L door at
+    # x 0.64, a 13.4 m radius 180 degree hairpin at the west end (its westernmost point
+    # (-58.4, -21.4)), then 45.6 m EAST along z -8.01 through the cp2L door at x -31.41 and OVER
+    # the 1.51 m TABLE-TOP (its 12 m flat top from x -21 to -9) to the FINISH on the level's own
+    # finishTrigL/R plane at x 0.64. The turn north at x -1.3 crosses the cp1L door SQUARE at
+    # (6.9, -19.13) - the door is 14 m wide in x and 2.5 m deep in z, i.e. built to be crossed
+    # north-south. EVERY ONE OF THE LEVEL'S GATES IS CROSSED: L.start, L.cp1, L.cp2, L.cp3 on lane
+    # 0 and R.start, R.cp1, R.cp2, R.cp3 on lane 1 (verify.lane0/1.levelGates). MEASURED: lanes
+    # 199.7 / 199.7 m (a mirror is congruent - equal to the centimetre), min radius 9.05 / 9.08 m
+    # against the 5.32 m truck lock, worst wheel-line roll 0.18 / 0.33 m, cross-slope 0.032 /
+    # 0.055, 0 off-dirt, 0 boundary-band waypoints, 50.3 / 50.0 m clear of the nearest solid prop
+    # (this level's only standing props are its two trenchboxramps at the far east end, x 56), and
+    # the nearest crush car 9.96 / 2.50 m away. The two lanes run 30 m apart the whole way (the
+    # mirror plane is between the level's two start gates), so the trucks never share a line.
+    "houston-26-fall-racing": {
+        "lane_mode": "mirror",
+        "mirror": ("z", 0.115),
+        "lane_width": 6.0,
+        "pose": (-38.24, -14.81, 90.0),
+        # east over the west complex -> 10 m turn north (crossing cp1L square) -> 10 m turn west ->
+        # west along z -34.81 through cp3L -> 13.4 m hairpin at the west end -> east along z -8.01
+        # through cp2L and over the table-top -> FINISH on the level's own beam at x 0.64
+        "cmds": [("S", 36.94), ("T", 90.0, 10.0), ("T", 90.0, 10.0), ("S", 43.7),
+                 ("T", 180.0, 13.4), ("S", 45.64)],
+        "start_line": {"a": [-38.24, -14.81], "b": [-38.24, 15.04], "headingDeg": 90.0,
+                       "width": 35.85, "from": ["startTrigL", "startTrigR"]},
+        "finish_line": {"a": [0.64, -17.5], "b": [0.64, 17.5], "headingDeg": 90.0, "width": 35.0},
+        "laps": 1,
+        "meta": True,
+        "grade_report": True,
+        "jump_report": True,
+        "route": "Houston26Fall (the zip's RACING layout, 'Houston, TX - Monster Jam Fall 2026 - "
+                 "Racing', Reliant Stadium; the freestyle build is Houston26FallFS) BRINGS ITS OWN "
+                 "GATES and they are the layout: startTrigL (-38.24, -14.81) and startTrigR "
+                 "(-38.24, +15.04), side by side 29.85 m apart and mirror images about z = 0.115, a "
+                 "SHARED finishTrigL/R beam at x 0.637 spanning z -17.5..+17.5 and three "
+                 "checkpoint doors per lane (cp1L (10.48, -19.13) 14 x 2.5 m crossed along z, cp2L "
+                 "(-31.41, z -13.07..-3.07) and cp3L (0.64, z -38.79..-23.79) crossed along x). "
+                 "Start and finish are different lines, so the course is OPEN and the lanes are "
+                 "MIRROR IMAGES about z 0.115 (the mirror of the L lane starts on startTrigR to "
+                 "the centimetre): lane 0 is the L lane, lane 1 the R lane, and they run 30 m "
+                 "apart the whole way. THE FLOOR is 155 x 117 m of dead-flat dirt (x -81.25..73.75, "
+                 "z -46.25..70.6, modal floor 0.00) with the WEST COMPLEX (x -28.8..-1.2, z -25..0: "
+                 "a 1.59 m and a 2.06 m crest along z -14.81 with a 1.20 m saddle between, 0.43 "
+                 "grade up and -0.37 down, and a 1.51 m TABLE-TOP with a 12 m flat top along z "
+                 "-10), the EAST BLOCK (x 11.2..30, z -25..-3.8, to 1.80 m) and a lone 0.73 m "
+                 "mound at (4, -19.5); the south half mirrors the north. LANE 0: START on "
+                 "startTrigL inside the level's own 10 m BM_Dirt_Track ribbon at z -14.9, heading "
+                 "EAST, 36.9 m along z -14.81 over the west complex - the 2.06 m crest at x -18.3 "
+                 "is taken SQUARE, both axles straight, which is the ramp's own run (the level's "
+                 "BM_Paint_Base2 band covers x -30.5..-10 there) - a 10 m radius turn north "
+                 "through the cp1L door at (6.9, -19.13), a second 10 m turn west onto the 43.7 m "
+                 "straight at z -34.81 (the level's own BM_Dirt_Track ribbon at z -30.5), the cp3L "
+                 "door at x 0.64, a 13.4 m radius 180 degree hairpin at the west end (westernmost "
+                 "point (-58.4, -21.4)), then 45.6 m EAST along z -8.01 through the cp2L door at "
+                 "x -31.41 and over the 1.51 m table-top (12 m flat top, x -21..-9) to the FINISH "
+                 "on the level's own finishTrigL/R plane at x 0.64, 39.6 m east of the start line "
+                 "(the beam is crossed 39 m into the lap the first time, so it is not the finish "
+                 "then: the runtime's progress gate is 90 % of the lane). MEASURED: lanes 199.7 / "
+                 "199.7 m, min radius 9.05 / 9.08 m against the 5.32 m truck lock, worst "
+                 "wheel-line roll 0.18 / 0.33 m, cross-slope 0.032 / 0.055, 0 off-dirt, 0 "
+                 "boundary-band waypoints, 50.3 / 50.0 m solid-prop clearance, nearest crush car "
+                 "9.96 / 2.50 m. Every number is measured in verify, including verify.laneJumps.",
+    },
     # ------------------------------------------------------------------ the 2026 arena batch
     # Sunrise 2026 Racing: THE LOOP GOES ROUND THE ISLAND - the level's own racing shape. The floor
     # is a 97 x 35.5 m pad with ONE sculpted island in the middle (x -10.5..14.5, z -106.4..-86.0

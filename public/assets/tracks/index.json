@@ -490,7 +490,12 @@
   "level": "Houston26Fall",
   "venue": "houston-26-fall",
   "tier": "stadium",
-  "mode": "racing"
+  "mode": "racing",
+  "racing": true,
+  "racingLanes": 2,
+  "lapLength": 199.71,
+  "laps": 1,
+  "method": "authored"
  },
  {
   "id": "indy-2008-freestyle",
@@ -522,6 +527,11 @@
   "level": "Indy2008Custom",
   "venue": "indy-2008",
   "tier": "arena",
-  "mode": "racing"
+  "mode": "racing",
+  "racing": true,
+  "racingLanes": 2,
+  "lapLength": 285.31,
+  "laps": 2,
+  "method": "authored"
  }
 ]
