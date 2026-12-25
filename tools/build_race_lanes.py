@@ -1184,8 +1184,8 @@ LAYOUTS = {
     "indy-2008-racing": {
         "lane_mode": "oval",
         "lane_width": 6.0,
-        "oval": {"axis": "z", "a0": -28.0, "a1": 44.0, "s1": -12.0, "s2": 45.0, "R": 12.0,
-                 "shift": [0.0, -6.0], "gate_at": [-12.0, 8.0], "grid": 0.5},
+        "oval": {"axis": "z", "a0": -29.5, "a1": 44.5, "s1": -10.0, "s2": 45.5, "R": 12.0,
+                 "shift": [0.0, -6.0], "gate_at": [-10.0, 8.0], "grid": 0.5},
         "laps": 2,
         "meta": True,
         "grade_report": True,
@@ -1196,7 +1196,10 @@ LAYOUTS = {
                           "COLLINEAR on those straights - lane 1 is 6 m further along the same line - and 6 m "
                           "apart side by side on the two E-W legs. That is what the 11 m east corridor needs: "
                           "it holds ONE lane (3.81 m of tyre envelope), not two (sunrise/nashville method).",
-        "route": "Indy2008Custom (the zip's RACING layout; the art folder is the RCA Dome, and the "
+        "route": "ROUND 2, the user's own drawn loop: west straight s1 -12 -> -9.4, east s2 45 -> 46.5, "
+                 "north end z -40 -> -41.5, south end z 56 -> 56.5, the gate walks onto the new west "
+                 "straight at (-9.4, 8.0). THE ORIGINAL AUTHORING NOTE FOLLOWS. "
+                 "Indy2008Custom (the zip's RACING layout; the art folder is the RCA Dome, and the "
                  "freestyle build is Indy2008CustomFS) ships NO DragTriggers group at all, so "
                  "nothing can be derived and the whole course is authored. THE FLOOR: 69 x 125 m "
                  "of dirt (x -17.5..51.5, z -55..70, rounded at the south corners) at a 0.20 m "
@@ -1273,20 +1276,30 @@ LAYOUTS = {
         "lane_mode": "mirror",
         "mirror": ("z", 0.115),
         "lane_width": 6.0,
-        "pose": (-38.24, -14.81, 90.0),
-        # east over the west complex -> 10 m turn north (crossing cp1L square) -> 10 m turn west ->
-        # west along z -34.81 through cp3L -> 13.4 m hairpin at the west end -> east along z -8.01
-        # through cp2L and over the table-top -> FINISH on the level's own beam at x 0.64
-        "cmds": [("S", 36.94), ("T", 90.0, 10.0), ("T", 90.0, 10.0), ("S", 43.7),
-                 ("T", 180.0, 13.4), ("S", 45.64)],
-        "start_line": {"a": [-38.24, -14.81], "b": [-38.24, 15.04], "headingDeg": 90.0,
-                       "width": 35.85, "from": ["startTrigL", "startTrigR"]},
-        "finish_line": {"a": [0.64, -17.5], "b": [0.64, 17.5], "headingDeg": 90.0, "width": 35.0},
+        # ROUND 2 (the user's own drawing of the route): each lane is a C - a 11.5 m HAIRPIN at
+        # the WEST END and two legs that run all the way to the EAST edge of the floor. Lane 0:
+        # grid at the east end of the z -7.5 leg heading WEST, 68.5 m to the hairpin centre
+        # (-32.5, -19), TURN RIGHT 180 deg at 11.5 m radius (apex at x -44), then 68.5 m back
+        # EAST along z -30.5 to the FINISH at the east end. Lane 1 is the mirror about z 0.115,
+        # so its legs are z +7.7 and +30.6 - the two lanes grid 15.2 m apart side by side and
+        # finish 61 m apart, and NEVER share a line.
+        "pose": (36.0, -7.5, 270.0),
+        "cmds": [("S", 68.5), ("T", -180.0, 11.5), ("S", 68.5)],
+        "start_line": {"a": [36.0, -7.5], "b": [36.0, 7.73], "headingDeg": 270.0,
+                       "width": 25.23, "from": ["authored"]},
+        "finish_line": {"a": [36.0, -30.5], "b": [36.0, 30.73], "headingDeg": 90.0, "width": 71.23},
         "laps": 1,
         "meta": True,
         "grade_report": True,
         "jump_report": True,
-        "route": "Houston26Fall (the zip's RACING layout, 'Houston, TX - Monster Jam Fall 2026 - "
+        "route": "ROUND 2, the user's own drawing: each lane is a C - an 11.5 m HAIRPIN at the WEST END "
+                 "and two legs running all the way to the EAST edge. Lane 0: grid (36, -7.5) heading WEST, "
+                 "68.5 m to the hairpin centre (-32.5, -19), TURN RIGHT 180 deg at 11.5 m radius (apex "
+                 "x -44), 68.5 m back EAST along z -30.5 to the finish at the east end (x 36). Lane 1 is "
+                 "the mirror about z 0.115 -> legs z +7.7 and +30.6. The level's own startTrigL/R and "
+                 "finishTrig beams are NO LONGER the race gates: the start and finish lines are authored "
+                 "at the east end (x 36). THE ORIGINAL AUTHORING NOTE FOLLOWS. "
+                 "Houston26Fall (the zip's RACING layout, 'Houston, TX - Monster Jam Fall 2026 - "
                  "Racing', Reliant Stadium; the freestyle build is Houston26FallFS) BRINGS ITS OWN "
                  "GATES and they are the layout: startTrigL (-38.24, -14.81) and startTrigR "
                  "(-38.24, +15.04), side by side 29.85 m apart and mirror images about z = 0.115, a "

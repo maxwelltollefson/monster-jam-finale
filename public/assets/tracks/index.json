@@ -493,7 +493,7 @@
   "mode": "racing",
   "racing": true,
   "racingLanes": 2,
-  "lapLength": 199.71,
+  "lapLength": 173.08,
   "laps": 1,
   "method": "authored"
  },
@@ -530,7 +530,7 @@
   "mode": "racing",
   "racing": true,
   "racingLanes": 2,
-  "lapLength": 285.31,
+  "lapLength": 286.13,
   "laps": 2,
   "method": "authored"
  }
