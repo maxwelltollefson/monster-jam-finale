@@ -5,7 +5,8 @@
  * Nobody should ever have to remember to bump a version. This script asks git, so the stamp is
  * always the truth about the working tree that produced the bundle:
  *
- *   version      package.json "version" (the human release number)
+ *   version      package.json's major.minor + the BUILD NUMBER as the patch, so it changes on
+ *                every commit with nothing to remember (1.0.0 -> 1.0.165 -> 1.0.166 ...).
  *   sha          git rev-parse HEAD (full 40 hex — the identity the update check compares)
  *   shaShort     the same, 7 chars (what the UI prints)
  *   builtAt      the commit's own date, ISO 8601 with its offset (git log -1 --format=%cI).
@@ -78,6 +79,17 @@ export function readVersionInfo() {
   const run = Number.parseInt(process.env.GITHUB_RUN_NUMBER || '', 10);
   let buildNumber = Number.isFinite(count) ? count : 0;
   if (Number.isFinite(run) && (shallow || !Number.isFinite(count))) buildNumber = run;
+
+  // ---- the version NUMBER ----------------------------------------------------------------
+  // The user: "Why did the version number not change for every push?" — because package.json's
+  // "1.0.0" is the human RELEASE and nothing bumped it. So the PATCH IS THE BUILD NUMBER: the
+  // release number (major.minor) still comes from package.json, but the patch tracks
+  // `git rev-list --count HEAD`, which means the number changes on EVERY COMMIT with nothing for
+  // anyone to remember (1.0.0 -> 1.0.165 -> 1.0.166 ...). A hand-edited package.json still only
+  // moves major/minor; the patch can never go backwards or repeat, because the commit count
+  // cannot.
+  const rel = /^(\d+)\.(\d+)(?:\.(\d+))?/.exec(version);
+  if (rel && buildNumber > 0) version = `${rel[1]}.${rel[2]}.${buildNumber}`;
 
   // ---- when this commit was made ---------------------------------------------------------
   // The commit's own wall clock (git log's default local view), ISO 8601 with the offset. No
