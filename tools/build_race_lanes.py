@@ -1283,16 +1283,25 @@ LAYOUTS = {
         # EAST along z -30.5 to the FINISH at the east end. Lane 1 is the mirror about z 0.115,
         # so its legs are z +7.7 and +30.6 - the two lanes grid 15.2 m apart side by side and
         # finish 61 m apart, and NEVER share a line.
-        "pose": (36.0, -7.5, 270.0),
-        "cmds": [("S", 68.5), ("T", -180.0, 11.5), ("S", 68.5)],
-        "start_line": {"a": [36.0, -7.5], "b": [36.0, 7.73], "headingDeg": 270.0,
-                       "width": 25.23, "from": ["authored"]},
-        "finish_line": {"a": [36.0, -30.5], "b": [36.0, 30.73], "headingDeg": 90.0, "width": 71.23},
+        # ROUND 3: the user asked for the DIRECTION REVERSED. Same C, driven the other way round:
+        # lane 0 now GRIDS at the east end of the z -30.5 leg heading WEST, 68.5 m to the hairpin
+        # centre (-32.5, -19), TURN LEFT 180 deg at 11.5 m radius (apex x -44, sweeping south
+        # through +z), then 68.5 m back EAST along z -7.5 to the FINISH at x 36. Lane 1 mirrors
+        # about z 0.115 (legs z +30.6 -> +7.7), so the two lanes grid 61.2 m apart and finish
+        # 15.2 m apart side by side.
+        "pose": (36.0, -30.5, 270.0),
+        "cmds": [("S", 70.5), ("T", 180.0, 11.5), ("S", 70.5)],
+        "start_line": {"a": [36.0, -30.5], "b": [36.0, 30.73], "headingDeg": 270.0,
+                       "width": 71.23, "from": ["authored"]},
+        "finish_line": {"a": [36.0, -7.5], "b": [36.0, 7.73], "headingDeg": 90.0, "width": 25.23},
         "laps": 1,
         "meta": True,
         "grade_report": True,
         "jump_report": True,
-        "route": "ROUND 2, the user's own drawing: each lane is a C - an 11.5 m HAIRPIN at the WEST END "
+        "route": "ROUND 3 (direction reversed on the user's request; the SHAPE is unchanged from "
+                 "round 2): the same C driven the other way - grid on the z -30.5 leg heading WEST, "
+                 "hairpin at the west end, return EAST along z -7.5. "
+                 "ROUND 2, the user's own drawing: each lane is a C - an 11.5 m HAIRPIN at the WEST END "
                  "and two legs running all the way to the EAST edge. Lane 0: grid (36, -7.5) heading WEST, "
                  "68.5 m to the hairpin centre (-32.5, -19), TURN RIGHT 180 deg at 11.5 m radius (apex "
                  "x -44), 68.5 m back EAST along z -30.5 to the finish at the east end (x 36). Lane 1 is "
