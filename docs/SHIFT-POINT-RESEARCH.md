@@ -631,3 +631,67 @@ crew wants more of the "1st is only a launch gear" character, and it must be A/B
 `CLUTCH_RELEASE_TIME 0.06`, `SHIFT_UP_RPM 5400`; the comments recording the measured 35 mph behaviour
 (change at 34.9–35.2 mph, crank 7,300–7,500, limiter clipped 3 × per launch, and the 20.3 / 21.4 /
 25.1 mph the rpm rule produced before the road-speed rewrite).
+
+---
+
+## 10. UPDATE — the 1 → 2 point is the DRIVER'S now, not a road-speed gate (implemented)
+
+`UP_1_2_MPH` is gone. The schedule in `src/truck.ts` is now a driver's rule, and the numbers below are
+what it was measured against (fresh truck, flat dirt lane at x −34 from z −56 heading +Z, 120 Hz,
+full throttle from a dead stop through the real input path).
+
+**Why the road-speed gate had to go.** In this truck the tach and the road speed are different
+numbers: the loose converter flashes the crank to the 3,400 rpm stall and 1st gear's 39.7:1 turns
+that into a wheelspin, so a full-throttle launch has the crank at 5,700–7,600 rpm — sawing the 7,600
+limiter — while the truck is still doing 10–25 mph, and the 30 mph gate then held 1st until the
+tyres hooked up. Measured before the change: 0-30 2.17 s, 0-45 3.60 s, 0-60 5.07 s; the crank within
+150 rpm of the limiter for 0.17–0.20 s in 3–5 separate bounces; the change landing at 32–33 mph; a
+15 %-pedal pull-away holding 1st to 30.8 mph with the crank waiting at 7,400–7,560; a 22–25 mph
+cruise never leaving 1st.
+
+**The rule** (`SHIFT_PEDAL_LIGHT 0.25`, `SHIFT_PEDAL_POWER 0.75`, `SHIFT_UP_LIGHT_RPM 3200`,
+`SHIFT_UP_POWER_RPM 7150`, `SHIFT_FLOOR_LIGHT_RPM 1550`, `SHIFT_FLOOR_POWER_RPM 3000`,
+`SHIFT_KICK_HYST 0.72`, `SHIFT_MIN_TURBINE_RPM 1200`):
+
+* `demand = |pedal|`; `d = clamp((demand − 0.25) / 0.5, 0, 1)` — how hard the driver is asking.
+* `upRpm = 3200 + (7150 − 3200)·d` — the tach has to show this before he takes the next gear.
+  Light foot = a 3,200 rpm short shift; flat foot = **7,150 rpm**, 94 % of the 7,600 limiter and
+  70 rpm under the 7,220 rpm power peak the curve actually makes (whatever is left of the
+  "wring it out" advice in §3, 450 rpm of headroom is what stops the fuel cut firing first).
+* `floor = 1550 + (3000 − 1550)·d` and `landRpm = max(wheel rpm in 2nd, the converter flash at this
+  pedal)`, the flash fitted `idle + (stall − idle)·pedal^0.75` to the measured 1,980 / 2,710 / 3,160
+  rpm at 30 / 60 / 80 %. The change is refused if `landRpm < floor` **or** if 2nd could not hold the
+  engine at idle on the wheels alone (`wheelRpmNext < 1,200`) — without that last test a part-throttle
+  launch shifted at 3 mph on the flash alone.
+* 2 → 1 when the crank has fallen `KICK_HYST` of the way back below the shift point **in 2nd**
+  (`upRpm·0.72/1.82`) and the road speed is under `DOWN_2_1_MPH`, which is now the CAP on the gate
+  rather than the gate itself. The two thresholds are the same rpm in two gears, so the box goes up
+  at 2.5× the rpm it comes back down at and cannot hunt: no timer, no new physics query.
+* **The driver's own shift.** Jolt's auto box will not change up while a driven tyre slips, so the
+  decision is latched (a threshold alone misses the instant the tyres bite) and, when the rule has
+  spoken and two wheels are on the ground, the gear is written the way `src/shift.ts`'s lever writes
+  it — `transmission.Set(gear, friction)` through the box's own `mSwitchTime` / `mClutchReleaseTime`
+  ramps (both already carry `damage.shiftScale`) — then handed back to AUTO. Jolt's slip gate itself
+  is untouched.
+
+**Measured after** (same lane, same procedure, same cases):
+
+| case | before | after |
+|---|---|---|
+| 0-30 / 0-45 / 0-60 mph, full throttle | 2.17 / 3.60 / 5.07 s | 2.37–2.40 / 3.67–3.70 / 5.00 s |
+| crank in the top 150 rpm of 1st (5 launches, mean) | 0.13 s, 3 bounces | **0.00 s, 0 bounces** |
+| the 1 → 2 change | 32–33 mph, crank 6,300–7,400 | 10.9–11.0 mph, crank 7,150–7,440 |
+| crank right after / min in the next second | 7,400 / 4,540 | 7,170 / 4,250 |
+| 30 % pedal pull-away | shifted at 31.5 mph, 2 limiter cuts | **11.1 mph, 0 cuts** |
+| 15 % pedal pull-away | shifted at 30.8 mph | **13.0–13.9 mph** (2nd catches at 1,550 rpm) |
+| 22–25 mph steady cruise | never left 1st | **1 shift, then 2nd at 2,900 rpm** |
+| rolling 12 mph → flat out | 1 → 2 at 30.9 mph | 1 → 2 at 19.9 mph, 0 limiter |
+| ramp, full throttle from a standstill | 1→2 at 30.4, back to 1st at 16.0, up again | **1 → 2 at 12 mph, no downshift** |
+| coast to a stop | 2 → 1 at 19.8 mph (unasked) | 2 → 1 at 8.6–11 mph, or on a throttle kickdown |
+| kickdown: 2nd at 13.6 mph, floor it | already in 1st | **2 → 1 in 0.1 s** |
+| kickdown: 2nd at 22 mph, floor it | stays in 2nd (flash to 3,598) | stays in 2nd (flash to 3,596) — no dead time spent |
+
+The 0-30 column is the one number that gets worse, by ~0.13 s: the change's
+`GEAR_SWITCH_TIME + CLUTCH_RELEASE_TIME` of dead time used to land at 33 mph (after the 0-30 mark)
+and now lands at 11 mph (inside it). It is paid back by 45 and 60 mph, where the limiter sawing it
+replaces is worth more than the dead time costs. `drive()` costs the same 0.236 ms/step.

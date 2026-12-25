@@ -563,51 +563,83 @@ const SHIFT_DOWN_RPM = 3000;
  * the driveline (1->N) under DOWN_1_N_MPH, so the truck drives around in 2nd and drops to 1st
  * only at walking pace. Reverse keeps the old 3000 rpm rule (see drive()).
  */
-const DOWN_2_1_MPH = 20.0;              // mph — 2nd -> 1st (player: switch to first gear under 20 mph).
-                                        // The upshift is UP_1_2_MPH 35, so there is a 15 mph hysteresis band.
+const DOWN_2_1_MPH = 20.0;              // mph — 2nd -> 1st may never happen above this (player:
+                                        // "switch to first gear under 20 mph"). Since the shift point
+                                        // became the driver's (see the block below) this is the CAP on
+                                        // the 2 -> 1 gate rather than the gate itself: the crank also
+                                        // has to have fallen out of the band, which under 20 mph it
+                                        // does at 11.4 mph on a closed throttle and never at full
+                                        // throttle (the flash holds it at 3,400 rpm).
 const DOWN_1_N_MPH = 3.0;               // mph — 1st -> neutral: basically stopped
 /**
- * THE UP SHIFT IS WRITTEN IN ROAD SPEED TOO (35 mph, 1 -> 2).
+ * THE 1 <-> 2 SHIFT POINT IS THE DRIVER'S, NOT A ROAD-SPEED GATE ANY MORE.
  *
- * Jolt's box shifts up when `engineRpm > mShiftUpRPM` (5400) and the throttle is down, and it will
- * not shift while a tyre is slipping. That was the whole schedule when the crank was bolted to the
- * wheels — 1st reached 5400 rpm at 26.8 mph and the tyres were still spinning, so the change landed
- * where the truck hooked up, at 32 mph / 6500 rpm ("the powerband, limiter not parked on").
- * WITH THE CONVERTER THE ENGINE RPM IS THE FLASH, NOT THE ROAD SPEED: WOT in 1st now crosses 5400
- * rpm at ~20 mph and the box shifted there (measured 1->2 at 20.3 / 21.4 / 25.1 mph before this
- * rule against 32.1-32.2 after it, the baseline's 27.9-31.7) — straight off the powerband, with the
- * shift and its 0.13 s of dead time landing inside the 0-28 window.
- * Same fix as the down shift: rewrite mShiftUpRPM from the road speed every step, so Jolt's test
- * means "the truck is (not) past UP_1_2_MPH" and the shift point is the one that was tuned.
+ * It was UP_1_2_MPH (35 -> 32.5 -> 30 mph) — a road-speed gate with the research in
+ * docs/SHIFT-POINT-RESEARCH.md behind it. A road-speed gate cannot be what a driver does, because
+ * in THIS truck the tach and the road speed are two different numbers: the loose converter flashes
+ * the crank to the 3,400 rpm stall and 1st gear's 39.7:1 turns that into a wheelspin, so a
+ * full-throttle launch has the crank at 5,700-7,600 rpm — sawing the 7,600 limiter — while the
+ * truck is still doing 10-25 mph, and the 30 mph gate then keeps 1st until the tyres hook up.
+ * Measured before this change (fresh truck, flat dirt lane at x -34 from z -56 heading +Z, 120 Hz,
+ * full throttle from a dead stop through the real input path):
+ *   0-30 2.17 s   0-45 3.67 s   0-60 5.10 s
+ *   crank within 150 rpm of the limiter: 0.20 s, in 5 separate bounces; 1st held to 31.9 mph
+ *   the change landed at 31.9 mph / crank 6,980, 2nd caught at 4,400 rpm
+ *   a 15 % - pedal pull-away held 1st to 30.8 mph with the crank waiting at 7,400-7,560 rpm
+ *   a steady 22-25 mph cruise never left 1st at all (1st at 5,000-6,700 rpm, limiter clipping)
  *
- * 32 -> 35 MPH WITH THE 7,600 REDLINE AND THE 21.82 FINAL DRIVE (the same shift the tune is now):
- * 1st gear is 202.4 rpm per mph, so 32 mph is 6,477 rpm — only 85 % of a redline the engine now
- * makes its PEAK POWER at (1,494 hp at 7,000, 1,500 at 7,500). Real trucks wring a Powerglide out
- * to 7,500-8,000 rpm before the 1 -> 2 change; 35 mph is 7,084 rpm of wheel speed (93 %) and
- * 36 mph is 7,286 (96 %), with 1st's limiter road speed at 37.6 mph and 2nd's at 68.4 mph.
- * 35 leaves 2.6 mph of road-speed headroom to the limiter in 1st. Measured (flat lane, 120 Hz,
- * 5 launches, dead stop): the change lands at 34.9-35.2 mph with the crank at 7,300-7,500 (the
- * flash is above the wheel speed), then 2nd catches at ~4,800-5,300 rpm and pulls.
- * CHECKED — 1st gear in the 20-32 mph band is NOT parked on the limiter: the crank flashes
- * 5,870-7,600 rpm through it and clips the limiter 3 times per launch (a 0.10 s fuel cut each,
- * the same bounce the converter gives a wheelspin launch), i.e. it saws between ~6,100 and 7,600.
+ * WHAT A DRIVER DOES, IN THREE LINES (this is the whole schedule):
+ *   1. he changes up when there is nothing left in the gear — just under the limiter, never parked
+ *      on it, so the fuel cut does not fire again and again;
+ *   2. he changes up EARLY when he is not asking for acceleration (light pedal, a gear for
+ *      cruising — "click high gear" in the pits, research §4);
+ *   3. he refuses a change that would leave the engine below the torque band, and if he is in 2nd
+ *      with the crank fallen under it and he puts his foot down, he takes 1st back.
+ *
+ * THE RULE. One number — the driver's foot — moves both thresholds, and the tach decides:
+ *   demand  = |pedal|                                    0 = coasting, 1 = flat out
+ *   d       = clamp((demand - LIGHT) / (POWER - LIGHT), 0, 1)      how hard he is asking
+ *   upRpm   = UP_LIGHT + (UP_POWER - UP_LIGHT) * d       the rpm the tach has to show to go up
+ *   floor   = FLOOR_LIGHT + (FLOOR_POWER - FLOOR_LIGHT) * d       the rpm 2nd may land at
+ *   landRpm = max(what the wheels turn in 2nd at this road speed, the converter flash at this
+ *               pedal)                                   where the crank would land after the change
+ *   1 -> 2   when   crank >= upRpm   AND   landRpm >= floor
+ *   2 -> 1   when   crank <  upRpm * KICK_HYST / 1.82   AND   road speed < DOWN_2_1_MPH
+ * The two thresholds are the SAME rpm expressed in the gear the box is in (1st turns 1.82x 2nd), so
+ * the box cannot hunt: it goes up at 1.82 / KICK_HYST = 2.5x the rpm it comes back down at. No
+ * timer, no new raycast, no allocation — arithmetic on the roadRpm / rpm / pedal the step already
+ * has, so drive() costs what it did.
+ *
+ * WHY THOSE NUMBERS (all measured on the live sim):
+ *   7,150 rpm = 94 % of the 7,600 limiter and 70 rpm under the 7,220 rpm power peak the curve
+ *     actually makes (Jolt's normalised curve read back point by point: 1,600 N m flat 3,040-5,320
+ *     rpm, 1,498 hp at 7,220, 1,469 hp at the 7,600 limiter). Real trucks change AT the limiter
+ *     (research §3); the 450 rpm of headroom is what stops the 0.10 s fuel cut firing first at
+ *     120 Hz.
+ *   3,200 rpm = 15.8 mph in 1st: 1,215 hp there, and 2nd catches at 1,757 rpm / 1,516 N m (95 % of
+ *     peak torque) — still pulling, which is why a short shift is not a bog.
+ *   3,000 rpm is the bottom of the flat 1,600 N m plateau; 1,550 is just above the 1,200 idle
+ *     (the curve is 0.945 there). The converter flash is added to landRpm before the test:
+ *     measured part-throttle flash 1,980 / 2,710 / 3,160 rpm at 30 / 60 / 80 % pedal, 3,400 at
+ *     100 %.
+ *   KICK_HYST 0.72 puts the 2 -> 1 threshold 28 % below the 1 -> 2 one: a change costs
+ *     GEAR_SWITCH_TIME + CLUTCH_RELEASE_TIME = 0.13 s of dead time, so the box needs the crank to
+ *     fall a long way before it goes back down.
  */
-const UP_1_2_MPH = 30;                  // mph — 1st -> 2nd (6,072 rpm in 1st; peak power is 7,500).
-/**
- * 32.5 -> 30 mph: the user asked for 30 after the research pass (docs/SHIFT-POINT-RESEARCH.md).
- * 30 mph is 6,072 rpm of wheel speed in 1st = 80 % of the 7,600 limiter, at the low end of the
- * 29-33 mph band that document calls defensible against a real Powerglide truck, which changes
- * at the limiter (7,500-8,000 rpm) with the tyres lit and only 15-30 mph of road speed showing.
- */
-/**
- * 35 -> 32.5 mph: the user asked for the 1 -> 2 shift "a little sooner". 35 mph was 7,084 rpm of
- * wheel speed (93 % of the 7,600 redline, inside the 7,000-7,500 peak-power plateau); 32.5 is
- * 6,578 rpm, 87 % of the redline and still above the 6,000 rpm point where the blown-540 curve
- * starts to fall off (1.00 flat 2,800-6,000, 0.95 at 7,000), so 1st still pulls hard up to the
- * change and 2nd catches higher in its own powerband. The 20 mph 2 -> 1 rule is untouched, so
- * the hystereses band is 12.5 mph instead of 15. A research pass into what real Monster Jam
- * drivers do (docs/SHIFT-POINT-RESEARCH.md) says where this sits against the real thing.
- */
+const SHIFT_PEDAL_LIGHT = 0.25;         // |pedal| at/below which he is not asking for acceleration
+const SHIFT_PEDAL_POWER = 0.75;         // |pedal| at/above which he is asking for everything
+const SHIFT_UP_LIGHT_RPM = 3200;        // rpm — 1 -> 2 when he is not asking (the short shift)
+const SHIFT_UP_POWER_RPM = 7150;        // rpm — 1 -> 2 when he is (just under the 7,600 limiter)
+const SHIFT_FLOOR_LIGHT_RPM = 1550;     // rpm — 2nd may land this low on a light foot
+const SHIFT_FLOOR_POWER_RPM = 3000;     // rpm — ...and this low with his foot down
+const SHIFT_KICK_HYST = 0.72;           // the 2 -> 1 threshold as a fraction of the 1 -> 2 one
+/** The next gear must be able to keep the engine alive on the wheels alone: its turbine rpm at
+ *  this road speed may not be under the idle. Without it a launch at part throttle shifted at
+ *  3 mph — the crank was at 3,600 rpm on the CONVERTER FLASH while the truck had barely moved —
+ *  which is the one thing a driver would never do ("the truck isn't even rolling yet"). */
+const SHIFT_MIN_TURBINE_RPM = TRUCK.idleRPM;
+/** 1st gear over 2nd: the rpm step one 1 <-> 2 change makes (1.82 on this Powerglide). */
+const SHIFT_GEAR_STEP = TRUCK.gearRatios[0] / TRUCK.gearRatios[1];
 /** mShiftUpRPM values the schedule writes (below every rpm = shift allowed, above = blocked). */
 const UP_ALLOW_RPM = -1;
 const UP_BLOCK_RPM = 1e6;
@@ -3567,8 +3599,20 @@ export function createTruck(
   const coastDragVec = new Jolt.Vec3(0, 0, 0);
   /** Last mShiftDownRPM pushed into Jolt (the loose converter rewrites the shift point per step). */
   let shiftDownSet = SHIFT_DOWN_RPM;
-  /** Last mShiftUpRPM pushed into Jolt (the up shift is a ROAD-SPEED rule now — see UP_1_2_MPH). */
+  /** Last mShiftUpRPM pushed into Jolt (the up shift is the driver's rule now — see SHIFT_UP_*_RPM). */
   let shiftUpSet = SHIFT_UP_RPM;
+  /** THE DRIVER'S LATCH: the tach said the gear was done and the box has not taken it yet.
+   *  A threshold alone is not enough — Jolt's own gate only opens for the instant a tyre bites (see
+   *  the driver's-shift note in drive()), so the decision has to be remembered and held until the
+   *  change happens. Cleared when the crank falls KICK_HYST of the way back down or the gear moves. */
+  let shiftUpLatch = false;
+  /** THE DRIVER'S OWN SHIFT, s: Jolt's auto box will not change up while a driven tyre is slipping,
+   *  so when the rule above has spoken the gear is WRITTEN the way the manual lever writes it — the
+   *  box's own mSwitchTime of zero clutch friction, then its mClutchReleaseTime ramp (both are
+   *  already scaled by damage.shiftScale, see applyDamageLevers). These count the two ramps down. */
+  let driverShiftT = 0;
+  let driverShiftReleaseT = 0;
+  let driverShiftReleaseDur = 0;
   /** True while the crank is decoupled from the wheels (latched on a lift, cleared on re-coupling). */
   let converterOpen = false;
 
@@ -4968,17 +5012,47 @@ export function createTruck(
       // written and the engine is Jolt's to spin up). One read, no branches.
       impellerRpm = engine.GetCurrentRPM();
 
-      // ---- the auto box's DOWN SHIFT SCHEDULE, written in road speed (see DOWN_*_MPH) ----
+      // ---- THE 1 <-> 2 SCHEDULE: WHAT A DRIVER DOES (see the SHIFT_* block at the top) ----
+      // Jolt's box compares mShiftDownRPM / mShiftUpRPM against the ENGINE rpm and gates its up
+      // shift on "no tyre is slipping and the crank is still climbing". Both thresholds are
+      // rewritten every step from the driver's own rule, so the box's tests mean exactly "the
+      // driver would / would not change gear now":
+      //   allow -> a threshold under every possible rpm      block -> one above every possible rpm
+      // THE DRIVER'S FOOT IS THE SCHEDULE. |pedal|, because reverse asks for power with a negative
+      // pedal; demand 0 is a coast and 1 is flat out.
+      const demand = Math.abs(pedal);
+      let demandD = (demand - SHIFT_PEDAL_LIGHT) / (SHIFT_PEDAL_POWER - SHIFT_PEDAL_LIGHT);
+      if (demandD < 0) demandD = 0; else if (demandD > 1) demandD = 1;
+      // The rpm the tach has to show before he takes the next gear, and the rpm the next gear may
+      // land at: both slide from the short shift (light foot) to just under the limiter (flat out).
+      const shiftUpRpm = SHIFT_UP_LIGHT_RPM + (SHIFT_UP_POWER_RPM - SHIFT_UP_LIGHT_RPM) * demandD;
+      const shiftFloorRpm = SHIFT_FLOOR_LIGHT_RPM + (SHIFT_FLOOR_POWER_RPM - SHIFT_FLOOR_LIGHT_RPM) * demandD;
+      // WHERE THE CRANK WOULD LAND IN 2nd: the wheels' own rpm there (ROAD speed, not hub speed —
+      // the tyres slip) against the flash the loose converter adds at this pedal. The measured
+      // part-throttle flash is 1,980 / 2,710 / 3,160 rpm at 30 / 60 / 80 % pedal and the 3,400
+      // stall at 100 %: idle + (stall - idle) x pedal^0.75 fits those to 6 % (2,092 / 2,700 /
+      // 3,061), where a straight line through the same two ends sits 10 % low and refused a
+      // perfectly good change at 60 % pedal.
+      const turbineRpm = gearRatio > 0.02 ? roadRpm / gearRatio : rpm;
+      const flashRpm = TRUCK.idleRPM + (CONVERTER_STALL_RPM - TRUCK.idleRPM) * Math.pow(demand, 0.75);
+      const wheelRpmNext = turbineRpm * TRUCK.gearRatios[1];
+      const landRpm = wheelRpmNext > flashRpm ? wheelRpmNext : flashRpm;
+      // ...and the truck has to be far enough along for the next gear to hold the engine at idle.
+      const landOk = landRpm >= shiftFloorRpm && wheelRpmNext >= SHIFT_MIN_TURBINE_RPM;
+
+      // ---- the DOWN SHIFT SCHEDULE (2 -> 1 kickdown, 1 -> neutral, reverse untouched) ----
       // Jolt's box compares mShiftDownRPM against the ENGINE rpm, and with the converter open that
       // rpm is the stall speed — so left alone the box downshifts the instant the driver lifts and
       // walks down the gears (measured: holding the crank at 2600 rpm while coasting at 40 mph in
       // 3rd put the box in 1st and then in NEUTRAL inside 0.25 s). That is why the threshold is
-      // rewritten every step: the box's test then means exactly "the truck is (not) below X mph",
-      // which is what the driver is asking for now that the box has only two gears —
-      //   2 -> 1  under DOWN_2_1_MPH (20 mph): the player asked for 1st gear below 20 mph
+      // rewritten every step: the box's test then means exactly "the driver would (not) go back to
+      // 1st now".
+      //   2 -> 1  the crank has fallen KICK_HYST of the way back down from the shift point IN THIS
+      //           GEAR, and the truck is under DOWN_2_1_MPH. The rpm test is the anti-hunt half: a
+      //           closed throttle at 20 mph turns 2,224 rpm, so the box stays in 2nd until 11.4 mph
+      //           on the overrun, and at full throttle the flash holds the crank above the
+      //           threshold at any road speed the gate allows — the box cannot shuttle between them.
       //   1 -> N  under DOWN_1_N_MPH (3.0 mph): the driveline is only freed at a standstill
-      // (it used to be an rpm schedule: 2->1 at 21.8 mph and 1->N at 12.5 mph, so the truck
-      // dropped into 1st every time it slowed down and sat there screaming at 12 mph).
       // REVERSE is untouched: it keeps the old 3000 rpm / road-rpm rule, which is what makes a
       // reverse throw behave exactly as it always has.
       if (lifted) converterOpen = true;
@@ -4990,7 +5064,9 @@ export function createTruck(
         // the body speed is the honest one to schedule a gear change on)
         const roadMph = roadMps * 2.2369363;
         const allowed = gearNow > 0
-          ? (gearNow >= 2 ? roadMph < DOWN_2_1_MPH : roadMph < DOWN_1_N_MPH)
+          ? (gearNow >= 2
+              ? roadMph < DOWN_2_1_MPH && rpm < shiftUpRpm * SHIFT_KICK_HYST / SHIFT_GEAR_STEP
+              : roadMph < DOWN_1_N_MPH)
           : true;                       // reverse: the old rule below decides
         if (gearNow < 0) {
           downSet = converterOpen && gearRatio > 0.02
@@ -5007,18 +5083,73 @@ export function createTruck(
         shiftDownSet = downSet;
       }
 
-      // ---- the UP SHIFT SCHEDULE, written in road speed for the same reason (see UP_1_2_MPH) ----
-      // The flash rpm is no longer the road speed, so Jolt's `rpm > mShiftUpRPM` test has to be
-      // turned back into a road-speed one: allow it past UP_1_2_MPH, block it under. Reverse and
-      // neutral keep the box's own 5400 (there is nothing to shift up into either way). Jolt's
-      // own "not while a tyre is slipping" gate is untouched — the box still waits for the tyres.
-      const roadMphUp = roadMps * 2.2369363;
+      // ---- the UP SHIFT SCHEDULE: 1 -> 2 on the tach, refused if 2nd would bog ----
+      // Two comparisons on numbers this step already has: the tach (the crank — what the driver is
+      // watching) and the rpm the next gear would land at. Reverse and neutral keep the box's own
+      // 5400 (there is nothing to shift up into either way). Jolt's own "not while a tyre is
+      // slipping" gate is untouched — the box still waits for the tyres to bite.
       let upSet: number;
-      if (gearNow > 0) upSet = gearNow === 1 && roadMphUp >= UP_1_2_MPH ? UP_ALLOW_RPM : UP_BLOCK_RPM;
-      else upSet = SHIFT_UP_RPM;
+      if (gearNow > 0) {
+        // THE LATCH. A threshold is not enough on its own: Jolt refuses an up shift for the whole
+        // time a driven tyre is slipping and only opens for the instant the tyres bite, so a rule
+        // that has to be TRUE at that exact step can miss its chance and leave the box in 1st on
+        // the limiter (measured on the ramp: the crank sawed the limiter for 3.5 s and the change
+        // never happened). A driver keeps asking once he has decided: the decision is latched when
+        // the tach and the landing rpm say so, and held until the crank falls KICK_HYST of the way
+        // back down or the gear moves.
+        if (gearNow === 1) {
+          if (rpm >= shiftUpRpm && landOk) shiftUpLatch = true;
+          else if (rpm < shiftUpRpm * SHIFT_KICK_HYST) shiftUpLatch = false;
+        } else shiftUpLatch = false;
+        upSet = gearNow === 1 && shiftUpLatch ? UP_ALLOW_RPM : UP_BLOCK_RPM;
+      } else { shiftUpLatch = false; upSet = SHIFT_UP_RPM; }
       if (transmission && upSet !== shiftUpSet) {
         transmission.mShiftUpRPM = upSet;
         shiftUpSet = upSet;
+      }
+
+      // ---- THE DRIVER'S SHIFT: the rule has spoken, so the gear is WRITTEN, not requested ----
+      // Jolt's auto box will not change up while a driven tyre is slipping (> 0.1), and this
+      // truck's full-throttle launch ALWAYS spins the tyres: the box held 1st with the crank sawing
+      // the 7,600 rpm limiter (0.17 s on the limiter in 3-5 separate bounces, 1st gear all the way
+      // to 32 mph) until the tyres hooked up. A real Monster Jam truck is a manual valve body with a
+      // B&M shifter — the driver bangs 2nd with the tyres lit, "you will hit the rev limiter
+      // immediately in first gear" (docs/SHIFT-POINT-RESEARCH.md §1.1, §3) — and that is exactly
+      // what the rule above has already decided.
+      // So the change is made the way src/shift.ts's lever makes it: transmission.Set(gear,
+      // friction) through the box's OWN two ramps — mSwitchTime of zero clutch friction, then
+      // mClutchReleaseTime of release (both already carry damage.shiftScale) — and the box is
+      // handed back to AUTO the moment the ramp is done. Nothing else about the box changes.
+      // NOT while a wheel is off the ground: that is Jolt's own "no contact = no shift" case and it
+      // is right (a truck in the air keeps the gear it took off in, exactly as it does today).
+      if (!manualOn && transmission) {
+        if (driverShiftT > 0) {
+          driverShiftT = Math.max(0, driverShiftT - SUSP_STEP_DT);
+          transmission.Set(2, 0);
+          if (driverShiftT <= 0) driverShiftReleaseT = driverShiftReleaseDur;
+        } else if (driverShiftReleaseT > 0) {
+          driverShiftReleaseT = Math.max(0, driverShiftReleaseT - SUSP_STEP_DT);
+          transmission.Set(2, driverShiftReleaseDur > 0 ? 1 - driverShiftReleaseT / driverShiftReleaseDur : 1);
+          if (driverShiftReleaseT <= 0) {
+            transmission.mMode = Jolt.ETransmissionMode_Auto;
+            shiftUpSet = NaN; shiftDownSet = NaN;     // ...and rewrite the schedule straight away
+          }
+        } else if (upSet === UP_ALLOW_RPM && gearNow === 1) {
+          // ON THE GROUND: two wheels loaded is enough — a monster truck launches on the rears with
+          // the fronts in the air (measured: the fronts are off the dirt for the first 0.1 s of a
+          // full-throttle launch, which is exactly when the change is due). All four up = a jump,
+          // and Jolt's own rule is right there: the gear it took off in is the gear it lands in.
+          let down = 0;
+          for (let i = 0; i < 4; i++) if (constraint.GetWheel(i).HasContact()) down++;
+          if (down >= 2) {
+            driverShiftT = transmission.mSwitchTime;
+            driverShiftReleaseDur = transmission.mClutchReleaseTime;
+            driverShiftReleaseT = 0;
+            transmission.mMode = Jolt.ETransmissionMode_Manual;
+            transmission.Set(2, 0);
+            shiftUpLatch = false;
+          }
+        }
       }
 
       // ---- the idle FLOOR is the real lever for a sagging / stalled engine ----
