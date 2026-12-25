@@ -112,6 +112,23 @@ export class Inputs {
   touchSteerActive = false;
   touch = false;
 
+  /**
+   * ---- VR CONTROLLERS (src/xr.ts) ------------------------------------------------------------
+   * The WebXR hand controllers are a FOURTH source feeding this same object, for the same reason
+   * the gamepad is: every assist, the gearbox, the reverse lock and the 4WS logic live downstream
+   * of `sample()`, so a VR cockpit that wrote its own driving path would drift out of step with
+   * the flat game the first time any of that changed. src/xr.ts writes these five numbers once per
+   * XR frame (allocation-free) and nothing else in the game knows they exist.
+   *
+   * The values are already deadzoned and clamped by the writer. `active` is false whenever no
+   * controller is tracked, so a session with hand-tracking (or with the controllers asleep) falls
+   * straight back to the keyboard / gamepad.
+   */
+  xr = { active: false, forward: 0, steer: 0, rearSteer: 0, handbrake: 0 };
+
+  /** Fire a driver action from outside (the VR controllers' face buttons). */
+  emitAction(a: Action) { this.emit(a); }
+
   private steer = 0;
   private throttle = 0;
   private brakeVal = 0;
@@ -282,11 +299,28 @@ export class Inputs {
     if (this.touchBrake) hb = 1;
 
     const gp = this.readGamepad();
-    if (gp) {
+    // ---- WHICH PAD IS DRIVING? (see the VR block at the top of this file) --------------------------
+    // A real gamepad outranks the headset's controllers while it is actually in use — the existing
+    // `padActiveState` rule from the PAD PRESENCE block at the bottom of this file: connected AND it
+    // produced input within the last 10 s. So a wheel or a pad on the desk keeps driving a VR
+    // session, and the moment it goes quiet the controllers take over. With no pad connected at all
+    // the VR controllers simply ARE the pad.
+    const xrDriving = this.xr.active && (!gp || !padActiveState);
+    if (gp && !xrDriving) {
       if (Math.abs(gp.right) > 0) steerTarget = gp.right;
       fwdTarget = gp.forward;
       if (gp.handbrake) hb = 1;
       if (Math.abs(gp.rearSteer ?? 0) > 0) rearSteer = gp.rearSteer as number;   // Xbox right stick → rear steer
+    }
+    if (xrDriving) {
+      // The VR cockpit's two controllers, already deadzoned by src/xr.ts. Same four channels as the
+      // pad above and in the same order, so the reverse lock / 4WS / assists below cannot tell the
+      // difference between a thumbstick in a headset and a thumbstick on a desk.
+      const x = this.xr;
+      if (Math.abs(x.steer) > 0) steerTarget = x.steer;
+      fwdTarget = x.forward;
+      if (x.handbrake > 0.5) hb = 1;
+      if (Math.abs(x.rearSteer) > 0) rearSteer = x.rearSteer;
     }
 
     // ---- braking vs reverse (see the reverse block at the top of the file) ----

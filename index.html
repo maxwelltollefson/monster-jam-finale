@@ -535,6 +535,18 @@
   .mjGrid > button:last-child:nth-child(odd) .mjTileTxt { display: flex; align-items: baseline;
     gap: 10px; flex: 1 1 auto; }
   .mjGrid > button:last-child:nth-child(odd) .mjTileTxt i { margin-left: auto; text-align: right; }
+  /* ---- VR (src/xr.ts) ----------------------------------------------------------------------
+     A SIXTH tile, and the one row that is normally not in the layout at all. It is only unhidden
+     when the browser answers `navigator.xr.isSessionSupported('immersive-vr') === true`, so on iOS
+     and on every desktop without a headset it costs the menu nothing — and the TUNING tile keeps
+     the full-width last row it has always had (the `last-child:nth-child(odd)` rule above no longer
+     matches it once a sixth child exists, so the same treatment is repeated for its own id: the
+     shipped five-tile grid is pixel-identical with #vrBtn hidden). */
+  #vrBtn[hidden], #vrBtn.mj-vr-off { display: none !important; }
+  .mjGrid > button#tuneTile { grid-column: 1 / -1; }
+  .mjGrid > button#tuneTile .mjTileTxt { display: flex; align-items: baseline; gap: 10px; flex: 1 1 auto; }
+  .mjGrid > button#tuneTile .mjTileTxt i { margin-left: auto; text-align: right; }
+  #vrBtn .mjIcon { background: rgba(120,180,255,.12); border-color: rgba(120,180,255,.28); color: #9dc4ff; }
   /* the keyboard hint on the tuning row: 'T' is the shortcut main.ts already binds. Only a
      device with a real pointer ever sees a key cap. */
   .mjKbd { display: none; margin-left: 10px; padding: 4px 7px; border-radius: 6px;
@@ -1352,6 +1364,17 @@
         <span class="mjIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h9M18 7h2M4 17h4M13 17h7"/><circle cx="15.5" cy="7" r="2.2"/><circle cx="10.5" cy="17" r="2.2"/></svg></span>
         <span class="mjTileTxt"><b>TUNING</b><i>Truck setup</i></span>
         <kbd class="mjKbd" aria-hidden="true">T</kbd>
+      </button>
+      <!-- VR (src/xr.ts): the WebXR `immersive-vr` cockpit. HIDDEN until the browser says it can
+           start a session: src/xr.ts's mountVrEntries() asks navigator.xr.isSessionSupported
+           ('immersive-vr') and only then removes `hidden` (and adds .mj-vr-off otherwise). On every
+           iOS browser — where WebXR does not exist at all — and on a desktop with no headset it
+           stays out of the layout, so there is never a dead VR button. A click is the user gesture
+           that lets requestSession() run. Keyboard: X. -->
+      <button id="vrBtn" class="mjTile" type="button" hidden aria-hidden="true">
+        <span class="mjIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 8.5h18v7H3z"/><path d="M7.5 11.2h3.2v2.6H7.5zM13.3 11.2h3.2v2.6h-3.2z"/><path d="M9.4 15.5l2.6 2.4 2.6-2.4"/></svg></span>
+        <span class="mjTileTxt"><b>VR COCKPIT</b><i id="vrSub">Seated cockpit · head tracking</i></span>
+        <kbd class="mjKbd" aria-hidden="true">X</kbd>
       </button>
     </nav>
 

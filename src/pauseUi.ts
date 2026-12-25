@@ -80,6 +80,13 @@ export interface PauseHooks {
   /** The quality preset actually running right now (e.g. 'balanced') — shown under the graphics row. */
   graphicsNow(): string;
   context(): PauseContext;
+  /**
+   * VR (src/xr.ts): the row is only painted when the browser can actually start an
+   * `immersive-vr` session (`supported()`), so the sheet never shows a dead VR button either —
+   * every iOS browser and every desktop without a headset hides it. Optional: a build without the
+   * VR module simply has no row.
+   */
+  vr?: { supported(): boolean; active(): boolean; enter(): void };
 }
 
 /**
@@ -352,6 +359,17 @@ function build(h: PauseHooks): PauseApi | null {
   window.addEventListener('mj-career-ui', () => { try { refresh(); } catch { /* ignore */ } });
   body.appendChild(cam);
 
+  // ---- VR (src/xr.ts) ------------------------------------------------------------------------
+  // Only there when the browser can really start an `immersive-vr` session: `h.vr.supported()` is
+  // the same `isSessionSupported('immersive-vr')` answer that gates the menu tile, so on iOS and on
+  // a desktop with no headset the row is not in the sheet at all (never a dead button).
+  const vrRow = h.vr ? row('mj-pause-vr', () => 'VR cockpit', () =>
+    (h.vr!.active() ? 'ON · SEATED' : 'ENTER ›')) : null;
+  if (vrRow) {
+    vrRow.addEventListener('click', () => { try { h.vr!.enter(); } catch (e) { console.warn('[pause] VR failed', e); } });
+    body.appendChild(vrRow);
+  }
+
   // ---- the two sub-panels ------------------------------------------------------------------
   const secHead = document.createElement('h3');
   secHead.className = 'pjSec';
@@ -452,6 +470,16 @@ function build(h: PauseHooks): PauseApi | null {
     // the two panel rows (their label is static, but a paint keeps them honest if it ever is not)
     (tune as any)._paint?.();
     (controls as any)._paint?.();
+    // VR: the row is in the DOM only when the browser can really start a session (see the row's own
+    // comment) — re-asked on every refresh, because a headset can be plugged in after boot.
+    if (vrRow) {
+      const vrOk = !!(h.vr && h.vr.supported());
+      if (vrRow.hidden !== !vrOk) vrRow.hidden = !vrOk;
+      const disp = vrOk ? '' : 'none';
+      if (vrRow.style.display !== disp) vrRow.style.display = disp;
+      vrRow.classList.toggle('on', !!(h.vr && h.vr.active()));
+      (vrRow as any)._paint?.();
+    }
   }
 
   const api: PauseApi = {

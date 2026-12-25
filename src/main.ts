@@ -48,6 +48,11 @@ import { CONTROL_IDS, controlMapStore } from './controlMap';
 // section at the bottom of this file).
 import { mountPauseUi } from './pauseUi';
 import type { PauseApi, PauseContext } from './pauseUi';
+// THE VR COCKPIT (src/xr.ts): the WebXR `immersive-vr` session — a seated stereo rig on the
+// driver's eye, the two hand controllers feeding the SAME Inputs object the pad fills, and the VR
+// quality tier. Everything the flat game pays for it is one `if (vr && vr.active)` per frame and
+// one Group + one 512x128 canvas that sit out of the scene graph until a headset asks for them.
+import { VrMode, mountVrEntries } from './xr';
 // THE BUILD STAMP (src/version.ts): the commit this bundle was built from (generated from git by
 // tools/stamp_version.mjs, never typed by hand), the menu + settings-sheet lines that show it, and
 // the quiet "a newer build is published" check against version.json.
@@ -741,8 +746,30 @@ async function main() {
     smaaPass = null;
   }
 
+  /**
+   * ---- VR (src/xr.ts) ------------------------------------------------------------------------
+   * `vr` is the cockpit object; it is built further down, once the Inputs object and the quality
+   * manager exist, and is null until then. `vrLoop` is TRUE while the XRSession owns the frame
+   * loop: the flat `requestAnimationFrame(frame)` chain stands down (see frame()) and three's
+   * WebXRManager loop drives the frames instead. Both are read once per frame and cost nothing.
+   */
+  let vr: VrMode | null = null;
+  let vrLoop = false;
+
   /** Single render funnel: composer when available, plain forward render otherwise. */
   function render() {
+    // ---- VR: straight to the XR eye buffers -----------------------------------------------------
+    // While an `immersive-vr` session is presenting the COMPOSER IS NOT USED AT ALL: it renders one
+    // eye's worth of a single target and it cannot be pointed at the XR swapchain, and its 20-odd
+    // fullscreen passes (bloom's 5-level chain, OutputPass, SMAA's 3) would have to run twice per
+    // headset frame. `renderer.render()` in XR mode does the stereo itself: WebGLRenderer swaps in
+    // the WebXRManager's own ArrayCamera (one PerspectiveCamera per view, each with the headset's
+    // projection matrix) and draws the scene once per eye into the layer's viewport. What is lost
+    // is the bloom (nothing glows) and SMAA (the layer's own MSAA replaces it) — see src/xr.ts §2.
+    if (vr && vr.active) {
+      renderer.render(scene, camera);
+      return;
+    }
     // With bloom AND SMAA both off the composer is 2+ fullscreen copies for nothing, so the
     // preset decides: `usePost` is false on the performance preset. The materials tone-map and
     // sRGB-encode themselves (renderer.toneMapping / outputColorSpace), so the image matches.
@@ -3341,6 +3368,10 @@ vec3 mjFinite3( vec3 c ) {
    * rebuild it from the last GOOD chase pose rather than render with it.
    */
   function sanitizeCamera(): void {
+    // In VR the camera's local transform is written by three from the headset's view matrix every
+    // frame and its parent is the rig, so none of this applies (and rebuilding it here would fight
+    // the XR manager). The rig's own input is guarded where it is written (VrMode.updateRig).
+    if (vr && vr.active) return;
     const p = camera.position, q = camera.quaternion;
     const ok = finiteVec(p) && finiteQuat(q)
       && Number.isFinite(camera.fov) && camera.fov > 1 && camera.fov < 179
@@ -3395,6 +3426,10 @@ vec3 mjFinite3( vec3 c ) {
    * once, so it shows up in the console and in `__MJ.state()` instead of being swallowed.
    */
   function frame() {
+    // VR: an XRSession owns the frames now. The pending rAF callback returns without re-arming, so
+    // the flat chain stops dead the moment a session starts and is re-armed by onLoop(false) when
+    // the session ends (see the VR block near the bottom of this file).
+    if (vrLoop) return;
     requestAnimationFrame(frame);
     try {
       stepFrame();
@@ -3724,7 +3759,12 @@ vec3 mjFinite3( vec3 c ) {
     // now). Same numbers: the visual frame is drawn from the last step's state.
     const tel = lastStepTel ?? truck.telemetry();
     const tCam = perf.sectionsOn ? performance.now() : 0;
-    updateCamera(dt, tel, netplay.followSpeed());
+    // VR: the RIG carries the head instead. updateCamera() is skipped outright — in a session the
+    // stereo camera's local transform is the headset's, the rig's is the truck's, and any chase /
+    // onboard maths here would be overwritten by three's WebXRManager an instant later anyway.
+    // (CAM_SHAKE_MAX is not applied in VR: see the comfort rules in src/xr.ts §3.)
+    if (vr && vr.active) vr.updateRig(dt);
+    else updateCamera(dt, tel, netplay.followSpeed());
     if (tCam > 0) perf.mark('camera', performance.now() - tCam);
     fireworks.update(dt);
     // dust is 1,400 point sprites updated on the CPU: half rate on the phone presets (the puffs
@@ -3775,6 +3815,10 @@ vec3 mjFinite3( vec3 c ) {
       ui.setChassis(chassisReadout());
       ui.setDamage(damageModel.hud());
       updateHud(tel, null);
+      // VR: the same three numbers into the in-cab dash strip (src/xr.ts §4) — the DOM HUD is
+      // invisible inside a headset. This is the ONLY thing the flat HUD tick gained, and it is a
+      // boolean test plus three field writes when no session is running.
+      if (vr && vr.active) vr.setDash(tel.speedMph, tel.gear, game.practice ? 'NO CLOCK' : clockMmSs(game.timer));
       updateRunBanner();
       syncPauseChrome();          // body.mj-run / body.mj-paused (the pause button) at the HUD's rate
       perf.markHud(performance.now() - tHud0);
@@ -3879,17 +3923,23 @@ vec3 mjFinite3( vec3 c ) {
     refreshWideView();
     if (m.w !== vpW || m.h !== vpH) {
       vpW = m.w; vpH = m.h;
-      renderer.setSize(m.w, m.h, false);
+      // VR: the XR layer owns the drawing buffer while a session is presenting (three sized the
+      // canvas to the layer's framebuffer in setSession and restores it on 'end'), so a resize
+      // event — a headset's own window chrome, a desktop window drag — must not resize it back.
+      // The measurement is still recorded, so the flat size is right the moment the session ends.
+      if (!(vr && vr.presenting)) renderer.setSize(m.w, m.h, false);
       // composer.setSize pushes the pixel-ratio-scaled size down to every pass (bloom + SMAA)
-      if (composer) {
+      if (composer && !(vr && vr.presenting)) {
         try {
           composer.setPixelRatio(renderer.getPixelRatio());
           composer.setSize(m.w, m.h);
         } catch { /* ignore */ }
       }
       // quality owns the pixel ratio and the bloom target scale: re-run its pass so the mip sizes
-      // follow the NEW logical size instead of the stale one.
-      try { quality.resync(); } catch { /* ignore */ }
+      // follow the NEW logical size instead of the stale one. (Not in VR: applyScale() would call
+      // renderer.setPixelRatio() and undo the layer's framebuffer size — the VR preset pins the
+      // page scaler off for exactly this reason, see VR_PRESET in src/xr.ts.)
+      if (!(vr && vr.presenting)) { try { quality.resync(); } catch { /* ignore */ } }
       dust.setViewport(m.h, renderer.getPixelRatio());
     }
     const want = m.w / Math.max(1, m.h);
@@ -4883,6 +4933,14 @@ vec3 mjFinite3( vec3 c ) {
     },
     graphicsNow: () => quality.preset.name,
     context: pauseContext,
+    // VR (src/xr.ts): the sheet offers ENTER VR only while the browser says an immersive-vr session
+    // is available (the same gate the menu tile uses — see the VR block after this call). A row
+    // that cannot do anything is never shown, which is why `supported()` is asked on every refresh.
+    vr: {
+      supported: () => !!(vr && vr.supported),
+      active: () => !!(vr && vr.active),
+      enter: () => { void enterVrFrom('pause-sheet'); },
+    },
   });
 
   // ---- the pause BUTTON (index.html, 46 px, top-right; outside #touch so a pad never hides it) --
@@ -4964,10 +5022,143 @@ vec3 mjFinite3( vec3 c ) {
   // (end of PAUSE)
   // ===========================================================================
 
+  // ===========================================================================
+  // VR — the WebXR `immersive-vr` cockpit (src/xr.ts owns the rig, the session, the controllers
+  //      and the VR quality tier; this is the wiring, and it is all of it)
+  // ===========================================================================
+  //
+  // WHAT THE FLAT GAME PAYS FOR THIS: nothing per frame. `vr` is one object; `render()`,
+  // `updateCamera()`'s call site, the HUD tick and `syncViewport()` each ask `vr && vr.active`
+  // (a null check and a boolean) and take the same branch they always took. The rig Group and the
+  // dash canvas are built ONCE here and are not in the scene graph until a session starts. There is
+  // no `requestAnimationFrame` hook, no resize hook and no input hook in the flat path that was not
+  // already there — the XR controllers write into `inputs.xr`, which src/inputs.ts reads only when
+  // `xr.active` is true (false outside a session).
+  //
+  // THE FRAME LOOP, IN VR: three's WebXRManager owns it. `renderer.xr.setAnimationLoop(cb)` — NOT
+  // `renderer.setAnimationLoop(cb)`, which would ALSO arm the renderer's internal window rAF loop
+  // and tick the sim twice per vsync — is installed once, here, at boot: while no session is live
+  // the manager's loop does not run at all, so this costs one stored function reference. When a
+  // session starts, `setSession()` gives the manager's WebGLAnimation the XRSession as its rAF
+  // context and the callback fires once per HEADSET frame with the XrFrame in hand. The flat
+  // `requestAnimationFrame(frame)` chain stands down (`vrLoop`) for the duration and is re-armed
+  // with a fresh wall clock when the session ends, so the seconds spent in the headset can never
+  // be repaid as a catch-up burst of physics steps.
+  vr = new VrMode({
+    renderer, scene, camera, inputs, quality,
+    truckRoot: truck.root,
+    eyeY: CAM_EYE_Y,       // 1.63 m up in the truck's own frame — the seated driver's eye
+    eyeZ: CAM_EYE_Z,       // 0.80 m forward — the same numbers the onboard camera uses
+    onLoop(on: boolean) {
+      vrLoop = on;
+      if (!on) {
+        // back to the flat loop: restart the wall clock so `dt` on the first flat frame is a frame,
+        // not the whole time spent in the headset.
+        lastNow = performance.now();
+        requestAnimationFrame(frame);
+      }
+    },
+    onSession(active: boolean) {
+      try {
+        document.body.classList.toggle('mj-vr', active);
+        // the HUD is DOM and cannot show inside a headset: hiding it while presenting costs nothing
+        // and stops the (invisible) 10 Hz DOM writes... it does NOT stop them: the HUD tick also
+        // feeds the dash. It is left alone on purpose (see the HUD block in stepFrame).
+        syncViewport(active ? 'vr-enter' : 'vr-exit');
+        if (active) {
+          // a session started from the MENU would leave the player sitting in the cab with the
+          // menu open on a monitor they are not looking at: start an untimed practice run so
+          // there is something to drive. A session started mid-run changes nothing at all.
+          if (game.phase === 'menu' && !garageOpen && !careerOwnsScreen()) {
+            const inputs2 = [...document.querySelectorAll<HTMLInputElement>('input.name')];
+            const names = inputs2.map((i) => i.value.trim()).filter((n) => n.length > 0);
+            if (names.length === 0) names.push('Driver 1');
+            ui.showMenu(false);        // beginRun() does not close the menu — the START button does
+            beginRun(names, true);
+          }
+        } else {
+          // leaving VR restores the flat game exactly: the player's own camMode comes back (it was
+          // never changed), the composer comes back (quality's own preset is re-applied by the
+          // module), the HUD was never touched, and no run state was lost — the truck is where it
+          // was, mid-run, with the same clock.
+          try { quality.forceShadowUpdate(); } catch { /* ignore */ }
+          // THE SIM RATE: a 72-90 Hz headset frame owes more catch-up sim than the step cap can
+          // repay, so the sim-rate governor (src/simBudget.ts) may have legitimately throttled to
+          // its 60 Hz floor while the session was live. Coming back to the flat game is a fresh
+          // start, so the preset's own rate is re-armed FIRST (syncStepRate reads quality.stepHz,
+          // which the preset override clearing has just put back to the player's own preset) and
+          // the governor is reset onto it — the same state a boot gets, and it does not depend on
+          // the order the preset listener ran in.
+          try { syncStepRate(); applyStepRate(simBudget.reset()); } catch { /* ignore */ }
+        }
+        try { pauseUi?.refresh(); } catch { /* ignore */ }
+      } catch (e) { console.warn('[vr] session transition cleanup skipped', e); }
+    },
+  });
+
+  // ---- the XR frame loop ------------------------------------------------------------------------
+  renderer.xr.setAnimationLoop((_time: number, frame: any) => {
+    if (!vr || !vr.active) return;      // a stray tick after the session ended (see the note above)
+    try {
+      vr.readFrame(frame);              // the two hand controllers → inputs.xr (allocation-free)
+      stepFrame();                      // the SAME frame body as the flat loop (render() takes the XR branch)
+      vr.noteRendered();
+    } catch (e) {
+      frameErrors++;
+      if (frameErrors <= 5) console.error(`[vr] XR frame body threw (${frameErrors}x)`, e);
+    }
+  });
+
+  // ---- the entries: the menu tile and the pause-sheet row ---------------------------------------
+  const vrEntries = mountVrEntries(vr, [
+    { el: document.getElementById('vrBtn'), sub: document.getElementById('vrSub') },
+  ]);
+
+  /**
+   * Enter VR from either entry. `requestSession` must be called from a user gesture, so this runs
+   * straight out of the click handler (never from a timer).
+   */
+  function enterVrFrom(src: string): Promise<boolean> {
+    if (!vr) return Promise.resolve(false);
+    console.info(`[vr] session requested (${src})`);
+    return vr.enter().then((r) => {
+      if (!r.ok) console.warn(`[vr] could not enter VR from ${src}: ${r.reason}`);
+      return r.ok;
+    });
+  }
+  // the keyboard shortcut: 'X' (V is the replay, T the tuning panel, R the steer mode, C the
+  // camera, G the gearbox, N neutral, Esc/P pause — X was free)
+  window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if ((e.key || '').toLowerCase() !== 'x') return;
+    if (isTypingTarget(e.target)) return;
+    if (!vr) return;
+    if (vr.active) { void vr.exit(); return; }
+    if (!vr.supported) { console.info('[vr] no immersive-vr on this browser — X does nothing'); return; }
+    void enterVrFrom('key');
+  });
+
+  // ===========================================================================
+  // (end of VR)
+  // ===========================================================================
+
   // ---------- debug / verification handle ----------
   (window as any).__MJ = {
     THREE, scene, camera, renderer, ctx, truck, inputs, game, ui, arena, quality, probe, dust,
     composer, bloomPass, smaaPass,
+    /**
+     * VR (src/xr.ts): the WebXR cockpit. `vr.status()` is everything the checks read — the rig's
+     * pose against the truck's eye, the two eye cameras, the layer, the controller state, the
+     * frame counters. `vrEnter()` is the same call the menu tile makes (and needs a user gesture on
+     * a real browser, so the probes use the mock XR device; see docs/WEBXR-RESEARCH.md §7).
+     */
+    get vr() { return vr; },
+    vrStatus() { return vr ? vr.status() : null; },
+    vrEnter() { return vr ? vr.enter() : Promise.resolve({ ok: false, reason: 'no vr module' }); },
+    vrExit() { return vr ? vr.exit() : Promise.resolve(false); },
+    vrRecentre() { return vr ? vr.recentre() : false; },
+    /** Re-run the `isSessionSupported('immersive-vr')` gate (a headset attached after boot). */
+    vrRefresh() { return vrEntries.refresh(); },
     /**
      * THE BUILD STAMP (src/version.ts): { version, sha, shaShort, builtAt, buildNumber, dirty } —
      * the commit this bundle was built from. `__VERSION__` on the window is the same object.

@@ -118,7 +118,16 @@ export class SimBudget {
    * one reallocate the shadow map and recompile shaders and are not evidence about the sim.
    */
   setMaxHz(hz: number): number {
-    const v = this.clampHz(hz);
+    // THE CEILING HERE IS THE CONFIG, NOT THE CURRENT maxHz. clampHz() clamps to `this.maxHz`,
+    // which on this path is the value being REPLACED — so the rate could only ever be lowered:
+    // once a 60 Hz preset had set maxHz = 60 (the Low/`performance` preset, or the VR tier that
+    // src/xr.ts applies through setPresetOverride), switching back to a 120 Hz preset left
+    // maxHz — and therefore the sim — at 60 Hz for the rest of the session. Measured live:
+    // `__MJ.quality.setPresetOverride({ stepHz: 60 })` then `setPresetOverride(null)` left
+    // `simBudget.state().maxHz` 60 while `quality.stepHz` read 120, and leaving VR kept the
+    // desktop preset's simulation at 60 Hz.
+    const want = Number.isFinite(hz) ? hz : this.cfg.maxHz;
+    const v = Math.max(this.cfg.minHz, Math.min(this.cfg.maxHz, want));
     this.maxHz = v;
     this.warmS = Math.max(this.warmS, this.cfg.warmupS);
     this.winWall = 0; this.winSim = 0;
