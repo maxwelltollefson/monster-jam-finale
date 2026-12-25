@@ -239,6 +239,17 @@ export class Game {
    */
   raceMode = false;
   /**
+   * RACE MODE STILL WANTS THE GAME'S OWN COUNTDOWN.
+   *
+   * A single-player race heat has NO countdown any more: Monster Jam starts on a traffic light
+   * (hold -> fire -> staged -> green) and `src/racing.ts` owns that tree, setting `phase =
+   * 'running'` itself at the green. NET RACE is different — `startNetHeat()` and `netPostStep()`
+   * hold this machine's 3.0 s countdown at 3.0 until the two devices' agreed start instant
+   * (`netStartAt`) and use the flip to 'running' as the starting gun. So the countdown machine is
+   * stood down only when a race heat owns the start itself, and net race says so here.
+   */
+  raceCountdown = false;
+  /**
    * 2-WHEEL SKILLS mode (src/skills.ts): the Skills Challenge in its real format — the driver gets
    * TWO ATTEMPTS, each of which may be a different two-wheel move (no picker: the tracker names the
    * move it sees); the section is over the moment the second attempt closes and the judges score it
@@ -364,7 +375,13 @@ export class Game {
     this.tracker.reset(eventTime);
     this.stats = this.tracker.stats;
     if (this.skillsMode) this.skills.reset(SKILL_TIME);
-    this.countdown = 3.0;
+    // RACE MODE HAS NO COUNTDOWN. Monster Jam starts on a traffic light (hold -> fire -> staged ->
+    // green) and there is no 3-2-1 anywhere in it; `Race` owns that tree and sets `phase =
+    // 'running'` itself at the green. The phase still goes to 'countdown' here, because that is
+    // the state main.ts holds the player's pedals in until the clock starts, and the value stays 0
+    // so `ui.setCountdown()` shows nothing. FREESTYLE AND SKILLS ARE UNTOUCHED: raceMode is false
+    // there and they keep the 3.0 s countdown they have always had.
+    this.countdown = (this.raceMode && !this.raceCountdown) ? 0 : 3.0;
     this.phase = 'countdown';
     this.resetRollover();
     this.lastUpY = 1;
@@ -390,7 +407,13 @@ export class Game {
 
   /** Feed one physics step. `snap` is the truck state in world space. */
   update(dt: number, snap: TruckSnapshot, _resetTruck?: () => void) {
-    if (this.phase === 'countdown') {
+    // RACE mode stands the countdown machine DOWN completely — it is not a 3-2-1 start any more.
+    // THIS GUARD IS THE FIX FOR A TRAP: this branch used to run BEFORE the `if (this.raceMode)
+    // return;` further down, so raceMode never protected it and the Game's own countdown was
+    // flipping `phase = 'running'` for a race. `src/racing.ts` owns the light tree now and sets
+    // `phase = 'running'` itself at the green. Freestyle and skills (raceMode false) are exactly
+    // as they were.
+    if (this.phase === 'countdown' && !(this.raceMode && !this.raceCountdown)) {
       this.countdown -= dt;
       this.lastX = snap.x; this.lastZ = snap.z;
       this.lastSpeed = Number.isFinite(snap.speedMph) ? Math.abs(snap.speedMph) : 0;

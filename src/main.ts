@@ -2835,7 +2835,19 @@ vec3 mjFinite3( vec3 c ) {
         truck.setRearSteer(null);
       }
     }
-    if (game.phase === 'running') {
+    // RACE START — THE ONE PLACE main.ts CHANGES FOR THE LIGHT START. A red light is a DRIVER'S
+    // ACT: he holds the truck on the foot brake and can jump the green, and if the pedals are dead
+    // until the green then nobody can ever red-light and Monster Jam's own rule ("leave the
+    // starting line before the light turns green, resulting in disqualification") cannot exist.
+    // So while a RACE heat is on the lights (game.raceMode && phase 'countdown'), a driver who ASKS
+    // FOR THROTTLE gets his pedals and owns the consequence (src/racing.ts checkRedLight judges
+    // it). A driver who touches nothing stays held exactly as before: with the pedals simply
+    // opened, a truck on a slope grid (glendale-wf-racing's 0.35 grade) rolls off the line on its
+    // own, and he has not asked for anything. FREESTYLE AND SKILLS ARE UNTOUCHED: raceMode is
+    // false there, and so is `raceLights`.
+    const raceLights = game.raceMode && game.phase === 'countdown';
+    const pedalsLive = game.phase === 'running' || (raceLights && inp.forward > 0.05);
+    if (pedalsLive) {
       // the assist only reshapes the drive values; inputs stays untouched for HUD and audio
       truck.drive(assistedForward(dt, inp, tel, speedMps), inp.right, inp.brake, inp.handbrake);
       applyAirPitch(dt, inp, tel);

@@ -828,6 +828,109 @@ def lane_jumps(T: "Terrain", floor: float, wp: list, thr: float = 0.30) -> list:
     return res
 
 
+def lane_jump_rules(T: "Terrain", floor: float, wp: list, lane_width: float,
+                    thr: float = 0.30, step: float = 0.25, grid_guard: float = 6.0,
+                    min_run: float = 4.0, min_apex: float = 0.60, max_lap_frac: float = 0.5) -> list:
+    """THE MANDATORY OBSTACLES OF ONE LANE, in arc-length metres — the runtime's `lanes[].jumps`.
+
+    MONSTER JAM'S RULE (docs/MONSTER-JAM-RACING-RULES.md §2): the BKT tyres have to go up the ramp
+    and into the two white lines; if BOTH FRONT TYRES do not make it between those lines the run
+    is assessed a FIVE-SECOND PENALTY, added to the time at the finish, and it can happen more
+    than once ("you could be assessed 10 seconds worth of penalties out here"). The lane cannot
+    be asked to judge that without knowing WHERE its ramps are, so this emits the list.
+
+    HOW IT IS MEASURED. It is the same 0.30 m threshold and the same 0.25 m walk that
+    `lane_jumps()` / `lane_ramp_turns()` already use (the dirt under the lane's own centreline at
+    or above `floor + 0.30 m`), re-walked with cumulative ARC LENGTH so each entry carries `s0`,
+    `s1` and `apexS` in the `s` the runtime already projects a truck onto. `s1` is the far edge of
+    the run: the penalty is judged when the truck's `s` passes it, so a truck that clips the toe
+    and slides off the side is still caught, and one that lands past the ramp and drives on is the
+    real "missed the ramp" case.
+
+    THREE KINDS OF RUN ARE NOT AN OBSTACLE AND ARE NOT EMITTED (each one measured on a shipped
+    layout, and each would otherwise fire on a truck that did nothing wrong):
+      - the GRID PAD: a run that starts within `grid_guard` (6 m, a truck length) of the lap start.
+        The trucks are PLACED there (`allegiant` s 0..2.5, `nashville` s 0..5.25, `tacoma`
+        s 2.75..7.75 are the start pads of those tracks); you cannot miss the patch of dirt you
+        are standing on. Fargo's north table-top starts at s 8.0 and IS kept.
+      - the ARENA PAD: a run covering more than half the lap. `las-vegas-fs-mania`'s lane sits on
+        the level's own 1.17 m arena pad, so its "run" is 122.2 m of a 122.24 m lap — that is the
+        floor of the course, not a jump.
+      - a RIPPLE / A WHOOP: a run shorter than `min_run` (4 m) or lower than `min_apex` (0.60 m)
+        is not a ramp and has no painted lines to be inside. THIS FILTER IS WHERE THE MEASUREMENT
+        EARNED ITS PLACE: `indy-2008-racing`'s six "jumps" per lane are its rim whoops (0.48-0.59 m
+        high, 2.5-3.2 m long) and `atlanta-2009-racing`'s is a 0.68 m ridge 2.2 m long. Judged as
+        mandatory ramps, indy's fired FOUR 5-second penalties on the SHIPPED AI in a single clean
+        heat — it runs 1.65-1.86 m off its own centreline through the last two whoops (measured),
+        which puts its outer front tyre 0.01-0.22 m outside a lane-edge line. A rule that fires on
+        the shipped AI is a rule with the wrong definition, not a rule: neither track's racing line
+        crosses a ramp at all, so both ship `jumps: []` and the rule is inert there.
+
+    `halfWidthM` is the half-width of the JUDGED face: the lane's own `width / 2` (6.0 m -> 3.0 m).
+    The real white-line spacing is not published, so the paint is modelled as the lane-wide face and
+    the runtime requires BOTH FRONT TYRES (|lat| + TRUCK.track/2, 1.3589 m) inside it — the
+    analytical equivalent of the confirmed rule. `faceM` is what the dirt itself measures at the
+    apex (walking out along the normal until the ground drops 0.35 m below the apex), reported for
+    the record only: it reads 0.5-14 m on the same tracks (an apex on a hillside measures 0.75 m on
+    one side), so it is not a line anybody can judge.
+    """
+    pts = [(float(p[0]), float(p[1])) for p in wp]
+    if len(pts) < 2:
+        return []
+    q = resample(pts, step)
+    cum = [0.0]
+    for i in range(1, len(q)):
+        cum.append(cum[-1] + math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]))
+    total = cum[-1]
+    half = round(float(lane_width) / 2.0, 2)
+
+    def face_at(ax: float, az: float, nx: float, nz: float, apex_h: float) -> float:
+        """Half-width of the crest at the apex: out along the normal until the dirt drops 0.35 m."""
+        def out(sign: float) -> float:
+            d = 0.0
+            while d < 14.0:
+                d += 0.25
+                if T.height(ax + sign * nx * d, az + sign * nz * d) - floor < apex_h - 0.35:
+                    return d - 0.25
+            return 14.0
+        return round(min(out(1.0), out(-1.0)), 2)
+
+    out = []
+    i, n = 0, len(q) - 1
+    while i <= n:
+        if T.height(q[i][0], q[i][1]) - floor >= thr:
+            j = i
+            while j + 1 <= n and T.height(q[j + 1][0], q[j + 1][1]) - floor >= thr:
+                j += 1
+            s0, s1 = cum[i], cum[j]
+            k = max(range(i, j + 1), key=lambda m: T.height(q[m][0], q[m][1]))
+            apex_h = T.height(q[k][0], q[k][1]) - floor
+            ax, az = q[k]
+            a = q[max(0, k - 1)]
+            c = q[min(n, k + 1)]
+            dx, dz = c[0] - a[0], c[1] - a[1]
+            ln = math.hypot(dx, dz) or 1.0
+            nx, nz = dz / ln, -dx / ln
+            if (s0 >= grid_guard - 1e-6 and (s1 - s0) >= min_run
+                    and apex_h >= min_apex and (s1 - s0) <= total * max_lap_frac):
+                out.append({
+                    "s0": round(s0, 2),
+                    "s1": round(s1, 2),
+                    "apexS": round(cum[k], 2),
+                    "apexM": round(apex_h, 2),
+                    "halfWidthM": half,
+                    "faceM": face_at(ax, az, nx, nz, apex_h),
+                    "runM": round(s1 - s0, 2),
+                    "from": [round(q[i][0], 2), round(q[i][1], 2)],
+                    "to": [round(q[j][0], 2), round(q[j][1], 2)],
+                    "apexAt": [round(ax, 2), round(az, 2)],
+                })
+            i = j + 1
+        else:
+            i += 1
+    return out
+
+
 def corner_arc_boxes(o: dict, dx: float = 0.0, dz: float = 0.0) -> list:
     """The four CORNER-ARC regions of an oval, as (x0, x1, z0, z1) plan boxes.
 
@@ -2555,6 +2658,10 @@ def build_one(track_id: str) -> dict:
         headR = heading360(ptsR[0], ptsR[1])
 
     lanes = []
+    # THE MANDATORY OBSTACLES (`lanes[].jumps`): where along this lane the racing line climbs a ramp,
+    # in arc-length metres, so the runtime can judge Monster Jam's 5-second "both front tyres inside
+    # the white lines" rule against the lane's OWN data. See lane_jump_rules().
+    floor_j = modal_floor(T)
     for idx, (pts, head) in enumerate(((ptsL, laneL["heading"]), (ptsR, round(headR, 2)))):
         wp = [[round(x, 2), round(z, 2)] for x, z in pts]
         st = lane_stats(T, boxes, wp)
@@ -2568,6 +2675,7 @@ def build_one(track_id: str) -> dict:
             "length": round(st["length"], 2),
             "closed": bool(oval),
             "width": spec["lane_width"],
+            "jumps": lane_jump_rules(T, floor_j, wp, spec["lane_width"]),
         })
 
     sep_start = round(math.hypot(lanes[0]["start"][0] - lanes[1]["start"][0],
@@ -3038,6 +3146,15 @@ def build_tracks(tracks, index: bool = True) -> int:
                     "%0.2f m over %0.1f m at (%0.2f,%0.2f)" %
                     (j["apexAboveFloorM"], j["runM"], j["apexAt"][0], j["apexAt"][1])
                     for j in js) or "none"))
+        # THE RUNTIME'S OWN LIST (`lanes[].jumps`): the obstacles the 5-second rule is judged on.
+        for li, ln in enumerate(doc["lanes"]):
+            jl = ln.get("jumps") or []
+            print("        lane%d RULES: %d obstacle%s%s" % (
+                li, len(jl), "" if len(jl) == 1 else "s",
+                "" if not jl else "  " + "  ".join(
+                    "s %0.1f..%0.1f apex %0.2f @%.1f (face %0.2f, half %0.2f)" %
+                    (j["s0"], j["s1"], j["apexM"], j["s1"] - j["s0"], j["faceM"], j["halfWidthM"])
+                    for j in jl)))
         print("  lane separation min/med/max: %.1f / %.1f / %.1f m" %
               (v["laneSeparationM"]["min"], v["laneSeparationM"]["med"],
                v["laneSeparationM"]["max"]))

@@ -318,7 +318,51 @@
    ],
    "length": 148.27,
    "closed": true,
-   "width": 6.0
+   "width": 6.0,
+   "jumps": [
+    {
+     "s0": 73.25,
+     "s1": 81.5,
+     "apexS": 76.75,
+     "apexM": 0.91,
+     "halfWidthM": 3.0,
+     "faceM": 3.5,
+     "runM": 8.25,
+     "from": [
+      -1.48,
+      8.0
+     ],
+     "to": [
+      6.78,
+      8.0
+     ],
+     "apexAt": [
+      2.02,
+      8.0
+     ]
+    },
+    {
+     "s0": 143.25,
+     "s1": 148.25,
+     "apexS": 146.5,
+     "apexM": 0.91,
+     "halfWidthM": 3.0,
+     "faceM": 2.75,
+     "runM": 5.0,
+     "from": [
+      22.0,
+      -17.0
+     ],
+     "to": [
+      17.0,
+      -17.0
+     ],
+     "apexAt": [
+      18.75,
+      -17.0
+     ]
+    }
+   ]
   },
   {
    "index": 1,
@@ -637,7 +681,51 @@
    ],
    "length": 148.27,
    "closed": true,
-   "width": 6.0
+   "width": 6.0,
+   "jumps": [
+    {
+     "s0": 73.5,
+     "s1": 83.5,
+     "apexS": 76.5,
+     "apexM": 0.91,
+     "halfWidthM": 3.0,
+     "faceM": 2.75,
+     "runM": 10.0,
+     "from": [
+      21.83,
+      -17.0
+     ],
+     "to": [
+      11.82,
+      -17.0
+     ],
+     "apexAt": [
+      18.82,
+      -17.0
+     ]
+    },
+    {
+     "s0": 142.99,
+     "s1": 148.24,
+     "apexS": 146.74,
+     "apexM": 0.91,
+     "halfWidthM": 3.0,
+     "faceM": 3.5,
+     "runM": 5.25,
+     "from": [
+      -1.65,
+      8.0
+     ],
+     "to": [
+      3.6,
+      8.0
+     ],
+     "apexAt": [
+      2.1,
+      8.0
+     ]
+    }
+   ]
   }
  ],
  "startLine": {
@@ -970,7 +1058,7 @@
  },
  "laneMode": "oval: one closed loop, lane 1 shifted 4.2 m sideways and started half a lap round (opposite sides of the track), start line == finish line",
  "ai": {
-   "cornerGScale": 0.9,
-   "note": "measured 2026-12-25: at the stock 6.5 m/s2 the truck is 2.9-4.7 m off its lane through every one of the lap's 11.9 m corners (7 corner entries over 2 m out) and laps in 29.42-29.99 s. 0.90x = 5.85 m/s2: 28.87-29.02 s, worst deviation 2.86 m against 4.71, min upY 0.87, 0 re-spawns."
+  "cornerGScale": 0.9,
+  "note": "measured 2026-12-25: at the stock 6.5 m/s2 the truck is 2.9-4.7 m off its lane through every one of the lap's 11.9 m corners (7 corner entries over 2 m out) and laps in 29.42-29.99 s. 0.90x = 5.85 m/s2: 28.87-29.02 s, worst deviation 2.86 m against 4.71, min upY 0.87, 0 re-spawns."
  }
 }

@@ -110,6 +110,96 @@ const BAND_MAX = 1.07;
 /** The AI is re-spotted upright on its lane after this long inverted (s). */
 const AI_RESpotAfter = 2.4;
 
+// ------------------------------------------------------ THE START LIGHTS (real rules) ---
+/**
+ * THE START IS A TRAFFIC LIGHT, NOT A COUNTDOWN. There is no 3-2-1 anywhere in Monster Jam: Feld
+ * Entertainment's Senior Manager of Lighting Operations, on the record —
+ *
+ *   "The first yellow light tells the drivers to start their engines, and a second yellow tells
+ *    them they've reached the starting line ... Then, a green light signals the start of the race."
+ *   (USITT / Visual Productions, the CueCore3 system Feld installed for Monster Jam)
+ *
+ * and Monster Jam's own event feeds name the same states at a dozen events, plus two more:
+ *
+ *   red    — "none of our drivers would be able to fire their engines"
+ *   yellow — "fire your engines and head to the starting line"
+ *   staged — "those two yellow lights, that means they're staged"
+ *   green  — "we got the green light"
+ *   purple / blank — re-stage
+ *
+ * So the tree here is HOLD (red, engines won't fire) -> FIRE (one yellow, start it up) ->
+ * STAGED (two yellow, on the line) -> GREEN. One lamp at a time: a real tree shows a STATE, not a
+ * count of how many bulbs are lit. docs/MONSTER-JAM-RACING-RULES.md §1.
+ *
+ * THE BUDGET: `hold + fire + staged` MUST stay under 4.0 s. `__RACE.finishForTest()` burns the
+ * lights itself by stepping 420 physics steps (7.0 s at 60 Hz) while `phase === 'grid'` — a longer
+ * sequence would time out there and report a lap that never started. 0.8 + 0.6 + 1.0 = 2.4 s.
+ */
+const LIGHT_HOLD_S = 0.8;
+const LIGHT_FIRE_S = 0.6;
+/** The 'staged' hold: how long both trucks sit on the line before the green. */
+const LIGHT_STAGED_MIN_S = 0.5;
+const LIGHT_STAGED_MAX_S = 1.5;
+/**
+ * RED LIGHT = DISQUALIFICATION, not a time penalty. Monster Jam publishes it in its own glossary:
+ * "RED LIGHT: Leave the starting line before the light turns green, resulting in disqualification."
+ * (monsterjam.com/monster-jam-lingo). The famous case is the 2019 World Finals final, where the
+ * truck "rolled back slightly on the staging beam and was given a red-light".
+ *
+ * THE TRAP THIS THRESHOLD IS SIZED AGAINST: the trucks SETTLE onto their springs during the
+ * lights. On a slope grid the docs measure 0.81-0.86 m of settle from the spawn pose in the first
+ * 1.2 s, and then 0.013 m of drift over the rest of the countdown. So the baseline is taken from
+ * the truck's own standing position during 'staged' (see `stagedBaseS`), never from the spawn pose,
+ * and the trigger is 0.35 m of travel AFTER that — 0.37 s of a 5.2 m/s2 launch, which is a
+ * deliberate jump of the start and not a twitch.
+ */
+const RED_LIGHT_TRAVEL_M = 0.35;
+/** Below this speed (m/s) along the lane the truck is standing still, so the foul baseline re-bases. */
+const STAGED_STILL_V = 1.2;
+
+/** A truck's reaction time: the first frame after green where its `s` passes this (m). Reaction
+ *  time = seconds from the green light to the first forward motion. That is the drag-racing
+ *  definition and the only measurable one here; Monster Jam publishes none (the game SHOWS it and
+ *  never judges it — the real clock starts at green and the RT is already inside the elapsed time). */
+const REACT_EPS_M = 0.05;
+
+/**
+ * THE AI'S OWN REACTION TIME, so a red light is the player's own choice and not a free win.
+ * `aiHoldS = clamp(AI_REACT_BASE + (1 - rating) * AI_REACT_SPREAD, 0.05, 0.45)` from the opponent's
+ * bracket rating: a 1.14-rated truck leaves in ~0.14 s, a 0.88-rated one in ~0.21 s. Both sit
+ * inside the plausible band for a human in a 12,000 lb truck on a foot brake (0.05-0.45 s, centre
+ * 0.15-0.30) — [EST]: Monster Jam publishes no reaction time anywhere.
+ *
+ * THE AI NEVER RED-LIGHTS, deliberately: the real dominant foul is a truck rolling out of the
+ * staging beam, not a human twitch, and an AI that randomly fouls out is an unfair free win.
+ */
+const AI_REACT_BASE = 0.18;
+const AI_REACT_SPREAD = 0.30;
+
+// ------------------------------------------------------ PENALTIES (5 seconds each) ---
+/** THE MISSED-OBSTACLE PENALTY. Monster Jam's own rule book, quoted on its own broadcast feed:
+ *  "in our rule book, those BKT tires have to go up those ramps into those two white lines ... he
+ *  goes outside of the perimeter. Assess a 5-second penalty." FIVE seconds, per obstacle, per lap;
+ *  it STACKS; it is added to the time AT THE FINISH; it is never a re-run and never a DQ.
+ *  (The 1 s and +2 s penalties belong to the NR/CTPA and Bigfoot/Trigger King RADIO-CONTROL
+ *  rulebooks and are deliberately not used here.) */
+const RAMP_PENALTY_S = 5;
+/**
+ * THE OUT-OF-LANE PENALTY: 5 s, once per excursion ("Five-second penalty will be assessed on El
+ * Toro Loco for getting out of the race lane"). This is the "driving around an obstacle" case the
+ * game can actually judge — there is no turnpod prop in any of the 15 racing.json files.
+ *
+ * THE THRESHOLD IS `lane.width/2 + 2.0 m` (5.0 m on a 6 m lane), NOT `width/2`: the shipped AI's
+ * measured deviation floor is 2.3-3.7 m (it accumulates inside corners at the plan's own corner
+ * speed), so `width/2` would penalise the AI on every lap of every track. The 2 m margin is [EST]
+ * and the number it has to satisfy is 0 fires on the 15-layout audit.
+ */
+const OUT_OF_LANE_MARGIN_M = 2.0;
+/** A penalty needs this long outside (s): a wheel over the line on a corner exit is not an offence. */
+const OUT_OF_LANE_MIN_S = 0.5;
+/** ...and the latch resets only after this long back inside (s). */
+const OUT_OF_LANE_RESET_S = 1.0;
+
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 const smoothstep01 = (x: number, lo: number, hi: number): number => {
   if (!(x > lo)) return 0;
@@ -499,12 +589,59 @@ export interface AiPoseSnap {
 
 export interface RaceLine { a: [number, number]; b: [number, number]; headingDeg: number; width: number; }
 
+/**
+ * ONE MANDATORY OBSTACLE of a lane: a ramp the lane's own racing line climbs, in the arc length
+ * `s` the runtime already projects a truck onto (metres along ONE lap, from the lane start).
+ *
+ * WHY THIS EXISTS. Monster Jam's best-attested racing rule is that the BKT tyres have to go up the
+ * ramp and into the two white lines: "if the drivers do not make it between those white lines with
+ * both of their front tires, then they will receive a 5-second penalty" (Monster Jam's own feed,
+ * Syracuse Oct 2026; the same sentence at a dozen events, docs/MONSTER-JAM-RACING-RULES.md §2).
+ * It is FIVE SECONDS, it STACKS ("you could be assessed 10 seconds worth of penalties"), it is
+ * added to the time AT THE FINISH, and it is never a re-run or a disqualification.
+ *
+ * `halfWidthM` is the half-width of the JUDGED face — the pair of painted lines. The real spacing
+ * is not published, so the paint is modelled as the lane-wide face the lane itself declares
+ * (`width / 2`, 3.0 m on 14 of the 15 layouts) and the judge requires BOTH FRONT TYRES inside it:
+ * `|lat| + TRUCK.track/2 <= halfWidthM`. [EST, derived from the CONFIRMED rule]
+ *
+ * Written by `tools/build_race_lanes.py` (`lane_jump_rules`) from the lane's own terrain: the
+ * 0.30 m/0.25 m walk the `verify.laneJumps` block already uses, re-expressed in arc length.
+ */
+export interface RaceJumpDef {
+  /** Arc length (m) where the run of dirt above the threshold starts / ends. Judged at `s1`. */
+  s0: number;
+  s1: number;
+  /** Arc length of the apex, and its height (m) above the layout's modal floor. */
+  apexS?: number;
+  apexM?: number;
+  /** Half-width (m) of the judged face the two white lines are painted on. */
+  halfWidthM?: number;
+  /** What the dirt itself measures at the apex (m) — for the record, not judged. */
+  faceM?: number;
+  runM?: number;
+  from?: [number, number];
+  to?: [number, number];
+  apexAt?: [number, number];
+}
+
 export interface RaceLaneDef {
   index: number;
   waypoints: Array<[number, number]>;
   /** [x, z, headingDeg] — heading 0 = +Z, 90 = +X (the engine's yaw convention). */
   start: [number, number, number];
   finish: [number, number];
+  /**
+   * The lane's own drivable width (m) — `racing.json` `lanes[].width`, 6.0 on fourteen of the
+   * fifteen layouts and 7.17 on world-finals-25. Carried through `sanitizeLayout()` because the
+   * out-of-lane rule and the ramp-line judge both measure against it (see OUT_OF_LANE_MARGIN_M).
+   */
+  width?: number;
+  /**
+   * THE MANDATORY OBSTACLES: every ramp this lane crosses, in arc length. Empty / absent means the
+   * lane crosses no ramp (a flat sprint) and the 5-second rule is inert there for free.
+   */
+  jumps?: RaceJumpDef[];
   /**
    * Whether the lane is a closed loop (its own last waypoint lands back on the first). Left
    * undefined the runtime guesses from the gap between the ends; an authored lane states it,
@@ -580,6 +717,17 @@ interface LaneRun {
   start: { x: number; z: number; headingDeg: number };
   /** Whether this lane closes on itself (decided in buildLaneRuns, reused by the guidance). */
   closed: boolean;
+  /**
+   * THE MANDATORY OBSTACLES, resolved: each ramp's far edge `s1` (per lap) and the half-width of
+   * the judged face. `s1` is what the judge waits for; `halfWidthM` already has the lane's own
+   * width/2 filled in when the jump did not state one.
+   */
+  jumps: Array<{ s0: number; s1: number; halfWidthM: number; apexM: number }>;
+  /**
+   * The lane's drivable half-width (m): `def.width / 2`, 3.0 by default. The out-of-lane rule and
+   * the ramp-line judge are both measured against it.
+   */
+  halfWidthM: number;
 }
 
 const num = (v: any, d = 0): number => (Number.isFinite(Number(v)) ? Number(v) : d);
@@ -723,6 +871,26 @@ export function sanitizeLayout(raw: any, id: string): RaceLayout | null {
       head = headingOf([sx, sz], to);
     }
     const fp = parsePoint(l.finish) ?? wps[wps.length - 1];
+    // ---- THE LANE'S OWN MANDATORY OBSTACLES (`jumps`) AND ITS WIDTH, CARRIED THROUGH THE
+    //      SANITISER. THE SANITISER TRAP: this function rebuilds every lane from a fixed field
+    //      list, so a key that is only added to racing.json is silently DROPPED and the rule that
+    //      reads it is inert while the file says otherwise. It has already cost this repo two
+    //      passes (ai.cornerGScale, loadTrackIndex). Both fields are rebuilt here.
+    const laneWidth = num(l?.width, NaN);
+    const jumps: RaceJumpDef[] = [];
+    for (const j of (Array.isArray(l?.jumps) ? l.jumps : [])) {
+      const s1 = num(j?.s1, NaN);
+      if (!Number.isFinite(s1) || s1 <= 0.05) continue;         // no far edge = nothing to judge
+      const s0 = Math.max(0, num(j?.s0, 0));
+      const hw = num(j?.halfWidthM, NaN);
+      jumps.push({
+        s0: Math.min(s0, s1),
+        s1,
+        ...(Number.isFinite(hw) && hw > 0.5 ? { halfWidthM: hw } : {}),
+        ...(Number.isFinite(num(j?.apexS, NaN)) ? { apexS: num(j?.apexS, 0) } : {}),
+        ...(Number.isFinite(num(j?.apexM, NaN)) ? { apexM: num(j?.apexM, 0) } : {}),
+      });
+    }
     lanes.push({
       index: num(l.index, lanes.length),
       waypoints: wps,
@@ -730,6 +898,8 @@ export function sanitizeLayout(raw: any, id: string): RaceLayout | null {
       finish: [fp[0], fp[1]],
       // an authored lane states whether it closes; the runtime falls back to the end-gap guess
       ...(typeof l?.closed === 'boolean' ? { closed: l.closed } : {}),
+      ...(Number.isFinite(laneWidth) && laneWidth > 2 ? { width: laneWidth } : {}),
+      ...(jumps.length ? { jumps } : {}),
     });
   }
   if (lanes.length < 2) return null;
@@ -857,6 +1027,21 @@ export function buildLaneRuns(layout: RaceLayout): LaneRun[] {
       finishOwn: ownFinish,
       checkpoints,
       start: { x: lane.start[0], z: lane.start[1], headingDeg: lane.start[2] },
+      // THE MANDATORY OBSTACLES + the lane's own half-width, resolved once per layout (not per
+      // step): the judge in syncRunner reads only these numbers.
+      halfWidthM: (Number.isFinite(Number(lane.width)) && Number(lane.width) > 2
+        ? Number(lane.width) : 6.0) / 2,
+      jumps: (lane.jumps || [])
+        .map((j) => ({
+          s0: j.s0,
+          s1: j.s1,
+          // the judge's line: the jump's own face, else the lane's declared half-width
+          halfWidthM: (Number.isFinite(Number(j.halfWidthM)) && Number(j.halfWidthM) > 0.5
+            ? Number(j.halfWidthM)
+            : (Number.isFinite(Number(lane.width)) && Number(lane.width) > 2 ? Number(lane.width) : 6.0) / 2),
+          apexM: Number.isFinite(Number(j.apexM)) ? Number(j.apexM) : 0,
+        }))
+        .sort((a, b) => a.s1 - b.s1),
     });
   }
   void finishLineDir;
@@ -1225,6 +1410,24 @@ export interface RaceHooks {
 
 export type RacePhase = 'idle' | 'grid' | 'racing' | 'done';
 
+/**
+ * THE START TREE'S STATES. `dark` = nothing armed / the heat is over; `foul` = the player left the
+ * line before the green (a DISQUALIFICATION, and the tree shows it while the other truck still
+ * gets its run). One lamp at a time, never a count.
+ */
+export type RaceStartLight = 'dark' | 'hold' | 'fire' | 'staged' | 'green' | 'foul';
+
+/** One penalty accrued during a run, applied to the time at the finish (never a re-run). */
+export interface RacePenalty {
+  kind: 'missedRamp' | 'outOfLane';
+  /** Arc length (m) where it happened, for the record. */
+  s: number;
+  /** Race clock (s) at the moment it was called. */
+  at: number;
+  /** Seconds added: 5, per Monster Jam's own rule book. */
+  sec: number;
+}
+
 interface Runner {
   lane: number;
   s: number;
@@ -1237,11 +1440,27 @@ interface Runner {
   checkpoints: boolean[];
   respots: number;
   maxSpeed: number;
+  /** Reaction time (s): from the green light to the first forward motion. null = not measured. */
+  react: number | null;
+  /** Penalties accrued this run. Their sum is added to the time at the finish. */
+  penalties: RacePenalty[];
+  /** The same sum, cached (the finish block reads it once per heat, the HUD every 12 Hz). */
+  penS: number;
+  /** Per ramp: the lap index it was last judged on (-1 = not yet). One judgement per ramp per lap. */
+  jumpLap: number[];
+  /** Seconds the truck has been outside its lane, and the latch for one penalty per excursion. */
+  offT: number;
+  offBooked: boolean;
+  offClearT: number;
+  /** The worst (largest) lateral offset from its own lane centreline this run (m) — a probe. */
+  maxLat: number;
 }
 
-const newRunner = (lane: number, checkpoints: number): Runner => ({
+const newRunner = (lane: number, checkpoints: number, jumps = 0): Runner => ({
   lane, s: 0, frac: 0, laps: 0, px: 0, pz: 0, finished: false, time: null,
   checkpoints: new Array(checkpoints).fill(false), respots: 0, maxSpeed: 0,
+  react: null, penalties: [], penS: 0, jumpLap: new Array(jumps).fill(-1),
+  offT: 0, offBooked: false, offClearT: 0, maxLat: 0,
 });
 
 export class Race {
@@ -1252,6 +1471,18 @@ export class Race {
   elapsed = 0;
   playerTime: number | null = null;
   aiTime: number | null = null;
+  /** THE TIMES BEFORE THE PENALTIES: what the truck actually clocked, so the HUD can print the
+   *  real call — "an 11.850, but he was assessed a 5-second penalty, which puts him at a 16.850".
+   *  `playerTime` / `aiTime` are the OFFICIAL (penalised) times and are what decides the heat. */
+  playerRawTime: number | null = null;
+  aiRawTime: number | null = null;
+  /** THE START TREE. `dark` until a heat is armed; green is the only thing that starts the clock. */
+  startLight: RaceStartLight = 'dark';
+  /** Seconds spent in the current tree state (the HUD blinks on it, and never prints a number). */
+  startLightT = 0;
+  /** Reaction times (s from green to first forward motion), null until measured. */
+  playerReact: number | null = null;
+  aiReact: number | null = null;
   winner: 'player' | 'ai' | null = null;
   /** True from the moment a bracket is active until the player leaves race mode. */
   active = false;
@@ -1336,6 +1567,32 @@ export class Race {
   private ghostBodyStats: GhostBodyResult = { ok: false, id: '', got: '', family: '', livery: [], ms: 0, note: '' };
   private aiInvertedT = 0;
   private runners: [Runner, Runner] = [newRunner(0, 0), newRunner(1, 0)];
+  // ---- THE START TREE (see the LIGHT_* constants): the machine's own clock and the reaction /
+  //      red-light baselines it is measured against. All of it is reset in armHeat().
+  /** Seconds into the tree sequence since the heat was armed. */
+  private startSeqT = 0;
+  /** How long this heat's 'staged' state holds (drawn per heat, LIGHT_STAGED_MIN_S..MAX_S). */
+  private stagedHoldS = 1.0;
+  /** Seconds the current state has been up (what `startLightT` reports). */
+  private lightStateT = 0;
+  /** Each runner's `s` at the instant of green: the baseline a reaction time is measured from. */
+  private greenS: [number, number] = [0, 0];
+  /** The player's standing `s` during 'staged' — the red-light baseline. Re-based while the truck
+   *  is still (a truck settling onto its springs is not leaving the line), frozen the instant it
+   *  really moves. */
+  private stagedBaseS = 0;
+  private stagedPrevS = 0;
+  private stagedLocked = false;
+  /** True once the player has left the line before the green: the run is disqualified. No pass is
+   *  recorded (playerTime stays null) and the other truck still gets its own time. */
+  private playerFoul = false;
+  /** Race clock (s) when the red light was called. */
+  private foulT = 0;
+  /** How long the AI is held on the brakes after the green: its own reaction time (s). */
+  private aiHoldS = AI_REACT_BASE;
+  /** The player's / the AI's penalty total as the HUD last saw it, so a new penalty banners ONCE. */
+  private penSeenP = 0;
+  private penSeenA = 0;
   private catalog: TruckDef[] | null = null;
   private endT = 0;
   private bracketShown = false;
@@ -1565,6 +1822,8 @@ export class Race {
     this.roundName = roundName;
     this.playerTime = null;
     this.aiTime = null;
+    this.playerRawTime = null;
+    this.aiRawTime = null;
     this.winner = null;
     this.elapsed = 0;
     this.endT = 0;
@@ -1573,9 +1832,32 @@ export class Race {
     this.aiInvertedT = 0;
     this.aiBand = 1;
     this.runners = [
-      newRunner(0, this.lanes[0].checkpoints.length),
-      newRunner(1, this.lanes[Math.min(1, this.lanes.length - 1)].checkpoints.length),
+      newRunner(0, this.lanes[0].checkpoints.length, this.lanes[0].jumps.length),
+      newRunner(1, this.lanes[Math.min(1, this.lanes.length - 1)].checkpoints.length,
+        this.lanes[Math.min(1, this.lanes.length - 1)].jumps.length),
     ];
+    // ---- THE START TREE IS ARMED HERE: the first lamp is the RED ('hold': nobody may fire) ----
+    this.startLight = 'hold';
+    this.startSeqT = 0;
+    this.lightStateT = 0;
+    this.playerReact = null;
+    this.aiReact = null;
+    this.playerFoul = false;
+    this.foulT = 0;
+    this.stagedLocked = false;
+    this.stagedBaseS = 0;
+    this.stagedPrevS = 0;
+    this.greenS = [0, 0];
+    this.penSeenP = 0;
+    this.penSeenA = 0;
+    // How long both trucks sit STAGED before the green. Drawn per heat (0.5-1.5 s) so the tree is
+    // not a metronome, and derived from the bracket's own seed rather than Math.random() because
+    // the sim is deterministic and the docs' audits depend on that.
+    {
+      const b = this.bracket;
+      const j = b ? hash01(`${b.seed}:tree:${b.roundIdx}:${playerHeatIdx(b, b.roundIdx)}`) : 0.5;
+      this.stagedHoldS = LIGHT_STAGED_MIN_S + (LIGHT_STAGED_MAX_S - LIGHT_STAGED_MIN_S) * clamp(j, 0, 1);
+    }
     // Build the AI truck BEFORE the grid pass: ensureAi() parks it (it is born invisible and
     // must not be a collider), and placeOnGrid() is what unparks, shows and teleports it onto
     // lane 1 - which it can only do to a truck that already exists.
@@ -1599,6 +1881,11 @@ export class Race {
     this.assertUpright('grid-arm+opponent', 'ai');
     // the AI's pace comes from the bracket rating: a 1.14 truck really is quicker
     const rating = opp && !opp.isPlayer ? clamp(opp.rating, 0.7, 1.3) : 1;
+    // ...AND SO DOES ITS REACTION TIME. The AI is held on the brakes for `aiHoldS` after the green:
+    // a 1.14-rated truck leaves in ~0.14 s, a 0.88-rated one in ~0.21 s. Without this a red light
+    // would be a FREE WIN — you would simply leave first every time. [EST] Monster Jam publishes
+    // no reaction time; the band and the reasoning are on AI_REACT_BASE. The AI never red-lights.
+    this.aiHoldS = clamp(AI_REACT_BASE + (1 - rating) * AI_REACT_SPREAD, 0.05, 0.45);
     // ...and from its lane's own length: the two lanes are planned independently around the
     // level's gates, so one can be a few percent shorter (World Finals 25: 151.5 m against the
     // player's 157.3 m). Equal pace over unequal distance is not a fair heat, so the AI's top
@@ -1641,8 +1928,11 @@ export class Race {
     this.diag.heatStarts++;
     this.phase = 'grid';
     this.diag.endT = 0;
-    // the 3-2-1 lights: the Game's own countdown machine, held until GO by `raceMode`
+    // THE START TREE IS THIS CLASS'S OWN (see the LIGHT_* constants and postStep): the Game's
+    // countdown machine is stood down for a race heat (`raceMode`, and `raceCountdown` stays false
+    // so net race keeps its own synchronised 3 s countdown).
     this.h.game.raceMode = true;
+    this.h.game.raceCountdown = false;
     this.h.game.beginEvent([driverName], false);
     this.hud.setVisible(true);
     this.hud.showBracket(null);
@@ -1884,6 +2174,14 @@ export class Race {
       ai.drive(0, 0, 1, 1);
       return;
     }
+    // THE AI'S OWN REACTION TIME: the same hold carries `aiHoldS` past the green, so the player
+    // cannot win every start by leaving first. The brake hold is already measured to hold the
+    // truck to 0.046 m of drift, so this costs the AI nothing but the tenth of a second it is
+    // meant to cost. (The AI never red-lights — see AI_REACT_BASE.)
+    if (this.elapsed < this.aiHoldS) {
+      ai.drive(0, 0, 1, 1);
+      return;
+    }
     // ONE telemetry read per step: the pose, the air assist and the rollover carry all read it
     try { this.aiTel = ai.telemetry(); } catch { this.aiTel = null; }
     const pose = this.poseOf(ai, this.aiTel);
@@ -1928,6 +2226,99 @@ export class Race {
     this.diag.aiSteps++;
   }
 
+  /**
+   * Put a lamp up on the start tree. One lamp at a time: a real tree shows a STATE, never a count
+   * of how many bulbs are lit, and the clock it drives is the seconds spent in this state.
+   */
+  private setStartLight(l: RaceStartLight): void {
+    if (this.startLight === l) return;
+    this.startLight = l;
+    this.lightStateT = 0;
+  }
+
+  /**
+   * THE RED LIGHT — leave the line before the green and the run is DISQUALIFIED.
+   *
+   * Monster Jam's own glossary: "RED LIGHT: Leave the starting line before the light turns green,
+   * resulting in disqualification." Not a time penalty (that is the 5-second obstacle rule) and not
+   * a re-run (re-runs belong to a production fault, like the Anaheim 2025 tree that failed to go
+   * green). The 2019 World Finals final was decided by exactly this call.
+   *
+   * WHERE THE MEASUREMENT COMES FROM. `runners[0].s` is already computed on every grid frame
+   * (syncRunner -> projectOnPath) — the player's arc length along its own lane, for free.
+   *
+   * THE TRAP, MEASURED. The naive test `s > 0` is WRONG and so is a naive "is it moving" test: the
+   * truck SETTLES onto its springs, and on the slope grid `glendale-wf-racing` that settle is
+   * 1.13 m FORWARD in the first 0.8 s at a peak of ~2.4 m/s — as fast as a gentle launch — after
+   * which it is at rest to the millimetre. That is why the first cut of this function red-lit a
+   * truck whose driver never touched anything. Two independent tests, so that neither the settle
+   * nor a re-park can beat it:
+   *
+   *  (a) THE LINE. From 'staged' on (1.4 s in, after the settle has finished) the truck's standing
+   *      position is LOCKED as the baseline, and never re-based again: 0.35 m of travel after that
+   *      is a launch (RED_LIGHT_TRAVEL_M: 0.37 s of a 5.2 m/s2 launch). Locking late and never
+   *      re-basing is what makes it immune to the settle — the settle is over before the lock.
+   *  (b) THE SLOT. At ANY time before the green a truck may not be found more than its own grid
+   *      slot's RELIEF + 0.35 m up the lane. The relief is the measured height range under the tyre
+   *      envelope of that slot (glendale 1.697 m, flat grids 0.00-0.03 m) and it is the bound on
+   *      how far a truck can settle into it (1.13 m measured there). This is also what closes the
+   *      loophole in (a): floor it, stop 3 m up the lane before the lock, and the lock would
+   *      happily record the new position as "the line" — but 3 m is not inside the slot.
+   *
+   * A truck that rolls BACKWARD is not judged: the grid is not a staging beam, and on a slope a
+   * truck off the brakes rolls back by itself (which is the real Musawwir foul; recorded as a
+   * deliberate difference, docs/MONSTER-JAM-RACING-RULES.md §A3).
+   */
+  private checkRedLight(dt: number): void {
+    const r = this.runners[0];
+    if (!r) return;
+    const s = r.s;
+    if (this.playerFoul) return;                                    // already called
+    // ---- (b) THE SLOT: never further up the lane than the slot's own relief + 0.35 m ----
+    const grid = this.gridSlots[0];
+    if (grid) {
+      const relief = Math.max(0, Number(grid.relief) || 0);
+      if (s > this.gridShift[0] + relief + RED_LIGHT_TRAVEL_M) {
+        this.redLight();
+        return;
+      }
+    }
+    // ---- (a) THE LINE: locked once the truck is standing still at or after 'staged' ----
+    const dS = Math.abs(s - this.stagedPrevS);
+    this.stagedPrevS = s;
+    if (this.startSeqT < LIGHT_HOLD_S + LIGHT_FIRE_S) return;       // 'staged' starts the judge
+    if (!this.stagedLocked) {
+      // the first STILL frame in 'staged' is the line. A truck already moving never locks here —
+      // (b) and the frame-to-frame growth of `s` catch it.
+      if (dS <= STAGED_STILL_V * Math.max(dt, 1e-4)) {
+        this.stagedLocked = true;
+        this.stagedBaseS = s;
+      }
+      return;
+    }
+    if (s - this.stagedBaseS > RED_LIGHT_TRAVEL_M) this.redLight();
+  }
+
+  /** The foul itself: no pass is recorded, the other truck still gets its run. */
+  private redLight(): void {
+    if (this.playerFoul) return;
+    this.playerFoul = true;
+    this.foulT = this.elapsed;
+    this.setStartLight('foul');
+    const r = this.runners[0];
+    // NO TIME IS RECORDED. `playerTime` stays null, which is the shape the whole rest of the race
+    // is already built for: endHeat() gives the win to the other truck, decideHeat()'s
+    // `timeA == null` path advances it with no bracket change at all, and the career hook reads
+    // `dnf: true`. The truck may still drive its run out — the time is simply void.
+    r.finished = false;
+    r.time = null;
+    this.playerTime = null;
+    this.playerRawTime = null;
+    const over = this.stagedLocked ? this.runners[0].s - this.stagedBaseS : this.runners[0].s - this.gridShift[0];
+    console.info(`[race] RED LIGHT — the player left the line ${over.toFixed(2)} m before the green: DISQUALIFIED (no time recorded)`);
+    this.hud.banner('RED LIGHT — DISQUALIFIED', 'lose');
+  }
+
   /** AFTER the step (and after afterStep's reads): clock, progress, finish, HUD. */
   postStep(dt: number): void {
     if (!this.active || !this.lanes.length) return;
@@ -1936,20 +2327,50 @@ export class Race {
     this.syncGuidance();
     const player = this.h.player;
     const ai = this.ai;
-    // ---- the GO: the Game's countdown machine flips to 'running' ----
+    // ---- THE START TREE: hold -> fire -> staged -> GREEN. THE RACE OWNS THE GO NOW. -----------
+    // It used to be the Game's 3-2-1 countdown that flipped this phase. That was wrong twice over:
+    // Monster Jam runs a traffic light and has no countdown at all (see LIGHT_HOLD_S), and
+    // `Game.update`'s countdown branch runs BEFORE its own `if (this.raceMode) return;`, so
+    // raceMode never guarded it. The tree is this class's own machine now, and `game.phase` is set
+    // to 'running' AT THE GREEN — that assignment is what opens the player's pedals (main.ts gates
+    // `truck.drive` on `game.phase === 'running'`) and what makes main.ts's own lights-out upright
+    // check run one step later, exactly as it did before.
     if (this.phase === 'grid') {
-      if (this.h.game.phase === 'running') {
+      this.startSeqT += dt;
+      this.lightStateT += dt;
+      const stagedAt = LIGHT_HOLD_S + LIGHT_FIRE_S;
+      const greenAt = stagedAt + this.stagedHoldS;
+      if (this.startSeqT >= greenAt) {
+        // ---- GREEN: the only thing that starts the clock ----
+        this.setStartLight('green');
         this.phase = 'racing';
         this.elapsed = 0;
         this.goFlash = 1.6;
+        // each truck's `s` at the instant of green: the baseline its reaction time is measured from
+        this.greenS = [this.runners[0].s, this.runners[1].s];
+        this.h.game.phase = 'running';
         this.assertUpright('lights-out');
       } else {
+        // The tree's current lamp. `foul` holds the RED lamp up until the green: the tree still
+        // runs to its green (the other driver is entitled to the same start signal), it is the
+        // offender whose run is already void.
+        this.setStartLight(this.playerFoul ? 'foul'
+          : (this.startSeqT >= stagedAt ? 'staged' : (this.startSeqT >= LIGHT_HOLD_S ? 'fire' : 'hold')));
         // keep the runners glued to the grid while everyone waits for the lights (and fall
         // through to the HUD update so the start tree lights up)
         this.syncRunner(0, false, dt);
+        this.checkRedLight(dt);
         // the AI's DRAWN root has to follow its body while the lights are on too (it was frozen on
         // the teleport pose until GO, so a truck settling on its springs looked like a floating one)
-        if (ai) readBodyTransform(ai);
+        // ...AND ITS RUNNER HAS TO BE PROJECTED TOO. The reaction baseline at the green is each
+        // truck's `s` AT THAT INSTANT (`greenS`), and without a grid-time projection the AI's is a
+        // stale 0 — measured: the AI read a reaction of 0.008 s (its settle's few centimetres
+        // crossing the 0.05 m epsilon on the first frame) on the two layouts whose grid sits on a
+        // bank. detect is false here, so this is one projection and nothing else.
+        if (ai) {
+          readBodyTransform(ai);
+          this.syncRunner(1, false, dt);
+        }
       }
     }
     if (this.goFlash > 0) this.goFlash = Math.max(0, this.goFlash - dt);
@@ -1966,10 +2387,41 @@ export class Race {
         // no AI truck (should not happen): the heat is the player's alone
         if (this.aiTime === null && this.playerTime !== null) this.aiTime = this.playerTime + 1;
       }
+      // ---- REACTION TIME: seconds from the green light to the first forward motion ----
+      // Measured, SHOWN, and never judged: the real clock starts at the green, so a good reaction
+      // is already worth time on the board. Monster Jam publishes no reaction time at all, so this
+      // is the drag-racing definition and nothing more (REACT_EPS_M of travel off the green
+      // baseline). The AI's is its own hold (aiHoldS), which is what makes a red light a choice.
+      if (this.playerReact === null && this.runners[0].s > this.greenS[0] + REACT_EPS_M) {
+        this.playerReact = this.elapsed;
+        this.runners[0].react = this.elapsed;
+      }
+      if (ai && this.aiReact === null && this.runners[1].s > this.greenS[1] + REACT_EPS_M) {
+        this.aiReact = this.elapsed;
+        this.runners[1].react = this.elapsed;
+      }
+      // ---- A PENALTY IS ANNOUNCED ONCE, like the officials call it ----
+      {
+        const p = this.runners[0].penS, a2 = this.runners[1].penS;
+        if (p > this.penSeenP) {
+          const k = this.runners[0].penalties[this.runners[0].penalties.length - 1];
+          this.hud.banner(k?.kind === 'outOfLane' ? '5-SECOND PENALTY — OUT OF LANE' : '5-SECOND PENALTY — MISSED RAMP', 'info');
+          this.penSeenP = p;
+        } else if (a2 > this.penSeenA) {
+          const k = this.runners[1].penalties[this.runners[1].penalties.length - 1];
+          this.hud.banner(k?.kind === 'outOfLane' ? '5-SECOND PENALTY — OUT OF LANE' : '5-SECOND PENALTY — MISSED RAMP', 'info');
+          this.penSeenA = a2;
+        }
+      }
       // ---- finish ----
       const pr = this.runners[0];
-      if (this.playerTime !== null && this.aiTime !== null) this.endHeat();
-      else if (this.elapsed >= HEAT_TIMEOUT) this.endHeat();
+      if (this.elapsed >= HEAT_TIMEOUT) this.endHeat();
+      else if (this.playerFoul) {
+        // THE RED LIGHT DECIDED THIS HEAT. The player has no time and never will: the heat is over
+        // the moment the other truck posts one (or after the grace clock, if it cannot finish) —
+        // which is also what gives the bracket a real time for the AI rather than a null.
+        if (this.aiTime !== null || this.elapsed - this.foulT >= HEAT_GRACE) this.endHeat();
+      } else if (this.playerTime !== null && this.aiTime !== null) this.endHeat();
       else {
         // one truck is home and the other is not: give it HEAT_GRACE, then call it a DNF
         const first = this.playerTime !== null ? this.playerTime : this.aiTime;
@@ -2058,6 +2510,9 @@ export class Race {
       lanes: [{
         path: lane0.path, length: lane0.length, lapLength: lane0.lapLength,
         laps: lane0.laps, closed,
+        // THE MANDATORY OBSTACLES go out to the overlay so the two WHITE LINES are painted where
+        // the 5-second rule is judged: an invisible judged line reads as random.
+        jumps: lane0.jumps,
         checkpoints: lane0.checkpoints.map((c) => ({
           s: c.s, x: c.plane.px, z: c.plane.pz,
           nx: c.plane.nx, nz: c.plane.nz, tx: c.plane.tx, tz: c.plane.tz,
@@ -2179,6 +2634,10 @@ export class Race {
     this.assertUpright('net-grid-arm');
     this.phase = 'grid';
     this.h.game.raceMode = true;
+    // NET RACE KEEPS THE GAME'S 3 s COUNTDOWN: the two devices hold it at 3.0 until their agreed
+    // start instant and use the flip to 'running' as the starting gun (netPostStep). A single-player
+    // heat does the opposite — it owns the traffic light itself (see Race.postStep).
+    this.h.game.raceCountdown = true;
     this.h.game.beginEvent(['You'], false);
     this.hud.setVisible(true);
     this.hud.showBracket(null);
@@ -2203,6 +2662,7 @@ export class Race {
     this.hud.showBracket(null);
     if (this.h.game.phase === 'countdown' || this.h.game.phase === 'running') this.h.game.phase = 'menu';
     this.h.game.raceMode = false;
+    this.h.game.raceCountdown = false;
   }
 
   /**
@@ -2894,7 +3354,7 @@ export class Race {
   }
 
   /** Project one truck onto its lane, counting checkpoints and the finish plane. */
-  private syncRunner(which: 0 | 1, detect: boolean, _dt: number): void {
+  private syncRunner(which: 0 | 1, detect: boolean, dt: number): void {
     const r = this.runners[which];
     const lane = this.lanes[Math.min(r.lane, this.lanes.length - 1)];
     const truck = which === 0 ? this.h.player : this.ai;
@@ -2908,6 +3368,10 @@ export class Race {
     r.frac = lane.length > 0 ? clamp(r.s / lane.length, 0, 1) : 0;
     r.laps = lane.lapLength > 0 ? Math.min(lane.laps, Math.floor(r.s / lane.lapLength)) : 0;
     if (detect) {
+      // THE LATERAL OFFSET (m) from the lane's own centreline: projectOnPath's `dist` IS the
+      // perpendicular distance to the lane, already computed — no extra geometry, no allocation.
+      const lat = proj.dist;
+      if (lat > r.maxLat) r.maxLat = lat;
       // mid-lane checkpoints (loops): recorded, and the ≥90 % progress gate is what really
       // guards the finish line
       for (let i = 0; i < lane.checkpoints.length; i++) {
@@ -2915,19 +3379,89 @@ export class Race {
         const cp = lane.checkpoints[i];
         if (crossPlane(cp.plane, r.px, r.pz, p.x, p.z, 12)) r.checkpoints[i] = true;
       }
+      // ---- THE MANDATORY OBSTACLES: 5 SECONDS PER RAMP MISSED, on BOTH FRONT TYRES ----
+      // Judged ONCE per ramp per lap, and at the ramp's FAR EDGE (`s1`): a truck that clips the
+      // toe and slides off the side is caught, and so is one that lands past the ramp and drives
+      // on. This runs BEFORE the finish test so a ramp whose s1 is the lane end (the finish line
+      // IS a ramp in Monster Jam) is already in `r.penalties` when the time is written.
+      //
+      // THE JUDGE IS THE TWO FRONT TYRES, NOT THE TRUCK'S CENTRE and NOT all four wheels: "they
+      // have to keep both of their front tires in between those lines" (Monster Jam's own feed,
+      // quoting its own rule book). The wheel line is TRUCK.track / 2 = 1.3589 m, the same +-half
+      // track the lane audits already use, so the test is |lat| + halfTrack <= halfWidthM.
+      //
+      // NOTHING IS JUDGED AFTER THE RUN IS DECIDED: a truck that has crossed its line keeps
+      // coasting past the end of the lane, where the projection clamps and its offset from the
+      // centreline grows without limit. Measured before this guard: a clean player lap finished on
+      // a raw 3.267 s + 10 s of ramps and then booked a THIRD 5 s for coasting, so the HUD read
+      // "3.27 +15" under an official 13.27. Same for a red-lit run, which has no time to add to.
+      if (!r.finished && r.time === null && !(which === 0 && this.playerFoul)) {
+        for (let i = 0; i < lane.jumps.length; i++) {
+          const j = lane.jumps[i];
+          // per LAP, explicitly: `jumpLap[i]` is the last lap it was judged on, so the same ramp is
+          // judged once on each lap of a 2-lap oval. Walking the laps (1-2 of them) rather than
+          // deriving the lap from `r.s` is what catches a ramp whose far edge sits ON the lap
+          // boundary — nashville's second ramp ends 0.02 m before it, and a 15 m/s truck steps
+          // 0.125 m a frame, so deriving the lap from `r.s` would skip that ramp on lap 1.
+          for (let k = 0; k < lane.laps; k++) {
+            if (r.jumpLap[i] >= k) continue;                   // already judged on this lap
+            const at = k * lane.lapLength + j.s1;
+            if (r.s < at) break;                               // not reached yet this lap
+            r.jumpLap[i] = k;
+            if (lat + TRUCK.track / 2 > j.halfWidthM) {
+              r.penalties.push({ kind: 'missedRamp', s: at, at: this.elapsed, sec: RAMP_PENALTY_S });
+              r.penS += RAMP_PENALTY_S;
+              if (which === 0) {
+                console.info(`[race] 5-SECOND PENALTY — missed ramp at s ${at.toFixed(1)}: ${lat.toFixed(2)} m off the centreline, face half-width ${j.halfWidthM.toFixed(2)} m`);
+              }
+            }
+            break;
+          }
+        }
+        // ---- OUT OF THE RACE LANE: 5 SECONDS, once per excursion ----
+        // "Five-second penalty will be assessed on El Toro Loco for getting out of the race lane."
+        // The threshold is the lane's own half-width PLUS 2 m (see OUT_OF_LANE_MARGIN_M: the shipped
+        // AI's measured deviation floor is 2.3-3.7 m, so width/2 would fire on every lap of every
+        // track), it has to hold for OUT_OF_LANE_MIN_S, and the latch only re-arms after
+        // OUT_OF_LANE_RESET_S back inside — the same hysteresis shape as the AI's own AVOIDANCE.
+        const limit = lane.halfWidthM + OUT_OF_LANE_MARGIN_M;
+        if (lat > limit) {
+          r.offT += dt;
+          r.offClearT = 0;
+          if (!r.offBooked && r.offT >= OUT_OF_LANE_MIN_S) {
+            r.offBooked = true;
+            r.penalties.push({ kind: 'outOfLane', s: r.s, at: this.elapsed, sec: RAMP_PENALTY_S });
+            r.penS += RAMP_PENALTY_S;
+          }
+        } else {
+          r.offT = 0;
+          if (r.offBooked) {
+            r.offClearT += dt;
+            if (r.offClearT >= OUT_OF_LANE_RESET_S) { r.offBooked = false; r.offClearT = 0; }
+          }
+        }
+      }
       // the finish plane: direction-checked segment test + the lane progress gate. BOTH the
       // shared finish line (across both lanes) and this lane's own finish point count — a
       // layout's shared line can be drawn either way round, and the lane's own end is
       // unambiguous, so a truck that has driven its lane always gets its time.
-      if (!r.finished && r.time === null) {
+      // A RED-LIT PLAYER NEVER GETS A TIME: `playerTime` stays null for the rest of the heat.
+      if (!r.finished && r.time === null && !(which === 0 && this.playerFoul)) {
         const hit = crossPlane(lane.finish, r.px, r.pz, p.x, p.z) || crossPlane(lane.finishOwn, r.px, r.pz, p.x, p.z);
         const gate = lane.length * FINISH_PROGRESS_MIN;
         if (hit) {
           if (r.s >= gate) {
             r.finished = true;
+            // THE RAW TIME AND THE OFFICIAL TIME ARE DIFFERENT NUMBERS NOW. Penalties accrue
+            // during the run and are ADDED AT THE FINISH — Monster Jam announces it as a
+            // sentence ("an 11.850, but he was assessed a 5-second penalty, which puts him at a
+            // 16.850") — so `r.time` keeps the raw clock, and the PENALISED time is what
+            // endHeat()/decideHeat() compare. That is the whole of "the winner is the lower
+            // penalised time": no change to either function was needed.
             r.time = this.elapsed;
-            if (which === 0) { this.playerTime = r.time; this.diag.playerChecked++; }
-            else { this.aiTime = r.time; this.diag.aiChecked++; }
+            const official = r.time + r.penS;
+            if (which === 0) { this.playerRawTime = r.time; this.playerTime = official; this.diag.playerChecked++; }
+            else { this.aiRawTime = r.time; this.aiTime = official; this.diag.aiChecked++; }
           }
         }
       }
@@ -2950,6 +3484,12 @@ export class Race {
       aiSpeedMax: this.runners[1].maxSpeed, aiRespos: this.runners[1].respots,
       aiCheckpoints: this.runners[1].checkpoints.slice(), playerCheckpoints: this.runners[0].checkpoints.slice(),
       playerFrac: this.runners[0].frac, aiFrac: this.runners[1].frac,
+      /** the rule book's own numbers for this heat: raw times, penalties, the foul, reaction */
+      playerRawTime: this.playerRawTime, aiRawTime: this.aiRawTime,
+      playerPenaltyS: this.runners[0].penS, aiPenaltyS: this.runners[1].penS,
+      playerPenalties: this.runners[0].penalties.map((q) => ({ ...q })),
+      aiPenalties: this.runners[1].penalties.map((q) => ({ ...q })),
+      playerFoul: this.playerFoul, playerReact: this.playerReact, aiReact: this.aiReact,
     };
     this.hud.banner(
       pt == null && at == null ? 'NO TIME' : this.winner === 'player' ? 'FINISH — YOU WIN' : 'FINISH — YOU LOSE',
@@ -3082,7 +3622,17 @@ export class Race {
       hintDistM: gate.aheadM,
       hintRelDeg,
       phase: this.phase,
-      countdown: this.h.game.phase === 'countdown' ? this.h.game.countdown : 0,
+      // DEPRECATED and always 0: the race start is a light sequence, not a countdown. The field
+      // stays so a probe that reads `.countdown` still compiles and gets a harmless zero.
+      countdown: 0,
+      startLight: this.startLight,
+      startLightT: this.lightStateT,
+      playerReact: this.playerReact,
+      aiReact: this.aiReact,
+      playerPenaltyS: pr.penS,
+      aiPenaltyS: ar.penS,
+      playerRawTime: this.playerRawTime,
+      aiRawTime: this.aiRawTime,
       goFlash: this.goFlash,
       roundName: this.roundName,
       heatLabel: this.heatLabel,
@@ -3135,6 +3685,9 @@ export class Race {
               relief: this.gridSlots[i].relief, shifted: this.gridSlots[i].shifted }
           : null,
         checkpoints: l.checkpoints.length,
+        /** THE MANDATORY OBSTACLES this lane is judged on (arc length per lap, + the line width) */
+        jumps: l.jumps.map((j) => ({ s0: j.s0, s1: j.s1, halfWidthM: j.halfWidthM, apexM: j.apexM })),
+        halfWidthM: l.halfWidthM,
       })),
       round: this.roundName, heat: this.heatLabel,
       net: this.netMode ? {
@@ -3146,6 +3699,16 @@ export class Race {
       ghostBody: this.ghostBodyId ? { ...this.ghostBodyStats } : null,
       elapsed: +this.elapsed.toFixed(3),
       playerTime: this.playerTime, aiTime: this.aiTime, winner: this.winner,
+      /** THE TIMES BEFORE THE PENALTIES (the HUD prints "11.85 +5 = 16.85"). */
+      playerRawTime: this.playerRawTime, aiRawTime: this.aiRawTime,
+      /** THE START TREE: the lamp, how long it has been up, the foul flag, and the AI's own hold. */
+      startLight: this.startLight,
+      startLightT: +this.lightStateT.toFixed(3),
+      startSeqT: +this.startSeqT.toFixed(3),
+      stagedHoldS: +this.stagedHoldS.toFixed(3),
+      aiHoldS: +this.aiHoldS.toFixed(3),
+      playerFoul: this.playerFoul,
+      playerReact: this.playerReact, aiReact: this.aiReact,
       player: {
         x: +pp.x.toFixed(3), z: +pp.z.toFixed(3), yawDeg: +((pp.yaw * 180) / Math.PI).toFixed(2),
         speedMps: +pp.speed.toFixed(2), s: +this.runners[0].s.toFixed(2), frac: +this.runners[0].frac.toFixed(3),
@@ -3153,6 +3716,11 @@ export class Race {
         upY: +pp.upY.toFixed(3),
         laps: this.runners[0].laps, finished: this.runners[0].finished,
         checkpoints: this.runners[0].checkpoints.slice(), respots: this.runners[0].respots,
+        /** reaction time (s from green), the penalties booked, their sum, and the worst offset */
+        react: this.runners[0].react,
+        penalties: this.runners[0].penalties.map((q) => ({ ...q })),
+        penaltyS: this.runners[0].penS,
+        maxLatM: +this.runners[0].maxLat.toFixed(2),
       },
       ai: aiPose ? {
         x: +aiPose.x.toFixed(3), z: +aiPose.z.toFixed(3), yawDeg: +((aiPose.yaw * 180) / Math.PI).toFixed(2),
@@ -3164,6 +3732,10 @@ export class Race {
         laps: this.runners[1].laps, finished: this.runners[1].finished, time: this.runners[1].time,
         maxSpeedMps: +this.runners[1].maxSpeed.toFixed(2), maxSpeedMph: +(this.runners[1].maxSpeed * 2.23694).toFixed(1),
         checkpoints: this.runners[1].checkpoints.slice(), respots: this.runners[1].respots,
+        react: this.runners[1].react,
+        penalties: this.runners[1].penalties.map((q) => ({ ...q })),
+        penaltyS: this.runners[1].penS,
+        maxLatM: +this.runners[1].maxLat.toFixed(2),
         driver: this.aiDriver ? { ...this.aiDriver.info } : null,
         /** The AI's air/attitude assist: pitch, the attitude it is holding, the torques. */
         air: aiAirAssistInfo(),

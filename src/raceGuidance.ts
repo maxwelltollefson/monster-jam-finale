@@ -75,6 +75,12 @@ const BEACON_R1 = 0.22;
  *  chase camera and the truck and fill the screen instead of guiding anybody. */
 const ARROW_BEHIND_HIDE = 13;
 
+/** THE RAMP'S WHITE LINES (the judged face, see GuidanceLaneInput.jumps): the strip's half width
+ *  (m), the sample spacing along the ramp (m) and its lift above the dirt (m). */
+const RAMP_LINE_HALF_W = 0.24;
+const RAMP_LINE_STEP = 1.5;
+const RAMP_LINE_LIFT = 0.09;
+
 /** Warm palette for the player's lane; nothing here touches the opponent's lane.
  *  Deliberately deep orange/yellow: an additive guide that is pale reads WHITE once it lands
  *  on the bright dirt, and a white arrow is a light, not a colour-coded direction. */
@@ -112,6 +118,16 @@ export interface GuidanceLaneInput {
   /** True when the lap closes back on itself. */
   closed: boolean;
   checkpoints: GuidanceCheckpoint[];
+  /**
+   * THE MANDATORY OBSTACLES, in arc length (per lap): the two WHITE LINES are painted here, at
+   * +-`halfWidthM` either side of the lane centreline, along the ramp from `s0` to `s1`.
+   *
+   * This is the single most important presentation item in the rule: Monster Jam points at the
+   * paint when it calls the penalty ("if you look at the race ramps on either side of the race
+   * ramp, you see the white lines"), and a 5-second penalty judged against an INVISIBLE line reads
+   * as random. The lines are static geometry in the existing overlay: no per-frame work at all.
+   */
+  jumps?: Array<{ s0: number; s1: number; halfWidthM: number }>;
 }
 
 export interface GuidanceInput {
@@ -427,6 +443,9 @@ export function createRaceGuidance(hooks: GuidanceHooks): RaceGuidanceApi {
   let beacon: THREE.Mesh | null = null;
   let beaconMat: THREE.MeshBasicMaterial | null = null;
   let beaconGeo: THREE.BufferGeometry | null = null;
+  /** The ramp lines: one static mesh, one draw call, built once (see GuidanceLaneInput.jumps). */
+  let rampLines: THREE.Mesh | null = null;
+  let rampMat: THREE.MeshBasicMaterial | null = null;
 
   let built = false;
   let visible = false;
@@ -457,6 +476,7 @@ export function createRaceGuidance(hooks: GuidanceHooks): RaceGuidanceApi {
   function clear(): void {
     disposeObj(gateMesh, null, gateMat);
     disposeObj(ribbonMesh, null, ribbonMat);
+    disposeObj(rampLines, null, rampMat);
     if (arrows) { group.remove(arrows); arrows.dispose(); }
     if (arrowGeo) arrowGeo.dispose();
     if (arrowMat) arrowMat.dispose();
@@ -465,6 +485,7 @@ export function createRaceGuidance(hooks: GuidanceHooks): RaceGuidanceApi {
     ribbonTex?.dispose();
     gateMesh = null; gateMat = null; gateTex = null;
     ribbonMesh = null; ribbonMat = null; ribbonTex = null;
+    rampLines = null; rampMat = null;
     arrows = null; arrowMat = null; arrowGeo = null;
     beacon = null; beaconMat = null; beaconGeo = null;
     arrowCount = 0; arrowS.length = 0; arrowX.length = 0; arrowZ.length = 0;
@@ -641,6 +662,73 @@ export function createRaceGuidance(hooks: GuidanceHooks): RaceGuidanceApi {
       ribbonMesh.renderOrder = 5;
       group.add(ribbonMesh);
       tris += idx.length / 3;
+    }
+
+    // ---------- 2b. THE WHITE LINES ON EVERY RAMP ----------
+    // Two bright strips per ramp, at +-halfWidthM either side of the lane centreline, draped on
+    // the dirt across the ramp face. THIS IS THE JUDGED LINE — the runtime's 5-second rule is
+    // `|lat| + TRUCK.track/2 <= halfWidthM`, i.e. both front tyres INSIDE these two lines — so it
+    // has to be visible: a penalty judged against an invisible line reads as random, and Monster
+    // Jam itself points at the paint when it calls one. Static geometry in the same additive
+    // overlay: ONE more draw call, and ZERO per-frame work (nothing here is touched by update()).
+    {
+      const jumps = (lane0.jumps || []).slice(0, 12);
+      if (jumps.length) {
+        const pos: number[] = [];
+        const idx: number[] = [];
+        const lapsShown = Math.max(1, Math.min(12, Math.round(lane0.laps || 1)));
+        for (let lap = 0; lap < lapsShown; lap++) {
+          const off = lap * Math.max(1, lane0.lapLength);
+          for (const j of jumps) {
+            const halfW = Math.max(1.2, j.halfWidthM);
+            for (let side = -1; side <= 1; side += 2) {
+              const steps = Math.max(2, Math.ceil((j.s1 - j.s0) / RAMP_LINE_STEP));
+              const base = pos.length / 3;
+              let row = 0;
+              for (let i = 0; i <= steps; i++) {
+                const s = off + j.s0 + ((j.s1 - j.s0) * i) / steps;
+                const p = pointAt(lane0.path, s);
+                const rx = -p.tz, rz = p.tx;                     // the driver's right
+                const cx = p.x + rx * (halfW * side), cz = p.z + rz * (halfW * side);
+                const lx = cx - rx * RAMP_LINE_HALF_W, lz = cz - rz * RAMP_LINE_HALF_W;
+                const hx = cx + rx * RAMP_LINE_HALF_W, hz = cz + rz * RAMP_LINE_HALF_W;
+                pos.push(lx, drapeY(lx, lz) + RAMP_LINE_LIFT, lz);
+                pos.push(hx, drapeY(hx, hz) + RAMP_LINE_LIFT, hz);
+                if (i > 0) {
+                  const a = base + (row - 1) * 2, b = base + row * 2;
+                  idx.push(a, b, b + 1, a, b + 1, a + 1);
+                }
+                row++;
+              }
+            }
+          }
+        }
+        if (pos.length) {
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+          geo.setIndex(idx);
+          geo.computeBoundingSphere();
+          rampMat = new THREE.MeshBasicMaterial({
+            color: new THREE.Color(1.62, 1.62, 1.55),
+            transparent: true,
+            opacity: 0.94,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+            // same depth-fight fix as the lane ribbon: 9 cm of lift is not enough on a bank
+            polygonOffset: true,
+            polygonOffsetFactor: -8,
+            polygonOffsetUnits: -10,
+            forceSinglePass: true,
+            toneMapped: true,
+          });
+          rampLines = new THREE.Mesh(geo, rampMat);
+          rampLines.name = 'raceRampLines';
+          rampLines.renderOrder = 5;
+          group.add(rampLines);
+          tris += idx.length / 3;
+        }
+      }
     }
 
     // ---------- 3. the floating chevrons ----------
@@ -826,6 +914,7 @@ export function createRaceGuidance(hooks: GuidanceHooks): RaceGuidanceApi {
     let drawCalls = 0;
     if (gateMesh) drawCalls++;
     if (ribbonMesh) drawCalls++;
+    if (rampLines) drawCalls++;
     if (arrows && arrowCount) drawCalls++;
     if (beacon) drawCalls++;
     return { built, visible: group.visible, drawCalls, tris: Math.round(tris), instances: arrowCount, gates: targets.length };

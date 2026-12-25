@@ -26,8 +26,29 @@ const BRACKET_ID = 'mjRaceBracket';
 export interface RaceHudView {
   active: boolean;
   phase: 'idle' | 'grid' | 'racing' | 'done';
-  /** Seconds left on the 3-2-1 lights (0 when not counting). */
+  /**
+   * @deprecated — the race start is a LIGHT SEQUENCE, not a countdown. There is no 3-2-1 anywhere
+   * in Monster Jam (docs/MONSTER-JAM-RACING-RULES.md §1), so `Race.view()` returns 0 here and the
+   * field is kept only so a probe that reads `.countdown` still compiles. Use `startLight`.
+   */
   countdown: number;
+  /**
+   * THE START TREE'S STATE, one lamp at a time: 'dark' before a heat is armed / after it ends,
+   * 'hold' (red — nobody may fire) -> 'fire' (one yellow — start it up) -> 'staged' (two yellow —
+   * on the line) -> 'green' (go), and 'foul' when the player left the line before the green.
+   */
+  startLight: 'dark' | 'hold' | 'fire' | 'staged' | 'green' | 'foul';
+  /** Seconds spent in the current tree state (a blink or a fade — never a number on screen). */
+  startLightT: number;
+  /** Reaction times (s from the green light to first forward motion); null until measured. */
+  playerReact: number | null;
+  aiReact: number | null;
+  /** Penalties accrued this run (seconds): added to the time at the FINISH. */
+  playerPenaltyS: number;
+  aiPenaltyS: number;
+  /** The times BEFORE the penalty, so the HUD can print "11.85 +5 = 16.85" like the real call. */
+  playerRawTime: number | null;
+  aiRawTime: number | null;
   /** Seconds of GO! still to flash. */
   goFlash: number;
   roundName: string;
@@ -137,8 +158,14 @@ body.mj-racing #title, body.mj-racing #chassis, body.mj-racing #scoreBadge { dis
 #${HUD_ID} .rhLap { flex: 0 0 auto; font-weight: 700; }
 #${HUD_ID} .rhTree { flex: 0 0 auto; display: inline-flex; gap: 3px; align-items: center; }
 #${HUD_ID} .rhTree b { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,.14); }
+/* ONE LAMP AT A TIME: the tree shows a STATE, not a count of bulbs (a real Monster Jam tree is
+   hold/red -> fire/amber -> staged/amber -> green, never a 3-2-1) */
 #${HUD_ID} .rhTree b.on { background: #ffb020; box-shadow: 0 0 8px rgba(255,176,32,.95); }
+#${HUD_ID} .rhTree b.red { background: #ff3b30; box-shadow: 0 0 9px rgba(255,59,48,.95); }
+#${HUD_ID} .rhTree b.foul { background: #ff2d20; box-shadow: 0 0 13px rgba(255,45,32,1); }
 #${HUD_ID} .rhTree b.go { background: #39d353; box-shadow: 0 0 10px rgba(57,211,83,1); }
+#${HUD_ID} .rhTree b.blink { animation: mjRaceBlink .42s steps(2, end) infinite; }
+@keyframes mjRaceBlink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: .22; } }
 #${HUD_ID} .rhRows { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
   gap: 6px; }
 #${HUD_ID} .rhRow { min-width: 0; display: flex; flex-direction: column; }
@@ -154,6 +181,22 @@ body.mj-racing #title, body.mj-racing #chassis, body.mj-racing #scoreBadge { dis
   border: 1px solid rgba(255,255,255,.14); white-space: nowrap; }
 #${HUD_ID} .rhGap.ahead { color: #5ee07f; border-color: rgba(52,199,89,.5); }
 #${HUD_ID} .rhGap.behind { color: #ff7a70; border-color: rgba(255,69,58,.5); }
+/* the 5-second penalty, printed under the time it is added to: "11.85 +5" (the real call is a
+   sentence — "an 11.850, but he was assessed a 5-second penalty, which puts him at a 16.850") */
+#${HUD_ID} .rhPen { font-size: 8.5px; font-weight: 800; letter-spacing: .6px; color: #ffb020;
+  line-height: 1.1; min-height: 10px; }
+#${HUD_ID} .rhPen.on { color: #ffb020; }
+/* reaction times: measured from the green light, SHOWN and never judged. HOLESHOT is Monster
+   Jam's own glossary word for being first off the line. */
+#${HUD_ID} .rhReact { display: none; align-items: center; justify-content: center; gap: 6px;
+  margin-top: 3px; font-size: 9px; font-weight: 800; letter-spacing: .7px; }
+#${HUD_ID} .rhReact.on { display: flex; }
+#${HUD_ID} .rhReact .rtYou { color: #ffd400; }
+#${HUD_ID} .rhReact .rtAi { color: #ff6b6b; }
+#${HUD_ID} .rhReact .rtTag { padding: 1px 6px; border-radius: 999px; background: rgba(255,255,255,.08);
+  border: 1px solid rgba(255,255,255,.14); white-space: nowrap; }
+#${HUD_ID} .rhReact .rtTag.ahead { color: #5ee07f; border-color: rgba(52,199,89,.5); }
+#${HUD_ID} .rhReact .rtTag.behind { color: #ff7a70; border-color: rgba(255,69,58,.5); }
 #${HUD_ID} .rhBar { position: relative; height: 10px; border-radius: 6px; margin-top: 7px;
   background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.20); overflow: visible; }
 #${HUD_ID} .rhBar .rhFill { position: absolute; inset: 0 auto 0 0; width: 0%; border-radius: 6px;
@@ -356,6 +399,7 @@ export function createRaceHud(hooks: RaceHudHooks): RaceHudApi {
   const top = el('div', 'rhTop');
   const roundEl = el('span', 'rhRound', 'RACE');
   const tree = el('span', 'rhTree');
+  // THREE LAMPS, ONE LIT AT A TIME — the real tree (hold / fire / staged / green), never a 3-2-1
   const bulbs: HTMLElement[] = [];
   for (let i = 0; i < 3; i++) { const b = el('b'); tree.appendChild(b); bulbs.push(b); }
   const lapEl = el('span', 'rhLap', 'LAP 1/1');
@@ -365,15 +409,26 @@ export function createRaceHud(hooks: RaceHudHooks): RaceHudApi {
   const youName = el('span', 'rhName', 'YOU');
   const youTime = el('span', 'rhTime', '0.00');
   youTime.id = 'rhYouTime';
-  rowYou.append(youName, youTime);
+  const youPen = el('span', 'rhPen', '');
+  youPen.id = 'rhYouPen';
+  rowYou.append(youName, youTime, youPen);
   const gapEl = el('div', 'rhGap', '+0.0');
   gapEl.id = 'rhGap';
   const rowAi = el('div', 'rhRow ai');
   const aiName = el('span', 'rhName', 'OPPONENT');
   const aiTime = el('span', 'rhTime', '0.00');
   aiTime.id = 'rhAiTime';
-  rowAi.append(aiName, aiTime);
+  const aiPen = el('span', 'rhPen', '');
+  aiPen.id = 'rhAiPen';
+  rowAi.append(aiName, aiTime, aiPen);
   rows.append(rowYou, gapEl, rowAi);
+  // ---- reaction times: "RT 0.213  OPP RT 0.184  HOLESHOT" ----
+  const reactRow = el('div', 'rhReact');
+  reactRow.id = 'rhReact';
+  const rtYou = el('span', 'rtYou', '');
+  const rtAi = el('span', 'rtAi', '');
+  const rtTag = el('span', 'rtTag', '');
+  reactRow.append(rtYou, rtAi, rtTag);
   const bar = el('div', 'rhBar');
   const fill = el('i', 'rhFill');
   const youMark = el('b', 'rhMark you');
@@ -390,7 +445,7 @@ export function createRaceHud(hooks: RaceHudHooks): RaceHudApi {
   hintArrow.innerHTML = ARROW_SVG;
   const hintTxt = el('span', 'rhHintTxt', '');
   hint.append(hintArrow, hintTxt);
-  hud.append(top, rows, bar, foot, hint);
+  hud.append(top, rows, reactRow, bar, foot, hint);
   document.body.appendChild(hud);
 
   // ---------- GO! + banner ----------
@@ -521,12 +576,19 @@ export function createRaceHud(hooks: RaceHudHooks): RaceHudApi {
   function update(v: RaceHudView): void {
     if (!v.active) return;
     roundEl.textContent = v.heatLabel || v.roundName || 'RACE';
-    // start tree: 3 bulbs for the 3-2-1, all green once the race is on
-    const counting = v.countdown > 0;
-    const lit = counting ? clampInt(3 - Math.ceil(v.countdown) + 1, 0, 3) : 0;
-    for (let i = 0; i < 3; i++) {
-      bulbs[i].className = counting ? (i < lit ? 'on' : '') : (v.phase === 'racing' || v.phase === 'done' ? 'go' : '');
-    }
+    // ---- THE START TREE: ONE lamp lit at a time, and it shows a STATE, not a count ----
+    // hold  = red    (nobody may fire)
+    // fire  = amber  (start it up)
+    // staged= amber, blinking (on the line)
+    // green = green  (go — the only thing that starts the clock)
+    // foul  = red, blinking (you left the line before the green: DISQUALIFIED)
+    for (let i = 0; i < 3; i++) bulbs[i].className = '';
+    if (v.startLight === 'hold') bulbs[0].className = 'red';
+    else if (v.startLight === 'fire') bulbs[1].className = 'on';
+    else if (v.startLight === 'staged') bulbs[1].className = 'on blink';
+    else if (v.startLight === 'green') bulbs[2].className = 'go';
+    else if (v.startLight === 'foul') bulbs[0].className = 'foul blink';
+    else if (v.phase === 'racing' || v.phase === 'done') bulbs[2].className = 'go';
     lapEl.textContent = v.laps > 1
       ? `LAP ${Math.min(v.laps, v.playerLap + 1)}/${v.laps}`
       : `${Math.round(v.lapLength)} m`;
@@ -547,6 +609,37 @@ export function createRaceHud(hooks: RaceHudHooks): RaceHudApi {
     } else {
       aiTime.textContent = live ? '—' : (v.elapsed ? v.elapsed.toFixed(2) : '—');
       aiTime.classList.remove('done');
+    }
+    // ---- THE 5-SECOND PENALTIES: the official time is the raw time PLUS the penalties, and the
+    //      HUD says both, the way the call is made out loud ("an 11.850, but he was assessed a
+    //      5-second penalty, which puts him at a 16.850") ----
+    youPen.textContent = v.playerPenaltyS > 0
+      ? (v.playerRawTime != null
+        ? `${v.playerRawTime.toFixed(2)} +${v.playerPenaltyS.toFixed(0)}`
+        : `+${v.playerPenaltyS.toFixed(0)}`)
+      : '';
+    youPen.className = 'rhPen' + (v.playerPenaltyS > 0 ? ' on' : '');
+    aiPen.textContent = v.aiPenaltyS > 0
+      ? (v.aiRawTime != null
+        ? `${v.aiRawTime.toFixed(2)} +${v.aiPenaltyS.toFixed(0)}`
+        : `+${v.aiPenaltyS.toFixed(0)}`)
+      : '';
+    aiPen.className = 'rhPen' + (v.aiPenaltyS > 0 ? ' on' : '');
+    // ---- REACTION TIMES: shown, never judged. HOLESHOT is Monster Jam's own glossary word for
+    //      being first off the starting line ----
+    const haveRt = v.playerReact != null || v.aiReact != null;
+    reactRow.classList.toggle('on', haveRt && live);
+    if (haveRt) {
+      rtYou.textContent = v.playerReact != null ? `RT ${v.playerReact.toFixed(3)}` : 'RT —';
+      rtAi.textContent = v.aiReact != null ? `OPP RT ${v.aiReact.toFixed(3)}` : 'OPP RT —';
+      if (v.playerReact != null && v.aiReact != null) {
+        const d = v.playerReact - v.aiReact;          // + = the player was slower off the line
+        if (d < -0.005) { rtTag.textContent = 'HOLESHOT'; rtTag.className = 'rtTag ahead'; }
+        else if (d > 0.10) { rtTag.textContent = `OFF THE LINE +${d.toFixed(2)}`; rtTag.className = 'rtTag behind'; }
+        else { rtTag.textContent = ''; rtTag.className = 'rtTag'; }
+      } else {
+        rtTag.textContent = ''; rtTag.className = 'rtTag';
+      }
     }
     const gap = Math.abs(v.gapS);
     gapEl.textContent = (v.gapS >= 0 ? '+' : '-') + gap.toFixed(1) + 's';
@@ -603,6 +696,3 @@ export function createRaceHud(hooks: RaceHudHooks): RaceHudApi {
   };
 }
 
-function clampInt(v: number, lo: number, hi: number): number {
-  return v < lo ? lo : v > hi ? hi : v;
-}

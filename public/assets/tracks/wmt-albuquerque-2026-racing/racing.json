@@ -378,7 +378,8 @@
    ],
    "length": 178.71,
    "closed": true,
-   "width": 6.0
+   "width": 6.0,
+   "jumps": []
   },
   {
    "index": 1,
@@ -757,7 +758,8 @@
    ],
    "length": 178.42,
    "closed": true,
-   "width": 6.0
+   "width": 6.0,
+   "jumps": []
   }
  ],
  "startLine": {

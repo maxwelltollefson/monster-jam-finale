@@ -1496,3 +1496,189 @@ is not — "props stay wrecked between heats inside ONE page"), and mute with
     `laneBalance` 0.85–1.15 clamp, the `AVOIDANCE` detour, the approved-layout sign-offs
     (`wmt-fargo-2026-racing`, `indy-2008-racing`), the `finishForTest` 420-step light burn, and
     the "player parked measures lane collinearity, not the AI's driving" audit rule.
+
+---
+
+# 9. WHAT WAS IMPLEMENTED (this pass)
+
+Everything in §7 was implemented except the items listed in §9.7. Every number below was measured
+live on the dev server, one fresh page per track, muted (`mj-mute-v1`), through
+`__RACE` / `__MJ.stepSim`; the scratch probes are in
+`<scratch>/mj/race-rules/` (`lib.py`, `audit.js`, `jump_lap.js`, `jump_probe.js`,
+`check_geometry.py`, `inject_jumps.py`, `measure_faces.py`).
+
+## 9.1 (A) The light start
+
+* `src/racing.ts` owns the tree now: `startLight: 'dark'|'hold'|'fire'|'staged'|'green'|'foul'`,
+  driven by `startSeqT` in `postStep`'s `'grid'` branch, and it sets `game.phase = 'running'` **at
+  the green** (that assignment is what opens the player's pedals, main.ts gates `truck.drive` on
+  `game.phase === 'running'`).
+* `LIGHT_HOLD_S` 0.8 + `LIGHT_FIRE_S` 0.6 + a per-heat `staged` hold of 0.5–1.5 s drawn from the
+  bracket seed → a total of **1.98–2.81 s** across the 15 layouts (measured), comfortably inside the
+  4.0 s budget `__RACE.finishForTest`'s 420-step burn needs. Houston: `hold@0.01 → fire@0.81 →
+  staged@1.41 → green@2.34`.
+* `src/game.ts`: the countdown branch of `Game.update` is guarded with
+  `!(this.raceMode && !this.raceCountdown)` and `startCountdown()` sets `countdown = 0` for a race
+  heat — **the trap in §7.1 is fixed at the right place**. Freestyle and skills are untouched
+  (verified: 3.0 s countdown → `running`; skills still 60 s). **NET RACE keeps the Game's countdown**
+  (`Game.raceCountdown`, set by `startNetHeat`): it holds 3.0 at 3.0 until `netStartAt` and uses the
+  flip as its starting gun — without that flag the guard would have hung a net match in `'grid'`.
+* `src/raceHud.ts`: the `3 - Math.ceil(v.countdown) + 1` arithmetic and `clampInt()` are gone. The
+  three `<b>` are a one-lamp-at-a-time column (hold = red, fire = amber, staged = amber blinking,
+  green = green, foul = red blinking). `RaceHudView.countdown` is `@deprecated` and `view()` returns
+  0. Added `startLight`, `startLightT`, `playerReact`, `aiReact`, `playerPenaltyS`, `aiPenaltyS`,
+  `playerRawTime`, `aiRawTime`.
+
+## 9.2 (B) Red light, and the reaction time
+
+* Red light = **disqualification**, Monster Jam's own glossary rule. It is judged in
+  `Race.checkRedLight()` from `runners[0].s` (already computed for free on every grid frame), with
+  **two** tests, because one is not enough (both were needed; the first cut red-lit a parked truck):
+  * **(a) the line** — from `'staged'` on, the truck's first STILL frame locks the baseline and it is
+    never re-based; 0.35 m of travel after that is a launch.
+  * **(b) the slot** — at any time before the green, `s` may not exceed
+    `gridShift + grid slot relief + 0.35 m`. The relief is the measured height range under the tyre
+    envelope of that slot (glendale 1.697 m, flat grids 0.00–0.05 m) and it is the bound on the
+    settle. This is also what closes the "launch, then re-park 3 m up the lane" loophole in (a).
+  * **THE SETTLE, MEASURED (the trap):** on `glendale-wf-racing`'s slope grid the truck settles
+    **1.13 m FORWARD** in the first 0.8 s at a peak of ~2.4 m/s — as fast as a gentle launch — and
+    is then at rest to the millimetre. A velocity threshold cannot separate the two; only timing
+    can, which is why the lock is taken at `'staged'` (1.4 s) and not earlier.
+* On the foul: `startLight = 'foul'`, `playerTime = null`, `r.time = null`, banner
+  **RED LIGHT — DISQUALIFIED**, and the tree still runs to its green (the other driver is entitled to
+  the same signal). The heat ends the moment the AI posts a time, so the bracket gets a real time for
+  the other truck. Measured on Houston: foul at `seqT` 1.775 (0.37 s after `staged`) at 0.35 m;
+  end state `playerTime null`, `playerRawTime null`, `aiTime 16.375`, `winner 'ai'`, the bracket heat
+  `{a: 4, b: 5, timeA: 16.375, timeB: null, winner: 4}` — **no bracket change was needed**.
+* **The pedals have to be live on the lights for a red light to exist** — see §9.6 (one `main.ts`
+  change). A driver who touches nothing stays held, so a slope grid does not roll away.
+* Reaction time = seconds from green to the first 0.05 m of forward travel (`REACT_EPS_M`), measured
+  for both trucks, **shown and never judged**, with Monster Jam's own glossary word:
+  `RT 0.192 / OPP RT 0.333 / HOLESHOT` for a launch on the green and
+  `RT 0.633 / OPP RT 0.333 / OFF THE LINE +0.30` for a 0.45 s late one (measured).
+
+## 9.3 (C) The AI's own reaction
+
+`aiHoldS = clamp(0.18 + (1 - rating) * 0.30, 0.05, 0.45)` from `BracketTruck.rating`, used by the
+existing `'grid'` hold in `preStep`, which now also covers `elapsed < aiHoldS`. Measured across the
+15 layouts: **0.144–0.197 s** of hold (e.g. KnuckleHead at 1.1203 → 0.144, 0.18 + (1 - 1.1203) *
+0.30 = 0.1439) and a recorded reaction of **0.275–0.425 s** (hold + the truck's own launch lag).
+**The AI never red-lights** — a deliberate difference, in the code comment and here.
+
+## 9.4 (D) The 5-second missed-obstacle penalty
+
+* **The data.** `tools/build_race_lanes.py` gained `lane_jump_rules()` (the same 0.30 m threshold and
+  0.25 m walk as `verify.laneJumps`, re-expressed in arc length) and writes `lanes[].jumps`. It
+  emits `s0, s1, apexS, apexM, halfWidthM, faceM, runM, from, to, apexAt`. `RaceLaneDef` and
+  **`sanitizeLayout()`** both carry `jumps` (and `width`) — the sanitiser trap.
+* **Three kinds of run are NOT an obstacle** (each would otherwise fire on a truck that did nothing
+  wrong): the grid pad (`s0 < 6 m`: allegiant 0–2.5, nashville 0–5.25, tacoma 2.75–7.75), the arena
+  pad (a run over half the lap: las-vegas's lane is one 122.2 m run on the level's own pad), and a
+  whoop/ripple (`< 4 m` long or `< 0.60 m` high).
+  **That last filter is where the measurement earned its place:** indy's six runs per lane are its
+  rim whoops (0.48–0.59 m high, 2.5–3.2 m long) and atlanta-2009's is a 0.68 m ridge 2.2 m long.
+  Judged as ramps, indy fired **FOUR 5-second penalties on the shipped AI** in one clean heat — it
+  runs 1.65–1.86 m off its own centreline through the last two whoops, putting its outer front tyre
+  0.01–0.22 m outside a lane-edge line. Both tracks' racing lines cross no ramp at all, so they ship
+  `jumps: []` and the rule is inert there.
+* **`halfWidthM` is the lane's own `width / 2`** (3.0 m on 14 layouts, 3.585 m on world-finals-25).
+  `faceM` is what the dirt measures at the apex and is reported only: it reads 0.25–14 m on the same
+  tracks (an apex on a hillside measures 0.75 m on one side), so it is not a line anybody can judge.
+* **The judge is BOTH FRONT TYRES**: `|lat| + TRUCK.track / 2 > halfWidthM`, where `lat` is
+  `projectOnPath`'s own `dist` (no extra geometry, no allocation) and `TRUCK.track / 2` = 1.3589 m.
+  Measured boundary on houston's 3.0 m face: 1.50 m off → outer tyre at 2.859 m → **no penalty**;
+  1.65 m off → 3.009 m → **penalty**. (A centre-line judge would need 3.0 m, so the two rules are
+  1.64 m apart and the front-tyre one is the rule.)
+* **Once per ramp per lap, at the far edge**, walking the laps explicitly (`jumpLap[i]`), which is
+  what catches nashville's second ramp: its `s1` is 0.02 m before the lap boundary and a 15 m/s truck
+  steps 0.125 m a frame. Nashville driven 3.2 m off-lane over 65–250 m booked exactly **three**
+  penalties (81.5 lap 0, 148.25 lap 0 boundary, 229.77 lap 1) = +15 s.
+* **Applied at the finish**: `r.time` is the raw clock, `playerTime`/`aiTime` are `raw + sum(penalties)`
+  and those are what `endHeat()`/`decideHeat()` compare — no change to either function. Houston: a
+  clean lap `3.267 → 3.267`; around one ramp `3.267 → 8.267` (+5.0) with the HUD showing `8.27` and
+  `3.27 +5` and the banner `5-SECOND PENALTY — MISSED RAMP`; around both → `+10`.
+  **The bracket records the penalised time**: QF heat `{timeA 16.375, timeB 13.267, winner player}`.
+* **Nothing is judged after the run is decided** — a truck that coasts past the end of the lane has
+  an unbounded offset. Before that guard a clean lap booked a third 5 s for coasting (HUD `3.27 +15`
+  under an official 13.27).
+* `__RACE.state().lanes[].jumps` and `state().player/ai.penalties` expose all of it.
+* The penalty is a `banner(..., 'info')`, one per offence, and the 0.25 s/0.5 s out-of-lane latch is
+  unchanged by it.
+
+## 9.5 (E) The white lines are painted, and (F) the out-of-lane rule
+
+* `src/raceGuidance.ts` draws **two white strips per ramp at ±`halfWidthM`** from `s0` to `s1`,
+  draped on the dirt, on every lap — one static mesh (`raceRampLines`), +1 draw call on the 7 layouts
+  that have ramps and **nothing per frame** (no code in `update()` touches it). Guidance stats:
+  drawCalls **4 → 5**, tris 316 → 408 (houston), 354 → 422 (allegiant), 820 → 820 (indy, 0 ramps).
+  A screenshot from the driver's seat confirms the two bright white lines run up the ramp face and
+  over the crest at the lane's edges.
+* Out-of-lane: `lane.halfWidthM + 2.0 m` = 5.0 m on a 6 m lane, 0.5 s minimum, one per excursion,
+  re-armed after 1.0 s back inside. Measured: 4.9 m off for 75 m → **no penalty**; 6.5 m off → one
+  (+5.0); 8.0 m off → still one.
+* **The 15-layout AI audit (player parked AWAY, the AI's own driving): 0 missed-ramp penalties,
+  0 out-of-lane penalties, 0 s over the limit, 0 respawns, on every layout.** Worst AI offset
+  2.59–4.76 m (fargo 3.89, atlanta-25-freestyle 4.76) against the 5.0 m line.
+
+## 9.6 The one `src/main.ts` change (two lines of logic)
+
+`stepPhysics`: `const raceLights = game.raceMode && game.phase === 'countdown';` and
+`const pedalsLive = game.phase === 'running' || (raceLights && inp.forward > 0.05);` — the pedals
+are live on the lights **only when the driver asks for throttle**. A red light is a driver's act; with
+dead pedals nobody could ever commit one. A driver who touches nothing keeps the old brake hold, so a
+truck on a slope grid does not roll off the line on its own (measured: glendale, no input, drift
+0.00 m). Freestyle and skills never set `raceMode`, so they are untouched.
+
+## 9.7 What was NOT done, and why
+
+* **No turnpod** — no prop exists in any of the 15 `racing.json` files. The out-of-lane rule is the
+  equivalent this game can judge, and that is what shipped.
+* **No 1 s / 2 s penalties** (NR/CTPA, Bigfoot/Trigger King are radio-control rulebooks).
+* **No re-run for anything a driver did**; no "double red = re-run"; **no disqualification for a
+  missed ramp**; **no RII shut-off of the PLAYER** for impeding (the AI's avoidance detour is the
+  answer to a parked player, and it is measured).
+* **Deferred, with the reasons in §7.3 C4–C6**: lane choice, byes, the fastest loser, and the
+  time-trial format. The 8-truck bracket is already a real Monster Jam arena format.
+* **Rolling backward out of the beam is not judged** as a red light: the grid is not a staging beam,
+  and on a slope a truck off the brakes rolls back by itself.
+* **`b.basePace` is anchored on the penalised time** (`finishHeat`: `b.basePace = playerTime`), so a
+  penalty in the player's heat makes every *simulated* heat in that bracket slightly slower. Left as
+  it is: the bracket's anchor is "what the player scored", and changing it is a balance decision, not
+  a rule.
+* **A full `tools/build_race_lanes.py build` is NOT byte-stable for 10 of the 15 layouts** — those
+  files carry hand-measured values the tool's spec table is behind on (houston's
+  `ai.cornerGScale` 0.52 with its own note, the verify `minClearanceM`/`minCrushCarM`/`minLowPropM`
+  blocks, three `startLine.note`s). The build was therefore run for the jump lists and **only the
+  `jumps` key** was spliced into the shipped files; the geometry of all 15 is byte-identical
+  (proved by stripping `jumps` and diffing the rest, `check_geometry.py`), `index.json` is unchanged.
+  A later re-author should reconcile the drift.
+
+## 9.8 Verification, with the numbers
+
+| check | result |
+|---|---|
+| the tree, per state (15 layouts) | 1.98–2.81 s total; `phase` stays `'grid'` until green; `game.phase` `'countdown'` → `'running'` at green |
+| red light, flat grid (houston) | foul at 1.775 s (0.37 s into `staged`), `playerTime null`, `winner 'ai'`, AI still got 16.375 s |
+| no false red light, slope grid (glendale) | settle 1.13 m vs 1.697 m relief → **no foul**; throttle on the second yellow → foul at 1.658 s |
+| no false red light, all 15 layouts | **0 fouls** (settle 0.03–1.13 m) |
+| reaction displayed | `RT 0.192 / OPP RT 0.333 / HOLESHOT`; late: `RT 0.633 / OPP RT 0.333 / OFF THE LINE +0.30` |
+| AI hold per rating | 0.144–0.197 s over the 15 layouts; reaction 0.275–0.425 s |
+| missed ramp, clean lap | 0 penalties, raw = official = 3.267 s (houston, scripted lap) |
+| missed ramp, around one | exactly +5.0 s (raw 3.267 → official 8.267), HUD `8.27` / `3.27 +5` |
+| missed ramp, around both | +10.0 s |
+| front-tyre boundary | 1.50 m off → 2.859 m → no penalty; 1.65 m off → 3.009 m → penalty |
+| once per ramp per lap | nashville 2 laps, 3 penalties over 65–250 m (+15 s) |
+| out of lane | 4.9 m off → none; 6.5 m → +5.0; 8.0 m → one only |
+| the 15-layout audit | 0 penalties for the AI on every layout; worst offset 4.76 m |
+| bracket | penalised time recorded (`timeB 13.267`), player advances, full bracket plays to a champion |
+| AI laps (official / its own lap) | houston 16.225 → 16.375 / **16.225**; allegiant 17.033 → 17.150 / 16.967; indy 44.517 → 44.600 / 44.433 (0 respawns, 0 penalties) |
+| freestyle | 3-2-1 countdown 3.0 → `running` at 3.0 s, untouched; skills untouched; net countdown preserved |
+| `npx tsc --noEmit -p tsconfig.json` | passes |
+| race-step cost (600 steps, medians of 5) | before 0.278 / 0.279 / 0.422 ms, after 0.239 / 0.298 / 0.335 ms (houston/allegiant/indy) — inside the run-to-run spread of ±0.05 |
+| guidance draw calls | 4 → 5 on the 7 ramp layouts, 4 → 4 on the other 8; +68/+92 tris |
+
+An honest wart, same class as §4.5's: **indy with the player parked ON the grid** (the oval
+collinearity stress case, not a real heat) now books the AI a **genuine** out-of-lane 5 s — the
+parked truck shoves it 5+ m off its lane for over half a second. Before this pass that same heat read
+52.858 s with 2 respawns; it now reads 63.875 s with 0 respawns and one penalty.
+
