@@ -58,6 +58,19 @@ export const HEAT_TIMEOUT = 150;
 export const HEAT_GRACE = 25;
 /** How long the FINISH banner stays up before the bracket overlay opens (s of sim time). */
 export const FINISH_HOLD = 2.6;
+/**
+ * How far (m) SHORT of its own finish line a re-spotted AI is put back on its lane.
+ *
+ * `runners[1].s` SATURATES at `lane.length` as soon as the truck is past the end of its lane, and
+ * both re-spot branches in `aiSafety()` teleport to `pointAt(lane.path, s)` — so a truck that has
+ * run past its finish line is dropped EXACTLY ON the lane's finish point (`laneFinish()`). That is
+ * the one place on the course where its time can no longer be earned: the finish test is a
+ * CROSSING of the plane, and a truck placed on it never crosses it again. Measured on
+ * houston-26-fall-racing: the lane's last waypoint is (36, 7.73), and a truck re-spotted there sat
+ * on the line with `aiTime` null for the rest of the heat. Pull the re-spot back by this much so
+ * it comes back ON its lane a truck-length before the line and drives over it like any other lap.
+ */
+export const AI_RESPOT_BEHIND_LINE = 4.0;
 /** Grid: how far (m) the trucks are wound back from the start line. */
 const GRID_SETBACK = 0.0;
 /** How flat the dirt under a truck has to be for a grid slot to be usable (m of relief).
@@ -1875,9 +1888,22 @@ export class Race {
     try { this.aiTel = ai.telemetry(); } catch { this.aiTel = null; }
     const pose = this.poseOf(ai, this.aiTel);
     this.aiPoseNow = pose;
-    // the AI has crossed the line: brake to a stop on its lane instead of driving off into the
-    // arena furniture (it would otherwise follow the lane's last tangent for ever)
-    if (this.aiTime !== null) {
+    // THE HEAT IS OVER — brake to a stop on the lane instead of driving off into the arena
+    // furniture (the driver would otherwise follow the lane's last tangent for ever).
+    //
+    // There are TWO ways a heat ends and they are the same from here on:
+    //   - the AI has crossed the line (aiTime !== null), or
+    //   - the heat was CALLED while it was still out there: the player's time plus HEAT_GRACE,
+    //     or HEAT_TIMEOUT, which lands in phase 'done' with aiTime still null (a DNF).
+    // Both get the SAME posture: the AI truck brakes where it stands, on its own lane, and the
+    // driver is never handed the pedals again. Nothing in the race may move that truck after the
+    // flag — no re-spot (aiSafety() returns at its first line once a time is in and is not called
+    // at all in 'done'), no snap to the finish point, and no grid until the round really advances.
+    // The unfinished case is spelled out here because `syncRunner()` only runs while the heat is
+    // LIVE: `runners[1].s` is frozen at the value it had when the heat ended, so a driver aiming
+    // at `s + look` would be aiming at a stale point on the lane, and the result screen's aiFrac
+    // would follow the truck away from the value the heat was scored on.
+    if (this.aiTime !== null || this.phase === 'done') {
       const v = Math.abs(pose.speed);
       if (v > 1.2) ai.drive(0, 0, 1, 0);
       else ai.drive(0, 0, 1, 1);
@@ -2790,6 +2816,20 @@ export class Race {
     };
   }
 
+  /**
+   * THE ARC DISTANCE A RE-SPOTTED AI COMES BACK AT: its own progress, never ON the finish point.
+   *
+   * `runners[1].s` saturates at the lane's length once the truck is past the END of its lane, and
+   * both re-spot branches used to teleport to `pointAt(lane.path, s)` — i.e. exactly onto
+   * `laneFinish()`, where the finish plane can never be crossed again (the test is a CROSSING,
+   * not a position). Pull it back to at most AI_RESPOT_BEHIND_LINE short of the line, so the truck
+   * lands on its lane and has to drive the last few metres to earn its time like any other lap.
+   * Everywhere else on the lane this is exactly `runners[1].s` — nothing changes.
+   */
+  private respotS(laneLength: number): number {
+    return Math.min(this.runners[1].s, Math.max(0, laneLength - AI_RESPOT_BEHIND_LINE));
+  }
+
   /** Under-terrain safety net + upside-down re-spot for the AI truck. */
   private aiSafety(dt: number): void {
     const ai = this.ai;
@@ -2811,7 +2851,7 @@ export class Race {
     if (!Number.isFinite(y) || y < ground - 0.6 || y < -8) {
       // fell through / out of the world: back onto its lane at its current progress
       const lane = this.lanes[Math.min(1, this.lanes.length - 1)];
-      const p = pointAt(lane.path, this.runners[1].s);
+      const p = pointAt(lane.path, this.respotS(lane.length));
       const head = (Math.atan2(p.tx, p.tz) * 180) / Math.PI;
       this.teleport(ai, p.x, p.z, head);
       this.runners[1].respots++;
@@ -2824,7 +2864,7 @@ export class Race {
       this.aiInvertedT += dt;
       if (this.aiInvertedT >= AI_RESpotAfter) {
         const lane = this.lanes[Math.min(1, this.lanes.length - 1)];
-        const p = pointAt(lane.path, this.runners[1].s);
+        const p = pointAt(lane.path, this.respotS(lane.length));
         const head = (Math.atan2(p.tx, p.tz) * 180) / Math.PI;
         this.teleport(ai, p.x, p.z, head);
         this.aiDriver?.reset();
