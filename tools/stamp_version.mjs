@@ -6,7 +6,12 @@
  * always the truth about the working tree that produced the bundle:
  *
  *   version      package.json's major.minor + the BUILD NUMBER as the patch, so it changes on
- *                every commit with nothing to remember (1.0.0 -> 1.0.165 -> 1.0.166 ...).
+ *                every commit with nothing to remember (1.1.0 -> 1.1.173 -> 1.1.174 ...).
+ *                THE RELEASE POLICY (user, Dec 2026, standard semver): "large additions or feature
+ *                adds" bump the MINOR — `npm run bump:feature` (tools/bump_version.mjs) — a rewrite
+ *                bumps the MAJOR (`npm run bump:major`), and a plain bug fix needs NOTHING because
+ *                the patch is the commit count and moves by itself. So a feature commit goes
+ *                1.1.<n> -> 1.2.<n>, a fix commit just goes 1.1.<n+1>.
  *   sha          git rev-parse HEAD (full 40 hex — the identity the update check compares)
  *   shaShort     the same, 7 chars (what the UI prints)
  *   builtAt      the commit's own date, ISO 8601 with its offset (git log -1 --format=%cI).
