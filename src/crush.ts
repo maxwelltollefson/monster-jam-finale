@@ -149,21 +149,31 @@ const CAR_LEN = 4.55, CAR_WID = 1.86, CAR_H = 1.24;
 // THE ONE HARD CONSTRAINT: THE TRUCK CAN ONLY BE STOPPED BY SOMETHING BELOW ITS BELLY.
 // The truck's tyres are suspension RAYS (no tyre bodies exist) and its lowest rigid box is the
 // belly plane 1.00 m above the dirt, so a wreck collider taller than that is a WALL the solver
-// answers by punting the truck. Measured on this build — wreck forced free+dynamic, 12 mph flank
-// hit, collider half-height set directly, 1/120 s steps:
+// answers by punting the truck. Measured, wreck forced free+dynamic, 12 mph flank hit, collider
+// half-height set directly, 1/120 s steps:
 //     half 0.05 (0.10 m tall) -> truck 12.0 -> 10.9 mph, no reversal, wreck 0.00 m
 //     half 0.15 (0.30 m)       -> 12.0 -> 10.0,   wreck 0.01 m
 //     half 0.20 (0.40 m)       -> 12.0 ->  9.6,   wreck 0.01 m
-//     half 0.26 (0.52 m)       -> 12.0 ->  6.4,   wreck 0.47 m at 3.1 m/s
 //     half 0.31 (0.62 m)       -> 12.0 ->  2.9,   wreck 0.57 m at 4.3 m/s
-//     half 0.42 (0.84 m)       -> truck reversed to -12.3 mph, wreck punted 6.3 m/s (11x the
-//                                 truck's own kinetic energy: the solver blew the step apart)
-// A wreck the truck's rigid body can lean on therefore has to stay UNDER the belly. That is why the
-// collider is capped at 0.40 m, and why the cap is not the thing to tune — the cap is right.
+//     half 0.42 (0.84 m)       -> truck reversed to -12.3 mph, wreck punted 6.3 m/s
+// RE-MEASURED WITH THE REACTION IMPULSE IN PLACE, because the user's "the tire goes through the car
+// body when it is not crushed yet" invited the obvious fix: let the collider BE the car and put the
+// tyre on its roof. It is worse than the slab. A wreck collider as tall as the car is no longer a
+// bounce — the truck's belly catches the box's side and the truck SOMERSAULTS over it. Throttled
+// climb onto an uncrushed 1.72 m sedan, throttle held 5 s, 1/120 s steps, collider top driven
+// through baseHy (the same path refreshCollider uses):
+//     top 1.72 m -> body up-vector ends at -0.96 (on its lid), min speed 0.04 mph, 4.4 s below upY 0.8
+//     top 0.80 m -> upY 0.01, 4.4 s on its side
+//     top 0.60 m -> upY -0.11 in 1 run of 3
+//     top 0.40 m -> upY 0.99, 30 mph away  (this build)
+// So the cap is right and the cap is not the thing to tune. What the user is seeing is the car not
+// folding under the truck: the tyres ride the 0.40 m plate and the 1.6 m car stands there intact
+// around them. The fix for THAT is the weight-crush below (SIT_*), which folds the car in ~0.4 s,
+// plus the friction (CAR_FRICTION) that was letting the tyres spin instead of climbing off it.
 //
-// But a 0.40 m box is a SPEED BUMP to the truck and nothing else: the tyre ray climbs over it,
-// the truck loses 1-7 mph and hops, and the box itself feels NOTHING (a ray contact puts force on
-// the truck only). That is why the last generation read as "cars are rocks": whatever mass a wreck
+// And the wreck is still NOT a speed bump: the tyre ray climbs over it, so the box itself feels
+// NOTHING from a ray contact (a ray contact puts force on the truck only). That is why the last
+// generation read as "cars are rocks": whatever mass a wreck
 // had, no solver contact could ever move it — measured 25 mph flank hit: wreck moved 0.13-0.23 m
 // while the truck rode over it. So the shove is applied here, in `impact()`: the wreck takes the
 // plastic two-body share mTruck/(mTruck+mWreck) of the closing speed AND THE TRUCK IS HANDED THE
@@ -180,9 +190,19 @@ const CAR_LEN = 4.55, CAR_WID = 1.86, CAR_H = 1.24;
 // on that hit against 2.0 m with the repeat switched off. Both are gone with the reaction (numbers
 // in the block inside impact()).
 const COL_HEIGHT_FRAC = 0.62;   // collider height = this fraction of the model height
-const COL_HEIGHT_MAX = 0.40;    // ...capped BELOW the tyre's widest point and the 1.00 m belly
-const CONVEX_RADIUS = 0.14;     // rounded edges -> the tyre rolls up the side instead of biting in
-const CAR_FRICTION = 0.55;      // wreck-vs-dirt mu: a shoved wreck skids a metre or three and stops
+const COL_HEIGHT_MAX = 0.40;    // ...capped BELOW the tyre's widest point and the 1.00 m belly (see above)
+const CONVEX_RADIUS = 0.14;     // rounded edges -> the tyre rolls up the shoulder instead of biting in
+// WRECK FRICTION IS TWO THINGS AT ONCE, because Jolt combines sqrt(tyre curve x body friction) for a
+// wheel contact and sqrt(f1 x f2) for a body contact. Measured with the wreck's body friction swept
+// (flat floor, 6 m/s shove + a throttled climb onto a wreck, `mu` = Jolt's own longitudinal lambda /
+// suspension lambda at the tyre):
+//   CAR_FRICTION   tyre mu on the wreck    wreck's own slide on the dirt
+//      0.55        0.57-0.64 (0.74x dirt)  decel 8.0 m/s2, 2.33 m
+//      0.80        0.63-0.75               decel 9.2 m/s2, 1.95 m
+//      0.95        0.68-0.82 (0.97x dirt)  decel 10.1 m/s2, 1.79 m
+// At 0.55 the tyres lit up at 4-5x slip the moment they were on a wreck ("the friction on the cars
+// are too low"); 0.95 puts the tyre back on its dirt grip and costs the wreck 0.5 m of slide.
+const CAR_FRICTION = 0.95;      // wreck-vs-dirt mu (and, through Jolt's sqrt combine, the tyre's mu on it)
 const CAR_RESTITUTION = 0.0;    // a wreck contact must never add energy back
 const CAR_LINEAR_DAMPING = 0.12;  // was 0.55: the dirt's friction stops a wreck, not the damper
 const CAR_ANGULAR_DAMPING = 0.45; // was 1.10: a punted car has to be able to roll and tumble
@@ -232,13 +252,32 @@ const FOLD_RATE = 0.95;         // crush per second while the truck's weight is 
 const LAND_DV = 1.1;            // m/s of downward truck speed in one step = the truck is coming down
 const LAND_K = 0.16;            // crush per m/s of landing speed
 const LAND_MAX = 0.30;          // most one landing step can add
-// A truck STANDING on a wreck (crawled up it and stopped) crushes it under its weight — 5.4 t on
-// 0.4 m2 of roof is not something a car holds up. "Standing on it" = the wreck's box is under the
-// truck's body and the truck's origin is ~1.8 m above the wreck's own footprint instead of the
-// 1.4 m it rides at on flat dirt.
-const SIT_SPEED = 0.9;          // m/s: below this the truck is parked on it, not driving over it
+// THE TRUCK'S WEIGHT ON A WRECK CAVES IT IN — and this is what closes the user's "the tire goes
+// through the car body when it is not crushed yet". The collider has to stay under the truck's
+// 1.00 m belly (see the cap note at the top), so the tyres ride a 0.40 m plate whatever the car's
+// height is: the only way the tyre is not left buried in an INTACT 1.6 m car is for the car to
+// fold as soon as the truck's weight is on it. Measured, uncrushed 2.4 t sedan, throttle held from
+// a standstill behind it: the tyres are on the wreck 1.25-1.60 s and the wreck's crush used to sit
+// at 0.11-0.19 for the whole crossing (a 12 mph hit dented once, then nothing: DENT only fires on a
+// FRESH blow and FOLD_AT needs 0.38), so the car stood there intact around the tyres and the truck
+// spun at 4-5x slip for 1.5 s and rolled itself over in 1 run of 2. With the gate at 4.5 m/s and
+// 1.2/s the wreck is flat (crush 0.55) 0.4 s after the tyres touch it: the same runs end with the
+// truck UPRIGHT (body up-vector 0.99/0.93), 5-11 mph at the lowest and 34-37 mph away, and the mean
+// penetration of the tyre into the car's body over a pass falls from 1.14 m to 0.35 m.
+// "On it" is unchanged: the wreck's box is under the truck's body and the truck's origin is more
+// than 1.55 m above the wreck's own footprint (it rides at 1.39 m on flat dirt, 1.79 m on a 0.40 m
+// plate). Only the speed gate moved: 0.9 m/s (a truck that had stopped) -> 4.5 m/s (any truck whose
+// tyres are on the car).
+const SIT_SPEED = 4.5;          // m/s: above this the truck is flying over the wreck, not on it
 const SIT_HEIGHT = 1.55;        // m of truck origin above the wreck's footprint
-const SIT_RATE = 0.55;          // crush per second while the truck stands on it
+const SIT_RATE = 1.2;           // crush per second while the truck's tyres are on the wreck
+// The truck is STANDING ON a wreck (its tyres are on the collider's top face) when its origin is a
+// ride height (1.39 m) above the box's top face. Beside a wreck the origin is at boxTop + 1.39 - h,
+// so the two are h apart and 1.20 m splits them for any box at least 0.25 m tall. Boxes flatter than
+// that (a fully crushed wreck) are never treated as stood-on — a flat plate has to keep shoving the
+// truck the way it always did.
+const ON_TOP_RIDE = 1.20;
+const ON_TOP_MIN_HY = 0.175;    // 0.35 m tall box: below this the height test cannot tell on/off
 // ...and a wreck that is itself slammed (into the dirt, or into another wreck) takes damage too.
 // Only a genuinely violent slam: the 3-7 m/s the wreck itself takes from the blow above is not a
 // slam (that would dent the car twice for one hit — measured: a 12 mph shove read 0.55, i.e. flat,
@@ -836,7 +875,8 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
    * box's leading edge stubs into the dirt and dies inside a metre.
    * Returns the crush this blow is worth (0 when the truck is only rolling into it).
    */
-  const impact = (car: CrushCar, vn: number, nx: number, nz: number, vx: number, vz: number): number => {
+  const impact = (car: CrushCar, vn: number, nx: number, nz: number, vx: number, vz: number,
+    onTop: boolean): number => {
     if (!(vn > TUNE.hitMin) || car.hitCool > 0) return 0;
     const share = TRUCK_MASS / (TRUCK_MASS + Math.max(1, car.mass));
     const want = vn * share;                         // the wreck's plastic share of the closing speed
@@ -875,9 +915,18 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
       // flank and tipping the car, not momentum the two bodies exchange. Applied through the truck's
       // centre of mass (Jolt's one-argument AddImpulse) so a hit costs speed, not a pitch kick.
       // `hitReact` is the probe knob (1 = the whole reaction, 0 = the old weightless behaviour).
+      //
+      // ...EXCEPT WHEN THE TRUCK IS STANDING ON THE WRECK. The contact test is 2D, so a truck whose
+      // tyres are already up on the wreck's plate still "closes" on its near face at full speed and
+      // gets the bumper blow's reaction every HIT_COOLDOWN — a phantom head-on hit with a car it is
+      // sitting on. That is the user's "I often get stuck on top of them": measured on the 0.40 m
+      // slab, a throttled crawl over a parked 2.4 t sedan fell from 7.4 to 4.6, then 3.6, then 2.0
+      // mph in 0.18 s steps (HIT_COOLDOWN) with the tyres at 4-5x slip and the wreck stationary —
+      // 1.5 s of that, and in 1 run of 2 the truck rolled itself onto its side. The WRECK is still
+      // shoved exactly as before; only the truck's share is withheld while it is standing on it.
       const tb = playerTruckBody();
       const react = Number.isFinite(TUNE.hitReact) ? Math.max(0, Math.min(1, TUNE.hitReact)) : 1;
-      if (tb && react > 0 && typeof tb.AddImpulse === 'function') {
+      if (!onTop && tb && react > 0 && typeof tb.AddImpulse === 'function') {
         bi.ActivateBody(tb.GetID());
         tb.AddImpulse(new Jolt.Vec3(-nx * deficit * car.mass * react, 0, -nz * deficit * car.mass * react));
       }
@@ -1180,7 +1229,10 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
     if (depth > 0) {
       const nx = HIT.nx, nz = HIT.nz;
       const vn = driveX * speedMps * nx + driveZ * speedMps * nz;      // closing speed on the normal
-      add = impact(car, vn, nx, nz, vx, vz);
+      // ...and the truck is standing ON this wreck (its tyres are on the box's top face) — the blow
+      // still shoves the wreck, but the truck does not pay for it (see the note inside impact()).
+      add = impact(car, vn, nx, nz, vx, vz,
+        car.hy > ON_TOP_MIN_HY && truckPos.y > bp.GetY() + car.hy + ON_TOP_RIDE);
     }
 
     // 2) THE TRUCK'S WEIGHT on it. Two ways it lands:
@@ -1192,9 +1244,9 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
     if (depth > 0) {
       if (truckVy < -TUNE.landDv) add = Math.max(add, Math.min(TUNE.landMax, -truckVy * TUNE.landK));
       if (car.crush >= TUNE.foldAt && speedMps > 0.6) add = Math.max(add, dt * TUNE.foldRate);
-      // ...and a truck that came to a stop ON the wreck caves it in under its own weight, so a
-      // gentle crawl up onto a car still ends with the car crushed instead of the truck perched on
-      // an intact roof.
+      // ...and a truck whose TYRES ARE ON THE WRECK caves it in under its own weight: this is what
+      // makes a car fold under a monster truck instead of carrying it, and it is why the truck is
+      // never stranded on an intact roof (see the numbers at SIT_SPEED).
       if (speedMps < TUNE.sitSpeed && truckPos.y - (bp.GetY() - car.hy) > TUNE.sitHeight) {
         add = Math.max(add, dt * TUNE.sitRate);
       }
