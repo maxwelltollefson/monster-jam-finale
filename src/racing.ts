@@ -524,11 +524,23 @@ export interface RaceLayout {
    */
   gridSlopeOk?: boolean;
   /**
-   * OPTIONAL PER-TRACK AI TUNING (racing.json `ai`): only `cornerGScale` is read today — a
-   * multiplier on the rating-scaled lateral budget the AI plans its corner speeds with. See
-   * Race.startBracket() for why Houston 26 Fall needs 0.8. Absent = the stock tuning.
+   * OPTIONAL PER-TRACK AI TUNING (racing.json `ai`): a multiplier on the rating-scaled lateral
+   * budget the AI plans its corner speeds with (`cornerGScale`) plus two of the driver's own
+   * jump-budget fields, for a lane whose ramps are not the shape the shipped defaults were
+   * measured on. Absent = the stock tuning. Every number here was measured on that track.
+   *
+   *   cornerGScale  Houston 26 Fall 0.52 (its 11.5 m west hairpin carries the level's rim whoop),
+   *                 World Finals 25 0.85, Albuquerque 0.80, Nashville 0.90 and Fargo 0.90 (both a
+   *                 11 m corner the truck cannot hold at the stock 0.66 g: Fargo ran 5.3 m wide
+   *                 and climbed a 3.18 m prop, Nashville 4.7 m wide).
+   *   crestG        the gentle-crest speed cap's margin (`AiTuning.crestG`).
+   *   maxJump       the longest flight the jump plan will aim for (`AiTuning.maxJump`).
+   *                 atlanta-2025 is the one lane that asks for both: 354 m with three 1.1-1.4 m
+   *                 MOUNDS (not table-tops), and at the shipped 0.50 / 5 m the plan arrives at each
+   *                 one at 7.7 m/s, the truck hits the toe, wheelies 55 deg up the face and crawls
+   *                 over the top at 3 m/s: 30.9 s. At 0.8 / 10 m it carries speed over them: 29.1 s.
    */
-  ai?: { cornerGScale?: number };
+  ai?: { cornerGScale?: number; crestG?: number; maxJump?: number };
 }
 
 /** A finish/checkpoint plane in the XZ plane: through (px,pz), travel normal (nx,nz). */
@@ -742,6 +754,8 @@ export function sanitizeLayout(raw: any, id: string): RaceLayout | null {
 
   const aiRaw = raw.ai && typeof raw.ai === 'object' ? raw.ai : null;
   const aiScale = aiRaw ? num(aiRaw.cornerGScale, NaN) : NaN;
+  const aiCrestG = aiRaw ? num(aiRaw.crestG, NaN) : NaN;
+  const aiMaxJump = aiRaw ? num(aiRaw.maxJump, NaN) : NaN;
   return {
     id: String(raw.id || id),
     lanes,
@@ -749,7 +763,15 @@ export function sanitizeLayout(raw: any, id: string): RaceLayout | null {
     finishLine,
     // kept through sanitising: without this the per-track AI block was dropped here and the race
     // never saw it (measured: aiTune().driver.cornerG stayed 6.5 with the file saying 0.8)
-    ...(Number.isFinite(aiScale) ? { ai: { cornerGScale: aiScale } } : {}),
+    ...(Number.isFinite(aiScale) || Number.isFinite(aiCrestG) || Number.isFinite(aiMaxJump)
+      ? {
+        ai: {
+          ...(Number.isFinite(aiScale) ? { cornerGScale: aiScale } : {}),
+          ...(Number.isFinite(aiCrestG) ? { crestG: aiCrestG } : {}),
+          ...(Number.isFinite(aiMaxJump) ? { maxJump: aiMaxJump } : {}),
+        },
+      }
+      : {}),
     lapLength,
     laps,
     source: String(raw.source || 'racing.json'),
@@ -1586,9 +1608,15 @@ export class Race {
     // it stops scrubbing the slide. Absent or 1.0 = the old behaviour, every other track unchanged.
     const aiScaleRaw = Number((this.layout as any)?.ai?.cornerGScale);
     const aiScale = Number.isFinite(aiScaleRaw) ? clamp(aiScaleRaw, 0.3, 1.5) : 1;
+    // ...AND PER-TRACK JUMP BUDGET (racing.json `ai.crestG` / `ai.maxJump`): the gentle-crest margin
+    // and the longest flight the jump plan will aim for. Absent = the stock tuning.
+    const aiCrestRaw = Number((this.layout as any)?.ai?.crestG);
+    const aiJumpRaw = Number((this.layout as any)?.ai?.maxJump);
     const tuning: Partial<AiTuning> = {
       maxSpeed: this.aiPaceOverride ?? pace.maxSpeed * laneBalance,
       cornerG: pace.cornerG * aiScale,
+      ...(Number.isFinite(aiCrestRaw) ? { crestG: clamp(aiCrestRaw, 0.1, 4) } : {}),
+      ...(Number.isFinite(aiJumpRaw) ? { maxJump: clamp(aiJumpRaw, 1, 60) } : {}),
       ...this.aiTuningOverride,            // probe overrides win
     };
     this.aiDriver = new AiDriver(

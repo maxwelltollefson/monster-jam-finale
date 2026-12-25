@@ -968,5 +968,9 @@
    }
   }
  },
- "laneMode": "oval: one closed loop, lane 1 shifted 4.2 m sideways and started half a lap round (opposite sides of the track), start line == finish line"
+ "laneMode": "oval: one closed loop, lane 1 shifted 4.2 m sideways and started half a lap round (opposite sides of the track), start line == finish line",
+ "ai": {
+   "cornerGScale": 0.9,
+   "note": "measured 2026-12-25: at the stock 6.5 m/s2 the truck is 2.9-4.7 m off its lane through every one of the lap's 11.9 m corners (7 corner entries over 2 m out) and laps in 29.42-29.99 s. 0.90x = 5.85 m/s2: 28.87-29.02 s, worst deviation 2.86 m against 4.71, min upY 0.87, 0 re-spawns."
+ }
 }

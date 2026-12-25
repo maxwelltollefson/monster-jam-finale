@@ -1508,5 +1508,10 @@
    1.0
   ],
   "note": "MIRROR: lane 1 is lane 0 reflected about the plane z = -129.30, z' = 2*-129.30 - z, with NOTHING reversed - the mirrored lane drives its own descent, its own corridor, its own hairpin and the mirrored jump fields on the other half of the floor, so the two lanes are the same length to the centimetre and the two trucks start on OPPOSITE sides of the bank (23.4 m apart). This plane is 1.00 m off the floor's OWN mirror symmetry plane, z = -128.30, which the heightmap scan measures: the exact mirror about that plane rides the level's mirror-ridge on the bank's west slope (a 1.00 m cross-slope across the truck's own wheel lines at (90.5, -114.6), the twin of the one the player's lane takes at (90.5, -141.0)) and rolled the AI onto its side on 2 of 3 audit runs, while this plane keeps the worst cross-slope on the AI's lap at 0.16 m. A reflection about any parallel plane is an isometry, so the lanes stay congruent."
+ },
+ "ai": {
+  "crestG": 1.5,
+  "maxJump": 20,
+  "note": "measured 2026-12-25: the jump budget that was measured for the arena table-tops also holds this lane's ramps 3 m/s below what the truck carries over them. crestG 1.5 / maxJump 20: 22.57-22.76 s against 24.71-24.73 (3 fresh + 3 same-page runs), worst deviation 2.96 m, min upY 0.69, 0 re-spawns."
  }
 }

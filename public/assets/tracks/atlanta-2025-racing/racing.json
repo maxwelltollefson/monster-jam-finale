@@ -1731,5 +1731,10 @@
   ],
   "note": "POINT symmetry: lane 1 is lane 0 rotated 180 deg about this point (the two start gates are at opposite ends of the strip and the finish beam is one plane across the middle)"
  },
- "laneMode": "mirror"
+ "laneMode": "mirror",
+ "ai": {
+  "crestG": 1.5,
+  "maxJump": 20,
+  "note": "measured 2026-12-25, fresh arena: 354 m with three 1.1-1.4 m MOUNDS (s 46-58, 126-136, 285-296). At the stock jump budget (crestG 0.50, maxJump 5) the plan brakes to 7.7 m/s at each foot, the truck hits the toe, wheelies 55 deg up the 0.53 grade face and crawls over the crest at 3 m/s, then re-accelerates from 4 m/s: 31.78 s, 4.22 m off its lane. crestG 1.5 / maxJump 20 lets it carry speed over them: 26.74 s, worst deviation 2.31 m, min upY 0.62, 0 re-spawns. (0.8/10 = 29.48 s, 1.2/16 = 27.89 s, 2.0/25 = 26.54 s but 7.0 m off-line, 1.5/30 = 32.0 s with upY -0.11.)"
+ }
 }

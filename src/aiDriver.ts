@@ -270,6 +270,22 @@ export interface AiTuning {
   tumbleUpY: number;
   /** m/s below which `tumbleUpY` does NOT apply (the truck is climbing, not launching). */
   pitchLiftMinSpeed: number;
+  /**
+   * THE TILT GATE DOES NOT APPLY TO A NOSE-DOWN DIVE ON LEVEL GROUND: |pitch| past this (rad,
+   * nose DOWN) on dirt whose grade is under `rampGrade` is a landing, not a launch.
+   *
+   * The gate is there to stop the throttle doing two things — launching the truck off a crest
+   * faster than the plan allows, and holding a wheelie. Neither is on when the nose is down on
+   * level dirt: that is a truck that has just landed nose-first, and the throttle is the remedy
+   * (the front wheels bite and the chassis comes back down). Held unconditionally the gate cut the
+   * pedals on exactly that truck. Measured on tacoma: landing off the table-top's crest at -36 deg,
+   * the gate held the throttle at ZERO for the whole 6 m of plateau, the truck coasted off the
+   * 1.16 m end ledge with no attitude control, dug its nose in at -73 deg, ended up pointing back
+   * down its own lane and lost 13 s in one run of three (57.8 s against its own 44.4 s, min upY
+   * 0.28). Nose-UP pitch still gates (a wheelie IS throttle), and so does any real slope — the
+   * ramp faces are what the gate was measured for. 0 disables the exemption.
+   */
+  divePitch: number;
   /** Total tilt past which the driver lifts REGARDLESS of speed: past 90 deg it is not climbing. */
   lidUpY: number;
   /**
@@ -422,6 +438,7 @@ export const AI_TUNING: AiTuning = {
   lineErrGain: 0.07,
   tumbleUpY: 0.85,
   pitchLiftMinSpeed: 1.5,
+  divePitch: 0.40,
   lidUpY: 0.15,
   tumbleMaxT: 1.2,
   tumbleRoll: 0.50,
@@ -1224,8 +1241,23 @@ export class AiDriver {
     const rollAbs = Number.isFinite(pose.roll) ? Math.abs(pose.roll as number) : 0;
     const lidGate = T.lidUpY !== 0 && pose.upY < T.lidUpY;                // past 90 deg, always
     const rollGate = T.tumbleRoll > 0 && rollAbs > T.tumbleRoll;          // on two wheels, always
+    // A NOSE-DOWN DIVE ON FLAT GROUND IS NOT A LAUNCH (AiTuning.divePitch): the tilt gate exists to
+    // keep the throttle from doing two things — launching the truck off a crest, and holding a
+    // wheelie — and neither of them is on when the nose is DOWN and the dirt under it is level. It
+    // was cutting the pedals on a truck that had just landed nose-first off a ramp: measured on
+    // tacoma, landing off the table-top's crest at -36 deg the gate held the throttle at ZERO for
+    // the whole 6 m of plateau, the truck coasted off the 1.16 m end ledge with no attitude
+    // control, dug its nose in at -73 deg, ended up pointing back down its own lane and lost 13 s
+    // (57.8 s against its own 44.4 s, min upY 0.28). The throttle is the remedy there: the front
+    // wheels bite and the chassis comes back down.
+    // Kept for a NOSE-UP pitch (a wheelie IS caused by throttle), and kept on any slope (|grade| >=
+    // rampGrade) — the ramp faces are exactly what the gate was measured for.
+    let diveNow = false;
+    if (T.divePitch > 0 && Number.isFinite(pose.pitch) && (pose.pitch as number) < -T.divePitch) {
+      diveNow = !M.grade || Math.abs(this.at(M.grade, sc, M)) < T.rampGrade;
+    }
     const tiltGate = !(Math.abs(pose.speed) < T.pitchLiftMinSpeed)        // pitched while MOVING
-      && T.tumbleUpY > 0 && pose.upY < T.tumbleUpY;
+      && T.tumbleUpY > 0 && pose.upY < T.tumbleUpY && !diveNow;
     const gate = lidGate || rollGate || tiltGate;
     // A LEANING TRUCK THAT HAS STOPPED IS NOT GOING OVER (see AiTuning.tumbleMaxT): the gate may
     // not hold the pedals at zero for ever, or a truck resting on its flank against a prop with

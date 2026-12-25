@@ -1583,5 +1583,10 @@
   "width": "startLine/finishLine `width` is the drawn span a->b in metres (a crossing plane built with half = width/2 therefore spans both lanes); `laneWidth` is one lane's width at the line"
  },
  "gates": {},
- "laneMode": "oval: one closed loop round the island. Lane 1 is the SAME loop rotated half a lap (opposite sides of the track, start line == finish line) and translated 6 m ALONG the two long N-S straights (shift [0,-6], a pure Z translation), so the lanes are COLLINEAR on those straights - lane 1 is 6 m further along the same line - and 6 m apart side by side on the two E-W legs. That is what the 11 m east corridor needs: it holds ONE lane (3.81 m of tyre envelope), not two (sunrise/nashville method)."
+ "laneMode": "oval: one closed loop round the island. Lane 1 is the SAME loop rotated half a lap (opposite sides of the track, start line == finish line) and translated 6 m ALONG the two long N-S straights (shift [0,-6], a pure Z translation), so the lanes are COLLINEAR on those straights - lane 1 is 6 m further along the same line - and 6 m apart side by side on the two E-W legs. That is what the 11 m east corridor needs: it holds ONE lane (3.81 m of tyre envelope), not two (sunrise/nashville method).",
+ "ai": {
+  "crestG": 1.5,
+  "maxJump": 20,
+  "note": "measured 2026-12-25: 571.8 m, and the stock jump budget costs it 2.3 s of a 47 s lap - the truck is held about 3 m/s below what it carries over this lane's ramps. crestG 1.5 / maxJump 20: 44.52 s against 46.87 (2 fresh + 2 same-page runs), worst deviation 3.70 m against 3.12, min upY 0.91, 0 re-spawns."
+ }
 }
