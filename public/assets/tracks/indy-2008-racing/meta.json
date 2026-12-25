@@ -1,0 +1,132 @@
+{
+ "id": "indy-2008-racing",
+ "name": "Indy 2008 Racing",
+ "sourceZip": "Indy2008Custom.zip",
+ "sourceLevel": "Indy2008Custom",
+ "importedAt": "2026-12-24T19:15:49",
+ "floorElevation": 40.0,
+ "cell": 0.5,
+ "cols": 148,
+ "rows": 278,
+ "bounds": {
+  "minX": -20.0,
+  "maxX": 53.5,
+  "minZ": -63.0,
+  "maxZ": 75.5
+ },
+ "spawn": {
+  "x": 8.0,
+  "y": 0.206,
+  "z": 6.0
+ },
+ "relief": {
+  "min": 0.0,
+  "max": 2.967
+ },
+ "terrainBlock": "levels/Indy2008Custom/main/MissionGroup/BaseAssets/items.level.json",
+ "squareSize": 0.125,
+ "maxHeight": 255.0,
+ "stadium": {
+  "cx": 16.75,
+  "cz": 6.25,
+  "a": 39.25,
+  "b": 71.75,
+  "n": 16,
+  "margin": 2.5,
+  "kind": "superellipse",
+  "generatedBy": "tools/import_track.py",
+  "note": "the arena builds this track's stadium from this block (src/stadium.ts): a superellipse that encloses the dirt footprint, with `margin` metres of apron between the dirt edge and the inner barrier."
+ },
+ "grid": {
+  "cell": 0.5,
+  "vertexBudget": 60000,
+  "cropSamples": [
+   1880,
+   2471,
+   1436,
+   2547
+  ],
+  "clamped": false
+ },
+ "footprintArea": 9216.2,
+ "counts": {
+  "props": 0,
+  "propModels": 0,
+  "vehicles": 36,
+  "decals": 308,
+  "decalTiles": 16
+ },
+ "report": {
+  "footprint": "816 of 882 ground-evidence points (decal nodes + vehicles + props on the floor), densest 8 m cluster",
+  "propsConverted": [
+   {
+    "model": "blankmap_backdrop",
+    "tris": 14100,
+    "sizeM": [
+     4776.013,
+     71.155,
+     4776.012
+    ],
+    "bytes": 401840
+   },
+   {
+    "model": "coolpoles",
+    "tris": 21020,
+    "sizeM": [
+     70.436,
+     4.012,
+     73.179
+    ],
+    "bytes": 1026136
+   },
+   {
+    "model": "indytrack",
+    "tris": 24624,
+    "sizeM": [
+     132.291,
+     2.932,
+     69.891
+    ],
+    "bytes": 851036
+   },
+   {
+    "model": "rcadomecol",
+    "tris": 1202,
+    "sizeM": [
+     175.104,
+     10.74,
+     121.724
+    ],
+    "bytes": 54660
+   }
+  ],
+  "propsFailed": [],
+  "art": [
+   {
+    "shape": "/levels/indy2008custom/art/assets/RCADome/RCADome.dae",
+    "status": "skipped: too large to convert",
+    "bytes": 174570221
+   },
+   {
+    "shape": "blankmap_backdrop",
+    "status": "level art (14100 tris, [4776.013, 71.155, 4776.012] m) - converted, not placed"
+   },
+   {
+    "shape": "coolpoles",
+    "status": "level art (21020 tris, [70.436, 4.012, 73.179] m) - converted, not placed"
+   },
+   {
+    "shape": "indytrack",
+    "status": "level art (24624 tris, [132.291, 2.932, 69.891] m) - converted, not placed"
+   },
+   {
+    "shape": "rcadomecol",
+    "status": "level art (1202 tris, [175.104, 10.74, 121.724] m) - converted, not placed"
+   }
+  ],
+  "decals": {
+   "ok": true,
+   "error": null
+  }
+ }
+}

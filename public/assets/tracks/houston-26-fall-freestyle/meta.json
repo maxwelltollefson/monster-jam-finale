@@ -1,0 +1,268 @@
+{
+ "id": "houston-26-fall-freestyle",
+ "name": "Houston 2026 Fall Freestyle",
+ "sourceZip": "Houston26Fall.zip",
+ "sourceLevel": "Houston26FallFS",
+ "importedAt": "2026-12-24T19:16:41",
+ "floorElevation": 40.0,
+ "cell": 0.625,
+ "cols": 249,
+ "rows": 188,
+ "bounds": {
+  "minX": -81.25,
+  "maxX": 73.75,
+  "minZ": -46.25,
+  "maxZ": 70.625
+ },
+ "spawn": {
+  "x": -3.75,
+  "y": 0.089,
+  "z": 13.125
+ },
+ "relief": {
+  "min": 0.0,
+  "max": 3.603
+ },
+ "terrainBlock": "levels/Houston26FallFS/main/MissionGroup/BaseAssets/items.level.json",
+ "squareSize": 0.125,
+ "maxHeight": 255.0,
+ "stadium": {
+  "cx": -3.75,
+  "cz": 12.188,
+  "a": 80.0,
+  "b": 60.938,
+  "n": 20,
+  "margin": 2.5,
+  "kind": "superellipse",
+  "generatedBy": "tools/import_track.py",
+  "note": "the arena builds this track's stadium from this block (src/stadium.ts): a superellipse that encloses the dirt footprint, with `margin` metres of apron between the dirt edge and the inner barrier."
+ },
+ "grid": {
+  "cell": 0.625,
+  "vertexBudget": 60000,
+  "cropSamples": [
+   1390,
+   2634,
+   1475,
+   2414
+  ],
+  "clamped": false
+ },
+ "footprintArea": 16980.2,
+ "counts": {
+  "props": 16,
+  "propModels": 14,
+  "vehicles": 4,
+  "decals": 469,
+  "decalTiles": 11
+ },
+ "report": {
+  "footprint": "1326 of 1388 ground-evidence points (decal nodes + vehicles + props on the floor), densest 8 m cluster",
+  "propsConverted": [
+   {
+    "model": "8packnew",
+    "tris": 24800,
+    "sizeM": [
+     3.76,
+     1.653,
+     2.156
+    ],
+    "bytes": 773656
+   },
+   {
+    "model": "blankmap_backdrop",
+    "tris": 14100,
+    "sizeM": [
+     4776.013,
+     71.155,
+     4776.012
+    ],
+    "bytes": 401848
+   },
+   {
+    "model": "bm_lightstand2025",
+    "tris": 19434,
+    "sizeM": [
+     0.471,
+     1.572,
+     1.294
+    ],
+    "bytes": 841128
+   },
+   {
+    "model": "bm_lightstand2025falsestart_l",
+    "tris": 30,
+    "sizeM": [
+     0.0,
+     0.154,
+     0.537
+    ],
+    "bytes": 5640
+   },
+   {
+    "model": "bm_lightstand2025falsestart_r",
+    "tris": 30,
+    "sizeM": [
+     0.0,
+     0.154,
+     0.537
+    ],
+    "bytes": 5640
+   },
+   {
+    "model": "bm_lightstand2025prestage_l",
+    "tris": 10,
+    "sizeM": [
+     0.0,
+     0.154,
+     0.154
+    ],
+    "bytes": 3484
+   },
+   {
+    "model": "bm_lightstand2025prestage_r",
+    "tris": 10,
+    "sizeM": [
+     0.0,
+     0.154,
+     0.154
+    ],
+    "bytes": 3484
+   },
+   {
+    "model": "bm_lightstand2025redpassive",
+    "tris": 10,
+    "sizeM": [
+     0.0,
+     0.154,
+     0.154
+    ],
+    "bytes": 3488
+   },
+   {
+    "model": "bm_lightstand2025stage_l",
+    "tris": 10,
+    "sizeM": [
+     0.0,
+     0.154,
+     0.154
+    ],
+    "bytes": 3484
+   },
+   {
+    "model": "bm_lightstand2025stage_r",
+    "tris": 10,
+    "sizeM": [
+     0.0,
+     0.154,
+     0.154
+    ],
+    "bytes": 3480
+   },
+   {
+    "model": "bm_lightstand2025start_l",
+    "tris": 30,
+    "sizeM": [
+     0.0,
+     0.154,
+     0.537
+    ],
+    "bytes": 5636
+   },
+   {
+    "model": "bm_lightstand2025start_r",
+    "tris": 30,
+    "sizeM": [
+     0.0,
+     0.154,
+     0.537
+    ],
+    "bytes": 5636
+   },
+   {
+    "model": "morgan_morgan",
+    "tris": 48,
+    "sizeM": [
+     2.015,
+     1.483,
+     0.11
+    ],
+    "bytes": 2808
+   },
+   {
+    "model": "stadiumcol",
+    "tris": 1651,
+    "sizeM": [
+     235.271,
+     11.304,
+     137.024
+    ],
+    "bytes": 149548
+   },
+   {
+    "model": "trenchbox",
+    "tris": 2468,
+    "sizeM": [
+     7.15,
+     3.15,
+     2.603
+    ],
+    "bytes": 152484
+   },
+   {
+    "model": "trenchboxramps",
+    "tris": 1472,
+    "sizeM": [
+     3.268,
+     1.796,
+     1.671
+    ],
+    "bytes": 107256
+   }
+  ],
+  "propsFailed": [],
+  "art": [
+   {
+    "shape": "levels/Houston26Fall/art/assets/ReliantStadium/ReliantStadium.dae",
+    "status": "skipped: too large to convert",
+    "bytes": 297212372
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_1.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_9.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_0.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_1.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_9.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_0.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "blankmap_backdrop",
+    "status": "level art (14100 tris, [4776.013, 71.155, 4776.012] m) - converted, not placed"
+   },
+   {
+    "shape": "stadiumcol",
+    "status": "level art (1651 tris, [235.271, 11.304, 137.024] m) - converted, not placed"
+   }
+  ],
+  "decals": {
+   "ok": true,
+   "error": null
+  }
+ }
+}

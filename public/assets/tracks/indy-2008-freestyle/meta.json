@@ -1,0 +1,127 @@
+{
+ "id": "indy-2008-freestyle",
+ "name": "Indy 2008 Freestyle",
+ "sourceZip": "Indy2008Custom.zip",
+ "sourceLevel": "Indy2008CustomFS",
+ "importedAt": "2026-12-24T19:16:00",
+ "floorElevation": 40.0,
+ "cell": 0.5,
+ "cols": 150,
+ "rows": 278,
+ "bounds": {
+  "minX": -20.0,
+  "maxX": 54.5,
+  "minZ": -63.0,
+  "maxZ": 75.5
+ },
+ "spawn": {
+  "x": 25.5,
+  "y": 0.202,
+  "z": 7.5
+ },
+ "relief": {
+  "min": 0.0,
+  "max": 2.967
+ },
+ "terrainBlock": "levels/Indy2008CustomFS/main/MissionGroup/BaseAssets/items.level.json",
+ "squareSize": 0.125,
+ "maxHeight": 255.0,
+ "stadium": {
+  "cx": 17.25,
+  "cz": 6.25,
+  "a": 39.75,
+  "b": 71.75,
+  "n": 16,
+  "margin": 2.5,
+  "kind": "superellipse",
+  "generatedBy": "tools/import_track.py",
+  "note": "the arena builds this track's stadium from this block (src/stadium.ts): a superellipse that encloses the dirt footprint, with `margin` metres of apron between the dirt edge and the inner barrier."
+ },
+ "grid": {
+  "cell": 0.5,
+  "vertexBudget": 60000,
+  "cropSamples": [
+   1880,
+   2479,
+   1436,
+   2547
+  ],
+  "clamped": false
+ },
+ "footprintArea": 9354.9,
+ "counts": {
+  "props": 0,
+  "propModels": 0,
+  "vehicles": 39,
+  "decals": 410,
+  "decalTiles": 17
+ },
+ "report": {
+  "footprint": "1129 of 1180 ground-evidence points (decal nodes + vehicles + props on the floor), densest 8 m cluster",
+  "propsConverted": [
+   {
+    "model": "blankmap_backdrop",
+    "tris": 14100,
+    "sizeM": [
+     4776.013,
+     71.155,
+     4776.012
+    ],
+    "bytes": 401844
+   },
+   {
+    "model": "indytrack",
+    "tris": 24624,
+    "sizeM": [
+     132.291,
+     2.932,
+     69.891
+    ],
+    "bytes": 851036
+   },
+   {
+    "model": "rcadomecol",
+    "tris": 1202,
+    "sizeM": [
+     175.104,
+     10.74,
+     121.724
+    ],
+    "bytes": 54660
+   }
+  ],
+  "propsFailed": [
+   {
+    "model": "rcapolesfs",
+    "error": "RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
+   }
+  ],
+  "art": [
+   {
+    "shape": "/levels/Indy2008CustomFS/art/assets/RCADome/RCADome.dae",
+    "status": "skipped: too large to convert",
+    "bytes": 174570221
+   },
+   {
+    "shape": "blankmap_backdrop",
+    "status": "level art (14100 tris, [4776.013, 71.155, 4776.012] m) - converted, not placed"
+   },
+   {
+    "shape": "indytrack",
+    "status": "level art (24624 tris, [132.291, 2.932, 69.891] m) - converted, not placed"
+   },
+   {
+    "shape": "rcadomecol",
+    "status": "level art (1202 tris, [175.104, 10.74, 121.724] m) - converted, not placed"
+   },
+   {
+    "shape": "rcapolesfs",
+    "status": "conversion failed: RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
+   }
+  ],
+  "decals": {
+   "ok": true,
+   "error": null
+  }
+ }
+}

@@ -1,0 +1,1726 @@
+{
+ "frame": "beamng_xyz_zup -> three_xyz_yup: (x, z, -y)",
+ "floorElevation": 40.0,
+ "floorSource": "cli --floor",
+ "yawConvention": "Torque rotationMatrix is row-major; row0 = world image of local +X (the long axis of the MJTrackPropPack meshes). yawDeg = degrees(atan2(row0.y, row0.x)) in BeamNG XY, which equals three.js rotation.y under the (x, z, -y) mapping (positive yaw turns +X toward BeamNG +Y = three -Z). Missing/identity matrix -> 0.",
+ "source": {
+  "zip": "Indy2008Custom.zip",
+  "level": "Indy2008Custom",
+  "groupPrefix": "levels/Indy2008Custom/main/MissionGroup/"
+ },
+ "count": 36,
+ "byModel": {
+  "simple_traffic": 30,
+  "CookiesCrushCars": 6
+ },
+ "heroCount": 0,
+ "vehicles": [
+  {
+   "pos": [
+    17.0239,
+    1.4291,
+    29.6037
+   ],
+   "yawDeg": -89.99,
+   "model": "simple_traffic",
+   "color": [
+    0.528,
+    0.143,
+    0.143
+   ],
+   "idx": 0,
+   "name": "clone",
+   "hero": false,
+   "variant": "etk800_sedan",
+   "palette": [
+    [
+     0.83,
+     0.83,
+     0.83
+    ],
+    [
+     0.83,
+     0.83,
+     0.83
+    ]
+   ],
+   "colorSrgb": [
+    0.7535,
+    0.4141,
+    0.4141
+   ],
+   "colorRaw": [
+    0.528,
+    0.143,
+    0.143,
+    2.0
+   ],
+   "forward": [
+    0.0002,
+    -1.0,
+    0.0097
+   ]
+  },
+  {
+   "pos": [
+    36.3382,
+    0.3959,
+    24.3806
+   ],
+   "yawDeg": -90.0,
+   "model": "simple_traffic",
+   "color": [
+    0.06,
+    0.186,
+    0.36
+   ],
+   "idx": 1,
+   "name": "clone0",
+   "hero": false,
+   "variant": "legran_body_sedan",
+   "palette": [
+    [
+     0.66,
+     0.59,
+     0.53
+    ],
+    [
+     0.66,
+     0.59,
+     0.53
+    ]
+   ],
+   "colorSrgb": [
+    0.2717,
+    0.4685,
+    0.6343
+   ],
+   "colorRaw": [
+    0.06,
+    0.186,
+    0.36,
+    0.0
+   ],
+   "forward": [
+    0.0,
+    -1.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    36.3492,
+    0.3959,
+    22.6741
+   ],
+   "yawDeg": -90.0,
+   "model": "simple_traffic",
+   "color": [
+    0.06,
+    0.186,
+    0.36
+   ],
+   "idx": 2,
+   "name": "clone01",
+   "hero": false,
+   "variant": "legran_body_sedan",
+   "palette": [
+    [
+     0.66,
+     0.59,
+     0.53
+    ],
+    [
+     0.66,
+     0.59,
+     0.53
+    ]
+   ],
+   "colorSrgb": [
+    0.2717,
+    0.4685,
+    0.6343
+   ],
+   "colorRaw": [
+    0.06,
+    0.186,
+    0.36,
+    0.0
+   ],
+   "forward": [
+    0.0,
+    -1.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    39.4067,
+    0.3965,
+    22.8664
+   ],
+   "yawDeg": -180.0,
+   "model": "simple_traffic",
+   "color": [
+    0.06,
+    0.186,
+    0.36
+   ],
+   "idx": 3,
+   "name": "clone011",
+   "hero": false,
+   "variant": "legran_body_sedan",
+   "palette": [
+    [
+     0.66,
+     0.59,
+     0.53
+    ],
+    [
+     0.66,
+     0.59,
+     0.53
+    ]
+   ],
+   "colorSrgb": [
+    0.2717,
+    0.4685,
+    0.6343
+   ],
+   "colorRaw": [
+    0.06,
+    0.186,
+    0.36,
+    0.0
+   ],
+   "forward": [
+    -1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    36.3401,
+    0.3961,
+    20.9627
+   ],
+   "yawDeg": -90.0,
+   "model": "simple_traffic",
+   "color": [
+    0.06,
+    0.186,
+    0.36
+   ],
+   "idx": 4,
+   "name": "clone012",
+   "hero": false,
+   "variant": "legran_body_sedan",
+   "palette": [
+    [
+     0.66,
+     0.59,
+     0.53
+    ],
+    [
+     0.66,
+     0.59,
+     0.53
+    ]
+   ],
+   "colorSrgb": [
+    0.2717,
+    0.4685,
+    0.6343
+   ],
+   "colorRaw": [
+    0.06,
+    0.186,
+    0.36,
+    0.0
+   ],
+   "forward": [
+    0.0,
+    -1.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    -2.6243,
+    0.3676,
+    -11.6113
+   ],
+   "yawDeg": 90.0,
+   "model": "simple_traffic",
+   "color": [
+    0.06,
+    0.186,
+    0.36
+   ],
+   "idx": 5,
+   "name": "clone0121",
+   "hero": false,
+   "variant": "legran_body_sedan",
+   "palette": [
+    [
+     0.66,
+     0.59,
+     0.53
+    ],
+    [
+     0.66,
+     0.59,
+     0.53
+    ]
+   ],
+   "colorSrgb": [
+    0.2717,
+    0.4685,
+    0.6343
+   ],
+   "colorRaw": [
+    0.06,
+    0.186,
+    0.36,
+    0.0
+   ],
+   "forward": [
+    0.0,
+    1.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    -2.6361,
+    0.4012,
+    -9.9207
+   ],
+   "yawDeg": 90.0,
+   "model": "simple_traffic",
+   "color": [
+    0.06,
+    0.186,
+    0.36
+   ],
+   "idx": 6,
+   "name": "clone013",
+   "hero": false,
+   "variant": "legran_body_sedan",
+   "palette": [
+    [
+     0.66,
+     0.59,
+     0.53
+    ],
+    [
+     0.66,
+     0.59,
+     0.53
+    ]
+   ],
+   "colorSrgb": [
+    0.2717,
+    0.4685,
+    0.6343
+   ],
+   "colorRaw": [
+    0.06,
+    0.186,
+    0.36,
+    0.0
+   ],
+   "forward": [
+    0.0,
+    1.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    -2.6243,
+    0.4105,
+    -8.2254
+   ],
+   "yawDeg": 90.0,
+   "model": "simple_traffic",
+   "color": [
+    0.06,
+    0.186,
+    0.36
+   ],
+   "idx": 7,
+   "name": "clone02",
+   "hero": false,
+   "variant": "legran_body_sedan",
+   "palette": [
+    [
+     0.66,
+     0.59,
+     0.53
+    ],
+    [
+     0.66,
+     0.59,
+     0.53
+    ]
+   ],
+   "colorSrgb": [
+    0.2717,
+    0.4685,
+    0.6343
+   ],
+   "colorRaw": [
+    0.06,
+    0.186,
+    0.36,
+    0.0
+   ],
+   "forward": [
+    0.0,
+    1.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    -5.6977,
+    0.4577,
+    -10.0794
+   ],
+   "yawDeg": 0.0,
+   "model": "simple_traffic",
+   "color": [
+    0.06,
+    0.186,
+    0.36
+   ],
+   "idx": 8,
+   "name": "clone0111",
+   "hero": false,
+   "variant": "legran_body_sedan",
+   "palette": [
+    [
+     0.66,
+     0.59,
+     0.53
+    ],
+    [
+     0.66,
+     0.59,
+     0.53
+    ]
+   ],
+   "colorSrgb": [
+    0.2717,
+    0.4685,
+    0.6343
+   ],
+   "colorRaw": [
+    0.06,
+    0.186,
+    0.36,
+    0.0
+   ],
+   "forward": [
+    1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    22.1366,
+    1.0453,
+    -20.4929
+   ],
+   "yawDeg": 90.0,
+   "model": "simple_traffic",
+   "color": [
+    0.899,
+    0.694,
+    0.04
+   ],
+   "idx": 9,
+   "name": "clone3",
+   "hero": false,
+   "variant": "van_fixed",
+   "palette": [
+    [
+     0.83,
+     0.83,
+     0.83
+    ],
+    [
+     0.83,
+     0.83,
+     0.83
+    ]
+   ],
+   "colorSrgb": [
+    0.9542,
+    0.8511,
+    0.2209
+   ],
+   "colorRaw": [
+    0.899,
+    0.694,
+    0.04,
+    0.0
+   ],
+   "forward": [
+    0.0,
+    1.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    21.4527,
+    1.561,
+    -18.6013
+   ],
+   "yawDeg": 90.0,
+   "model": "simple_traffic",
+   "color": [
+    0.899,
+    0.694,
+    0.04
+   ],
+   "idx": 10,
+   "name": "clone0131",
+   "hero": false,
+   "variant": "legran_body_sedan",
+   "palette": [
+    [
+     0.66,
+     0.59,
+     0.53
+    ],
+    [
+     0.66,
+     0.59,
+     0.53
+    ]
+   ],
+   "colorSrgb": [
+    0.9542,
+    0.8511,
+    0.2209
+   ],
+   "colorRaw": [
+    0.899,
+    0.694,
+    0.04,
+    0.0
+   ],
+   "forward": [
+    0.0,
+    1.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    21.4427,
+    1.3136,
+    -22.3197
+   ],
+   "yawDeg": 90.0,
+   "model": "simple_traffic",
+   "color": [
+    0.899,
+    0.694,
+    0.04
+   ],
+   "idx": 11,
+   "name": "clone01311",
+   "hero": false,
+   "variant": "legran_body_sedan",
+   "palette": [
+    [
+     0.66,
+     0.59,
+     0.53
+    ],
+    [
+     0.66,
+     0.59,
+     0.53
+    ]
+   ],
+   "colorSrgb": [
+    0.9542,
+    0.8511,
+    0.2209
+   ],
+   "colorRaw": [
+    0.899,
+    0.694,
+    0.04,
+    0.0
+   ],
+   "forward": [
+    0.0,
+    1.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    25.6298,
+    0.5347,
+    -18.2489
+   ],
+   "yawDeg": -24.78,
+   "model": "simple_traffic",
+   "color": [
+    0.899,
+    0.694,
+    0.04
+   ],
+   "idx": 12,
+   "name": "clone01312",
+   "hero": false,
+   "variant": "legran_body_sedan",
+   "palette": [
+    [
+     0.66,
+     0.59,
+     0.53
+    ],
+    [
+     0.66,
+     0.59,
+     0.53
+    ]
+   ],
+   "colorSrgb": [
+    0.9542,
+    0.8511,
+    0.2209
+   ],
+   "colorRaw": [
+    0.899,
+    0.694,
+    0.04,
+    0.0
+   ],
+   "forward": [
+    0.9079,
+    -0.4191,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    25.6147,
+    0.6299,
+    -22.4865
+   ],
+   "yawDeg": -155.37,
+   "model": "simple_traffic",
+   "color": [
+    0.899,
+    0.694,
+    0.04
+   ],
+   "idx": 13,
+   "name": "clone013121",
+   "hero": false,
+   "variant": "legran_body_sedan",
+   "palette": [
+    [
+     0.66,
+     0.59,
+     0.53
+    ],
+    [
+     0.66,
+     0.59,
+     0.53
+    ]
+   ],
+   "colorSrgb": [
+    0.9542,
+    0.8511,
+    0.2209
+   ],
+   "colorRaw": [
+    0.899,
+    0.694,
+    0.04,
+    0.0
+   ],
+   "forward": [
+    -0.909,
+    -0.4167,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    16.5545,
+    0.4934,
+    15.7207
+   ],
+   "yawDeg": 90.0,
+   "model": "simple_traffic",
+   "color": [
+    0.453,
+    0.216,
+    0.216
+   ],
+   "idx": 14,
+   "name": "clone01313",
+   "hero": false,
+   "variant": "legran_body_sedan",
+   "palette": [
+    [
+     0.66,
+     0.59,
+     0.53
+    ],
+    [
+     0.66,
+     0.59,
+     0.53
+    ]
+   ],
+   "colorSrgb": [
+    0.7035,
+    0.5021,
+    0.5021
+   ],
+   "colorRaw": [
+    0.453,
+    0.216,
+    0.216,
+    2.0
+   ],
+   "forward": [
+    0.0,
+    1.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    17.071,
+    0.508,
+    -2.9374
+   ],
+   "yawDeg": -90.0,
+   "model": "simple_traffic",
+   "color": [
+    0.06,
+    0.186,
+    0.36
+   ],
+   "idx": 15,
+   "name": "clone013131",
+   "hero": false,
+   "variant": "legran_body_sedan",
+   "palette": [
+    [
+     0.66,
+     0.59,
+     0.53
+    ],
+    [
+     0.66,
+     0.59,
+     0.53
+    ]
+   ],
+   "colorSrgb": [
+    0.2717,
+    0.4685,
+    0.6343
+   ],
+   "colorRaw": [
+    0.06,
+    0.186,
+    0.36,
+    0.0
+   ],
+   "forward": [
+    0.0,
+    -1.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    11.6794,
+    0.4584,
+    6.3319
+   ],
+   "yawDeg": 0.0,
+   "model": "simple_traffic",
+   "color": [
+    0.453,
+    0.216,
+    0.216
+   ],
+   "idx": 16,
+   "name": "clone0131311",
+   "hero": false,
+   "variant": "legran_body_sedan",
+   "palette": [
+    [
+     0.66,
+     0.59,
+     0.53
+    ],
+    [
+     0.66,
+     0.59,
+     0.53
+    ]
+   ],
+   "colorSrgb": [
+    0.7035,
+    0.5021,
+    0.5021
+   ],
+   "colorRaw": [
+    0.453,
+    0.216,
+    0.216,
+    2.0
+   ],
+   "forward": [
+    1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    22.0001,
+    0.5079,
+    6.54
+   ],
+   "yawDeg": 180.0,
+   "model": "simple_traffic",
+   "color": [
+    0.06,
+    0.186,
+    0.36
+   ],
+   "idx": 17,
+   "name": "clone01313111",
+   "hero": false,
+   "variant": "legran_body_sedan",
+   "palette": [
+    [
+     0.66,
+     0.59,
+     0.53
+    ],
+    [
+     0.66,
+     0.59,
+     0.53
+    ]
+   ],
+   "colorSrgb": [
+    0.2717,
+    0.4685,
+    0.6343
+   ],
+   "colorRaw": [
+    0.06,
+    0.186,
+    0.36,
+    0.0
+   ],
+   "forward": [
+    -1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    10.8305,
+    0.3382,
+    29.4588
+   ],
+   "yawDeg": -106.09,
+   "model": "simple_traffic",
+   "color": [
+    0.899,
+    0.694,
+    0.04
+   ],
+   "idx": 18,
+   "name": "clone0122",
+   "hero": false,
+   "variant": "legran_body_sedan",
+   "palette": [
+    [
+     0.66,
+     0.59,
+     0.53
+    ],
+    [
+     0.66,
+     0.59,
+     0.53
+    ]
+   ],
+   "colorSrgb": [
+    0.9542,
+    0.8511,
+    0.2209
+   ],
+   "colorRaw": [
+    0.899,
+    0.694,
+    0.04,
+    0.0
+   ],
+   "forward": [
+    -0.2772,
+    -0.9608,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    10.365,
+    1.3247,
+    31.1548
+   ],
+   "yawDeg": -106.09,
+   "model": "simple_traffic",
+   "color": [
+    0.899,
+    0.694,
+    0.04
+   ],
+   "idx": 19,
+   "name": "clone01221",
+   "hero": false,
+   "variant": "legran_body_sedan",
+   "palette": [
+    [
+     0.66,
+     0.59,
+     0.53
+    ],
+    [
+     0.66,
+     0.59,
+     0.53
+    ]
+   ],
+   "colorSrgb": [
+    0.9542,
+    0.8511,
+    0.2209
+   ],
+   "colorRaw": [
+    0.899,
+    0.694,
+    0.04,
+    0.0
+   ],
+   "forward": [
+    -0.2772,
+    -0.9608,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    30.1269,
+    1.2345,
+    25.5524
+   ],
+   "yawDeg": 90.0,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.755,
+    0.1623,
+    0.678
+   ],
+   "idx": 20,
+   "name": "clone41",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.66,
+     0.59,
+     0.53
+    ],
+    [
+     0.66,
+     0.59,
+     0.53
+    ]
+   ],
+   "colorSrgb": [
+    0.8834,
+    0.4396,
+    0.8423
+   ],
+   "colorRaw": [
+    0.755,
+    0.1623,
+    0.678,
+    2.0
+   ],
+   "forward": [
+    0.0,
+    0.188,
+    -0.9822
+   ]
+  },
+  {
+   "pos": [
+    17.0636,
+    1.7424,
+    31.3702
+   ],
+   "yawDeg": -89.99,
+   "model": "simple_traffic",
+   "color": [
+    0.528,
+    0.143,
+    0.143
+   ],
+   "idx": 21,
+   "name": "clone1",
+   "hero": false,
+   "variant": "etk800_sedan",
+   "palette": [
+    [
+     0.83,
+     0.83,
+     0.83
+    ],
+    [
+     0.83,
+     0.83,
+     0.83
+    ]
+   ],
+   "colorSrgb": [
+    0.7535,
+    0.4141,
+    0.4141
+   ],
+   "colorRaw": [
+    0.528,
+    0.143,
+    0.143,
+    2.0
+   ],
+   "forward": [
+    0.0002,
+    -1.0,
+    0.0097
+   ]
+  },
+  {
+   "pos": [
+    10.0891,
+    0.2025,
+    30.7403
+   ],
+   "yawDeg": -106.0,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.899,
+    0.694,
+    0.04
+   ],
+   "idx": 22,
+   "name": "clone42",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.66,
+     0.59,
+     0.53
+    ],
+    [
+     0.66,
+     0.59,
+     0.53
+    ]
+   ],
+   "colorSrgb": [
+    0.9542,
+    0.8511,
+    0.2209
+   ],
+   "colorRaw": [
+    0.899,
+    0.694,
+    0.04,
+    0.0
+   ],
+   "forward": [
+    -0.2757,
+    -0.9612,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    22.287,
+    0.3392,
+    30.5557
+   ],
+   "yawDeg": 90.0,
+   "model": "simple_traffic",
+   "color": [
+    0.528,
+    0.143,
+    0.143
+   ],
+   "idx": 23,
+   "name": "clone013132",
+   "hero": false,
+   "variant": "legran_body_sedan",
+   "palette": [
+    [
+     0.66,
+     0.59,
+     0.53
+    ],
+    [
+     0.66,
+     0.59,
+     0.53
+    ]
+   ],
+   "colorSrgb": [
+    0.7535,
+    0.4141,
+    0.4141
+   ],
+   "colorRaw": [
+    0.528,
+    0.143,
+    0.143,
+    2.0
+   ],
+   "forward": [
+    0.0,
+    1.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    22.0919,
+    1.1917,
+    31.527
+   ],
+   "yawDeg": 90.0,
+   "model": "simple_traffic",
+   "color": [
+    0.528,
+    0.143,
+    0.143
+   ],
+   "idx": 24,
+   "name": "clone0131321",
+   "hero": false,
+   "variant": "legran_body_sedan",
+   "palette": [
+    [
+     0.66,
+     0.59,
+     0.53
+    ],
+    [
+     0.66,
+     0.59,
+     0.53
+    ]
+   ],
+   "colorSrgb": [
+    0.7535,
+    0.4141,
+    0.4141
+   ],
+   "colorRaw": [
+    0.528,
+    0.143,
+    0.143,
+    2.0
+   ],
+   "forward": [
+    0.0,
+    1.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    20.5414,
+    1.0075,
+    37.7448
+   ],
+   "yawDeg": 0.0,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.53,
+    0.14,
+    0.14
+   ],
+   "idx": 25,
+   "name": "clone43",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.66,
+     0.59,
+     0.53
+    ],
+    [
+     0.66,
+     0.59,
+     0.53
+    ]
+   ],
+   "colorSrgb": [
+    0.7548,
+    0.41,
+    0.41
+   ],
+   "colorRaw": [
+    0.53,
+    0.14,
+    0.14,
+    2.0
+   ],
+   "forward": [
+    1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    22.6713,
+    1.0075,
+    37.7448
+   ],
+   "yawDeg": 0.0,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.53,
+    0.14,
+    0.14
+   ],
+   "idx": 26,
+   "name": "clone431",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.66,
+     0.59,
+     0.53
+    ],
+    [
+     0.66,
+     0.59,
+     0.53
+    ]
+   ],
+   "colorSrgb": [
+    0.7548,
+    0.41,
+    0.41
+   ],
+   "colorRaw": [
+    0.53,
+    0.14,
+    0.14,
+    2.0
+   ],
+   "forward": [
+    1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    30.1269,
+    0.4114,
+    25.8479
+   ],
+   "yawDeg": 90.0,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.755,
+    0.1623,
+    0.678
+   ],
+   "idx": 27,
+   "name": "clone411",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.66,
+     0.59,
+     0.53
+    ],
+    [
+     0.66,
+     0.59,
+     0.53
+    ]
+   ],
+   "colorSrgb": [
+    0.8834,
+    0.4396,
+    0.8423
+   ],
+   "colorRaw": [
+    0.755,
+    0.1623,
+    0.678,
+    2.0
+   ],
+   "forward": [
+    0.0,
+    0.3264,
+    0.9452
+   ]
+  },
+  {
+   "pos": [
+    22.2996,
+    0.1395,
+    34.0561
+   ],
+   "yawDeg": 90.0,
+   "model": "CookiesCrushCars",
+   "color": [
+    0.53,
+    0.14,
+    0.14
+   ],
+   "idx": 28,
+   "name": "clone2",
+   "hero": false,
+   "variant": "",
+   "palette": [
+    [
+     0.16,
+     0.28,
+     0.56
+    ],
+    [
+     0.16,
+     0.28,
+     0.56
+    ]
+   ],
+   "colorSrgb": [
+    0.7548,
+    0.41,
+    0.41
+   ],
+   "colorRaw": [
+    0.53,
+    0.14,
+    0.14,
+    2.0
+   ],
+   "forward": [
+    -0.0001,
+    0.9999,
+    0.01
+   ]
+  },
+  {
+   "pos": [
+    16.6332,
+    0.4034,
+    46.3751
+   ],
+   "yawDeg": 90.01,
+   "model": "simple_traffic",
+   "color": [
+    0.06,
+    0.186,
+    0.36
+   ],
+   "idx": 29,
+   "name": "clone4",
+   "hero": false,
+   "variant": "legran_body_sedan",
+   "palette": [
+    [
+     0.25,
+     0.3,
+     0.35
+    ],
+    [
+     0.25,
+     0.3,
+     0.35
+    ]
+   ],
+   "colorSrgb": [
+    0.2717,
+    0.4685,
+    0.6343
+   ],
+   "colorRaw": [
+    0.06,
+    0.186,
+    0.36,
+    0.0
+   ],
+   "forward": [
+    -0.0003,
+    0.9999,
+    0.0118
+   ]
+  },
+  {
+   "pos": [
+    5.0008,
+    0.4034,
+    43.813
+   ],
+   "yawDeg": 61.96,
+   "model": "simple_traffic",
+   "color": [
+    0.06,
+    0.186,
+    0.36
+   ],
+   "idx": 30,
+   "name": "clone44",
+   "hero": false,
+   "variant": "legran_body_sedan",
+   "palette": [
+    [
+     0.25,
+     0.3,
+     0.35
+    ],
+    [
+     0.25,
+     0.3,
+     0.35
+    ]
+   ],
+   "colorSrgb": [
+    0.2717,
+    0.4685,
+    0.6343
+   ],
+   "colorRaw": [
+    0.06,
+    0.186,
+    0.36,
+    0.0
+   ],
+   "forward": [
+    0.47,
+    0.8826,
+    0.0118
+   ]
+  },
+  {
+   "pos": [
+    27.7486,
+    0.3831,
+    43.9268
+   ],
+   "yawDeg": 118.04,
+   "model": "simple_traffic",
+   "color": [
+    0.06,
+    0.186,
+    0.36
+   ],
+   "idx": 31,
+   "name": "clone441",
+   "hero": false,
+   "variant": "legran_body_sedan",
+   "palette": [
+    [
+     0.25,
+     0.3,
+     0.35
+    ],
+    [
+     0.25,
+     0.3,
+     0.35
+    ]
+   ],
+   "colorSrgb": [
+    0.2717,
+    0.4685,
+    0.6343
+   ],
+   "colorRaw": [
+    0.06,
+    0.186,
+    0.36,
+    0.0
+   ],
+   "forward": [
+    -0.4701,
+    0.8825,
+    0.0118
+   ]
+  },
+  {
+   "pos": [
+    16.7394,
+    0.396,
+    -33.8701
+   ],
+   "yawDeg": -89.99,
+   "model": "simple_traffic",
+   "color": [
+    0.53,
+    0.14,
+    0.14
+   ],
+   "idx": 32,
+   "name": "clone45",
+   "hero": false,
+   "variant": "legran_body_sedan",
+   "palette": [
+    [
+     0.25,
+     0.3,
+     0.35
+    ],
+    [
+     0.25,
+     0.3,
+     0.35
+    ]
+   ],
+   "colorSrgb": [
+    0.7548,
+    0.41,
+    0.41
+   ],
+   "colorRaw": [
+    0.53,
+    0.14,
+    0.14,
+    2.0
+   ],
+   "forward": [
+    0.0003,
+    -0.9999,
+    -0.0118
+   ]
+  },
+  {
+   "pos": [
+    28.3845,
+    0.4042,
+    -30.921
+   ],
+   "yawDeg": -116.46,
+   "model": "simple_traffic",
+   "color": [
+    0.53,
+    0.14,
+    0.14
+   ],
+   "idx": 33,
+   "name": "clone451",
+   "hero": false,
+   "variant": "legran_body_sedan",
+   "palette": [
+    [
+     0.25,
+     0.3,
+     0.35
+    ],
+    [
+     0.25,
+     0.3,
+     0.35
+    ]
+   ],
+   "colorSrgb": [
+    0.7548,
+    0.41,
+    0.41
+   ],
+   "colorRaw": [
+    0.53,
+    0.14,
+    0.14,
+    2.0
+   ],
+   "forward": [
+    -0.4455,
+    -0.8952,
+    -0.0118
+   ]
+  },
+  {
+   "pos": [
+    5.2144,
+    0.4014,
+    -31.1751
+   ],
+   "yawDeg": -66.45,
+   "model": "simple_traffic",
+   "color": [
+    0.53,
+    0.14,
+    0.14
+   ],
+   "idx": 34,
+   "name": "clone4511",
+   "hero": false,
+   "variant": "legran_body_sedan",
+   "palette": [
+    [
+     0.25,
+     0.3,
+     0.35
+    ],
+    [
+     0.25,
+     0.3,
+     0.35
+    ]
+   ],
+   "colorSrgb": [
+    0.7548,
+    0.41,
+    0.41
+   ],
+   "colorRaw": [
+    0.53,
+    0.14,
+    0.14,
+    2.0
+   ],
+   "forward": [
+    0.3996,
+    -0.9166,
+    -0.0118
+   ]
+  },
+  {
+   "pos": [
+    16.1164,
+    0.4961,
+    -31.8368
+   ],
+   "yawDeg": -89.93,
+   "model": "simple_traffic",
+   "color": [
+    0.53,
+    0.14,
+    0.14
+   ],
+   "idx": 35,
+   "name": "clone5",
+   "hero": false,
+   "variant": "van",
+   "palette": [
+    [
+     0.83,
+     0.83,
+     0.83
+    ],
+    [
+     0.83,
+     0.83,
+     0.83
+    ]
+   ],
+   "colorSrgb": [
+    0.7548,
+    0.41,
+    0.41
+   ],
+   "colorRaw": [
+    0.53,
+    0.14,
+    0.14,
+    2.0
+   ],
+   "forward": [
+    0.0012,
+    -1.0,
+    -0.0041
+   ]
+  }
+ ],
+ "bbox": {
+  "min": [
+   -5.6977,
+   0.1395,
+   -33.8701
+  ],
+  "max": [
+   39.4067,
+   1.7424,
+   46.3751
+  ],
+  "size": [
+   45.1043,
+   1.6029,
+   80.2452
+  ],
+  "center": [
+   16.8545,
+   0.941,
+   6.2525
+  ]
+ },
+ "bboxPropsAndVehicles": {
+  "min": [
+   -5.6977,
+   0.1395,
+   -33.8701
+  ],
+  "max": [
+   39.4067,
+   1.7424,
+   46.3751
+  ],
+  "size": [
+   45.1043,
+   1.6029,
+   80.2452
+  ],
+  "center": [
+   16.8545,
+   0.941,
+   6.2525
+  ]
+ },
+ "bboxProps": null,
+ "notes": [
+  "'pos' is the authored BeamNG origin with the 40.0000 m floor elevation subtracted, so y is height above the dirt plane and NOT necessarily 0 (cars sit up to ~1.1 m above it on the banks). The converted crush-car GLBs have their base at y = 0, so use y = 0 (or sample the terrain) if the base is already at ground level.",
+  "'color' is the authored BeamNG paint (linear RGB, 0..1 clamped); 'colorSrgb' is the sRGB-encoded equivalent for direct use as a three.js material color.",
+  "'hero' marks non-wreck vehicles; skip those when instancing crush cars. Nothing in this level is tagged hero (all 4 are simple_traffic, MonsterTruckAssets is empty).",
+  "'idx' is the 0-based order in SpawnedVehicles/items.level.json."
+ ]
+}

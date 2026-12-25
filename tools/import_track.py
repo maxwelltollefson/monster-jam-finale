@@ -2227,6 +2227,12 @@ TAG_TABLE = {
     "wmt-albuquerque-2026-racing": ("wmt-albuquerque-2026", "arena",  "racing"),
     "wmt-tacoma-2026-freestyle": ("wmt-tacoma-2026",  "arena",       "freestyle"),
     "wmt-tacoma-2026-racing":   ("wmt-tacoma-2026",   "arena",        "racing"),
+    # Indy 2008 Custom (the RCA Dome arena — dirt footprint 9.2-9.4 k m2, arena) and Houston Fall
+    # 2026 (16.98 k m2, stadium); each zip ships a Racing and a Freestyle level.
+    "indy-2008-racing":         ("indy-2008",         "arena",        "racing"),
+    "indy-2008-freestyle":      ("indy-2008",         "arena",        "freestyle"),
+    "houston-26-fall-racing":   ("houston-26-fall",   "stadium",      "racing"),
+    "houston-26-fall-freestyle": ("houston-26-fall",  "stadium",      "freestyle"),
 }
 
 #: Dirt footprint rect (m2) at or below which a level the table does not know is an arena bowl.

@@ -459,5 +459,69 @@
   "tier": "arena",
   "mode": "racing",
   "method": "authored"
+ },
+ {
+  "id": "houston-26-fall-freestyle",
+  "name": "Houston 2026 Fall Freestyle",
+  "date": "2026-12-24",
+  "bounds": {
+   "minX": -81.25,
+   "maxX": 73.75,
+   "minZ": -46.25,
+   "maxZ": 70.625
+  },
+  "source": "Houston26Fall.zip",
+  "level": "Houston26FallFS",
+  "venue": "houston-26-fall",
+  "tier": "stadium",
+  "mode": "freestyle"
+ },
+ {
+  "id": "houston-26-fall-racing",
+  "name": "Houston 2026 Fall Racing",
+  "date": "2026-12-24",
+  "bounds": {
+   "minX": -81.25,
+   "maxX": 73.75,
+   "minZ": -46.25,
+   "maxZ": 70.625
+  },
+  "source": "Houston26Fall.zip",
+  "level": "Houston26Fall",
+  "venue": "houston-26-fall",
+  "tier": "stadium",
+  "mode": "racing"
+ },
+ {
+  "id": "indy-2008-freestyle",
+  "name": "Indy 2008 Freestyle",
+  "date": "2026-12-24",
+  "bounds": {
+   "minX": -20.0,
+   "maxX": 54.5,
+   "minZ": -63.0,
+   "maxZ": 75.5
+  },
+  "source": "Indy2008Custom.zip",
+  "level": "Indy2008CustomFS",
+  "venue": "indy-2008",
+  "tier": "arena",
+  "mode": "freestyle"
+ },
+ {
+  "id": "indy-2008-racing",
+  "name": "Indy 2008 Racing",
+  "date": "2026-12-24",
+  "bounds": {
+   "minX": -20.0,
+   "maxX": 53.5,
+   "minZ": -63.0,
+   "maxZ": 75.5
+  },
+  "source": "Indy2008Custom.zip",
+  "level": "Indy2008Custom",
+  "venue": "indy-2008",
+  "tier": "arena",
+  "mode": "racing"
  }
 ]

@@ -1,0 +1,253 @@
+{
+ "frame": "beamng_xyz_zup -> three_xyz_yup: (x, z, -y)",
+ "floorElevation": 40.0,
+ "floorSource": "cli --floor",
+ "yawConvention": "Torque rotationMatrix is row-major; row0 = world image of local +X (the long axis of the MJTrackPropPack meshes). yawDeg = degrees(atan2(row0.y, row0.x)) in BeamNG XY, which equals three.js rotation.y under the (x, z, -y) mapping (positive yaw turns +X toward BeamNG +Y = three -Z). Missing/identity matrix -> 0.",
+ "source": {
+  "zip": "Houston26Fall.zip",
+  "level": "Houston26FallFS",
+  "groupPrefix": "levels/Houston26FallFS/main/MissionGroup/"
+ },
+ "count": 4,
+ "byModel": {
+  "simple_traffic": 4
+ },
+ "heroCount": 0,
+ "vehicles": [
+  {
+   "pos": [
+    19.7221,
+    0.558,
+    -21.5764
+   ],
+   "yawDeg": -153.4,
+   "model": "simple_traffic",
+   "color": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "idx": 0,
+   "name": "clone2",
+   "hero": false,
+   "variant": "midsize_body",
+   "palette": [
+    [
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     0.0
+    ]
+   ],
+   "colorSrgb": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "colorRaw": [
+    0.0,
+    0.0,
+    0.0,
+    1.6
+   ],
+   "forward": [
+    -0.8941,
+    -0.4478,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    18.1758,
+    0.8474,
+    -20.8117
+   ],
+   "yawDeg": -153.4,
+   "model": "simple_traffic",
+   "color": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "idx": 1,
+   "name": "clone21",
+   "hero": false,
+   "variant": "midsize_body",
+   "palette": [
+    [
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     0.0
+    ]
+   ],
+   "colorSrgb": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "colorRaw": [
+    0.0,
+    0.0,
+    0.0,
+    1.6
+   ],
+   "forward": [
+    -0.8941,
+    -0.4478,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    -23.9226,
+    0.8679,
+    20.9114
+   ],
+   "yawDeg": 20.29,
+   "model": "simple_traffic",
+   "color": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "idx": 2,
+   "name": "clone22",
+   "hero": false,
+   "variant": "midsize_body",
+   "palette": [
+    [
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     0.0
+    ]
+   ],
+   "colorSrgb": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "colorRaw": [
+    0.0,
+    0.0,
+    0.0,
+    1.6
+   ],
+   "forward": [
+    0.938,
+    0.3467,
+    0.0
+   ]
+  },
+  {
+   "pos": [
+    -22.3528,
+    1.0096,
+    20.3274
+   ],
+   "yawDeg": 20.29,
+   "model": "simple_traffic",
+   "color": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "idx": 3,
+   "name": "clone211",
+   "hero": false,
+   "variant": "midsize_body",
+   "palette": [
+    [
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     0.0
+    ]
+   ],
+   "colorSrgb": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "colorRaw": [
+    0.0,
+    0.0,
+    0.0,
+    1.6
+   ],
+   "forward": [
+    0.938,
+    0.3467,
+    0.0
+   ]
+  }
+ ],
+ "bbox": {
+  "min": [
+   -23.9226,
+   0.558,
+   -21.5764
+  ],
+  "max": [
+   19.7221,
+   1.0096,
+   20.9114
+  ],
+  "size": [
+   43.6447,
+   0.4516,
+   42.4878
+  ],
+  "center": [
+   -2.1002,
+   0.7838,
+   -0.3325
+  ]
+ },
+ "bboxPropsAndVehicles": {
+  "min": [
+   -23.9226,
+   0.558,
+   -21.5764
+  ],
+  "max": [
+   19.7221,
+   1.0096,
+   20.9114
+  ],
+  "size": [
+   43.6447,
+   0.4516,
+   42.4878
+  ],
+  "center": [
+   -2.1002,
+   0.7838,
+   -0.3325
+  ]
+ },
+ "bboxProps": null,
+ "notes": [
+  "'pos' is the authored BeamNG origin with the 40.0000 m floor elevation subtracted, so y is height above the dirt plane and NOT necessarily 0 (cars sit up to ~1.1 m above it on the banks). The converted crush-car GLBs have their base at y = 0, so use y = 0 (or sample the terrain) if the base is already at ground level.",
+  "'color' is the authored BeamNG paint (linear RGB, 0..1 clamped); 'colorSrgb' is the sRGB-encoded equivalent for direct use as a three.js material color.",
+  "'hero' marks non-wreck vehicles; skip those when instancing crush cars. Nothing in this level is tagged hero (all 4 are simple_traffic, MonsterTruckAssets is empty).",
+  "'idx' is the 0-based order in SpawnedVehicles/items.level.json."
+ ]
+}
