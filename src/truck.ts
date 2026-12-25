@@ -325,6 +325,15 @@ let prevPedal = 0;
 let playerTruck: Truck | null = null;
 /** Point the manual gearbox at a specific truck (defaults to the first one built). */
 export function setPlayerTruck(t: Truck | null): void { playerTruck = t; }
+/**
+ * The player's truck RIGID BODY, or null before the first createTruck() builds it.
+ *
+ * src/crush.ts reads this to hand a wreck's share of a hit BACK to the truck as an equal and
+ * opposite impulse (impact() there): a 2.4 t wreck the truck has just shoved to 0.69 v has to cost
+ * the truck the momentum it handed over, or the wreck reads as weightless. One reader, and read
+ * only on the steps a blow actually lands, so it costs nothing per frame.
+ */
+export function playerTruckBody(): any { return playerTruck ? playerTruck.body : null; }
 
 // ------------------------------------------------------------------ engine ----
 //

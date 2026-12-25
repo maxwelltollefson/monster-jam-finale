@@ -4,6 +4,7 @@ import { LAYER_MOVING, PhysicsCtx } from './physics';
 import { Materials } from './assets';
 import { CarCrusher, GlassBurst, CRUSH, heightFraction, isGlassMaterial, shardPoolSize } from './crushModels';
 import { bootStage, keepAlive } from './bootProgress';
+import { playerTruckBody } from './truck';
 
 /** A drivable-over wreck model (downloaded car, bus, etc.) normalised to its own bounding box. */
 export interface CarModel {
@@ -51,6 +52,12 @@ export interface CrushCar {
    * it. Set back to true the moment the truck's footprint leaves the box.
    */
   fresh: boolean;
+  /**
+   * The body's own up-vector, as the world Y it points at: 1 = on its wheels, 0 = on its side,
+   * -1 = on its lid. Refreshed every service pass; read by placeInner() to keep the mesh on the
+   * collider's lowest face whichever way up the car ends.
+   */
+  upY: number;
 }
 
 /** One row of the perf/height report `Cars.stats()` hands back to the probes. */
@@ -159,8 +166,19 @@ const CAR_LEN = 4.55, CAR_WID = 1.86, CAR_H = 1.24;
 // the truck only). That is why the last generation read as "cars are rocks": whatever mass a wreck
 // had, no solver contact could ever move it — measured 25 mph flank hit: wreck moved 0.13-0.23 m
 // while the truck rode over it. So the shove is applied here, in `impact()`: the wreck takes the
-// plastic two-body share mTruck/(mTruck+mWreck) of the closing speed, which is exactly the momentum
-// the truck hands it, and the truck's own loss is the bump it drives over.
+// plastic two-body share mTruck/(mTruck+mWreck) of the closing speed AND THE TRUCK IS HANDED THE
+// EQUAL AND OPPOSITE IMPULSE ON THE SAME STEP, so the pair leaves the hit travelling at the same
+// speed (mTruck/(mTruck+mWreck) v each — the plastic two-body result) and the wreck's momentum
+// comes out of the truck's, not out of nowhere.
+//
+// The reaction is not a nicety — it is the whole of the user's "the cars seem to move as if they
+// don't weigh much". Measured with the share only (20 mph coast-in, 8.0 m/s closing, 2.4 t sedan):
+// the wreck took 5.54 m/s and the truck went 8.00 -> 7.96 m/s, so the hit created 31 % more
+// momentum than the truck went in with and the truck felt nothing at all, which is what a
+// weightless obstacle feels like. It also let the closing speed stay at 8 m/s, so the re-shove
+// every HIT_COOLDOWN topped the wreck back up to the full share over and over: 4.8-5.3 m of slide
+// on that hit against 2.0 m with the repeat switched off. Both are gone with the reaction (numbers
+// in the block inside impact()).
 const COL_HEIGHT_FRAC = 0.62;   // collider height = this fraction of the model height
 const COL_HEIGHT_MAX = 0.40;    // ...capped BELOW the tyre's widest point and the 1.00 m belly
 const CONVEX_RADIUS = 0.14;     // rounded edges -> the tyre rolls up the side instead of biting in
@@ -237,7 +255,7 @@ const SLAM_MAX = 0.02;
  */
 export interface CrushTuning {
   hitMin: number; hitDeficitMin: number; hitCooldown: number; hitSpin: number; hitSpinMax: number;
-  hitLift: number; hitLiftMax: number;
+  hitLift: number; hitLiftMax: number; hitReact: number;
   dentK: number; dentMax: number; foldAt: number; foldRate: number;
   landDv: number; landK: number; landMax: number;
   sitSpeed: number; sitHeight: number; sitRate: number;
@@ -246,6 +264,7 @@ export interface CrushTuning {
 const TUNE: CrushTuning = {
   hitMin: HIT_MIN, hitDeficitMin: HIT_DEFICIT_MIN, hitCooldown: HIT_COOLDOWN,
   hitSpin: HIT_SPIN, hitSpinMax: HIT_SPIN_MAX, hitLift: HIT_LIFT, hitLiftMax: HIT_LIFT_MAX,
+  hitReact: 1,
   dentK: DENT_K, dentMax: DENT_MAX, foldAt: FOLD_AT, foldRate: FOLD_RATE,
   landDv: LAND_DV, landK: LAND_K, landMax: LAND_MAX,
   sitSpeed: SIT_SPEED, sitHeight: SIT_HEIGHT, sitRate: SIT_RATE,
@@ -504,7 +523,7 @@ function makeCar(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
     glassT: -1, glassMats: deformer && deformer.glassMeshes.length
       ? deformer.glassMeshes.map((m) => m.material as THREE.Material) : null,
     burst: null,
-    mass, hitCool: 0, depth: 0, fresh: true,
+    mass, hitCool: 0, depth: 0, fresh: true, upY: 1,
   };
 }
 
@@ -811,8 +830,10 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
    * no force on the box (see the note at the top of this file).
    *
    * The wreck ends up at mTruck/(mTruck+mWreck) x the closing speed, the exact two-body result, so
-   * nothing is invented. The lift (HIT_LIFT) and the roll (HIT_SPIN) are the tyre wedging up the
-   * flank; without them the box's leading edge stubs into the dirt and dies inside a metre.
+   * nothing is invented — and since the truck takes the equal and opposite impulse on the same step
+   * it ends up at that same speed, which is what a plastic two-body hit does to both of them. The
+   * lift (HIT_LIFT) and the roll (HIT_SPIN) are the tyre wedging up the flank; without them the
+   * box's leading edge stubs into the dirt and dies inside a metre.
    * Returns the crush this blow is worth (0 when the truck is only rolling into it).
    */
   const impact = (car: CrushCar, vn: number, nx: number, nz: number, vx: number, vz: number): number => {
@@ -834,6 +855,32 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
       const lift = Math.min(TUNE.hitLiftMax, deficit * TUNE.hitLift);
       car.body.AddImpulse(new Jolt.Vec3(nx * deficit * car.mass, lift * car.mass, nz * deficit * car.mass),
         new Jolt.RVec3(cx, bp.GetY(), cz));
+      // ---- ...AND THE TRUCK PAYS FOR IT: the equal and opposite impulse ------------------------
+      // Without this the collision MANUFACTURES the momentum the wreck leaves with. Measured, 20 mph
+      // coast-in (8.0 m/s closing) on a 2.4 t sedan on the flat south floor: the truck went 8.00 ->
+      // 7.96 m/s on the contact step while the wreck left with 5.54 m/s, i.e. 45.4 -> 59.4 t m/s,
+      // +31 % momentum out of nothing — and the truck did not so much as twitch, which is exactly
+      // what "the cars move as if they don't weigh much" is. With the reaction the truck drops to the
+      // wreck's own speed, which is the plastic two-body result (both bodies leave at
+      // mTruck/(mTruck+mWreck) v = 0.694 v) and the wreck is no longer flung ahead of the truck.
+      //
+      // It also fixes the BULLDOZING the share alone could not: with the truck still doing 8 m/s the
+      // closing speed never fell, so the re-shove every HIT_COOLDOWN topped the wreck back up to
+      // 0.694 v again and again — measured 4.8-5.3 m of slide against 2.0 m for the same hit with
+      // the repeat disabled (hitCooldown 100). Now the truck and the wreck travel at the same speed
+      // after a blow, the closing speed goes to zero, and another shove needs the truck to close the
+      // gap again (which it does as the wreck's friction slows it — a real bulldozed car).
+      //
+      // Only the HORIZONTAL share is handed back. HIT_LIFT and HIT_SPIN are the tyre wedging up the
+      // flank and tipping the car, not momentum the two bodies exchange. Applied through the truck's
+      // centre of mass (Jolt's one-argument AddImpulse) so a hit costs speed, not a pitch kick.
+      // `hitReact` is the probe knob (1 = the whole reaction, 0 = the old weightless behaviour).
+      const tb = playerTruckBody();
+      const react = Number.isFinite(TUNE.hitReact) ? Math.max(0, Math.min(1, TUNE.hitReact)) : 1;
+      if (tb && react > 0 && typeof tb.AddImpulse === 'function') {
+        bi.ActivateBody(tb.GetID());
+        tb.AddImpulse(new Jolt.Vec3(-nx * deficit * car.mass * react, 0, -nz * deficit * car.mass * react));
+      }
       // ...and a little more roll than the 0.2 m lever alone gives: a monster truck does not slide
       // a car aside, it pops it up. Axis horizontal and across the push, so the near side lifts.
       const av = car.body.GetAngularVelocity();
@@ -919,6 +966,35 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
   };
 
   /**
+   * Keep the wreck's MESH sitting on the COLLIDER'S lowest face whichever way up the body is.
+   *
+   * The collider is the 0.40 m slab at the car's FLOOR (see the note at the top of this file:
+   * anything taller is a wall the truck gets punted by), while the model is drawn from its wheels
+   * up — 1.2-1.4 m of car stands above the slab. Upright that gap is invisible. On its lid it is
+   * not: the slab (so the floor pan) rests on the dirt and the ROOF hangs 1.2 m BELOW it, so a
+   * flipped wreck is drawn buried to its axles. Measured on the flat west floor (lincoln-64 rolled
+   * 180 deg, body origin settled 0.20 m above the dirt = exactly the slab's half height): the mesh's
+   * own world bounds ran down to y -0.92 m against dirt at +0.07, i.e. the entire car under the
+   * floor — the user's "if they flip over they go through the bottom floor". The BODY was never
+   * through the terrain: tumbled at 9 rad/s the closest its origin ever came to the dirt under it
+   * was 0.59 m, and the slab rests on the heightfield in any orientation. It was the mesh hanging
+   * off the wrong side of the slab.
+   *
+   * So the mesh offset follows the body's up-vector `u`: `-hy` on its wheels (as before), `hy - h`
+   * on its lid, linear in `u` between them — `h` is the mesh's own height above its wheels, which is
+   * what the crush shrinks (`topY`), so a flattened wreck stays right too. Both RESTING poses are
+   * then exact: wheels on the dirt upright, ROOF on the dirt inverted. `u` is one quaternion read
+   * the service pass already has, and the whole thing is one float write: no bodies, no physics.
+   */
+  const placeInner = (car: CrushCar): void => {
+    const inner = car.group.userData.inner as THREE.Group | undefined;
+    if (!inner) return;
+    const h = Math.max(car.topY, 2 * car.hy);                 // mesh height above its wheels
+    const k = Math.max(0, Math.min(1, (1 - car.upY) * 0.5));  // 0 upright .. 1 on its lid
+    inner.position.y = -car.hy + k * (2 * car.hy - h);
+  };
+
+  /**
    * Rebuild a wreck's box so its HEIGHT follows the roof collapse. The underside stays where it is
    * (the wreck sags from the top, not from the ground), so a flattened car neither floats over the
    * dirt nor stands there as a full-height wall the truck has to climb.
@@ -941,8 +1017,7 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
     bi.SetPosition(id, new Jolt.RVec3(cur.GetX(), bottom + nh, cur.GetZ()), Jolt.EActivation_Activate);
     applyMass(car);              // SetShape just re-derived the mass from the new box volume
     car.hx = fx; car.hy = nh; car.hz = fz;
-    const inner = car.group.userData.inner as THREE.Group | undefined;
-    if (inner) inner.position.y = -nh;
+    placeInner(car);             // the mesh follows the new slab AND which way up the body is
   };
 
   /**
@@ -1043,14 +1118,22 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
     // ---- the visual follows the body (a free body now: it can roll, tumble and fly) ----------
     const bp = car.body.GetPosition();
     const br = car.body.GetRotation();
+    // the quaternion once, into locals: the group, the up-vector below and the shadow's yaw all
+    // read it, and every one of these is a wasm boundary crossing
+    const bx = br.GetX(), by = br.GetY(), bz = br.GetZ(), bw = br.GetW();
     car.group.position.set(bp.GetX(), bp.GetY(), bp.GetZ());
-    car.group.quaternion.set(br.GetX(), br.GetY(), br.GetZ(), br.GetW());
+    car.group.quaternion.set(bx, by, bz, bw);
+    // ...and the MESH goes on the collider's LOWEST face whichever way up the body is now: two
+    // multiplies and one float write, no physics (see placeInner — a flipped wreck used to be drawn
+    // a metre under the dirt).
+    car.upY = 1 - 2 * (bx * bx + bz * bz);
+    placeInner(car);
     // keep the contact shadow on the ground under the body, yaw-aligned. "Ground" is the real
     // terrain height at the wreck (terrainHeightAt via setGroundY), so a wreck on the platform
     // or halfway up a bank keeps its shadow under it instead of on the stadium floor.
     car.groundY = groundAt(bp.GetX(), bp.GetZ());
     car.blob.position.set(bp.GetX(), car.groundY + BLOB_LIFT, bp.GetZ());
-    const qy = Math.atan2(2 * (br.GetW() * br.GetY() + br.GetX() * br.GetZ()), 1 - 2 * (br.GetY() * br.GetY() + br.GetX() * br.GetX()));
+    const qy = Math.atan2(2 * (bw * by + bx * bz), 1 - 2 * (by * by + bx * bx));
     car.blob.rotation.y = qy;
     // the contact patch shrinks a little as the wreck spreads out and flattens
     const spread = 1 - 0.10 * car.crush;
