@@ -11,6 +11,15 @@
  *   THROTTLE          button 7  (RT)     STEER LEFT / RIGHT    axis 0, −/+      dz 0.08
  *   BRAKE / REVERSE   button 6  (LT)     REAR STEER L / R      axis 2, −/+      dz 0.18
  *   HANDBRAKE         button 0  (A)      CAMERA Y · RESET X · STEER MODE B · START A
+ *   SHIFT DOWN        button 4  (LB)     SHIFT UP              button 5  (RB)
+ *
+ * THE SHIFT ROWS are the newest: the gearbox's two bumper buttons (read by src/shift.ts, which is
+ * the ONLY consumer of those two bindings — src/inputs.ts never reads them, so the per-step drive
+ * input is untouched). They are ordinary DIGITAL rows here, so they list in the mapping screen and
+ * capture/rebind/swap like every other row. 4 and 5 are free of the other defaults above, and the
+ * pause button's own 9 stays free too (see PAD_PAUSE_BUTTON in src/main.ts). A mapping stored
+ * BEFORE these rows existed has no `shiftUp` / `shiftDown` entry and normalizes straight back to
+ * the stock bumpers (see normalizeControlMap), so an old save keeps working.
  *
  * A BINDING is ONE physical input:
  *   { kind:'button', index, ... }   a button (a trigger's analog `value` is what is read, so RT/LT
@@ -39,12 +48,13 @@ export const CONTROL_MAP_KEY = 'mj-controls-v1';
 export type BindingKind = 'button' | 'axis';
 /** How inputs.ts consumes a control — fixed per control, never per binding. */
 export type ControlUse = 'analog' | 'steer' | 'rear' | 'digital' | 'action';
-export type ControlGroup = 'pedals' | 'steer' | 'buttons';
+export type ControlGroup = 'pedals' | 'steer' | 'buttons' | 'shift';
 
 export type ControlId =
   | 'throttle' | 'brakeReverse'
   | 'steerLeft' | 'steerRight' | 'rearSteerLeft' | 'rearSteerRight'
-  | 'handbrake' | 'camera' | 'reset' | 'steerMode' | 'start';
+  | 'handbrake' | 'camera' | 'reset' | 'steerMode' | 'start'
+  | 'shiftUp' | 'shiftDown';
 
 export interface Binding {
   kind: BindingKind;
@@ -137,6 +147,18 @@ export const CONTROLS: ControlDef[] = [
     use: 'action', analog: false, action: 'start', def: btn(0, 0.5),
     hint: 'Shares button 0 (A) with the handbrake by default.',
   },
+  {
+    id: 'shiftUp', label: 'Shift up', group: 'shift', keys: 'E',
+    use: 'digital', analog: false, def: btn(5, 0.5),
+    hint: 'Right bumper (RB). One gear UP the R ↔ 1 ↔ 2 gate. In AUTOMATIC the first press switches ' +
+      'the gearbox to MANUAL and takes that shift. N (neutral) and G (AUTO / MANUAL) are keyboard only.',
+  },
+  {
+    id: 'shiftDown', label: 'Shift down', group: 'shift', keys: 'Q',
+    use: 'digital', analog: false, def: btn(4, 0.5),
+    hint: 'Left bumper (LB). One gear DOWN the gate. In AUTOMATIC the first press switches the ' +
+      'gearbox to MANUAL and takes that shift.',
+  },
 ];
 
 export const CONTROL_IDS: ControlId[] = CONTROLS.map((c) => c.id);
@@ -153,7 +175,7 @@ export const AXIS_PAIRS: Partial<Record<ControlId, ControlId>> = {
 };
 export const REAR_PAIR: ControlId[] = ['rearSteerLeft', 'rearSteerRight'];
 export const GROUP_LABEL: Record<ControlGroup, string> = {
-  pedals: 'Pedals', steer: 'Steering', buttons: 'Buttons & actions',
+  pedals: 'Pedals', steer: 'Steering', buttons: 'Buttons & actions', shift: 'Transmission',
 };
 
 const BY_ID: Record<string, ControlDef> = {};

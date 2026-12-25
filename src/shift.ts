@@ -1,6 +1,6 @@
 /**
- * shift.ts — MANUAL vs AUTOMATIC transmission: the SETTING, the gear selection, and the on-screen
- * shifter (the touch UP/DOWN pair + the gear badge).
+ * shift.ts — MANUAL vs AUTOMATIC transmission: the SETTING, the gear selection, the on-screen
+ * shifter (the touch UP/DOWN pair + the gear badge) and THE PAD'S BUMPER BUTTONS.
  *
  * THE SETTING lives in localStorage `mj-shift-v1` ('auto' | 'manual'); the default is AUTO, so a
  * player who never touches it gets exactly the automatic truck that has always been there — no
@@ -32,15 +32,60 @@
  * untouched and still governs those pedals; in manual a pedal is only ever a pedal — see the
  * pedal-sign note in src/truck.ts drive().
  *
- * KEYS / PAD BUTTONS (for the parent to reconcile with src/controlMap.ts):
+ * KEYS (the keyboard is fixed, never remapped — the mapping screen only lists it):
  *   keyboard  E = shift up, Q = shift down, N = neutral, G = toggle AUTO / MANUAL
- *   gamepad   LB (button 4) = shift down, RB (button 5) = shift up
- *     — buttons 4 and 5 are NOT in controlMap.ts's defaults (0 A, 1 B, 2 X, 3 Y, 6 LT, 7 RT,
- *       axes 0 and 2), so nothing collides. The pad read here is a plain edge-detect on those two
- *       buttons, only while manual is ON; nothing else of the pad is touched.
+ *   gamepad   SHIFT UP   (default RB, button 5)   and   SHIFT DOWN (default LB, button 4)
+ *
+ * THE PAD BINDINGS ARE REAL CONTROLS in src/controlMap.ts ('shiftUp' / 'shiftDown'): they list in
+ * the CONTROLS screen, capture/rebind/swap like every other row, and persist in `mj-controls-v1`.
+ * This file READS THEM and hard-codes no button: `controlMapStore.get().bindings.shiftUp` /
+ * `.shiftDown`, interpreted by the same `readBindingValue()` the mapping screen uses, so the row
+ * the player sees and the button the truck obeys can never disagree. The stock indices are kept
+ * here ONLY as the fallback for a store with no usable entry for them (an old or hand-edited
+ * mapping) — `PAD_SHIFT_UP` / `PAD_SHIFT_DOWN`, read with the old `pressed || value > 0.5`.
+ * src/inputs.ts never reads these two controls (they are `use: 'digital'`, not actions), so the
+ * per-step drive input beside them is untouched.
+ *
+ * THE BUMPERS WORK IN AUTOMATIC — THAT IS THE POINT OF THEM. The default gearbox is AUTO and the
+ * auto box has no idea the pad exists, so a bumper press in AUTO used to be a dead button (the
+ * report this was built for: "no buttons for switching gears on the controller"). SO THE FIRST
+ * BUMPER PRESS IS THE PLAYER TELLING US HE WANTS TO SHIFT: it switches the gearbox to MANUAL and
+ * takes that shift.
+ *   - IT DOES NOT REWRITE THE SAVED SETTING. `mj-shift-v1` stays whatever the player left it as
+ *     ('auto' by default), so a session that used the bumpers leaves the flat game exactly as it
+ *     was — nothing is silently persisted behind the player's back. The switch lives for the rest
+ *     of the page session (a reload is AUTO again, and one bumper press gets him back). Choosing
+ *     MANUAL in the menu / pause screen is still the thing that PERSISTS (setManual()).
+ *   - THE SHIFT ACTUALLY HAPPENS, with the normal dead time. The wake cannot shift on the spot:
+ *     the truck adopts the auto box's gear on the step it enters manual (shiftAdoptGear), which
+ *     would overwrite an immediate selectGear(). So the press is REMEMBERED as `pendingDir` and
+ *     taken one step later, once the adopt has happened — the truck then sees a real gear change
+ *     (`want !== manualGear` in drive()) and pays the usual 0.07 s + 0.06 s. The reverse gate is
+ *     checked against the FRESH road speed of that step, so a bumper press while rolling the wrong
+ *     way flashes the badge instead of slamming a gear.
+ *   - THE ADOPT TURNS THE BOX'S NEUTRAL INTO 1ST (as it always has), so from a standstill RB = 2nd
+ *     and LB = reverse — one step from where the gate put the truck. At the top of the gate (2nd)
+ *     RB is a no-op, exactly as 'e' is in manual.
+ *   - BOTH BUMPERS TOGETHER DO NOTHING: LB + RB in the same sample cancel out, so a thumb resting
+ *     across both cannot shift — and in AUTO they do not wake the gearbox either.
+ *   - THE DOCK ONLY EVER APPEARS FROM A PAD PRESS, so a device with no controller (a phone, a
+ *     keyboard) can never reach the pad-only wake and never sees the UP/DOWN dock: the touch path
+ *     is exactly what it was (a phone only gets the dock by choosing MANUAL itself, and the badge
+ *     then follows the setting). With a controller driving, body.mj-pad hides the two buttons
+ *     anyway (index.html) — the controller player sees the GEAR BADGE and nothing else.
+ *
+ * THE POLL. Reading the pad is the only recurring work here and it is a 50 ms setInterval, NOT a
+ * per-frame hook — nothing is added to the render or physics step. It runs only while there is
+ * something to watch: MANUAL is on (the badge blink + the deny flash need it) or a pad is CONNECTED
+ * (the `gamepadconnected` / `gamepaddisconnected` events, plus one probe at install for a pad that
+ * was already there). A phone, or a desktop driving on the keyboard, therefore costs exactly ZERO:
+ * no timer exists. While it does run, one tick is `navigator.getGamepads()`, find the first
+ * connected pad, read two bindings, compare two booleans — no allocation, and no DOM work at all
+ * unless MANUAL is on.
  */
 
 import { driverKeysAreSuppressed } from './inputs';
+import { controlMapStore, readBindingValue } from './controlMap';
 
 /** The four gate positions: reverse, neutral, 1st, 2nd. */
 export type ShiftGear = -1 | 0 | 1 | 2;
@@ -51,15 +96,20 @@ export const SHIFT_SETTING_KEY = 'mj-shift-v1';
 /** mph: how fast the truck may still roll the WRONG way when a gear is selected (the reverse gate). */
 export const REVERSE_LOCK_MPH = 3.0;
 
-/** Pad buttons (standard Gamepad mapping). Free of src/controlMap.ts's default bindings. */
+/**
+ * The STOCK pad buttons (standard Gamepad mapping): LB = shift down, RB = shift up.
+ * The live buttons come from the CONTROLS mapping (src/controlMap.ts); these two are the defaults
+ * the mapping ships with AND the fallback this file reads if the store has no usable entry for them
+ * (an old or hand-edited `mj-controls-v1`), so the bumpers shift either way.
+ */
 export const PAD_SHIFT_DOWN = 4;      // LB
 export const PAD_SHIFT_UP = 5;        // RB
-/** Keyboard reference, also shown in the tuning row's hint. */
+/** Keyboard reference, also shown in the mapping row and the tuning row's hint. */
 export const SHIFT_KEYS = { up: 'E', down: 'Q', neutral: 'N', toggle: 'G' };
 
 /** ms a refused shift keeps the badge red. */
 const DENY_FLASH_MS = 450;
-/** ms between pad samples while manual is on (one rAF-free timer, no work in automatic). */
+/** ms between pad samples while the poll is running (one rAF-free timer, no work in automatic). */
 const PAD_POLL_MS = 50;
 
 const GATE: ShiftGear[] = [-1, 0, 1, 2];
@@ -67,6 +117,8 @@ const GATE: ShiftGear[] = [-1, 0, 1, 2];
 // ------------------------------------------------------------------- state ----
 
 let manual = false;
+/** The PERSISTED setting (localStorage `mj-shift-v1`); `manual` can also be a pad-only wake. */
+let savedManual = false;
 /** The gear the player has selected — this is what src/truck.ts writes into the box. */
 let gear: ShiftGear = 1;
 /** Last signed forward road speed reported by the truck (mph): the reverse gate's input. */
@@ -76,7 +128,17 @@ let shifting = false;
 let denyUntil = 0;
 let wired = false;
 let poll: any = null;
-const padPrev: boolean[] = [false, false, false, false, false, false, false, false];
+/** A pad is connected, so the bumper buttons have to be watched. */
+let padPresent = false;
+/** Edge detection for the two shift bindings (a held button must not repeat a shift). */
+let padHeldDown = false;
+let padHeldUp = false;
+/** The direction the bumper press that WOKE manual asked for, taken once the truck has adopted. */
+let pendingDir: 0 | 1 | -1 = 0;
+/** True between the wake and the truck's adopt on the next step (see the header note). */
+let awaitingAdopt = false;
+/** Diagnostics only: how many times the 50 ms tick has run (`window.__SHIFT.polls()`). */
+let pollCalls = 0;
 
 // ----------------------------------------------------------------- settings ----
 
@@ -96,12 +158,25 @@ function loadSetting(): boolean {
 /** Is the gearbox MANUAL? (false = AUTOMATIC, the default and the unchanged game.) */
 export function shiftIsManual(): boolean { return manual; }
 
+/** Is the SAVED setting manual? (false while the gearbox is manual only because a bumper woke it.) */
+export function shiftIsSavedManual(): boolean { return savedManual; }
+
 /** The gear the truck should be in (what src/truck.ts writes into the box every step). */
 export function shiftGear(): ShiftGear { return gear; }
 
-/** Signed forward road speed in mph, pushed every step by the truck (the reverse gate). */
+/**
+ * Signed forward road speed in mph, pushed every step by the truck (the reverse gate).
+ * The pending shift of a bumper-wake is taken HERE, at the end of the step that adopted the box's
+ * gear: the truck has already read `shiftGear()` for this step, so the shift lands on the next one
+ * and pays the normal dead time, and the reverse gate sees this step's real road speed.
+ */
 export function shiftNoteSpeed(mph: number): void {
   if (Number.isFinite(mph)) fwdMph = mph;
+  if (pendingDir !== 0 && !awaitingAdopt) {
+    const dir = pendingDir;
+    pendingDir = 0;
+    if (dir > 0) shiftUp(); else shiftDown();
+  }
 }
 
 /** True while the box is in a shift dead time (badge blink). */
@@ -113,23 +188,48 @@ export function shiftAdoptGear(g: number): void {
   const n = Number(g);
   const next: ShiftGear = n === -1 ? -1 : n === 2 ? 2 : 1;
   gear = next;
+  awaitingAdopt = false;                 // the box's gear is in hand: a wake shift may now run
   paint();
 }
 
 /** Toggle (or set) AUTO / MANUAL. Persists, and repaints everything the HUD shows. */
 export function setManual(on: boolean): boolean {
   const next = on === true;
-  if (next === manual) { paint(); return manual; }
+  pendingDir = 0; awaitingAdopt = false;
+  if (next === manual) {
+    // An explicit choice (the menu row, the pause screen, the 'g' key) IS the saved setting even
+    // when the gearbox already happens to be in that state because a bumper woke it.
+    savedManual = next;
+    const s0 = storage();
+    if (s0) { try { s0.setItem(SHIFT_SETTING_KEY, next ? 'manual' : 'auto'); } catch { /* private mode */ } }
+    paint();
+    syncPoll();
+    return manual;
+  }
   manual = next;
+  savedManual = next;
   const s = storage();
   if (s) { try { s.setItem(SHIFT_SETTING_KEY, manual ? 'manual' : 'auto'); } catch { /* private mode */ } }
   paint();
-  if (manual) startPoll(); else stopPoll();
+  syncPoll();
   return manual;
 }
 
 /** AUTO / MANUAL flip. */
 export function toggleManual(): boolean { return setManual(!manual); }
+
+/**
+ * THE BUMPER WAKE: the player pressed a shift button on the pad while the gearbox was AUTOMATIC,
+ * so the gearbox becomes MANUAL for the rest of this session and takes the shift he asked for —
+ * WITHOUT writing `mj-shift-v1` (the saved setting is the player's, not the pad's).
+ */
+function wakeManual(dir: 1 | -1): void {
+  manual = true;
+  awaitingAdopt = true;
+  pendingDir = dir;
+  paint();
+  syncPoll();
+}
 
 // ---------------------------------------------------------------- selection ----
 
@@ -197,6 +297,7 @@ function paint(): void {
     badge.classList.toggle('rev', gear === -1);
     badge.classList.toggle('neut', gear === 0);
     badge.classList.toggle('shift', manual && shifting);
+    if (!manual && denyUntil) { denyUntil = 0; badge.classList.remove('deny'); }
     badge.setAttribute('aria-label', `Gear ${gear === -1 ? 'reverse' : gear === 0 ? 'neutral' : gear}`);
   }
   const up = $('shiftUp');
@@ -242,34 +343,62 @@ function onKey(e: KeyboardEvent): void {
   else if (k === 'n') { e.preventDefault(); shiftNeutral(); }
 }
 
-/** Edge-detected LB / RB on any connected pad, only while manual is ON. */
-function pollPad(): void {
-  if (typeof navigator === 'undefined' || !navigator.getGamepads) return;
+/** Is one of the two shift bindings pressed? Read from the CONTROLS mapping, with a 4/5 fallback. */
+function padShiftPressed(p: Gamepad, id: 'shiftUp' | 'shiftDown', fallbackIndex: number): boolean {
+  const bindings = controlMapStore.get().bindings;
+  const b = bindings ? bindings[id] : null;
+  if (!b) {
+    // No usable entry in the store (an old or corrupt `mj-controls-v1`): the stock bumper, read
+    // exactly as this file always read it — `pressed` or an analog value over half.
+    const raw = p.buttons ? p.buttons[fallbackIndex] : undefined;
+    if (!raw) return false;
+    return raw.pressed === true || (typeof raw.value === 'number' && raw.value > 0.5);
+  }
+  // The mapping's own reader, so a rebound bumper (or a paddle bound instead) works here at once
+  // and the mapping screen can never disagree with the truck.
+  return readBindingValue(p, b) > 0.5;
+}
+
+/** The first connected pad, or null. */
+function anyPad(): Gamepad | null {
+  if (typeof navigator === 'undefined' || !navigator.getGamepads) return null;
   let pads: any;
-  try { pads = navigator.getGamepads(); } catch { return; }
-  if (!pads) return;
-  let p: Gamepad | null = null;
-  for (const q of pads) { if (q && q.connected) { p = q as Gamepad; break; } }
-  if (!p) { padPrev.fill(false); return; }
-  const read = (i: number): boolean => {
-    const b = p.buttons ? p.buttons[i] : undefined;
-    if (!b) return false;
-    return b.pressed === true || (typeof b.value === 'number' && b.value > 0.5);
-  };
-  const down = read(PAD_SHIFT_DOWN);
-  const up = read(PAD_SHIFT_UP);
-  const prevDown = padPrev[PAD_SHIFT_DOWN];
-  const prevUp = padPrev[PAD_SHIFT_UP];
-  padPrev[PAD_SHIFT_DOWN] = down;
-  padPrev[PAD_SHIFT_UP] = up;
-  if (driverKeysAreSuppressed()) return;
-  if (down && !prevDown) shiftDown();
-  if (up && !prevUp) shiftUp();
+  try { pads = navigator.getGamepads(); } catch { return null; }
+  if (!pads) return null;
+  for (const q of pads) { if (q && q.connected) return q as Gamepad; }
+  return null;
+}
+
+/** One bumper press: shift in MANUAL, or wake MANUAL and shift when the box is AUTOMATIC. */
+function padShift(dir: 1 | -1): void {
+  if (!manual) { wakeManual(dir); return; }      // the first bumper press IS the ask to shift
+  if (dir > 0) shiftUp(); else shiftDown();
+}
+
+/** Edge-detected SHIFT UP / SHIFT DOWN on any connected pad (see the header note on the poll). */
+function pollPad(): void {
+  const p = anyPad();
+  if (!p) {
+    // pad gone (unplugged mid-run): forget the held state, so a reconnect starts level
+    if (padHeldDown || padHeldUp) { padHeldDown = false; padHeldUp = false; }
+    return;
+  }
+  const down = padShiftPressed(p, 'shiftDown', PAD_SHIFT_DOWN);
+  const up = padShiftPressed(p, 'shiftUp', PAD_SHIFT_UP);
+  const prevDown = padHeldDown;
+  const prevUp = padHeldUp;
+  padHeldDown = down;
+  padHeldUp = up;
+  if (driverKeysAreSuppressed()) return;         // the mapping screen is capturing a button
+  if (down && up) return;                        // LB + RB together cancel out: no shift, no wake
+  if (down && !prevDown) padShift(-1);           // rising edge only: a held button shifts ONCE
+  else if (up && !prevUp) padShift(1);
 }
 
 function tick(): void {
-  // cheap once-per-50 ms work: the pad buttons, the dead-time blink and the deny flash expiry
+  pollCalls++;
   pollPad();
+  if (!manual) return;                           // AUTOMATIC: nothing else (no DOM, no allocation)
   const badge = $('gearBadge');
   if (!badge) return;
   badge.classList.toggle('shift', manual && shifting);
@@ -288,9 +417,24 @@ function stopPoll(): void {
   if (poll === null) return;
   clearInterval(poll);
   poll = null;
-  padPrev.fill(false);
+  padHeldDown = false;
+  padHeldUp = false;
   const badge = $('gearBadge');
   if (badge) { badge.classList.remove('shift'); badge.classList.remove('deny'); }
+}
+
+/**
+ * The poll runs only while there is something to watch: MANUAL is on, or a pad is connected. A
+ * phone — or a desktop driving on the keyboard — therefore has no timer at all.
+ */
+function syncPoll(): void {
+  if (manual || padPresent) startPoll(); else stopPoll();
+}
+
+/** `gamepadconnected` / `gamepaddisconnected`: a pad appeared or went away. */
+function onPadChange(): void {
+  padPresent = anyPad() !== null;
+  syncPoll();
 }
 
 /**
@@ -301,7 +445,8 @@ function stopPoll(): void {
 export function installShiftControls(): void {
   if (wired || typeof document === 'undefined') return;
   wired = true;
-  manual = loadSetting();
+  savedManual = loadSetting();
+  manual = savedManual;
   const up = $('shiftUp');
   const down = $('shiftDown');
   bindHold(up, () => shiftUp());
@@ -311,6 +456,60 @@ export function installShiftControls(): void {
   if (a) a.addEventListener('click', (ev) => { ev.preventDefault(); setManual(false); });
   if (m) m.addEventListener('click', (ev) => { ev.preventDefault(); setManual(true); });
   try { window.addEventListener('keydown', onKey); } catch { /* no window (a node shim) */ }
+  // THE PAD: watch for a controller so its bumpers shift in AUTOMATIC too. One probe now (for a
+  // pad connected before this ran) and the two events for one that turns up later. No timer starts
+  // here unless one of them says there IS a pad.
+  try {
+    window.addEventListener('gamepadconnected', onPadChange);
+    window.addEventListener('gamepaddisconnected', onPadChange);
+  } catch { /* no window */ }
+  padPresent = anyPad() !== null;
   paint();
-  if (manual) startPoll();
+  syncPoll();
+  installProbe();
+}
+
+// --------------------------------------------------------------------- probe ----
+
+/**
+ * `window.__SHIFT` — diagnostics for the probes (the same idea as `window.__CONTROLS` in
+ * src/controlSettings.ts). Nothing in the game calls it.
+ */
+function installProbe(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    (window as any).__SHIFT = {
+      manual: () => manual,
+      saved: () => savedManual,
+      gear: () => gear,
+      fwdMph: () => fwdMph,
+      shifting: () => shifting,
+      pending: () => pendingDir,
+      awaitingAdopt: () => awaitingAdopt,
+      padPresent: () => padPresent,
+      polling: () => poll !== null,
+      polls: () => pollCalls,
+      held: () => (padHeldDown ? 'down' : '') + (padHeldUp ? 'up' : ''),
+      /** The two shift bindings as they are read right now (the stored mapping). */
+      bindings: () => {
+        const b = controlMapStore.get().bindings;
+        return {
+          up: b && b.shiftUp ? { ...b.shiftUp } : null,
+          down: b && b.shiftDown ? { ...b.shiftDown } : null,
+        };
+      },
+      /** Drive one tick by hand (the 50 ms timer is the only other caller). */
+      pollOnce: () => { tick(); },
+      /** Forget the held state, so the next poll reads as a fresh press. */
+      resetPrev: () => { padHeldDown = false; padHeldUp = false; },
+      /** Time n ticks — diagnostics only. */
+      bench: (n: number) => {
+        const t0 = performance.now();
+        for (let i = 0; i < n; i++) tick();
+        const t1 = performance.now();
+        return { n, totalMs: t1 - t0, perCallUs: ((t1 - t0) * 1000) / Math.max(1, n) };
+      },
+      setManual, toggleManual, shiftUp, shiftDown, shiftNeutral,
+    };
+  } catch { /* ignore */ }
 }

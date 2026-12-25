@@ -17,6 +17,8 @@
  *   · EVERY control src/inputs.ts reads (throttle, brake/reverse, steer left/right, rear steer
  *     left/right, handbrake, camera, reset, steer mode, start) with its CURRENT binding, its
  *     keyboard reference (fixed), and REMAP / INVERT / deadzone controls;
+ *   · the TRANSMISSION section: SHIFT UP (RB) and SHIFT DOWN (LB), the same rows — read by
+ *     src/shift.ts, the gearbox buttons, rebindable and swappable like any other;
  *   · RESET TO DEFAULTS, which removes the stored mapping.
  *
  * REMAP UX — tap REMAP: the row says "PRESS A BUTTON…", the next button OR axis you press on the
@@ -402,12 +404,27 @@ function refreshMonitor(): void {
   if (!monEl) return;
   const p = firstPad();
   if (!p) { monEl.textContent = 'no pad — waiting for a controller'; return; }
+  // WHO OWNS EACH BUTTON right now (the stored mapping), so a press in the live read-out names its
+  // own control — "5(RB) → SHIFT UP". That is the answer to "is this button already taken?" shown
+  // BEFORE a REMAP is started; the capture itself answers it again in words afterwards (see the
+  // swap note in finishCapture).
+  const owners: string[] = [];
+  const bindings = controlMapStore.get().bindings;
+  for (const id of CONTROL_IDS) {
+    const b = bindings[id];
+    if (b && b.kind === 'button' && b.index >= 0 && b.index < 32) {
+      const nm = controlDef(id).label.toUpperCase();
+      owners[b.index] = owners[b.index] ? `${owners[b.index]} + ${nm}` : nm;
+    }
+  }
   const pressed: string[] = [];
   const nb = Math.min(p.buttons ? p.buttons.length : 0, 32);
   for (let i = 0; i < nb; i++) {
     const b = p.buttons[i];
     const v = (typeof b.value === 'number' && b.value > 0 ? b.value : 0) || (b.pressed ? 1 : 0);
-    if (v > 0.02) pressed.push(v >= 0.99 ? String(i) : `${i}(${fmt2(v)})`);
+    if (v > 0.02) {
+      pressed.push((v >= 0.99 ? String(i) : `${i}(${fmt2(v)})`) + (owners[i] ? ` \u2192 ${owners[i]}` : ''));
+    }
   }
   const axes: string[] = [];
   const na = Math.min(p.axes ? p.axes.length : 0, 8);
@@ -825,7 +842,7 @@ function buildPanel(): void {
   bodyEl.appendChild(secInv);
 
   // mapping sections, one per group
-  const groups: ControlGroup[] = ['pedals', 'steer', 'buttons'];
+  const groups: ControlGroup[] = ['pedals', 'steer', 'buttons', 'shift'];
   for (const g of groups) {
     const sec = document.createElement('section');
     sec.className = 'ctlSec';
