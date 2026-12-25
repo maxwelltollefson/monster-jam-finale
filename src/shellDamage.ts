@@ -38,13 +38,35 @@
  * here follow the screen). The split is geometric, never a name lookup, so it works on all 25
  * converted families (van, pickup, bus, monster school bus) without touching the GLBs.
  *
- * WHAT IT COSTS. Each panel is its own mesh, so the painted shell goes 1 draw → 8 (the inner
- * liner stays ONE mesh: it is never split, and it is what you see through a hole from inside).
- * The triangles are re-packed into the panel's own vertex arrays; the merge in truckMerge.ts is
- * not undone, it is partitioned. Crack webs are one dark ribbon mesh per cracked panel, counted in
- * the per-panel budget below; a holed panel is the SAME mesh with a ragged ring of triangles cut
- * out of its index. Debris is the panel mesh itself, re-parented into the world — no clones, no
- * placeholder boxes, no new textures — capped at SHELL.debrisMax pieces.
+ * THE INNER LINER IS THE SAME PANEL SEEN FROM THE OTHER SIDE — a hole has to be a hole from
+ * inside the truck too. The body is TWO surfaces: the painted outer skin and a fibreglass liner
+ * coincident with it and facing the other way (measured on the mounted Son-uva Digger: 23 963
+ * liner triangles, 17.573 m², of which 17.559 m² lies within 5 mm of the outer skin — worst
+ * 8 mm — against 17.853 m² of paint). The liner is what the camera sees from INSIDE the body
+ * cavity: single-sided, inward-facing, so from outside its back faces are culled and a torn-off
+ * panel reads perfectly — and from inside it is an opaque sheet across the opening. Measured
+ * before this fix, camera inside the cab with the roof at stage `gone`: the opening rendered as a
+ * flat dark sheet (vision: "completely blocked ... opaque, flat, uniformly very dark"), and the
+ * SAME frame with only the liner mesh hidden was see-through to the stadium. So the liner is now
+ * drawn PER PANEL, as a child of the panel mesh, with `side: THREE.BackSide` — three flips the
+ * normal for FLIP_SIDED, so it lights like the inward face it replaces. It shares the panel's
+ * GEOMETRY OBJECT, which is the whole point: the refinement, the slit cut, the punched hole, the
+ * hinge and the tear-off are one set of triangles, so the hole in the paint and the hole in the
+ * liner can never disagree, and a panel that tears off takes its inside face with it (a debris
+ * piece used to be invisible from its unpainted side). The merged liner mesh is taken OUT of the
+ * tree (it is put back on teardown): it can only ever be intact.
+ *
+ * WHAT IT COSTS. Each panel is its own mesh, so the painted shell goes 1 draw → 8, plus one liner
+ * draw per panel (8, replacing the single merged liner: 9 → 16 for the body, +7 of a 563-call
+ * frame measured here) and NO new geometry, textures or vertex data — the liner shares the panel's
+ * geometry and its triangles are the same 23 215, slightly FEWER than the 23 963-triangle merged
+ * liner it replaces. Nothing in the shell step changes, and no work is added per stage: there is
+ * no bookkeeping to keep two surfaces in step because there is only one. The triangles are
+ * re-packed into the panel's own vertex arrays; the merge in truckMerge.ts is not undone, it is
+ * partitioned. Crack webs are one dark ribbon mesh per cracked panel, counted in the per-panel
+ * budget below; a holed panel is the SAME mesh with a ragged ring of triangles cut out of its
+ * index. Debris is the panel mesh itself, re-parented into the world — no clones, no placeholder
+ * boxes, no new textures — capped at SHELL.debrisMax pieces.
  *
  * WHAT DRIVES IT (all of it from the post-step telemetry the mechanical model already gets, see
  * DamageModel.step): velocity-change IMPULSES, gated on acceleration so ordinary driving, jumps
@@ -240,6 +262,10 @@ interface Panel {
   id: PanelId;
   /** The panel mesh. It is the debris piece once the panel tears off. */
   mesh: THREE.Mesh | null;
+  /** The INSIDE face of this panel: the SAME geometry drawn from the other side (BackSide), a
+   *  child of `mesh`, so a triangle cut out of the paint is cut out of the liner too and the panel
+   *  takes its inner face with it when it hinges, tears off and tumbles. */
+  liner: THREE.Mesh | null;
   geom: THREE.BufferGeometry | null;
   /** The region's full vertex arrays (geometry space) — kept for the crack builder + repair. */
   pos: Float32Array | null;
@@ -315,6 +341,14 @@ interface Shell {
   /** The merged outer mesh that was taken out of the tree (kept, restored on teardown). */
   srcMesh: THREE.Mesh;
   srcParent: THREE.Object3D;
+  /** The merged inner LINER mesh that was taken out of the tree: every panel now draws its own
+   *  inside face off its own geometry, so nothing is left for the merged one to cover. Put back on
+   *  teardown. */
+  srcLiner: THREE.Mesh | null;
+  srcLinerParent: THREE.Object3D | null;
+  /** The BackSide clone of the liner material the per-panel inside faces draw through (cloned so
+   *  the body's own liner material — shared with every other mount of this body — keeps its side). */
+  linerMat: THREE.Material | null;
   group: THREE.Group;
   material: THREE.Material;
   panels: Panel[];
@@ -402,7 +436,11 @@ function panelOf(cx: number, cy: number, cz: number, nx: number, ny: number, box
 interface Box6 { minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number; L: number; H: number; halfW: number; }
 
 /**
- * Find the painted outer skin mesh of a mounted body (and, for diagnostics, the liner).
+ * Find the painted outer skin mesh of a mounted body, and its inner liner.
+ *
+ * Both are needed: the outer skin is split into the panels, and the liner material is the inside
+ * face every panel draws (see the inside-face block in attachShell — without it a torn-off panel
+ * is only a hole from outside).
  *
  * The converter tags every shell material slot through the glTF extras (`mjTwoSidedShell`:
  * 'outer' | 'inner', see the two-sided shell note in src/heroModel.ts) — that is the only thing
@@ -604,7 +642,7 @@ function panelise(body: THREE.Object3D, M: THREE.Matrix4, outer: THREE.Mesh): Pa
     flat.applyMatrix3(_nm.setFromMatrix4(geoM)).normalize();
 
     panels.push({
-      id, mesh: null, geom: geo, pos, nor, uv, hpos, full, keep: new Uint32Array(full),
+      id, mesh: null, liner: null, geom: geo, pos, nor, uv, hpos, full, keep: new Uint32Array(full),
       tris, cut: 0, cutArea: 0, wear: 0, stage: 0, webs: 0,
       crackMesh: null, crackGeom: null,
       centre, centreB: cB, box: pbox, radius, flatAxis: flat, halfThick, seedV,
@@ -920,8 +958,9 @@ function walkWeb(sh: Shell, p: Panel, scale: number, ou: number, ov: number): We
  *
  * Every kept triangle whose centroid is within the tapering half-width of a ray point goes. On a
  * 6 cm refined skin that is a jagged 8-13 cm gap along the crack — REAL GEOMETRY, so what shows
- * through is the inner liner's back face (culled, single-sided) and behind it the dark of the cab
- * and the roll cage. Nothing about the read depends on the paint: a black gap is a black gap on
+ * through is the dark of the cab and the roll cage, from EITHER side: the panel's inside face is
+ * the same geometry drawn BackSide (see attachShell), so the gap in the paint is the gap in the
+ * liner. Nothing about the read depends on the paint: a black gap is a black gap on
  * Son-uva Digger's van and on Grave Digger's periwinkle roof alike.
  *
  * Returns the (quantised) edges of the removed triangles, so the fray can be planted on exactly
@@ -1347,8 +1386,8 @@ function peelFlaps(sh: Shell, p: Panel, rays: WebRay[]): void {
  * radius is GROWN until enough area has actually gone: at a 12° grazing chase camera a hole has
  * to be a real bite out of the roof, and 0.30 m² is a 62 cm tear — 44 px of the roof's 108.
  *
- * The tear is ragged because the radius is hashed per triangle, and the inner liner is not
- * touched: its back faces are culled, so through the hole you see the cab and the roll cage.
+ * The tear is ragged because the radius is hashed per triangle, and the panel's inside face is the
+ * same geometry (BackSide), so the hole is the same hole seen from the cab as from the stands.
  *
  * Returns the edges of the removed triangles for the fray (frayTornEdge).
  */
@@ -1738,7 +1777,7 @@ export function attachShell(body: THREE.Object3D, root?: THREE.Object3D | null):
   }
   if (cur) teardown(cur);
 
-  const { outer } = findOuter(body);
+  const { outer, inner } = findOuter(body);
   if (!outer || !outer.parent) return bail('no outer shell mesh on the body');
   const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
 
@@ -1774,6 +1813,55 @@ export function attachShell(body: THREE.Object3D, root?: THREE.Object3D | null):
     p.mesh = mesh;
   }
 
+  // ---- the inside face of every panel ------------------------------------------------
+  // THE BUG THIS FIXES: a torn-off panel was only a hole from OUTSIDE. The body carries a second
+  // surface — the fibreglass liner, coincident with the paint and facing the other way — and it
+  // was never touched, so a camera inside the body cavity saw an opaque sheet across the opening
+  // (measured: the roof at stage `gone`, camera inside the cab, opened straight onto the liner;
+  // hiding ONLY the liner mesh in the same frame made the stadium visible). It cannot be cut
+  // alongside the panel either: it is one merged mesh of its own with a different tessellation,
+  // and a cut that is right for the paint is wrong for the liner everywhere they disagree.
+  //
+  // So each panel draws its own inside face: the panel's OWN GEOMETRY — the very same
+  // BufferGeometry object, so every refine, slit, hole and the tear-off are one set of triangles —
+  // through a BackSide clone of the liner material. three negates the normal for FLIP_SIDED, so it
+  // shades exactly like the inward-facing liner it replaces, the two sides never cover the same
+  // pixel (a triangle is front-facing or back-facing, never both), and being a CHILD of the panel
+  // mesh it hinges, tears off and tumbles with the panel as a debris piece that finally has two
+  // faces. No geometry is copied, no vertex data is added, and there is nothing to keep in step.
+  let linerMat: THREE.Material | null = null;
+  if (inner) {
+    linerMat = (inner.material as THREE.Material).clone();
+    (linerMat as any).side = THREE.BackSide;
+    (linerMat as any).name = `${(inner.material as any).name || 'liner'}:panel`;
+    for (const p of panels) {
+      if (!p.geom || !p.mesh) continue;
+      const face = new THREE.Mesh(p.geom, linerMat);
+      face.name = `shellLiner:${p.id}`;
+      // the same triangles as the painted face: a second depth-pass draw would land in exactly the
+      // same texels, so it buys nothing
+      face.castShadow = false;
+      face.receiveShadow = p.mesh.receiveShadow;
+      face.renderOrder = inner.renderOrder;
+      face.matrixAutoUpdate = false;
+      face.matrix.identity();
+      face.frustumCulled = true;
+      p.mesh.add(face);
+      p.liner = face;
+    }
+  }
+
+  // The merged liner comes out of the tree: it is intact everywhere by definition, so leaving it
+  // in is leaving an opaque sheet over every hole. The mesh is kept (its geometry is shared) so
+  // teardown can put the body back exactly as it was.
+  let srcLiner: THREE.Mesh | null = null;
+  let srcLinerParent: THREE.Object3D | null = null;
+  if (inner && linerMat) {
+    srcLiner = inner;
+    srcLinerParent = inner.parent;
+    inner.removeFromParent();
+  }
+
   // The merged outer mesh comes out of the tree: its triangles live on in the eight panels.
   // The mesh and its geometry are kept (the geometry is a prototype-shared one in src/trucks.ts)
   // so a teardown can put the body back exactly as it was.
@@ -1781,7 +1869,7 @@ export function attachShell(body: THREE.Object3D, root?: THREE.Object3D | null):
 
   cur = {
     body, root: root ?? null, parent, M, Minv: new THREE.Matrix4().copy(M).invert(), unit: 1 / sc.x,
-    srcMesh: outer, srcParent: parent, group,
+    srcMesh: outer, srcParent: parent, srcLiner, srcLinerParent, linerMat, group,
     material: outer.material as THREE.Material,
     panels, debris: [],
     groundY: 0,
@@ -1805,6 +1893,7 @@ function teardown(sh: Shell): void {
   for (const p of sh.panels) {
     p.crackGeom?.dispose();
     p.crackGeom = null;
+    if (p.liner) { p.liner.removeFromParent(); p.liner = null; }
     if (p.mesh) {
       p.mesh.removeFromParent();
       p.geom?.dispose();
@@ -1813,8 +1902,16 @@ function teardown(sh: Shell): void {
     p.geom = null;
   }
   sh.group.removeFromParent();
-  // the merged outer mesh goes back where it came from, so a body that outlives its shell
-  // (a garage preview clone, the AI truck, a failed swap) is whole again
+  // the merged liner goes back first (the panelised inside faces were its stand-in), then the
+  // merged outer mesh, so a body that outlives its shell (a garage preview clone, the AI truck, a
+  // failed swap) is whole again
+  if (sh.srcLiner && sh.srcLinerParent && sh.srcLiner.parent !== sh.srcLinerParent) {
+    sh.srcLinerParent.add(sh.srcLiner);
+    sh.srcLiner.visible = true;
+  }
+  if (sh.linerMat) { sh.linerMat.dispose(); sh.linerMat = null; }
+  sh.srcLiner = null;
+  sh.srcLinerParent = null;
   if (sh.srcMesh.parent !== sh.srcParent) sh.srcParent.add(sh.srcMesh);
   sh.srcMesh.matrixAutoUpdate = false;
   sh.srcMesh.matrix.identity();
@@ -2040,9 +2137,10 @@ export function shellState(): ShellState | null {
     if (p.stage >= 2 && p.stage < 3) holed++;
     if (p.stage === 3) hanging++;
     if (p.stage >= 4) gone++;
-    // a parked mesh (a recycled piece, a torn-off panel) is not drawn
+    // a parked mesh (a recycled piece, a torn-off panel) is not drawn; a live panel is two draws
+    // (the painted face and its inside face, which share one geometry)
     const live = p.mesh && p.mesh.parent && p.mesh.visible ? 1 : 0;
-    draws += live + (p.crackMesh ? 1 : 0);
+    draws += live + (p.liner && live ? 1 : 0) + (p.crackMesh ? 1 : 0);
     tris += Math.max(0, p.tris - p.cut);
     panels.push({
       id: p.id,
