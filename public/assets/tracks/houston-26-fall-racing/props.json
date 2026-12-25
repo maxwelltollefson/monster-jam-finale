@@ -35,7 +35,7 @@
    "scale": 1.0,
    "shape": "levels/Houston26Fall/art/assets/8Pack25/8PackNew.dae",
    "group": "",
-   "url": "./assets/tracks/houston-26-fall/props/8packnew.glb",
+   "url": "./assets/tracks/houston-26-fall-racing/props/8packnew.glb",
    "collide": true,
    "scaleRaw": [
     1.0,
@@ -68,7 +68,7 @@
    "scale": 1.0557,
    "shape": "levels/Houston26Fall/art/assets/BackFlipstuff/TrenchBoxRamps.dae",
    "group": "",
-   "url": "./assets/tracks/houston-26-fall/props/trenchboxramps.glb",
+   "url": "./assets/tracks/houston-26-fall-racing/props/trenchboxramps.glb",
    "collide": true,
    "tris": 1472,
    "sizeM": [
@@ -91,7 +91,7 @@
    "scale": 1.0,
    "shape": "levels/Houston26Fall/art/assets/Trench_Box_WF/TrenchBox.dae",
    "group": "",
-   "url": "./assets/tracks/houston-26-fall/props/trenchbox.glb",
+   "url": "./assets/tracks/houston-26-fall-racing/props/trenchbox.glb",
    "collide": true,
    "scaleRaw": [
     1.0,
@@ -134,7 +134,7 @@
    "scale": 1.0557,
    "shape": "levels/Houston26Fall/art/assets/BackFlipstuff/TrenchBoxRamps.dae",
    "group": "",
-   "url": "./assets/tracks/houston-26-fall/props/trenchboxramps.glb",
+   "url": "./assets/tracks/houston-26-fall-racing/props/trenchboxramps.glb",
    "collide": true,
    "tris": 1472,
    "sizeM": [
@@ -167,7 +167,7 @@
    "scale": 0.8683,
    "shape": "levels/Houston26Fall/art/assets/M&MBackflipBanner/Morgan&Morgan.dae",
    "group": "",
-   "url": "./assets/tracks/houston-26-fall/props/morgan_morgan.glb",
+   "url": "./assets/tracks/houston-26-fall-racing/props/morgan_morgan.glb",
    "collide": true,
    "scaleRaw": [
     0.8683,
@@ -210,7 +210,7 @@
    "scale": 0.8683,
    "shape": "levels/Houston26Fall/art/assets/M&MBackflipBanner/Morgan&Morgan.dae",
    "group": "",
-   "url": "./assets/tracks/houston-26-fall/props/morgan_morgan.glb",
+   "url": "./assets/tracks/houston-26-fall-racing/props/morgan_morgan.glb",
    "collide": true,
    "scaleRaw": [
     0.8683,
