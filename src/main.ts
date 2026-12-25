@@ -2245,7 +2245,18 @@ vec3 mjFinite3( vec3 c ) {
     const opened = await openGarageOverlay({
       drivers,
       practice,
-      onClose: (truckId?: string) => { run(truckId); },
+      // BACK / Escape in the truck picker CANCELS the start (the user: "If I try and start a race
+      // then click the back button it doesn't work"): only a LOCK IN begins the run. Without the
+      // reason the garage's onClose fired for both, so BACK started the race anyway.
+      onClose: (truckId?: string, reason?: string) => {
+        if (reason === 'cancel') {
+          garageOpen = false;
+          ui.showMenu(true);
+          console.info('[garage] start cancelled from the truck picker');
+          return;
+        }
+        run(truckId);
+      },
       onStart: (truckId?: string) => { run(truckId); },
     });
     if (!opened) run(); // no garage module: keep the old behaviour

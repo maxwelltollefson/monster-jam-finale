@@ -72,9 +72,19 @@ export interface GarageTruckDef {
   note?: string;
 }
 
+/** Why the garage closed: LOCK IN (or START) commits the truck; BACK / Escape cancels. */
+export type GarageCloseReason = 'commit' | 'cancel';
+
 export interface OpenGarageOpts {
-  /** Fired on every close (BACK or LOCK IN) with the truck the game should use. */
-  onClose?: (id: string) => void;
+  /**
+   * Fired on EVERY close with the truck the game should use AND the reason it closed.
+   * `commit` = the player locked a truck in (the menu's START must then begin the run);
+   * `cancel` = the player changed their mind (BACK / Escape / the track picker opening over it)
+   * and the caller must NOT start anything. Before this argument existed BACK was
+   * indistinguishable from LOCK IN, so the race started anyway — the user's report: "If I try
+   * and start a race then click the back button it doesn't work."
+   */
+  onClose?: (id: string, reason: GarageCloseReason) => void;
 }
 
 interface TruckBodyInstance {
@@ -1183,7 +1193,7 @@ class Garage {
   private cards = new Map<string, HTMLElement>();
   private lockedId = '';
   private pendingId = '';
-  private onCloseCb: ((id: string) => void) | null = null;
+  private onCloseCb: ((id: string, reason: GarageCloseReason) => void) | null = null;
   private loadToken = 0;
   private subscribed = false;
   private toastTimer = 0;
@@ -1585,13 +1595,13 @@ class Garage {
   private back(): void {
     this.pendingId = this.lockedId || this.pendingId;
     this.syncUi();
-    this.close();
+    this.close('cancel');
   }
 
   /** Lock in: persist the previewed truck and return to the menu. */
   private commit(): void {
     const id = this.pendingId || this.lockedId;
-    if (!id) { this.close(); return; }
+    if (!id) { this.close('commit'); return; }
     this.lockedId = id;
     writeStoredId(id);
     const mod = trucksModule;
@@ -1599,7 +1609,7 @@ class Garage {
       try { mod.setSelectedTruckId(id); } catch (e) { console.warn('[garage] setSelectedTruckId failed', e); }
     }
     this.syncUi();
-    this.close();
+    this.close('commit');
   }
 
   private async openTune(): Promise<void> {
@@ -1652,7 +1662,7 @@ class Garage {
     const ov = document.getElementById('mj-track-overlay');
     if (!ov) return;                     // not built yet — the CSS class still hides its button
     this.trackObserver = new MutationObserver(() => {
-      if (this.isOpen && !ov.classList.contains('mj-tr-hidden')) this.close();
+      if (this.isOpen && !ov.classList.contains('mj-tr-hidden')) this.close('cancel');
     });
     this.trackObserver.observe(ov, { attributes: true, attributeFilter: ['class'] });
   }
@@ -1687,7 +1697,14 @@ class Garage {
     }
   }
 
-  close(): void {
+  /**
+   * How this close was asked for: a LOCK IN / START commits the truck, a BACK cancels. Set by
+   * `commit()` and `back()`, and handed to the caller's `onClose(id, reason)`.
+   */
+  private closeReason: GarageCloseReason = 'commit';
+
+  close(reason: GarageCloseReason = this.closeReason): void {
+    this.closeReason = reason;
     this.stop();
     this.thumbQueue.length = 0;
     if (this.toastTimer) { clearTimeout(this.toastTimer); this.toastTimer = 0; }
@@ -1700,7 +1717,7 @@ class Garage {
     const cb = this.onCloseCb;
     this.onCloseCb = null;
     if (cb) {
-      try { cb(this.lockedId || this.pendingId); } catch (e) { console.warn('[garage] onClose threw', e); }
+      try { cb(this.lockedId || this.pendingId, reason); } catch (e) { console.warn('[garage] onClose threw', e); }
     }
   }
 

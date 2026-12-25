@@ -62,7 +62,7 @@ export const VERSION: BuildVersion = Object.freeze({
   shaShort: String(VERSION_INFO.shaShort || 'dev'),
   builtAt: String(VERSION_INFO.builtAt || ''),
   buildNumber: Number(VERSION_INFO.buildNumber || 0),
-  dirty: VERSION_INFO.dirty === true,
+  dirty: (VERSION_INFO.dirty as unknown) === true,
 });
 
 // ---------------------------------------------------------------------------------------------
