@@ -59,6 +59,7 @@
 
   <div class="card">
     <div id="status" class="big">waiting…</div>
+    <div id="why" class="hint" style="margin-top:6px;display:none"></div>
     <div id="env" class="mono" style="margin-top:8px"></div>
   </div>
 
@@ -132,9 +133,10 @@
     '(charge-only cables and cheap adapters never enumerate).<br><br>' +
     'A controller that has <b>no Bluetooth radio and only a USB cable</b> (a wired-only pad) cannot ever ' +
     'pair wirelessly — no firmware changes that, because there is no radio in it.<br><br>' +
-    'If this page says <b>0 pads</b> while plugged in: unlock the phone, plug it in <i>after</i> this page ' +
-    'is open, and tap the yellow button again. In the game, the pad shows up in ' +
-    'Menu → Controls → the controller test row.';
+    'If this page still says <b>0 pads</b> while plugged in: unlock the phone, plug it in <i>after</i> this page ' +
+    'is open, tap the yellow button again, and then <b>press a button on the pad</b> — no browser shows a ' +
+    'controller before it sends its first input. Check <b>Settings &#8594; General &#8594; Game Controller</b> ' +
+    'too: if the pad is not listed there, the OS never enumerated it and no browser can see it.';
 
   // ---- the poll loop --------------------------------------------------------
   var started = false;
@@ -160,13 +162,22 @@
     if (live.length !== lastConnected) {
       lastConnected = live.length;
       if (live.length === 0) {
-        statusEl.className = 'big bad';
-        statusEl.textContent = 'NO CONTROLLER SEEN (0 pads)';
+        // A browser will not reveal a pad until it sends its first input report, so "connected but
+        // untouched" and "not connected at all" look identical here. Say so instead of guessing.
+        var why = $('why');
+        why.style.display = '';
+        why.innerHTML = 'A browser only reveals a controller <b>after it sends its first input</b>. ' +
+          'Plugged in already? <b>Press any button on the pad</b> (or move a stick) and watch this line. ' +
+          'Still nothing after 10 s: check <b>Settings &#8594; General &#8594; Game Controller</b> on the ' +
+          'phone &mdash; that list is the OS, this page is only Safari.';
+        statusEl.className = 'big warn';
+        statusEl.textContent = 'NO PAD YET - PRESS A BUTTON ON IT';
         $('padcard').style.display = 'none';
         say('pads: 0');
       } else {
         statusEl.className = 'big ok';
         statusEl.textContent = live.length + ' CONTROLLER' + (live.length > 1 ? 'S' : '') + ' SEEN';
+        $('why').style.display = 'none';
         $('padcard').style.display = '';
         say('pads: ' + live.length);
         for (var k = 0; k < live.length; k++) if (!seen[k]) { seen[k] = 1; say('id: ' + live[k].id); }
