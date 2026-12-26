@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d0f13">
+<title>Monster Jam — Controller Test</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; background: #0d0f13; color: #e9edf3;
+    font: 16px/1.35 ui-sans-serif, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 14px 14px 40px; }
+  h1 { font-size: 20px; margin: 6px 0 2px; letter-spacing: .02em; }
+  h1 b { color: #ffd21e; }
+  .sub { color: #93a0b3; font-size: 13px; margin-bottom: 12px; }
+  .card { background: #151922; border: 1px solid #232b38; border-radius: 14px; padding: 12px 14px; margin: 10px 0; }
+  #go { display: block; width: 100%; padding: 18px; margin: 12px 0; font-size: 18px; font-weight: 700;
+        border: 0; border-radius: 14px; background: #ffd21e; color: #14161a; }
+  #go.off { display: none; }
+  .big { font-size: 22px; font-weight: 800; letter-spacing: .01em; }
+  .ok { color: #4ade80; }
+  .bad { color: #ff6b6b; }
+  .warn { color: #ffd21e; }
+  .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; color: #a8b4c6;
+          word-break: break-all; }
+  .row { display: flex; gap: 10px; align-items: center; }
+  .sticks { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .pad { position: relative; aspect-ratio: 1/1; background: #0f131a; border: 1px solid #232b38;
+         border-radius: 12px; overflow: hidden; }
+  .pad::before, .pad::after { content: ""; position: absolute; background: #1b2230; }
+  .pad::before { left: 0; right: 0; top: 50%; height: 1px; }
+  .pad::after { top: 0; bottom: 0; left: 50%; width: 1px; }
+  .dot { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
+         background: #ffd21e; box-shadow: 0 0 10px #ffd21e88; left: 50%; top: 50%; transition: none; }
+  .lbl { text-align: center; font-size: 12px; color: #93a0b3; margin-top: 4px; }
+  .btns { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+  .b { padding: 8px 0; text-align: center; border-radius: 9px; background: #0f131a; border: 1px solid #232b38;
+       font-size: 11px; color: #8390a3; }
+  .b.on { background: #ffd21e; border-color: #ffd21e; color: #14161a; font-weight: 800; }
+  .b small { display: block; font-size: 9px; opacity: .7; }
+  .axes { display: grid; grid-template-columns: 90px 1fr 54px; gap: 8px; align-items: center; font-size: 12px; color: #93a0b3; }
+  .bar { height: 10px; background: #0f131a; border: 1px solid #232b38; border-radius: 6px; position: relative; }
+  .bar i { position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: #39445a; }
+  .bar b { position: absolute; top: 1px; bottom: 1px; background: #4ea1ff; border-radius: 4px; }
+  .log { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; color: #9fb0c6;
+         max-height: 130px; overflow: auto; white-space: pre-wrap; }
+  .hint { font-size: 13px; color: #93a0b3; }
+  .hint b { color: #e9edf3; }
+  .back { display: inline-block; margin-top: 8px; color: #ffd21e; font-size: 14px; text-decoration: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>MONSTER JAM <b>· CONTROLLER TEST</b></h1>
+  <div class="sub">Does this phone see your pad, and which buttons reach the page?</div>
+
+  <button id="go">TAP TO START READING THE PAD</button>
+
+  <div class="card">
+    <div id="status" class="big">waiting…</div>
+    <div id="env" class="mono" style="margin-top:8px"></div>
+  </div>
+
+  <div class="card" id="padcard" style="display:none">
+    <div id="padid" class="mono" style="margin-bottom:10px"></div>
+    <div class="sticks">
+      <div><div class="pad"><div class="dot" id="dot0"></div></div><div class="lbl" id="l0">stick L</div></div>
+      <div><div class="pad"><div class="dot" id="dot1"></div></div><div class="lbl" id="l1">stick R</div></div>
+    </div>
+    <div class="btns" id="btns" style="margin-top:12px"></div>
+    <div id="axes" style="margin-top:12px; display:grid; gap:6px"></div>
+  </div>
+
+  <div class="card">
+    <div class="hint" id="howto"></div>
+  </div>
+
+  <div class="card">
+    <div class="sub" style="margin:0 0 6px">events</div>
+    <div class="log" id="log"></div>
+  </div>
+
+  <a class="back" href="./">‹ back to the game</a>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var logEl = $('log'), statusEl = $('status'), envEl = $('env');
+  var lines = [];
+  function say(msg) {
+    var d = new Date();
+    var t = ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2) + '.' + ('00' + d.getMilliseconds()).slice(-3);
+    lines.unshift(t + '  ' + msg);
+    if (lines.length > 60) lines.length = 60;
+    logEl.textContent = lines.join('\n');
+  }
+
+  // ---- what this device/browser claims --------------------------------------
+  var hasApi = typeof navigator !== 'undefined' && !!navigator.getGamepads;
+  envEl.textContent = 'iOS/UA: ' + navigator.userAgent
+    + '\nnavigator.getGamepads: ' + (hasApi ? 'YES' : 'NO')
+    + '   secure context: ' + (window.isSecureContext ? 'yes' : 'no')
+    + '   touch points: ' + (navigator.maxTouchPoints || 0);
+
+  var STANDARD = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', 'Menu', 'L3', 'R3',
+                  '↑', '↓', '←', '→', 'Guide'];
+  var btnEls = [], axisEls = [];
+  var btnBox = $('btns'), axesBox = $('axes');
+  for (var i = 0; i < 17; i++) {
+    var el = document.createElement('div');
+    el.className = 'b';
+    el.innerHTML = STANDARD[i] + '<small>' + i + '</small>';
+    btnBox.appendChild(el);
+    btnEls.push(el);
+  }
+  for (var a = 0; a < 4; a++) {
+    var row = document.createElement('div');
+    row.className = 'axes';
+    row.innerHTML = '<span>axis ' + a + '</span><span class="bar"><i></i><b></b></span><span class="v">0.000</span>';
+    axesBox.appendChild(row);
+    axisEls.push({ bar: row.querySelector('b'), val: row.querySelector('.v') });
+  }
+
+  // ---- the hints, written to be true for the game this page belongs to ------
+  $('howto').innerHTML =
+    '<b>iPhone + a pad:</b> iOS 18 and newer accepts a <b>wired Xbox controller over USB-C</b>, and ' +
+    'Bluetooth pads work on iOS 14.4+. Bluetooth pads: hold the pair button until the light flashes fast, ' +
+    'then Settings → Bluetooth → pick it. Wired: a USB-C <b>data</b> cable straight into the phone ' +
+    '(charge-only cables and cheap adapters never enumerate).<br><br>' +
+    'A controller that has <b>no Bluetooth radio and only a USB cable</b> (a wired-only pad) cannot ever ' +
+    'pair wirelessly — no firmware changes that, because there is no radio in it.<br><br>' +
+    'If this page says <b>0 pads</b> while plugged in: unlock the phone, plug it in <i>after</i> this page ' +
+    'is open, and tap the yellow button again. In the game, the pad shows up in ' +
+    'Menu → Controls → the controller test row.';
+
+  // ---- the poll loop --------------------------------------------------------
+  var started = false;
+  var lastConnected = -1;
+  var lastPressMask = 0;
+  var seen = {};
+
+  function padName(p) {
+    var id = p.id || '(no id)';
+    return id + '   [' + (p.mapping || 'non-standard') + ' mapping, ' + p.buttons.length + ' buttons, '
+      + p.axes.length + ' axes' + (p.vibrationActuator ? ', rumble' : '') + ']';
+  }
+
+  function fmt(n) { return (n < 0 ? '' : ' ') + n.toFixed(3); }
+
+  function tick() {
+    if (!started) return;
+    var pads = [];
+    try { pads = navigator.getGamepads ? navigator.getGamepads() : []; } catch (e) { say('getGamepads threw: ' + e); }
+    var live = [];
+    for (var i = 0; i < pads.length; i++) if (pads[i] && pads[i].connected !== false) live.push(pads[i]);
+
+    if (live.length !== lastConnected) {
+      lastConnected = live.length;
+      if (live.length === 0) {
+        statusEl.className = 'big bad';
+        statusEl.textContent = 'NO CONTROLLER SEEN (0 pads)';
+        $('padcard').style.display = 'none';
+        say('pads: 0');
+      } else {
+        statusEl.className = 'big ok';
+        statusEl.textContent = live.length + ' CONTROLLER' + (live.length > 1 ? 'S' : '') + ' SEEN';
+        $('padcard').style.display = '';
+        say('pads: ' + live.length);
+        for (var k = 0; k < live.length; k++) if (!seen[k]) { seen[k] = 1; say('id: ' + live[k].id); }
+      }
+    }
+
+    var p = live[0];
+    if (p) {
+      $('padid').textContent = padName(p);
+      // sticks (axes 0-3 on a standard pad; fall back to the first four axes)
+      var ax = p.axes || [];
+      var lx = ax[0] || 0, ly = ax[1] || 0, rx = ax[2] || 0, ry = ax[3] || 0;
+      place($('dot0'), lx, ly); place($('dot1'), rx, ry);
+      // buttons
+      var mask = 0;
+      for (var b = 0; b < btnEls.length; b++) {
+        var btn = p.buttons[b];
+        var v = btn ? (typeof btn === 'number' ? btn : (btn.value || 0)) : 0;
+        var on = btn ? (btn.pressed === true || v > 0.5) : false;
+        btnEls[b].classList.toggle('on', on);
+        if (on) mask |= (1 << b);
+      }
+      if (mask !== lastPressMask) {
+        for (var q = 0; q < 17; q++) {
+          var was = (lastPressMask & (1 << q)) !== 0, now = (mask & (1 << q)) !== 0;
+          if (was !== now) say((now ? 'DOWN ' : 'up   ') + STANDARD[q]);
+        }
+        lastPressMask = mask;
+      }
+      // axis bars
+      for (var n = 0; n < axisEls.length; n++) {
+        var v2 = ax[n] || 0;
+        var e = axisEls[n];
+        var pct = Math.max(-1, Math.min(1, v2)) * 50;
+        if (pct >= 0) { e.bar.style.left = '50%'; e.bar.style.width = pct + '%'; }
+        else { e.bar.style.left = (50 + pct) + '%'; e.bar.style.width = (-pct) + '%'; }
+        e.val.textContent = v2.toFixed(3);
+      }
+      // a trigger that shows up as an axis (Xbox pads do: axes 4/5 or buttons 6/7)
+      $('l0').textContent = 'stick L  ' + fmt(lx) + ',' + fmt(ly);
+      $('l1').textContent = 'stick R  ' + fmt(rx) + ',' + fmt(ry);
+    }
+    requestAnimationFrame(tick);
+  }
+
+  function place(dot, x, y) {
+    var pct = function (v) { return Math.max(-1, Math.min(1, v)) * 50; };
+    dot.style.left = (50 + pct(x)) + '%';
+    dot.style.top = (50 + pct(y)) + '%';
+  }
+
+  window.addEventListener('gamepadconnected', function (e) {
+    say('connected: ' + (e.gamepad && e.gamepad.id));
+  });
+  window.addEventListener('gamepaddisconnected', function (e) {
+    say('disconnected: ' + (e.gamepad && e.gamepad.id));
+  });
+
+  $('go').addEventListener('click', function () {
+    $('go').classList.add('off');
+    started = true;
+    say('reading ' + (hasApi ? 'navigator.getGamepads()' : 'NOTHING: no Gamepad API on this browser'));
+    lastConnected = -1;
+    requestAnimationFrame(tick);
+  });
+
+  if (!hasApi) {
+    $('go').classList.add('off');
+    statusEl.className = 'big bad';
+    statusEl.textContent = 'THIS BROWSER HAS NO GAMEPAD API';
+  }
+})();
+</script>
+</body>
+</html>
