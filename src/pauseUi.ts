@@ -38,6 +38,7 @@ import {
 } from './quality';
 import type { GraphicsSetting } from './quality';
 import { setManual, shiftIsManual } from './shift';
+import { VR_COMFORT_DEFAULTS, sanitizeComfort, saveVrComfort } from './xrComfort';
 import * as career from './career';
 
 export const PAUSE_ID = 'mj-pause';
@@ -370,6 +371,84 @@ function build(h: PauseHooks): PauseApi | null {
     body.appendChild(vrRow);
   }
 
+  // ---- VR COMFORT (src/xrComfort.ts) ---------------------------------------------------------
+  // Every switch is individually settable and persists in localStorage `mj-vr-comfort-v1`; the same
+  // switches exist as URL params (`?vrshake= ?vrvig= ?vrlean= ?vrseat= ?vrhaptics= ?vrsteer= ?vrvisor=`)
+  // — see the header of src/xrComfort.ts for what each one does and why the default is the default.
+  // The live state is read off the VR module itself (main.ts's `__MJ.vr` handle) rather than through
+  // a new pause hook, so the sheet needs nothing from src/main.ts.
+  const vrLive = (): any => { try { return (window as any).__MJ?.vr || null; } catch { return null; } };
+  const vrComfort = (): any => {
+    const v = vrLive();
+    const c = v && v.comfort ? v.comfort : null;
+    return c || { ...VR_COMFORT_DEFAULTS };
+  };
+  const vrSet = (patch: Record<string, any>): void => {
+    const v = vrLive();
+    if (v && typeof v.setComfort === 'function') { try { v.setComfort(patch); return; } catch { /* ignore */ } }
+    // no VR module yet (a build without it): remember the choice anyway, so the next session uses it
+    try { saveVrComfort(sanitizeComfort({ ...vrComfort(), ...patch })); } catch { /* ignore */ }
+  };
+  const vrHead = document.createElement('h3');
+  vrHead.className = 'pjSec';
+  vrHead.textContent = 'VR comfort';
+  body.appendChild(vrHead);
+  const vrComfortRows: HTMLButtonElement[] = [];
+  const SHAMES = [0, 0.25, 0.5, 0.75, 1];
+  const SEATS = [-0.08, -0.04, 0, 0.04, 0.08];
+  const vrToggle = (id: string, label: string, get: () => boolean, set: (v: boolean) => void): HTMLButtonElement => {
+    const b = row(id, () => label, () => (get() ? 'ON' : 'OFF'));
+    b.addEventListener('click', () => { set(!get()); refresh(); });
+    vrComfortRows.push(b);
+    body.appendChild(b);
+    return b;
+  };
+  const vrShake = row('mj-pause-vr-shake', () => 'VR impact shake', () => `${Math.round(vrComfort().shake * 100)}%`);
+  vrShake.addEventListener('click', () => {
+    const cur = vrComfort().shake;
+    let next = SHAMES[0];
+    for (const s of SHAMES) { if (Math.abs(s - cur) > 0.02 && s > cur) { next = s; break; } }
+    vrSet({ shake: next });
+    refresh();
+  });
+  vrComfortRows.push(vrShake);
+  body.appendChild(vrShake);
+  vrToggle('mj-pause-vr-vignette', 'VR rollover vignette', () => vrComfort().vignette === true, (v) => vrSet({ vignette: v }));
+  vrToggle('mj-pause-vr-lean', 'VR harness G-lean', () => vrComfort().lean === true, (v) => vrSet({ lean: v }));
+  const vrSeat = row('mj-pause-vr-seat', () => 'VR seated height', () => {
+    const cm = Math.round(vrComfort().seat * 100);
+    return `${cm > 0 ? '+' : ''}${cm} cm`;
+  });
+  vrSeat.addEventListener('click', () => {
+    const cur = vrComfort().seat;
+    let next = SEATS[0];
+    for (const s of SEATS) { if (Math.abs(s - cur) > 0.005 && s > cur) { next = s; break; } }
+    vrSet({ seat: next });
+    refresh();
+  });
+  vrComfortRows.push(vrSeat);
+  body.appendChild(vrSeat);
+  vrToggle('mj-pause-vr-haptics', 'VR controller haptics', () => vrComfort().haptics === true, (v) => vrSet({ haptics: v }));
+  vrToggle('mj-pause-vr-handsteer', 'VR hand steering', () => vrComfort().handSteer === true, (v) => vrSet({ handSteer: v }));
+  vrToggle('mj-pause-vr-visor', 'VR helmet visor', () => vrComfort().visor === true, (v) => vrSet({ visor: v }));
+  const vrRecentre = row('mj-pause-vr-recentre', () => 'VR recentre', () => 'NOW ›');
+  vrRecentre.addEventListener('click', () => {
+    const v = vrLive();
+    if (v && typeof v.recentre === 'function') { try { v.recentre(); } catch { /* ignore */ } }
+    refresh();
+  });
+  vrComfortRows.push(vrRecentre);
+  body.appendChild(vrRecentre);
+  const vrReset = row('mj-pause-vr-reset', () => 'Reset VR comfort', () => 'RESET ›');
+  vrReset.addEventListener('click', () => {
+    const v = vrLive();
+    if (v && typeof v.resetComfort === 'function') { try { v.resetComfort(); refresh(); return; } catch { /* ignore */ } }
+    vrSet({ ...VR_COMFORT_DEFAULTS });
+    refresh();
+  });
+  vrComfortRows.push(vrReset);
+  body.appendChild(vrReset);
+
   // ---- the two sub-panels ------------------------------------------------------------------
   const secHead = document.createElement('h3');
   secHead.className = 'pjSec';
@@ -479,6 +558,14 @@ function build(h: PauseHooks): PauseApi | null {
       if (vrRow.style.display !== disp) vrRow.style.display = disp;
       vrRow.classList.toggle('on', !!(h.vr && h.vr.active()));
       (vrRow as any)._paint?.();
+      // the VR comfort rows appear and disappear with the VR row (no headset, no dead switches)
+      const cHead = vrHead.style.display !== disp ? disp : null;
+      if (cHead !== null) vrHead.style.display = cHead;
+      for (const b of vrComfortRows) {
+        if (b.hidden !== !vrOk) b.hidden = !vrOk;
+        if (b.style.display !== disp) b.style.display = disp;
+        (b as any)._paint?.();
+      }
     }
   }
 

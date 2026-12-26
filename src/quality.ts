@@ -1645,8 +1645,13 @@ export class QualityManager {
     if (!force && Math.abs(pr - this.appliedPr) < 0.005) return;
     this.appliedPr = pr;
 
+    // F4 (perf pass): setPixelRatio resizes the drawing buffer, and three refuses that while an
+    // XR session is presenting ("Can't change size while VR device is presenting" - the only
+    // warning in a whole VR session). Skip it in VR: the headset's size is the layer's, not ours.
+    let xrPresenting = false;
+    try { xrPresenting = !!(r && (r as any).xr && (r as any).xr.isPresenting); } catch { xrPresenting = false; }
     try {
-      if (typeof r.setPixelRatio === 'function') r.setPixelRatio(pr);
+      if (!xrPresenting && typeof r.setPixelRatio === 'function') r.setPixelRatio(pr);
     } catch { /* ignore */ }
 
     const c: any = this.t.composer;

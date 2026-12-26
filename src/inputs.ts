@@ -124,7 +124,25 @@ export class Inputs {
    * controller is tracked, so a session with hand-tracking (or with the controllers asleep) falls
    * straight back to the keyboard / gamepad.
    */
-  xr = { active: false, forward: 0, steer: 0, rearSteer: 0, handbrake: 0 };
+  xr = {
+    active: false, forward: 0, steer: 0, rearSteer: 0, handbrake: 0,
+    /**
+     * THE VR CONTROLLERS' GEAR-SHIFT REQUESTS: one-frame pulses, edge-detected in src/xr.ts and
+     * cleared by the same frame. They live on the inputs object (not in a private field of the VR
+     * module) so that the request is part of the game's input state, exactly as a pad bumper press
+     * is — a probe can see it, and a future consumer reads it here instead of reaching into the VR
+     * module. src/xr.ts consumes them by calling src/shift.ts's own shiftUp()/shiftDown().
+     */
+    shiftUp: false, shiftDown: false,
+  };
+
+  /**
+   * The rear-axle steer command the last sample() handed the truck (-1..+1, + = the rear wheels
+   * point right). Public so the VR cab can show it honestly: the upright handle on the right hand
+   * and the rear-axle readout in the instrument panel both follow this number, which is the SAME
+   * value that drives the rear axle — the mode pill (FWD / 4WS / CRAB) is read from the truck.
+   */
+  lastRearSteerOut = 0;
 
   /** Fire a driver action from outside (the VR controllers' face buttons). */
   emitAction(a: Action) { this.emit(a); }
@@ -380,6 +398,7 @@ export class Inputs {
     this.prevHandbrake = hb;
     this.lastThrottle = this.throttle;
     this.lastRearSteer = rearSteer;
+    this.lastRearSteerOut = rearSteer;
     return { forward: this.throttle, right: this.steer, brake: this.brakeVal, handbrake: lockNow ? 1 : hb, rearSteer };
   }
 

@@ -10,6 +10,22 @@
  * real gesture (touchend/click), plays a buffer of silence to open the hardware path and
  * resumes; this module only builds the graph once that context exists. See audioIOS.ts.
  *
+ * POSITIONAL AUDIO (src/audioSpatial.ts, see public/audio/NOTES.md §"Positional audio")
+ * ------------------------------------------------------------------
+ * The mix used to be flat — no PannerNode anywhere, so in a headset the engine, the tyres, the
+ * crowd and every crushed car arrive inside the player's head. `SpatialMix` (30 nodes, built once
+ * inside the unlock gesture with the rest of the graph) puts a WebAudio AudioListener on the GAME
+ * CAMERA — which in VR IS the head, so the listener is head-tracked with no xr.ts or main.ts
+ * change — and hangs HRTF PannerNodes off the truck's own frame: the engine block ahead of the
+ * eye and low, the exhaust note behind the cab (a low-passed tap off engMix), the four tyre
+ * contact patches, a two-slot pool for crush-car impacts placed at the wreck being flattened, and
+ * a four-panner 26 m crowd ring. Everything outside the fibreglass body (crowd, PA, the peer
+ * truck, tyres, exhaust, crush) passes through the cabin stage: unity flat, -4.1 dB and -6 dB
+ * above 2.5 kHz while `renderer.xr.isPresenting`, which also forces the interior engine mix.
+ * `update()` owns it: the listener every frame (9 AudioParam writes, 17 us), the source positions
+ * at 15 Hz. Nothing is created per frame. `__AUDIO__.spatial()` reads and drives it,
+ * `prepareOffline(ctx, { spatial: false })` builds the old flat graph for an A/B.
+ *
  * Engine: `audioEngine.ts` — a firing-order wavetable engine built from stock nodes (always
  * available) with an AudioWorklet combustion-pulse synth layered on top when `audioWorklet`
  * exists (it does not over plain http:// on an iPhone — that is a secure-context API).
@@ -80,6 +96,7 @@ import {
 } from './audioEngine';
 import { SampleBank, loadSampleBank, loadCrowdBank, CrowdBankLoad } from './audioSamples';
 import { WORLD_RECIPES, crowdRate, WorldBank } from './audioWorld';
+import { SpatialMix, SpatialDebug, SpatialModel, SPATIAL_CAL } from './audioSpatial';
 import { TRUCK } from './truck';
 
 /** Flavour for impact(): loose dirt thud (default) or a metallic chassis clang. */
@@ -242,6 +259,17 @@ export interface AudioDebug extends UnlockDebug {
   /** The live master gain value: 0 while muted or parked, 0.425 when the mix is at level. */
   masterGain: number;
   built: boolean;
+  // ---- positional audio (src/audioSpatial.ts) ----
+  /** 'ok:hrtf' | 'off' | 'failed: ...' — whether the positional layer is live. */
+  spatial: string;
+  /** Nodes the positional layer built (constant: it never creates another). */
+  spatialNodes: number;
+  /** True while the VR cabin stage is engaged (an XR session presenting, or the probe override). */
+  vr: boolean;
+  /** The listener pose and every source's azimuth / elevation / distance relative to it. */
+  spatialState: SpatialDebug | null;
+  /** Exhaust tap trim the positional engine path is running (1 when the layer is off). */
+  exhaustTap: number;
 }
 
 const REDLINE_RPM = TRUCK.maxRPM;
@@ -345,6 +373,30 @@ const KNOCK_IN_S = 150;
 const PA_MIN_GAP = 1.35;
 /** Crushes inside this many seconds count as one chain (the PA calls a crush chain). */
 const CRUSH_CHAIN_S = 1.6;
+
+// ------------------------------------------------------------------ positional audio ---
+// (src/audioSpatial.ts owns the listener, the panners and the VR cabin stage; these are the
+// engine-side numbers that belong with the rest of the mix constants.)
+
+/** How long a crush voice owns a positional slot (the crunch buffer's own length, ×1). */
+const CRUSH_SLOT_S = 1.4;
+
+/**
+ * The exhaust tap behind the cab (positional layer only): a low-passed copy of the engine mix.
+ * 420 Hz is the note an open exhaust carries through the body; the gain lives in
+ * SPATIAL_CAL.exhaustGain (src/audioSpatial.ts) and is calibrated in the offline A/B so (engine
+ * behind the HRTF panner) + (exhaust tap) lands on the flat engine level — public/audio/NOTES.md
+ * §"Positional audio".
+ */
+const EXHAUST_TAP_HZ = 420;
+
+/** How much churn a wheel's SURFACE adds to its positional weight: dirt / hard / sheet metal. */
+const WHEEL_SURFACE_TONE = [1, 1.15, 1.35];
+
+/** Crowd roles that must be heard as a CROWD from the stands, not from the truck's chassis. */
+const CROWD_VOICE_KINDS = ['gasp', 'ohhh', 'roar', 'roarBig'];
+/** Stadium PA stingers: they come from the stands too (the layer's outside bus). */
+const PA_VOICE_KINDS = ['airhorn', 'airhornLong', 'horn', 'chime', 'bell', 'squelch'];
 
 /**
  * How loud the crowd goes for a credited move, by the judges' difficulty tier.
@@ -524,6 +576,9 @@ const COUNTED_FACTORIES = [
   'createGain', 'createOscillator', 'createBiquadFilter', 'createBufferSource', 'createConvolver',
   'createWaveShaper', 'createDelay', 'createAnalyser', 'createDynamicsCompressor',
   'createStereoPanner', 'createConstantSource', 'createChannelMerger', 'createChannelSplitter',
+  // the positional layer's panners (src/audioSpatial.ts) — counted like every other node, so
+  // `debug().nodes` / `liveNodes` / `persistentNodes` include the whole spatial graph
+  'createPanner',
 ];
 
 interface Counter { nodes: number }
@@ -608,6 +663,24 @@ export class EngineAudio {
   private engineSpec: EngineSpec;
   private counter: Counter = { nodes: 0 };
   private master!: GainNode;
+
+  // ---- positional layer (src/audioSpatial.ts) ------------------------------------------------
+  // Built once in buildGraph() to the right of the existing buses: the engine's camera chains
+  // land on its HRTF panner, the exhaust tap and the tyre scrub / crowd beds / crush voices go
+  // through its outside stage. `spatial` is null when the layer is switched off (`spatial: false`
+  // in the offline harness, or `__AUDIO__.spatial({ on: false })`) — in that case the graph is
+  // exactly the flat graph the last pass measured.
+  private spatial: SpatialMix | null = null;
+  private panMode: SpatialModel = 'hrtf';
+  private spatialReason = 'not attempted';
+  private exhLp!: BiquadFilterNode;
+  private exhGain!: GainNode;
+  /** True while an XR session is presenting (read from renderer.xr.isPresenting, 4 Hz). */
+  private vrPresenting = false;
+  /** Probe override for the VR cabin mix (null = follow the renderer). */
+  private vrForced: boolean | null = null;
+  private vrPollAt = 0;
+  private spatialOn = true;
   /** Master soft-knee waveshaper (see SOFT_KNEE): the output ceiling, 0.97. */
   private knee!: WaveShaperNode;
   private engBus!: GainNode;
@@ -1283,6 +1356,41 @@ export class EngineAudio {
     this.verbIn.connect(this.conv);
     this.conv.connect(this.master);
 
+    // ---- positional layer (src/audioSpatial.ts): the listener + the HRTF panner sources --------
+    // Built HERE, once, inside the unlock gesture with the rest of the graph: 24 nodes and no
+    // per-frame work beyond writing the listener's position/orientation. Everything it owns is
+    // pre-allocated, so a source moving or a crush firing never creates a node mid-drive.
+    // `spatialOn` is the switch the offline A/B and `__AUDIO__.spatial({on:false})` use: with it
+    // off, the graph below is byte-for-byte the flat graph the last pass measured.
+    if (this.spatialOn) {
+      try {
+        this.spatial = new SpatialMix(ctx, this.engBus, this.panMode, this.counter);
+        this.spatialReason = 'ok:' + this.panMode;
+      } catch (e) {
+        this.spatial = null;
+        this.spatialReason = 'failed: ' + (((e as any)?.message) || e);
+      }
+    } else {
+      this.spatialReason = 'off';
+    }
+    // The engine's dry output node: the camera chains' three branches, the tyre scrub and the
+    // crowd beds land here, and where it points IS the positional layer.
+    const engOut: AudioNode = this.spatial ? this.spatial.engineIn : this.engBus;
+    // The exhaust tap (built only with the positional layer): a low-passed copy of the engine mix
+    // placed BEHIND THE CAB. It is the behind-the-head cue — HRTF reads a source at 180 deg 5.4 dB
+    // down on one dead ahead, with the same level in both ears and a different spectrum, which is
+    // the only way a synth engine can sound like it has a pipe behind you. 420 Hz is what an open
+    // exhaust carries through the body; the level is calibrated in the offline A/B so the exhaust
+    // adds a DIRECTION without moving the engine bus' measured level (SPATIAL_CAL.exhaustGain).
+    if (this.spatial) {
+      this.exhLp = ctx.createBiquadFilter();
+      this.exhLp.type = 'lowpass';
+      this.exhLp.frequency.value = EXHAUST_TAP_HZ;
+      this.exhLp.Q.value = 0.7;
+      this.exhGain = ctx.createGain();
+      this.exhGain.gain.value = SPATIAL_CAL.exhaustGain;
+    }
+
     // ---- camera-mode insert chains: two parallel branches off the engine mix ----
     // Built once and never rebuilt: a camera change is a gain ramp on camExtIn / camOnbIn (plus
     // the room send), so there is no click and no allocation mid-drive.
@@ -1315,13 +1423,13 @@ export class EngineAudio {
     this.camMech = ctx.createGain();
     this.camMech.gain.value = 0;
     this.camExtIn.connect(this.camShelf);
-    this.camShelf.connect(this.engBus);
+    this.camShelf.connect(engOut);
     this.camShelf.connect(this.camRefl);
     this.camRefl.connect(this.camReflGain);
-    this.camReflGain.connect(this.engBus);
+    this.camReflGain.connect(engOut);
     this.camOnbIn.connect(this.camCabinLp);
     this.camCabinLp.connect(this.camCabinRes);
-    this.camCabinRes.connect(this.engBus);
+    this.camCabinRes.connect(engOut);
     this.camMech.connect(this.camOnbIn);
 
     // ---- engine mix (the load stage everything engine-side lands on) ----
@@ -1329,6 +1437,12 @@ export class EngineAudio {
     this.engMix.gain.value = ENGINE_MIX_BASE;
     this.engMix.connect(this.camExtIn);
     this.engMix.connect(this.camOnbIn);
+    // ...and the exhaust tap behind the cab (positional layer only: see buildGraph above)
+    if (this.spatial) {
+      this.engMix.connect(this.exhLp);
+      this.exhLp.connect(this.exhGain);
+      this.exhGain.connect(this.spatial.exhaustIn);
+    }
 
     // ---- noise source buffer (shared by every noise stem and one-shot) ----
     // Seeded, not Math.random(): the bed is the same loop in every session, which is what makes
@@ -1467,7 +1581,10 @@ export class EngineAudio {
     this.hissGain.gain.value = 0;
     this.tyreSrc.connect(this.hissBp);
     this.hissBp.connect(this.hissGain);
-    this.hissGain.connect(this.engBus);
+    // The scrub goes to the FOUR CONTACT PATCHES through the positional layer's wheel gains
+    // (which normalise to 1 in total, so the layer carries what this one bus used to). Flat, or
+    // with the layer off, it is the same single bus as before.
+    this.hissGain.connect(this.spatial ? this.spatial.wheelsIn : this.engBus);
     this.hissGain.connect(this.camMech);          // tread song through the floor pan
 
     // ---- wind: air time and speed ----
@@ -1508,12 +1625,21 @@ export class EngineAudio {
    */
   setCameraMode(mode: string, rampSec: number = CAM_XFADE): void {
     this.camModeSeen = String(mode || 'chase');
-    const kind = cameraMixOf(this.camModeSeen);
+    const kind = this.effectiveMix();
     if (kind === this.camKind && this.camApplied) return;
     this.camKind = kind;
     const ctx = this.graphCtx;
     if (!ctx || !this.built) return;
     this.applyCamera(kind, ctx.currentTime, Math.max(0, rampSec));
+  }
+
+  /**
+   * The mix the player should be hearing right now. In VR the camera IS the driver's head, so the
+   * interior mix is the honest one whatever the flat camera choice was — a headset session never
+   * gets the trackside exterior chain. `__AUDIO__.camera()` reports this as `mix`.
+   */
+  private effectiveMix(): CameraMixKind {
+    return this.vrPresenting ? 'interior' : cameraMixOf(this.camModeSeen);
   }
 
   /**
@@ -1614,7 +1740,11 @@ export class EngineAudio {
     try {
       const g = ctx.createGain();
       g.gain.value = 0;
-      g.connect(this.engBus);
+      // The OTHER truck is outside your body: with the positional layer live it goes through the
+      // outside stage, so the VR cabin mix attenuates it along with the crowd and the PA. Flat
+      // that stage is unity and a 0 dB shelf, which is bit-exact transparent (measured: max
+      // sample difference 0 against a direct connection).
+      g.connect(this.spatial ? this.spatial.outsideIn : this.engBus);
       this.peerGain = g;
       if (this.workletActive) {
         const node = makeEngineWorkletNode(ctx);
@@ -1673,6 +1803,46 @@ export class EngineAudio {
   }
 
   /**
+   * The positional layer's switches and read-out (dev console / checks).
+   *   { vr: true|false|null }  override the XR detection for the cabin mix (null = follow the
+   *                            renderer's `isPresenting`)
+   *   { on: false }            switch the layer off for the next graph build (it is built inside
+   *                            the unlock gesture, so this only bites on a fresh context)
+   *   { model }                'hrtf' | 'cab' | 'off' — which panners get the HRTF kernel
+   *   { pose: [x,y,z,fx,fy,fz,ux,uy,uz] }  an explicit listener pose (harness with no camera)
+   */
+  spatialApi(o?: { vr?: boolean | null; on?: boolean; model?: SpatialModel; pose?: number[] }):
+  { on: boolean; model: string; reason: string; vr: boolean; nodes: number; built: boolean; debug: SpatialDebug | null } {
+    if (o) {
+      if (o.on === true || o.on === false) this.spatialOn = !!o.on;
+      if (o.model) this.panMode = o.model;
+      if (o.vr === null) { this.vrForced = null; if (this.vrPresenting) { this.vrPresenting = false; if (this.spatial) this.spatial.setVr(false, CAM_XFADE); this.setCameraMode(this.camModeSeen); } }
+      else if (o.vr === true || o.vr === false) {
+        this.vrForced = o.vr;
+        this.vrPresenting = o.vr;
+        if (this.spatial) this.spatial.setVr(o.vr, CAM_XFADE);
+        this.setCameraMode(this.camModeSeen);
+      }
+      const p = o.pose;
+      if (p && p.length >= 9 && this.spatial) {
+        this.spatial.setListenerPose(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8]);
+        // push it straight into the listener + the source geometry so a non-rendering harness
+        // can read the numbers without waiting for a frame
+        this.spatial.update(this.graphCtx ? this.graphCtx.currentTime : 0, 1 / 60);
+      }
+    }
+    return {
+      on: this.spatialOn,
+      model: this.panMode,
+      reason: this.spatialReason,
+      vr: this.vrPresenting,
+      nodes: this.spatial ? this.spatial.nodes : 0,
+      built: !!this.spatial,
+      debug: this.spatial ? this.spatial.debug() : null,
+    };
+  }
+
+  /**
    * Apply a mix: the crossfade ramps the branch gains and the room send, and moves the per-mode
    * EQ shapes. `ramp` is the crossfade length in seconds (0 = instant, e.g. at graph build).
    * setCameraMode() filters the no-op calls, so this only runs on a real change.
@@ -1682,11 +1852,18 @@ export class EngineAudio {
     const p = CAM_MIX[kind];
     const ext = kind === 'exterior';
     const dur = Math.max(0, ramp);
+    // The engine's branches now end on an HRTF panner, which is not neutral: the kernel's own
+    // response depends on where the engine sits relative to the head, so each mix carries the trim
+    // and the EQ that put its engine back on the level and the octave-band balance its flat A/B
+    // measured (SPATIAL_CAL.eq). With the positional layer off the trim is 1 and this is the old
+    // mix exactly.
+    const trim = this.spatial ? this.spatial.engineTrimFor(kind) : 1;
+    if (this.spatial) this.spatial.setEngineEq(kind, dur);
     this.camApplied = true;
     // the crossfade itself (linear: the two branches carry the same source, so an equal-power
     // fade would bump +3 dB through the middle)
-    this.rampTo(this.camExtIn.gain, ext ? p.engine : 0, t, dur);
-    this.rampTo(this.camOnbIn.gain, ext ? 0 : p.engine, t, dur);
+    this.rampTo(this.camExtIn.gain, ext ? p.engine * trim : 0, t, dur);
+    this.rampTo(this.camOnbIn.gain, ext ? 0 : p.engine * trim, t, dur);
     this.rampTo(this.camMech.gain, ext ? 0 : p.mech, t, dur);
     this.rampTo(this.camReflGain.gain, ext ? p.reflGain : 0, t, dur);
     this.rampTo(this.verbIn.gain, p.verbSend, t, dur);
@@ -1747,7 +1924,7 @@ export class EngineAudio {
     const load = running ? 0.34 + 0.66 * thr : 0.25;
     this.lastRpm = r;
 
-    // ---- camera mode: polled, not pushed ------------------------------------------------
+    // ---- camera mode + VR: polled, not pushed ------------------------------------------
     // main.ts already calls update() every frame and already publishes `camMode` on
     // `__MJ.state()`, so the audio needs no render-loop hook: read it four times a second
     // (`state()` allocates, so not every frame) and crossfade the mix if it moved.
@@ -1756,6 +1933,18 @@ export class EngineAudio {
       try {
         const w = typeof window === 'undefined' ? null : (window as any);
         const mj = w ? w.__MJ : null;
+        // VR: while an XR session is presenting the camera IS the player's head inside the cab,
+        // so the interior mix is the honest one whatever the flat choice was, and everything
+        // outside the fibreglass body goes through the cabin stage (-4.1 dB, -6 dB shelf).
+        // `renderer.xr.isPresenting` is a single boolean read — no allocation, no xr.ts hook.
+        const presenting = this.vrForced !== null
+          ? this.vrForced
+          : !!(mj && mj.renderer && mj.renderer.xr && mj.renderer.xr.isPresenting === true);
+        if (presenting !== this.vrPresenting) {
+          this.vrPresenting = presenting;
+          if (this.spatial) this.spatial.setVr(presenting, CAM_XFADE);
+          this.setCameraMode(this.camModeSeen);       // re-evaluate the mix (VR forces interior)
+        }
         if (mj && typeof mj.state === 'function') {
           const m = mj.state()?.camMode;
           if (typeof m === 'string' && m !== this.camModeSeen) this.setCameraMode(m);
@@ -1898,6 +2087,33 @@ export class EngineAudio {
     if (this.prevThr > 0.25 && thr < 0.12 && r > 2200) this.overrunUntil = t + 1.6;
     if (t < this.overrunUntil && thr < 0.2 && r > 1800) this.maybeCrackle(t, r);
     this.prevThr = thr;
+
+    // ---- positional layer: the listener EVERY frame, the sources at 15 Hz --------------------
+    // (src/audioSpatial.ts). The camera is the listener (in VR the camera is the head), so this
+    // single call per frame is what makes the whole mix head-tracked — main.ts needs no hook and
+    // xr.ts is untouched. The per-wheel weights are the only numbers this file feeds it:
+    //   · a wheel in contact churns, a wheel in the air barely does (0.12);
+    //   · a wreck's sheet metal churns harder than the dirt, a hard prop in between;
+    //   · a burnout from a standstill lights the REARS up (the truck is 4WD but the weight
+    //     transfers back), a slide at speed scrubs all four.
+    if (this.spatial) {
+      let w0 = 0.12, w1 = 0.12, w2 = 0.12, w3 = 0.12;
+      const mask = ((extra?.surfaceMask ?? 0) | 0);
+      const on = contact && contact.length === 4 ? contact : null;
+      const spin = slip * (1 - clamp01(sp / 14));
+      const s0 = WHEEL_SURFACE_TONE[(mask) & 3], s1 = WHEEL_SURFACE_TONE[(mask >> 2) & 3];
+      const s2 = WHEEL_SURFACE_TONE[(mask >> 4) & 3], s3 = WHEEL_SURFACE_TONE[(mask >> 6) & 3];
+      if (on) {
+        w0 = on[0] ? s0 : 0.12;
+        w1 = on[1] ? s1 : 0.12;
+        w2 = (on[2] ? s2 : 0.12) * (1 + 0.9 * spin);
+        w3 = (on[3] ? s3 : 0.12) * (1 + 0.9 * spin);
+      } else {
+        w0 = s0; w1 = s1; w2 = s2 * (1 + 0.9 * spin); w3 = s3 * (1 + 0.9 * spin);
+      }
+      this.spatial.setWheelWeights(w0, w1, w2, w3);
+      this.spatial.update(t, dt);
+    }
   }
 
   /**
@@ -2150,7 +2366,7 @@ export class EngineAudio {
     this.murmurGain = ctx.createGain();
     this.murmurGain.gain.value = 0;
     this.murmurSrc.connect(this.murmurGain);
-    this.murmurGain.connect(this.engBus);
+    this.murmurGain.connect(this.spatial ? this.spatial.crowdIn : this.engBus);
     this.murmurSrc.start(t, 0);
     this.swellSrc = ctx.createBufferSource();
     this.swellSrc.buffer = swell;
@@ -2158,7 +2374,7 @@ export class EngineAudio {
     this.swellGain = ctx.createGain();
     this.swellGain.gain.value = 0;
     this.swellSrc.connect(this.swellGain);
-    this.swellGain.connect(this.engBus);
+    this.swellGain.connect(this.spatial ? this.spatial.crowdIn : this.engBus);
     this.swellSrc.start(t, murmur.duration % swell.duration);
   }
 
@@ -2176,7 +2392,7 @@ export class EngineAudio {
     this.murmurGain = ctx.createGain();
     this.murmurGain.gain.value = 0;
     this.murmurSrc.connect(this.murmurGain);
-    this.murmurGain.connect(this.engBus);
+    this.murmurGain.connect(this.spatial ? this.spatial.crowdIn : this.engBus);
     this.murmurSrc.start(t, 0);
     this.swellSrc = ctx.createBufferSource();
     this.swellSrc.buffer = swell;
@@ -2184,7 +2400,7 @@ export class EngineAudio {
     this.swellGain = ctx.createGain();
     this.swellGain.gain.value = 0;
     this.swellSrc.connect(this.swellGain);
-    this.swellGain.connect(this.engBus);
+    this.swellGain.connect(this.spatial ? this.spatial.crowdIn : this.engBus);
     this.swellSrc.start(t, murmur.duration % swell.duration);
   }
 
@@ -2218,14 +2434,16 @@ export class EngineAudio {
    * two overlapping reactions still never touch each other's parameter). The synth buffers keep
    * their baked envelope untouched.
    */
-  private worldVoice(kind: keyof WorldBank, gain: number, when = 0, rate = 1): boolean {
+  private worldVoice(kind: keyof WorldBank, gain: number, when = 0, rate = 1, at?: PannerNode | null): boolean {
     const ctx = this.graphCtx;
     if (!ctx || !this.built || !this.engBus) return false;
     if (!(gain > 0.0005)) return false;
     const buf = this.worldBuffer(kind);
     if (!buf) return false;
     const t = ctx.currentTime + when;
-    const peak = this.crowdGain(kind as string, gain);
+    // A positional voice (the crush pool) is 5 dB down on a direct connection like every other
+    // HRTF panner, so it gets the make-up back and lands at the level the flat voice had.
+    const peak = this.crowdGain(kind as string, gain) * (at ? (this.spatial ? this.spatial.poolTrim : 1) : 1);
     const dur = buf.duration / Math.max(0.25, rate);
     const src = ctx.createBufferSource();
     src.buffer = buf;
@@ -2246,12 +2464,81 @@ export class EngineAudio {
       g.gain.value = peak;
     }
     src.connect(g);
-    g.connect(this.engBus);
+    g.connect(at || this.voiceBus(kind as string));
     src.start(t);
     src.stop(t + dur + 0.04);
     this.dispose(src, g);
     this.worldVoices++;
     return true;
+  }
+
+  /**
+   * Where a world one-shot lands in the POSITIONAL graph (src/audioSpatial.ts):
+   *   · the crowd roles (gasp / ohhh / roar / roarBig) go to the WIDE CROWD SPREAD — four far
+   *     panners around the bowl, which sit behind the VR cabin stage too, so a roar is ducked
+   *     outside the cab for free;
+   *   · the stadium PA (airhorn / horn / chime / bell / squelch) goes to the OUTSIDE bus: the PA
+   *     is in the stands, not in your lap;
+   *   · everything else (clunks, rattles, knocks, creaks, the crunch, the dirt spray) is the
+   *     truck's own chassis — it stays on the engine bus, exactly as before.
+   * With the layer off every voice lands on the engine bus, which is the old graph.
+   */
+  private voiceBus(kind: string): AudioNode {
+    const sp = this.spatial;
+    if (!sp) return this.engBus;
+    if (CROWD_VOICE_KINDS.indexOf(kind) >= 0) return sp.crowdIn;
+    if (PA_VOICE_KINDS.indexOf(kind) >= 0) return sp.outsideIn;
+    return this.engBus;
+  }
+
+  /**
+   * The positional slot for a crush: the wreck the tyres are actually flattening.
+   *
+   * `crush(count)` arrives with a count and no position (main.ts: `arena.cars.update()` returns
+   * the number of wrecks flattened this step), so the position is read from the crush system
+   * itself — `__MJ.arena.cars.list`, picking the wreck the truck is currently penetrating
+   * (`depth > 0`, the deepest, then the most crushed) and falling back to the nearest wreck inside
+   * 6 m. No allocation, and it only runs on a crush event (rate-limited to 6 per 400 ms).
+   */
+  private crushSlot(seconds: number): PannerNode | null {
+    const sp = this.spatial;
+    const ctx = this.graphCtx;
+    if (!sp || !ctx) return null;
+    const w = typeof window === 'undefined' ? null : (window as any);
+    const mj = w ? w.__MJ : null;
+    const root = mj && mj.truck && mj.truck.root ? mj.truck.root : null;
+    if (!root || !root.position) return null;             // no truck: keep the flat voice
+    const tp = root.position;
+    let px = tp.x, py = tp.y, pz = tp.z;
+    const aren = mj && mj.arena ? mj.arena : null;
+    const cars = aren && aren.cars && aren.cars.list ? aren.cars.list : null;
+    if (cars) {
+      let best = -1;
+      let bestScore = 0;
+      let nearI = -1;
+      let nearD = 36;                    // 6 m squared
+      for (let i = 0; i < cars.length; i++) {
+        const c = cars[i];
+        const g = c && c.group ? c.group : null;
+        if (!g || !g.position) continue;
+        const gp = g.position;
+        const dx = gp.x - tp.x, dy = gp.y - tp.y, dz = gp.z - tp.z;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        const depth = c.depth > 0 ? c.depth : 0;
+        if (depth > 0) {
+          // the wreck the truck is actually penetrating, deepest first, then the most crushed
+          const score = depth * 10 + (c.crush || 0) * 0.1;
+          if (score > bestScore) { bestScore = score; best = i; }
+        }
+        if (d2 < nearD) { nearD = d2; nearI = i; }
+      }
+      const pick = best >= 0 ? best : nearI;
+      if (pick >= 0) {
+        const gp = cars[pick].group.position;
+        px = gp.x; py = gp.y + 0.5; pz = gp.z;      // a wreck's box centre sits a little above its origin
+      }
+    }
+    return sp.at(px, py, pz, seconds);
   }
 
   /** World one-shot budget: 6 voices per 400 ms, separate from the engine crackle budget. */
@@ -2668,7 +2955,11 @@ export class EngineAudio {
     this.crushChain = (t - this.crushChainAt < CRUSH_CHAIN_S) ? this.crushChain + count : count;
     this.crushChainAt = t;
     if (!this.allowWorldShot()) return;
-    this.worldVoice('crunch', clamp(0.26 + 0.10 * count, 0.26, 0.55), 0, 0.9 + Math.random() * 0.2);
+    // POSITIONAL: the crunch comes from the wreck the tyres are flattening (a pre-allocated
+    // HRTF slot, no node created here). Falls back to the flat voice when there is no wreck to
+    // aim at — a crush in the last second of a wreck's slide, or the layer switched off.
+    const slot = this.crushSlot(CRUSH_SLOT_S);
+    this.worldVoice('crunch', clamp(0.26 + 0.10 * count, 0.26, 0.55), 0, 0.9 + Math.random() * 0.2, slot);
     if (this.runLive) this.crowdBump(clamp(0.30 + 0.12 * count, 0.3, 0.7));
   }
 
@@ -2828,6 +3119,9 @@ export class EngineAudio {
 
   /** Disconnect a one-shot voice once its source has finished, so nothing leaks. */
   private dispose(onEnd: AudioScheduledSourceNode, ...nodes: AudioNode[]): void {
+    // F3 (perf pass): these nodes DO go away on ended - count them so debug().liveNodes stays
+    // honest (it read 447 against a standing graph of 81).
+    this.retiredNodes += nodes.length + 1;
     onEnd.onended = () => {
       try { onEnd.disconnect(); } catch { /* ignore */ }
       for (const n of nodes) { try { n.disconnect(); } catch { /* ignore */ } }
@@ -2849,9 +3143,18 @@ export class EngineAudio {
    */
   async prepareOffline(
     ctx: OfflineAudioContext,
-    opts: { worklet?: boolean; samples?: boolean; workletUrl?: string; crowdSamples?: boolean; crowdBaseUrl?: string } = {},
+    opts: { worklet?: boolean; samples?: boolean; workletUrl?: string; crowdSamples?: boolean; crowdBaseUrl?: string; spatial?: boolean; spatialModel?: SpatialModel; pose?: number[] } = {},
   ): Promise<string> {
+    // The positional layer: `spatial: false` builds the FLAT graph (the pre-positional topology,
+    // for the A/B that proves what the layer costs and what it moved); a `pose` pins the listener
+    // so an offline render can be aimed (an onboard eye, a chase camera 13 m back, VR).
+    if (opts.spatial === false) this.spatialOn = false;
+    else this.spatialOn = true;
+    if (opts.spatialModel) this.panMode = opts.spatialModel;
     this.buildGraph(ctx);
+    if (opts.pose && this.spatial && opts.pose.length >= 9) {
+      this.spatial.setListenerPose(opts.pose[0], opts.pose[1], opts.pose[2], opts.pose[3], opts.pose[4], opts.pose[5], opts.pose[6], opts.pose[7], opts.pose[8]);
+    }
     let why = '';
     if (opts.worklet !== false) {
       const res = await loadEngineWorklet(ctx, opts.workletUrl);
@@ -3025,6 +3328,11 @@ export class EngineAudio {
       awaitGesture: this.awaitGesture,
       masterGain: this.master ? this.master.gain.value : 0,
       built: this.built,
+      spatial: this.spatialReason,
+      spatialNodes: this.spatial ? this.spatial.nodes : 0,
+      vr: this.vrPresenting,
+      spatialState: this.spatial ? this.spatial.debug() : null,
+      exhaustTap: this.exhGain ? this.exhGain.gain.value : 0,
     };
   }
 
@@ -3081,6 +3389,13 @@ export class EngineAudio {
       eventCounts: () => this.eventCounts(),
       /** Verification only: RMS level at the master in dBFS over `ms`. */
       measure: (ms?: number) => this.measureMaster(ms === undefined ? 400 : ms),
+      /**
+       * Positional audio (src/audioSpatial.ts): read the geometry, or drive the switches by hand.
+       * `{ vr }` overrides the XR detection (null = follow `renderer.xr.isPresenting`), `{ on }`
+       * switches the whole layer (takes effect on the next graph build), `{ pose }` sets an
+       * explicit listener pose as [x,y,z, fx,fy,fz, ux,uy,uz] for a harness with no camera.
+       */
+      spatial: (o?: { vr?: boolean | null; on?: boolean; model?: SpatialModel; pose?: number[] }) => this.spatialApi(o),
       /** Switch the camera mix by hand (the game's own mode is polled from __MJ.state().camMode). */
       setCameraMode: (m: string, ramp?: number) => this.setCameraMode(m, ramp === undefined ? CAM_XFADE : ramp),
       /** Verification only: build this graph on an OfflineAudioContext (see prepareOffline). */

@@ -1030,3 +1030,195 @@ reaction keeps the synth's own shape (t50 100 ms, t90 288 ms, a -16 dB tail at +
 * **Don't size the release from the clip's loudest frame.** A 25 ms RMS frame on noise moves +-1.5 dB,
   so the "peak" lands wherever the crowd happened to shout; the attack is the time to 50 %/90 % of the
   level 400 ms in, and the release is measured from the *designed* release start.
+
+---
+
+# Positional audio: the VR cockpit mix (src/audioSpatial.ts)
+
+Everything above was a FLAT mix: every voice summed to a mono-ish bus and at most hard-panned by a
+`StereoPanner`, with no `PannerNode` anywhere in `src/audio*.ts`. In a headset that put the engine,
+the tyres, the crowd and every crushed car inside the player's head. This pass adds a real 3D mix: a
+camera-driven `AudioListener`, HRTF `PannerNode` sources for the things that HAVE a place in the
+world, a wide crowd ambience, and a VR cabin stage on everything outside the fibreglass body.
+
+## 1. What was built (all of it in `src/audioSpatial.ts`, class `SpatialMix`)
+
+```
+                    +-- engineEq(lo/mid/hi) --+
+camExtIn / camOnbIn / camCabinRes --> engineIn (HRTF, az 0 / el -40) -----------> engBus  (IN the cab)
+engMix --> exhLp(420 Hz) --> exhGain --> exhaustIn (HRTF, az 176 / el -15) ---+
+hissGain --> wheelEq --> 4 x wheelGain --> 4 x wheelPan (HRTF, +-62 / +-150) -+
+murmur / swell / crowd voices --> crowdIn --> crowdTrim --> 4 x delay --> 4 x crowdPan (26 m ring)
+crush voices --> 2-slot pool (equal-power, positioned at the wreck) ----------+
+PA stingers / the peer truck ------------------------------------------------+---> engBus
+                                                                              v
+                                            outsideBus --> outsideShelf  (VR: -4.1 dB, -6 dB @2.5 kHz;
+                                                                           flat: 1.0 and 0 dB = bit-exact)
+```
+
+* **The listener is the GAME CAMERA**, read once per frame from `__MJ.camera`'s world pose. Flat the
+  camera is parentless so its position/quaternion ARE the world pose and the axes come straight out
+  of the quaternion; in VR it is a child of the rig's yaw group and three has just written the
+  headset pose into it, so `updateWorldMatrix(true, false)` composes rig x yaw x head and the
+  listener is **head-tracked with no xr.ts hook and no main.ts line**.
+* **Sources sit in the TRUCK's frame** (forward +Z, up +Y, LEFT +X; the eye is main.ts's
+  `CAM_EYE_Y 1.63 / CAM_EYE_Z 0.80`): engine 1.22 m ahead of the eye and 1.01 m below it (a
+  front-engine truck), exhaust 2.22 m behind the eye and 0.61 m below, the four tyres at Jolt's
+  `truck.wheelWorlds` hubs dropped 0.52 m to the contact patch. They follow the truck's roll and
+  pitch in the air.
+* **The crush position comes from the crush system**, because `crush(count)` only carries a count:
+  `__MJ.arena.cars.list`, deepest `depth > 0` first, then the most crushed, then the nearest wreck
+  inside 6 m, else the truck. Claimed from a 2-slot PRE-ALLOCATED pool - a crush never builds a node.
+* **The crowd is a ring, not a point**: four far panners 26 m out and 4.5 m up on the world axes,
+  each fed through its own delay (0 / 5 / 11 / 17 ms) so the copies are decorrelated. World-anchored
+  and centred on the listener, so turning the head moves the crowd and it never collapses to one
+  speaker. Equal-power, not HRTF: a diffuse far field cannot be localised, and four HRTF kernels
+  would cost 6 ms/audio-second for nothing.
+* **The VR cabin stage**: `outsideBus` + `outsideShelf` carry everything outside the body - crowd,
+  PA, the peer truck, the tyres, the exhaust tap, the crush wrecks. Flat they are unity and 0 dB
+  (measured: a highshelf at 0 dB is BIT-EXACT transparent, max sample difference **0**); while
+  `renderer.xr.isPresenting` is true they drop **4.1 dB** and shelve **-6 dB above 2.5 kHz**. VR also
+  FORCES the interior engine mix (the flat `camMode` is ignored - the camera is your head), so the
+  existing cabin low-pass (6.6 kHz) and the +5 dB @118 Hz standing wave come with it.
+* **Detection costs one boolean read**: `__MJ.renderer.xr.isPresenting` on the 4 Hz poll that
+  already read `camMode` from `__MJ.state()`. No new call site in main.ts, nothing added to xr.ts.
+* **Switches / API**: `__AUDIO__.spatial({ vr, on, model, pose })` reports and drives it;
+  `__AUDIO__.debug().spatial / spatialNodes / vr / spatialState / exhaustTap` is the read-out;
+  `prepareOffline(ctx, { spatial: false })` builds the OLD flat graph for an A/B.
+  `model: 'hrtf' | 'cab' | 'off'` is the phone ladder ('cab' = HRTF for the engine and the exhaust
+  only, equal-power for the tyres, which is 4 of the 6 kernels).
+
+## 2. Measured: the graph, the cost, the allocation
+
+| | flat | positional | delta |
+|---|---|---|---|
+| persistent nodes (offline harness, full graph) | 50 | **82** | +32 (30 spatial + 2 exhaust tap) |
+| of which panners | 0 | 12 (6 HRTF + 6 equal-power) | |
+| 3 s of audio rendered, wall clock (min of 3) | 393.9 ms | 492.7 ms | **+3.3 % of one core** |
+| `update()` per frame, in the suspend loop | 0.121-0.226 ms | 0.121-0.200 ms | within noise |
+| the listener update ALONE (12 k calls) | - | **0.0168 ms/frame** | |
+| nodes created in 100 further `update()` calls | - | **0** | |
+| nodes created in 121 frames of a render | - | 2 (the pre-existing lazy dirt spray) | |
+
+Panner cost measured on its own (OfflineAudioContext, 3 s renders): **HRTF 1.5 ms per audio-second
+each (0.15 % of a core)**, equal-power 0.5 ms. The FIRST HRTF panner in a browser session costs a
+one-off **~0.27 s** on the audio render thread (the HRIR database); it happens inside the unlock
+gesture, where the mix is still silent, and never repeats.
+
+**No allocation per frame**: the graph is built once in `buildGraph()`. Every per-frame value is a
+scalar field or a reused typed array; `update()` writes 9 listener AudioParams and, at **15 Hz**, the
+source positions and the 4 wheel gains. `createPanner` is in the node counter now, so
+`debug().nodes / liveNodes / persistentNodes` include the whole spatial graph.
+
+## 3. Measured: the geometry (azimuth / elevation / distance, listener at the cabin eye)
+
+Listener at the driver's eye facing the truck's +Z - the VR / onboard case:
+
+| source | azimuth | elevation | distance | distance gain |
+|---|---|---|---|---|
+| **engine** (front-engine: ahead and LOW) | **0.00 deg** | **-39.62 deg** | 1.584 m | 1.000 |
+| **exhaust** (behind the cab) | **175.36 deg** | -15.32 deg | 2.309 m | 1.000 |
+| tyre FL | **-61.95 deg** | -40.42 deg | 2.023 m | 1.000 |
+| tyre FR | **+61.95 deg** | -40.42 deg | 2.023 m | 1.000 |
+| tyre BL | -149.68 deg | -25.97 deg | 2.995 m | 1.000 |
+| tyre BR | +149.68 deg | -25.97 deg | 2.995 m | 1.000 |
+| crowd ring (4 panners) | -90 / 0 / +90 / 180 deg | +10 deg | 26 m | 0.769 |
+
+Head-tracking proof: turn the head 40 deg LEFT and the engine reads **-40.01 deg**, the exhaust
+135.35 deg, the crowd ring -130 / -40 / +50 / +140 deg. Turn 180 deg and the engine reads 180 deg,
+the exhaust -4.64 deg. The same numbers come out of the LIVE game page after posing `__MJ.camera` at
+the eye (`listener.source: 'camera'`, x/y/z identical to `camera.position`).
+
+Chase camera (12.4 m back, 4.9 m up, looking at the truck): engine az 0.00 deg / el -15.88 deg /
+15.04 m (gain 0.941), exhaust az +0.84 deg / 11.65 m (gain 1.0), tyres +-5.0 deg and +-6.3 deg at
+14.7 / 11.9 m.
+
+## 4. Measured: distance attenuation (the real panners, relative to d = 1 m)
+
+| d | NEAR class (HRTF, ref 14, roll 0.85) | CROWD class (equal-power, ref 26, roll 0.65) |
+|---|---|---|
+| 2 m | 0.00 dB | 0.00 dB |
+| 10 m | 0.00 dB | 0.00 dB |
+| 30 m | **-5.90 dB** | -0.83 dB |
+| 60 m | -11.58 dB | -5.34 dB |
+
+Every number matches the inverse-distance formula to 0.01 dB. The NEAR class' refDistance is the
+chase camera's distance from the truck (13.1 m) ON PURPOSE: that is what keeps the flat mix balance
+identical while a wreck across the arena or the far stand still falls away. Inside 3 m - the whole
+cab in VR - nothing attenuates.
+
+## 5. Measured: the binaural cues (the numbers that say it is really spatial)
+
+* **Left/right**: a source 45 deg LEFT is **10.16 dB louder in the left channel** (13.32 dB at 90
+  deg, 0.00 dB dead ahead). Through the shipped graph with only the LEFT pair of wheels slipping the
+  mix reads **+5.7 dB L/R**; flipping to the RIGHT pair reads **-3.1 dB** - and the flat graph reads
+  0.03 dB either way (it cannot tell them apart at all).
+* **Front/back**: the same source at 180 deg is **5.4 dB down** on one dead ahead (-10.18 vs
+  -4.82 dB relative to dry) with the same level in both ears - the cue the exhaust tap exists for.
+
+## 6. The HRTF kernel is NOT neutral - and it is not the same in both mixes
+
+Chrome's HRTF panner is -5.0 dB on white noise overall, but the response is nothing like flat.
+Measured per band against the dry signal, ONE HRTF panner at the engine's own position
+(az 0, el -40, 1.6 m), neutral = 0 dB:
+
+| band | 20-40 | 40-60 | 60-90 | 90-125 | 125-180 | 180-250 | 250-400 | 400-700 | 700-1.2k | 1.2-2k | 2-3.5k | 3.5-6k | 6-10k |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| dB | **-7.9** | -4.3 | -0.9 | +1.2 | **+2.3** | +1.6 | -1.5 | -0.8 | -0.8 | -2.1 | -3.8 | **-7.8** | -5.6 |
+
+Put the engine behind that kernel untouched and the rasp the synth was tuned for is gone (the 500-2k
+share of the engine's energy roughly halves). So every HRTF path carries the inverse of the shape -
+**and the correction is per camera mix**, because the two mixes put the engine in different places
+(13-15 m and near the horizon vs 1.6 m and 40 deg down) and the kernel answers differently:
+
+| mix | low shelf @70 Hz | mid peak @1.1 kHz | high shelf @900 Hz | engine trim | residual vs flat (30-160 / 160-500 / 500-2k / 2k-8k) | level |
+|---|---|---|---|---|---|---|
+| exterior (chase) | +3 dB | +4 dB | +4 dB | 0.813 | -0.33 / +0.46 / -1.02 / +0.52 dB | +0.15 dB |
+| interior (onboard / VR) | +6 dB | 0 dB | +8 dB | 0.855 | +0.45 / -1.33 / +1.37 / +1.43 dB | +0.31 dB |
+
+The trim multiplies the mix's OWN engine branch gain in `applyCamera`; the shelves are two biquads on
+the engine path (`setEngineEq`, called on a camera change only).
+
+## 7. The mix balance after the change (A/B, same renders, spatial on vs off)
+
+| layer / camera | flat dBFS | positional dBFS | delta | per-band (30-160/160-500/500-2k/2k-8k) | peak |
+|---|---|---|---|---|---|
+| engine / chase | -14.39 | -14.24 | +0.15 | -0.33 / +0.46 / -1.02 / +0.52 | 0.918 / 0.868 |
+| engine / onboard | -10.38 | -10.07 | +0.31 | +0.45 / -1.33 / +1.37 / +1.43 | 0.967 / 0.966 |
+| tyres / chase | -26.06 | -25.61 | +0.45 | -0.64 / +4.06 / -0.73 / +0.64 | 0.359 / 0.385 |
+| tyres / onboard | -18.85 | -20.06 | -1.21 | -0.69 / -1.12 / +0.81 / -1.14 | 0.503 / 0.428 |
+| crowd / chase | -33.93 | -33.57 | +0.36 | -0.76 / +1.11 / -0.31 / +0.51 | 0.157 / 0.144 |
+| **full mix / chase** | -14.17 | **-14.00** | **+0.17** | -0.35 / +0.45 / -0.98 / +0.70 | 0.922 / 0.871 |
+| **full mix / onboard** | -9.93 | **-9.74** | **+0.19** | +0.59 / -1.18 / +1.05 / -0.20 | 0.968 / 0.968 |
+
+So: **the full mix is within 0.2 dB in level and 1.2 dB per octave band in both camera mixes**, and
+the peak is unchanged or lower. The VR cabin stage is the deliberate change: with a session
+presenting the mix goes to the interior chain (+4.2 dB over exterior, measured -14.02 -> -9.84) and
+everything outside the body drops 4.1 dB with -6 dB above 2.5 kHz.
+
+`SPATIAL_CAL` (in `src/audioSpatial.ts`) holds every one of these numbers in one block; the offline
+harness sweeps them by patching the live nodes between renders.
+
+## 8. Traps found in this pass
+
+* **Do not call `audio.update()` thousands of times on a FROZEN audio clock.** `setTargetAtTime` at
+  the same `t` piles events into one timeline and the calls get quadratically slower (a 4000-call
+  loop wedged the tab for minutes and read 0.586 ms/frame for a 0.03 ms function). Measure the
+  per-frame cost inside a suspend loop (an advancing clock) or on a live context.
+* **Vite serves `audio.ts`'s own `/src/audioSpatial.ts` instance** - importing the module with a
+  `?t=` cache-buster from a harness hands back a DIFFERENT instance, so mutating its exported
+  `SPATIAL_CAL` changes nothing. Patch the live nodes (`E.spatial.engineEqHi.gain.value`) or reach
+  the object through the built graph (`E.spatial.cal`).
+* **A half-initialised feature flag falls back to the deprecated `setPosition()`** and, because that
+  still works, nothing sounds wrong - while a debug read that assumes the modern AudioParams then
+  reports 0 for every position. Feature-detect once on a real node, and never read a position back
+  out of the panner (keep the numbers you wrote).
+* **The listener's world axes are not the truck's.** Web Audio's default listener faces -Z; the
+  truck's forward is +Z. A harness that leaves the listener at its default has the truck's LEFT wheel
+  reading +62 deg to the RIGHT (measured -6.35 dB L/R for a left-hand slip). Set the pose to the
+  cabin eye facing the truck's forward before believing any azimuth.
+* **An HRTF panner's gain depends on where the source is**, so one "make-up gain" cannot be right for
+  both the chase camera and the cab: measure each mix separately (see section 6).
+* **A 0 dB highshelf is bit-exact transparent** (verified: max sample difference 0 against a direct
+  connection), which is what makes the VR cabin stage free in the flat game - no bypass switch, no
+  reconnect click.

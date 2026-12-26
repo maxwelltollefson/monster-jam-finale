@@ -192,6 +192,20 @@ Two XR-only levers, both set **before** `requestSession` (three reads them once,
 
 ## 3. Comfort: the seated-cockpit rules
 
+> **UPDATED (VR-OVER pass).** Two things in this section have moved on, and they are measured in
+> **docs/VR-CAB-REFERENCE.md** §11 and §13:
+> * the VR eye is no longer the flat camera's 1.63 / 0.80. That position is not a driving position
+>   against the truck's own cockpit (0.46 m in front of the seat back, the wheel hub 0.04 m behind
+>   the eye plane, the roll-cage roof BELOW the eye line). The cockpit eye is **0 / 1.45 / 0.42** —
+>   `CAB_EYE_Y` / `CAB_EYE_Z` in `src/xrCab.ts`, applied by `src/xr.ts` and self-cancelling if
+>   main.ts passes them. The flat camera keeps its own numbers.
+> * there is now an **optional vignette** (rollovers only), an **optional helmet visor overlay**, a
+>   **harness G-lean** (the CAB pitches up to 3 deg; the eye never moves), a **cab rattle** on impacts
+>   and a **seated-height trim** — all individually switchable and persisted in `mj-vr-comfort-v1`.
+> The rule itself is unchanged and is now a measurement: the eye still gets **zero** artificial
+> camera shake at any comfort setting.
+
+
 A monster truck cockpit is the easiest possible VR content: the player is **sitting**, the vehicle
 does the moving, and the view never needs to be steered. This pass keeps five rules:
 
@@ -372,6 +386,14 @@ so every assist, the gearbox, the reverse lock and the 4WS logic are untouched.
   right 0.43`; controllers dropped → `xr.active false`, keyboard `forward 1`.
 
 ### 4.7 The in-headset dash strip
+
+> **SUPERSEDED (VR-OVER pass).** The 0.6 x 0.15 m strip at 4 Hz described below has been replaced by a
+> real in-cab instrument panel — a 0.42 x 0.105 m quad on the dash carrying a 1024 x 256 CanvasTexture
+> at 10 Hz with an analogue tachometer (red zone from the 7,600 rpm limiter), digital speed, gear,
+> run clock, steer mode, the rear-axle readout and the race banner. See **docs/VR-CAB-REFERENCE.md**
+> §7 and §11. The rest of this section (why the HUD is invisible in a headset, and `?vrdash=0`)
+> still holds.
+
 
 The speed / gear / clock HUD is DOM (`#hud` in `index.html`) and **a headset cannot show it**, so
 those three numbers — the driver's only feedback — go to one cheap diegetic panel instead:
