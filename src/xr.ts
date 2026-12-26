@@ -221,6 +221,7 @@ import * as THREE from 'three';
 import type { Inputs } from './inputs';
 import type { QualityManager } from './quality';
 import { VrCab, CAB_EYE_Y, CAB_EYE_Z } from './xrCab';
+import { VrUiLayer } from './xrUi';
 import {
   VrHaptics, HAPTIC_RPM, HAPTIC_KICK, HAPTIC_IMPACT, HAPTIC_RUMBLE, HAPTIC_SLIP,
   HAPTIC_NAMES, HAND_LEFT, HAND_RIGHT, HAND_BOTH,
@@ -283,6 +284,11 @@ const RPM_SCALE_MAX = 8000;
 /** Adaptive resolution: how often a decision may be taken, and the hysteresis band. */
 const ADAPT_WINDOW_MS = 700;
 const ADAPT_MIN_CHANGE_MS = 900;
+/** Grace at the start of a session before the scaler may spend anything: the first seconds are
+ *  shader compiles and boot noise, and the perf pass measured it burning FIVE levers (foveation to
+ *  1.0, vr-tight, nextScale 0.6) in an unstressed window where 2 of 2,645 frames were over budget,
+ *  leaving nothing for the throttled run that came later. */
+const ADAPT_WARMUP_MS = 6000;
 const ADAPT_OVER = 0.82;      // work > 82 % of the frame period = over budget
 const ADAPT_HEADROOM = 0.55;  // work < 55 % = room to spend
 
@@ -316,6 +322,7 @@ const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const _e2 = new THREE.Euler(0, 0, 0, 'YXZ');
 const _q2 = new THREE.Quaternion();
 const _nose = new THREE.Vector3();
+const _upY = new THREE.Vector3(0, 1, 0);
 
 const clamp1 = (v: number) => (v > 1 ? 1 : v < -1 ? -1 : v);
 const clampN = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
@@ -387,6 +394,14 @@ export class VrMode {
   private overlays: VrOverlays | null = null;
   private haptics = new VrHaptics();
   private truck: any = undefined;
+  /** WORLD-SPACE UI (src/xrUi.ts): the game's screens as a panel you click with a controller ray. */
+  private ui: VrUiLayer | null = null;
+  private replayFollowing = false;
+  private uiWarned = false;
+  /** The sibling replay handle, read at RUNTIME through `window.__MJ` (no compile-time import). */
+  private rpPlaying = false;
+  private rpTruck: any = null;
+  private lastIvMs = 0;
 
   // ---- the instrument panel ----
   private panelCanvas: HTMLCanvasElement | null = null;
@@ -455,6 +470,8 @@ export class VrMode {
   private workMs = 0;
   private workEma = 0;
   private intervalEma = 0;
+  /** Wall clock before which the scaler makes no decisions (ADAPT_WARMUP_MS). */
+  private adaptWarmUntil = 0;
   private minIntervalMs = 0;
   private adaptAt = 0;
   private adaptLastChange = 0;
@@ -510,6 +527,23 @@ export class VrMode {
     this.buildPanel();
     this.buildCab();
     this.overlays = buildOverlays(d.camera);
+
+    // THE WORLD-SPACE UI (src/xrUi.ts): one quad parented under xrYaw, so it is in the cab's frame
+    // (a recentre puts it straight ahead) and is not in the scene graph at all while flat.
+    try {
+      this.ui = new VrUiLayer({
+        camera: d.camera,
+        getReferenceSpace: () => this.d.renderer.xr.getReferenceSpace(),
+        onUsed: () => {
+          // a click on a UI button: one short pulse on the pointer hand (the actuator gate in
+          // src/xrHaptics.ts still owns the rate, so this can never chatter)
+          try { this.haptics.fire(HAPTIC_SLIP, 0.35, 40, HAND_RIGHT, performance.now()); } catch { /* nicety */ }
+        },
+      });
+    } catch (e) {
+      console.warn('[vr] the world-space UI could not be built — VR runs without the panels', e);
+      this.ui = null;
+    }
 
     // renderer.xr.enabled is a flag test in WebGLRenderer.render() — with isPresenting false the
     // flat path takes exactly the branch it took before. It must be set before any session.
@@ -589,7 +623,9 @@ export class VrMode {
     ctx.stroke();
     ctx.font = 'bold 27px "Segoe UI", Arial, sans-serif';
     ctx.fillStyle = ban ? '#ffc061' : 'rgba(150,170,190,0.45)';
-    ctx.fillText(ban || 'MONSTER JAM', PANEL_W / 2, 27);
+    // with nothing to announce, the strip carries the one-line hint for the world-space UI panel
+    // (src/xrUi.ts) — until the player has opened it once; then it goes back to the brand
+    ctx.fillText(ban || (this.ui && this.ui.hintText) || 'MONSTER JAM', PANEL_W / 2, 27);
 
     // ---- LEFT: the Holley-style digital screen (gear, speed, rpm, clock, steer mode) ----
     const sx0 = 12, sy0 = 50, sw = 576, sh = 200;
@@ -749,6 +785,21 @@ export class VrMode {
     return this.dashOn;
   }
 
+  /** The instrument panel's own toggle, for the pause sheet / probes. */
+  get dashVisible(): boolean { return this.dashOn; }
+
+  /**
+   * RIGHT A/X — open / close the WORLD-SPACE UI (src/xrUi.ts). This is the panel that makes the
+   * whole game playable in a headset: the race bracket, the netplay lobby, the venue picker, the
+   * pause/comfort sheet and the main menu. The instrument panel's own toggle moved to the pause
+   * sheet's VR section (and `?vrdash=0` / `setDashVisible()` still work).
+   */
+  toggleUiPanel(): boolean {
+    if (!this.ui) return false;
+    this.ui.toggle();
+    return this.ui.visible;
+  }
+
   // ------------------------------------------------------------------ gating
   /**
    * Ask the browser whether `immersive-vr` is available. Never throws, never rejects: a browser
@@ -832,6 +883,17 @@ export class VrMode {
     }
     this.yaw.add(this.d.camera);          // three overwrites the camera's local pose every frame
     this.d.camera.matrixAutoUpdate = true;
+    // the world-space UI goes on the RIG (the cab's frame), so a RECENTRE puts the panel straight
+    // ahead: recentre() zeroes the head's yaw by turning xrYaw, and a panel parented to xrYaw would
+    // turn with it (measured: it stayed 33.7 deg off the recentred view). On the rig — the truck's
+    // own frame — the panel sits down the nose, which is exactly where the recentred camera looks.
+    if (this.ui) { this.ui.attach(this.rig); }
+    // a runtime's own `select` (a hand-tracking pinch, or a controller's trigger on a runtime that
+    // reports the standard events) clicks the button under the ray: the gamepad edge in readFrame
+    // is the primary path, this is the belt for the runtimes that only fire the event
+    try {
+      session.addEventListener('selectstart', () => { try { this.ui?.onSelect(); } catch { /* ignore */ } });
+    } catch { /* a runtime without the event: the trigger edge still clicks */ }
     // F1 (perf pass): the cab + panel shader programs used to compile INSIDE the first presented
     // frame - measured ~115 ms x 10 frames, once over 5 s on a cold cache, i.e. a visible hitch the
     // moment you put the headset on. Compile them here, before the first frame is presented, while
@@ -841,6 +903,7 @@ export class VrMode {
       if (typeof r.compile === 'function') r.compile(this.d.scene, this.d.camera);
     } catch { /* the hitch is only a hitch */ }
     this.presenting = true;
+    this.adaptWarmUntil = (typeof performance !== 'undefined' ? performance.now() : 0) + ADAPT_WARMUP_MS;
     this.rendered = 0;
     this.autoZero = true;
     this.prevBtn.fill(0); this.prevBtn2.fill(0);
@@ -917,6 +980,7 @@ export class VrMode {
     // rendered nothing at all).
     // the camera comes back out of the rig: with no parent it is the flat camera again
     try { this.yaw.remove(this.d.camera); } catch { /* ignore */ }
+    try { this.ui?.detach(); } catch { /* ignore */ }
     try { this.rig.removeFromParent(); } catch { /* ignore */ }
     if (this.cab) this.cab.setPanelVisible(false);
     this.d.inputs.xr.active = false;
@@ -954,6 +1018,7 @@ export class VrMode {
     // ---- the frame interval (the headset's own cadence) ----
     if (this.lastFrameT > 0) {
       const iv = nowMs - this.lastFrameT;
+      this.lastIvMs = iv;
       if (iv > 0 && iv < 200) {
         this.intervalEma = this.intervalEma === 0 ? iv : this.intervalEma * 0.85 + iv * 0.15;
         if (this.minIntervalMs === 0 || iv < this.minIntervalMs) this.minIntervalMs = iv;
@@ -1027,6 +1092,23 @@ export class VrMode {
     }
 
     this.xrSteer = steer; this.xrRear = rear; this.xrFwd = clamp1(fwd); this.xrHb = hb;
+
+    // ---- THE WORLD-SPACE UI (src/xrUi.ts) --------------------------------------------------
+    // Once per XR frame, before the input write: it reads the pointer's target-ray pose, hits the
+    // panel, updates the hover and turns a trigger edge into a click on the button under the ray.
+    // `blocksThrottle` is true only while the pointer hand's trigger is held with the panel up, so
+    // clicking a button cannot also floor the truck (steering, brake and the other hand are
+    // untouched). Allocation-free: the module's only allocation is on a repaint.
+    if (this.ui) {
+      try {
+        this.ui.frame(frame, nowMs, left, right, this.yaw.rotation.y);
+        if (this.ui.blocksThrottle) fwd = 0;
+      } catch (e) {
+        if (!this.uiWarned) { this.uiWarned = true; console.warn('[vr] the world-space UI threw', e); }
+      }
+    }
+    this.xrFwd = clamp1(fwd);
+
     ins.xr.active = true;
     ins.xr.forward = this.xrFwd;
     ins.xr.steer = this.xrSteer;
@@ -1047,9 +1129,19 @@ export class VrMode {
     if (hitL & 4) this.recentre();                  // left thumbstick click → recentre
     if (hitR & 4) ins.emitAction('steerMode');      // right thumbstick click → steer mode
     if (hitR & 2) ins.emitAction('reset');          // right B/Y → reset the truck
-    if (hitR & 1) this.setDashVisible(!this.dashOn); // right A/X → instrument panel
+    if (hitR & 1) this.toggleUiPanel();             // right A/X → THE WORLD-SPACE UI PANEL
     if (hitL & 1) { ins.xr.shiftUp = true; this.vrShift(1, nowMs); }     // left A/X → shift up
     if (hitL & 2) { ins.xr.shiftDown = true; this.vrShift(-1, nowMs); }  // left B/Y → shift down
+
+    // ---- THE REPLAY: pose the rig here while a replay is playing -----------------------------
+    // src/main.ts's replay path returns from the frame body BEFORE its `vr.updateRig(dt)` call
+    // site, so without this the rig would freeze on the last live pose for the whole replay
+    // (measured: 16 m behind the re-played truck). The contract's own `replayInfo()` is the
+    // signal, and it is only ever called behind a typeof check — no handle, no change.
+    if (this.pollReplay()) {
+      const dt = this.lastIvMs > 0 && this.lastIvMs < 400 ? this.lastIvMs / 1000 : 0;
+      this.updateRig(dt, true);
+    }
 
     // ---- the 10 Hz cockpit tick (panel + haptics + telemetry) ----
     this.tick(nowMs);
@@ -1287,6 +1379,9 @@ export class VrMode {
     if (this.adaptive.workMs.length > 40) this.adaptive.workMs.shift();
     if (work <= 0 || target <= 0) return;
 
+    // warm-up grace: nothing is decided while the headset is still compiling shaders
+    if (nowMs < this.adaptWarmUntil) { this.adaptOverStreak = 0; this.adaptUnderStreak = 0; return; }
+
     const over = work > target * ADAPT_OVER;
     const under = work < target * ADAPT_HEADROOM;
     if (over) this.adaptive.overBudget++;
@@ -1420,25 +1515,70 @@ export class VrMode {
     }
   }
 
+  // ------------------------------------------------------------------ the replay contract
+  /**
+   * THE SIBLING PASS'S REPLAY HANDLE, read at RUNTIME ONLY:
+   *   __MJ.replayInfo()  -> { playing, slowmo, t, duration }
+   *   __MJ.replayTruck() -> { x, y, z, yawDeg } | null   (the RE-PLAYED truck's pose)
+   * Nothing here imports or assumes it: an optional call behind a typeof check, and a handle that
+   * is not there answers "not playing". While it reports a replay in flight the rig rides the
+   * re-played truck instead of the live one — the player asked for the replay, so the replay is
+   * what the head follows (and the world-space UI, and the cab, ride the rig).
+   * MEASURED GOTCHA (`src/main.ts`): the replay path returns from the frame body BEFORE the
+   * `vr.updateRig(dt)` call site, so during a replay main.ts never poses the rig — it would freeze
+   * on the last live pose (measured: the rig 16 m behind the replayed truck). That is why
+   * `readFrame()` re-poses the rig itself while a replay is playing: one call site either way, no
+   * double update, and the live path in main.ts is untouched.
+   */
+  private pollReplay(): boolean {
+    this.rpPlaying = false;
+    this.rpTruck = null;
+    try {
+      const h: any = (window as any).__MJ;
+      if (!h || typeof h.replayInfo !== 'function') return false;
+      const info = h.replayInfo();
+      if (!info || info.playing !== true) return false;
+      this.rpPlaying = true;
+      this.rpTruck = typeof h.replayTruck === 'function' ? h.replayTruck() : null;
+      return true;
+    } catch { return false; }
+  }
+
   // ------------------------------------------------------------------ the rig
   /**
    * Put the rig on the driver's eye. Called once per frame from src/main.ts INSTEAD of
    * updateCamera() while presenting (the flat camera is not driven at all in VR — three writes the
    * camera's local pose from the headset, and this is the parent it is written into).
    */
-  updateRig(dt: number): void {
+  updateRig(dt: number, replayPolled = false): void {
     const root = this.d.truckRoot;
     const p = root.position, q = root.quaternion;
     // the seated-height trim (src/xrComfort.ts) moves the eye, and the cab with it
     const eyeY = this.eyeBaseY + this.comfort.seat;
     if (eyeY !== this.eyeY) { this.eyeY = eyeY; this.placeCab(); }
 
-    if (Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z)
-      && Number.isFinite(q.x) && Number.isFinite(q.y) && Number.isFinite(q.z) && Number.isFinite(q.w)) {
+    // ---- THE REPLAY CONTRACT (see pollReplay) ------------------------------------------------
+    if (!replayPolled) this.pollReplay();
+    const rpT: any = this.rpPlaying ? this.rpTruck : null;
+    const following = !!(rpT
+      && Number.isFinite(rpT.x) && Number.isFinite(rpT.y) && Number.isFinite(rpT.z));
+    this.replayFollowing = following;
+
+    // the pose the rig copies: the live truck, or the re-played one
+    if (following) {
+      _q2.setFromAxisAngle(_upY, ((Number(rpT.yawDeg) || 0) * Math.PI) / 180);
+      _v3.set(Number(rpT.x), Number(rpT.y), Number(rpT.z));
+    } else {
+      _q2.copy(q);
+      _v3.copy(p);
+    }
+
+    if (Number.isFinite(_v3.x) && Number.isFinite(_v3.y) && Number.isFinite(_v3.z)
+      && Number.isFinite(_q2.x) && Number.isFinite(_q2.y) && Number.isFinite(_q2.z) && Number.isFinite(_q2.w)) {
       // the eye offset in the truck's own frame, then the truck's pose
-      _v.set(0, this.eyeY + this.floorOffset, this.eyeZ).applyQuaternion(q).add(p);
+      _v.set(0, this.eyeY + this.floorOffset, this.eyeZ).applyQuaternion(_q2).add(_v3);
       this.rig.position.copy(_v);
-      this.rig.quaternion.copy(q).multiply(_flip);
+      this.rig.quaternion.copy(_q2).multiply(_flip);
       this.rig.updateMatrix();
       // a non-finite truck pose keeps the last good rig pose instead of throwing the head into NaN
     }
@@ -1453,7 +1593,8 @@ export class VrMode {
     }
 
     // ---- the truck's own motion, for the G-lean and the landing impact (no physics read) ----
-    if (this.havePrev && dt > 0 && dt < 0.2) {
+    // (not while a replay is being followed: the rig is riding a pose, not the live body)
+    if (!following && this.havePrev && dt > 0 && dt < 0.2) {
       _v2.copy(p).sub(this.prevPos);
       _nose.set(0, 0, 1).applyQuaternion(q);
       const fwdMps = _v2.dot(_nose) / dt;
@@ -1643,6 +1784,10 @@ export class VrMode {
         rearSteer: this.xrRear, handbrake: this.xrHb,
         shiftUp: this.d.inputs.xr.shiftUp, shiftDown: this.d.inputs.xr.shiftDown,
       },
+      /** THE WORLD-SPACE UI (src/xrUi.ts): which screen, the pointer, the buttons, the cost. */
+      ui: this.ui ? this.ui.status() : null,
+      /** the sibling pass's replay handle, if it is there: are we riding the re-played truck? */
+      replay: { following: this.replayFollowing, hasHandle: typeof (window as any).__MJ?.replayInfo === 'function' },
       stats: { ...this.stats },
     };
   }
@@ -1656,6 +1801,14 @@ export class VrMode {
   cabPose(): Record<string, number> | null { return this.cab ? this.cab.wheelPose() : null; }
   /** Force a panel repaint (probe only). */
   repaintPanel(): boolean { if (!this.panelCtx) return false; this.drawPanel(); return true; }
+  /** Probe: the world-space UI layer's status (the same object as `status().ui`). */
+  uiStatus(): Record<string, any> | null { return this.ui ? this.ui.status() : null; }
+  /** Probe: the world-space UI's canvas (read its pixels back, never used by the game). */
+  uiCanvas(): HTMLCanvasElement | null { return this.ui ? this.ui.canvasEl : null; }
+  /** Probe: the world-space UI's paint counter. */
+  get uiPaints(): number { return this.ui ? this.ui.paintCount : 0; }
+  /** Probe: toggle the world-space UI panel exactly as the right A button does. */
+  uiToggle(): boolean { return this.toggleUiPanel(); }
   /** Turn the adaptive system off / on (probe only). */
   setAdaptive(on: boolean): boolean { this.adaptive.enabled = on === true; return this.adaptive.enabled; }
   /** The haptic channel vocabulary (probe only). */

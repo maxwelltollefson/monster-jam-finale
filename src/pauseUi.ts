@@ -431,6 +431,17 @@ function build(h: PauseHooks): PauseApi | null {
   vrToggle('mj-pause-vr-haptics', 'VR controller haptics', () => vrComfort().haptics === true, (v) => vrSet({ haptics: v }));
   vrToggle('mj-pause-vr-handsteer', 'VR hand steering', () => vrComfort().handSteer === true, (v) => vrSet({ handSteer: v }));
   vrToggle('mj-pause-vr-visor', 'VR helmet visor', () => vrComfort().visor === true, (v) => vrSet({ visor: v }));
+  // THE INSTRUMENT PANEL'S OWN SWITCH. Right A used to toggle it on the controller; that button is
+  // now the WORLD-SPACE UI panel (src/xrUi.ts — the bracket, the lobby, the venue picker, the pause
+  // sheet and the menu in the headset), so the dash toggle lives here, where the in-headset panel
+  // can reach it too (it mirrors this row). `?vrdash=0` and `__MJ.vr.setDashVisible()` still work.
+  vrToggle('mj-pause-vr-dash', 'VR instrument panel', () => {
+    const v = vrLive();
+    return !(v && v.dashVisible === false);
+  }, (on) => {
+    const v = vrLive();
+    if (v && typeof v.setDashVisible === 'function') { try { v.setDashVisible(on); return; } catch { /* ignore */ } }
+  });
   const vrRecentre = row('mj-pause-vr-recentre', () => 'VR recentre', () => 'NOW ›');
   vrRecentre.addEventListener('click', () => {
     const v = vrLive();
@@ -620,6 +631,15 @@ export function mountPauseUi(hooks: PauseHooks): PauseApi {
     camera: { get: () => String(bound?.camera.get() ?? 'chase'), toggle: () => bound?.camera.toggle() },
     graphicsNow: () => String(bound?.graphicsNow() ?? ''),
     context: () => (bound ? bound.context() : { mode: '', driver: '', clock: '', note: '', quitLabel: '', quitNote: '' }),
+    // VR (src/xr.ts): the `vr` hook has to be FORWARDED, not dropped. Without it `h.vr` is
+    // undefined, `vrRow` is never built and the VR COMFORT rows are never painted — the sheet then
+    // shows a column of empty boxes (the labels and the values are set by the paint, not in the
+    // markup) and no VR COCKPIT row at all. Forwarded here so the sheet is what it says it is.
+    vr: hooks.vr ? {
+      supported: () => !!bound?.vr?.supported(),
+      active: () => !!bound?.vr?.active(),
+      enter: () => { try { bound?.vr?.enter(); } catch { /* ignore */ } },
+    } : undefined,
   });
   if (!api) {
     // no DOM (headless): keep a stub so the callers and the probes still work

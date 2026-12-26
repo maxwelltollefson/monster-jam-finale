@@ -123,6 +123,9 @@ export class Fireworks {
 
 export interface ReplayFrame { x: number; y: number; z: number; qx: number; qy: number; qz: number; qw: number; }
 
+/** The replay's slow-motion steps, cycled by the SLOW-MO key (1x → 0.5x → 0.25x → 1x). */
+export const REPLAY_SPEEDS = [1, 0.5, 0.25] as const;
+
 export class Replay {
   private buf: Float32Array;
   private cap: number;
@@ -131,6 +134,19 @@ export class Replay {
   private playPtr = 0;
   private playTime = 0;
   playing = false;
+  /**
+   * Playback time scale (1 / 0.5 / 0.25). It scales THIS CLASS ONLY: `sample()` advances the
+   * playhead by `dt * slowmo`, so the live sim — which never goes through `sample()` — keeps
+   * stepping at its own fixed rate. 1 = real time.
+   */
+  slowmo = 1;
+
+  /**
+   * The frame `sample()` / `sampleAt()` last filled, handed back as the same object every call so
+   * the replay path allocates nothing (the caller consumes it immediately: the replayed truck's
+   * pose and the camera pose are written from it in the same function).
+   */
+  private readonly out: ReplayFrame = { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 };
 
   constructor(seconds = 16, hz = 120) {
     this.cap = Math.round(seconds * hz);
@@ -148,6 +164,23 @@ export class Replay {
 
   get hasFootage() { return this.len > 60; }
 
+  /** Footage seconds this replay plays for (wall-clock seconds at 1x). 0 when nothing is queued. */
+  get duration() { return this.playFrames / 120; }
+  /** Footage seconds the playhead has reached (0 before start()). */
+  get t() { return this.playTime; }
+
+  /** Set the playback speed (1 / 0.5 / 0.25 — anything else is clamped to the nearest step). */
+  setSlowmo(v: number): number {
+    this.slowmo = v === 0.25 ? 0.25 : v === 0.5 ? 0.5 : 1;
+    return this.slowmo;
+  }
+
+  /** Step to the next playback speed (1x → 0.5x → 0.25x → 1x). Returns the new factor. */
+  cycleSlowmo(): number {
+    const i = REPLAY_SPEEDS.indexOf(this.slowmo as 1 | 0.5 | 0.25);
+    return this.setSlowmo(REPLAY_SPEEDS[(i + 1) % REPLAY_SPEEDS.length]);
+  }
+
   start(seconds = 12) {
     if (!this.hasFootage) return false;
     this.playing = true;
@@ -159,21 +192,45 @@ export class Replay {
 
   private playFrames = 0;
 
-  /** Advance playback and hand back the interpolated frame. */
-  sample(dt: number, hz = 120): ReplayFrame | null {
-    if (!this.playing) return null;
-    this.playTime += dt;
-    const idx = Math.floor(this.playTime * hz);
-    if (idx >= this.playFrames) { this.playing = false; return null; }
+  /** Interpolate the footage at a fractional frame and write it into `out` (no allocation). */
+  private read(fIdx: number): ReplayFrame {
+    const idx = Math.floor(fIdx);
+    const f = fIdx - idx;
     const start = (this.head - this.len + this.cap) % this.cap;
     const a = (start + Math.min(idx, this.len - 1)) % this.cap;
     const b = (start + Math.min(idx + 1, this.len - 1)) % this.cap;
-    const f = this.playTime * hz - idx;
-    const oa = a * 7, ob = b * 7;
-    const lerp = (p: number) => this.buf[oa + p] + (this.buf[ob + p] - this.buf[oa + p]) * f;
-    return {
-      x: lerp(0), y: lerp(1), z: lerp(2),
-      qx: lerp(3), qy: lerp(4), qz: lerp(5), qw: lerp(6),
-    };
+    const oa = a * 7, ob = b * 7, o = this.out, buf = this.buf;
+    o.x = buf[oa] + (buf[ob] - buf[oa]) * f;
+    o.y = buf[oa + 1] + (buf[ob + 1] - buf[oa + 1]) * f;
+    o.z = buf[oa + 2] + (buf[ob + 2] - buf[oa + 2]) * f;
+    o.qx = buf[oa + 3] + (buf[ob + 3] - buf[oa + 3]) * f;
+    o.qy = buf[oa + 4] + (buf[ob + 4] - buf[oa + 4]) * f;
+    o.qz = buf[oa + 5] + (buf[ob + 5] - buf[oa + 5]) * f;
+    o.qw = buf[oa + 6] + (buf[ob + 6] - buf[oa + 6]) * f;
+    return o;
+  }
+
+  /**
+   * Advance playback and hand back the interpolated frame (the SAME object every call — read it,
+   * don't keep it). The playhead moves at `dt * slowmo`.
+   */
+  sample(dt: number, hz = 120): ReplayFrame | null {
+    if (!this.playing) return null;
+    this.playTime += dt * this.slowmo;
+    const fIdx = this.playTime * hz;
+    if (Math.floor(fIdx) >= this.playFrames) { this.playing = false; return null; }
+    return this.read(fIdx);
+  }
+
+  /**
+   * Read the footage at an arbitrary time (footage seconds from the start of this replay) WITHOUT
+   * moving the playhead. The replay camera anchors its trackside shot to the middle of the shot
+   * with this. Returns the same shared frame object; null when there is no footage.
+   */
+  sampleAt(seconds: number, hz = 120): ReplayFrame | null {
+    const total = this.playFrames > 0 ? this.playFrames : this.len - 1;
+    if (total <= 0) return null;
+    const fIdx = Math.max(0, Math.min(total, seconds * hz));
+    return this.read(fIdx);
   }
 }

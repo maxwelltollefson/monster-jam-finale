@@ -489,3 +489,365 @@ load — they are unchanged:
 
 The 19:21 edits moved the VR tier by **+2 draw calls and +0.03 ms** — inside noise. Everything in
 §2-§11 stands for the tree as left at 19:21.
+
+---
+---
+
+# WAVE 2 — WORLD-SPACE VR UI PANELS + REPLAY / SLOW-MOTION / DRONE CAMERA
+
+Dedicated perf agent for wave 2, the same standing rule as wave 1: **nothing in `src/` was edited
+by this pass** — every number below is read off the live page. Scripts, raw JSON and the mock XR
+device: `C:\Users\Leon\AppData\Local\hermes\cache\scratch\mj\vr-perf2\`
+(`mjboot.js`, `harness.js`, `addon_step.js`, `addon_soak.js`, `part_*.py`, `*_before.json`,
+`*_after.json`, `cycles_*.json`, `soak_after.json`, `stress_after.json`, `ui*.json`,
+`dom_attrib.json`, `dom_pause.json`).
+
+## W2-0. The two trees, and the procedure
+
+| run | tree | what is in it |
+|---|---|---|
+| **BEFORE** | `b846bc8`, working tree clean | the wave-1 VR build as shipped (cab, panel, haptics, adaptive, positional audio) |
+| **AFTER** | `b846bc8` + `src/main.ts` **+330**, `src/fx.ts` **+83**, `src/xr.ts` **+119**, `src/pauseUi.ts` **+20**, new `src/replayCam.ts` (281 lines), new `src/xrUi.ts` (1,513 lines). `index.html` **untouched** | the world-space UI panels (native 1152x720 canvas, controller ray) + the replay camera / slow-mo / spectator drone |
+
+The AFTER column was taken on the tree as left at **20:00** (`xrUi.ts` last written 20:00, no further
+edits during the measurement window 20:04-20:08; `src/` was still byte-identical at 20:08 when this
+section was written). `index.html` never changed: the panels are **native
+2D canvas**, not DOM snapshots — the UI agent measured the DOM→texture route (SVG `foreignObject` →
+`blob:` URL taints the canvas so `gl.texImage2D` refuses it; `data:` URL renders the game's stylesheet
+blank; ~20 ms of raster per snapshot) and rejected it, so there is no DOM→texture path in this build
+to be per-frame. That is recorded in `src/xrUi.ts`'s own header and in `docs/WEBXR-RESEARCH.md §10`.
+
+**Procedure (identical in both columns, and the reason the numbers are comparable):**
+
+* mock Quest 3 device (`eyeW:1680, eyeH:1760`), game's default `?vrfs` 0.8 → layer **2688x1408 =
+  3.78 Mpx**, post off, shadows off, 60 Hz sim, `localStorage['mj-vr-fs-v1']` cleared before the run so
+  every session opens at 0.8 instead of a learned 0.6.
+* **canonical world state** for every draw-call comparison: `__MJ.reset()` → `setCamera(...)` →
+  `stepAssisted(180)` (draw calls move with the truck's position — §1).
+* the adaptive scaler **pinned off** for the tier measurements (`__MJ.vr.setAdaptive(false)`); its
+  target is the frame cadence, and a synchronously driven harness cannot supply an honest one (§7/F2).
+  It is switched back **on** for the stress table (W2-5).
+* VR frames are the game's **own XR frame body** (`__MOCK_XR.pump(1, 0)`) with a `gl.finish()` inside
+  the timing; flat frames are the game's **own rAF callback**, captured at boot and invoked by hand
+  (`__RAF_FRAME` — new this pass: it makes the real frame body, replay path and pause path, measurable
+  one frame at a time; `stepAssisted` alone never enters `playReplayFrame`).
+* GL/DOM counters are patched on the live context: `texSubImage2D`/`texImage2D` (count + bytes),
+  `bufferSubData`, `createTexture/createBuffer/createProgram`, `drawElements/drawArrays`, every
+  `HTMLElement` layout getter, `getBoundingClientRect/getClientRects/elementFromPoint`,
+  `getComputedStyle`, `document.createElement('canvas')`, `getContext('2d')`, and the 2D paint ops.
+
+---
+
+## W2-1. THE VR TIER — before / after
+
+Canonical state, both eyes, 2688x1408 (3.78 Mpx), `high` preset, post off, shadows off.
+
+| metric | BEFORE (wave-1 tree) | AFTER, panel **closed** | AFTER, panel **on screen** (hub) |
+|---|---|---|---|
+| draw calls | **306** | **306** (0) | **310** (**+4**) |
+| triangles | 1,543,176 | 1,543,736 | 1,543,764 (**+28**) |
+| XR frame body p50 / p95 | 3.3 / 10.8 ms | 3.3 / 6.1 ms | 3.0 / 4.0 ms |
+| stereo render only (`__BENCH` shape) p50 | 3.6 ms (mean 3.70) | 2.5 ms (mean 2.52) | 2.4 ms (mean 2.46) |
+| cab meshes / triangles | 6 / 2,554 | 6 / 2,554 | 6 / 2,554 |
+| layer / foveation | 2688x1408 / 0.8 | 2688x1408 / 0.8 | 2688x1408 / 0.8 |
+
+The wave-1 §2 headline (254 calls / 1.42 M tris / 3.0 ms) was taken from a **different world state**
+(prop culling); with *this* canonical procedure the wave-1 tree reads 306 / 1.543 M / 3.3 ms. Both
+columns above use the same procedure, so the delta column is the honest one.
+
+**The panel's draw calls are exactly what its header claims: 2 meshes → 4 stereo draw calls.**
+`xrUiPanel` (1 quad, 2 tris, `MeshBasicMaterial` + canvas map) and `xrUiRay` (12 tris), both children
+of `xrYaw`, both `depthTest: false`, `renderOrder` 899/900, `frustumCulled: false`. Measured
+`306 → 310` with the panel on screen and back to `306` the frame it closes; triangles `+28`
+(14 tris x 2 eyes). **Zero** while the panel is closed, **zero** in the flat game (the group hangs off
+`xrRig`, which is not in the scene outside a session — §W2-3).
+
+**Per-frame cost of the UI layer — the four things this pass was told to hunt, all zero:**
+
+| per frame, panel on screen | measured |
+|---|---|
+| canvas texture uploads | **0** (idle) — see W2-2 for the repaint rates; `texUpload` per frame 0.03, and every byte of it is the **cab instrument panel**, not the UI panel (1,048,576 B = 1024x256 RGBA; the UI canvas would be 3,317,760 B) |
+| DOM reads / layout flushes | **0** `offsetWidth`/`getBoundingClientRect`/`elementFromPoint` per frame, and **0** `getComputedStyle` in 4 of 6 windows (0-21/s in the two windows where the pause overlay was toggling) |
+| extra render passes | **0** — the only draw-call change in the frame is +4 (a whole extra scene pass would add hundreds); `renderer.info.render.calls` is the evidence |
+| canvases / textures / programs created | **0 / 0 / 0** per frame; 1 canvas + 1 texture + 2 geometries created **once**, on first open, and reused for the life of the page (W2-4) |
+| allocation per frame | no new objects in the frame path — the module's own claim (`numbers only, no allocation`) is consistent with the measured retained heap: **−0.9 to +0.2 KB/frame** across every AFTER window (W2-3) |
+
+**Anything scaling with the button count:** the hub is 7 buttons, the pause sheet is 13 (the DOM
+pause sheet's rows, read live), and neither changes the per-frame numbers: hover/click work is one
+plane intersection + a hit test over the recorded rects, and the *paint* of N buttons happens inside
+the same single 2D repaint. Measured with 13 buttons on screen: same 310 draw calls, same 0
+uploads/frame, `lastPaintMs` 0.2-0.4 ms.
+
+---
+
+## W2-2. THE PANEL'S REPAINT ECONOMICS — the one new cost, and it is conditional
+
+The panel is a **1152x720 RGBA canvas = 3,317,760 B per upload**. Its repaint rule is: repaint when
+the screen's state key changes (polled at 10 Hz) or the hovered button changes, hard-capped at one
+paint per 80 ms. Measured, on the live page:
+
+| situation | frames / wall | UI panel paints | bytes uploaded by the **UI** panel | 2D work per paint |
+|---|---|---|---|---|
+| panel on screen, nothing changing (300 frames) | 300 / 1.00 s | **1** | 3.3 MB | 0.4 ms |
+| 18 s soak, hub screen open | 6,041 / 18.0 s | **2** (0.11 Hz) | 6.6 MB → **0.37 MB/s** | 0.3 ms |
+| each open / screen change | — | exactly **1** (paints 6→7→8→9 across `openOn('hub')`, `openOn('pause')`, `openOn('pause')`, `toggle()`) | 3.3 MB | 0.2-0.4 ms |
+| **continuous hover churn** (gaze swept across buttons every frame, 120 frames) | 120 / 0.37 s | **5** (20 hover changes) = **12.5 Hz ceiling** | **20.8 MB in 366 ms** (5 x 3.3 MB + 4 cab-panel uploads) | — |
+
+* **Steady state is 0 bytes.** A static panel is a 3.3 MB texture that is never re-uploaded; the
+  only per-frame work is the ray read (measured 0 ms in the A/B below).
+* **The worst case is a pointer sweeping across buttons**: 3.3 MB per repaint at up to 12.5 Hz
+  = **~41 MB/s** for as long as the sweep lasts. That is 5.7x the cab instrument panel's steady
+  10 MB/s, and it is the single largest *conditional* new cost in this pass (finding **W2-F2**).
+* For scale, the cab instrument panel (wave 1, unchanged by this pass): **178 draws in 18 s =
+  9.9 Hz**, 1 MB each ≈ 10 MB/s, hzPeak 10 — the 10 Hz cap still holds, and it was still the only
+  thing uploading in the 30 s VR soak (W2-6).
+* **Interleaved A/B, layer ON vs OFF** (`setEnabled`, 5 reps x 20 frames, panel on screen):
+  p50 ON `[3.2, 4.5, 9.1, 4.1, 6.3]` vs OFF `[4.3, 20.6, 4.9, 5.6, 3.1]` — medians **4.5 vs 4.9 ms,
+  i.e. the layer costs nothing measurable and the host noise is larger than any effect.** Draw calls
+  and triangles read identical ON vs OFF in that probe because `setEnabled(false)` does **not** hide
+  the mesh (W2-F1) — the +4 delta above comes from closing the panel properly (`toggle()`).
+
+---
+
+## W2-3. THE FLAT PATH — did not move, and the new cameras are cheap
+
+Canonical state, identical procedure both columns, `high` preset, post on, shadows on, 4096 shadow
+map, canvas 764x429, 120 Hz sim.
+
+| scene | metric | BEFORE | AFTER |
+|---|---|---|---|
+| chase (canonical) | draw calls / triangles | **326** / 1,721,512 | **326** / 1,723,360 (**0** / +0.1 %) |
+| chase | render p50 (mean) | 4.3 ms (4.64) | 2.9 ms (3.22) |
+| onboard (canonical) | draw calls / triangles | **326** / 1,721,512 | **326** / 1,723,360 |
+| onboard | render p50 (mean) | 2.9 ms (3.05) | 2.7 ms (2.69) |
+| real frame body (60 frames) | p50 / p95 / calls | 3.4 / 6.0 ms / 207 | 3.1 / 5.5 ms / 211 |
+| **replay playing** | draw calls / triangles | 137.2 / 886,838 | **137.2 / 885,304** |
+| replay playing | frame p50 / p95 | 1.9 / 2.6 ms | **1.9 / 2.3 ms** |
+| replay slow-mo 0.25x | draw calls / frame p50 | (no slow-mo) | 138 / 1.8 ms |
+| **drone (spectator) camera** | draw calls / triangles | (no drone) | 138-160 / 0.89-1.08 M |
+| drone camera | frame p50 / p95 | — | **1.9 / 2.4 ms** |
+| uploads per frame (all of the above) | — | 0 | **0** |
+
+* **The replay and the drone camera are the cheapest views in the game** — 137-160 draw calls and
+  0.89-1.08 M triangles against 326 / 1.72 M for the chase view: the replay camera sits outside the
+  truck and the drone is a high spectator angle, so neither frustum carries the chase view's prop and
+  crowd load. Frame p50 1.9 ms. Cycle-probed modes: `orbit → trackside → chase`; slow-mo
+  `1 → 0.5 → 0.25`.
+* **No allocation spike at replay start or end** (measured around the transition, per frame):
+  before `[3.5, 2.7, 2.1, 2.4, 2.4, 2.8, 2.5, 2.7]` ms, after `[2.2, 2.4, 2.1, 2.8, 2.6, 2.2, 2.7,
+  2.2]` ms, the `startReplay()` call itself **0.0-0.1 ms**, and the resource counters are
+  **identical before, at the start and at the end** (198 geometries / 115 textures / 103 programs /
+  86 scene children / 557 meshes) — no buffer, texture or program is built for a replay.
+* **Allocation (GC-forced windows, 300 frames each)**: allocated 1.9-7.0 KB/frame, **retained
+  −0.9 to +0.2 KB/frame** across flat / replay / drone windows in the AFTER runs (BEFORE: 3.1 KB
+  flat, 6.1 KB replay, retained 0.47 / 0.06 KB). The allocated column swings by 3x between runs on
+  the same code (GC noise, §5); the retained column is the leak metric and it is zero.
+* **Procedure caveat found this pass:** the same chase state reads **277** draw calls (not 326) if
+  it is taken *after* a VR session instead of on a fresh page — the shadow depth pass is skipped
+  while nothing that casts has moved (`quality.noteMotion`). It is the shadow pass, not the new
+  work: 326 - 277 = 49 calls, and the fresh-page AFTER run reproduces 326 exactly. Compare flat
+  draw calls only against a flat-fresh page.
+
+---
+
+## W2-4. LEAKS — enter / panels open / click / leave, three times
+
+Each cycle: enter VR → 30 XR frames → **open the panel, sweep the gaze across its buttons (repaints),
+click a button through the XR session's `selectstart`, close, reopen** → leave → flat again.
+Counters read `[geometries, textures, programs, scene.children, meshes, canvases, DOM nodes]`.
+
+| | geo | tex | prog | children | meshes | canvases | DOM nodes |
+|---|---|---|---|---|---|---|---|
+| flat baseline (before any VR) | 232 | 118 | 145 | **86** | 557 | 2 | 506 |
+| cycle 1 in VR | 232 | 118 | 145 | 87 | 567 | 2 | 506 |
+| cycle 1 **panel open** | **234** | 118 | 145 | 87 | 567 | 2 | 506 |
+| cycle 1 after leave | 234 | 118 | 145 | **86** | 557 | 2 | 506 |
+| cycle 2 in VR / panel open | 234 | 118 | 145 | 87 | 567 | 2 | 506 |
+| cycle 2 after leave | 234 | 118 | 145 | **86** | 557 | 2 | 506 |
+| cycle 3 in VR / panel open | 234 | 118 | 145 | 87 | 567 | 2 | 506 |
+| cycle 3 after leave | 234 | 118 | 145 | **86** | 557 | 2 | 506 |
+
+* **`scene.children` returns to 86 every single cycle**, the UI group is gone with the session
+  (`uiVisible: false`, `uiScreen: 'none'`, `rigInScene: false`, `cameraParent: 'none'`,
+  `renderer.xr.isPresenting: false`).
+* **The panel's resources are built once, not per open and not per session**: geometries go
+  232 → **234** on the first open (the quad + the ray bar) and never move again — identical counters
+  in cycles 2 and 3. That matches wave 1's documented "retained, not rendered" pattern for the cab.
+  **Canvases stay at 2** (the UI panel + the cab panel) and **DOM nodes at 506** — nothing is
+  appended to the document, so there is no DOM/canvas leak to have.
+* **Reopen x6** (open → 12 frames → close, x6): every one of the twelve readings identical
+  `[geometries, textures, programs, canvases, scene.children]` = `[234, 118, 143, 2, 87]` (that probe
+  ran one `xrUi.ts` edit earlier, hence 143 programs against 145 in the cycle table), paints 0-1 per
+  reopen, **0 new canvases, 0 new textures, 0 new geometries**. The hover/click and screen-change
+  repaints reuse the same canvas and re-upload the same texture.
+* **The click works** in this harness: `clicks 0 → 1` on the first cycle (hover `pause`, `close`),
+  and cycles 2-3 land on the pause sheet (13 buttons, hover ids `pause:mj-pause-quit`,
+  `pause:mj-pause-trans-manual`, `pause:mj-pause-trans-auto`, `pause:mj-pause-gfx-high`) — the panel
+  is mirroring the DOM sheet live.
+* **Console: 0 messages in every cycle** (0 errors, 0 warnings).
+* Probe coverage, stated honestly: the screens exercised were `hub` (7 buttons) and `pause` (13).
+  `openOn('tracks')` / `openOn('net')` did not switch the screen under the probe, so those two
+  screens' repaint cost is **inferred from the same code path, not measured**.
+
+---
+
+## W2-5. STRESS — CPU throttled, panels open, replay playing, adaptive live
+
+`Emulation.setCPUThrottlingRate`, ~10 s per window, XR frame body as before, panel on screen (hub),
+replay playing, `setAdaptive(true)`.
+
+| window | throttle | frames | frame p50 / p95 | frames > 13.9 ms | scaler decisions / changes | foveation | tier | nextScale |
+|---|---|---|---|---|---|---|---|---|
+| warm | 1x | 2,645 | 2.7 / 3.8 ms | **2** | 5 / **5** | 0.8 → 0.9 → **1.0** | vr → **vr-tight** | 0.6 |
+| stressed | **4x** | 417 | **20.6 / 38.2 ms** | 417 / 417 | 12 / **0** | 1.0 | vr-tight | 0.6 |
+| stressed | **6x** | 212 | **44.4 / 77.6 ms** | 212 / 212 | 19 / **0** | 1.0 | vr-tight | 0.6 |
+| back to 1x | 1x | 3,107 | 2.9 / 4.8 ms | 6 | 26 / **0** | 1.0 | vr-tight | 0.6 |
+
+* **Does the adaptive scaler respond? Yes — and it is already spent before the throttle arrives.**
+  In the *unstressed* 1x window it made **5 changes** (foveation 0.8 → 1.0, tier `vr → vr-tight`,
+  `nextScale 0.6`) on 2,645 frames of which **2** were over the 13.9 ms budget. Its target had
+  collapsed to **2.6 ms** (the harness frame cadence), which is wave 1's **F2** still unfixed —
+  `targetFrameMs()` returns the shortest interval it has seen.
+* Under 4x and 6x it makes **0 further changes**: every live lever is already at its limit and the
+  pixel lever is refused (`liveSwap: "unsupported"`, three r187 cannot resize in-session). The
+  framebuffer stays 2688x1408 for the rest of the session; `nextScale 0.6` is remembered for the
+  next one (measured in wave 1: later sessions open at 2016x1056).
+* **The panel adds nothing to the stressed frame.** It is 4 draw calls and 28 triangles, 0 uploads
+  per frame while idle, and 0 DOM reads. The throttled numbers here are the base tier + Jolt under
+  the harness, not the UI: 4x p50 20.6 ms against the wave-1 stress table's 13.1-21.8 ms on the same
+  box, and 6x 44.4 ms against 37.9 ms (host load, not a delta — the panel was closed in the wave-1
+  windows and both are dominated by the same submission-bound frame).
+* Console across all four windows: **0 errors, 0 warnings**.
+
+---
+
+## W2-6. 30 s SOAKS — console and heap
+
+| soak | frames / wall | frame p50 / p95 / max | > 16.7 ms | > 13.9 ms | > 50 ms | heap start → end | heap range | drift (1st half → 2nd) | uploads/frame | console |
+|---|---|---|---|---|---|---|---|---|---|---|
+| flat, **replay playing** | 11,736 / 33.0 s | 2.7 / 3.6 / **21.9** ms | **1** | 6 | **0** | 167.5 → 163.0 MB | 158-209 MB | **−1.9 %** | 0 tex | **0 / 0** |
+| VR, **panel open**, replay playing | 9,793 / 33.0 s | 3.1 / 4.7 / **271.8** ms | 15 | 18 | 6 | 165.2 → 179.6 MB | 162-217 MB | **+5.4 %** | 0.033 tex = 35 KB (cab panel only) | **0 / 0** |
+| VR, panel open, 18 s (steady-state check) | 6,041 / 18.0 s | 2.9 / 3.9 / 137.3 ms | 4 | 5 | 1 | 176.3 → 179.6 MB | 175-219 MB | **+0.4 %** | 0.030 tex = 32 KB | **0 / 0** |
+
+* **Console: 0 errors and 0 warnings in every soak block** — including the panel's whole life
+  (open, hover sweep, click, close, reopen). Wave 1's one recurring warning
+  (`Can't change size while VR device is presenting`) did not appear here because the adaptive
+  system was pinned off for the soaks; it is a `quality.ts` behaviour, unchanged by this pass.
+* **Heap is sawtooth only**: the ranges are 51 MB (flat) and 55 MB (VR) inside a 30 s window, the
+  end total is dominated by where the GC happened to run, and the drift is −1.9 % / +5.4 % / +0.4 %
+  — no monotonic climb, matching wave 1's −15.6 % … +7.9 %.
+* The VR soak's 271.8 ms outlier is a **burst of 6 frames** at frames 8,871-8,943 (~30 s in) with
+  the draw-call count flat at **310** — a GC/host pause, the same character as wave 1's 108.9 ms and
+  245.8 ms single outliers. Everything else in 9,793 frames is inside 13.9 ms (15 frames over, 0.15 %).
+
+---
+
+## W2-7. FINDINGS, WORST FIRST
+
+**W2-F1 — `setEnabled(false)` does not hide the panel quad** *(minor, probe-visible)*
+`VrUiLayer.frame()` starts `if (!this.enabled) { this.visible = false; return; }` — it returns before
+`this.mesh.visible = false`, so after a runtime `setEnabled(false)` the quad keeps its last
+`visible: true` and keeps drawing its 4 stereo draw calls. `?vrui=0` is unaffected (the layer never
+shows at all), and nothing in the shipping UI calls it — but it is a trap for the next probe (mine
+read identical draw calls ON vs OFF until I noticed) and a two-line fix.
+*File:* `src/xrUi.ts`, the early return at the top of `frame()`.
+*Fix I would make:* `if (!this.enabled) { this.visible = false; if (this.mesh) this.mesh.visible = false; if (this.rayMesh) this.rayMesh.visible = false; return; }`
+
+**W2-F2 — a hover repaint uploads 3.3 MB, up to 12.5 times a second** *(real, conditional)*
+The panel canvas is 1152x720 RGBA = **3,317,760 B** and every repaint re-uploads all of it. Measured
+with the pointer sweeping across buttons every frame: **5 paints in 366 ms** (the 80 ms cap holds:
+12.5 Hz), 20.8 MB of texture traffic in that window, `lastPaintMs` 0.2-0.4 ms of 2D work each.
+Steady state is 0 and a screen change is 1 paint, so this only bites while the player is actively
+dragging the ray across the buttons — but that is exactly the moment a stutter reads worst, and
+3.3 MB is 3.2x the cab instrument panel's per-upload cost at the same rate.
+*File:* `src/xrUi.ts` (`PAINT_MIN_MS`, `paint()`, the hover branch of `frame()`).
+*Fix I would make, cheapest first:* (a) raise `PAINT_MIN_MS` 80 → 160 ms for **hover only** (6 Hz
+still reads as instant for a pointer, halves the upload rate); (b) draw the hover highlight on a
+separate small quad/canvas so a hover change costs a ~2 KB upload instead of 3.3 MB; (c) when only
+one button's rect changed, `texSubImage2D` the dirty rect instead of the whole canvas.
+
+**W2-F3 — wave 1's F2 is still there and it is what burns the scaler's levers** *(real, pre-existing)*
+`targetFrameMs()` still returns the session's shortest frame interval. In an **unstressed** window
+(frame p50 2.7 ms, 2 of 2,645 frames over budget) the scaler made **5 changes** — foveation to its
+1.0 maximum, tier to `vr-tight`, `nextScale` to 0.6 — on a target that had collapsed to 2.6 ms.
+By the time the 4x/6x throttle arrived there was nothing left to spend (**0 changes in the 21
+further decision windows**), and after the throttle came off it did not step back up (foveation
+stayed 1.0, tier `vr-tight`). Wave 2 did not cause this and did not make it worse; it is restated
+because it is the one adaptive behaviour a Quest 3 will actually live with.
+*File:* `src/xr.ts` → `targetFrameMs()`.
+*Fix:* as wave 1 — floor the plausibility (`if (m >= 6 && m < 40) return m;`) and prefer a median
+over the minimum.
+
+**W2-F4 — the replay keeps playing inside a VR session** *(observation for the camera owner, not a
+perf cost)*
+Entering VR while a replay is running leaves it running: the cab instrument panel showed
+`REPLAY · ORBIT · 0.25x` in the headset and the world was being driven by the playhead. It is
+**cheaper** than gameplay (137-139 draw calls / 0.89 M triangles vs 306 / 1.54 M) so there is no
+perf risk, but a VR player entering the cab probably expects to be in the truck.
+*File:* `src/main.ts` (the VR enter path) or `src/replayCam.ts`.
+
+**W2-F5 — the panel's screens are only as good as the state they read: `openOn('tracks' | 'net')` did
+not switch the screen under the probe** *(QA, not perf)*
+`openOn('hub')` and `openOn('pause')` work; `openOn('tracks')` and `openOn('net')` left the screen on
+its previous value in this build, so the track-picker and lobby panels' repaint cost is inferred
+from the shared code path rather than measured. Whoever verifies those two screens should drive them
+through the game's own state (the venue list / the netplay lobby) rather than `openOn`.
+
+### No regressions found in
+
+* the flat path — draw calls **326 → 326** (chase and onboard), triangles within 0.1 %, replay
+  137.2 → 137.2, frame ms inside the run-to-run noise — §W2-3;
+* the VR tier's draw-call and triangle budgets — **+4 calls / +28 triangles** for the panel on
+  screen, **0 / 0** closed — §W2-1;
+* per-frame uploads, DOM reads, extra passes, canvas/texture/program creation — all **0** — §W2-1;
+* the cab (6 meshes / 2,554 triangles) and the instrument panel (10 Hz, 1 MB per repaint) — unchanged
+  by this pass — §W2-1, §W2-2;
+* leaks across three enter/leave cycles with the panel opened, hovered, clicked, closed and
+  reopened, and across six reopens — identical counters every time — §W2-4;
+* allocation — retained **−0.9 to +0.2 KB/frame**, no spike at replay start or end — §W2-3;
+* the console — **0 errors, 0 warnings** in every block of the pass — §W2-4, §W2-5, §W2-6.
+
+---
+
+## W2-8. THE QUEST 3 BUDGET — does any of this change the 72 Hz story?
+
+A Quest 3 at 72 Hz is **13.9 ms**. The tier measured here is **3.0-3.3 ms p50** for **306-310 draw
+calls / 1.54 M triangles** at **3.78 Mpx** with post and shadows off — this box, a desktop GPU, and
+*not* a Quest.
+
+| | this desktop | what wave 2 added | share of the 13.9 ms budget |
+|---|---|---|---|
+| VR frame, panel closed | 3.3 ms p50 | **0 ms / 0 draws / 0 tris** | — |
+| VR frame, panel on screen | 3.0 ms p50 | **+4 draw calls, +28 triangles** | the delta is unmeasurable here (A/B medians 4.5 vs 4.9 ms, i.e. inside the noise) |
+| per-frame uploads | 0 | **0** | — |
+| worst conditional cost | — | **3.3 MB per hover repaint, ≤ 12.5 Hz (≈41 MB/s)**, 0.2-0.4 ms of 2D work each | up to ~1 frame in 8 carries a repaint while the pointer is sweeping |
+
+**The verdict, plainly:** these two features **do not change the Quest 3 72 Hz story**, in either
+direction.
+
+* They are cheap by construction and by measurement: 2 extra meshes, 4 stereo draw calls, 28
+  triangles, one 1152x720 texture that is **not** re-uploaded per frame, no DOM traffic, no extra
+  pass, no leak, no allocation, and the replay/drone views are *cheaper* than the chase view
+  (137-160 calls vs 326).
+* What a Quest 3 pays for is unchanged: **306-310 draw calls and 1.54 M triangles at 3.78 Mpx**. At
+  the 5-10x device factor wave 1 argued for, that is ~15-30 ms — the base tier was already the thing
+  that decides 72 Hz, and wave 2 neither added to it nor took anything away from it. Nothing in the
+  new code makes 72 Hz less likely; nothing in it makes the base tier cheaper either.
+* The **only new thing that could cost a Quest frame** is W2-F2: a 3.3 MB texture upload landing in
+  a stereo frame while the player drags the pointer across buttons (12.5 Hz at worst, 0 when idle).
+  On a mobile GPU a 3.3 MB upload is not free — it is the one item I would cap before shipping to a
+  headset, and the fix is a constant, not a redesign.
+* Second on the device watch-list is still wave 1's **F2/F3**: the adaptive scaler burns every live
+  lever in the first seconds on a target derived from a single short interval, so by the time a Quest
+  actually drops frames there is nothing left to give.
+
+**Honest caveat, unchanged from wave 1:** no number in this report was taken on a Quest 3. The
+counters (draw calls, triangles, uploads, DOM reads, leaks, allocation, console) are exact and
+device-independent; the absolute ms are this box's.
+
+---
+
+*Raw data: `vr_before.json`, `vr_after.json`, `vrab_after.json` (panel closed vs on screen),
+`flat_before.json`, `flat_after.json` (+ `flat_r1.json`, the replay-only tree),
+`cycles_before.json`, `cycles_after.json`, `soak_after.json`, `stress_r1.json`, `stress_after.json`,
+`ui_after.json`, `ui3_after.json`, `ui_steady.json`, `dom_attrib.json`, `dom_pause.json`.*

@@ -68,6 +68,8 @@ import {
 import { Ui } from './ui';
 import { audio } from './audio';
 import { Fireworks, Replay } from './fx';
+import { DroneCam, ReplayCam, REPLAY_CAM_LABEL } from './replayCam';
+import type { CamPose, ReplayCamMode } from './replayCam';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -1520,13 +1522,25 @@ vec3 mjFinite3( vec3 c ) {
   const wheelGuard = createWheelGuard(truck, arena.dirt);
   const fireworks = new Fireworks(scene);
   const replay = new Replay(16, 120);
+  // ---- REPLAY + SPECTATOR CAMERAS (src/replayCam.ts, see the __MJ contract at the bottom) -----
+  // `replayCam` is the replay's own lens (orbit / trackside / the original chase shot) and
+  // `droneCam` is the live spectator camera. Both are pure pose generators: `applyCameraPose()`
+  // below is the ONLY place they reach the camera, so nothing fights the VR rig's parent transform.
+  const replayCam = new ReplayCam();
+  const droneCam = new DroneCam();
   let prevAirborne = false;
   let prevYVel = 0;
 
   const inputs = new Inputs(document.body);
   window.addEventListener('keydown', (e) => {
     const key = (e.key || '').toLowerCase();
-    if (key === 'v') replay.start(10);
+    // V = replay, M = replay slow-motion 1x/0.5x/0.25x, B = the drone (spectator) camera.
+    // None of the three touches the live simulation: the replay owns the frame loop's early
+    // return while it plays, the slow-mo is a property of the Replay playhead, and the drone is
+    // a camera mode (the truck is still driven by the player's own inputs).
+    if (key === 'v' && !isTypingTarget(e.target)) startReplay(10);
+    if (key === 'm' && !e.ctrlKey && !e.metaKey && !e.altKey && !isTypingTarget(e.target)) cycleReplaySlowmo();
+    if (key === 'b' && !e.ctrlKey && !e.metaKey && !e.altKey && !isTypingTarget(e.target)) toggleDroneCam();
     // 'T' toggles the tuning overlay in the menu and mid-run. Panel only: no physics change,
     // and never while the player is typing a driver name.
     if (key === 't' && !e.ctrlKey && !e.metaKey && !e.altKey && !isTypingTarget(e.target)) {
@@ -1988,7 +2002,15 @@ vec3 mjFinite3( vec3 c ) {
   /** Distance (m) from the camera to the peer's ghost the attenuation was computed from. */
   let peerDist = 0;
 
-  let camMode: 'chase' | 'onboard' | 'free' = 'chase';
+  /**
+   * The player's camera mode. 'chase' / 'onboard' are the two the CAMERA key toggles; 'free' is the
+   * probe/garage camera `__MJ.setCamera('free', pos, look)` drives; 'drone' is the SPECTATOR
+   * camera (src/replayCam.ts DroneCam) — a camera and nothing else: no assist, no input rule and
+   * no audio mode outside the exterior mix reads it as anything other than a camera.
+   */
+  let camMode: 'chase' | 'onboard' | 'free' | 'drone' = 'chase';
+  /** The mode the drone parked (so turning it off restores the player's own camera exactly). */
+  let dronePrevMode: 'chase' | 'onboard' | 'free' = 'chase';
   /** Landscape-and-touch flag for the chase rig, recomputed ONLY on a viewport change (a
    *  per-frame `window.innerWidth` read is a layout flush — see updateCamera). */
   let wideViewCached = false;
@@ -2001,7 +2023,15 @@ vec3 mjFinite3( vec3 c ) {
   let rearSteerQuick = false;   // A/D held → temporary 4WS
 
   inputs.onAction((a) => {
-    if (a === 'camera') { camMode = camMode === 'chase' ? 'onboard' : 'chase'; }
+    if (a === 'camera') {
+      // While a REPLAY plays the camera key cycles the replay's own shots (orbit → trackside →
+      // chase) — the live camMode is not in use, and it comes back untouched when the replay ends.
+      if (replay.playing) { cycleReplayCam(); return; }
+      // ...otherwise it is the player's camera: chase ↔ onboard, and any press gets you out of the
+      // spectator drone (back to the mode it parked).
+      if (camMode === 'drone') camMode = dronePrevMode;
+      else camMode = camMode === 'chase' ? 'onboard' : 'chase';
+    }
     if (a === 'steerMode') {
       steerModeIdx = (steerModeIdx + 1) % steerModes.length;
       truck.setSteerMode(steerModes[steerModeIdx]);
@@ -3293,6 +3323,16 @@ vec3 mjFinite3( vec3 c ) {
       camera.lookAt(freeCam.look);
       return;
     }
+    if (camMode === 'drone' && !camFollow) {
+      // SPECTATOR / DRONE camera (VR wave 2): a damped slow orbit around the truck, computed in
+      // src/replayCam.ts and applied through the same pose helper the replay uses. A camera and
+      // nothing else — the truck is still driven by the player's inputs, and every assist reads
+      // the physics, not the lens.
+      droneCam.update(dt, truck.root.position.x, truck.root.position.y, truck.root.position.z,
+        standsFloorY(droneCam.pose.pos.x, droneCam.pose.pos.z));
+      applyCameraPose(droneCam.pose, dt, 3);
+      return;
+    }
     const p = follow.position;
     tmpF.set(0, 0, 1).applyQuaternion(follow.quaternion);
     tmpF.y = 0;
@@ -3416,26 +3456,185 @@ vec3 mjFinite3( vec3 c ) {
     }
   }
 
-  let replayAngle = 0;
+  // ============================================================================
+  // REPLAY + SPECTATOR CAMERAS (VR wave 2) — see src/replayCam.ts for the math
+  // ============================================================================
+
+  /**
+   * THE RUNTIME CONTRACT FOR THE VR SIDE (src/xr.ts / src/xrUi.ts read these at runtime; they
+   * are plain data on `window.__MJ`, so the VR agent needs no import from this file):
+   *
+   *   __MJ.replayInfo()  -> { playing: boolean, slowmo: number, t: number, duration: number }
+   *       playing   true while a replay is playing (the world is frozen, the replayed truck is
+   *                 being posed from the recorded footage and the frame loop is in the replay path)
+   *       slowmo    the replay's time scale: 1 | 0.5 | 0.25 (the LIVE sim is never slowed)
+   *       t         footage seconds the playhead has reached (advances at slowmo x wall clock)
+   *       duration  footage seconds this replay plays for (0 when no replay has been started)
+   *   __MJ.replayTruck() -> { x: number, y: number, z: number, yawDeg: number } | null
+   *       the REPLAYED truck's pose right now — world position (m) and heading in degrees
+   *       (0 = facing +Z, the `__MJ.place()` convention, clockwise-positive from above) — or
+   *       `null` when no replay is playing (so a VR head can follow it only while it exists).
+   *   __MJ.replayPose()  -> { mode, pos: {x,y,z}, look: {x,y,z}, fov } | null
+   *       the replay camera's world-space pose (position + look-at, metres / degrees). This is the
+   *       same point the flat camera is put at, so a spectator head can ride it later: build the
+   *       pose from these numbers instead of reading `camera.position` (which in VR is a LOCAL
+   *       transform under the xrRig and must never be written by this file while presenting).
+   *   __MJ.dronePose()   -> { on, mode, pos: {x,y,z}, look: {x,y,z}, fov } — the live drone camera.
+   *
+   * Both objects are freshly built on each call (they are probe/consumer calls, not per-frame
+   * engine code): the replay path itself allocates nothing.
+   */
+  let replayBannerShown = '';
+  /** The banner text the current replay wants (built ONCE per state change, never per frame). */
+  let replayBannerWant = '';
+  /** The one element the replay banner writes to (cached: no getElementById per frame). */
+  let msgEl: HTMLElement | null = null;
+
+  /**
+   * The replay's on-screen banner: "REPLAY · ORBIT · 0.5x". Written ONLY when the text changes —
+   * the old replay path assigned `textContent` every frame, which is a DOM write per frame.
+   */
+  function setReplayBanner(text: string): void {
+    if (text === replayBannerShown) return;
+    const prev = replayBannerShown;
+    replayBannerShown = text;
+    if (!msgEl) msgEl = document.getElementById('msg');
+    if (!msgEl) return;
+    if (text) { msgEl.textContent = text; msgEl.style.opacity = '1'; }
+    // ...and only ever clear our OWN text (the rock cue / rollover banner may have taken #msg)
+    else if (prev && msgEl.textContent === prev) { msgEl.textContent = ''; msgEl.style.opacity = '0'; }
+  }
+  /** The banner text for the current replay camera + speed. Called ONLY on a state change. */
+  function replayBannerFor(): string {
+    const speed = replay.slowmo === 1 ? '1x' : `${replay.slowmo}x`;
+    return `REPLAY · ${REPLAY_CAM_LABEL[replayCam.mode]} · ${speed}`;
+  }
+
+  /**
+   * Put the flat camera on a pose. THE ONE PLACE the replay / drone poses reach the lens, which is
+   * what makes them VR-safe: while an immersive session is presenting, `camera` is a CHILD of the
+   * xrRig and three writes its local transform from the headset every frame, so writing
+   * position/lookAt here would fight the parent transform and the head. The pose is still
+   * computed (and is still published through `__MJ.replayPose()` / `__MJ.dronePose()`), it just
+   * does not touch the camera — the flat set-from-pose path is left exactly as it was.
+   */
+  function applyCameraPose(pose: CamPose, dt: number, fovRate = 4): void {
+    if (vr && vr.active) return;
+    camera.position.copy(pose.pos);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(pose.look);
+    camFov += (pose.fov - camFov) * (dt > 0 ? 1 - Math.exp(-dt * fovRate) : 1);
+    if (Math.abs(camera.fov - camFov) > 0.01) { camera.fov = camFov; camera.updateProjectionMatrix(); }
+  }
+
+  /** Scratch frame for the trackside anchor (the middle of the shot) — allocated once. */
+  const replayMid: { x: number; y: number; z: number; qx: number; qy: number; qz: number; qw: number } =
+    { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 };
+
+  /**
+   * Start a replay (the 'V' key, `__MJ.startReplay(seconds)`). `replay.start()` decides whether
+   * there is footage; on success the replay camera re-seeds: the heading filter is reset and the
+   * TRACKSIDE vantage is anchored beside the MIDDLE of the footage, so the fence camera stands
+   * where the action is (the jump) rather than where the truck happened to start.
+   */
+  function startReplay(seconds = 10): boolean {
+    if (!replay.start(seconds)) return false;
+    replayCam.begin();
+    const mid = replay.sampleAt(replay.duration * 0.5, 120);
+    if (mid) {
+      replayMid.x = mid.x; replayMid.y = mid.y; replayMid.z = mid.z;
+      replayMid.qx = mid.qx; replayMid.qy = mid.qy; replayMid.qz = mid.qz; replayMid.qw = mid.qw;
+      replayCam.anchorFrom(replayMid);
+    }
+    // Put the pose on the FIRST frame right now (dt 0 advances the shot's clocks by nothing), so
+    // `__MJ.replayPose()` is already the real shot the instant a replay starts — not the values
+    // left over from the last one.
+    const f0 = replay.sampleAt(0, 120);
+    if (f0) {
+      replayMid.x = f0.x; replayMid.y = f0.y; replayMid.z = f0.z;
+      replayMid.qx = f0.qx; replayMid.qy = f0.qy; replayMid.qz = f0.qz; replayMid.qw = f0.qw;
+      replayCam.sample(replayMid, 0);
+      const fl = standsFloorY(replayCam.pose.pos.x, replayCam.pose.pos.z);
+      if (replayCam.pose.pos.y < fl) replayCam.pose.pos.y = fl;
+    }
+    replayBannerWant = replayBannerFor();   // one string per replay, not one per frame
+    replayBannerShown = '';                 // force the banner to repaint with this replay's shot
+    setReplayBanner(replayBannerWant);
+    return true;
+  }
+
+  /** Cycle the replay's slow motion: 1x → 0.5x → 0.25x → 1x. Replay only — the sim is untouched. */
+  function cycleReplaySlowmo(): number {
+    const s = replay.cycleSlowmo();
+    replayBannerWant = replayBannerFor();
+    if (replay.playing) setReplayBanner(replayBannerWant);
+    return s;
+  }
+
+  /** Cycle the REPLAY camera shot (while a replay plays) — the CAMERA key's replay meaning. */
+  function cycleReplayCam(): ReplayCamMode {
+    const m = replayCam.cycle();
+    replayBannerWant = replayBannerFor();
+    setReplayBanner(replayBannerWant);
+    return m;
+  }
+
+  /**
+   * The LIVE spectator camera: the 'drone' camera mode. It is a camera and nothing else — the
+   * truck is still driven by the player's inputs, every assist, the gearbox and the 4WS logic are
+   * untouched (none of them read `camMode`). Switching it on parks the previous mode and puts the
+   * drone behind the truck; switching it off restores that mode exactly.
+   */
+  function setDroneCam(on: boolean): boolean {
+    if (on) {
+      if (camMode === 'drone') return true;
+      if (camMode !== 'free') dronePrevMode = camMode;
+      camMode = 'drone';
+      const p = truck.root.position;
+      droneCam.begin(p.x, p.y, p.z, truckYawRad(), standsFloorY(p.x, p.z));
+    } else if (camMode === 'drone') {
+      camMode = dronePrevMode;
+    }
+    return camMode === 'drone';
+  }
+  function toggleDroneCam(): boolean { return setDroneCam(camMode !== 'drone'); }
+
+  /** The truck's heading right now (rad, 0 = +Z) — the same read the replay camera's yaw uses. */
+  function truckYawRad(): number {
+    tmpF.set(0, 0, 1).applyQuaternion(truck.root.quaternion);
+    return Math.atan2(tmpF.x, tmpF.z);
+  }
+
   /** CPU ms spent inside render() on the last frame (perfMonitor reads it on the replay path). */
   let renderMsLast = 0;
 
+  /**
+   * One frame of the REPLAY: pose the truck from the recorded footage, compute the replay camera's
+   * pose for it and put the flat camera there.
+   *
+   * The camera is NOT the chase rig: `replayCam.sample()` places it relative to the REPLAYED pose
+   * (orbit / fixed trackside / the original chase orbit), and the live `camMode` and the chase
+   * camera's own `camPos`/`camLook` state are never touched, so the moment the replay ends the
+   * player's camera comes back exactly as it was.
+   */
   function playReplayFrame(dt: number) {
     const fr = replay.sample(dt, 120);
-    const msg = document.getElementById('msg');
     if (!fr) {
-      if (msg) { msg.style.opacity = '0'; msg.textContent = ''; }
+      setReplayBanner('');
       return;
     }
-    if (msg) { msg.style.opacity = '1'; msg.textContent = 'REPLAY'; }
+    setReplayBanner(replayBannerWant);   // a comparison, not a DOM write, when nothing changed
     truck.root.position.set(fr.x, fr.y, fr.z);
     truck.root.quaternion.set(fr.qx, fr.qy, fr.qz, fr.qw);
-    replayAngle += dt * 0.42;
-    const r = 13.5;
-    camera.position.set(fr.x + Math.cos(replayAngle) * r, fr.y + 3.6, fr.z + Math.sin(replayAngle) * r);
-    camera.lookAt(fr.x, fr.y + 1.3, fr.z);
-    fireworks.update(dt);
-    dust.update(dt, camera); // let the roost die off while the replay spins
+    // the shot's own time step: a 0.25x replay drifts and pans in slow motion with the truck
+    const rdt = dt * replay.slowmo;
+    replayCam.sample(fr, rdt);
+    // ...and the lens stays out of the seating bowl, exactly like the live chase rig
+    const floor = standsFloorY(replayCam.pose.pos.x, replayCam.pose.pos.z);
+    if (replayCam.pose.pos.y < floor) replayCam.pose.pos.y = floor;
+    applyCameraPose(replayCam.pose, dt);
+    fireworks.update(rdt);
+    dust.update(rdt, camera); // let the roost die off in the replay's own slow-motion time
     sanitizeCamera();
     render();
     frameCount++;
@@ -5420,7 +5619,11 @@ vec3 mjFinite3( vec3 c ) {
       steerModeIdx = steerModes.indexOf(m);
       truck.setSteerMode(m);
     },
-    setCamera(m: 'chase' | 'onboard' | 'free', p?: number[], l?: number[]) {
+    setCamera(m: 'chase' | 'onboard' | 'free' | 'drone', p?: number[], l?: number[]) {
+      // 'drone' is the spectator camera (the same path the B key takes, so it parks the mode it
+      // came from and seeds its orbit behind the truck).
+      if (m === 'drone') { setDroneCam(true); return; }
+      if (camMode === 'drone') camMode = dronePrevMode;
       camMode = m;
       if (p && l) { freeCam.pos.set(p[0], p[1], p[2]); freeCam.look.set(l[0], l[1], l[2]); }
     },
@@ -5622,7 +5825,104 @@ vec3 mjFinite3( vec3 c ) {
         reason: game.rollover.reason, detail: game.rollover.detail, phase: game.phase, timer: game.timer,
       };
     },
-    startReplay(seconds = 8) { return replay.start(seconds); },
+    /**
+     * ---- REPLAY + SPECTATOR CAMERAS (VR wave 2): THE RUNTIME CONTRACT ----------------------
+     * The VR side (src/xr.ts / src/xrUi.ts) reads these at runtime; nothing here imports xr.ts.
+     *
+     *   replayInfo()  -> { playing: boolean, slowmo: number, t: number, duration: number }
+     *                    playing  a replay is playing right now (the world is frozen and the
+     *                             replayed truck is being posed from the footage)
+     *                    slowmo   1 | 0.5 | 0.25 — the REPLAY's time scale, never the live sim's
+     *                    t        footage seconds the playhead has reached
+     *                    duration footage seconds this replay plays for (0 = nothing queued)
+     *   replayTruck() -> { x: number, y: number, z: number, yawDeg: number } | null
+     *                    the REPLAYED truck's world pose; heading in degrees, 0 = facing +Z (the
+     *                    same convention `__MJ.place()` takes). null when no replay is playing.
+     *   replayPose()  -> { mode, pos:{x,y,z}, look:{x,y,z}, fov } | null
+     *                    the replay CAMERA's world pose (position + look-at) — a pose the VR head
+     *                    can ride without ever reading `camera.position` (which in VR is local to
+     *                    the xrRig). null when no replay is playing.
+     *   dronePose()   -> { on, mode, pos:{x,y,z}, look:{x,y,z}, fov } — the live drone camera pose.
+     *
+     * Both objects are built fresh per call: these are consumer/probe calls, not per-frame engine
+     * code (the replay path itself allocates nothing).
+     */
+    replayInfo() {
+      return {
+        playing: replay.playing,
+        slowmo: replay.slowmo,
+        t: +Math.min(replay.t, replay.duration || replay.t).toFixed(4),
+        duration: +replay.duration.toFixed(4),
+      };
+    },
+    replayTruck() {
+      if (!replay.playing) return null;
+      const p = truck.root.position;
+      const yaw = truckYawRad() * 180 / Math.PI;
+      return { x: p.x, y: p.y, z: p.z, yawDeg: Math.round(yaw * 100) / 100 };
+    },
+    replayPose() {
+      if (!replay.playing) return null;
+      const q = replayCam.pose;
+      return {
+        mode: replayCam.mode,
+        pos: { x: q.pos.x, y: q.pos.y, z: q.pos.z },
+        look: { x: q.look.x, y: q.look.y, z: q.look.z },
+        fov: +camFov.toFixed(2),
+      };
+    },
+    dronePose() {
+      const q = droneCam.pose;
+      return {
+        on: camMode === 'drone',
+        mode: camMode,
+        pos: { x: q.pos.x, y: q.pos.y, z: q.pos.z },
+        look: { x: q.look.x, y: q.look.y, z: q.look.z },
+        fov: q.fov,
+      };
+    },
+    startReplay(seconds = 8) { return startReplay(seconds); },
+    /**
+     * Advance the replay by `dt` seconds on the REAL replay path (headless: requestAnimationFrame
+     * does not tick, so nothing would move the playhead otherwise). Renders one frame, exactly
+     * like a live replay frame. Returns replayInfo() after the step.
+     */
+    replayFrame(dt = 1 / 60) { playReplayFrame(dt); return { playing: replay.playing, slowmo: replay.slowmo, t: replay.t, duration: replay.duration }; },
+    /**
+     * Run ONE live camera update — the same `updateCamera()` call stepFrame makes every frame.
+     * Headless: requestAnimationFrame does not tick in the probe environment, so this is how a
+     * script drives the chase / onboard / DRONE camera by hand. Returns what the lens now is.
+     */
+    cameraTick(dt = 1 / 60) {
+      updateCamera(dt);
+      const p = camera.position;
+      return { mode: camMode, fov: +camera.fov.toFixed(2), x: p.x, y: p.y, z: p.z };
+    },
+    /** End a running replay now (the banner clears and the live camera comes straight back). */
+    stopReplay() { if (replay.playing) { replay.playing = false; setReplayBanner(''); } return replay.playing; },
+    /** Replay slow motion: 1 / 0.5 / 0.25 (the REPLAY's clock only — the sim is never slowed). */
+    setSlowmo(v: number) { const s = replay.setSlowmo(v); replayBannerWant = replayBannerFor(); if (replay.playing) setReplayBanner(replayBannerWant); return s; },
+    cycleSlowmo() { return cycleReplaySlowmo(); },
+    /** The replay camera: which shot, and the two ways to change it (cycle() = the CAMERA key). */
+    replayCam: {
+      get mode() { return replayCam.mode; },
+      modes: ['orbit', 'trackside', 'chase'],
+      set(m: ReplayCamMode) { const r = replayCam.set(m); replayBannerWant = replayBannerFor(); if (replay.playing) setReplayBanner(replayBannerWant); return r; },
+      cycle() { return cycleReplayCam(); },
+    },
+    /** The SPECTATOR / drone camera (the live 'drone' camera mode). A camera, never autopilot. */
+    drone: {
+      get on() { return camMode === 'drone'; },
+      set(on: boolean) { return setDroneCam(on); },
+      toggle() { return toggleDroneCam(); },
+      /** Retune the drone live (radius m, height m, drift rad/s) — probes and tuning. */
+      tune(o: { radius?: number; height?: number; rate?: number } = {}) {
+        if (typeof o.radius === 'number') droneCam.radius = Math.max(4, Math.min(60, o.radius));
+        if (typeof o.height === 'number') droneCam.height = Math.max(1.5, Math.min(40, o.height));
+        if (typeof o.rate === 'number') droneCam.rate = Math.max(-1, Math.min(1, o.rate));
+        return { radius: droneCam.radius, height: droneCam.height, rate: droneCam.rate };
+      },
+    },
     replay, fireworks,
     keyAction(a: 'steerMode' | 'camera' | 'reset') { inputs['emit'](a); },
 

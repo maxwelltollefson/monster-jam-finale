@@ -32,6 +32,7 @@ ceiling **`CAM_SHAKE_MAX = 0.16`** and the onboard lens **`CAM_FOV_ONBOARD = 80`
 | VR frame here (both eyes, VR tier) | 276-406 draw calls, **1.52-1.81 M** triangles, **2.8-3.6 ms** `render()` | [MEASURED] |
 | what the flat path paid for all of this | **0 draw calls, 0 triangles, 0 ms**: `scene.children` unchanged (86), the rig and the dash are not in the scene graph outside a session | [MEASURED] |
 | what is lost in VR | **bloom** (nothing glows), **SMAA** (the XR layer's own MSAA replaces it, and only on the phone-class context), the DOM HUD (replaced by a 4 Hz diegetic dash strip: speed / gear / clock) | §4.4, §5 |
+| **the game's screens in the headset** | **every one that matters**: the race RESULT/BRACKET card, the netplay LOBBY (host / join / code / mode / START / NEXT / REMATCH / LEAVE), the VENUE PICKER, the PAUSE + VR-COMFORT sheet and the MAIN MENU — world-space panels you click with a controller ray, **1.30 × 0.81 m at 1.60 m**, 26 px type = **1.05 deg**, repainted only on a state change (**0.15 paints/s idle**), **+4 draw calls / +28 triangles / +0.115 ms** per stereo frame | §10 |
 | comfort | no artificial camera shake (**`CAM_SHAKE_MAX` is cut to zero**), no forced rotation, no player locomotion, seated only | §3 |
 | recentre | reference space **`local`** (not `local-floor`) + a yaw re-zero on the left thumbstick click | §4.3 |
 | IPD / scale | untouched: the world stays 1:1 in metres, the IPD comes from the headset's own view matrices (mock: 63 mm) | §4.2 |
@@ -240,10 +241,11 @@ head does it), no height/scale fudging, no "comfort mode" with a reduced FOV.
 | file | what it does here |
 |---|---|
 | `src/xr.ts` **(new)** | the whole cockpit: gating, the rig, the session, the controllers, the dash strip, the VR preset, the probes (`VrMode`, `mountVrEntries`, `VR_PRESET`) |
+| `src/xrUi.ts` **(new, VR wave 2)** | the WORLD-SPACE UI: one quad in the cabin frame, the five screens, the pointer ray, the hover and the click — the bracket, the netplay lobby (+ its keypad), the venue picker, the pause/comfort sheet and the main menu (§10) |
 | `src/main.ts` | one `if (vr && vr.active)` in `render()`, the camera-update call site, `sanitizeCamera()`, the HUD tick and `syncViewport()`; the `VrMode` construction, the XR frame loop, the button wiring, `__MJ.vr*` |
 | `src/inputs.ts` | `inputs.xr` (five numbers, written once per XR frame) + `emitAction()`, and the "which pad is driving?" rule in `sample()` |
 | `index.html` | the `#vrBtn` tile (hidden by default) + the CSS that keeps TUNING's full-width row |
-| `src/pauseUi.ts` | the `VR cockpit` row, shown only when `supported()` |
+| `src/pauseUi.ts` | the `VR cockpit` row and the **VR COMFORT** section, shown only when `supported()`; VR wave 2 adds the **`VR instrument panel`** row (the toggle right A used to be) and forwards the `vr` hook that `mountPauseUi()` used to drop (without it the comfort rows were built but never painted — a column of empty boxes) |
 | `src/quality.ts` | **unchanged** — the VR tier rides its existing `setPresetOverride()` hook |
 | `src/simBudget.ts` | one clamp fix, see §4.9 |
 | `docs/WEBXR-RESEARCH.md` | this file |
@@ -369,7 +371,7 @@ so every assist, the gearbox, the reverse lock and the 4WS logic are untouched.
 | **LEFT thumbstick click** (button 3) | **recentre** |
 | **LEFT Y/B** (button 5) | cycle the steer mode (FWD / 4WS / CRAB) |
 | **RIGHT B/Y** (button 5) | **RESET the truck** |
-| **RIGHT A/X** (button 4) | toggle the in-headset dash strip |
+| **RIGHT A/X** (button 4) | **OPEN / CLOSE THE WORLD-SPACE UI PANEL** (the bracket, the lobby, the venue picker, the pause + VR-comfort sheet, the menu — §10). It was the instrument-panel toggle; that switch is now the pause sheet's **VR INSTRUMENT PANEL** row (and `?vrdash=0` / `__MJ.vr.setDashVisible()`) |
 
 * **One controller only** (the other asleep, or a single-controller runtime): its trigger is the
   throttle, its stick steers the front axle, its grip is the handbrake, its stick click recentres.
@@ -408,7 +410,9 @@ those three numbers — the driver's only feedback — go to one cheap diegetic 
   lit pixels, its texture version had incremented 17 times.
 
 Everything else the flat HUD draws — judge score, chassis dots, damage map, countdown, banners — is
-**blind in VR** (§5).
+**blind in VR** (§5). The game's *screens* are a different matter: since VR wave 2 the bracket, the
+netplay lobby, the venue picker, the pause + comfort sheet and the main menu are **world-space
+panels** (§10).
 
 ### 4.8 Gating: never a dead button
 
@@ -452,21 +456,43 @@ legitimately throttled during 72 Hz frames). Side effect, worth knowing: switchi
 
 ## 5. What it cannot do (known limits)
 
-1. **The DOM HUD is blind.** Only speed / gear / clock survive (the dash strip of §4.7). No score,
-   no chassis articulation, no damage map, no countdown, no banners, no pause sheet, no garage.
-2. **No pause in the headset.** The pause button and the sheet are DOM. Take the headset off (the
-   session keeps running), or end the session.
+> **UPDATED (VR WAVE 2 — the world-space UI, §10).** Limits **1, 2, 6 and 7** below are no longer
+> true, and the sentences that stated them are kept only so the change is legible:
+> * **the UI is no longer blind.** The race RESULT/BRACKET card, the netplay LOBBY (host, join with a
+>   code, the room code, mode, START / NEXT ROUND / REMATCH / LEAVE, the peer-waiting state), the
+>   VENUE PICKER, the PAUSE + VR-COMFORT sheet and the MAIN MENU are **world-space panels** you read
+>   and click with a controller ray (§10). A **race bracket can be played start to finish in the
+>   headset** (measured: quarterfinal → semifinal → final → champion card → back to the menu, all by
+>   clicking the panel), and a **two-headset match is playable** — the lobby renders the code, and a
+>   guest can type it on a 32-key on-screen pad.
+> * **you can pause in the headset** (hub → PAUSE), change every VR comfort switch from the sheet
+>   itself, and switch the instrument panel off (its own toggle moved into the sheet).
+> * **you are not dropped into practice**: right A → MAIN MENU reaches the real menu, and the menu's
+>   pills, START and the game's own entry points are all on the panel.
+> * still flat-only: the **career season card**, the **garage** (the truck picker) and the **tuning
+>   panel** — three screens that are a 3D preview and 40 sliders, not a list of buttons. Their *runs*
+>   are visible in VR; their *cards* are on the monitor, and the panel says so on its footer rather
+>   than offering a button that leads into an invisible screen.
+
+1. **The HUD is still DOM** — speed / gear / clock survive on the in-cab instrument panel; the judge
+   score, the chassis articulation, the damage map and the countdown do **not** (they are numbers and
+   a truck diagram, not a screen you click). The *screens* are in the headset now; the *instrument
+   readouts* are still the cab's own.
+2. **A screen takes up to ~180 ms to appear on the panel.** The panel polls its state at **10 Hz**
+   and repaints at most once per 80 ms, so a screen change is on the panel within two frames of the
+   poll — not the same frame the DOM would redraw in. It is a menu: it reads as a fast fade, not a lag.
 3. **No bloom.** The single visual downgrade (§4.4).
 4. **No MR / passthrough.** `immersive-vr` only; the session is opaque.
 5. **No hand tracking, and no driving on Apple Vision Pro without a pad.** visionOS has no
    controller gamepads (`transient-pointer`, empty `inputSources` until you pinch [PUB]), so the
-   controller path finds nothing and the truck needs a keyboard or a Bluetooth pad.
-6. **No VR-specific lobby or menus.** Entering from the menu starts an **untimed practice run**
-   automatically (there is nothing to look at otherwise and the menu is invisible); the garage,
-   career, multiplayer lobby and track picker are flat-only. Enter from the pause sheet to go
-   straight back into the run you were in.
-7. **A multiplayer match / race bracket is not validated in VR** — the same `stepFrame()` runs, so
-   the sim is right, but none of the netplay/race overlays are visible.
+   controller path finds nothing and the truck needs a keyboard or a Bluetooth pad. On such a runtime
+   the panel's pointer falls back to the **head gaze** ray and a `selectstart` click (the fallback is
+   implemented and switchable; it has not been tried on a Vision Pro — none here).
+6. **Career, garage and tuning stay on the monitor** (see the note above): their cards are not
+   world-space panels yet.
+7. **Not every state of the netplay lobby is exercised on real hardware, only on the mock.** Host,
+   join-and-type-a-code, the choice / hosting / joining screens, mode select and the mid-match card
+   are measured end to end; a real two-headset pairing still needs two headsets.
 8. **The VR frame rate cannot be verified on this machine.** No headset is attached; everything in
    §2.4 is an estimate from measured desktop numbers plus Meta's published budgets.
 9. **`local-floor` is a fallback, not a mode.** If a runtime refuses `local`, the rig compensates
@@ -520,6 +546,7 @@ Two things have to be arranged for it, and both are worth knowing for anyone han
 | the keyboard still works in VR | `inputs.xr.active false` → `w` gives `drive.forward 1` |
 | the dash renders | `xrDash` in the rig, 512×128 canvas, 12,732 lit pixels, texture version 17 after ~4 s |
 | **leaving restores the flat game** | the table in §4.9, read out of the live objects |
+| **the world-space UI (VR wave 2)** | a whole race bracket played by clicking the panel, the netplay lobby hosted and joined through the on-screen keypad, the venue picker reloading the page, the comfort switches changed from the sheet itself, the panel following a recentre (33.8 deg → 2.9 deg) and `scene.children` 34 → 35 → 34 across enter/leave — all of it in **§10.6**, numbers in **§10.5** |
 
 Screenshots: the mock renders the stereo pair into the canvas, so `capture_screenshot()` during a
 session shows the **side-by-side stereo image** (with the DOM HUD drawn across it — which is exactly
@@ -549,7 +576,9 @@ tab, so pumps use `ms = 0` and the real frame interval comes from the gaps betwe
    The monitor keeps mirroring the same run (side-by-side stereo).
 6. Controllers: **right trigger** throttle, **left trigger** brake → reverse, **left stick** steer,
    **right stick** rear axle, **grip** handbrake, **left stick click** recentre, **left Y** steer
-   mode, **right B** reset the truck, **right A** dash panel.
+   mode, **right B** reset the truck, **right A** the world-space UI panel (§10: the bracket, the
+   netplay lobby, the venue picker, the pause + comfort sheet, the menu — a pointer ray comes out of
+   the right controller and the trigger clicks).
    (A Bluetooth gamepad paired to the headset takes over while you use it.)
 7. Leave with the headset's own menu button → Quit / Exit VR. The session ends, the flat game is
    exactly where you left it — same run, same clock, chase camera, full HUD, bloom back on.
@@ -636,3 +665,159 @@ halving the rate halves the physics bill), `docs/PERF-pass9.md` (the iPhone prox
 calls / 2.0 M triangles, the shadow pass 241 calls / 694 k triangles), `src/main.ts`
 (`CAM_EYE_Y/Z`, `CAM_SHAKE_MAX`, `CAM_FOV_ONBOARD`), `src/simBudget.ts` (the governor this pass
 found the clamp bug in).
+
+---
+
+## 10. The world-space UI layer (VR wave 2): the game's screens, in the headset, clickable
+
+Everything the flat game does lives in the DOM, and a headset cannot see the DOM. So before this
+pass VR could only ever be an **untimed practice run**: no AI to race, no bracket to win, no second
+headset to play against. This section is the layer that fixes that — `src/xrUi.ts`, one quad in the
+world, five screens, and a controller ray.
+
+### 10.1 The approach: NATIVE CANVAS PANELS, chosen by measurement
+
+The two candidates were (a) rasterise the real DOM overlay into a canvas texture (SVG
+`foreignObject` → `drawImage`) so the existing markup and CSS could be reused verbatim, and (b)
+repaint each screen natively on a canvas in the cab panel's own style. **(a) was measured first and
+it is dead twice over** [MEASURED, this browser, this build, `scratch/mj/vr-ui/dom_snap.js`]:
+
+| candidate (a) | result |
+|---|---|
+| `foreignObject` through a **`blob:`** URL | **the canvas is TAINTED**: `getImageData()` throws `SecurityError` and `gl.texImage2D()` throws *"Tainted canvases may not be loaded"* → it can never be a WebGL texture. Even a two-shape SVG taints through a blob URL, so it is the blob and not the foreignObject |
+| `foreignObject` through a **`data:`** URL | not tainted, WebGL upload works — but **the game's own stylesheet rasterises to nothing**: all 6 sheets inlined (86.6 KB of `cssText` → a **218 KB** data URL) draws the menu as **0 pixels above luminance 40/255, 4 distinct colours** (a blank rectangle). Inlining `getComputedStyle()` on the same subtree instead (114 elements, 81 KB, 8.2 ms of style reads) is blank too (5 colours). Only a **hand-filtered** CSS subset (21 KB, chosen by selector) renders at all — and it renders **broken**: white tiles where the gradients were, an invisible header, the last tile clipped (`scratch/mj/vr-ui/shots/dom_to_texture_AB.png`) |
+| cost per snapshot (the working subset) | encode 0.1 + **decode 12.0** + draw 1.3 = **~13.4 ms** of raster, plus ~6.5 ms of clone + `XMLSerializer` and the CSS filtering → **≈ 20 ms of main-thread time**, i.e. 1.4 frames of a 13.9 ms headset budget, and it can never run inside an XR frame |
+| what does not survive | `backdrop-filter: blur()` (the lobby, the bracket and the pause sheets all use it), CSS animations, `clamp()`/`vw` layout keyed to a 390 px phone viewport, and the 9-11 px type — which is **0.36 deg** at 1.6 m, unreadable |
+
+So the promise of (a) — *reuse the real UI verbatim* — is not available under any variant: the
+stylesheet has to be hand-edited either way, and once it is, it is no longer the real UI. The panels
+are therefore **native 2D canvas**, in the cab panel's own visual language (dark rounded sheets, the
+`#ffd400` accent, the same font stack), at type sizes chosen for the distance.
+
+### 10.2 Geometry, and why the type is legible
+
+```
+canvas 1152 x 720 px   ·   quad 1.30 x 0.8125 m   ·   centre 1.60 m ahead of the eye, 0.13 m below
+```
+
+* **886 canvas px per metre.** A 26 px button label is a 29 mm glyph on the eye → **1.05 deg**; a
+  46 px title is **1.78 deg**; a 24 px row is 0.97 deg. (1 deg is the usual minimum for comfortable
+  reading in a headset. The flat UI's 9 px text would be 0.36 deg here — which is why nothing from
+  the DOM's type scale was reused.)
+* The panel subtends **44.2 deg x 28.5 deg** of the view, and its top edge is at **+9.9 deg**, so the
+  horizon and the stadium lights stay visible above it.
+* `xrUi` is parented to **`xrRig`** (the truck's own frame) at local `(0, -0.13, -1.60)`, tilted
+  `-0.081 rad` so it faces the eye, with `depthTest: false` + `renderOrder 900` so no bodywork can
+  ever cut through it. 1.60 m ahead of the eye is 2.0 m ahead of the seat, clear of the cockpit.
+* **It follows the recentre** — and it does so for a reason worth recording: `recentre()` zeroes the
+  head's yaw by turning **`xrYaw`**, so a panel parented to `xrYaw` turns *with* it. Measured with
+  the head yawed 0.61 rad (35 deg): a panel under `xrYaw` stayed **33.8 deg off** the recentred view;
+  on the rig it lands at **2.9 deg** (`dot 0.9987`, 1.545 m away), the residual being the head's own
+  pitch and roll. The pointer ray is compensated for the same offset: the runtime's pose is in the
+  REFERENCE SPACE (= `xrYaw`'s frame, because three writes `camera.matrix = parent⁻¹ * pose`), so the
+  rig-frame ray is the pose ray turned by `-yaw` — eight flops, no matrix.
+
+### 10.3 The pointer: a ray, a hover, a click
+
+`frame.getPose(inputSource.targetRaySpace, referenceSpace)` once per XR frame, then **one plane
+intersection and one hit test over the recorded button rects** — numbers only, no `Raycaster`, no
+matrix inversion, no allocation. The hovered button is redrawn highlighted; the pointer hand's
+trigger (or a runtime `selectstart`) clicks it. While the panel is open the pointer hand's
+**throttle is suppressed** (`blocksThrottle`) so clicking cannot also floor the truck; steering,
+brake and the other hand are untouched. [MEASURED] panel closed, right trigger 1.0 →
+`controller.forward 1`; the same trigger with the panel open → **0**, `blocksThrottle: true`, and
+normal again the moment it is released. A controller with no pose (hand tracking, visionOS's
+transient pointer, and the mock — whose `getPose()` answers null) falls back to the **head gaze**
+ray. `?vrui=0` switches the whole layer off.
+
+### 10.4 The screens, and what every button calls
+
+| screen | when it is shown | its buttons call |
+|---|---|---|
+| **bracket** | `#mjRaceBracket.on` — the game's own "the result card is up" | `#brNext` / `#brRematch` / `#brExit` **clicked through the DOM** (the exact listeners `src/raceHud.ts` installs: `race.nextRound()`, `race.startBracket({fresh:true})`, `race.exit()`), with the direct call as the belt when the button is not there |
+| **net** | `__NET.view().open` and not driving — the same rule `src/netplayUi.ts` uses | `session.host()`, `session.join(code)`, `session.setMode(...)`, `session.startMatch()`, `session.nextRound()`, `session.rematch()`, `session.leave()`, and the lobby's own CLOSE (`netplay.close()` plus the leave a hunting host would do) |
+| **netJoin** | the JOIN pad | a 32-key on-screen keypad over `src/netplay.ts`'s own `CODE_ALPHABET` (`ABCDEFGHJKLMNPQRSTUVWXYZ23456789`), 4 slots, DELETE, JOIN MATCH |
+| **tracks** | the hub/menu's TRACKS row | `__MJ.tracks.venues()` for the list, `__MJ.tracks.selectVenue(key)` to switch (the picker's own call — it stores the choice and **reloads the page into that venue**) |
+| **pause** | `__PAUSE.isOpen()` | every row is read **out of the DOM** (label, value) and tapped through **`__PAUSE.tap(id)`** — the same click a thumb makes — so RESUME, the VR-COMFORT rows (shake / vignette / lean / seat / haptics / hand steering / visor / instrument panel / recentre / reset), the graphics and gearbox pills and QUIT can never disagree with the flat sheet |
+| **menu** | the DOM menu is up (`body.mj-menu-open`) | `#modeEvent` / `#modePractice` / `#modeRace` clicked, then START → `__MJ.startEvent(names, practice)` (or `__RACE.start()` on the RACE arm — the game's own entry points, used **instead of** `#startBtn` only because that button opens the truck picker, a monitor overlay); MULTIPLAYER → `net.open()`; TRACKS; SKILLS → `__MJ.startSkills()` |
+| **hub** | right A in a run with nothing demanding the screen | PAUSE → `__MJ.pause.set(true)`, MAIN MENU → `__MJ.pause.quit()`, MULTIPLAYER / ROOM, TRACKS, SKILLS, INSTRUMENTS → `__MJ.vr.setDashVisible()`, RESUME → close |
+
+Nothing reads a copy of any state: every screen builds its key from the live objects (`__RACE.bracket()`,
+`__NET.view()`, `__MJ.pause.state()`, `__PAUSE.isOpen()`, the DOM's own menu pills and pause rows) and
+repaints only when that key changes. **No dead buttons**: a pill that is `.off`/`aria-disabled` is
+drawn disabled, and the three screens that are still monitor-only (career, garage, tuning) are named
+on the footer rather than offered.
+
+### 10.5 What it costs [MEASURED, the mock device, 2304x1267 stereo]
+
+| metric | value |
+|---|---|
+| draw calls, panel closed → open | 102 → **106** (**+4** = 2 meshes x 2 eyes) |
+| triangles, panel closed → open | 999,498 → 999,526 (**+28** = 2 + 12 per eye) |
+| ms per stereo frame, closed → open | 1.145 → **1.260** (**+0.115 ms**) |
+| the two meshes | `xrUiPanel` 2 tris, `xrUiRay` 12 tris — both `MeshBasicMaterial`, `depthTest:false` |
+| texture | one **1152x720** `CanvasTexture`, sRGB, no mipmaps, uploaded **only on a repaint** |
+| repaint rate, nothing changing | **1 paint in 6.87 s = 0.15/s** (the 10 Hz state poll; the paint is hard-limited to one per 80 ms) |
+| repaint while the ray moves over 5 buttons | 5 paints for 5 hover changes, **0.4 ms** each |
+| allocation, 300 XR frames, panel open + hovering | 491 B/frame retained (**no per-frame allocation** in the layer; the same window with the panel closed measured 512 B/frame) |
+| **the flat path** | `?vrui=1` vs `?vrui=0` on the same canonical state: **118 / 118 draw calls, 572,408 / 572,408 triangles**, 2.06 vs 1.92 ms, `scene.children` 34 vs 34, one constructor paint on a canvas that is not in the scene |
+| in the scene graph | flat: not there (`xrUi` is a child of `xrRig`, which is only added during a session) — `scene.children` **34 → 35 → 34** across enter/leave |
+| console | **0 errors, 0 warnings** over the whole verification run (hooked `console.error`/`console.warn`, `window.onerror`, `unhandledrejection`) |
+
+### 10.6 What the mock-XR verification proved [MEASURED]
+
+Every click below went through the real path: a controller **target-ray pose** → ray/plane hit →
+hover → trigger edge → the game's own function.
+
+* **a whole race bracket in the headset.** RACE pill → the venue's racing build loads → START RACE →
+  heat 1 (QUARTERFINALS, "NEXT: JCB Digatron IN THE SEMIFINALS", `roundIdx` 0) → **NEXT** →
+  heat 2 (SEMIFINALS, `roundIdx` **1**, the semis resolved) → **NEXT** → the final → the champion card
+  ("WINNER · BRACKET CHAMPION", champion Son-uva Digger, `done: true`) → **BACK TO MENU** → the race
+  went `idle`, the menu came back. *(A double-call bug was found and fixed here: clicking the DOM
+  button AND calling the API advanced the bracket two rounds — `roundIdx` 0 → 2. One of the two now,
+  never both.)*
+* **the netplay lobby.** MULTIPLAYER → the choice screen → **HOST A MATCH** → state `hosting`, code
+  **9RBN** on the panel and the same `MJ-9RBN` in the DOM's own `#nCode` → CANCEL → **JOIN WITH A
+  CODE** → typed the four characters on the keypad with the ray → JOIN → state `joining`, role
+  `guest`, code 45Q7 → CLOSE → the lobby shut and the menu came back.
+* **the venue picker.** 14 venues, 10 per page, the current one marked, PREV disabled on page 1 →
+  clicked *Glendale WF* → **the page reloaded into `glendale-wf-freestyle`** and `mj-track-id` holds it.
+* **the pause / VR-comfort sheet.** hub → PAUSE → the sheet opened and the panel switched to it →
+  VR COMFORT tab → **VR rollover vignette ON → OFF** (`__MJ.vr.comfort.vignette` false, `mj-vr-comfort-v1`
+  false, the flat sheet's own row reads "OFF"), haptics ON → OFF, **seated height 0 → +4 cm**,
+  **instrument panel ON → OFF → ON** (`cab.panelVisible` followed), RECENTRE, RESET — and RESUME
+  returned to the run with the panel closed.
+* **the main menu.** hub → MAIN MENU → `phase: 'menu'`, `body.mj-menu-open`; on the racing layout the
+  panel shows EVENT/PRACTICE disabled, RACE armed, START RACE enabled (the pill states come from the
+  DOM, so a locked layout can never offer a mode it cannot run).
+* **recentre.** See §10.2 — 33.8 deg → 2.9 deg, and the ray still hit the button afterwards.
+* **leaving VR** — `scene.children` 35 → 34, `xrRig` and `xrUi` out of the graph, `ui.visible` false,
+  camera parent `none`.
+
+### 10.7 The replay contract (the sibling pass's handle, read at runtime only)
+
+`src/xr.ts` reads `__MJ.replayInfo()` / `__MJ.replayTruck()` **at runtime, behind a `typeof` check —
+there is no import and no compile-time dependency**. When it reports a replay in flight the rig rides
+the **re-played** truck instead of the live one, so a replay is watched from the cab it happened in
+(and the panel and the cab ride the rig with it). [MEASURED] with the handle present: `following: true`,
+the rig at the replay truck's eye **within 2.7 mm** of `replayTruck() + q*(0,1.45,0.42)`, tracking to
+3.6 mm on the next sample.
+
+**One gotcha, found by measuring:** `src/main.ts`'s replay path `return`s from the frame body
+*before* its `vr.updateRig(dt)` call site, so during a replay main.ts never poses the rig — measured:
+the rig sat **16.3 m** behind the re-played truck. `src/xr.ts` therefore re-poses the rig itself from
+`readFrame()` while `replayInfo().playing` is true. One call site or the other (the live path in
+main.ts is untouched and no double update happens), but it is the one place where the VR module works
+around another file's control flow — the alternative is a one-line move of the `updateRig` call above
+the replay branch in `src/main.ts`.
+
+### 10.8 What this pass did NOT do
+
+* **Career, garage and tuning are still monitor-only** (§5 note). The career season card alone is a
+  2 591-line state machine; it is a screen with its own navigation, not a list of buttons.
+* **No on-screen keyboard beyond the pairing code** — the tray of 32 keys is exactly the code
+  alphabet; the driver names are still the menu's own inputs.
+* **The panel is one screen at a time.** Two panels side by side (the bracket *and* the lobby) are not
+  a thing, and nothing is draggable: the panel is anchored in the cab's frame at a fixed distance,
+  and recentring is how you move it.
+* **No gaze-dwell clicking.** The gaze fallback still needs a `select`; there is no timer.
