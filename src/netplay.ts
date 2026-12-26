@@ -97,6 +97,8 @@ const DMG_QSCALE = 15;
 const LAND_QSCALE = 255;
 /** Newest a pose stream may be before the peer's engine counts as gone (ms). */
 const PEER_AUDIO_STALE_MS = 1200;
+/** No pose for this long and the ghost is hidden (the peer's page was backgrounded or it is gone). */
+const GHOST_STALE_HIDE_MS = 1200;
 /** A counter delta bigger than this in one frame is a stall/reset, not a burst of events. */
 const CNT_MAX_STEP = 3;
 const TAU = Math.PI * 2;
@@ -107,6 +109,27 @@ const qByte = (v: number): number => (!Number.isFinite(v) ? 0 : v < 0 ? 0 : v > 
 const qClamp = (v: number, lim: number): number => (!Number.isFinite(v) ? 0 : v < -lim ? -lim : v > lim ? lim : Math.round(v));
 /** Play-out buffer for the remote ghost (ms): one pose interval (67 ms) of headroom + jitter. */
 export const GHOST_DELAY_MS = 120;
+/**
+ * THE GHOST PLAYS ON THE SENDER'S CLOCK, NOT ON ARRIVAL TIMES.
+ *
+ * `ts` rides every pose (the sender's own performance.now(), ms). The receiver filters
+ * `arrival - ts` with a fast-down / slow-up minimum (the lowest-latency path seen) and stamps the
+ * sample `s + offset` on its OWN timeline, so the interpolation brackets are the sender's real
+ * 67 ms intervals instead of two packets that happened to arrive 5 ms apart (a burst after a stall)
+ * or 200 ms apart (a reordered pair). Nothing else changes when a peer sends no `ts`: the sample
+ * keeps its arrival time, which is exactly what a v3 build did.
+ */
+export const POSE_DELAY_MAX_MS = 400;
+/** The longest gap the receiver will INTERPOLATE across (ms). A hole of one or two dropped poses
+ *  (≤ 250 ms) is replayed at real speed so the ghost rejoins without a jump; anything longer (a
+ *  phone that backgrounded, a dead link) SNAPS once to the truth instead of smearing an invented
+ *  straight line across the screen — measured on a 400 ms hole: one 10 m step, then exact. */
+export const POSE_MAX_SPAN_MS = 250;
+/** How fast the play-out delay may change (ms of delay per second of wall clock). 220 = the ghost
+ *  runs at 0.78x..1.22x for a moment instead of teleporting when the jitter estimate moves. */
+export const POSE_DELAY_SLEW = 220;
+/** The send gate fires a hair early so a 30 fps page lands on an exact 15 Hz (67 ms) cadence. */
+export const POSE_SEND_TOL_MS = 6;
 /** Pose stream rate (Hz). */
 export const POSE_HZ = 15;
 /** Heartbeat interval and the silence that counts as a dead peer (ms). */
@@ -340,7 +363,9 @@ export class MqttLink {
 // ============================================================ ghost interpolation ===
 
 export interface PoseSample {
-  t: number;            // local receive time (ms, performance.now() based)
+  t: number;            // play-out timeline (ms, local): the sender's stamp onto the min-latency path
+  s: number;            // the SENDER's own monotonic stamp (ms); 0 when the peer is an old build
+  a: number;            // local arrival time (ms, performance.now()) — the offset filter's input
   x: number; y: number; z: number;
   qx: number; qy: number; qz: number; qw: number;
   v: number;            // speed (mph) as reported by the sender
@@ -391,18 +416,56 @@ export class PoseBuffer {
   behind = 0;          // ms the sampled time is behind the newest sample (diagnostics)
   holds = 0;           // frames where the buffer had to hold the newest sample
   samples = 0;
-  /** Arrival jitter, EMA of |(t - prevT) - 1000/POSE_HZ| (ms) — drives the play-out delay. */
+  dropped = 0;         // duplicate / out-of-order packets (two brokers, a reordered burst)
+  /** Interval jitter, EMA of |gap - 1000/POSE_HZ| (ms) on the de-jittered timeline. */
   jitter = 40;
-  /** The play-out delay actually in use (ms): one pose interval + 2.2 jitter, 100..400. */
-  get delay(): number { return Math.max(GHOST_DELAY_MS, Math.min(400, Math.round(1000 / POSE_HZ + 2.2 * this.jitter))); }
+  /** Slow-decaying peak of the real pose interval (ms) — what the play-out must cover. */
+  private peak = 1000 / POSE_HZ;
+  /** arrival - senderStamp, fast down / slow up: the min-latency path offset (ms). */
+  private off = 0;
+  private offSet = false;
+  private offJump = 0;
+  /** The play-out delay actually in use (ms), slew-limited — see POSE_DELAY_SLEW. */
+  private curDelay = GHOST_DELAY_MS;
+  private lastSampleAt = 0;
+  get delay(): number { return Math.round(this.curDelay); }
+  /** The delay this buffer wants right now: the widest recent interval + a jitter margin. */
+  private targetDelay(): number {
+    const t = this.peak + 1.25 * this.jitter;
+    return Math.max(GHOST_DELAY_MS, Math.min(POSE_DELAY_MAX_MS, t));
+  }
+  /** What the sender-clock filter currently believes (ms) — diagnostics. */
+  get offsetMs(): number { return this.offSet ? Math.round(this.off) : 0; }
 
   push(s: PoseSample): void {
+    // ---- 1. put the sample on the sender's clock, anchored to the lowest-latency path seen ----
+    if (s.s > 0) {
+      const a = s.a || s.t;
+      if (a > 0) {
+        const d = a - s.s;
+        if (!this.offSet) { this.off = d; this.offSet = true; this.offJump = 0; }
+        else if (d < this.off) { this.off += (d - this.off) * 0.5; this.offJump = 0; }
+        else if (d - this.off > 1500) {
+          // the peer's own clock restarted (its page reloaded): re-anchor, drop the old timeline
+          if (++this.offJump >= 3) { this.off = d; this.offJump = 0; this.buf.length = 0; }
+        } else {
+          // slow UP, and rate-limited: a burst after a stall hands us one packet with a huge
+          // arrival delta and that single packet must not drag the whole timeline with it
+          this.off += Math.min((d - this.off) * 0.02, 1.5);
+          this.offJump = 0;
+        }
+        s.t = s.s + this.off;
+      }
+    }
     const last = this.buf[this.buf.length - 1];
     if (last) {
       const dt = s.t - last.t;
-      if (dt <= 0) return;                      // duplicate / out of order (two brokers)
+      if (dt <= 0.5) { this.dropped++; return; }   // duplicate / out of order (two brokers, a burst)
       // a gap bigger than 400 ms is a stall, not jitter: do not let it inflate the buffer
-      if (dt < 400) this.jitter += (Math.abs(dt - 1000 / POSE_HZ) - this.jitter) * 0.12;
+      if (dt < 400) {
+        this.jitter += (Math.abs(dt - 1000 / POSE_HZ) - this.jitter) * 0.12;
+        if (dt > this.peak) this.peak = dt; else this.peak += (dt - this.peak) * 0.02;
+      }
     }
     this.buf.push(s);
     this.samples++;
@@ -423,7 +486,15 @@ export class PoseBuffer {
   sample(now: number, delay: number, out: PoseOut): boolean {
     const n = this.buf.length;
     if (n === 0) return false;
-    const at = now - delay;
+    // ---- slew the play-out delay so a jitter spike cannot warp the ghost's time base ----
+    const dtS = this.lastSampleAt > 0 ? Math.max(0, Math.min(0.25, (now - this.lastSampleAt) / 1000)) : 0;
+    this.lastSampleAt = now;
+    const want = this.targetDelay();
+    const maxStep = POSE_DELAY_SLEW * dtS;
+    const dD = want - this.curDelay;
+    this.curDelay += dD > maxStep ? maxStep : dD < -maxStep ? -maxStep : dD;
+    const dl = delay > 0 ? delay : this.curDelay;
+    const at = now - dl;
     this.behind = now - (this.buf[n - 1].t);
     if (n === 1 || at <= this.buf[0].t) {
       const a = this.buf[0];
@@ -446,7 +517,9 @@ export class PoseBuffer {
     let i = n - 2;
     while (i > 0 && this.buf[i].t > at) i--;
     const a = this.buf[i], b = this.buf[i + 1];
-    const span = Math.max(1e-3, b.t - a.t);
+    // the span is CLAMPED: across a stall the ghost covers the gap at up to 1/0.25x and then holds
+    // on `b` until its time comes, instead of smearing a two-second hole over the whole screen
+    const span = Math.max(1e-3, Math.min(POSE_MAX_SPAN_MS, b.t - a.t));
     const u = Math.max(0, Math.min(1, (at - a.t) / span));
     out.x = a.x + (b.x - a.x) * u;
     out.y = a.y + (b.y - a.y) * u;
@@ -649,6 +722,10 @@ export interface NetHooks {
   /** Where the ghost should be DRAWN for a peer position in race mode (its own lane). */
   ghostMap(x: number, z: number): { x: number; z: number } | null;
   onGhostHide(): void;
+  /** Put the game screen back after a net match ends or is abandoned (menu up, heat stopped). */
+  matchExit?(): void;
+  /** The peer's finish time for the round in flight (the racing HUD prints it). */
+  peerRaceTime?(t: number | null): void;
   toast(text: string, kind?: 'info' | 'win' | 'lose'): void;
 }
 
@@ -721,6 +798,8 @@ export class NetSession {
   lastPoseSentAt = 0;
   lastScoreSentAt = 0;
   peerLastSeen = 0;
+  /** performance.now() of the last message from the device we are paired WITH (see onText). */
+  peerIdSeenAt = 0;
   joinsSeen = 0;
   private lastMovesN = 0;
 
@@ -776,6 +855,8 @@ export class NetSession {
     this.openLink();
     this.state = 'hosting';
     this.beaconAt = 0;
+    // the room outlives this document: a reload mid-match (or a track switch) resumes it
+    saveSession({ role: 'host', code: this.code, mode: this.mode, id: this.myId });
     this.changed();
     return this.code;
   }
@@ -793,21 +874,58 @@ export class NetSession {
     this.openLink();
     this.state = 'joining';
     this.beaconAt = 0;
+    this.joinAt = performance.now();
+    this.joinHinted = false;
+    this.busyN = 0;
+    saveSession({ role: 'guest', code: this.code, mode: this.mode, id: this.myId });
     this.changed();
     return true;
   }
 
   /** Leave the room entirely (publishes a bye so the other side is not left hanging). */
   leave(): void {
-    if (this.state !== 'closed') this.send({ t: 'bye', name: this.myName }, 3);
+    // THE BYE MUST ACTUALLY LEAVE. `send()` repeated it through timers that close() then cleared,
+    // and the socket was closed in the same tick, so the other device got nothing and sat on a
+    // dead ghost until its 3 s heartbeat gave up. Publish it three times on the link that is
+    // still open, then stop that link 0.5 s later.
+    const link = this.link;
+    if (this.state !== 'closed' && link) {
+      for (let i = 0; i < 3; i++) {
+        const text = JSON.stringify({ f: this.myId, q: ++this.seq, t: 'bye', name: this.myName });
+        if (i === 0) link.publish(text);
+        else setTimeout(() => { try { link.publish(text); } catch { /* gone */ } }, 170 * i);
+      }
+      setTimeout(() => { try { link.stop(); } catch { /* gone */ } }, 620);
+    }
+    this.link = null;
     this.close(true);
-    this.phase = 'lobby';
-    this.turn = null;
     this.peerLost = false;
+    this.hint('');
+    saveSession(null);
     this.changed();
   }
 
+  /**
+   * Stop whatever match is on screen: the ghost back in the park, the local heat stopped, the
+   * watch ended, the watcher's own truck un-hidden. Every exit path (leave, a re-host, a join, a
+   * new peer, a track change) runs through here — before this, leaving a race mid-heat left the
+   * second truck DRAWN in the world and the local heat still timing a run nobody would ever hear.
+   */
+  private teardownMatch(): void {
+    const ph = this.phase;
+    if (ph === 'fs-watch') { try { this.h.watchEnd(); } catch { /* cosmetic */ } }
+    else if (ph === 'fs-run') { try { this.h.localRunAbort(); } catch { /* cosmetic */ } }
+    else if (ph === 'race' || ph === 'race-round' || ph === 'race-over') {
+      try { this.h.localRaceStop(); } catch { /* cosmetic */ }
+    }
+    try { this.h.matchExit?.(); } catch { /* cosmetic */ }
+    this.ghostHide();
+    this.phase = 'lobby';
+    this.turn = null;
+    for (let k = 0; k < 4; k++) this.peerCnt[k] = -1;
+  }
   private close(silent = false): void {
+    if (this.phase !== 'lobby' || this.turn !== null) this.teardownMatch();
     for (const tm of this.timers) clearTimeout(tm);
     this.timers = [];
     if (this.graceTimer) { clearTimeout(this.graceTimer); this.graceTimer = null; }
@@ -930,7 +1048,7 @@ export class NetSession {
     // reliability without QoS: publish now, then again (idempotent, deduped on receipt)
     this.link.publish(text);
     for (let i = 1; i < repeat; i++) {
-      const tm = setTimeout(() => { this.link?.publish(text); }, 130 * i);
+      const tm = setTimeout(() => { this.link?.publish(text); }, 200 * i);
       this.timers.push(tm);
     }
   }
@@ -948,10 +1066,29 @@ export class NetSession {
     this.seen.add(key); this.seenOrder.push(key);
     if (this.seenOrder.length > 400) { this.seen.delete(this.seenOrder.shift() as string); }
     this.got++;
-    this.peerLastSeen = performance.now();
-    if (this.peerLost) { this.peerLost = false; this.hint(`reconnected`); }
+    const nowP = performance.now();
+    this.peerLastSeen = nowP;
+    let dirty = false;
+    if (this.peerLost) { this.peerLost = false; this.hint(`reconnected`); dirty = true; }
+    // pose + heartbeat arrive ~18 times a second and change nothing the lobby shows: re-rendering
+    // the overlay (and building a whole NetView) for them was ~20 wasted view() allocations a second
+    const quiet = env.t === 'pose' || env.t === 'hb';
 
     const role = env.f[0] === 'h' ? 'host' : 'guest';
+    // Whoever we were paired with has gone quiet and a DIFFERENT device is talking in the room (the
+    // host re-hosted on the same code, or a new guest turned up after the old one left): the old
+    // pair is dead, so drop it and let the handshake pick up the new device. Before this the guest
+    // kept its stale host id and ignored the new host for ever — the room looked occupied and dead.
+    if (this.peerId && env.f !== this.peerId && nowP - this.peerIdSeenAt > 1200) {
+      this.peerId = '';
+      this.peerName = '';
+      this.peerLost = false;
+      if (this.state === 'paired') this.state = this.role === 'guest' ? 'joining' : 'hosting';
+      if (this.phase !== 'lobby') this.teardownMatch();
+      this.hint('');
+      dirty = true;
+    }
+    else if (this.peerId && env.f === this.peerId) this.peerIdSeenAt = nowP;
     // protocol version + the peer's truck id ride on every handshake message (PROTO_VER 2)
     if (HANDSHAKE_TYPES.indexOf(env.t) >= 0) this.notePeer(env, role);
     switch (env.t) {
@@ -977,9 +1114,10 @@ export class NetSession {
       case 'rc/over': this.onRaceOver(env, role); break;
       case 'rc/rematch': this.onRematchReq(); break;
       case 'tid':     break;                  // handled by notePeer() above
+      case 'reset':   this.onReset(role); break;
       default: break;
     }
-    this.changed();
+    if (!quiet || dirty) this.changed();
   }
 
   // ---------------------------------------------------------------- pairing ---
@@ -995,15 +1133,29 @@ export class NetSession {
   private onJoin(env: Envelope, role: NetRole): void {
     if (this.role !== 'host' || role !== 'guest') return;
     this.joinsSeen++;
-    if (this.peerId && this.peerId !== env.f && !this.peerLost) {
-      // a second device trying the same code: tell it the room is taken. (A peer that went
-      // silent has given its seat up, and a guest that reloaded keeps its own id, so neither of
-      // those is turned away.)
+    if (this.peerId && this.peerId !== env.f && !this.peerLost
+      && performance.now() - this.peerLastSeen < PEER_TIMEOUT_MS) {
+      // a second device trying the same code: tell it the room is taken — but only while the guest
+      // we already have is really there. A guest that RELOADS comes back with a new id within a
+      // second or two, and refusing it locked it out of its own room for good while the host sat
+      // on the dead one.
       this.send({ t: 'busy' }, 1);
       return;
     }
+    // a `join` from the peer we are ALREADY paired with means it restarted (a reload): the match
+    // it was in is gone, so void it here too instead of racing against a ghost that cannot answer
+    const reHandshake = this.state === 'paired' && this.peerId === env.f && this.phase !== 'lobby';
+    const freshPeer = this.state !== 'paired' || this.peerId !== env.f || reHandshake;
     this.peerId = env.f;
+    this.peerIdSeenAt = performance.now();
     this.peerName = String(env.name || 'BROTHER').slice(0, 14).toUpperCase();
+    if (freshPeer && this.phase !== 'lobby') {
+      // a room that is mid-match (or showing a result card from the last one) starts clean:
+      // the new peer has never seen this match, so the host voids it and says so
+      this.teardownMatch();
+      this.send({ t: 'reset', reason: 'new peer' }, 2);
+      this.hint(reHandshake ? `${this.peerName} reconnected — the match was reset` : '');
+    }
     if (this.state !== 'paired') {
       this.state = 'paired';
       this.peerLost = false;
@@ -1023,13 +1175,16 @@ export class NetSession {
     if (this.role !== 'guest' || role !== 'host') return;
     if (this.peerId && this.peerId !== env.f) return;
     this.peerId = env.f;
+    this.peerIdSeenAt = performance.now();
     this.peerName = String(env.name || 'HOST').slice(0, 14).toUpperCase();
     this.mode = env.mode === 'race' ? 'race' : 'freestyle';
     this.trackId = String(env.trackId || '');
     this.trackName = String(env.trackName || '');
     if (this.state !== 'paired') {
+      if (this.phase !== 'lobby') this.teardownMatch();
       this.state = 'paired';
       this.peerLost = false;
+      this.hint('');
       this.send({ t: 'ack', name: this.myName, ...this.hs() }, 2);
       this.h.toast?.(`joined ${this.peerName}`, 'info');
     }
@@ -1051,27 +1206,59 @@ export class NetSession {
     this.trackName = String(env.trackName || this.trackName);
   }
 
+  /**
+   * A `busy` is a SOFT refusal the first time: the device holding the other seat may be the one
+   * that just reloaded (it comes back with a new id), so the guest keeps its place in the queue and
+   * knocks again a moment later. A second `busy` means the room really is full and it closes.
+   */
   private onBusy(): void {
     if (this.role !== 'guest') return;
+    this.busyN++;
+    if (this.busyN === 1) {
+      this.hint('that room already has two trucks — knocking again');
+      this.beaconAt = performance.now() + 2000;
+      this.changed();
+      return;
+    }
     this.hint('that room already has two trucks');
+    saveSession(null);
     this.close(true);
     this.state = 'closed';
+    this.busyN = 0;
     this.open = true;
     this.changed();
   }
 
+  /**
+   * The match in flight is VOID (the peer left, the link died, the track changed, a new peer
+   * arrived): stop it cleanly and stay in the room so a re-pair can start a fresh one. Before
+   * this the phase stayed at 'race' with a frozen ghost and no way back except closing the tab.
+   */
+  private abandon(reason: string): void {
+    if (this.phase !== 'lobby') this.teardownMatch();
+    this.open = true;
+    this.hint(reason);
+    this.changed();
+  }
   private onBye(role: NetRole): void {
     if (role === this.role) return;
     this.peerLost = true;
-    this.open = true;                 // surface it: "peer left the match"
     this.peerName = this.peerName || 'PEER';
-    this.hint(`${this.peerName} left the match`);
-    this.endWatch();
+    this.abandon(`${this.peerName} left the match`);
+  }
+  private onReset(role: NetRole): void {
+    if (role === this.role) return;
+    if (this.phase !== 'lobby') { this.teardownMatch(); this.hint('the match was reset'); }
+    this.open = true;
     this.changed();
   }
 
   private hint(s: string): void { this.hintText = s; }
   hintText = '';
+  private joinAt = 0;
+  private joinHinted = false;
+  /** Consecutive `busy` answers for this room (see onBusy). */
+  private busyN = 0;
 
   // ---------------------------------------------------------------- clock sync ---
 
@@ -1112,6 +1299,14 @@ export class NetSession {
       this.beaconAt = now + 700;
       if (this.role === 'host') {
         const t = this.h.track();
+        if (this.trackId && t.id !== this.trackId && this.state === 'paired' && this.phase !== 'lobby') {
+          // the host is authoritative for the track: changing it voids the match in flight, and the
+          // guest is told so it follows onto the new track (its reload re-pairs it)
+          this.trackId = t.id; this.trackName = t.name;
+          this.teardownMatch();
+          this.send({ t: 'reset', reason: 'track' }, 2);
+          this.changed();
+        }
         this.trackId = t.id; this.trackName = t.name;
         this.send({ t: 'host', name: this.myName, mode: this.mode, trackId: this.trackId, trackName: this.trackName, ver: 1, ...this.hs() });
       } else if (this.role === 'guest' && this.state === 'joining') {
@@ -1122,6 +1317,12 @@ export class NetSession {
       }
     }
 
+    // ---- a code nobody is hosting: say so instead of "looking for MJ-XXXX…" for ever ----
+    if (this.state === 'joining' && !this.joinHinted && this.joinAt > 0 && now - this.joinAt > 9000) {
+      this.joinHinted = true;
+      this.hint(`no host on ${displayCode(this.code)} yet — check the code`);
+      this.changed();
+    }
     if (this.state !== 'paired') return;
 
     // ---- heartbeat + dead-peer detection ----
@@ -1130,10 +1331,7 @@ export class NetSession {
       this.send({ t: 'hb', ...this.hs() });
       if (this.peerLastSeen && now - this.peerLastSeen > PEER_TIMEOUT_MS && !this.peerLost) {
         this.peerLost = true;
-        this.open = true;
-        this.hint(`${this.peerName} disconnected`);
-        this.endWatch();
-        this.changed();
+        this.abandon(`${this.peerName || 'PEER'} disconnected`);
       }
     }
     // ---- RTT / clock offset ----
@@ -1144,7 +1342,7 @@ export class NetSession {
 
     // ---- outgoing pose (only while I am the one driving) ----
     if (this.amDriving()) {
-      if (now - this.lastPoseSentAt >= 1000 / POSE_HZ) {
+      if (now - this.lastPoseSentAt >= 1000 / POSE_HZ - POSE_SEND_TOL_MS) {
         this.lastPoseSentAt = now;
         this.sendPose();
       }
@@ -1242,6 +1440,7 @@ export class NetSession {
     e[8] = o.cnt[3] & 255;
     this.send({
       t: 'pose',
+      ts: Math.round(performance.now()),
       p: [
         Math.round(o.x * 1000) / 1000, Math.round(o.y * 1000) / 1000, Math.round(o.z * 1000) / 1000,
         Math.round(o.qx * 1000) / 1000, Math.round(o.qy * 1000) / 1000,
@@ -1307,8 +1506,11 @@ export class NetSession {
     } else {
       this.posesWithoutEngine++;
     }
+    // `ts` is the sender's own monotonic clock (ms). The buffer turns it into a play-out time on
+    // THIS device's timeline; a peer that sends no `ts` (an older build) keeps its arrival time.
+    const sentAt = Number(env.ts) || 0;
     this.poses.push({
-      t: now,
+      t: now, s: sentAt, a: now,
       x: +p[0], y: +p[1], z: +p[2],
       qx: +p[3], qy: +p[4], qz: +p[5], qw: +p[6],
       v: Number(env.v) || 0,
@@ -1372,6 +1574,12 @@ export class NetSession {
     if (this.phase !== 'fs-watch' && this.phase !== 'race' && this.phase !== 'race-round') return false;
     if (this.peerLost && this.poses.newestAge(now) > 5000) return false;
     if (!this.poses.hasData) return false;
+    // a stream that has gone quiet (a backgrounded phone, a dropped link) must not leave the second
+    // truck standing in the world at its last pose — hide it until poses come back
+    if (this.poses.newestAge(now) > GHOST_STALE_HIDE_MS) {
+      if (ghost.root.visible) ghost.root.visible = false;
+      return false;
+    }
     const out = this.ghostOut;
     const ok = this.poses.sample(now, this.poses.delay, out);
     if (!ok) return false;
@@ -1553,7 +1761,7 @@ export class NetSession {
 
   /** HOST: begin the match (freestyle: the host runs first). */
   startMatch(): boolean {
-    if (this.role !== 'host' || this.state !== 'paired' || this.peerLost) return false;
+    if (this.role !== 'host' || this.state !== 'paired' || this.peerLost || !this.linkUp) return false;
     if (this.phase !== 'lobby' && this.phase !== 'fs-done' && this.phase !== 'race-over' && this.phase !== 'race-round') return false;
     this.resetMatch();
     if (this.mode === 'freestyle') {
@@ -1799,6 +2007,7 @@ export class NetSession {
     if (role === this.role) return;
     if (Math.round(Number(env.round) || 0) !== this.round) return;
     this.peerFinish = env.time === null || env.time === undefined ? null : Number(env.time);
+    try { this.h.peerRaceTime?.(this.peerFinish as number | null); } catch { /* cosmetic */ }
     if (this.role === 'host') this.decideRoundIfHost();
   }
 
@@ -1847,6 +2056,7 @@ export class NetSession {
 
   private applyRound(rec: RaceRoundV): void {
     this.raceRound = rec;
+    try { this.h.peerRaceTime?.(this.role === 'host' ? rec.guestTime : rec.hostTime); } catch { /* cosmetic */ }
     this.phase = 'race-round';
     this.open = true;                 // the round result card is the overlay
     if (rec.winner === 'host') this.wins.host++;
@@ -2048,8 +2258,7 @@ export function createNetplay(hooks: NetplayHooks): NetplayApi {
       session.tick(now, 0);
       // a guest follows the host's track: switch (which reloads) and remember the room
       if (session.role === 'guest' && session.state === 'paired' && session.trackId
-        && session.trackId !== hooks.track().id && now - trackSwitchAt > 4000
-        && (session.phase === 'lobby')) {
+        && session.trackId !== hooks.track().id && now - trackSwitchAt > 4000) {
         trackSwitchAt = now;
         // the id rides along: after the reload the host must recognise this as the SAME guest
         saveSession({ role: 'guest', code: session.code, mode: session.mode, id: session.myId });
@@ -2109,6 +2318,7 @@ export function createNetplay(hooks: NetplayHooks): NetplayApi {
         state: session.state, role: session.role, code: session.code, peer: session.peerName,
         linkUp: session.linkUp, brokersUp: session.brokersUp, rttMs: session.rttMs, rttMin: session.rttMin,
         ghostDelay: session.poses.delay, ghostJitter: Math.round(session.poses.jitter),
+        ghostOffsetMs: session.poses.offsetMs, ghostDropped: session.poses.dropped,
         sent: session.sent, got: session.got, posesOut: session.posesOut, posesIn: session.posesIn,
         poseHold: session.poses.holds, ghostSamples: session.poses.samples, ghostBehind: Math.round(session.poses.behind),
         peerLost: session.peerLost, phase: session.phase, mode: session.mode, round: session.round,

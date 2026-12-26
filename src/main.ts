@@ -1860,10 +1860,17 @@ vec3 mjFinite3( vec3 c ) {
     requestViewportSync('round-start');
     if (!trackHasRace) {
       netplay.ui.toast('no race course on this track — pick a racing track for RACE', '');
+      // SAY SO ON THE WIRE: the host is holding a round that this device cannot drive, so it is a
+      // DNF — without this the round sat on the host's 22 s grace timer instead of resolving now
+      try { netplay.onLocalRaceFinish(null); } catch { /* the round card still comes */ }
       return;
     }
     const res = await race.startNetHeat({ round, peerName, startAt: startAtLocal });
-    if (!res.ok) { console.warn('[net] could not start the race round', res.error); return; }
+    if (!res.ok) {
+      console.warn('[net] could not start the race round', res.error);
+      try { netplay.onLocalRaceFinish(null); } catch { /* the round card still comes */ }
+      return;
+    }
     // a track without a racing.json (allegiant2026, atlanta-2009-racing, …) races the DERIVED
     // sprint down the track's long axis — say so rather than pretending it is the real course
     const lay = race.layout as any;
@@ -1938,6 +1945,22 @@ vec3 mjFinite3( vec3 c ) {
     ghostTruck: () => race.ensureGhost(),
     ghostMap: (x: number, z: number) => race.mapPeerToLane1(x, z),
     onGhostHide: () => { race.releaseGhost(); },
+    // A net match ENDED (leave, a re-host, a new peer, a lost peer, a track change): put the game
+    // back exactly where a finished heat leaves it, so no second truck and no half-run survive.
+    matchExit: () => {
+      try { race.stopNetHeat(); } catch { /* never block an exit */ }
+      try { race.releaseGhost(); } catch { /* never block an exit */ }
+      camFollow = null;
+      hidePlayer(false);
+      try { ui.hideScorecard(); } catch { /* ignore */ }
+      game.raceMode = false;
+      game.phase = 'menu';
+      resetTruck();
+      try { ui.showMenu(true); } catch { /* ignore */ }
+      requestViewportSync('net-exit');
+    },
+    // the peer's finish time for the round in flight: the racing HUD prints it next to ours
+    peerRaceTime: (t: number | null) => { try { race.setNetPeerProgress(race.netPeerFrac, t); } catch { /* cosmetic */ } },
     toast: (text: string, kind?: string) => { try { netplay.ui.toast(text, kind || ''); } catch { /* ignore */ } },
     closeOtherOverlays: () => {
       try { TRACKS_HANDLE.close(); } catch { /* ignore */ }

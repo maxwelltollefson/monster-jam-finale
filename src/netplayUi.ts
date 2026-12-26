@@ -23,6 +23,7 @@ const STYLE_ID = 'mjNetCss';
 const OVERLAY_ID = 'mjNet';
 const WATCH_ID = 'mjNetWatch';
 const TOAST_ID = 'mjNetToast';
+const PILL_ID = 'mjNetPill';
 
 export interface NetUiHooks {
   /** Close the garage / track picker when the lobby opens (they are fixed overlays too). */
@@ -127,6 +128,16 @@ body.mj-net-watch #dmg, body.mj-net-watch #mj-track-btn, body.mj-net-watch #touc
   background: rgba(123,44,255,.24); border: 1px solid rgba(123,44,255,.55); color: #d9c2ff; font-weight: 800; }
 @keyframes mjNetMoveIn { from { opacity: 0; transform: translateY(-6px) scale(.94); } to { opacity: 1; transform: none; } }
 
+#${PILL_ID} { position: fixed; left: calc(10px + var(--safe-l)); top: calc(10px + var(--safe-t)); z-index: 30;
+  display: flex; align-items: stretch; gap: 0; border-radius: 999px; overflow: hidden;
+  background: rgba(6,8,13,.74); border: 1px solid rgba(0,194,255,.5); backdrop-filter: blur(4px);
+  font: inherit; }
+#${PILL_ID}.hidden { display: none; }
+#${PILL_ID} button { border: 0; background: none; color: #9be8ff; font: inherit; font-size: 11px;
+  font-weight: 800; letter-spacing: 1.5px; padding: 9px 12px; min-height: 34px; cursor: pointer;
+  text-transform: uppercase; }
+#${PILL_ID} #nPillLeave { color: #ff9b9b; border-left: 1px solid rgba(255,255,255,.18); padding: 9px 11px; }
+#${PILL_ID} button:active { background: rgba(255,255,255,.12); }
 #${TOAST_ID} { position: fixed; left: 50%; top: calc(64px + var(--safe-t)); transform: translate(-50%, -8px);
   z-index: 58; padding: 8px 16px; border-radius: 999px; font-size: 12px; font-weight: 800; letter-spacing: 1.5px;
   background: rgba(6,8,13,.88); border: 1px solid rgba(255,255,255,.25); color: #fff; opacity: 0;
@@ -206,7 +217,29 @@ export function createNetUi(session: NetSession, hooks: NetUiHooks): NetUiApi {
   const toastEl = document.createElement('div');
   toastEl.id = TOAST_ID;
   document.body.appendChild(toastEl);
+  // ---- the in-match pill: while a room is live and the lobby is closed, this is the ONLY way
+  // back in (and the only LEAVE a net race has: the pause sheet is refused during a net match)
+  const pill = document.createElement('div');
+  pill.id = PILL_ID;
+  pill.className = 'hidden';
+  pill.innerHTML = `<button id="nPillOpen" type="button"></button>`
+    + `<button id="nPillLeave" type="button" aria-label="leave the room">✕</button>`;
+  document.body.appendChild(pill);
+  pill.addEventListener('click', (ev) => {
+    const t = ev.target as HTMLElement | null;
+    const id = t && t.id;
+    if (id === 'nPillLeave') { forceLobby = false; session.leave(); render(); }
+    else if (id === 'nPillOpen') { session.open = true; forceLobby = true; render(); }
+  });
 
+  /**
+   * What the player typed -> a pairing code. The code is SHOWN as MJ-XXXX, so half of them type
+   * "MJ-XXXX" (and the field used to cut it at 4 characters, leaving "MJX" — a valid-looking code
+   * for a room nobody is in).
+   */
+  function joinCodeOf(raw: string): string {
+    return String(raw || '').trim().replace(/^mj[\s-]*/i, '');
+  }
   const $ = (id: string) => document.getElementById(id) as HTMLElement | null;
   const bodyEl = () => $('nBody');
   const statusEl = () => $('nStatus');
@@ -214,6 +247,8 @@ export function createNetUi(session: NetSession, hooks: NetUiHooks): NetUiApi {
   let lastBodyKey = '';
   let lastStatus = '';
   let toastT = 0;
+  /** The player asked for the lobby (the pill) while a match was running: show it anyway. */
+  let forceLobby = false;
 
   // ---- stable handlers (delegated: the body is rebuilt, the listeners are not) ----
   overlay.addEventListener('click', (ev) => {
@@ -225,7 +260,7 @@ export function createNetUi(session: NetSession, hooks: NetUiHooks): NetUiApi {
       case 'host': session.host(); render(); break;
       case 'join': {
         const inp = $('nInput') as HTMLInputElement | null;
-        const code = inp ? inp.value : '';
+        const code = joinCodeOf(inp ? inp.value : '');
         if (session.join(code)) { lastBodyKey = ''; render(); }
         else { setStatus('enter the 4-character code', 'warn'); }
         break;
@@ -254,6 +289,7 @@ export function createNetUi(session: NetSession, hooks: NetUiHooks): NetUiApi {
   function closeLobby(): void {
     const v = session.view();
     session.open = false;
+    forceLobby = false;
     try {
       if (v.state === 'hosting' || v.state === 'joining') session.leave();
     } catch { /* the overlay still closes even if the leave throws */ }
@@ -269,7 +305,7 @@ export function createNetUi(session: NetSession, hooks: NetUiHooks): NetUiApi {
       if (t && t.getAttribute && t.getAttribute('data-act') === 'joinInput') {
         e.preventDefault();
         const inp = t as unknown as HTMLInputElement;
-        if (session.join(inp.value)) { lastBodyKey = ''; render(); }
+        if (session.join(joinCodeOf(inp.value))) { lastBodyKey = ''; render(); }
         else setStatus('enter the 4-character code', 'warn');
       }
     }
@@ -322,8 +358,8 @@ export function createNetUi(session: NetSession, hooks: NetUiHooks): NetUiApi {
   function joinPanel(v: NetView): string {
     return `
       <div class="nCodeLbl">enter your brother's code</div>
-      <input id="nInput" class="nInput" data-act="joinInput" type="text" inputmode="latin" autocomplete="off"
-        autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="${CODE_LEN}" placeholder="XXXX" />
+      <input id="nInput" class="nInput" data-act="joinInput" type="text" inputmode="text" autocomplete="off"
+        autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="${CODE_LEN + 4}" placeholder="XXXX" />
       <div class="nRow"><button class="nBtn primary" data-act="join" type="button">JOIN MATCH</button></div>
       <div class="nHint">Host's screen shows the code as MJ-XXXX — type just the four characters.</div>`;
   }
@@ -464,7 +500,7 @@ export function createNetUi(session: NetSession, hooks: NetUiHooks): NetUiApi {
     const v = session.view();
     // overlay visibility: open in the lobby / results, NEVER while you are driving or watching
     const driving = v.state === 'paired' && (v.phase === 'fs-run' || v.phase === 'race');
-    const showOverlay = v.open && !driving;
+    const showOverlay = v.open && (!driving || forceLobby);
     overlay.classList.toggle('hidden', !showOverlay);
     if (showOverlay && v.open) hooks.closeOtherOverlays();
 
@@ -494,6 +530,20 @@ export function createNetUi(session: NetSession, hooks: NetUiHooks): NetUiApi {
     }
 
     // ---- the watch strip ----
+    // ---- the pill: a live room with the lobby closed ----
+    const pillOn = v.state !== 'closed' && !showOverlay;
+    pill.classList.toggle('hidden', !pillOn);
+    if (pillOn) {
+      const state = v.state === 'paired'
+        ? (v.peerLost ? 'PEER LOST' : driving ? 'IN MATCH' : 'ROOM')
+        : 'WAITING';
+      const txt = `${displayCode(v.code)} · ${state}`;
+      if (pill.dataset.v !== txt) {
+        pill.dataset.v = txt;
+        const b = $('nPillOpen');
+        if (b) b.textContent = txt;
+      }
+    }
     const watching = v.state === 'paired' && v.phase === 'fs-watch';
     watch.classList.toggle('hidden', !watching);
     document.body.classList.toggle('mj-net-watch', watching);
