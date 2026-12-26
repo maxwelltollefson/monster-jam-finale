@@ -369,8 +369,15 @@ function anyPad(): Gamepad | null {
   return null;
 }
 
-/** One bumper press: shift in MANUAL, or wake MANUAL and shift when the box is AUTOMATIC. */
-function padShift(dir: 1 | -1): void {
+/**
+ * One bumper press: shift in MANUAL, or wake MANUAL and shift when the box is AUTOMATIC.
+ *
+ * EXPORTED for src/xr.ts: the VR controllers' shift goes through THIS function, so the headset
+ * gets the identical path the pad bumper does - the same gate, the same dead time, and the same
+ * session-only AUTO wake (a first press in automatic wakes manual and takes the shift). xr.ts
+ * prefers it when it exists and falls back to shiftUp()/shiftDown() otherwise.
+ */
+export function padShift(dir: 1 | -1): void {
   if (!manual) { wakeManual(dir); return; }      // the first bumper press IS the ask to shift
   if (dir > 0) shiftUp(); else shiftDown();
 }
