@@ -414,8 +414,9 @@ export const ARENA_VENUES: CareerVenue[] = [
     raceTrackId: null,
     skillsTrackId: null,
     onDisk: true,
-    note: 'the 2015 arena (55.8 x 33 m of dirt); no racing layout in the level, so its racing ' +
-          'competition runs the freestyle level (RACE derives a sprint on any track)',
+    note: 'the 2015 arena (55.8 x 33 m of dirt); the level ships NO racing build, so its racing '
+        + 'competition is resolved by careerCompLevel() to a race-capable level (measured: '
+        + '__CAREER_HOOKS.compTrack("racing") -> allegiant-2026-racing), never a derived sprint',
   },
   {
     id: 'hampton-2010',
@@ -426,8 +427,9 @@ export const ARENA_VENUES: CareerVenue[] = [
     raceTrackId: null,
     skillsTrackId: null,
     onDisk: true,
-    note: 'the 2010 infield layout (87 x 40.5 m of dirt); no racing layout in the level, so its ' +
-          'racing competition runs the freestyle level (RACE derives a sprint on any track)',
+    note: 'the 2010 infield layout (87 x 40.5 m of dirt); the level ships NO racing build, so its '
+        + 'racing competition is resolved by careerCompLevel() to a race-capable level '
+        + '(measured: allegiant-2026-racing), never a derived sprint',
   },
 ];
 

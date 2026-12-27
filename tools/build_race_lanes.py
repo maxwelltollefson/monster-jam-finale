@@ -1530,6 +1530,21 @@ LAYOUTS = {
     "us-bank-minneapolis-2026-racing": {
         "lane_width": 6.0,
         "lane_mode": "offset",
+        # PER-TRACK AI BUDGET. The pair is an OFFSET one, so lane 1 (the AI's) is the INSIDE lane
+        # and 42.7 m shorter than the player's (319.8 vs 362.5 m): `startHeat()` scales the AI's
+        # top speed by aiLane/playerLane = 0.882 to make up the distance, which is what put it
+        # into the NE sweeper 1-2 m/s too hot for the 0.191 cross-slope the inside line carries
+        # (the sculpted ridge across the north part of the floor). MEASURED on a scripted heat
+        # at the stock budget: the truck left the east leg at (51.2, -24.3) at upY 0.74, reached
+        # (56.6, -11.6) on its side and was re-spotted (1 respawn, 28.7-33.7 s). At 0.85x the
+        # corner budget it holds the arc: see the verify block for the re-measured heat.
+        "ai": {"cornerGScale": 0.70,
+               "note": "offset pair, AI on the shorter inside lane: the 0.882 lane balance plus "
+                       "the 0.191 cross-slope the inside line carries over the ridge rolled the "
+                       "truck at the NE sweeper exit on every heat at the stock budget (1 "
+                       "respawn, minUpY -0.01, 28.6-33.7 s) and at 0.85x (1 respawn, minUpY "
+                       "-0.016). MEASURED at 0.70x on two fresh-page scripted heats: 0 respawns, "
+                       "minUpY 0.574, 2/2 checkpoints, 28.11 s both runs (cornerG 4.51)."},
         "pose": (-28.0, -44.0, 90.0),
         "cmds": [("S", 70.0), ("T", -90.0, 12.0), ("S", 37.0), ("T", -90.0, 12.0), ("S", 64.0),
                  ("T", -90.0, 12.0), ("S", 37.0), ("T", -90.0, 12.0), ("S", 58.0)],

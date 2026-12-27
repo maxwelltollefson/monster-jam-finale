@@ -385,6 +385,81 @@ const FALLBACK_TRUCKS: GarageTruckDef[] = [
     enginePlacement: 'front',
     lengthM: 5.18,
   },
+
+  // ---- ranks 30..49 + the four career blank shells: mirrored from
+  // public/assets/models/trucks/trucks.json so the built-in list matches the catalog.
+  {
+    id: 'maxd', name: 'Max-D', driver: '', year: 2016, rank: 30, family: 'maxd', familyName: 'Max-D', body: 'assets/models/trucks/bodies/maxd/body.glb', skinMapUrl: 'assets/tex/skins/maxd.jpg', enginePlacement: 'front', lengthM: 5.18,
+  },
+  {
+    id: 'outlaw', name: 'Outlaw', driver: '', year: 2011, rank: 31, family: 'outlaw', familyName: 'Outlaw', body: 'assets/models/trucks/bodies/outlaw/body.glb', skinMapUrl: 'assets/tex/skins/outlaw.jpg', enginePlacement: 'front', lengthM: 5.18,
+  },
+  {
+    id: 'bigfoot', name: 'Bigfoot', driver: '', rank: 32, family: 'bigfoot', familyName: 'Bigfoot', body: 'assets/models/trucks/bodies/bigfoot/body.glb', skinMapUrl: 'assets/tex/skins/bigfoot.jpg', lengthM: 5.18,
+  },
+  {
+    id: 'thor', name: 'Thor', driver: '', year: 2023, rank: 33, family: 'thor', familyName: 'Thor', body: 'assets/models/trucks/bodies/thor/body.glb', skinMapUrl: 'assets/tex/skins/thor.jpg', lengthM: 5.18,
+  },
+  {
+    id: 'panther', name: 'Black Panther', driver: '', year: 2023, rank: 34, family: 'panther', familyName: 'Black Panther', body: 'assets/models/trucks/bodies/panther/body.glb', skinMapUrl: 'assets/tex/skins/panther.jpg', lengthM: 5.18,
+  },
+  {
+    id: 'ironman', name: 'Iron Man', driver: '', year: 2023, rank: 35, family: 'ironman', familyName: 'Iron Man', body: 'assets/models/trucks/bodies/ironman/body.glb', skinMapUrl: 'assets/tex/skins/ironman.jpg', lengthM: 5.18,
+  },
+  {
+    id: 'sparkle', name: 'Sparkle Smash', driver: '', year: 2024, rank: 36, family: 'sparkle', familyName: 'Sparkle Smash', body: 'assets/models/trucks/bodies/sparkle/body.glb', skinMapUrl: 'assets/tex/skins/sparkle.jpg', lengthM: 5.18,
+  },
+  {
+    id: 'bluethunder', name: 'Blue Thunder', driver: '', year: 2014, rank: 37, family: 'bluethunder', familyName: 'Blue Thunder', body: 'assets/models/trucks/bodies/bluethunder/body.glb', skinMapUrl: 'assets/tex/skins/bluethunder.jpg', lengthM: 5.18,
+  },
+  {
+    id: 'wreckingcrew', name: 'Wrecking Crew', driver: '', rank: 38, family: 'wreckingcrew', familyName: 'Wrecking Crew', body: 'assets/models/trucks/bodies/wreckingcrew/body.glb', skinMapUrl: 'assets/tex/skins/wreckingcrew.jpg', lengthM: 5.18,
+  },
+  {
+    id: 'nea', name: 'N.E.A.', driver: '', year: 2014, rank: 39, family: 'nea', familyName: 'N.E.A.', body: 'assets/models/trucks/bodies/nea/body.glb', skinMapUrl: 'assets/tex/skins/nea.jpg', lengthM: 5.18,
+  },
+  {
+    id: 'whiplash', name: 'Whiplash', driver: '', year: 2018, rank: 40, family: 'whiplash', familyName: 'Whiplash', body: 'assets/models/trucks/bodies/whiplash/body.glb', skinMapUrl: 'assets/tex/skins/whiplash.jpg', lengthM: 5.18,
+  },
+  {
+    id: 'tmnt', name: 'Teenage Mutant Ninja Turtles', driver: '', rank: 41, family: 'tmnt', familyName: 'Teenage Mutant Ninja Turtles', body: 'assets/models/trucks/bodies/tmnt/body.glb', skinMapUrl: 'assets/tex/skins/tmnt.jpg', enginePlacement: 'front', lengthM: 5.18,
+  },
+  {
+    id: 'shellshocked', name: 'Shell Shocked', driver: '', rank: 42, family: 'shellshocked', familyName: 'Shell Shocked', body: 'assets/models/trucks/bodies/shellshocked/body.glb', skinMapUrl: 'assets/tex/skins/shellshocked.jpg', lengthM: 5.18,
+  },
+  {
+    id: 'sniper', name: 'Sniper', driver: '', rank: 43, family: 'sniper', familyName: 'Sniper', body: 'assets/models/trucks/bodies/sniper/body.glb', skinMapUrl: 'assets/tex/skins/sniper.jpg', enginePlacement: 'front', lengthM: 5.18,
+  },
+  {
+    id: 'bearfoot', name: 'Bear Foot', driver: '', rank: 44, family: 'bearfoot', familyName: 'Bear Foot', body: 'assets/models/trucks/bodies/bearfoot/body.glb', skinMapUrl: 'assets/tex/skins/bearfoot.jpg', enginePlacement: 'front', lengthM: 5.18,
+  },
+  {
+    id: 'firestorm', name: 'Team Hot Wheels Firestorm', driver: '', year: 2012, rank: 45, family: 'firestorm', familyName: 'Team Hot Wheels Firestorm', body: 'assets/models/trucks/bodies/firestorm/body.glb', skinMapUrl: 'assets/tex/skins/firestorm.jpg', enginePlacement: 'front', lengthM: 5.18,
+  },
+  {
+    id: 'equalizer', name: 'Equalizer', driver: '', rank: 46, family: 'equalizer', familyName: 'Equalizer', body: 'assets/models/trucks/bodies/equalizer/body.glb', skinMapUrl: 'assets/tex/skins/equalizer.jpg', enginePlacement: 'front', lengthM: 5.18,
+  },
+  {
+    id: 'wreckdeck', name: 'Wreck Deck', driver: '', rank: 47, family: 'wreckdeck', familyName: 'Wreck Deck', body: 'assets/models/trucks/bodies/wreckdeck/body.glb', skinMapUrl: 'assets/tex/skins/wreckdeck.jpg', lengthM: 5.18,
+  },
+  {
+    id: 'axe', name: 'Axe', driver: '', rank: 48, family: 'axe', familyName: 'Axe', body: 'assets/models/trucks/bodies/axe/body.glb', skinMapUrl: 'assets/tex/skins/axe.jpg', lengthM: 5.18,
+  },
+  {
+    id: 'nomad', name: 'Beam-Monsters Nomad', driver: '', rank: 49, family: 'nomad', familyName: 'Beam-Monsters Nomad', body: 'assets/models/trucks/bodies/nomad/body.glb', skinMapUrl: 'assets/tex/skins/nomad.jpg', lengthM: 5.18,
+  },
+  {
+    id: 'blankpanel', name: 'Plain Panel Van (1951 Ford)', driver: '', family: 'ford', familyName: '1951 Ford Panel Van', body: 'assets/models/trucks/bodies/ford/body.glb', skinMapUrl: 'assets/tex/skins/blankpanel.jpg', lengthM: 5.18,
+  },
+  {
+    id: 'blankwillys', name: 'Plain Panel Van (1948 Willys)', driver: '', family: 'willys', familyName: '1948 Willys Panel Van', body: 'assets/models/trucks/bodies/willys/body.glb', skinMapUrl: 'assets/tex/skins/blankwillys.jpg', lengthM: 5.18,
+  },
+  {
+    id: 'blankpeterbilt', name: 'Plain Long-Nose (Peterbilt)', driver: '', family: 'peterbilt', familyName: '2022 Custom Peterbilt', body: 'assets/models/trucks/bodies/peterbilt/body.glb', skinMapUrl: 'assets/tex/skins/blankpeterbilt.jpg', lengthM: 5.18,
+  },
+  {
+    id: 'blankskull', name: 'Plain Skull Shell', driver: '', family: 'knucklehead', familyName: '2015 Custom Skull', body: 'assets/models/trucks/bodies/knucklehead/body.glb', skinMapUrl: 'assets/tex/skins/blankskull.jpg', lengthM: 5.18,
+  },
 ];
 
 const STAT_LABELS = ['POWER', 'GRIP', 'AIR', 'SPEED'];

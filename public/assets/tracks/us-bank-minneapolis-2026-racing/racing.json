@@ -1549,5 +1549,9 @@
   "width": "startLine/finishLine `width` is the drawn span a->b in metres (a crossing plane built with half = width/2 therefore spans both lanes); `laneWidth` is one lane's width at the line"
  },
  "gates": {},
- "laneMode": "offset: one centreline, two lanes side by side"
+ "laneMode": "offset: one centreline, two lanes side by side",
+ "ai": {
+  "cornerGScale": 0.7,
+  "note": "offset pair, AI on the shorter inside lane: the 0.882 lane balance plus the 0.191 cross-slope the inside line carries over the ridge rolled the truck at the NE sweeper exit on every heat at the stock budget (1 respawn, minUpY -0.01, 28.6-33.7 s) and at 0.85x (1 respawn, minUpY -0.016). MEASURED at 0.70x on two fresh-page scripted heats: 0 respawns, minUpY 0.574, 2/2 checkpoints, 28.11 s both runs (cornerG 4.51)."
+ }
 }
