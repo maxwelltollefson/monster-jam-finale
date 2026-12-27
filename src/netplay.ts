@@ -774,7 +774,30 @@ export class NetSession {
   fsWinner: RoundWinner | null = null;
   watch = { peer: '', total: 0, qualified: false, clock: 0, speedMph: 0, moves: [] as MoveV[], clockMax: 120, lastMoveAt: 0 };
   turnStartLocal = 0;
-  turnStartedByMe = false;
+  /**
+   * FREESTYLE ROUND ID — the shared round state the rematch clock reset hangs on.
+   *
+   * The HOST is authoritative: every `startMatch()` (a start OR a rematch) bumps it and stamps it
+   * on `fs/begin`, `fs/turn`, `fs/result`, `fs/score`, `fs/ev` and the runner's `pose`. The guest
+   * adopts the host's id, so both devices agree which run they are in, and every stamped message
+   * carrying an OLDER id is a leftover from the previous run (a 200/400 ms repeat, a broker
+   * duplicate, a reordered packet) and is dropped instead of touching the round in flight.
+   *
+   * It never goes back to 0: the counter is monotonic for the life of the page, so a stale id can
+   * never be mistaken for the current round after a re-host / re-join. 0 = no round yet.
+   */
+  fsRound = 0;
+  /**
+   * The round id this device has already armed its own judged run for (0 = none).
+   *
+   * This replaced `turnStartedByMe`, a one-way latch that was NEVER cleared: the guest set it on
+   * the first run and then skipped `localRunStart()` on every rematch, so the second player's
+   * clock never zeroed and its truck never ran. Arming is per ROUND now — a rematch bumps
+   * `fsRound`, so `runArmedRound !== fsRound` and the clock is reset on both devices, every time.
+   */
+  runArmedRound = 0;
+  /** The round id whose local run already ENDED (the re-arm safety net must not restart it). */
+  runDoneRound = 0;
 
   // race
   round = 0;
@@ -797,6 +820,8 @@ export class NetSession {
   posesWithoutEngine = 0;
   lastPoseSentAt = 0;
   lastScoreSentAt = 0;
+  /** When the freestyle re-arm safety net last looked (see tick). */
+  private fsArmCheckAt = 0;
   peerLastSeen = 0;
   /** performance.now() of the last message from the device we are paired WITH (see onText). */
   peerIdSeenAt = 0;
@@ -946,6 +971,12 @@ export class NetSession {
     this.raceRound = null; this.raceOver = null;
     this.myFinish = undefined; this.peerFinish = undefined;
     this.startAtLocal = 0;
+    // a new transport session starts from round 0 — the freestyle round id is monotonic for the
+    // life of the PAIRING, so no message from the room we just left can be mistaken for a new one
+    this.fsRound = 0;
+    this.runArmedRound = 0;
+    this.runDoneRound = 0;
+    this.fsArmCheckAt = 0;
     this.peerLastSeen = 0;
     this.peerTruckId = '';
     this.protoMismatch = false;
@@ -1354,8 +1385,22 @@ export class NetSession {
     if (this.amRunningFreestyle() && now - this.lastScoreSentAt >= 450) {
       this.lastScoreSentAt = now;
       const live = this.h.liveRun();
-      this.send({ t: 'fs/score', sc: Math.round(live.total * 10) / 10, q: live.qualified ? 1 : 0, c: Math.round(live.clockUsed * 10) / 10 });
+      this.send({ t: 'fs/score', r: this.fsRound, sc: Math.round(live.total * 10) / 10, q: live.qualified ? 1 : 0, c: Math.round(live.clockUsed * 10) / 10 });
       this.emitNewMoves(live.moves);
+    }
+    // ---- freestyle: my run must be armed for THIS round ----
+    // The arm normally comes from fs/begin (the host) or fs/turn (the guest). If a turn message is
+    // lost or reordered, this device would sit in fs-run with the PREVIOUS run's clock and no way
+    // to drive — the "the clock will not reset so the other player cannot run" report. Arming is
+    // cheap and per round, so check a few times a second and re-arm if the round was not armed.
+    if (this.phase === 'fs-run' && this.turn === this.role && !this.peerLost
+      && this.runArmedRound !== this.fsRound && this.runDoneRound !== this.fsRound
+      && now - this.fsArmCheckAt >= 250) {
+      this.fsArmCheckAt = now;
+      if (this.h.liveRun().phase !== 'running') {
+        this.armLocalRun();
+        this.changed();
+      }
     }
   }
 
@@ -1453,6 +1498,7 @@ export class NetSession {
       c: Math.round(this.h.runClock() * 100) / 100,
       w,
       e,
+      r: this.phase === 'fs-run' ? this.fsRound : 0,   // 0 = a race pose: no freestyle round to stamp
     });
   }
 
@@ -1461,7 +1507,7 @@ export class NetSession {
     for (let i = this.lastMovesN; i < moves.length; i++) {
       const m = moves[i];
       // f / i / tr ride along so the watcher's crowd can react to the move the way the judges did
-      this.send({ t: 'fs/ev', n: m.n, p: m.p, f: m.f, i: m.i, tr: m.tr });
+      this.send({ t: 'fs/ev', r: this.fsRound, n: m.n, p: m.p, f: m.f, i: m.i, tr: m.tr });
     }
     this.lastMovesN = moves.length;
   }
@@ -1472,6 +1518,7 @@ export class NetSession {
     if (this.phase !== 'fs-watch' && this.phase !== 'race' && this.phase !== 'race-round') return;
     // the pose belongs to whoever is driving: in freestyle that is the OTHER role, in a race the peer
     if (this.phase === 'fs-watch' && (env.f[0] === 'h' ? 'host' : 'guest') === this.role) return;
+    if (this.phase === 'fs-watch' && !this.fsRoundOk(env)) return;   // a pose from the run before: drop it
     this.posesIn++;
     const now = performance.now();
     // the per-wheel block (PROTO_VER 2). A peer that does not send one is an old build: its wheels
@@ -1528,6 +1575,7 @@ export class NetSession {
 
   private onScore(env: Envelope): void {
     if (this.phase !== 'fs-watch') return;
+    if (!this.fsRoundOk(env)) return;         // the previous run's score: drop it (never re-write the clock)
     this.watch.total = Number(env.sc) || 0;
     this.watch.qualified = !!env.q;
     this.watch.clock = Number(env.c) || this.watch.clock;
@@ -1535,6 +1583,7 @@ export class NetSession {
 
   private onMove(env: Envelope): void {
     if (this.phase !== 'fs-watch') return;
+    if (!this.fsRoundOk(env)) return;
     const n = String(env.n || '').slice(0, 28);
     const p = Number(env.p) || 0;
     if (!n) return;
@@ -1768,12 +1817,14 @@ export class NetSession {
     if (this.phase !== 'lobby' && this.phase !== 'fs-done' && this.phase !== 'race-over' && this.phase !== 'race-round') return false;
     this.resetMatch();
     if (this.mode === 'freestyle') {
+      // A REMATCH IS A NEW ROUND: bump the shared id first, so every message the previous run
+      // still has in flight is stale by the time it lands (see fsRoundOk) and the guest's clock is
+      // reset by this round's fs/turn rather than by anything the previous run left behind.
+      this.fsRound++;
       this.phase = 'fs-run';
       this.turn = 'host';
-      this.turnStartLocal = performance.now();
-      this.turnStartedByMe = true;
-      this.send({ t: 'fs/begin', turn: 'host', mode: 'freestyle' }, 3);
-      this.h.localRunStart();
+      this.send({ t: 'fs/begin', turn: 'host', mode: 'freestyle', r: this.fsRound }, 3);
+      this.armLocalRun();
     } else {
       this.startRaceRound(1);
     }
@@ -1788,9 +1839,48 @@ export class NetSession {
     this.raceRound = null; this.raceOver = null;
     this.myFinish = undefined; this.peerFinish = undefined;
     this.lastMovesN = 0;
+    // the run is armed per ROUND, so a new round always re-arms (this is what makes a rematch
+    // zero the clock on both devices — see runArmedRound)
+    this.runArmedRound = 0;
+    this.runDoneRound = 0;
     this.poses.clear();
     this.resetPeerAudio();
     if (this.graceTimer) { clearTimeout(this.graceTimer); this.graceTimer = null; }
+  }
+
+  /**
+   * Is this freestyle message part of the round THIS device is in?
+   *
+   * Every freestyle message carries `r` = the shared round id (see fsRound). An id OLDER than ours
+   * is a leftover from the previous run — the 200/400 ms repeat of an `fs/turn`, a broker
+   * duplicate, a reordered pose — and is dropped: a late `fs/turn` used to put the second player
+   * into a 'run' the host never started, and a late `fs/score` / pose re-wrote the zeroed clock.
+   * An id NEWER than ours means we missed this round's `fs/begin`: adopt it (and reset for it)
+   * rather than sit on the last round's result. No id at all = an older build: accept, it cannot
+   * be told apart.
+   */
+  private fsRoundOk(env: Envelope): boolean {
+    const r = Math.round(Number(env.r) || 0);
+    if (r <= 0 || r === this.fsRound) return true;
+    // a NEWER round than ours: we missed its fs/begin — take it, but only while a round is on
+    // screen. In the lobby (a fresh pair, a re-pair after a reload) only fs/begin may open one.
+    if (r > this.fsRound && this.phase !== 'lobby') { this.fsRound = r; this.resetMatch(); return true; }
+    return false;
+  }
+
+  /**
+   * Arm THIS device's own judged 2:00 run for the current round — once per round, never on a
+   * one-way latch. This is the clock reset: the hook runs main's netRunStart(), which calls
+   * game.beginEvent() and zeroes the run clock, the scorecard and the move log.
+   */
+  private armLocalRun(): boolean {
+    if (this.runArmedRound === this.fsRound) return false;      // already running this round
+    this.runArmedRound = this.fsRound;
+    this.runDoneRound = 0;
+    this.turnStartLocal = performance.now();
+    this.lastMovesN = 0;
+    try { this.h.localRunStart(); } catch (e) { console.warn('[net] could not start the local run', e); }
+    return true;
   }
 
   // ---------------------------------------------------------------- freestyle ---
@@ -1798,11 +1888,19 @@ export class NetSession {
   private onFsBegin(env: Envelope, role: NetRole): void {
     if (role === this.role) return;
     if (this.role !== 'guest') return;
+    // fs/begin DEFINES the round (a start OR a rematch): adopt the host's id as-is. A round we
+    // already finished cannot come back — the repeats of one fs/begin share a seq and are deduped.
+    const r = Math.round(Number(env.r) || 0);
+    // a round already in flight here is not re-opened by a second fs/begin for the same id
+    if (r > 0 && r <= this.fsRound && (this.phase === 'fs-run' || this.phase === 'fs-watch')) return;
+    this.fsRound = r > 0 ? r : this.fsRound + 1;
     this.resetMatch();
     this.phase = 'fs-run';
     this.turn = env.turn === 'guest' ? 'guest' : 'host';
     this.turnStartLocal = performance.now();
-    this.beginWatching();          // the host runs first: the guest watches
+    if (this.turn === this.role) this.armLocalRun();   // I run first: zero the clock and drive
+    else this.beginWatching();          // the host runs first: the guest watches
+    this.changed();
   }
 
   private beginWatching(): void {
@@ -1857,7 +1955,8 @@ export class NetSession {
     if (this.phase !== 'fs-run' || this.turn !== this.role) return false;
     const rec: FsResultV = { ...result, clockOk: true };
     this.storeResult(this.role as NetRole, rec);
-    this.send({ t: 'fs/result', ...rec }, 3);
+    this.runDoneRound = this.fsRound;       // this round's run is over: the safety net must not re-arm it
+    this.send({ t: 'fs/result', r: this.fsRound, ...rec }, 3);
     if (this.peerLost) {
       // the other device is gone: the run still counts locally, there is simply no turn to pass
       // (and no reason to park our truck and "watch" a peer that is not there)
@@ -1873,7 +1972,7 @@ export class NetSession {
     const otherDone = !!(other === 'host' ? this.fsHost : this.fsGuest);
     if (!otherDone) {
       this.turn = other;
-      this.send({ t: 'fs/turn', turn: other }, 3);
+      this.send({ t: 'fs/turn', turn: other, r: this.fsRound }, 3);
       this.beginWatching();
     } else {
       this.turn = null;
@@ -1886,16 +1985,19 @@ export class NetSession {
 
   private onFsTurn(env: Envelope, role: NetRole): void {
     if (role === this.role) return;
-    if (this.phase === 'fs-done' || (this.fsHost && this.fsGuest)) return;   // the match is decided
+    const rr = Math.round(Number(env.r) || 0);
+    const adopted = rr > this.fsRound;
+    if (!this.fsRoundOk(env)) return;                  // a leftover from the previous run: drop it
+    if (!adopted && (this.phase === 'fs-done' || (this.fsHost && this.fsGuest))) return;   // the match is decided
     const next: NetRole = env.turn === 'guest' ? 'guest' : 'host';
     this.turn = next;
     if (next === this.role) {
-      // my turn: stop watching, run
+      // my turn: stop watching, run — and ARM the run for THIS round, so the clock is zeroed on
+      // every rematch (the old one-way `turnStartedByMe` latch is what left the second player
+      // staring at the previous run's clock after a rematch)
       if (this.phase === 'fs-watch') { this.endWatch(); this.ghostHide(); }
       this.phase = 'fs-run';
-      this.turnStartLocal = performance.now();
-      this.lastMovesN = 0;
-      if (!this.turnStartedByMe) { this.turnStartedByMe = true; this.h.localRunStart(); }
+      this.armLocalRun();
     } else {
       this.beginWatching();
     }
@@ -1904,6 +2006,7 @@ export class NetSession {
 
   private onFsResult(env: Envelope, role: NetRole): void {
     if (role === this.role) return;
+    if (!this.fsRoundOk(env)) return;         // the previous run's card, arriving late: drop it
     const rec: FsResultV = {
       total: Number(env.total) || 0,
       cards: Array.isArray(env.cards) ? env.cards : [],
@@ -2344,6 +2447,9 @@ export function createNetplay(hooks: NetplayHooks): NetplayApi {
         sent: session.sent, got: session.got, posesOut: session.posesOut, posesIn: session.posesIn,
         poseHold: session.poses.holds, ghostSamples: session.poses.samples, ghostBehind: Math.round(session.poses.behind),
         peerLost: session.peerLost, phase: session.phase, mode: session.mode, round: session.round,
+        // freestyle round state (the rematch clock reset): the shared round id, the round this
+        // device armed its own run for, and the round whose run already ended
+        fsRound: session.fsRound, runArmedRound: session.runArmedRound, runDoneRound: session.runDoneRound,
         wins: { ...session.wins }, trackId: session.trackId, trackName: session.trackName,
         watch: session.watch.total, ghostActive: session.ghostActive, offsetMs: Math.round(session.hostToLocal(0)),
         proto: PROTO_VER, protoPeer: session.protoPeerVer, protoMismatch: session.protoMismatch,

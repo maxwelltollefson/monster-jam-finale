@@ -630,6 +630,12 @@ export function makeStadiumImpulse(ctx: BaseAudioContext, seconds = 1.7, decay =
 }
 
 function clamp01(v: number): number { return v < 0 ? 0 : v > 1 ? 1 : v; }
+/** Peer-voice feed limits (netplay only — the local truck's audio is untouched). See `peerRpmSm`. */
+const PEER_RPM_MAX = 8500;        // the wire tops out at 8160 (32 rpm a step); the limiter is 7600
+const PEER_RPM_SLEW = 18000;      // rpm per second the far truck's note may move (18000/s = 300/frame at 60 Hz)
+const PEER_THR_SLEW = 15;         // throttle per second: 0 -> 1 in 66 ms, one packet interval
+const PEER_SMOOTH_TAU = 0.03;     // AudioParam time constant inside the peer's worklet voice
+
 function clamp(v: number, lo: number, hi: number): number { return v < lo ? lo : v > hi ? hi : v; }
 
 // ------------------------------------------------------------------ audio engine ---
@@ -1670,6 +1676,42 @@ export class EngineAudio {
   // ------------------------------------------------------------------ peer engine voice ---
 
   /**
+   * Peer-feed conditioning (netplay). The peer's rpm / throttle arrive as a 15 Hz stream that
+   * the receiver interpolates on a de-jittered play-out clock and then HOLDS across a late
+   * packet; the catch-up step is what reaches the synth. Measured on a synthetic stream shaped
+   * like the wire (32 rpm quantisation, 90-120 ms jittered arrivals, every 7th packet 160 ms
+   * late): the value handed to the peer voice stepped **2336 rpm in a single frame**, against
+   * **227 rpm** for a local truck driven from Jolt at the same frame rate. The worklet reads its
+   * params per 128-sample block, so a step that size jumps every filter corner and the exhaust
+   * comb delay lengths, and its pop scheduler reads `dThr > 0.25` as a throttle STAB and fires a
+   * cluster of broadband pops — that is the crackle the other player hears.
+   *
+   * The fix is a slew limiter on the peer's side only (the local truck is not touched: its
+   * physics feed is already at the rate the synth was tuned for). 18 000 rpm/s and 15 throttle
+   * per second are above anything the interpolated stream can do in a genuine rev, so the far
+   * truck is followed exactly; only a network jump is spread into a ramp.
+   */
+  private peerRpmSm = 0;
+  private peerThrSm = 0;
+  private peerFeedT = 0;
+  private peerRpmTarget = 0;
+  /** True while `update()` is being handed the PEER's streamed rpm/throttle (freestyle WATCH). */
+  private peerFeed = false;
+
+  /**
+   * Tell the engine that `update()` is now being fed the PEER's streamed state rather than the
+   * local truck's physics (freestyle WATCH — main.ts calls `audio.update(pa.rpm, pa.throttle,
+   * pa.speedMps, true, pa.extra)` because our own truck is parked out of the world). While this
+   * is on, the incoming rpm/throttle go through the same slew limiter `setPeer()` uses; the local
+   * truck's feed is NOT touched, so single-player and the local half of a race behave exactly as
+   * before. Off by default: nothing changes until it is switched on.
+   */
+  setPeerFeed(on: boolean): void {
+    this.peerFeed = !!on;
+    if (!on) { this.peerFeedT = 0; }
+  }
+
+  /**
    * The PEER's truck as a second engine voice (netplay, PROTO_VER 3).
    *
    * How a multiplayer watcher hears the other device, in two pieces:
@@ -1700,6 +1742,7 @@ export class EngineAudio {
         try { this.peerGain.gain.setTargetAtTime(0, t, 0.12); } catch { this.peerGain.gain.value = 0; }
       }
       this.peerG = 0;
+      this.peerFeedT = 0;                      // the next live frame re-primes
       if (this.peerVoice) {
         if (!this.peerSilentSince) this.peerSilentSince = t;
         else if (t - this.peerSilentSince > 2) this.clearPeer();
@@ -1707,12 +1750,39 @@ export class EngineAudio {
       return;
     }
     this.peerSilentSince = 0;
+    // Clamp what the wire handed us: a corrupt or out-of-range pose must never reach the synth
+    // (32 rpm a step over 0..8160 is the format's own ceiling; the limiter is 7600).
+    const rT = clamp(rpm > 1 ? rpm : 1, 1, PEER_RPM_MAX);
+    const thrT = clamp01(throttle || 0);
+    const fresh = !this.peerVoice || this.peerFeedT <= 0;
     if (!this.peerVoice) this.buildPeerVoice(ctx);
     if (!this.peerVoice || !this.peerGain) return;
-    const r = rpm > 1 ? rpm : 1;
-    const thr = clamp01(throttle || 0);
-    this.peerVoice.update(r, thr, 0.34 + 0.66 * thr);
-    this.peerRpm = r;
+    if (fresh) {
+      // A voice built mid-session sits on the node's default rpm (1200): start ON the value
+      // instead of gliding the note up from idle and stepping every filter on the way.
+      this.peerRpmSm = rT;
+      this.peerThrSm = thrT;
+      this.peerFeedT = t;
+      if (this.peerVoice.kind === 'worklet') {
+        (this.peerVoice as WorkletEngine).prime(rT, thrT, 0.34 + 0.66 * thrT);
+      }
+    } else {
+      // Frame delta off the audio clock (the same rule update() uses, clamped the same way).
+      let dt = t - this.peerFeedT;
+      if (!(dt > 0) || dt > 0.1) dt = 1 / 60;
+      this.peerFeedT = t;
+      const dMax = PEER_RPM_SLEW * dt;
+      const thMax = PEER_THR_SLEW * dt;
+      let dr = rT - this.peerRpmSm;
+      if (dr > dMax) dr = dMax; else if (dr < -dMax) dr = -dMax;
+      let dth = thrT - this.peerThrSm;
+      if (dth > thMax) dth = thMax; else if (dth < -thMax) dth = -thMax;
+      this.peerRpmSm += dr;
+      this.peerThrSm += dth;
+    }
+    this.peerVoice.update(this.peerRpmSm, this.peerThrSm, 0.34 + 0.66 * this.peerThrSm);
+    this.peerRpm = this.peerRpmSm;             // what the voice is actually driven by
+    this.peerRpmTarget = rT;                   // what the stream asked for
     this.peerG = g;
     try { this.peerGain.gain.setTargetAtTime(g, t, 0.08); } catch { this.peerGain.gain.value = g; }
   }
@@ -1750,7 +1820,7 @@ export class EngineAudio {
         const node = makeEngineWorkletNode(ctx);
         if (node) {
           this.counter.nodes++;               // built by hand: count it like takeOverWithWorklet does
-          const wl = new WorkletEngine(ctx, g, node);
+          const wl = new WorkletEngine(ctx, g, node, { smoothTau: PEER_SMOOTH_TAU });
           // the same synth-body trim the local voice carries (its real-recording bank cannot be
           // duplicated cheaply), so the two trucks are the same recipe and the distant one is not
           // hotter than the near one
@@ -1793,8 +1863,13 @@ export class EngineAudio {
   }
 
   /** The peer voice as it stands (diagnostics / `__AUDIO__.debug()`). */
-  peer(): { kind: string; gain: number; rpm: number; nodes: number } {
-    return { kind: this.peerKind, gain: this.peerG, rpm: this.peerRpm, nodes: this.peerVoice ? this.peerNodes : 0 };
+  peer(): { kind: string; gain: number; rpm: number; rpmTarget: number; nodes: number } {
+    return {
+      kind: this.peerKind, gain: this.peerG,
+      rpm: this.peerRpm,              // what the voice is driven by (after the slew limiter)
+      rpmTarget: this.peerRpmTarget,  // what the stream asked for — the two differ only on a jump
+      nodes: this.peerVoice ? this.peerNodes : 0,
+    };
   }
 
   /** Which mix is live ('exterior' | 'interior'), and the camera mode it came from. */
@@ -1917,8 +1992,27 @@ export class EngineAudio {
     let dt = t - this.lastUpdateT;
     if (!(dt > 0) || dt > 0.2) dt = 1 / 60;
     this.lastUpdateT = t;
-    const r = rpm > 1 ? rpm : 1;
-    const thr = clamp01(throttle || 0);
+    let r = rpm > 1 ? rpm : 1;
+    let thr = clamp01(throttle || 0);
+    if (this.peerFeed) {
+      // WATCHING THE PEER (freestyle): main.ts feeds THEIR streamed rpm/throttle into the local
+      // voice, so it needs the same slew limiter the separate peer voice gets in setPeer() — the
+      // watched truck's numbers come off the same 15 Hz stream, and a late packet's catch-up
+      // step reached 2336 rpm in one frame (measured), which the worklet reads per block as a
+      // throttle stab plus a jump in every filter corner and comb delay.
+      const rT = clamp(r, 1, PEER_RPM_MAX);
+      const dMaxR = PEER_RPM_SLEW * dt;
+      const dMaxT = PEER_THR_SLEW * dt;
+      let dr = rT - this.peerRpmSm;
+      if (dr > dMaxR) dr = dMaxR; else if (dr < -dMaxR) dr = -dMaxR;
+      let dth = thr - this.peerThrSm;
+      if (dth > dMaxT) dth = dMaxT; else if (dth < -dMaxT) dth = -dMaxT;
+      this.peerRpmSm += dr;
+      this.peerThrSm += dth;
+      r = this.peerRpmSm;
+      thr = this.peerThrSm;
+      this.peerRpmTarget = rT;
+    }
     const sp = speedMps > 0 ? speedMps : 0;
     const rn = clamp01(r / REDLINE_RPM);
     const load = running ? 0.34 + 0.66 * thr : 0.25;

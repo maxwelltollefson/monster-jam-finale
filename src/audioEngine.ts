@@ -386,11 +386,28 @@ export class WorkletEngine implements EngineVoice {
   private popLevel = 1;
   private bodyLevel = 1;
   private disposed = false;
+  /**
+   * Time constant (s) for the rpm / throttle / load params, 0 = write them directly.
+   *
+   * The LOCAL truck keeps 0: its rpm comes from Jolt at the frame rate, so a `r` step per frame
+   * is what the synth was tuned against (the idle lope, the pop triggers on `dThr`, the limiter
+   * bounce are all calibrated on that feed). A NETPLAY PEER does not: its rpm/throttle arrive as
+   * a 15 Hz stream that the receiver interpolates and then holds across a late packet — a
+   * catch-up can step the value 2000 rpm in one frame, which the worklet reads per 128-sample
+   * block: `shapeFilters()` jumps the exhaust comb delay lengths and every filter corner, and
+   * the pop scheduler reads the step as a throttle STAB (`dThr > 0.25`) and fires a cluster of
+   * broadband pops — the crackle the other player hears. With a time constant the param is a
+   * continuous curve instead: a full-scale throttle step reaches 0.13 inside the first block
+   * (2.67 ms at 48 kHz) against the 0.25 stab threshold, so no spurious pop can fire and no
+   * delay length jumps.
+   */
+  private smoothTau = 0;
   /** Latest event counters posted by the worklet thread (pops / misfires so far). */
   stats: { pop: number; misfire: number; limitPop: number; stabPop: number; overrunPop: number; misfirePop: number; leanPop: number } | null = null;
 
-  constructor(ctx: BaseAudioContext, dest: AudioNode, node: AudioWorkletNode) {
+  constructor(ctx: BaseAudioContext, dest: AudioNode, node: AudioWorkletNode, opts?: { smoothTau?: number }) {
     this.node = node;
+    if (opts && opts.smoothTau && opts.smoothTau > 0) this.smoothTau = opts.smoothTau;
     this.pRpm = node.parameters.get('rpm') ?? null;
     this.pThr = node.parameters.get('throttle') ?? null;
     this.pLoad = node.parameters.get('load') ?? null;
@@ -446,9 +463,46 @@ export class WorkletEngine implements EngineVoice {
     const r = rpm > 1 ? rpm : 1;
     const thr = throttle < 0 ? 0 : throttle > 1 ? 1 : throttle;
     const ld = load < 0 ? 0 : load > 1 ? 1 : load;
+    if (this.smoothTau > 0) {
+      // continuous control path (the netplay peer's voice — see `smoothTau`): the params are
+      // automation curves on the audio thread, not per-frame steps. Never a discontinuity the
+      // worklet's per-block filter/delay/pop logic can read as an event.
+      const t = this.node.context.currentTime;
+      // (the params can be missing on a stripped node — guard every one)
+      try {
+        if (this.pRpm) this.pRpm.setTargetAtTime(r, t, this.smoothTau);
+        if (this.pThr) this.pThr.setTargetAtTime(thr, t, this.smoothTau);
+        if (this.pLoad) this.pLoad.setTargetAtTime(ld, t, this.smoothTau);
+      } catch {
+        if (this.pRpm) this.pRpm.value = r;
+        if (this.pThr) this.pThr.value = thr;
+        if (this.pLoad) this.pLoad.value = ld;
+      }
+      return;
+    }
     if (this.pRpm) this.pRpm.value = r;
     if (this.pThr) this.pThr.value = thr;
     if (this.pLoad) this.pLoad.value = ld;
+  }
+
+  /**
+   * Pin the three params to a starting value with no glide — used when a voice is (re)built mid
+   * session: a fresh `mjm-engine` node sits on its descriptors' defaults (rpm 1200), so the first
+   * `update()` would otherwise slide the note up from idle and step every filter with it.
+   */
+  prime(rpm: number, throttle: number, load: number): void {
+    if (this.disposed) return;
+    const r = rpm > 1 ? rpm : 1;
+    const thr = throttle < 0 ? 0 : throttle > 1 ? 1 : throttle;
+    const ld = load < 0 ? 0 : load > 1 ? 1 : load;
+    const t = this.node.context.currentTime;
+    const pin = (p: AudioParam | null, v: number): void => {
+      if (!p) return;
+      try { p.cancelScheduledValues(t); p.setValueAtTime(v, t); } catch { p.value = v; }
+    };
+    pin(this.pRpm, r);
+    pin(this.pThr, thr);
+    pin(this.pLoad, ld);
   }
 
   mute(on: boolean): void {
