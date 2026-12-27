@@ -2069,6 +2069,189 @@ def cull_double_shells(objects, report):
     return pairs
 
 
+# ---------------------------------------------------------------------------
+# UV repair — a Collada import can land a COLLAPSED UV layer
+# ---------------------------------------------------------------------------
+# The Avenger (CRC 1957 Chevy Bel Air, Dae/Bodies/1957ChevyBelAir.dae) shipped as a BLACK body:
+# every TEXCOORD_0 in the exported GLB was (0, 0), so the paint sampled one dark texel of
+# skin_Avenger.png while the atlas itself was the classic livery (lime green + gold, red-orange
+# AVENGER wordmark, white skull).  The source DAE carries real UVs - the roof panel alone has
+# 5 496 distinct pairs over u 0.17-0.85 - and Blender 4.5's Collada importer landed that layer
+# with a single distinct value (uniq 1).  The headlight / lexan / windshield parts of the same
+# file imported fine, so it is per-geometry, not per-file.
+#
+# So the layer is rebuilt from the file's own <input semantic="TEXCOORD"> data instead of
+# trusting the importer: corners are matched by their POSITION sequence (the importer keeps DAE
+# corner order exactly - verified on the healthy headlight geometries: identical loop count,
+# |position| agreement 2e-7, and the rebuilt UVs reproduce the importer's own to 5e-8), and
+# nothing is touched on a layer that already has real UVs.  Runs on the raw imported mesh,
+# before welding / decimating, so the collapse decimator still sees the full-resolution layout.
+UV_COLLAPSE_MIN_TRIS = 100         # below this a mesh cannot show a UV layout worth rebuilding
+UV_MATCH_TOL = 1e-3                # metres: corner-sequence agreement required to trust a row
+
+
+def _col_dae_uv_rows(dae):
+    """Per DAE geometry: {id, n, pos (per corner), uv (per corner), uniq, sid, name}.
+
+    Reads the <triangles> / <polylist> / <polygons> <p> arrays and the <source>s they name
+    directly, so the UVs come from the file rather than from whatever an importer decided.
+    """
+    import xml.etree.ElementTree as ET
+    import numpy as np
+
+    def tag(e):
+        return e.tag.split("}")[-1]
+
+    root = ET.parse(dae).getroot()
+    rows = []
+    for g in root.iter():
+        if tag(g) != "geometry":
+            continue
+        mesh = [c for c in g if tag(c) == "mesh"]
+        if not mesh:
+            continue
+        mesh = mesh[0]
+        src = {}
+        for s in mesh:
+            if tag(s) != "source":
+                continue
+            fa = [c for c in s if tag(c) == "float_array"]
+            if not fa or not fa[0].text:
+                continue
+            acc = [c for c in s.iter() if tag(c) == "accessor"]
+            stride = int(acc[0].get("stride")) if acc else 1
+            src[s.get("id")] = (np.array(fa[0].text.split(), dtype="<f8"), stride)
+        core = [c for c in mesh if tag(c) == "vertices"]
+        posref = [i.get("source", "").lstrip("#") for i in core[0]
+                  if i.get("semantic") == "POSITION"] if core else []
+        if not posref or posref[0] not in src:
+            continue
+        pos, pstride = src[posref[0]]
+        pos = pos.reshape(-1, pstride)[:, :3]
+        cv, cu, uvref = [], [], None
+        for prim in mesh:
+            if tag(prim) not in ("triangles", "polylist", "polygons"):
+                continue
+            ins = {}
+            for i in prim:
+                if tag(i) == "input":
+                    ins[i.get("semantic")] = (int(i.get("offset") or 0),
+                                              (i.get("source") or "").lstrip("#"))
+            if "VERTEX" not in ins or "TEXCOORD" not in ins or ins["TEXCOORD"][1] not in src:
+                cv, cu, uvref = [], [], None      # a primitive with no mapped layout
+                break
+            uvref = ins["TEXCOORD"][1]
+            off = max(v[0] for v in ins.values()) + 1
+            for el in [c for c in prim if tag(c) == "p"]:
+                if not el.text:
+                    continue
+                arr = np.array(el.text.split(), dtype="<i8").reshape(-1, off)
+                cv.append(arr[:, ins["VERTEX"][0]])
+                cu.append(arr[:, ins["TEXCOORD"][0]])
+        if not cv or uvref is None:
+            continue
+        cv = np.concatenate(cv)
+        cu = np.concatenate(cu)
+        uv, ustride = src[uvref]
+        uv = uv.reshape(-1, ustride)[:, :2]
+        if cu.max(initial=-1) >= len(uv) or cv.max(initial=-1) >= len(pos):
+            continue
+        corners = uv[cu]
+        rows.append({"id": g.get("id"), "sid": uvref, "n": len(cv),
+                     "pos": pos[cv], "uv": corners,
+                     "uniq": int(len(np.unique(np.round(corners, 6), axis=0)))})
+    return rows
+
+
+def repair_collapsed_uv_layers(meshes, dae, report):
+    """Refill a UV layer the Collada importer landed collapsed, from the source DAE.
+
+    Returns the number of layers repaired; the report carries `uvRepair` (what was refilled)
+    and `uvRepairSelfCheck` (the worst disagreement, in UV units, between the rebuilt layer
+    and a layer the importer had already got right - i.e. the proof the rebuild is faithful).
+    """
+    import numpy as np
+    if not dae or not os.path.isfile(dae):
+        return 0
+    need_min = UV_COLLAPSE_MIN_TRIS * 3
+    collapsed = []
+    for o in meshes:
+        me = o.data
+        if not me.uv_layers or len(me.loops) < need_min:
+            continue
+        arr = np.empty(len(me.loops) * 2, dtype=np.float32)
+        me.uv_layers[0].data.foreach_get("uv", arr)
+        if len(np.unique(np.round(arr.reshape(-1, 2), 5), axis=0)) <= 1:
+            collapsed.append(o)
+    if not collapsed:
+        return 0                 # healthy file: no DAE parse, no cost
+    rows = _col_dae_uv_rows(dae)
+    fixed, selfcheck = 0, None
+    for o in meshes:
+        me = o.data
+        nl = len(me.loops)
+        if not me.uv_layers or nl == 0:
+            continue
+        arr = np.empty(nl * 2, dtype=np.float32)
+        me.uv_layers[0].data.foreach_get("uv", arr)
+        cur = arr.reshape(-1, 2)
+        uniq = int(len(np.unique(np.round(cur, 5), axis=0)))
+        need = uniq <= 1 and nl >= need_min
+        cands = [r for r in rows if r["n"] == nl]
+        if not cands:
+            if need:
+                report.setdefault("notes", []).append(
+                    "%s: %d loops, UV layer collapsed and no DAE geometry has that corner "
+                    "count - left collapsed" % (o.name, nl))
+            continue
+        idx = np.empty(nl, dtype=np.int32)
+        me.loops.foreach_get("vertex_index", idx)
+        co = np.empty(len(me.vertices) * 3, dtype=np.float64)
+        me.vertices.foreach_get("co", co)
+        M = np.array(o.matrix_world)
+        wp = co.reshape(-1, 3)[idx] @ M[:3, :3].T + M[:3, 3]
+        scored = sorted(((float(np.abs(wp - r["pos"]).max()), r) for r in cands),
+                        key=lambda t: t[0])
+        best_d, best = scored[0]
+        if best_d > UV_MATCH_TOL:
+            if need:
+                report.setdefault("notes", []).append(
+                    "%s: no DAE geometry matches its corner positions (closest %.2e m) - left "
+                    "collapsed" % (o.name, best_d))
+            continue
+        twins = [r for d_, r in scored if d_ <= UV_MATCH_TOL]
+        if len(twins) > 1 and any(not np.array_equal(t["uv"], best["uv"]) for t in twins[1:]):
+            # coincident twin shells carrying different art: pick by the layer's own name, which
+            # the importer derives from the TEXCOORD <source> id
+            ln = me.uv_layers[0].name
+            named = [r for r in twins if r["sid"].startswith(ln) or ln.startswith(r["sid"])]
+            if len(named) == 1:
+                best = named[0]
+        if need and best["uniq"] > 1:
+            me.uv_layers[0].data.foreach_set("uv", best["uv"].astype(np.float32).ravel())
+            me.update()
+            fixed += 1
+            report.setdefault("uvRepair", []).append(
+                {"mesh": o.name, "geometry": best["id"], "loops": nl,
+                 "uniqBefore": uniq, "uniqAfter": best["uniq"],
+                 "u": [round(float(best["uv"][:, 0].min()), 4),
+                       round(float(best["uv"][:, 0].max()), 4)],
+                 "v": [round(float(best["uv"][:, 1].min()), 4),
+                       round(float(best["uv"][:, 1].max()), 4)]})
+        elif uniq > 1:
+            d_uv = float(np.abs(cur - best["uv"]).max())
+            selfcheck = d_uv if selfcheck is None else max(selfcheck, d_uv)
+    if fixed:
+        report["notes"].append(
+            "UV repair: refilled %d collapsed UV layer(s) from %s "
+            "(importer-faithful check %s)" %
+            (fixed, os.path.basename(dae),
+             ("%.2e" % selfcheck) if selfcheck is not None else "n/a"))
+    if selfcheck is not None:
+        report["uvRepairSelfCheck"] = float("%.3e" % selfcheck)
+    return fixed
+
+
 def build_dts_meshes(family, report):
     """Build the Blender meshes straight from the decoded .cached.dts (see module docstring).
 
@@ -2317,6 +2500,11 @@ def convert(family_id):
             if o.type != "MESH":
                 bpy.data.objects.remove(o, do_unlink=True)
         meshes = [o for o in scene.objects if o.type == "MESH"]
+        # The Collada importer is not trusted with the UV layer: on the CRC 1957 Chevy Bel Air
+        # (Avenger) it landed every painted panel collapsed to a single UV value, which exported
+        # as TEXCOORD_0 = (0, 0) and rendered the truck black.  Refill from the DAE's own
+        # TEXCOORD data - before welding/decimating, and only where the layer is collapsed.
+        report["uvRepaired"] = repair_collapsed_uv_layers(meshes, dae, report)
     report["meshes"] = len(meshes)
     report["tris_raw"] = tri_count(meshes)
 
