@@ -202,6 +202,24 @@ export interface QualityPreset {
    */
   wreckMerge: boolean;
   /**
+   * May the four batched hub InstancedMeshes (src/truckMerge.ts `batchWheels`) cast into the key
+   * light's shadow depth pass? `high: true` (the authored look), `balanced`/`performance: false`.
+   *
+   * Measured on the iPhone proxy (390x844 dpr 2, iPhone UA, `balanced` pinned, chase cam,
+   * docs/PERF-pass11.md): the wheel batch is **116 476 of the shadow pass's 152 504 triangles**
+   * — 76 % of the depth pass is four tyres' worth of 12-lug spindle hardware and rim barrels,
+   * redrawn every `shadowEvery` frame into a 1024 px map where the truck's own shadow is a
+   * blob a few hundred pixels across. It costs exactly 2 draw calls (4 -> 2, the two hub classes
+   * that cast) and 67 948 triangles of the depth pass per shadow frame; the COLOUR pass is
+   * untouched (same meshes, same triangles, same pixels — a wheel does not stop being drawn).
+   *
+   * The flag is applied by main.ts's applyDetailBudget(): an exact restore from `authoredCast`
+   * (so a step back to `high` puts the built flags back) plus `forceShadowUpdate()` so the depth
+   * map is refilled rather than left holding the last no-wheel map. Nothing is rebuilt, nothing
+   * is allocated: a preset step is a flag write per mesh.
+   */
+  wheelShadow: boolean;
+  /**
    * Most fixed physics steps ONE frame may run, whatever the catch-up budget says.
    *
    * The catch-up loop is a positive feedback loop on a device that is behind: a frame that
@@ -290,6 +308,8 @@ const HIGH: QualityPreset = {
   detailLod: 0,
   // the desktop keeps the authored per-material wreck look (8-13 draws a wreck is free there)
   wreckMerge: false,
+  // ...and the authored shadow casters: the wheel batch casts exactly as it was built to
+  wheelShadow: true,
 };
 
 /**
@@ -417,6 +437,9 @@ const BALANCED: QualityPreset = {
   // pass 7/8 is gone — it whitewashed the textured packs). Measured on the Fargo pile frame in
   // pass 9: it takes the Crown Vic wrecks from 10 draw calls to 7 and leaves the cvpi ones at 8.
   wreckMerge: true,
+  /** 116 476 of the depth pass's 152 504 triangles are the four batched wheels: off on the phone
+   *  presets (the colour pass still draws every one of them — see the field comment). */
+  wheelShadow: false,
 };
 
 /** Weak Android / ?q=performance / GRAPHICS = Low: no post at all, 1x pixels, a quarter of the
@@ -458,6 +481,8 @@ const PERFORMANCE: QualityPreset = {
   scaleProbe: false,
   detailLod: 2,
   wreckMerge: true,
+  /** same rule as `balanced`, on a 512 px depth map where a wheel's shadow is a smudge */
+  wheelShadow: false,
 };
 
 /** Exported read-only table; pickPreset() returns copies so callers cannot mutate it. */
@@ -2162,6 +2187,18 @@ export class QualityManager {
     return this.preset.wreckMerge === true;
   }
 
+  /**
+   * True when the batched hub meshes keep casting into the shadow depth pass (desktop `high`).
+   * False on the phone presets: the wheel batch is 116 476 of the depth pass's 152 504 triangles
+   * for 2 draw calls (see `QualityPreset.wheelShadow`). Read by main.ts applyDetailBudget(),
+   * which writes `castShadow` on the live batch meshes and restores their authored flags on a
+   * step back up. A missing field means "as authored" (`!== false`), so a partial override
+   * (`setPresetOverride({ detailLod: 2 })`) can never silently stop the wheels casting.
+   */
+  get wheelShadow(): boolean {
+    return this.preset.wheelShadow !== false;
+  }
+
   /** Effective key-light shadow map edge in px (0 = shadows off / none owned). */
   shadowSize(): number {
     if (this.preset.shadowsEnabled === false) return 0;
@@ -2199,6 +2236,8 @@ export class QualityManager {
       detailLod: this.detailLod,
       /** True when wrecks are built as one merged vertex-coloured mesh (src/crush.ts). */
       wreckMerge: this.wreckMerge,
+      /** False = the batched hub meshes are cut out of the shadow depth pass (116 476 tris). */
+      wheelShadow: this.wheelShadow,
       /** False = the dynamic-resolution scaler is pinned off on this preset (0 scale changes). */
       scaleProbe: p.scaleProbe !== false,
       /** The GRAPHICS setting ('auto' = the device-class pick) and what it forced. */

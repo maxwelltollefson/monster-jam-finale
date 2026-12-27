@@ -40,6 +40,30 @@ const INCH = 0.0254;
 const TUBE_R = 0.032;
 const TUBE_RADIAL = 8;
 
+/**
+ * The radial count `buildChassisDetail` uses when the caller does not pass `tubeRadial`.
+ *
+ * The caller is src/truck.ts, which knows nothing about the quality preset, so main.ts sets
+ * this ONCE at boot from the preset it resolved — the same shape as the wreck-merge policy
+ * (`setWreckMergePolicy` in src/crush.ts) rather than a per-call argument truck.ts would have
+ * to plumb. It is read at BUILD time only: a preset step later in the session never rebuilds
+ * the cage (no geometry, no GL upload — the pass-5/6 rule), so the tube count can never change
+ * mid-drive.
+ */
+let tubeRadialDefault = TUBE_RADIAL;
+
+/** Set the default radial count for the tube runs (read at the next build). `null` = authored 8. */
+export function setChassisTubeRadial(n?: number | null): number {
+  const v = typeof n === 'number' && isFinite(n) ? Math.round(n) : TUBE_RADIAL;
+  tubeRadialDefault = Math.max(3, Math.min(TUBE_RADIAL, v));
+  return tubeRadialDefault;
+}
+
+/** The radial count the next build will use (probe-visible; see setChassisTubeRadial). */
+export function chassisTubeRadial(): number {
+  return tubeRadialDefault;
+}
+
 export interface ChassisOptions {
   /**
    * Suspension limits and axle geometry, normally handed over from TRUCK. `suspMin`/`suspMax` are
@@ -57,6 +81,20 @@ export interface ChassisOptions {
   wheelbase?: number;
   /** The suspension length the truck rests at, m (0.553 stock). */
   rideLen?: number;
+  /**
+   * Radial segments for the cage's TUBE RUNS — and, scaled by the same ratio, for the tube-like
+   * bodies that ride on them (the shock bodies, the reservoir canisters, the link / driveshaft
+   * rods and the polished shafts). Default 8 = the authored value, so any caller that omits it
+   * gets byte-identical geometry.
+   *
+   * Why it exists: the tube runs are **16 596 of the chassis detail's 22 540 triangles**
+   * (frame tubes 6 244, shock bodies 7 776 = 972 x 8 instances, links 2 576 = 112 x 23) — for
+   * 63.5 mm chromoly tube that is a handful of pixels wide in the Low preset's 1280x800 dpr 1
+   * frame. main.ts sets the module default to 5 for `detailLod >= 2` (the Low / `performance`
+   * tier) once, BEFORE the truck is built: the same tubes with a pentagon cross-section instead
+   * of an octagon, ~5.5 k fewer triangles on every frame the cage is drawn. `high` keeps 8.
+   */
+  tubeRadial?: number;
 }
 
 export interface ChassisTelemetry {
@@ -206,6 +244,15 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
   const HALF_BASE = wheelbase / 2;
   const Z_AXLE_F = HALF_BASE;
   const Z_AXLE_R = -HALF_BASE;
+
+  // ---- the tube radial count for this build (see ChassisOptions.tubeRadial) -----------------
+  // TR is the cage's own radial count; RS is that count over the authored 8, and `rad(base)`
+  // scales the shock / reservoir / link / shaft radial counts by the same ratio, so one number
+  // moves every tube in the detail together. With the default (TR = 8) RS is exactly 1 and
+  // `rad(base)` returns `base`, i.e. the authored build is byte-for-byte the same geometry.
+  const TR = Math.max(3, Math.min(TUBE_RADIAL, Math.round(opts.tubeRadial ?? tubeRadialDefault)));
+  const RS = TR / TUBE_RADIAL;
+  const rad = (base: number): number => Math.max(3, Math.round(base * RS));
 
   // ---- materials -------------------------------------------------------------------------
   // Satin black painted chromoly and the bright hardware come from the truck's own material
@@ -416,13 +463,14 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
   ];
 
   // ---- build the tubes -------------------------------------------------------------------
-  // Straight runs: one open cylinder each, 8 radial segments (a 2.5" tube reads round at 8).
+  // Straight runs: one open cylinder each, TR radial segments (a 2.5" tube reads round at 8;
+  // the Low preset builds 5 — see ChassisOptions.tubeRadial).
   for (const [a, b] of edges) {
-    binFrame.push(tube(at(a), at(b), TUBE_R, TUBE_RADIAL));
+    binFrame.push(tube(at(a), at(b), TUBE_R, TR));
   }
   for (const nodeset of bentRuns) {
     const pts = nodeset.map(at);
-    binFrame.push(bentTube(pts, TUBE_R, Math.max(8, pts.length * 3), TUBE_RADIAL));
+    binFrame.push(bentTube(pts, TUBE_R, Math.max(8, pts.length * 3), TR));
   }
 
   // ---- gussets, tabs, brackets -----------------------------------------------------------
@@ -682,26 +730,28 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
   const BODY_LEN = 0.54;
   const shockParts: THREE.BufferGeometry[] = [];
   // top eye: a rod-end bearing across the mount
-  const eyeTop = new THREE.CylinderGeometry(0.040, 0.040, 0.115, 10);
+  // Every radial count below goes through rad(): 972 triangles per shock as authored, and
+  // rad() scales the lot with the cage's own tube radial (ChassisOptions.tubeRadial).
+  const eyeTop = new THREE.CylinderGeometry(0.040, 0.040, 0.115, rad(10));
   eyeTop.rotateZ(Math.PI / 2);
   shockParts.push(eyeTop.translate(0, 0.03, 0));
-  shockParts.push(yCyl(0.058, 0.085, 0.036, 0.062, 12));                 // eye boss into the cap
-  shockParts.push(yCyl(0.085, 0.145, 0.066, 0.066, 12));                 // top cap
-  shockParts.push(yCyl(0.145, 0.44, 0.058, 0.058, 14, true));            // monotube body (open)
-  shockParts.push(yCyl(0.055, 0.10, 0.060, 0.060, 12, true));            // upper collar ring
-  shockParts.push(yCyl(0.20, 0.235, 0.062, 0.062, 12));                  // threaded preload collar
-  shockParts.push(yCyl(0.26, 0.295, 0.062, 0.062, 12));                  // second collar
-  shockParts.push(yCyl(0.44, 0.49, 0.064, 0.064, 12));                   // lower cap
-  shockParts.push(yCyl(0.49, 0.525, 0.050, 0.048, 12));                  // seal head / gland
-  shockParts.push(yCyl(0.40, 0.47, 0.074, 0.062, 12, true));             // bump stop cone
+  shockParts.push(yCyl(0.058, 0.085, 0.036, 0.062, rad(12)));            // eye boss into the cap
+  shockParts.push(yCyl(0.085, 0.145, 0.066, 0.066, rad(12)));            // top cap
+  shockParts.push(yCyl(0.145, 0.44, 0.058, 0.058, rad(14), true));       // monotube body (open)
+  shockParts.push(yCyl(0.055, 0.10, 0.060, 0.060, rad(12), true));       // upper collar ring
+  shockParts.push(yCyl(0.20, 0.235, 0.062, 0.062, rad(12)));             // threaded preload collar
+  shockParts.push(yCyl(0.26, 0.295, 0.062, 0.062, rad(12)));             // second collar
+  shockParts.push(yCyl(0.44, 0.49, 0.064, 0.064, rad(12)));              // lower cap
+  shockParts.push(yCyl(0.49, 0.525, 0.050, 0.048, rad(12)));             // seal head / gland
+  shockParts.push(yCyl(0.40, 0.47, 0.074, 0.062, rad(12), true));        // bump stop cone
   // two external bypass tubes clamped to the body, ribbed, with adjuster knobs
   for (const s of [1, -1]) {
-    shockParts.push(yCyl(0.13, 0.47, 0.021, 0.021, 8, true, s * 0.055, 0.048 * s));
+    shockParts.push(yCyl(0.13, 0.47, 0.021, 0.021, rad(8), true, s * 0.055, 0.048 * s));
     for (let i = 0; i < 5; i++) {
-      shockParts.push(yCyl(0.16 + i * 0.06, 0.178 + i * 0.06, 0.026, 0.026, 8, false, s * 0.055, 0.048 * s));
+      shockParts.push(yCyl(0.16 + i * 0.06, 0.178 + i * 0.06, 0.026, 0.026, rad(8), false, s * 0.055, 0.048 * s));
     }
     for (let i = 0; i < 3; i++) {                                        // adjuster knobs
-      const k = new THREE.CylinderGeometry(0.015, 0.015, 0.045, 6);
+      const k = new THREE.CylinderGeometry(0.015, 0.015, 0.045, rad(6));
       k.rotateX(Math.PI / 2);
       shockParts.push(k.translate(s * 0.075, 0.19 + i * 0.10, 0.048 * s));
     }
@@ -716,15 +766,15 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
 
   // ---- 5b. piggyback reservoir canister (anodised, instance-coloured) --------------------
   const resParts: THREE.BufferGeometry[] = [];
-  resParts.push(yCyl(0.02, 0.34, 0.036, 0.036, 12));                      // canister
-  resParts.push(yCyl(0.0, 0.02, 0.030, 0.036, 12));                       // bottom cap
-  resParts.push(yCyl(0.34, 0.37, 0.036, 0.030, 12));                      // top cap
-  resParts.push(yCyl(0.13, 0.21, 0.0385, 0.0385, 12, true));              // label band
-  resParts.push(yCyl(0.37, 0.41, 0.014, 0.014, 8));                       // hose fitting
+  resParts.push(yCyl(0.02, 0.34, 0.036, 0.036, rad(12)));                // canister
+  resParts.push(yCyl(0.0, 0.02, 0.030, 0.036, rad(12)));                  // bottom cap
+  resParts.push(yCyl(0.34, 0.37, 0.036, 0.030, rad(12)));                 // top cap
+  resParts.push(yCyl(0.13, 0.21, 0.0385, 0.0385, rad(12), true));         // label band
+  resParts.push(yCyl(0.37, 0.41, 0.014, 0.014, rad(8)));                  // hose fitting
   const geoReservoir = mergeParts(resParts);
 
   // ---- 5c. polished shaft: a unit cylinder along +Y, scaled per instance ------------------
-  const shaftGeoBase = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true);
+  const shaftGeoBase = new THREE.CylinderGeometry(1, 1, 1, rad(8), 1, true);
   shaftGeoBase.translate(0, 0.5, 0);
   const geoUnitShaft = shaftGeoBase;
 
@@ -732,10 +782,10 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
   // Authored at radius 1 and length 1 so one instance matrix can size any rod. The collars are
   // only 7 % of the unit length, so the Y stretch that sets the span keeps them in proportion.
   const linkParts: THREE.BufferGeometry[] = [];
-  linkParts.push(yCyl(0, 1, 1, 1, 8, true));
-  linkParts.push(yCyl(0, 0.07, 1.45, 1.45, 8));
-  linkParts.push(yCyl(0.93, 1, 1.45, 1.45, 8));
-  linkParts.push(yCyl(0.42, 0.58, 1.12, 1.12, 8));      // wrench flats / adjuster sleeve
+  linkParts.push(yCyl(0, 1, 1, 1, rad(8), true));
+  linkParts.push(yCyl(0, 0.07, 1.45, 1.45, rad(8)));
+  linkParts.push(yCyl(0.93, 1, 1.45, 1.45, rad(8)));
+  linkParts.push(yCyl(0.42, 0.58, 1.12, 1.12, rad(8)));      // wrench flats / adjuster sleeve
   const geoUnitLink = mergeParts(linkParts);
 
   // ---- 5e. solid axle assembly (beam, diff, pinion, brackets, sway bar) ------------------

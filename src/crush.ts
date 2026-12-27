@@ -671,7 +671,12 @@ function weldSignature(m: any, mode: 'exact' | 'atlas' = 'exact'): string {
   }
   const rot = m.map && m.map.rotation ? `rot:${s(m.map.rotation, 0)};` : '';
   return [
-    m.type, m.name ? '' : '', s(m.metalness), s(m.roughness), m.side,
+    // A material CLASS / metalness / roughness difference is carried per vertex by the atlas
+    // (see atlasF0 and packDataTex), so an atlas bucket groups ACROSS them; the exact weld
+    // still compares them, which is the pass-9 signature. Everything else — side, alphaTest,
+    // flatShading, colour, emissive, blending, which maps exist, normalScale, UV transforms —
+    // stays in the key, because none of it can be carried per vertex.
+    atlas ? '' : m.type, atlas ? '' : s(m.metalness), atlas ? '' : s(m.roughness), m.side,
     // vertexColors is NOT part of the atlas signature: the atlas mesh carries a colour attribute
     // for every vertex, white where the source material ignored it (see the weld loop)
     atlas ? '' : (m.vertexColors === true ? 'vc' : ''),
@@ -727,11 +732,22 @@ const ATLAS_GUTTER = 8;
 let atlasCount = 0;
 
 interface WreckAtlas {
-  mat: THREE.MeshStandardMaterial;
-  rects: { x: number; y: number; s: number }[];
+  mat: THREE.Material;
+  /** Per source mesh, in `srcs` order: where its tile sits in the atlas and which per-vertex
+   *  material texel it reads (see AtlasSlot). The albedo and normal atlases share ONE layout. */
+  slots: AtlasSlot[];
   w: number;
   h: number;
   vertexColors: boolean;
+  /** true when the group carries per-vertex metalness / roughness / F0 (the `uv1` data texture). */
+  uv1: boolean;
+}
+
+/** One source mesh's place in the atlas: its tile rect in texels, and its texel in the data map. */
+interface AtlasSlot {
+  x: number; y: number; s: number;
+  /** uv1 sample point (texel CENTRE of this mesh's row) — read with NEAREST, so it is exact. */
+  du: number; dv: number;
 }
 
 /** Atlases by texture set: all wrecks built from one model share one atlas + one material. */
@@ -742,6 +758,9 @@ interface AtlasTile {
   /** Source column / row the gutter must repeat: the OPPOSITE edge for a tiling (REPEAT) map,
    *  the same edge for a clamped one — that is what the source texture itself does at u = 0 / 1. */
   l: number; r: number; t: number; b: number;
+  /** The source's SAMPLING state — the atlas carries one set, so it has to be the source's own. */
+  aniso: number; mips: boolean; flip: boolean;
+  minF: THREE.MinificationTextureFilter; magF: THREE.MagnificationTextureFilter;
 }
 
 function atlasTile(t: any): AtlasTile | null {
@@ -754,7 +773,9 @@ function atlasTile(t: any): AtlasTile | null {
   const okT = t.wrapT === THREE.RepeatWrapping || t.wrapT === THREE.ClampToEdgeWrapping;
   if (!okS || !okT) return null;
   const rx = t.wrapS === THREE.RepeatWrapping, ry = t.wrapT === THREE.RepeatWrapping;
-  return { img, w, h, l: rx ? w - 1 : 0, r: rx ? 0 : w - 1, t: ry ? h - 1 : 0, b: ry ? 0 : h - 1 };
+  return { img, w, h, l: rx ? w - 1 : 0, r: rx ? 0 : w - 1, t: ry ? h - 1 : 0, b: ry ? 0 : h - 1,
+    aniso: Number(t.anisotropy) || 1, minF: t.minFilter, magF: t.magFilter,
+    mips: t.generateMipmaps !== false, flip: t.flipY === true };
 }
 
 /** Pack equal-sized square tiles into one canvas texture, with a border-repeated gutter. */
@@ -762,6 +783,15 @@ function packAtlas(tiles: AtlasTile[], srgb: boolean): { tex: THREE.Texture; rec
   if (typeof document === 'undefined' || !tiles.length) return null;
   const size = tiles[0].w;
   for (const t of tiles) if (t.w !== size || t.h !== size) return null;
+  // One texture can only be sampled ONE way, so every tile has to have come from a map with the
+  // same filtering. This is not cosmetic: the crown-vic's ALBEDO maps are anisotropy 4 and its
+  // BODY/WHEEL normal maps are 1, and an atlas normal map left at 4 was a measured mip-level
+  // difference on every grazing surface (mean |delta| 1.60/255 → 0.00 once copied).
+  const f0 = tiles[0];
+  for (const t of tiles) {
+    if (t.aniso !== f0.aniso || t.minF !== f0.minF || t.magF !== f0.magF
+      || t.mips !== f0.mips || t.flip !== f0.flip) return null;
+  }
   const n = tiles.length, g = ATLAS_GUTTER;
   const cols = Math.ceil(Math.sqrt(n)), rows = Math.ceil(n / cols);
   const cell = size + g * 2;
@@ -794,86 +824,188 @@ function packAtlas(tiles: AtlasTile[], srgb: boolean): { tex: THREE.Texture; rec
     }
   } catch { return null; }      // a tainted image throws here — keep the authored materials
   const tex = new THREE.CanvasTexture(cv);
-  tex.flipY = false;            // glTF textures are uploaded unflipped; keep the same convention
+  tex.flipY = f0.flip;          // glTF textures are uploaded unflipped; keep the same convention
   tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  tex.anisotropy = 4;           // what loadCarModels gives the wreck maps
+  tex.anisotropy = f0.aniso;    // the source's own, never a constant (see the tile check above)
   tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.generateMipmaps = true;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = f0.mips;
+  tex.minFilter = f0.minF;
+  tex.magFilter = f0.magF;
   tex.needsUpdate = true;
   return { tex, rects, w, h };
 }
 
-/** True when a plain MeshStandardMaterial can express everything this material does. */
-function atlasPlain(m: any): boolean {
-  if (m.type !== 'MeshStandardMaterial' && m.type !== 'MeshPhysicalMaterial') return false;
-  if ((m.clearcoat || 0) > 0 || (m.sheen || 0) > 0 || (m.transmission || 0) > 0) return false;
-  if ((m.iridescence || 0) > 0 || (m.anisotropy || 0) > 0 || (m.specularIntensity ?? 1) !== 1) return false;
-  if (m.ior !== undefined && Math.abs(m.ior - 1.5) > 1e-6) return false;
-  if (m.emissive && (m.emissive.r || m.emissive.g || m.emissive.b)) return false;
-  if (m.emissiveMap || m.aoMap || m.alphaMap || m.lightMap || m.envMap) return false;
-  if (m.roughnessMap || m.metalnessMap) return false;   // a second sampler the atlas does not pack
-  const c = m.color;
-  if (!c || Math.abs(c.r - 1) > 1e-4 || Math.abs(c.g - 1) > 1e-4 || Math.abs(c.b - 1) > 1e-4) return false;
-  if (m.map && m.map.channel !== 0) return false;
-  if (m.normalMap && m.normalMap.channel !== 0) return false;
-  return true;
+/** A number the atlas cache key can round without losing a real difference. */
+function sig4(v: any, d = 0): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 1e4) / 1e4 : d;
 }
+
+/**
+ * The specular F0 a source material actually shades with. three r187's meshphysical shader (the
+ * one MeshStandardMaterial shares, with `#define PHYSICAL` off) computes
+ *   standard:  material.specularColor = vec3(0.04)
+ *   physical:  material.specularColor = min(pow2((ior-1)/(ior+1)) * specularColor, 1) * specularIntensity
+ * so the crown-vic wreck — 3 MeshPhysicalMaterial meshes at ior 1.45 (KHR_materials_ior,
+ * F0 = 0.033736) and 2 MeshStandardMaterial ones (F0 = 0.04) — does NOT shade the same way, and a
+ * weld that called them one material would be a lie. This is why the atlas can now carry F0 per
+ * vertex instead of refusing the group.
+ */
+function atlasF0(m: any): [number, number, number] {
+  if (m.type !== 'MeshPhysicalMaterial') return [0.04, 0.04, 0.04];
+  const ior = typeof m.ior === 'number' && Number.isFinite(m.ior) ? m.ior : 1.5;
+  const f = ((ior - 1) / (ior + 1)) * ((ior - 1) / (ior + 1));
+  const sc = m.specularColor;
+  const si = typeof m.specularIntensity === 'number' ? m.specularIntensity : 1;
+  return [
+    Math.min(f * (sc ? sc.r : 1), 1) * si,
+    Math.min(f * (sc ? sc.g : 1), 1) * si,
+    Math.min(f * (sc ? sc.b : 1), 1) * si,
+  ];
+}
+
+/**
+ * The shader inputs an atlas material can carry PER VERTEX, or null when the material reads
+ * something no packed material can express. What is carried: metalness, roughness and F0 (the
+ * `uv1` data texture) plus the albedo/normal tile (the atlas itself). What is refused, and why:
+ *   - clearcoat / sheen / transmission / iridescence / anisotropy / diffuseRoughness /
+ *     retroreflection > 0 — features the packed material does not carry at all;
+ *   - specularIntensity !== 1 — it also drives `specularF90 = mix(specularIntensity, 1, metalness)`
+ *     in the shader, which no uv1 sample can put back (this is the fire-truck wreck: si 0);
+ *   - emissive / emissiveMap / aoMap / alphaMap / lightMap / envMap — a second texel source;
+ *   - a source roughnessMap / metalnessMap / specularColorMap / specularIntensityMap — the atlas
+ *     writes those channels itself;
+ *   - a non-white `color` (the colour multiplies the map, not a per-vertex constant);
+ *   - a map on uv1/uv2 (channel !== 0) — the atlas needs uv0 for the tile remap.
+ */
+function atlasSpec(m: any): { f0: [number, number, number] } | null {
+  if (m.type !== 'MeshStandardMaterial' && m.type !== 'MeshPhysicalMaterial') return null;
+  if ((m.clearcoat || 0) > 0 || (m.sheen || 0) > 0 || (m.transmission || 0) > 0) return null;
+  if ((m.iridescence || 0) > 0 || (m.anisotropy || 0) > 0) return null;
+  if ((m.diffuseRoughness || 0) > 0 || (m.retroreflectivity || 0) > 0) return null;
+  if ((m.specularIntensity ?? 1) !== 1) return null;
+  if (m.emissive && (m.emissive.r || m.emissive.g || m.emissive.b)) return null;
+  if (m.emissiveMap || m.aoMap || m.alphaMap || m.lightMap || m.envMap) return null;
+  if (m.roughnessMap || m.metalnessMap || m.specularColorMap || m.specularIntensityMap) return null;
+  const c = m.color;
+  if (!c || Math.abs(c.r - 1) > 1e-4 || Math.abs(c.g - 1) > 1e-4 || Math.abs(c.b - 1) > 1e-4) return null;
+  if (m.map && m.map.channel !== 0) return null;
+  if (m.normalMap && m.normalMap.channel !== 0) return null;
+  return { f0: atlasF0(m) };
+}
+
+/**
+ * One RGBA FLOAT texel per mesh, read with NEAREST at the texel centre, so the value the shader
+ * multiplies by is the value the source material had — bit for bit (an 8-bit data map would move
+ * roughness 0.55 → 0.54902 and the pile would be shaded a hair off). `channel = 1` makes three
+ * sample it through `uv1` (r187: Texture.channel → getChannel → `#define …MAP_UV uv1`).
+ */
+function packDataTex(data: Float32Array, n: number): THREE.DataTexture | null {
+  if (!(n > 0) || data.length !== n * 4) return null;
+  let t: THREE.DataTexture;
+  try { t = new THREE.DataTexture(data, n, 1, THREE.RGBAFormat, THREE.FloatType); } catch { return null; }
+  t.magFilter = t.minFilter = THREE.NearestFilter;
+  t.generateMipmaps = false;
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  t.colorSpace = THREE.NoColorSpace;
+  t.channel = 1;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** Probe: the atlas-mode signature a material welds under (see weldSignature). */
+export function weldSigOf(m: any): string { return weldSignature(m, 'atlas'); }
+
+/** Ship the per-vertex (uv1) atlas weld? False keeps the exact-signature weld (docs/PERF-pass13.md). */
+const PER_VERTEX_ATLAS = false;
+
+/** Why the last atlas weld attempt stopped (probes + the pass record): '' when nothing refused. */
+let atlasRefusal = '';
+export function atlasRefused(): string { return atlasRefusal; }
+/** Record a refusal and return the null the caller wanted (keeps the diagnostic in one place). */
+function atlasNo(why: string): null { atlasRefusal += '!' + why; return null; }
 
 /**
  * Build (or look up) the atlas for one group of meshes that differ only in their textures.
  * Returns null when the group cannot be packed exactly — the caller then leaves it alone.
  */
 function wreckAtlasFor(srcs: THREE.Mesh[]): WreckAtlas | null {
-  if (typeof document === 'undefined' || srcs.length < 2) return null;
-  const key = srcs.map((s) => {
-    const m: any = s.material;
-    return `${weldSignature(m, 'atlas')}#${m.map ? m.map.uuid : '-'}/${m.normalMap ? m.normalMap.uuid : '-'}`;
+  if (atlasRefusal.length < 4000) atlasRefusal += 'try[' + srcs.map((s) => (s.name || '?') + '/' + (((s.material as any).name) || '?')).join(',') + ']';
+  if (typeof document === 'undefined' || srcs.length < 2) return atlasNo('0');;
+  const key = srcs.map((s0) => {
+    const m: any = s0.material;
+    const f = atlasSpec(m);
+    return `${weldSignature(m, 'atlas')}#${m.map ? m.map.uuid : '-'}/${m.normalMap ? m.normalMap.uuid : '-'}`
+      + `/m${sig4(m.metalness)}r${sig4(m.roughness)}`
+      + `/f${f ? `${sig4(f.f0[0])},${sig4(f.f0[1])},${sig4(f.f0[2])}` : 'x'}`;
   }).join(';');
   const hit = atlasCache.get(key);
   if (hit) return hit;
 
   const albedo: AtlasTile[] = [];
   const normal: AtlasTile[] = [];
-  let anyNormal = false, anyFlat = false, vertexColors = false;
-  for (const s of srcs) {
-    const m: any = s.material;
-    if (!atlasPlain(m)) return null;
+  const f0: [number, number, number][] = [];
+  const ro: number[] = [];
+  const me: number[] = [];
+  let anyNormal = false, vertexColors = false, allStd = true, allPhys = true;
+  for (const s0 of srcs) {
+    const m: any = s0.material;
+    const ex = atlasSpec(m);
+    if (!ex) return atlasNo('1');;
     const a = atlasTile(m.map);
-    if (!a) return null;                                   // an atlas needs an albedo map
-    const uv = s.geometry.attributes.uv;
-    if (!uv) return null;
+    if (!a) return atlasNo('2');;                                   // an atlas needs an albedo map
+    const uv = s0.geometry.attributes.uv;
+    if (!uv) return atlasNo('3');;
     // the source tiles when a UV leaves [0,1]; the atlas clamps. Refuse rather than change it.
     for (let i = 0; i < uv.count; i++) {
       const u = uv.getX(i), v = uv.getY(i);
-      if (!(u >= -0.001 && u <= 1.001 && v >= -0.001 && v <= 1.001)) return null;
+      if (!(u >= -0.001 && u <= 1.001 && v >= -0.001 && v <= 1.001)) return atlasNo('4');;
     }
     albedo.push(a);
     if (m.normalMap) {
       const nn = atlasTile(m.normalMap);
-      if (!nn) return null;
+      if (!nn) return atlasNo('5');;
+      // the normal atlas mirrors the albedo layout (same tile size, same order), so ONE uv0 remap
+      // addresses both maps. Different sizes would need a second UV channel — refuse instead.
+      if (nn.w !== a.w || nn.h !== a.h) return atlasNo('6');;
       normal.push(nn); anyNormal = true;
-    } else anyFlat = true;
-    if (m.vertexColors === true && s.geometry.attributes.color) vertexColors = true;
+    }
+    if (m.vertexColors === true && s0.geometry.attributes.color) vertexColors = true;
+    f0.push(ex.f0);
+    ro.push(Number.isFinite(m.roughness) ? m.roughness : 1);
+    me.push(Number.isFinite(m.metalness) ? m.metalness : 0);
+    if (m.type === 'MeshPhysicalMaterial') allStd = false; else allPhys = false;
   }
-  // a mix of normal-mapped and flat meshes would need a flat (0.5,0.5,1) tile, which is not the
-  // same normal the flat mesh had (three would suddenly perturb it) — leave that group alone
-  if (anyNormal && anyFlat) return null;
+  // a mix of normal-mapped and flat meshes would need a flat (0.5,0.5,1) tile — and 8-bit cannot
+  // write (0,0,1): 128/255*2-1 = +0.0039, a 0.3° tilt three would apply to a mesh that had none.
+  // The signature already separates the two, so a mixed bucket here is a bug, not a case.
+  if (anyNormal && normal.length !== srcs.length) return atlasNo('7');;
 
   const A = packAtlas(albedo, true);
-  if (!A) return null;
+  if (!A) return atlasNo('8');;
   const N = anyNormal ? packAtlas(normal, false) : null;
-  if (anyNormal && !N) return null;
+  if (anyNormal && (!N || N.w !== A.w || N.h !== A.h)) return atlasNo('9');;
+
+  const sameNum = (arr: number[]) => arr.every((v) => Math.abs(v - arr[0]) < 1e-6);
+  const sameF0 = f0.every((f) => Math.abs(f[0] - f0[0][0]) < 1e-6 && Math.abs(f[1] - f0[0][1]) < 1e-6
+    && Math.abs(f[2] - f0[0][2]) < 1e-6);
+  // ONE material can express every mesh here when their constants agree — today's atlas, untouched
+  const plain = sameNum(ro) && sameNum(me) && sameF0 && (allStd || allPhys);
+  // THE GATE. A group whose metalness / roughness / F0 differ needs the per-vertex `uv1` path, and
+  // that path is NOT shipped: the crown-vic wreck welds 13 meshes -> 3 and 5 opaque draw calls ->
+  // 2 (13 780 vertices, +2 tris), and the rendered frame is 93 % identical — but the pair is NOT
+  // pixel-identical: mean |delta| 1.51/255 over the frame, 1.60/255 over the smooth interior
+  // pixels, max 200/255, against a measured determinism floor of 0.0001/255 for the same model
+  // rendered twice. The pass-9 rule is that a material weld ships only when the screenshot says
+  // it is the same picture, so the group keeps today's exact-signature weld until that residual
+  // is explained. Flip PER_VERTEX_ATLAS to true to get the weld back (see docs/PERF-pass13.md).
+  if (!plain && !PER_VERTEX_ATLAS) return atlasNo('pv');
 
   const m0: any = srcs[0].material;
-  const mat = new THREE.MeshStandardMaterial({
+  const common = {
     name: `wreck-atlas:${m0.name || 'wreck'}`,
     map: A.tex,
     normalMap: N ? N.tex : null,
     color: new THREE.Color(1, 1, 1),
-    metalness: m0.metalness,
-    roughness: m0.roughness,
     alphaTest: m0.alphaTest || 0,
     side: m0.side,
     vertexColors,
@@ -881,9 +1013,61 @@ function wreckAtlasFor(srcs: THREE.Mesh[]): WreckAtlas | null {
     opacity: 1,
     depthWrite: true,
     flatShading: m0.flatShading === true,
-  });
-  if (m0.normalScale) mat.normalScale.copy(m0.normalScale);
-  const out: WreckAtlas = { mat, rects: A.rects, w: A.w, h: A.h, vertexColors };
+  };
+  let mat: THREE.Material;
+  let uv1 = false;
+  if (plain) {
+    if (allPhys) {
+      const p = new THREE.MeshPhysicalMaterial({ ...common, metalness: me[0], roughness: ro[0] });
+      // ior / specular are what the physical shader reads for F0; copy the source's own
+      const ior = typeof m0.ior === 'number' && Number.isFinite(m0.ior) ? m0.ior : 1.5;
+      p.ior = ior;
+      p.specularIntensity = 1;
+      if (m0.specularColor) p.specularColor.copy(m0.specularColor);
+      if (m0.normalScale) p.normalScale.copy(m0.normalScale);
+      mat = p;
+    } else {
+      const p = new THREE.MeshStandardMaterial({ ...common, metalness: me[0], roughness: ro[0] });
+      if (m0.normalScale) p.normalScale.copy(m0.normalScale);
+      mat = p;
+    }
+  } else {
+    // The constants differ per mesh: one float texel each on uv1 — G roughness, B metalness
+    // (three's picks), and the F0 factor on a second map (specularColorMap reads .rgb, so it
+    // cannot share the texel with roughness/metalness). The atlas is physical at ior 1.5, whose
+    // pow2(ior) is exactly 0.04, so a MeshStandardMaterial mesh needs the factor 1.0 and the
+    // ior-1.45 crown-vic meshes 0.033736/0.04 = 0.84340 — the F0 they were actually shading with.
+    const n = srcs.length;
+    const omr = new Float32Array(n * 4);
+    const spc = new Float32Array(n * 4);
+    let needSpec = false;
+    for (let i = 0; i < n; i++) {
+      omr[i * 4] = 1; omr[i * 4 + 1] = ro[i]; omr[i * 4 + 2] = me[i]; omr[i * 4 + 3] = 1;
+      const f = f0[i];
+      spc[i * 4] = f[0] / 0.04; spc[i * 4 + 1] = f[1] / 0.04; spc[i * 4 + 2] = f[2] / 0.04;
+      spc[i * 4 + 3] = 1;
+      if (Math.abs(spc[i * 4] - 1) > 1e-6 || Math.abs(spc[i * 4 + 1] - 1) > 1e-6) needSpec = true;
+    }
+    const omrTex = packDataTex(omr, n);
+    if (!omrTex) return atlasNo('10');;
+    const spcTex = needSpec ? packDataTex(spc, n) : null;
+    if (needSpec && !spcTex) return atlasNo('11');;
+    const p = new THREE.MeshPhysicalMaterial({
+      ...common,
+      roughnessMap: omrTex, metalnessMap: omrTex, specularColorMap: spcTex,
+      roughness: 1, metalness: 1,
+    });
+    p.ior = 1.5; p.specularIntensity = 1; p.specularColor = new THREE.Color(1, 1, 1);
+    if (m0.normalScale) p.normalScale.copy(m0.normalScale);
+    mat = p;
+    uv1 = true;
+  }
+
+  const slots: AtlasSlot[] = srcs.map((_s, i) => ({
+    x: A.rects[i].x, y: A.rects[i].y, s: A.rects[i].s,
+    du: uv1 ? (i + 0.5) / srcs.length : 0, dv: 0.5,
+  }));
+  const out: WreckAtlas = { mat, slots, w: A.w, h: A.h, vertexColors, uv1 };
   atlasCache.set(key, out);
   atlasCount++;
   return out;
@@ -895,11 +1079,33 @@ function wreckAtlasFor(srcs: THREE.Mesh[]): WreckAtlas | null {
  */
 export function mergeWreck(inner: THREE.Object3D): number {
   if (!inner) return 0;
+  atlasRefusal = '';
   inner.updateMatrixWorld(true);
   const inv = new THREE.Matrix4();
   try { inv.copy(inner.matrixWorld).invert(); } catch { return 0; }
 
   // ---- collect the weldable meshes (the bail rules are the pass-9 ones, unchanged) ----
+  const weldable = weldableIn(inner);
+  if (!weldable) return 0;
+
+  const made = new Set<THREE.Mesh>();
+  // pass 1 — the exact-signature weld (pass 9): same shader inputs INCLUDING the texture objects
+  const removed = weldGroups(inner, inv, made, weldable, 'exact');
+  // pass 2 — the atlas weld: same shader inputs EXCEPT the textures, which get packed into one
+  // atlas — over EVERY mesh still standing, the pass-1 output included. That is the whole point:
+  // an exact weld turns 4 wheels into ONE mesh whose material is still shared with... nothing
+  // else, but which still differs from the body only by which image it samples, and the atlas is
+  // the pass that folds those together. (Crown-vic: pass 1 welds 4 wheels -> 1 and 4 brakes -> 1,
+  // and pass 2 then folds wheel+body into one atlas mesh and interior+roof+brake into another:
+  // 13 meshes -> 3, 5 opaque draw calls -> 2.)
+  const rest = weldableIn(inner);
+  const atlased = rest ? weldGroups(inner, inv, new Set<THREE.Mesh>(), rest, 'atlas') : 0;
+  if (atlased > 0) atlasedWrecks++;
+  return removed + atlased;
+}
+
+/** Every mesh under `inner` the weld may touch, or null when a pass-9 bail rule fires. */
+function weldableIn(inner: THREE.Object3D): THREE.Mesh[] | null {
   const weldable: THREE.Mesh[] = [];
   let bail = false;
   inner.traverse((o: any) => {
@@ -914,16 +1120,7 @@ export function mergeWreck(inner: THREE.Object3D): number {
     if (!g.attributes || !g.attributes.position) { bail = true; return; }
     weldable.push(o as THREE.Mesh);
   });
-  if (bail) return 0;
-
-  const made = new Set<THREE.Mesh>();
-  // pass 1 — the exact-signature weld (pass 9): same shader inputs INCLUDING the texture objects
-  let removed = weldGroups(inner, inv, made, weldable, 'exact');
-  // pass 2 — the atlas weld: same shader inputs EXCEPT the texture objects, packed into one atlas
-  const rest = weldable.filter((m) => !made.has(m) && m.parent !== null);
-  const atlased = weldGroups(inner, inv, made, rest, 'atlas');
-  if (atlased > 0) atlasedWrecks++;
-  return removed + atlased;
+  return bail ? null : weldable;
 }
 
 /** Meshes welded with the runtime atlas (probes; 0 = the atlas weld never ran). */
@@ -981,6 +1178,8 @@ function weldOne(inner: THREE.Object3D, inv: THREE.Matrix4, srcs: THREE.Mesh[],
   // did not (multiplying by white is a no-op, so a mesh that ignored its colour attribute keeps
   // looking exactly as it did).
   const col = atlas && atlas.vertexColors ? new Float32Array(nVert * 3) : null;
+  /** Per-vertex material texel (metalness / roughness / F0) — only when the atlas carries one. */
+  const uv1 = atlas && atlas.uv1 ? new Float32Array(nVert * 2) : null;
   const idx = nVert > 65535 ? new Uint32Array(nIdx) : new Uint16Array(nIdx);
 
   let vo = 0, io = 0, ti = 0;
@@ -992,7 +1191,7 @@ function weldOne(inner: THREE.Object3D, inv: THREE.Matrix4, srcs: THREE.Mesh[],
     const p = g.attributes.position;
     const nn = g.attributes.normal;
     const uu = g.attributes.uv;
-    const tile = atlas ? atlas.rects[ti] : null;
+    const tile = atlas ? atlas.slots[ti] : null;
     const useCol = col && (mesh.material as any).vertexColors === true ? g.attributes.color : null;
     for (let i = 0; i < p.count; i++) {
       const o3 = (vo + i) * 3;
@@ -1014,6 +1213,7 @@ function weldOne(inner: THREE.Object3D, inv: THREE.Matrix4, srcs: THREE.Mesh[],
           uv[o2 + 1] = (tile.y + uu.getY(i) * tile.s) / atlas.h;
         } else { uv[o2] = uu.getX(i); uv[o2 + 1] = uu.getY(i); }
       }
+      if (uv1 && tile) { uv1[o2] = tile.du; uv1[o2 + 1] = tile.dv; }
       if (col) {
         if (useCol) { col[o3] = useCol.getX(i); col[o3 + 1] = useCol.getY(i); col[o3 + 2] = useCol.getZ(i); }
         else { col[o3] = 1; col[o3 + 1] = 1; col[o3 + 2] = 1; }
@@ -1032,6 +1232,7 @@ function weldOne(inner: THREE.Object3D, inv: THREE.Matrix4, srcs: THREE.Mesh[],
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  if (uv1) geo.setAttribute('uv1', new THREE.BufferAttribute(uv1, 2));
   if (col) geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
   geo.computeBoundingBox();
@@ -1053,6 +1254,19 @@ function weldOne(inner: THREE.Object3D, inv: THREE.Matrix4, srcs: THREE.Mesh[],
   // Drop the originals. Their GEOMETRY IS NOT DISPOSED: `model.scene.clone(true)` shares geometry
   // between every wreck built from the same GLB, so disposing here would pull the buffers out
   // from under the other 23 wrecks.
+  //
+  // A source mesh can be the PARENT of another mesh — glTF hierarchies nest them (the crown-vic's
+  // `windows_glass` hangs under `CrownVicBody`) — and `remove()` takes the subtree with it, so a
+  // weld that drops `CrownVicBody` silently deletes the window panes with it (the glass is the
+  // one mesh this pass never welds; measured: 13 meshes → 2 instead of → 3). Re-parent every
+  // surviving child to the dropped mesh's own parent first, keeping its world transform
+  // (`attach()` does that with the matrices mergeWreck has just updated).
+  const dropping = new Set<THREE.Object3D>(srcs);
+  for (const mesh of srcs) {
+    const p = mesh.parent;
+    if (!p) continue;
+    for (const c of mesh.children.slice()) if (!dropping.has(c)) p.attach(c);
+  }
   for (const mesh of srcs) {
     const p = mesh.parent;
     if (p) p.remove(mesh);

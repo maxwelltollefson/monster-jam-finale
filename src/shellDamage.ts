@@ -314,6 +314,16 @@ interface Panel {
   pendingT: number;
   /** s the panel has been hanging. */
   flapT: number;
+  /** The panel's PRISTINE triangle index into the merged intact skin, and the vertex offset it
+   *  occupies there. The skin is a snapshot of the untouched shell, so these stay valid forever:
+   *  the skin drops this range the moment the panel is hit and takes it back on repair. */
+  skinIdx: Uint32Array | null;
+  vbase: number;
+  /** Bumped whenever `hpos` changes (refine, dent, flap, repair), so the quantised vertex ids
+   *  below can be reused — a cut does not move a vertex and must not re-quantise the panel. */
+  hver: number;
+  qid: Int32Array | null;
+  qidVer: number;
 }
 
 interface Debris {
@@ -351,6 +361,19 @@ interface Shell {
   linerMat: THREE.Material | null;
   group: THREE.Group;
   material: THREE.Material;
+  /** THE INTACT SKIN: every undamaged panel's pristine triangles in ONE geometry, drawn by the
+   *  paint and by the BackSide liner (two draws off one geometry). A panel that has never been hit
+   *  is drawn from here — 1 colour + 1 shadow + 1 liner draw for the whole shell instead of the
+   *  8 + 8 + 8 the per-panel meshes cost; a hit panel materialises its own mesh and its triangle
+   *  range comes out of this index. */
+  skin: THREE.BufferGeometry | null;
+  skinMesh: THREE.Mesh | null;
+  skinLiner: THREE.Mesh | null;
+  /** Shadow / render-order flags the skin meshes and every materialised panel mesh copy. */
+  skinCast: boolean;
+  skinReceive: boolean;
+  skinOrder: number;
+  linerOrder: number;
   panels: Panel[];
   debris: Debris[];
   /** Ground plane the debris settles on, tracked from the truck while it is upright. */
@@ -381,6 +404,18 @@ let cur: Shell | null = null;
 /** Why the last attachShell() bailed (diagnostics only — the probes read it). */
 let lastBail = '';
 function bail(why: string): false { lastBail = why; return false; }
+
+/**
+ * PER-TEAR PROFILE (probes only). `__SHELL.prof(true)` starts collecting and `__SHELL.prof()`
+ * reads the ms per phase and clears — the tear path is measured, never guessed. OFF by default,
+ * and while it is off these two helpers cost one falsy test: no `performance.now()` is called.
+ */
+let prof: Record<string, number> | null = null;
+function profT0(): number { return prof ? performance.now() : 0; }
+function profT(name: string, t0: number): void {
+  if (!prof) return;
+  prof[name] = Math.round(((prof[name] || 0) + (performance.now() - t0)) * 10) / 10;
+}
 
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
@@ -648,6 +683,7 @@ function panelise(body: THREE.Object3D, M: THREE.Matrix4, outer: THREE.Mesh): Pa
       centre, centreB: cB, box: pbox, radius, flatAxis: flat, halfThick, seedV,
       hingeAxis, hingePoint, hingeSign,
       dentUndo: [], pendingT: 0, flapT: 0,
+      skinIdx: null, vbase: 0, hver: 0, qid: null, qidVer: -1,
     });
   }
   return panels;
@@ -671,15 +707,43 @@ function edgeKey(a: number, b: number): number {
 function quantIds(hpos: ArrayLike<number>): Int32Array {
   const n = Math.floor(hpos.length / 3);
   const out = new Int32Array(n);
-  const seen = new Map<string, number>();
+  // 0.5 mm buckets in body metres, hashed into an open-addressed table of coordinate TRIPLES. The
+  // Map with a `${x}|${y}|${z}` string key this replaces built one template string per vertex per
+  // call, and a tear quantises the same 12 000-vertex panel three or four times (punch, every cut,
+  // every fray) — that string churn was measurable on its own at 4x CPU throttle.
+  let cap = 16;
+  while (cap < n * 2) cap <<= 1;
+  const mask = cap - 1;
+  const kx = new Int32Array(cap), ky = new Int32Array(cap), kz = new Int32Array(cap);
+  const val = new Int32Array(cap);
+  const used = new Uint8Array(cap);
   let next = 0;
   for (let i = 0; i < n; i++) {
-    // 0.5 mm buckets in body metres
-    const k = `${Math.round(hpos[i * 3] * 2000)}|${Math.round(hpos[i * 3 + 1] * 2000)}|${Math.round(hpos[i * 3 + 2] * 2000)}`;
-    const got = seen.get(k);
-    if (got === undefined) { out[i] = next; seen.set(k, next); next++; } else out[i] = got;
+    const a = Math.round(hpos[i * 3] * 2000);
+    const b = Math.round(hpos[i * 3 + 1] * 2000);
+    const c = Math.round(hpos[i * 3 + 2] * 2000);
+    let h = (Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(c, 83492791)) & mask;
+    for (;;) {
+      if (!used[h]) {
+        used[h] = 1; kx[h] = a; ky[h] = b; kz[h] = c; val[h] = next;
+        out[i] = next; next++;
+        break;
+      }
+      if (kx[h] === a && ky[h] === b && kz[h] === c) { out[i] = val[h]; break; }
+      h = (h + 1) & mask;
+    }
   }
   return out;
+}
+
+/** The panel's quantised vertex ids, computed ONCE per version of `hpos`. */
+function panelQids(p: Panel): Int32Array | null {
+  if (!p.hpos) return null;
+  if (!p.qid || p.qidVer !== p.hver) {
+    p.qid = quantIds(p.hpos);
+    p.qidVer = p.hver;
+  }
+  return p.qid;
 }
 
 /** Deterministic 0..1 hash of a point — the ragged tear and the fray lengths need no rng. */
@@ -717,12 +781,29 @@ function hash01(x: number, y: number, z: number): number {
  */
 function refinePanel(p: Panel, cx: number, cy: number, cz: number, radius: number, targetArea: number): boolean {
   if (!p.pos || !p.nor || !p.hpos || !p.keep || !p.geom) return false;
-  const P = Array.from(p.pos);
-  const N = Array.from(p.nor);
-  const U = p.uv ? Array.from(p.uv) : null;
-  const H = Array.from(p.hpos);
-  let idx = Array.from(p.keep);
+  // GROWABLE TYPED SCRATCH, NOT BOXED ARRAYS. The version this replaces did `Array.from(p.pos)`
+  // (one boxed double per coordinate of the whole panel) and a fresh `number[]` for the index on
+  // every one of up to six rounds, over every triangle of the panel — the whole skin reallocated
+  // several times per tear. Float64 keeps the midpoint arithmetic bit-for-bit what it was (a
+  // midpoint of midpoints is computed from unrounded parents) and the result is narrowed back to
+  // Float32 at the end, exactly where it used to be.
   const r2 = radius * radius;
+  let nv = p.pos.length / 3;
+  let cap = Math.max(64, Math.ceil(nv * 1.8));
+  let P = new Float64Array(cap * 3); P.set(p.pos);
+  let N = new Float64Array(cap * 3); N.set(p.nor);
+  let H = new Float64Array(cap * 3); H.set(p.hpos);
+  let U: Float64Array | null = p.uv ? new Float64Array(cap * 2) : null;
+  if (U && p.uv) U.set(p.uv);
+  const grow = (): void => {
+    cap = Math.ceil(cap * 1.7);
+    const p2 = new Float64Array(cap * 3); p2.set(P.subarray(0, nv * 3)); P = p2;
+    const n2 = new Float64Array(cap * 3); n2.set(N.subarray(0, nv * 3)); N = n2;
+    const h2 = new Float64Array(cap * 3); h2.set(H.subarray(0, nv * 3)); H = h2;
+    if (U) { const u2 = new Float64Array(cap * 2); u2.set(U.subarray(0, nv * 2)); U = u2; }
+  };
+  let inArr: Uint32Array = p.keep;
+  let outArr: Uint32Array = new Uint32Array(Math.max(1024, inArr.length * 4));
   let made = 0;
 
   /** Area in m² of triangle (a, b, c) of the metric array. */
@@ -739,49 +820,59 @@ function refinePanel(p: Panel, cx: number, cy: number, cz: number, radius: numbe
       const k = edgeKey(a, b);
       const got = mids.get(k);
       if (got !== undefined) return got;
-      const v = P.length / 3;
+      if (nv >= cap) grow();
+      const v = nv++;
       for (let j = 0; j < 3; j++) {
-        P.push((P[a * 3 + j] + P[b * 3 + j]) * 0.5);
-        H.push((H[a * 3 + j] + H[b * 3 + j]) * 0.5);
+        P[v * 3 + j] = (P[a * 3 + j] + P[b * 3 + j]) * 0.5;
+        H[v * 3 + j] = (H[a * 3 + j] + H[b * 3 + j]) * 0.5;
       }
       const nx = N[a * 3] + N[b * 3], ny = N[a * 3 + 1] + N[b * 3 + 1], nz = N[a * 3 + 2] + N[b * 3 + 2];
       const l = Math.hypot(nx, ny, nz) || 1;
-      N.push(nx / l, ny / l, nz / l);
-      if (U) U.push((U[a * 2] + U[b * 2]) * 0.5, (U[a * 2 + 1] + U[b * 2 + 1]) * 0.5);
+      N[v * 3] = nx / l; N[v * 3 + 1] = ny / l; N[v * 3 + 2] = nz / l;
+      if (U) { U[v * 2] = (U[a * 2] + U[b * 2]) * 0.5; U[v * 2 + 1] = (U[a * 2 + 1] + U[b * 2 + 1]) * 0.5; }
       mids.set(k, v);
       made++;
       return v;
     };
-    const out: number[] = [];
+    if (outArr.length < inArr.length * 4) outArr = new Uint32Array(inArr.length * 4);
+    let n = 0;
     let any = false;
-    let marked = 0;
-    for (let t = 0; t < idx.length; t += 3) {
-      const a = idx[t], b = idx[t + 1], c = idx[t + 2];
+    for (let t = 0; t < inArr.length; t += 3) {
+      const a = inArr[t], b = inArr[t + 1], c = inArr[t + 2];
       const mx = (H[a * 3] + H[b * 3] + H[c * 3]) / 3 - cx;
       const my = (H[a * 3 + 1] + H[b * 3 + 1] + H[c * 3 + 1]) / 3 - cy;
       const mz = (H[a * 3 + 2] + H[b * 3 + 2] + H[c * 3 + 2]) / 3 - cz;
       if (mx * mx + my * my + mz * mz > r2 || area(a, b, c) <= targetArea) {
-        out.push(a, b, c);
+        outArr[n++] = a; outArr[n++] = b; outArr[n++] = c;
         continue;
       }
       any = true;
-      marked++;
       const ab = mid(a, b), bc = mid(b, c), ca = mid(c, a);
-      out.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca);
+      outArr[n++] = a; outArr[n++] = ab; outArr[n++] = ca;
+      outArr[n++] = ab; outArr[n++] = b; outArr[n++] = bc;
+      outArr[n++] = ca; outArr[n++] = bc; outArr[n++] = c;
+      outArr[n++] = ab; outArr[n++] = bc; outArr[n++] = ca;
     }
-    idx = out;
+    // hand over: what was just written is the next round's input, and the buffer this round read
+    // (never `p.keep` — that one is only ever read) becomes the next output buffer
+    const old = inArr;
+    inArr = outArr.subarray(0, n);
     if (!any) break;
+    outArr = (old === p.keep || old.length < inArr.length * 4)
+      ? new Uint32Array(inArr.length * 4) : old;
   }
   if (!made) return false;
 
-  p.pos = new Float32Array(P);
-  p.nor = new Float32Array(N);
-  p.hpos = new Float32Array(H);
-  if (U) p.uv = new Float32Array(U);
-  p.keep = new Uint32Array(idx);
-  p.full = new Uint32Array(idx);        // nothing is cut yet: the refined skin IS the whole panel
+  p.pos = new Float32Array(P.subarray(0, nv * 3));
+  p.nor = new Float32Array(N.subarray(0, nv * 3));
+  p.hpos = new Float32Array(H.subarray(0, nv * 3));
+  if (U) p.uv = new Float32Array(U.subarray(0, nv * 2));
+  p.keep = new Uint32Array(inArr);
+  p.full = new Uint32Array(inArr);      // nothing is cut yet: the refined skin IS the whole panel
   p.tris = p.keep.length / 3;
   p.cut = 0;
+  p.hver++;                             // the metric array was rebuilt: quantised ids are stale
+  p.qid = null;
   const geom = p.geom;
   geom.setAttribute('position', new THREE.BufferAttribute(p.pos, 3));
   geom.setAttribute('normal', new THREE.BufferAttribute(p.nor, 3));
@@ -823,11 +914,6 @@ function walkWeb(sh: Shell, p: Panel, scale: number, ou: number, ov: number): We
       : out === 1 ? mx[1] * x + mx[5] * y + mx[9] * z + mx[13]
         : mx[2] * x + mx[6] * y + mx[10] * z + mx[14];
   };
-  interface Tri {
-    px: number; py: number; pz: number;
-    nx: number; ny: number; nz: number;
-    u0: number; u1: number; v0: number; v1: number;
-  }
   // the tangent frame comes from the triangle nearest the region centroid
   let baseNx = 0, baseNy = 1, baseNz = 0;
   let nearD = Infinity;
@@ -854,8 +940,21 @@ function walkWeb(sh: Shell, p: Panel, scale: number, ou: number, ov: number): We
   const t2 = new THREE.Vector3().crossVectors(baseN, t1).normalize();
   const c0 = new THREE.Vector3(cx0, cy0, cz0);
 
-  const tris: Tri[] = [];
-  for (let t = 0; t < idx.length / 3; t++) {
+  // FLAT TYPED ARRAYS + A TANGENT-PLANE GRID, not one object per candidate triangle scored on
+  // every walk step. A roof refined in the 1.35 m ball is ~3 200 candidate triangles and a web is
+  // 10 rays + forks over ~14 steps: the version this replaces scored 3 200 objects per step
+  // (~600 full scans) and measured 360 ms of an 815 ms tear at 4x CPU throttle. The grid is filled
+  // in ASCENDING triangle order, so a step's candidate list is the linear scan's candidate list in
+  // the linear scan's order — same scores, same `best`, same web the rng replays.
+  const MARGIN = 0.075;
+  const triN = Math.floor(idx.length / 3);
+  const tAx = new Float64Array(triN), tAy = new Float64Array(triN), tAz = new Float64Array(triN);
+  const tnx = new Float64Array(triN), tny = new Float64Array(triN), tnz = new Float64Array(triN);
+  const tu0 = new Float64Array(triN), tu1 = new Float64Array(triN);
+  const tv0 = new Float64Array(triN), tv1 = new Float64Array(triN);
+  let nTri = 0;
+  let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+  for (let t = 0; t < triN; t++) {
     const a = idx[t * 3], b = idx[t * 3 + 1], c = idx[t * 3 + 2];
     const ax = H(a, 0), ay = H(a, 1), az = H(a, 2);
     const bx = H(b, 0), by = H(b, 1), bz = H(b, 2);
@@ -877,9 +976,45 @@ function walkWeb(sh: Shell, p: Panel, scale: number, ou: number, ov: number): We
       if (u < u0) u0 = u; if (u > u1) u1 = u;
       if (v < v0) v0 = v; if (v > v1) v1 = v;
     }
-    tris.push({ px: ax, py: ay, pz: az, nx: fx / l, ny: fy / l, nz: fz / l, u0, u1, v0, v1 });
+    const ti = nTri++;
+    tAx[ti] = ax; tAy[ti] = ay; tAz[ti] = az;
+    tnx[ti] = fx / l; tny[ti] = fy / l; tnz[ti] = fz / l;
+    tu0[ti] = u0; tu1[ti] = u1; tv0[ti] = v0; tv1[ti] = v1;
+    if (u0 - MARGIN < minU) minU = u0 - MARGIN;
+    if (u1 + MARGIN > maxU) maxU = u1 + MARGIN;
+    if (v0 - MARGIN < minV) minV = v0 - MARGIN;
+    if (v1 + MARGIN > maxV) maxV = v1 + MARGIN;
   }
-  if (!tris.length) return null;
+  if (!nTri) return null;
+  // CSR cell lists over the M-expanded boxes: a triangle goes in every cell its expanded box
+  // touches, so any point with `gap <= M` to it finds it in the point's own cell.
+  const cell = 0.28;
+  const gw = Math.max(1, Math.floor((maxU - minU) / cell) + 1);
+  const gh = Math.max(1, Math.floor((maxV - minV) / cell) + 1);
+  const nCell = gw * gh;
+  const starts = new Int32Array(nCell + 1);
+  for (let i = 0; i < nTri; i++) {
+    const i0 = clamp(Math.floor((tu0[i] - MARGIN - minU) / cell), 0, gw - 1);
+    const i1 = clamp(Math.floor((tu1[i] + MARGIN - minU) / cell), 0, gw - 1);
+    const j0 = clamp(Math.floor((tv0[i] - MARGIN - minV) / cell), 0, gh - 1);
+    const j1 = clamp(Math.floor((tv1[i] + MARGIN - minV) / cell), 0, gh - 1);
+    for (let j = j0; j <= j1; j++) for (let ii = i0; ii <= i1; ii++) starts[j * gw + ii + 1]++;
+  }
+  for (let c = 0; c < nCell; c++) starts[c + 1] += starts[c];
+  const items = new Int32Array(starts[nCell]);
+  const fill = new Int32Array(nCell);
+  for (let i = 0; i < nTri; i++) {
+    const i0 = clamp(Math.floor((tu0[i] - MARGIN - minU) / cell), 0, gw - 1);
+    const i1 = clamp(Math.floor((tu1[i] + MARGIN - minU) / cell), 0, gw - 1);
+    const j0 = clamp(Math.floor((tv0[i] - MARGIN - minV) / cell), 0, gh - 1);
+    const j1 = clamp(Math.floor((tv1[i] + MARGIN - minV) / cell), 0, gh - 1);
+    for (let j = j0; j <= j1; j++) {
+      for (let ii = i0; ii <= i1; ii++) {
+        const c = j * gw + ii;
+        items[starts[c] + fill[c]++] = i;
+      }
+    }
+  }
 
   /** The surface point above tangent-plane (u, v) and its normal; false when the panel ends. */
   const surf = (u: number, v: number, out: THREE.Vector3, outN: THREE.Vector3): boolean => {
@@ -893,22 +1028,25 @@ function walkWeb(sh: Shell, p: Panel, scale: number, ou: number, ov: number): We
     // boundary it straddled (measured: 3-5 steps out of 14, and a web that varied 0.15-0.40 m²
     // from one run to the next). A candidate is scored by how far OUTSIDE its box the point is,
     // then by plane distance, so the ray crosses a seam instead of stopping at it.
-    const M = 0.075;
-    for (let i = 0; i < tris.length; i++) {
-      const t = tris[i];
-      const du = u < t.u0 ? t.u0 - u : u > t.u1 ? u - t.u1 : 0;
-      const dv = v < t.v0 ? t.v0 - v : v > t.v1 ? v - t.v1 : 0;
+    const ci = Math.floor((u - minU) / cell);
+    const cj = Math.floor((v - minV) / cell);
+    if (ci < 0 || ci >= gw || cj < 0 || cj >= gh) return false;
+    const c = cj * gw + ci;
+    const s0 = starts[c], s1 = starts[c + 1];
+    for (let k = s0; k < s1; k++) {
+      const i = items[k];
+      const du = u < tu0[i] ? tu0[i] - u : u > tu1[i] ? u - tu1[i] : 0;
+      const dv = v < tv0[i] ? tv0[i] - v : v > tv1[i] ? v - tv1[i] : 0;
       const gap = Math.hypot(du, dv);
-      if (gap > M) continue;
-      const d = gap * 4 + Math.abs((qx - t.px) * t.nx + (qy - t.py) * t.ny + (qz - t.pz) * t.nz);
+      if (gap > MARGIN) continue;
+      const d = gap * 4 + Math.abs((qx - tAx[i]) * tnx[i] + (qy - tAy[i]) * tny[i] + (qz - tAz[i]) * tnz[i]);
       if (d < bestD) { bestD = d; best = i; }
     }
     if (best < 0) return false;
-    const t = tris[best];
     out.set(qx, qy, qz);
-    const d = (out.x - t.px) * t.nx + (out.y - t.py) * t.ny + (out.z - t.pz) * t.nz;
-    out.x -= t.nx * d; out.y -= t.ny * d; out.z -= t.nz * d;
-    outN.set(t.nx, t.ny, t.nz);
+    const d = (out.x - tAx[best]) * tnx[best] + (out.y - tAy[best]) * tny[best] + (out.z - tAz[best]) * tnz[best];
+    out.x -= tnx[best] * d; out.y -= tny[best] * d; out.z -= tnz[best] * d;
+    outN.set(tnx[best], tny[best], tnz[best]);
     return true;
   };
 
@@ -989,8 +1127,10 @@ function cutSlits(p: Panel, rays: WebRay[]): Set<number> {
     if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
     if (w > hwMax) hwMax = w;
   }
-  const qid = quantIds(h);
-  const keep: number[] = [];
+  const qid = panelQids(p);
+  if (!qid) return cutEdges;
+  const keep = new Uint32Array(idx.length);
+  let kn = 0;
   let cut = 0;
   for (let t = 0; t < idx.length; t += 3) {
     const a = idx[t], b = idx[t + 1], c = idx[t + 2];
@@ -999,7 +1139,7 @@ function cutSlits(p: Panel, rays: WebRay[]): Set<number> {
     const gz = (h[a * 3 + 2] + h[b * 3 + 2] + h[c * 3 + 2]) / 3;
     if (gx < minX - hwMax || gx > maxX + hwMax || gy < minY - hwMax || gy > maxY + hwMax
       || gz < minZ - hwMax || gz > maxZ + hwMax) {
-      keep.push(a, b, c);
+      keep[kn++] = a; keep[kn++] = b; keep[kn++] = c;
       continue;
     }
     let gone = false;
@@ -1016,10 +1156,10 @@ function cutSlits(p: Panel, rays: WebRay[]): Set<number> {
       cutEdges.add(edgeKey(qid[c], qid[a]));
       continue;
     }
-    keep.push(a, b, c);
+    keep[kn++] = a; keep[kn++] = b; keep[kn++] = c;
   }
   if (!cut) return cutEdges;
-  p.keep = new Uint32Array(keep);
+  p.keep = keep.slice(0, kn);
   p.geom.setIndex(new THREE.BufferAttribute(p.keep, 1));
   p.geom.computeBoundingSphere();
   p.cut = ((p.full ? p.full.length : p.keep.length) - p.keep.length) / 3;
@@ -1046,7 +1186,8 @@ function cutSlits(p: Panel, rays: WebRay[]): Set<number> {
 function frayTornEdge(sh: Shell, p: Panel, cutEdges: Set<number>, height: number): THREE.BufferGeometry | null {
   if (!p.keep || !p.pos || !p.hpos || !cutEdges.size) return null;
   const pos = p.pos, h = p.hpos, idx = p.keep;
-  const qid = quantIds(h);
+  const qid = panelQids(p);
+  if (!qid) return null;
   const unit = sh.unit > 0 ? sh.unit : 1;
   const hG = height * unit;
   const verts: number[] = [];
@@ -1163,12 +1304,14 @@ function addWeb(sh: Shell, p: Panel): void {
   // the webs after the first bite OUTSIDE the hole (0.45-0.65 m from the centre): starting one
   // inside it shredded the hole into a thicket of spikes the vision pass could not see through
   const off = p.webs === 0 ? 0 : 0.46 + rand01(sh) * 0.19;
+  let tw = profT0();
   const rays = walkWeb(sh, p, scale, Math.cos(ang) * off, Math.sin(ang) * off);
+  profT('walk', tw);
   p.webs++;
   if (!rays) return;
-  const cutEdges = cutSlits(p, rays);
-  if (p.stage <= 1) peelFlaps(sh, p, rays);
-  addFray(p, frayTornEdge(sh, p, cutEdges, SHELL.crackCurl));
+  tw = profT0(); const cutEdges = cutSlits(p, rays); profT('cut', tw);
+  tw = profT0(); if (p.stage <= 1) peelFlaps(sh, p, rays); profT('peel', tw);
+  tw = profT0(); addFray(p, frayTornEdge(sh, p, cutEdges, SHELL.crackCurl)); profT('frayW', tw);
 }
 
 /** Append one web's vertices to the panel's fray mesh (a web is a few hundred triangles). */
@@ -1219,35 +1362,49 @@ function undoRecord(p: Panel, vi: number, saved: Set<number>): void {
 
 /** Rebuild the normals of `touched` from the triangles around them — only those, so the rest of
  *  the panel keeps the normals the GLB was authored with. */
+/** Reusable accumulators for rebuildNormalsAt: a stamp array instead of a Set, a flat sum array
+ *  instead of a Map of [x, y, z] triples — the version this replaces allocated one 3-element array
+ *  per touched vertex and hashed a Set for every corner of every triangle on the panel. */
+let nrmSum = new Float64Array(0);
+let nrmStamp = new Int32Array(0);
+let nrmGen = 0;
+
 function rebuildNormalsAt(p: Panel, touched: number[]): void {
   const pos = p.pos, nor = p.nor, geom = p.geom;
   if (!pos || !nor || !geom || !touched.length) return;
-  const set = new Set<number>(touched);
+  const V = Math.floor(pos.length / 3);
+  if (nrmSum.length < V * 3) {
+    nrmSum = new Float64Array(V * 3);
+    nrmStamp = new Int32Array(V);
+    nrmGen = 0;
+  }
+  if (nrmGen >= 0x7ffffff0) { nrmStamp.fill(0); nrmGen = 0; }
+  const gen = ++nrmGen;
+  for (let i = 0; i < touched.length; i++) nrmStamp[touched[i]] = gen;
   const index = geom.getIndex();
   if (index) {
-    const acc = new Map<number, [number, number, number]>();
     const ia = index.array as any;
     for (let t = 0; t < ia.length; t += 3) {
       const a = ia[t], b = ia[t + 1], c = ia[t + 2];
-      if (!set.has(a) && !set.has(b) && !set.has(c)) continue;
+      const ta = nrmStamp[a] === gen, tb = nrmStamp[b] === gen, tc = nrmStamp[c] === gen;
+      if (!ta && !tb && !tc) continue;
       const ax = pos[a * 3], ay = pos[a * 3 + 1], az = pos[a * 3 + 2];
       const bx = pos[b * 3], by = pos[b * 3 + 1], bz = pos[b * 3 + 2];
       const cx = pos[c * 3], cy = pos[c * 3 + 1], cz = pos[c * 3 + 2];
       const e1x = bx - ax, e1y = by - ay, e1z = bz - az;
       const e2x = cx - ax, e2y = cy - ay, e2z = cz - az;
       const fx = e1y * e2z - e1z * e2y, fy = e1z * e2x - e1x * e2z, fz = e1x * e2y - e1y * e2x;
-      for (let j = 0; j < 3; j++) {
-        const vi = j === 0 ? a : j === 1 ? b : c;
-        if (!set.has(vi)) continue;
-        const cur = acc.get(vi);
-        if (cur) { cur[0] += fx; cur[1] += fy; cur[2] += fz; }
-        else acc.set(vi, [fx, fy, fz]);
-      }
+      if (ta) { nrmSum[a * 3] += fx; nrmSum[a * 3 + 1] += fy; nrmSum[a * 3 + 2] += fz; }
+      if (tb) { nrmSum[b * 3] += fx; nrmSum[b * 3 + 1] += fy; nrmSum[b * 3 + 2] += fz; }
+      if (tc) { nrmSum[c * 3] += fx; nrmSum[c * 3 + 1] += fy; nrmSum[c * 3 + 2] += fz; }
     }
-    for (const [vi, n] of acc) {
-      const len = Math.hypot(n[0], n[1], n[2]);
+    for (let i = 0; i < touched.length; i++) {
+      const vi = touched[i];
+      const x = nrmSum[vi * 3], y = nrmSum[vi * 3 + 1], z = nrmSum[vi * 3 + 2];
+      nrmSum[vi * 3] = 0; nrmSum[vi * 3 + 1] = 0; nrmSum[vi * 3 + 2] = 0;
+      const len = Math.hypot(x, y, z);
       if (len < 1e-9) continue;
-      nor[vi * 3] = n[0] / len; nor[vi * 3 + 1] = n[1] / len; nor[vi * 3 + 2] = n[2] / len;
+      nor[vi * 3] = x / len; nor[vi * 3 + 1] = y / len; nor[vi * 3 + 2] = z / len;
     }
   }
   const geomPos = geom.getAttribute('position') as THREE.BufferAttribute;
@@ -1297,7 +1454,7 @@ function dentPanel(sh: Shell, p: Panel, radius: number, depth: number): boolean 
     touched.push(vi);
   }
   if (!touched.length) return false;
-
+  p.hver++;                       // the metric array moved: quantised vertex ids are stale
   rebuildNormalsAt(p, touched);
   return true;
 }
@@ -1353,6 +1510,7 @@ function peelFlap(sh: Shell, p: Panel, at: THREE.Vector3, hinge: THREE.Vector3,
     touched.push(vi);
   }
   if (!touched.length) return false;
+  p.hver++;                       // the metric array moved: quantised vertex ids are stale
   rebuildNormalsAt(p, touched);
   return true;
 }
@@ -1397,25 +1555,44 @@ function punchHole(sh: Shell, p: Panel, minArea: number, startR: number): Set<nu
   const h = p.hpos;
   const idx = p.keep;
   const cxB = p.centreB;
-  const qid = quantIds(h);
+  const qid = panelQids(p);
+  if (!qid) return none;
   let r0 = Math.max(0.10, Math.min(startR, p.radius * 0.9));
-  let keep: number[] = [];
+  // THE GROWTH ROUNDS RE-WALK THE WHOLE PANEL, so what does not depend on r0 is computed ONCE.
+  // The version this replaces recomputed the centroid AND a `Math.sin` hash for every one of a
+  // 12 000-triangle panel on each of up to six passes just to cut three hundred of them; the
+  // centroid distance and the ragged factor are fixed, so they live in two typed arrays here and a
+  // pass only does two array reads per triangle.
+  const nT = Math.floor(idx.length / 3);
+  const dist2 = new Float64Array(nT);
+  const rag = new Float64Array(nT);
+  for (let t = 0; t < nT; t++) {
+    const a = idx[t * 3], b = idx[t * 3 + 1], c = idx[t * 3 + 2];
+    const gx = (h[a * 3] + h[b * 3] + h[c * 3]) / 3;
+    const gy = (h[a * 3 + 1] + h[b * 3 + 1] + h[c * 3 + 1]) / 3;
+    const gz = (h[a * 3 + 2] + h[b * 3 + 2] + h[c * 3 + 2]) / 3;
+    dist2[t] = (gx - cxB.x) ** 2 + (gy - cxB.y) ** 2 + (gz - cxB.z) ** 2;
+    // hashed ragged radius, so the hole is a tear and not a circle
+    rag[t] = 1 + SHELL.holeRagged * (hash01(gx, gy, gz) - 0.5);
+  }
+  const keep = new Uint32Array(idx.length);
   let edges = none;
   let cut = 0;
+  let kn = 0;
   let lastArea = 0;
   for (let pass = 0; pass < 6; pass++) {
-    keep = [];
     edges = new Set<number>();
     cut = 0;
     let cutArea = 0;
-    for (let t = 0; t < idx.length; t += 3) {
-      const a = idx[t], b = idx[t + 1], c = idx[t + 2];
-      const gx = (h[a * 3] + h[b * 3] + h[c * 3]) / 3;
-      const gy = (h[a * 3 + 1] + h[b * 3 + 1] + h[c * 3 + 1]) / 3;
-      const gz = (h[a * 3 + 2] + h[b * 3 + 2] + h[c * 3 + 2]) / 3;
-      // hashed ragged radius, so the hole is a tear and not a circle
-      const rr = r0 * (1 + SHELL.holeRagged * (hash01(gx, gy, gz) - 0.5));
-      const d2 = (gx - cxB.x) ** 2 + (gy - cxB.y) ** 2 + (gz - cxB.z) ** 2;
+    kn = 0;
+    // no triangle further out than the widest ragged radius can go this pass
+    const reach = r0 * (1 + SHELL.holeRagged * 0.5);
+    const reach2 = reach * reach;
+    for (let t = 0; t < nT; t++) {
+      const a = idx[t * 3], b = idx[t * 3 + 1], c = idx[t * 3 + 2];
+      const d2 = dist2[t];
+      if (d2 > reach2) { keep[kn++] = a; keep[kn++] = b; keep[kn++] = c; continue; }
+      const rr = r0 * rag[t];
       if (d2 < rr * rr) {
         cut++;
         cutArea += triAreaH(h, a, b, c);
@@ -1425,14 +1602,14 @@ function punchHole(sh: Shell, p: Panel, minArea: number, startR: number): Set<nu
         edges.add(edgeKey(qid[c], qid[a]));
         continue;
       }
-      keep.push(a, b, c);
+      keep[kn++] = a; keep[kn++] = b; keep[kn++] = c;
     }
     lastArea = cutArea;
     if (cutArea >= minArea || r0 >= 0.95) break;
     r0 *= 1.30;
   }
-  if (cut === 0 || keep.length === 0) return none;
-  p.keep = new Uint32Array(keep);
+  if (cut === 0 || kn === 0) return none;
+  p.keep = keep.slice(0, kn);
   p.geom.setIndex(new THREE.BufferAttribute(p.keep, 1));
   p.geom.computeBoundingSphere();
   p.cut = ((p.full ? p.full.length : p.keep.length) - p.keep.length) / 3;
@@ -1468,25 +1645,30 @@ function startHinge(sh: Shell, p: Panel): void {
 function setStage(sh: Shell, p: Panel, stage: number): void {
   while (p.stage < stage) {
     p.stage++;
+    let tp = 0;
     if (p.stage === 1) {
       // CRACKED. The skin is refined first (a roof is 26 triangles of 15-250 cm around the impact
       // site — measured — so there is nothing to cut or buckle until it is), then buckled, then
       // the web is CUT through it and the tear frayed.
+      ensurePanelMesh(sh, p);      // its own mesh from here on; the skin drops its triangles
+      tp = profT0();
       refinePanel(p, p.centreB.x, p.centreB.y, p.centreB.z, SHELL.refineRadius, SHELL.refineArea);
-      dentPanel(sh, p, SHELL.dentRadius, SHELL.dentDepth);
+      profT('refine', tp);
+      tp = profT0(); dentPanel(sh, p, SHELL.dentRadius, SHELL.dentDepth); profT('dent', tp);
       // a small ragged puncture at the impact point, then the web radiating out of it
-      const pe = punchHole(sh, p, SHELL.crackPunchArea, SHELL.crackPunchRadius);
-      addFray(p, frayTornEdge(sh, p, pe, SHELL.holeCurl * 0.7));
-      addWeb(sh, p);
+      tp = profT0(); const pe = punchHole(sh, p, SHELL.crackPunchArea, SHELL.crackPunchRadius); profT('punch', tp);
+      tp = profT0(); addFray(p, frayTornEdge(sh, p, pe, SHELL.holeCurl * 0.7)); profT('fray', tp);
+      tp = profT0(); addWeb(sh, p); profT('web', tp);
     } else if (p.stage === 2) {
       // HOLED: the buckle deepens, the puncture is torn out to a real hole and its rim frays,
       // then two more webs bite around it
-      dentPanel(sh, p, SHELL.dentRadius * 1.35, SHELL.dentDepth * 0.8);
+      tp = profT0(); dentPanel(sh, p, SHELL.dentRadius * 1.35, SHELL.dentDepth * 0.8); profT('dent', tp);
+      tp = profT0();
       const edges = punchHole(sh, p, SHELL.holeMinArea,
         Math.max(0.20, Math.min(SHELL.holeRadius, p.radius * 0.9)));
-      addFray(p, frayTornEdge(sh, p, edges, SHELL.holeCurl));
-      addWeb(sh, p);
-      addWeb(sh, p);
+      profT('punch', tp);
+      tp = profT0(); addFray(p, frayTornEdge(sh, p, edges, SHELL.holeCurl)); profT('fray', tp);
+      tp = profT0(); addWeb(sh, p); addWeb(sh, p); profT('web', tp);
     } else if (p.stage === 3) startHinge(sh, p);
     else if (p.stage === 4) detachPanel(sh, p);
   }
@@ -1769,6 +1951,91 @@ function layFlat(d: Debris, dt: number, rate: number): void {
  * singleton at the player's truck again (src/racing.ts does that every race) does NOT wipe the
  * damage. A DIFFERENT body replaces the old shell — a truck swap starts intact.
  */
+/**
+ * Materialise ONE panel's own mesh (and its inside face) the first time it is hit.
+ *
+ * An intact panel is drawn by the merged skin; a panel whose wear has moved it off `intact` is
+ * drawn from its OWN geometry from here on — refine, slits, the punched hole, the buckle, the hinge
+ * and the tear-off all write to that geometry and to no one else's — and its triangle range comes
+ * out of the skin's index in the same call, so the skin never draws over a hole.
+ */
+function ensurePanelMesh(sh: Shell, p: Panel): void {
+  if (p.mesh || !p.geom || !sh.group) return;
+  const mesh = new THREE.Mesh(p.geom, sh.material);
+  mesh.name = `shellPanel:${p.id}`;
+  mesh.castShadow = sh.skinCast;
+  mesh.receiveShadow = sh.skinReceive;
+  mesh.renderOrder = sh.skinOrder;
+  mesh.matrixAutoUpdate = false;
+  mesh.matrix.identity();
+  mesh.frustumCulled = true;
+  sh.group.add(mesh);
+  p.mesh = mesh;
+  if (sh.linerMat) {
+    const face = new THREE.Mesh(p.geom, sh.linerMat);
+    face.name = `shellLiner:${p.id}`;
+    // the same triangles as the painted face: a second depth-pass draw would land in exactly the
+    // same texels, so it buys nothing
+    face.castShadow = false;
+    face.receiveShadow = sh.skinReceive;
+    face.renderOrder = sh.linerOrder;
+    face.matrixAutoUpdate = false;
+    face.matrix.identity();
+    face.frustumCulled = true;
+    mesh.add(face);
+    p.liner = face;
+  }
+  refreshSkinIndex(sh);
+}
+
+/** Put an intact panel's own mesh away again (repair): the merged skin draws it from then on.
+ *  The GEOMETRY is kept — refine, cut and dent all write to it, and the next hit reuses it. */
+function dropPanelMesh(sh: Shell, p: Panel): void {
+  if (p.crackMesh) { p.crackMesh.removeFromParent(); p.crackMesh = null; }
+  if (p.liner) { p.liner.removeFromParent(); p.liner = null; }
+  const mesh = p.mesh;
+  if (mesh) {
+    mesh.removeFromParent();
+    mesh.matrixAutoUpdate = false;
+    mesh.matrix.identity();
+    mesh.matrixWorldNeedsUpdate = true;
+    mesh.position.set(0, 0, 0);
+    mesh.quaternion.identity();
+    mesh.scale.set(1, 1, 1);
+    mesh.visible = true;
+    p.mesh = null;
+  }
+  refreshSkinIndex(sh);
+}
+
+/**
+ * Rewrite the intact skin's index from the panels that are still intact.
+ *
+ * The panels partition the shell, so the skin's index is their pristine index arrays one after
+ * another, each offset by that panel's vertex base — and the skin's vertex arrays are a snapshot
+ * that never moves, so this touches the index alone: a few tens of thousands of integer moves once
+ * per panel damaged, and the GPU upload is the written prefix only (`addUpdateRange`).
+ */
+function refreshSkinIndex(sh: Shell): void {
+  const g = sh.skin;
+  if (!g) return;
+  const attr = g.getIndex();
+  if (!attr) return;
+  const ia = attr.array as Uint32Array;
+  let o = 0;
+  for (let i = 0; i < sh.panels.length; i++) {
+    const p = sh.panels[i];
+    if (p.stage > 0 || !p.skinIdx) continue;
+    const f = p.skinIdx;
+    const vb = p.vbase;
+    for (let k = 0; k < f.length; k++) ia[o++] = f[k] + vb;
+  }
+  attr.clearUpdateRanges();
+  attr.addUpdateRange(0, o);
+  attr.needsUpdate = true;
+  g.setDrawRange(0, o);
+}
+
 export function attachShell(body: THREE.Object3D, root?: THREE.Object3D | null): boolean {
   if (!body) return false;
   if (cur && cur.body === body) {
@@ -1799,21 +2066,58 @@ export function attachShell(body: THREE.Object3D, root?: THREE.Object3D | null):
   group.matrixAutoUpdate = false;
   parent.add(group);
 
+  // ---- ONE INTACT SKIN ---------------------------------------------------------------------
+  // THE DRAW-CALL BLOCK THIS REMOVES: eight panel meshes + eight per-panel inside faces = 16
+  // colour + 8 shadow draws, the largest single block of the truck's draw calls. Every triangle of
+  // the shell belongs to exactly one panel, so the panels that are still INTACT are drawn instead
+  // from ONE geometry holding all eight panels' pristine triangles: `position`, `normal` and `uv`
+  // are a snapshot of the untouched shell and never change, and the index is the panels' own
+  // pristine index arrays laid end to end (refreshSkinIndex). Two meshes draw it — the paint and
+  // the BackSide liner — so an intact shell is 1 colour + 1 shadow + 1 liner draw.
+  //
+  // A panel that has been hit gets its own mesh (ensurePanelMesh) and its triangle range is dropped
+  // from the skin's index in the same breath, so the skin never draws a hole. Same triangles, same
+  // material, same vertex data as the per-panel meshes: pixel identical by construction, and the
+  // damage path (refine, buckle, cut, hole, hinge, tear-off) is untouched.
+  let vTot = 0;
+  for (const p of panels) { p.vbase = vTot; vTot += p.pos ? p.pos.length / 3 : 0; }
+  const sp = new Float32Array(vTot * 3);
+  const sn = new Float32Array(vTot * 3);
+  let su: Float32Array | null = null;
+  let tTot = 0;
   for (const p of panels) {
-    if (!p.geom) continue;
-    const mesh = new THREE.Mesh(p.geom, outer.material as THREE.Material);
-    mesh.name = `shellPanel:${p.id}`;
-    mesh.castShadow = outer.castShadow;
-    mesh.receiveShadow = outer.receiveShadow;
-    mesh.renderOrder = outer.renderOrder;
-    mesh.matrixAutoUpdate = false;
-    mesh.matrix.identity();
-    mesh.frustumCulled = true;
-    group.add(mesh);
-    p.mesh = mesh;
+    if (!p.pos || !p.nor) continue;
+    sp.set(p.pos, p.vbase * 3);
+    sn.set(p.nor, p.vbase * 3);
+    if (p.uv) {
+      if (!su) su = new Float32Array(vTot * 2);
+      su.set(p.uv, p.vbase * 2);
+    }
+    p.skinIdx = p.full ? new Uint32Array(p.full) : new Uint32Array(0);
+    tTot += p.skinIdx.length;
   }
+  const skin = new THREE.BufferGeometry();
+  skin.setAttribute('position', new THREE.BufferAttribute(sp, 3));
+  skin.setAttribute('normal', new THREE.BufferAttribute(sn, 3));
+  if (su) skin.setAttribute('uv', new THREE.BufferAttribute(su, 2));
+  skin.setIndex(new THREE.BufferAttribute(new Uint32Array(tTot), 1));
+  skin.computeBoundingSphere();
+  skin.computeBoundingBox();
+  const skinMesh = new THREE.Mesh(skin, outer.material as THREE.Material);
+  skinMesh.name = 'shellSkin:paint';
+  skinMesh.castShadow = outer.castShadow;
+  skinMesh.receiveShadow = outer.receiveShadow;
+  skinMesh.renderOrder = outer.renderOrder;
+  skinMesh.matrixAutoUpdate = false;
+  skinMesh.matrix.identity();
+  skinMesh.frustumCulled = true;
+  group.add(skinMesh);
+  let skinLiner: THREE.Mesh | null = null;
 
   // ---- the inside face of every panel ------------------------------------------------
+  // PASS 14: the INTACT shell's inside face is one draw on the merged skin (the same geometry as
+  // the paint, BackSide — see the skin build above); a panel that has been hit still draws its own
+  // inside face off its own geometry, which is what this block's reasoning is about.
   // THE BUG THIS FIXES: a torn-off panel was only a hole from OUTSIDE. The body carries a second
   // surface — the fibreglass liner, coincident with the paint and facing the other way — and it
   // was never touched, so a camera inside the body cavity saw an opaque sheet across the opening
@@ -1834,21 +2138,22 @@ export function attachShell(body: THREE.Object3D, root?: THREE.Object3D | null):
     linerMat = (inner.material as THREE.Material).clone();
     (linerMat as any).side = THREE.BackSide;
     (linerMat as any).name = `${(inner.material as any).name || 'liner'}:panel`;
-    for (const p of panels) {
-      if (!p.geom || !p.mesh) continue;
-      const face = new THREE.Mesh(p.geom, linerMat);
-      face.name = `shellLiner:${p.id}`;
-      // the same triangles as the painted face: a second depth-pass draw would land in exactly the
-      // same texels, so it buys nothing
-      face.castShadow = false;
-      face.receiveShadow = p.mesh.receiveShadow;
-      face.renderOrder = inner.renderOrder;
-      face.matrixAutoUpdate = false;
-      face.matrix.identity();
-      face.frustumCulled = true;
-      p.mesh.add(face);
-      p.liner = face;
-    }
+    // The inside face of the intact shell: the very same skin geometry drawn from the other side,
+    // so it is ONE draw for all eight panels (it was eight). A triangle is front-facing or
+    // back-facing and never both, so the paint and the liner never cover the same pixel; and a
+    // damaged panel draws its own inside face off its own geometry (ensurePanelMesh), which is what
+    // keeps a hole open from the cab as well as from the stands.
+    skinLiner = new THREE.Mesh(skin, linerMat);
+    skinLiner.name = 'shellSkin:liner';
+    // the same triangles as the painted face: a second depth-pass draw would land in exactly the
+    // same texels, so it buys nothing
+    skinLiner.castShadow = false;
+    skinLiner.receiveShadow = outer.receiveShadow;
+    skinLiner.renderOrder = inner.renderOrder;
+    skinLiner.matrixAutoUpdate = false;
+    skinLiner.matrix.identity();
+    skinLiner.frustumCulled = true;
+    group.add(skinLiner);
   }
 
   // The merged liner comes out of the tree: it is intact everywhere by definition, so leaving it
@@ -1870,7 +2175,10 @@ export function attachShell(body: THREE.Object3D, root?: THREE.Object3D | null):
   cur = {
     body, root: root ?? null, parent, M, Minv: new THREE.Matrix4().copy(M).invert(), unit: 1 / sc.x,
     srcMesh: outer, srcParent: parent, srcLiner, srcLinerParent, linerMat, group,
+    skin, skinMesh, skinLiner,
     material: outer.material as THREE.Material,
+    skinCast: outer.castShadow, skinReceive: outer.receiveShadow,
+    skinOrder: outer.renderOrder, linerOrder: inner ? inner.renderOrder : 0,
     panels, debris: [],
     groundY: 0,
     gs: new Float32Array(SHELL.groundSamples * 3), gsN: 0, gsI: 0, gsX: 1e9, gsZ: 1e9,
@@ -1883,6 +2191,7 @@ export function attachShell(body: THREE.Object3D, root?: THREE.Object3D | null):
     hidden: false,
     buildMs: t0 ? Math.round((performance.now() - t0) * 10) / 10 : 0,
   };
+  refreshSkinIndex(cur);
   return true;
 }
 
@@ -1894,13 +2203,18 @@ function teardown(sh: Shell): void {
     p.crackGeom?.dispose();
     p.crackGeom = null;
     if (p.liner) { p.liner.removeFromParent(); p.liner = null; }
-    if (p.mesh) {
-      p.mesh.removeFromParent();
-      p.geom?.dispose();
-    }
+    if (p.mesh) p.mesh.removeFromParent();
+    p.geom?.dispose();                    // an intact panel has no mesh now — its geometry is still ours
     p.mesh = null;
     p.geom = null;
+    p.skinIdx = null;
   }
+  sh.skinMesh?.removeFromParent();
+  sh.skinLiner?.removeFromParent();
+  sh.skin?.dispose();
+  sh.skin = null;
+  sh.skinMesh = null;
+  sh.skinLiner = null;
   sh.group.removeFromParent();
   // the merged liner goes back first (the panelised inside faces were its stand-in), then the
   // merged outer mesh, so a body that outlives its shell (a garage preview clone, the AI truck, a
@@ -1943,7 +2257,7 @@ export function repairShell(): boolean {
     p.pendingT = 0;
     p.flapT = 0;
     if (p.crackGeom) { p.crackGeom.dispose(); p.crackGeom = null; }
-    if (p.mesh && p.crackMesh) { p.mesh.remove(p.crackMesh); p.crackMesh = null; }
+    dropPanelMesh(sh, p);                 // intact again: the merged skin draws it
     // undo every buckle: the vertices the dents moved go back to the shape the GLB authored
     if (p.dentUndo.length) {
       for (const u of p.dentUndo) {
@@ -1953,6 +2267,7 @@ export function repairShell(): boolean {
         if (p.hpos) { p.hpos[i] = u.hx; p.hpos[i + 1] = u.hy; p.hpos[i + 2] = u.hz; }
       }
       p.dentUndo.length = 0;
+      p.hver++;                           // the metric array moved back: re-quantise
       if (p.geom) {
         p.geom.getAttribute('position').needsUpdate = true;
         p.geom.getAttribute('normal').needsUpdate = true;
@@ -1977,6 +2292,7 @@ export function repairShell(): boolean {
   sh.events.noseHits = 0;
   sh.events.breaks = 0;
   sh.prevVy = 0; sh.prevLat = 0; sh.prevFwd = 0;
+  refreshSkinIndex(sh);
   return true;
 }
 
@@ -2153,6 +2469,9 @@ export function shellState(): ShellState | null {
       cutArea: Math.round(p.cutArea * 10000) / 10000,
     });
   }
+  // the merged skin: paint + its inside face (one draw each, one geometry between them)
+  const skinLive = sh.skinMesh && sh.skinMesh.parent && sh.skinMesh.visible ? 1 : 0;
+  draws += skinLive + (sh.skinLiner && skinLive ? 1 : 0);
   let settled = 0;
   for (const d of sh.debris) if (d.settled) settled++;
   const ud: any = (sh.body as any).userData ?? {};
@@ -2282,5 +2601,19 @@ if (typeof window !== 'undefined') {
     SHELL,
     /** Why the last attach bailed ('' = it did not). */
     bail: () => lastBail,
+    /** The tear RNG: `rng()` reads it, `rng(0x1b873593)` reseeds it so a probe can replay a tear
+     *  and compare the geometry it produced to the last one down to the triangle count. */
+    rng: (v?: number) => {
+      if (!cur) return 0;
+      if (v !== undefined) cur.rng = (v >>> 0) || 1;
+      return cur.rng;
+    },
+    /** Per-tear profile: `prof(true)` starts collecting, `prof()` reads the ms per phase. */
+    prof: (on?: boolean) => {
+      if (on) { prof = {}; return null; }
+      const r = prof;
+      prof = null;
+      return r;
+    },
   };
 }

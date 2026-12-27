@@ -35,6 +35,9 @@ import {
   SPAWN_RIDE_DROP, setTruckStepDt, uprightSpawnPose, truckUpY, upYOfQuat, setPlayerTruck,
 } from './truck';
 import { Inputs, DriveInput } from './inputs';
+// The chassis cage's tube-run radial count on the Low preset is a BUILD-time argument
+// (`ChassisOptions.tubeRadial`, read by src/truck.ts through this module default).
+import { setChassisTubeRadial } from './chassisDetail';
 // The CONTROLS mapping screen is statically imported here, so the pause sheet opens it directly
 // (the same open/close `window.__CONTROLS` exposes) instead of going through a dynamic import.
 import { isControlsOpen, openControls } from './controlSettings';
@@ -1049,6 +1052,15 @@ vec3 mjFinite3( vec3 c ) {
   // The truck is built on the flat top of the central platform (arena.spawn), the same spot
   // resetTruck() returns it to; the hard-coded (0, -14) fallback in truck.ts sat on the south
   // approach slope, where the rear axle hangs down the grade and the truck rolls away on its own.
+  // The cage's tube runs on the Low preset (`detailLod >= 2` = `performance`): 5 radial segments
+  // per tube instead of the authored 8 — the same chromoly tube with a pentagon cross-section,
+  // ~5.5 k fewer triangles on the frame's 16 596 tube triangles (see ChassisOptions.tubeRadial).
+  //
+  // Set ONCE, here, before createTruck(): the radial count is baked into the merged cage
+  // geometry, so a later preset step deliberately does NOT rebuild it (a rebuild would allocate a
+  // geometry, a GL buffer and an upload on the frame of the step — the pass-5/6 rule is that a
+  // preset step allocates nothing). `high` and `balanced` keep the authored 8.
+  setChassisTubeRadial(quality.detailLod >= 2 ? 5 : null);   // null = the authored 8
   const truck = createTruck(scene, ctx, mats, undefined, { spawn: arena.spawn });
   setPlayerTruck(truck);        // the manual gearbox is the PLAYER's: the AI keeps the automatic box
 
@@ -1181,6 +1193,14 @@ vec3 mjFinite3( vec3 c ) {
   const wreckShadowFar: number[] = [];
   /** Set by the preset-change restore below, so a step back to a no-cull preset refills the map. */
   let wreckCullRestored = false;
+  /**
+   * The four batched hub InstancedMeshes (src/truckMerge.ts `batchWheels`), or null until the
+   * Firestone wheel GLB has landed and the batch has been built (~0.5 s after boot).
+   *
+   * Declared HERE rather than next to `syncWheelBatch()` because applyDetailBudget() reads it and
+   * runs at boot, before the frame loop — a `let` at the old site was in its temporal dead zone.
+   */
+  let wheelBatch: WheelBatch | null = null;
 
   /**
    * Kill `material.transmission` on everything in the scene.
@@ -1543,6 +1563,28 @@ vec3 mjFinite3( vec3 c ) {
     for (let i = 0; i < sceneOpt.truckFine.length; i++) {
       const o = sceneOpt.truckFine[i];
       if (o.visible !== !low2) { o.visible = !low2; castChanged = true; }
+    }
+    // ---- the wheel batch: the biggest single block of the shadow depth pass ------------------
+    // Measured on the iPhone proxy (390x844 dpr 2, iPhone UA, `balanced` pinned, chase cam): the
+    // four hub InstancedMeshes are **116 476 of the shadow pass's 152 504 triangles** — 76 % of
+    // the depth pass, in 2 of its 20 draw calls. `wheelShadow` is false on `balanced` and
+    // `performance` and true on `high`, so the desktop keeps the authored casters.
+    //
+    // The restore is EXACT, like the wreck-caster cull above: `authoredCast` holds what each
+    // batch mesh was BUILT with (truckMerge copies `castShadow` off the hub meshes), so a step
+    // back to `high` puts those flags back and `forceShadowUpdate()` refills the depth map
+    // instead of leaving the last wheel-less map on screen. A flag write per mesh — no geometry,
+    // no allocation, nothing rebuilt: a preset step stays free (docs/PERF-pass5.md).
+    const wb = wheelBatch;
+    if (wb && wb.meshes) {
+      const castWheels = quality.wheelShadow;
+      for (let i = 0; i < wb.meshes.length; i++) {
+        const m: any = wb.meshes[i];
+        if (!m) continue;
+        if (!sceneOpt.authoredCast.has(m)) sceneOpt.authoredCast.set(m, m.castShadow === true);
+        const want = castWheels ? sceneOpt.authoredCast.get(m) === true : false;
+        if (m.castShadow !== want) { m.castShadow = want; castChanged = true; }
+      }
     }
     if (castChanged) quality.forceShadowUpdate();
     // terrain mesh LOD: reference swap between the two index buffers built at boot — never a
@@ -3842,7 +3884,9 @@ vec3 mjFinite3( vec3 c ) {
   // one InstancedMesh per wheel material (8 draws each pass) whose four instance matrices are
   // rewritten from the hub transforms every frame. It can only run once the GLB has replaced the
   // procedural tire (an async swap in truck.ts), so it is retried every ~0.5 s until it lands.
-  let wheelBatch: WheelBatch | null = null;
+  // (declared near the top of main(): applyDetailBudget() reads it, and applyDetailBudget runs
+  //  at boot BEFORE this point — a `let` here would be in its temporal dead zone.)
+  wheelBatch = null;
   let wheelProbeFrame = -30;
   function syncWheelBatch(): void {
     if (!wheelBatch) {
