@@ -1,0 +1,214 @@
+{
+ "id": "world-finals-24-racing",
+ "name": "World Finals 24 Racing",
+ "sourceZip": "Monster_Jam_World_Finals_24.zip",
+ "sourceLevel": "Monster_Jam_World_Finals_24",
+ "importedAt": "2026-12-27T15:39:06",
+ "floorElevation": 40.0,
+ "cell": 0.5,
+ "cols": 313,
+ "rows": 154,
+ "bounds": {
+  "minX": -90.0,
+  "maxX": 66.0,
+  "minZ": -34.5,
+  "maxZ": 42.0
+ },
+ "spawn": {
+  "x": -5.0,
+  "y": 1.171,
+  "z": 3.5
+ },
+ "relief": {
+  "min": 0.0,
+  "max": 10.56
+ },
+ "terrainBlock": "levels/Monster_Jam_World_Finals_24/main/MissionGroup/BaseAssets/items.level.json",
+ "squareSize": 0.125,
+ "maxHeight": 255.0,
+ "stadium": {
+  "cx": -12.0,
+  "cz": 3.75,
+  "a": 80.5,
+  "b": 40.75,
+  "n": 16,
+  "margin": 2.5,
+  "kind": "superellipse",
+  "generatedBy": "tools/import_track.py",
+  "note": "the arena builds this track's stadium from this block (src/stadium.ts): a superellipse that encloses the dirt footprint, with `margin` metres of apron between the dirt edge and the inner barrier."
+ },
+ "grid": {
+  "cell": 0.5,
+  "vertexBudget": 60000,
+  "cropSamples": [
+   1320,
+   2571,
+   1704,
+   2319
+  ],
+  "clamped": false
+ },
+ "footprintArea": 10891.5,
+ "counts": {
+  "props": 0,
+  "propModels": 0,
+  "vehicles": 11,
+  "decals": 447,
+  "decalTiles": 11
+ },
+ "report": {
+  "footprint": "1449 of 1485 ground-evidence points (decal nodes + vehicles + props on the floor), densest 8 m cluster",
+  "propsConverted": [],
+  "propsFailed": [],
+  "art": [
+   {
+    "shape": "/levels/monster_jam_world_finals_24/art/assets/flag_usa_anim.dae",
+    "status": "3 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/art/shapes/quarter_mile_display/display_period.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_9.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_1.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_4.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/art/shapes/quarter_mile_display/display_period.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/art/shapes/quarter_mile_display/display_1.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_3.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_1.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_9.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_9.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_5.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_3.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_5.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_4.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_5.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_2.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_9.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_8.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_7.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_0.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/art/shapes/quarter_mile_display/display_period.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/art/shapes/quarter_mile_display/display_period.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_7.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/art/shapes/quarter_mile_display/display_1.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/monster_jam_world_finals_24/art/shapes/DragTree/StageLights.dae",
+    "status": "parked 12.9 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/monster_jam_world_finals_24/art/shapes/DragTree/BM_LightRedPassive.dae",
+    "status": "parked 12.9 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/monster_jam_world_finals_24/art/shapes/DragTree/BM_LightFalseStart_L.dae",
+    "status": "parked 12.9 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/monster_jam_world_finals_24/art/shapes/DragTree/BM_LightFalseStart_R.dae",
+    "status": "parked 12.9 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/monster_jam_world_finals_24/art/shapes/DragTree/BM_LightPreStage_L.dae",
+    "status": "parked 12.9 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/monster_jam_world_finals_24/art/shapes/DragTree/BM_LightPreStage_R.dae",
+    "status": "parked 12.9 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/monster_jam_world_finals_24/art/shapes/DragTree/BM_LightStage_L.dae",
+    "status": "parked 12.9 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/monster_jam_world_finals_24/art/shapes/DragTree/BM_LightStage_R.dae",
+    "status": "parked 12.9 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/monster_jam_world_finals_24/art/shapes/DragTree/BM_LightStart_L.dae",
+    "status": "parked 12.9 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/monster_jam_world_finals_24/art/shapes/DragTree/BM_LightStart_R.dae",
+    "status": "parked 12.9 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/monster_jam_world_finals_24/art/shapes/DragTree/BM_MountainStaging.dae",
+    "status": "parked 12.9 m under the floor (not placed)"
+   }
+  ],
+  "decals": {
+   "ok": true,
+   "error": null
+  }
+ }
+}

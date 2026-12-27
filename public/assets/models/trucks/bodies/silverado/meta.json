@@ -1,0 +1,172 @@
+{
+  "body": {
+    "family": "silverado",
+    "label": "Monster Patrol",
+    "body": "assets/models/trucks/bodies/silverado/body.glb",
+    "baseSkin": "skin_MonsterPatrol1993.png",
+    "skinMats": [
+      "Willman_body_1993ChevySilverado"
+    ],
+    "bodySource": "DAE/Bodies/1993ChevySilverado.dae",
+    "lengthM": 5.18,
+    "tris": 23534,
+    "bytes": 900276,
+    "note": "The Willman pack's 1993 Chevy Silverado - the early-90s OBS pickup, with the Monster Patrol light bar, mirrors and wing as its own material slots. Ten liveries ship for this slot: Monster Patrol 1993/1994/1997 (Shafer, Tom), Taurus 1992/1993/Black and NWO Debut/Spray Paint/World Finals 1. Base = Monster Patrol 1993. Willman chassis: FRONT ENGINE in the pack."
+  },
+  "report": {
+    "family": "silverado",
+    "materials": [
+      {
+        "mat": "Meents8_fiberglass",
+        "base": null
+      },
+      {
+        "mat": "Meents8_lexan",
+        "mode": "glass"
+      },
+      {
+        "mat": "Willman_body_1993ChevySilverado",
+        "mode": "skin",
+        "base": "skin_MonsterPatrol1993.png"
+      },
+      {
+        "mat": "Willman_body_1993ChevySilverado_lightbar_L",
+        "base": null
+      },
+      {
+        "mat": "Willman_body_1993ChevySilverado_lightbar_R",
+        "base": null
+      },
+      {
+        "mat": "Willman_body_1993ChevySilverado_mirror",
+        "base": null
+      },
+      {
+        "mat": "Willman_body_1993ChevySilverado_wing",
+        "base": null
+      },
+      {
+        "mat": "Willman_chassis",
+        "base": null
+      }
+    ],
+    "notes": [],
+    "meshes": 23,
+    "tris_raw": 23534,
+    "size_raw": [
+      2.1804,
+      6.0795,
+      1.9555
+    ],
+    "size_scaled": [
+      1.8578,
+      5.18,
+      1.6661
+    ],
+    "scale": 0.852045,
+    "tris": 23534,
+    "shell_culled": [],
+    "images": [
+      {
+        "name": "skin_MonsterPatrol1993.png",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      }
+    ],
+    "glb": {
+      "tris": 23534,
+      "verts": 19315,
+      "materials": [
+        {
+          "name": "Willman_body_1993ChevySilverado",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": false
+        },
+        {
+          "name": "Willman_body_1993ChevySilverado_lightbar_L",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "Willman_body_1993ChevySilverado_lightbar_R",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "Willman_chassis",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "Willman_body_1993ChevySilverado_mirror",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "Meents8_lexan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "Willman_body_1993ChevySilverado_wing",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "Meents8_fiberglass",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        }
+      ],
+      "images": [
+        {
+          "name": "skin_MonsterPatrol1993",
+          "mime": "image/jpeg",
+          "bytes": 118581
+        }
+      ],
+      "bbox": {
+        "min": [
+          -0.9289,
+          0,
+          -2.59
+        ],
+        "max": [
+          0.9289,
+          1.6661,
+          2.59
+        ]
+      },
+      "bytes": 900276,
+      "binBytes": 877868
+    },
+    "bytes": 900276,
+    "blend": [],
+    "over_budget": {
+      "bytes": false,
+      "tris": false
+    }
+  }
+}

@@ -1,0 +1,3136 @@
+{
+ "frame": "beamng_xyz_zup -> three_xyz_yup: (x, z, -y)",
+ "floorElevation": -0.3273925,
+ "floorSource": "cli --floor",
+ "yawConvention": "Torque rotationMatrix is row-major; row0 = world image of local +X (the long axis of the MJTrackPropPack meshes). yawDeg = degrees(atan2(row0.y, row0.x)) in BeamNG XY, which equals three.js rotation.y under the (x, z, -y) mapping (positive yaw turns +X toward BeamNG +Y = three -Z). Missing/identity matrix -> 0.",
+ "source": {
+  "zip": "RoyalFarmsArena2015.zip",
+  "level": "royalfarmsarena2015",
+  "groupPrefix": "levels/royalfarmsarena2015/main/MissionGroup/"
+ },
+ "propCount": 0,
+ "decalCount": 65,
+ "props": [],
+ "decals": [
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -35.904,
+    1.53,
+    32.6346
+   ],
+   "yawDeg": 0.38,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -35.904,
+     1.53,
+     32.6346
+    ],
+    [
+     -30.3238,
+     1.53,
+     32.5979
+    ]
+   ],
+   "lengthM": 5.58,
+   "renderPriority": null,
+   "id": "025e97ce-1c99-43cd-aae9-99cdf7c56f57",
+   "startEndFade": [
+    15,
+    15
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -33.0609,
+    -0.0012,
+    24.4818
+   ],
+   "yawDeg": -90.0,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -33.0609,
+     -0.0012,
+     24.4818
+    ],
+    [
+     -33.0609,
+     0.1863,
+     25.9621
+    ]
+   ],
+   "lengthM": 1.49,
+   "renderPriority": null,
+   "id": "04758410-fb2e-4ccb-9d5f-4ef8c812d340",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -40.622,
+    2.4988,
+    36.9647
+   ],
+   "yawDeg": 4.09,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -40.622,
+     2.4988,
+     36.9647
+    ],
+    [
+     -37.2528,
+     1.53,
+     36.7241
+    ]
+   ],
+   "lengthM": 3.51,
+   "renderPriority": null,
+   "id": "0a58a912-5ba6-4b03-a500-f37b313bb8a9",
+   "startEndFade": [
+    15,
+    15
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -33.0609,
+    0.1863,
+    51.5295
+   ],
+   "yawDeg": -90.0,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -33.0609,
+     0.1863,
+     51.5295
+    ],
+    [
+     -33.0609,
+     -0.0012,
+     53.2867
+    ]
+   ],
+   "lengthM": 1.77,
+   "renderPriority": null,
+   "id": "0a9ab824-87c3-413e-aaa1-873bd5f54dd7",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "",
+   "decal": "dirtroad_tracks",
+   "pos": [
+    -34.9619,
+    0.1863,
+    49.9634
+   ],
+   "yawDeg": 73.05,
+   "scale": 5.0,
+   "nodes": [
+    [
+     -34.9619,
+     0.1863,
+     49.9634
+    ],
+    [
+     -30.7853,
+     0.1863,
+     49.9987
+    ],
+    [
+     -27.7263,
+     0.1863,
+     49.955
+    ],
+    [
+     -23.9974,
+     0.1863,
+     49.8687
+    ],
+    [
+     -20.3754,
+     0.1863,
+     49.2573
+    ],
+    [
+     -17.4654,
+     0.1863,
+     48.099
+    ],
+    [
+     -14.8363,
+     0.1863,
+     45.9173
+    ],
+    [
+     -13.0563,
+     0.1863,
+     43.7274
+    ],
+    [
+     -11.8739,
+     0.1863,
+     41.2211
+    ],
+    [
+     -11.3478,
+     0.1863,
+     38.6578
+    ],
+    [
+     -11.7014,
+     0.1863,
+     35.7665
+    ],
+    [
+     -13.1806,
+     0.1863,
+     32.9729
+    ],
+    [
+     -15.6338,
+     0.1863,
+     30.6614
+    ],
+    [
+     -19.2314,
+     0.1863,
+     28.8883
+    ],
+    [
+     -22.8229,
+     0.1863,
+     28.0572
+    ],
+    [
+     -28.1998,
+     0.1863,
+     27.7816
+    ]
+   ],
+   "lengthM": 51.92,
+   "renderPriority": null,
+   "id": "0f470053-1b32-48dd-986b-652c5678826f",
+   "textureLength": 15,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -29.4535,
+    0.824,
+    45.7856
+   ],
+   "yawDeg": -43.4,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -29.4535,
+     0.824,
+     45.7856
+    ],
+    [
+     -28.3683,
+     0.1863,
+     46.8118
+    ]
+   ],
+   "lengthM": 1.62,
+   "renderPriority": null,
+   "id": "101bcab9-35c5-4000-aa05-b6b31aea1f72",
+   "startEndFade": [
+    5,
+    5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -36.456,
+    1.2575,
+    32.1446
+   ],
+   "yawDeg": 132.33,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -36.456,
+     1.2575,
+     32.1446
+    ],
+    [
+     -37.7584,
+     0.1863,
+     30.7147
+    ]
+   ],
+   "lengthM": 2.21,
+   "renderPriority": null,
+   "id": "104ac145-5508-47fc-9d3c-02fb4f8fff43",
+   "startEndFade": [
+    4,
+    4
+   ]
+  },
+  {
+   "group": "",
+   "decal": "dirtroad_tracks",
+   "pos": [
+    -36.6666,
+    1.7503,
+    43.292
+   ],
+   "yawDeg": -138.9,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -36.6666,
+     1.7503,
+     43.292
+    ],
+    [
+     -40.6042,
+     0.1863,
+     46.7268
+    ]
+   ],
+   "lengthM": 5.45,
+   "renderPriority": null,
+   "id": "145d6b39-6d1c-426a-8bec-141f4e6b4d23",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -25.6845,
+    2.2044,
+    36.7719
+   ],
+   "yawDeg": -90.53,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -25.6845,
+     2.2044,
+     36.7719
+    ],
+    [
+     -25.6944,
+     2.2175,
+     37.8483
+    ]
+   ],
+   "lengthM": 1.08,
+   "renderPriority": null,
+   "id": "17a7f11e-0f1d-4a76-a09b-d6ab2ca34630",
+   "startEndFade": [
+    4,
+    4
+   ]
+  },
+  {
+   "group": "",
+   "decal": "dirtroad_tracks",
+   "pos": [
+    -28.4848,
+    1.6375,
+    43.715
+   ],
+   "yawDeg": 141.75,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -28.4848,
+     1.6375,
+     43.715
+    ],
+    [
+     -42.8465,
+     0.1863,
+     32.3927
+    ]
+   ],
+   "lengthM": 18.35,
+   "renderPriority": null,
+   "id": "1af437d4-98ed-421e-a299-424e9f42b8df",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -27.6709,
+    1.53,
+    35.9368
+   ],
+   "yawDeg": 129.6,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -27.6709,
+     1.53,
+     35.9368
+    ],
+    [
+     -30.4873,
+     1.53,
+     32.5318
+    ]
+   ],
+   "lengthM": 4.42,
+   "renderPriority": null,
+   "id": "1e3b0c2d-ac19-4169-8cca-083db29923c7",
+   "startEndFade": [
+    15,
+    15
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -25.6845,
+    2.2175,
+    39.9834
+   ],
+   "yawDeg": -90.53,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -25.6845,
+     2.2175,
+     39.9834
+    ],
+    [
+     -25.6944,
+     2.1708,
+     41.0598
+    ]
+   ],
+   "lengthM": 1.08,
+   "renderPriority": null,
+   "id": "21833518-e12a-4b33-b644-b4ce458d5321",
+   "startEndFade": [
+    2,
+    2
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -38.7782,
+    1.1136,
+    34.9127
+   ],
+   "yawDeg": 145.08,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -38.7782,
+     1.1136,
+     34.9127
+    ],
+    [
+     -40.1792,
+     0.1863,
+     33.9345
+    ]
+   ],
+   "lengthM": 1.94,
+   "renderPriority": null,
+   "id": "22f84812-ce4f-4a5b-a1f9-f97a7ba0e04f",
+   "startEndFade": [
+    4,
+    4
+   ]
+  },
+  {
+   "group": "",
+   "decal": "dirtroad_tracks",
+   "pos": [
+    -42.3872,
+    0.1863,
+    49.935
+   ],
+   "yawDeg": 66.82,
+   "scale": 5.0,
+   "nodes": [
+    [
+     -42.3872,
+     0.1863,
+     49.935
+    ],
+    [
+     -32.6936,
+     0.1863,
+     49.924
+    ],
+    [
+     -28.5616,
+     0.1863,
+     49.7806
+    ],
+    [
+     -23.8778,
+     0.1863,
+     49.1313
+    ],
+    [
+     -20.1099,
+     0.1863,
+     47.5708
+    ],
+    [
+     -16.6883,
+     0.1863,
+     44.7931
+    ],
+    [
+     -15.1214,
+     0.1863,
+     42.0659
+    ],
+    [
+     -14.44,
+     0.1863,
+     38.3917
+    ],
+    [
+     -15.2899,
+     0.1863,
+     34.1055
+    ],
+    [
+     -17.8225,
+     0.1863,
+     30.8496
+    ],
+    [
+     -22.7093,
+     0.1863,
+     28.5542
+    ],
+    [
+     -28.4246,
+     0.1863,
+     27.7198
+    ],
+    [
+     -32.7653,
+     0.1863,
+     27.4629
+    ]
+   ],
+   "lengthM": 57.94,
+   "renderPriority": null,
+   "id": "283de604-83d1-45ac-bd32-a2148fef07d0",
+   "textureLength": 15,
+   "startEndFade": [
+    5,
+    5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -40.622,
+    2.4965,
+    40.7565
+   ],
+   "yawDeg": -2.55,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -40.622,
+     2.4965,
+     40.7565
+    ],
+    [
+     -37.8001,
+     1.5323,
+     40.8823
+    ]
+   ],
+   "lengthM": 2.98,
+   "renderPriority": null,
+   "id": "31171ef7-f8e7-4119-bfb7-c9464753855b",
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -25.7625,
+    2.2175,
+    36.9567
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -25.7625,
+     2.2175,
+     36.9567
+    ],
+    [
+     -23.0663,
+     2.2101,
+     36.9567
+    ]
+   ],
+   "lengthM": 2.7,
+   "renderPriority": null,
+   "id": "37969593-f3d9-49e1-a0a1-94cb75d6d03b",
+   "startEndFade": [
+    15,
+    15
+   ]
+  },
+  {
+   "group": "",
+   "decal": "dirtroad_tracks",
+   "pos": [
+    -37.1964,
+    1.53,
+    33.8804
+   ],
+   "yawDeg": -40.89,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -37.1964,
+     1.53,
+     33.8804
+    ],
+    [
+     -23.773,
+     0.1863,
+     45.505
+    ]
+   ],
+   "lengthM": 17.81,
+   "renderPriority": null,
+   "id": "3a75a6c5-458a-4d22-8a62-b61ed1170cd0",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -28.1346,
+    1.53,
+    36.9764
+   ],
+   "yawDeg": 74.67,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -28.1346,
+     1.53,
+     36.9764
+    ],
+    [
+     -27.7798,
+     1.53,
+     35.682
+    ]
+   ],
+   "lengthM": 1.34,
+   "renderPriority": null,
+   "id": "3e2c4eac-0a60-4ca5-badf-0b067987f2de",
+   "startEndFade": [
+    4,
+    4
+   ]
+  },
+  {
+   "group": "",
+   "decal": "dirtroad_tracks",
+   "pos": [
+    -37.0408,
+    1.7631,
+    43.5765
+   ],
+   "yawDeg": 35.96,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -37.0408,
+     1.7631,
+     43.5765
+    ],
+    [
+     -23.5299,
+     0.1863,
+     33.773
+    ]
+   ],
+   "lengthM": 16.77,
+   "renderPriority": null,
+   "id": "3f0ae7c4-5778-4e34-9375-9a7337d82cd2",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -23.231,
+    2.2175,
+    39.9834
+   ],
+   "yawDeg": -90.53,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -23.231,
+     2.2175,
+     39.9834
+    ],
+    [
+     -23.2409,
+     2.1553,
+     41.0598
+    ]
+   ],
+   "lengthM": 1.08,
+   "renderPriority": null,
+   "id": "3f4a6f0c-74ee-4d63-a48f-686868cae7cc",
+   "startEndFade": [
+    5,
+    5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -26.833,
+    0.7717,
+    42.6153
+   ],
+   "yawDeg": -38.1,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -26.833,
+     0.7717,
+     42.6153
+    ],
+    [
+     -25.6334,
+     0.1863,
+     43.556
+    ]
+   ],
+   "lengthM": 1.63,
+   "renderPriority": null,
+   "id": "4701b355-d045-417c-abf3-dd8e9aa80478",
+   "startEndFade": [
+    5,
+    5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -37.7578,
+    0.1863,
+    31.0341
+   ],
+   "yawDeg": -1.1,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -37.7578,
+     0.1863,
+     31.0341
+    ],
+    [
+     -37.4946,
+     0.1863,
+     30.7445
+    ],
+    [
+     -37.1677,
+     0.1863,
+     30.4789
+    ],
+    [
+     -36.7061,
+     0.1863,
+     30.2439
+    ],
+    [
+     -36.1655,
+     0.1863,
+     30.1073
+    ],
+    [
+     -34.7828,
+     0.1863,
+     30.0945
+    ],
+    [
+     -32.2786,
+     0.1863,
+     30.1364
+    ],
+    [
+     -31.1018,
+     0.1863,
+     30.1619
+    ],
+    [
+     -30.2176,
+     0.1863,
+     30.1934
+    ],
+    [
+     -29.7011,
+     0.1875,
+     30.2462
+    ],
+    [
+     -29.2307,
+     0.1863,
+     30.3939
+    ],
+    [
+     -28.7842,
+     0.1863,
+     30.708
+    ],
+    [
+     -28.2863,
+     0.1863,
+     31.216
+    ]
+   ],
+   "lengthM": 10.11,
+   "renderPriority": null,
+   "id": "4cd2d818-c177-4f3d-9fb7-b8f09d3b0ceb",
+   "startEndFade": [
+    15,
+    15
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -42.2947,
+    2.4988,
+    38.3536
+   ],
+   "yawDeg": -90.53,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -42.2947,
+     2.4988,
+     38.3536
+    ],
+    [
+     -42.3046,
+     2.4988,
+     39.4299
+    ]
+   ],
+   "lengthM": 1.08,
+   "renderPriority": null,
+   "id": "4e4d885d-a59f-411d-b6cb-8b6449874474",
+   "startEndFade": [
+    5,
+    5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -32.9839,
+    0.1863,
+    29.1422
+   ],
+   "yawDeg": -90.72,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -32.9839,
+     0.1863,
+     29.1422
+    ],
+    [
+     -33.0609,
+     1.53,
+     35.293
+    ]
+   ],
+   "lengthM": 6.3,
+   "renderPriority": null,
+   "id": "4e54013b-f177-47c4-a241-721ed39c8b58",
+   "startEndFade": [
+    15,
+    15
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -23.5055,
+    2.2175,
+    36.9567
+   ],
+   "yawDeg": 3.71,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -23.5055,
+     2.2175,
+     36.9567
+    ],
+    [
+     -18.3196,
+     0.1949,
+     36.6203
+    ]
+   ],
+   "lengthM": 5.58,
+   "renderPriority": null,
+   "id": "500a49c3-6635-4131-926c-d4c1f40ff7c5",
+   "startEndFade": [
+    15,
+    15
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -29.5403,
+    1.0068,
+    32.1056
+   ],
+   "yawDeg": 44.28,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -29.5403,
+     1.0068,
+     32.1056
+    ],
+    [
+     -28.2992,
+     0.1863,
+     30.8955
+    ]
+   ],
+   "lengthM": 1.92,
+   "renderPriority": null,
+   "id": "52990bd9-646d-4dbe-8c5d-cdb40284f052",
+   "startEndFade": [
+    4,
+    4
+   ]
+  },
+  {
+   "group": "",
+   "decal": "dirtroad_tracks",
+   "pos": [
+    -29.2329,
+    1.53,
+    34.4794
+   ],
+   "yawDeg": 39.79,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -29.2329,
+     1.53,
+     34.4794
+    ],
+    [
+     -25.5667,
+     0.1863,
+     31.4261
+    ]
+   ],
+   "lengthM": 4.96,
+   "renderPriority": null,
+   "id": "5744563c-6e45-46bb-bc3c-89c3f67ece32",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -38.2271,
+    1.53,
+    35.6147
+   ],
+   "yawDeg": 50.85,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -38.2271,
+     1.53,
+     35.6147
+    ],
+    [
+     -35.7166,
+     1.53,
+     32.531
+    ]
+   ],
+   "lengthM": 3.98,
+   "renderPriority": null,
+   "id": "5af85049-234c-4fb5-960e-561078395053",
+   "startEndFade": [
+    15,
+    15
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -36.4937,
+    1.0017,
+    45.8695
+   ],
+   "yawDeg": -138.94,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -36.4937,
+     1.0017,
+     45.8695
+    ],
+    [
+     -37.6775,
+     0.1968,
+     46.9006
+    ]
+   ],
+   "lengthM": 1.76,
+   "renderPriority": null,
+   "id": "5d400a37-da41-440e-965a-fc38796a5cc3",
+   "startEndFade": [
+    5,
+    5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -42.5024,
+    2.4965,
+    40.7565
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -42.5024,
+     2.4965,
+     40.7565
+    ],
+    [
+     -40.2052,
+     2.4965,
+     40.7565
+    ]
+   ],
+   "lengthM": 2.3,
+   "renderPriority": null,
+   "id": "5df17312-bb97-4da5-93dc-f4bdf0998fc8",
+   "startEndFade": [
+    9,
+    9
+   ]
+  },
+  {
+   "group": "",
+   "decal": "dirtroad_tracks",
+   "pos": [
+    -36.8054,
+    1.53,
+    34.2374
+   ],
+   "yawDeg": 140.03,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -36.8054,
+     1.53,
+     34.2374
+    ],
+    [
+     -40.5732,
+     0.1863,
+     31.0796
+    ]
+   ],
+   "lengthM": 5.1,
+   "renderPriority": null,
+   "id": "5e0daa26-aaa2-4203-be69-4bbb21dcdc5d",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -31.7113,
+    1.53,
+    44.8805
+   ],
+   "yawDeg": 48.58,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -31.7113,
+     1.53,
+     44.8805
+    ],
+    [
+     -28.1087,
+     1.53,
+     40.7969
+    ]
+   ],
+   "lengthM": 5.45,
+   "renderPriority": null,
+   "id": "5fd36ee5-5685-48ea-a937-e20974fd9160",
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -23.231,
+    2.2044,
+    36.7719
+   ],
+   "yawDeg": -90.53,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -23.231,
+     2.2044,
+     36.7719
+    ],
+    [
+     -23.2409,
+     2.2175,
+     37.8483
+    ]
+   ],
+   "lengthM": 1.08,
+   "renderPriority": null,
+   "id": "636f25ad-bc00-43dd-881c-0459989b3d73",
+   "startEndFade": [
+    5,
+    5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -31.5164,
+    1.53,
+    44.8054
+   ],
+   "yawDeg": -179.93,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -31.5164,
+     1.53,
+     44.8054
+    ],
+    [
+     -34.4296,
+     1.53,
+     44.809
+    ]
+   ],
+   "lengthM": 2.91,
+   "renderPriority": null,
+   "id": "6c587782-a65c-41f3-ac71-a9f4eebb0095",
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -18.4484,
+    0.2217,
+    36.8733
+   ],
+   "yawDeg": 169.15,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -18.4484,
+     0.2217,
+     36.8733
+    ],
+    [
+     -18.5074,
+     0.1898,
+     36.2683
+    ],
+    [
+     -18.6223,
+     0.1863,
+     35.9274
+    ],
+    [
+     -18.7847,
+     0.1863,
+     35.6512
+    ],
+    [
+     -19.0381,
+     0.1863,
+     35.4083
+    ],
+    [
+     -19.3912,
+     0.1863,
+     35.1798
+    ],
+    [
+     -19.7324,
+     0.1863,
+     35.0257
+    ],
+    [
+     -20.1549,
+     0.1943,
+     34.8935
+    ],
+    [
+     -20.7353,
+     0.1923,
+     34.7636
+    ],
+    [
+     -21.4744,
+     0.1863,
+     34.6476
+    ],
+    [
+     -22.2474,
+     0.1863,
+     34.5683
+    ],
+    [
+     -23.4955,
+     0.2108,
+     34.5133
+    ],
+    [
+     -24.728,
+     0.2443,
+     34.5463
+    ],
+    [
+     -25.4375,
+     0.1863,
+     34.5704
+    ],
+    [
+     -25.9394,
+     0.2234,
+     34.6304
+    ],
+    [
+     -26.3969,
+     0.3262,
+     34.7562
+    ],
+    [
+     -26.7556,
+     0.5303,
+     34.9388
+    ],
+    [
+     -27.1215,
+     0.9991,
+     35.2108
+    ]
+   ],
+   "lengthM": 10.29,
+   "renderPriority": null,
+   "id": "70afce67-ea50-4be5-b232-aed848acd2e7",
+   "startEndFade": [
+    100,
+    30
+   ]
+  },
+  {
+   "group": "",
+   "decal": "dirtroad_tracks",
+   "pos": [
+    -0.4448,
+    -0.0012,
+    24.535
+   ],
+   "yawDeg": -133.74,
+   "scale": 5.0,
+   "nodes": [
+    [
+     -0.4448,
+     -0.0012,
+     24.535
+    ],
+    [
+     -1.3272,
+     0.1863,
+     26.1336
+    ],
+    [
+     -2.1728,
+     0.1863,
+     27.4293
+    ],
+    [
+     -3.4166,
+     0.1863,
+     28.8061
+    ],
+    [
+     -4.9764,
+     0.1863,
+     30.1203
+    ],
+    [
+     -6.605,
+     0.1863,
+     30.9723
+    ]
+   ],
+   "lengthM": 9.12,
+   "renderPriority": null,
+   "id": "747f5ef6-e544-4a51-88fe-36c0e48a0925",
+   "textureLength": 10,
+   "startEndFade": [
+    2,
+    2
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -39.0082,
+    1.0119,
+    42.7404
+   ],
+   "yawDeg": -138.94,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -39.0082,
+     1.0119,
+     42.7404
+    ],
+    [
+     -40.192,
+     0.2137,
+     43.7715
+    ]
+   ],
+   "lengthM": 1.76,
+   "renderPriority": null,
+   "id": "75cc70c7-5966-4e2c-96e8-344aae5da075",
+   "startEndFade": [
+    5,
+    5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "dirtroad_tracks",
+   "pos": [
+    -28.6927,
+    1.3605,
+    33.7757
+   ],
+   "yawDeg": -138.74,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -28.6927,
+     1.3605,
+     33.7757
+    ],
+    [
+     -41.5835,
+     0.1863,
+     45.0853
+    ]
+   ],
+   "lengthM": 17.19,
+   "renderPriority": null,
+   "id": "7668e5bd-97f1-4140-adfa-4db6133733eb",
+   "textureLength": 10,
+   "startEndFade": [
+    2,
+    2
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -47.1542,
+    0.233,
+    36.8556
+   ],
+   "yawDeg": 21.82,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -47.1542,
+     0.233,
+     36.8556
+    ],
+    [
+     -47.1265,
+     0.1949,
+     36.3661
+    ],
+    [
+     -47.0519,
+     0.1863,
+     36.0238
+    ],
+    [
+     -46.9205,
+     0.1863,
+     35.6989
+    ],
+    [
+     -46.687,
+     0.1863,
+     35.3738
+    ],
+    [
+     -46.4031,
+     0.1863,
+     35.0977
+    ],
+    [
+     -46.003,
+     0.1863,
+     34.8388
+    ],
+    [
+     -45.5173,
+     0.1863,
+     34.6351
+    ],
+    [
+     -44.9379,
+     0.1953,
+     34.4812
+    ],
+    [
+     -44.2958,
+     0.2124,
+     34.3859
+    ],
+    [
+     -43.2029,
+     0.1863,
+     34.255
+    ],
+    [
+     -42.0966,
+     0.1863,
+     34.1705
+    ],
+    [
+     -40.9758,
+     0.1863,
+     34.1194
+    ],
+    [
+     -39.9766,
+     0.1863,
+     33.9821
+    ]
+   ],
+   "lengthM": 8.58,
+   "renderPriority": null,
+   "id": "784ec992-f7f0-42ca-be25-6948c992a218",
+   "startEndFade": [
+    100,
+    30
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -32.9839,
+    1.53,
+    42.4719
+   ],
+   "yawDeg": -90.72,
+   "scale": 0.7,
+   "nodes": [
+    [
+     -32.9839,
+     1.53,
+     42.4719
+    ],
+    [
+     -33.0609,
+     0.1863,
+     48.6227
+    ]
+   ],
+   "lengthM": 6.3,
+   "renderPriority": null,
+   "id": "7b4772c4-7d85-4508-a775-d80cc8b943ec",
+   "startEndFade": [
+    15,
+    15
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -34.2164,
+    1.5299,
+    44.9362
+   ],
+   "yawDeg": 132.24,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -34.2164,
+     1.5299,
+     44.9362
+    ],
+    [
+     -34.6828,
+     1.53,
+     44.179
+    ],
+    [
+     -35.2186,
+     1.53,
+     43.3944
+    ],
+    [
+     -35.6167,
+     1.53,
+     42.8665
+    ],
+    [
+     -36.1345,
+     1.53,
+     42.1946
+    ],
+    [
+     -36.6086,
+     1.53,
+     41.6484
+    ],
+    [
+     -37.1251,
+     1.53,
+     41.2171
+    ],
+    [
+     -37.515,
+     1.53,
+     40.9924
+    ],
+    [
+     -37.898,
+     1.5425,
+     40.8815
+    ]
+   ],
+   "lengthM": 5.59,
+   "renderPriority": null,
+   "id": "7b67e8d2-c6bf-466b-9b17-d8f26c127e3c",
+   "startEndFade": [
+    15,
+    15
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -28.2769,
+    1.53,
+    36.756
+   ],
+   "yawDeg": -4.46,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -28.2769,
+     1.53,
+     36.756
+    ],
+    [
+     -25.3608,
+     2.2175,
+     36.9832
+    ]
+   ],
+   "lengthM": 3.0,
+   "renderPriority": null,
+   "id": "8117b97e-2e49-4e9b-b0ff-7433c90afcde",
+   "startEndFade": [
+    15,
+    15
+   ]
+  },
+  {
+   "group": "",
+   "decal": "dirtroad_tracks",
+   "pos": [
+    -49.0168,
+    0.1863,
+    38.8639
+   ],
+   "yawDeg": -0.02,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -49.0168,
+     0.1863,
+     38.8639
+    ],
+    [
+     -17.5093,
+     0.1863,
+     38.8765
+    ]
+   ],
+   "lengthM": 31.51,
+   "renderPriority": null,
+   "id": "850a96db-5089-4ad0-a37d-7279f99a69ad",
+   "textureLength": 15,
+   "startEndFade": [
+    2,
+    2
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -18.4585,
+    0.2219,
+    40.744
+   ],
+   "yawDeg": -159.59,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -18.4585,
+     0.2219,
+     40.744
+    ],
+    [
+     -18.5493,
+     0.2145,
+     41.4285
+    ],
+    [
+     -18.7148,
+     0.191,
+     41.8896
+    ],
+    [
+     -19.0135,
+     0.1863,
+     42.29
+    ],
+    [
+     -19.3806,
+     0.2034,
+     42.573
+    ],
+    [
+     -19.8671,
+     0.2019,
+     42.7742
+    ],
+    [
+     -20.6526,
+     0.1863,
+     42.9443
+    ],
+    [
+     -21.6653,
+     0.2051,
+     43.0445
+    ],
+    [
+     -22.9684,
+     0.1935,
+     43.1211
+    ],
+    [
+     -25.7469,
+     0.1863,
+     43.4558
+    ]
+   ],
+   "lengthM": 8.6,
+   "renderPriority": null,
+   "id": "8b90f418-5e5e-4f9f-b556-f22e2c4dcce3",
+   "startEndFade": [
+    100,
+    30
+   ]
+  },
+  {
+   "group": "",
+   "decal": "dirtroad_tracks",
+   "pos": [
+    -21.5898,
+    0.1863,
+    27.6515
+   ],
+   "yawDeg": -117.89,
+   "scale": 5.0,
+   "nodes": [
+    [
+     -21.5898,
+     0.1863,
+     27.6515
+    ],
+    [
+     -31.8751,
+     0.1863,
+     27.5657
+    ],
+    [
+     -35.863,
+     0.1863,
+     27.641
+    ],
+    [
+     -39.4962,
+     0.1863,
+     27.8547
+    ],
+    [
+     -42.9322,
+     0.1863,
+     28.5379
+    ],
+    [
+     -46.8527,
+     0.1863,
+     30.1248
+    ],
+    [
+     -49.9296,
+     0.1863,
+     33.2701
+    ],
+    [
+     -51.1776,
+     0.1863,
+     37.3446
+    ],
+    [
+     -50.8794,
+     0.1863,
+     41.4224
+    ],
+    [
+     -49.4175,
+     0.1863,
+     44.902
+    ],
+    [
+     -46.3073,
+     0.1863,
+     47.6987
+    ],
+    [
+     -42.5256,
+     0.1863,
+     49.1733
+    ],
+    [
+     -37.9191,
+     0.1863,
+     49.6156
+    ],
+    [
+     -33.2931,
+     0.1863,
+     49.7611
+    ]
+   ],
+   "lengthM": 59.67,
+   "renderPriority": null,
+   "id": "9bc60ce7-6dd5-4e41-83b5-9ff0786bbd42",
+   "textureLength": 15,
+   "startEndFade": [
+    5,
+    5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "dirtroad_tracks",
+   "pos": [
+    -18.2361,
+    0.1863,
+    43.4969
+   ],
+   "yawDeg": 164.24,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -18.2361,
+     0.1863,
+     43.4969
+    ],
+    [
+     -47.3771,
+     0.1863,
+     35.2718
+    ]
+   ],
+   "lengthM": 30.28,
+   "renderPriority": null,
+   "id": "a52d3cc8-05e0-40a4-ad4c-07d2d31c2af6",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -38.2374,
+    1.53,
+    35.3309
+   ],
+   "yawDeg": -63.81,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -38.2374,
+     1.53,
+     35.3309
+    ],
+    [
+     -37.9655,
+     1.53,
+     35.6124
+    ],
+    [
+     -37.717,
+     1.53,
+     35.9177
+    ],
+    [
+     -37.5677,
+     1.53,
+     36.2016
+    ],
+    [
+     -37.4874,
+     1.53,
+     36.5045
+    ],
+    [
+     -37.4487,
+     1.53,
+     36.9344
+    ]
+   ],
+   "lengthM": 1.85,
+   "renderPriority": null,
+   "id": "b3864724-3226-4c41-9641-25e4fe371144",
+   "startEndFade": [
+    9,
+    9
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -23.5055,
+    2.2169,
+    40.7411
+   ],
+   "yawDeg": -2.36,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -23.5055,
+     2.2169,
+     40.7411
+    ],
+    [
+     -18.2808,
+     0.1863,
+     40.9568
+    ]
+   ],
+   "lengthM": 5.61,
+   "renderPriority": null,
+   "id": "b7296151-09d0-44ed-8edc-cd6fa3aab398",
+   "startEndFade": [
+    15,
+    15
+   ]
+  },
+  {
+   "group": "",
+   "decal": "dirtroad_tracks",
+   "pos": [
+    -28.8659,
+    1.78,
+    43.4843
+   ],
+   "yawDeg": -42.52,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -28.8659,
+     1.78,
+     43.4843
+    ],
+    [
+     -25.1433,
+     0.1863,
+     46.8982
+    ]
+   ],
+   "lengthM": 5.3,
+   "renderPriority": null,
+   "id": "badfd406-9573-4ac5-8a09-e05a741025c7",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -47.3876,
+    0.1863,
+    36.6543
+   ],
+   "yawDeg": -3.26,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -47.3876,
+     0.1863,
+     36.6543
+    ],
+    [
+     -42.0842,
+     2.4988,
+     36.9566
+    ]
+   ],
+   "lengthM": 5.79,
+   "renderPriority": null,
+   "id": "bb769064-e5ef-45b8-a3cf-e9a35fc4a909",
+   "startEndFade": [
+    15,
+    15
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -40.3882,
+    2.4988,
+    39.9834
+   ],
+   "yawDeg": -90.53,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -40.3882,
+     2.4988,
+     39.9834
+    ],
+    [
+     -40.398,
+     2.452,
+     41.0598
+    ]
+   ],
+   "lengthM": 1.08,
+   "renderPriority": null,
+   "id": "bef7d50a-1d43-475b-9294-ccddc00e0f98",
+   "startEndFade": [
+    5,
+    5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -40.3882,
+    2.4857,
+    36.7719
+   ],
+   "yawDeg": -90.53,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -40.3882,
+     2.4857,
+     36.7719
+    ],
+    [
+     -40.398,
+     2.4988,
+     37.8483
+    ]
+   ],
+   "lengthM": 1.08,
+   "renderPriority": null,
+   "id": "bff324a6-6145-450f-840e-ba361d0f10d1",
+   "startEndFade": [
+    5,
+    5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -25.6845,
+    2.2175,
+    38.3536
+   ],
+   "yawDeg": -90.53,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -25.6845,
+     2.2175,
+     38.3536
+    ],
+    [
+     -25.6944,
+     2.2175,
+     39.4299
+    ]
+   ],
+   "lengthM": 1.08,
+   "renderPriority": null,
+   "id": "c8e830d9-6c5d-4466-8005-8bded7d7f692",
+   "startEndFade": [
+    5,
+    5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -40.3882,
+    2.4988,
+    38.3536
+   ],
+   "yawDeg": -90.53,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -40.3882,
+     2.4988,
+     38.3536
+    ],
+    [
+     -40.398,
+     2.4988,
+     39.4299
+    ]
+   ],
+   "lengthM": 1.08,
+   "renderPriority": null,
+   "id": "cab9c73b-65d1-4223-982b-226a40503a3a",
+   "startEndFade": [
+    5,
+    5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -28.2736,
+    1.53,
+    40.8737
+   ],
+   "yawDeg": 2.64,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -28.2736,
+     1.53,
+     40.8737
+    ],
+    [
+     -25.3608,
+     2.2171,
+     40.7392
+    ]
+   ],
+   "lengthM": 3.0,
+   "renderPriority": null,
+   "id": "cdc7e1cb-b6df-4dd0-8ef6-5437d5b9adaa",
+   "startEndFade": [
+    15,
+    15
+   ]
+  },
+  {
+   "group": "",
+   "decal": "dirtroad_tracks",
+   "pos": [
+    -18.6808,
+    0.1863,
+    35.2101
+   ],
+   "yawDeg": -165.17,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -18.6808,
+     0.1863,
+     35.2101
+    ],
+    [
+     -47.559,
+     0.1863,
+     42.8587
+    ]
+   ],
+   "lengthM": 29.87,
+   "renderPriority": null,
+   "id": "d0d248e1-004a-4f42-be95-de77569b9cd1",
+   "textureLength": 10,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -42.2947,
+    2.4857,
+    36.7719
+   ],
+   "yawDeg": -90.53,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -42.2947,
+     2.4857,
+     36.7719
+    ],
+    [
+     -42.3046,
+     2.4988,
+     37.8483
+    ]
+   ],
+   "lengthM": 1.08,
+   "renderPriority": null,
+   "id": "d5107be6-6702-436d-a168-1edd66ed3deb",
+   "startEndFade": [
+    5,
+    5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -25.7625,
+    2.2175,
+    40.7357
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -25.7625,
+     2.2175,
+     40.7357
+    ],
+    [
+     -23.0663,
+     2.2112,
+     40.7357
+    ]
+   ],
+   "lengthM": 2.7,
+   "renderPriority": null,
+   "id": "dcd264b7-3e6a-4e5e-bc40-b3abf4f68970",
+   "startEndFade": [
+    15,
+    15
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -42.5024,
+    2.4988,
+    36.9567
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -42.5024,
+     2.4988,
+     36.9567
+    ],
+    [
+     -40.2052,
+     2.4988,
+     36.9567
+    ]
+   ],
+   "lengthM": 2.3,
+   "renderPriority": null,
+   "id": "e825172d-7d49-4e4c-be87-9442a7988c71",
+   "startEndFade": [
+    9,
+    9
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -47.1774,
+    0.1863,
+    40.8024
+   ],
+   "yawDeg": -21.97,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -47.1774,
+     0.1863,
+     40.8024
+    ],
+    [
+     -47.1157,
+     0.1863,
+     41.4812
+    ],
+    [
+     -46.9645,
+     0.1863,
+     41.9237
+    ],
+    [
+     -46.7388,
+     0.1863,
+     42.2489
+    ],
+    [
+     -46.4467,
+     0.1863,
+     42.4907
+    ],
+    [
+     -46.0718,
+     0.1863,
+     42.7083
+    ],
+    [
+     -45.554,
+     0.1888,
+     42.8702
+    ],
+    [
+     -44.8811,
+     0.2094,
+     43.0103
+    ],
+    [
+     -44.0611,
+     0.2268,
+     43.111
+    ],
+    [
+     -42.9751,
+     0.1981,
+     43.175
+    ],
+    [
+     -42.4117,
+     0.1863,
+     43.2272
+    ],
+    [
+     -41.8641,
+     0.1863,
+     43.3032
+    ],
+    [
+     -40.9582,
+     0.1863,
+     43.4753
+    ],
+    [
+     -39.9735,
+     0.2443,
+     43.709
+    ]
+   ],
+   "lengthM": 8.56,
+   "renderPriority": null,
+   "id": "e8fa3fac-325c-44d4-a456-b6d8da0b08de",
+   "startEndFade": [
+    100,
+    30
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -23.231,
+    2.2175,
+    38.3536
+   ],
+   "yawDeg": -90.53,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -23.231,
+     2.2175,
+     38.3536
+    ],
+    [
+     -23.2409,
+     2.2175,
+     39.4299
+    ]
+   ],
+   "lengthM": 1.08,
+   "renderPriority": null,
+   "id": "e95bd9b0-4b52-43a7-a18e-a78a27738f2d",
+   "startEndFade": [
+    5,
+    5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -42.2947,
+    2.4988,
+    39.9834
+   ],
+   "yawDeg": -90.53,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -42.2947,
+     2.4988,
+     39.9834
+    ],
+    [
+     -42.3046,
+     2.4313,
+     41.0598
+    ]
+   ],
+   "lengthM": 1.08,
+   "renderPriority": null,
+   "id": "ed005d98-7239-42ee-a918-e6cdbc8d7b5f",
+   "startEndFade": [
+    5,
+    5
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -28.3031,
+    0.1863,
+    46.5796
+   ],
+   "yawDeg": -179.73,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -28.3031,
+     0.1863,
+     46.5796
+    ],
+    [
+     -28.7091,
+     0.1863,
+     46.9415
+    ],
+    [
+     -29.1312,
+     0.1863,
+     47.1775
+    ],
+    [
+     -29.594,
+     0.1863,
+     47.3307
+    ],
+    [
+     -30.0657,
+     0.1863,
+     47.4155
+    ],
+    [
+     -30.7977,
+     0.1863,
+     47.4868
+    ],
+    [
+     -31.6428,
+     0.1863,
+     47.4887
+    ],
+    [
+     -35.1129,
+     0.1863,
+     47.5345
+    ],
+    [
+     -35.8424,
+     0.1863,
+     47.5255
+    ],
+    [
+     -36.3033,
+     0.1863,
+     47.4674
+    ],
+    [
+     -36.8055,
+     0.1916,
+     47.2841
+    ],
+    [
+     -37.1724,
+     0.1863,
+     47.0392
+    ],
+    [
+     -37.6338,
+     0.2129,
+     46.6242
+    ]
+   ],
+   "lengthM": 9.84,
+   "renderPriority": null,
+   "id": "f5472a75-f147-413e-9967-04ce2d762fbb",
+   "startEndFade": [
+    15,
+    15
+   ]
+  },
+  {
+   "group": "",
+   "decal": "dirtroad_tracks",
+   "pos": [
+    -0.1605,
+    -0.0012,
+    24.5227
+   ],
+   "yawDeg": -107.89,
+   "scale": 5.0,
+   "nodes": [
+    [
+     -0.1605,
+     -0.0012,
+     24.5227
+    ],
+    [
+     -1.1721,
+     0.1863,
+     26.9534
+    ],
+    [
+     -2.2347,
+     0.1863,
+     29.7873
+    ],
+    [
+     -2.9108,
+     0.1863,
+     32.1961
+    ],
+    [
+     -3.327,
+     0.1863,
+     34.3332
+    ]
+   ],
+   "lengthM": 10.35,
+   "renderPriority": null,
+   "id": "f8076455-183e-40bd-9460-3e458ca02b38",
+   "textureLength": 10,
+   "startEndFade": [
+    2,
+    2
+   ]
+  },
+  {
+   "group": "",
+   "decal": "ChaulkLine",
+   "pos": [
+    -47.3876,
+    0.1863,
+    41.0516
+   ],
+   "yawDeg": 3.19,
+   "scale": 0.5,
+   "nodes": [
+    [
+     -47.3876,
+     0.1863,
+     41.0516
+    ],
+    [
+     -42.0762,
+     2.4967,
+     40.7553
+    ]
+   ],
+   "lengthM": 5.8,
+   "renderPriority": null,
+   "id": "f9376c32-158a-4459-ae83-b8d8b795d624",
+   "startEndFade": [
+    15,
+    15
+   ]
+  }
+ ],
+ "decalsOther": [],
+ "decalGroupCounts": {
+  "": 65
+ },
+ "otherTSStatic": [
+  {
+   "group": "",
+   "name": "ind_concretefloor_01",
+   "shape": "levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+   "pos": [
+    -23.8713,
+    26.1336,
+    26.5307
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "ind_concretefloor_01",
+   "shape": "levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+   "pos": [
+    -76.973,
+    26.1336,
+    0.3771
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "ind_concretefloor_01",
+   "shape": "levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+   "pos": [
+    -50.3478,
+    26.1336,
+    0.3771
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "ind_concretefloor_01",
+   "shape": "levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+   "pos": [
+    -50.3478,
+    26.1336,
+    76.6278
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "ind_concretefloor_01",
+   "shape": "levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+   "pos": [
+    2.6974,
+    26.1336,
+    50.4741
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "ind_concretefloor_01",
+   "shape": "levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+   "pos": [
+    -13.4517,
+    13.5961,
+    -13.6289
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    0.5,
+    1.0,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "ind_concretefloor_01",
+   "shape": "levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+   "pos": [
+    -87.0479,
+    26.1336,
+    50.4741
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "ind_concretefloor_01",
+   "shape": "levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+   "pos": [
+    -23.8713,
+    26.1336,
+    0.3771
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "ind_concretefloor_01",
+   "shape": "levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+   "pos": [
+    -76.973,
+    26.1336,
+    76.6278
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "ind_concretefloor_01",
+   "shape": "levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+   "pos": [
+    2.6974,
+    26.1336,
+    76.6278
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "ind_concretefloor_01",
+   "shape": "levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+   "pos": [
+    -87.0479,
+    26.1336,
+    76.6278
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "ind_concretefloor_01",
+   "shape": "levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+   "pos": [
+    -50.3478,
+    26.1336,
+    50.4741
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "ind_concretefloor_01",
+   "shape": "levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+   "pos": [
+    -87.0479,
+    26.1336,
+    0.3771
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "ind_concretefloor_01",
+   "shape": "levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+   "pos": [
+    -23.8713,
+    26.1336,
+    76.6278
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "ind_concretefloor_01",
+   "shape": "levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+   "pos": [
+    -87.0479,
+    26.1336,
+    26.5307
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "ind_concretefloor_01",
+   "shape": "levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+   "pos": [
+    -13.7403,
+    4.1407,
+    -6.6488
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    0.5,
+    1.0,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "ind_concretefloor_01",
+   "shape": "levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+   "pos": [
+    -76.973,
+    26.1336,
+    50.4741
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "ind_concretefloor_01",
+   "shape": "levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+   "pos": [
+    -13.4517,
+    19.2802,
+    -13.6289
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    0.5,
+    1.0,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "ind_concretefloor_01",
+   "shape": "levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+   "pos": [
+    -76.973,
+    26.1336,
+    26.5307
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "ind_concretefloor_01",
+   "shape": "levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+   "pos": [
+    2.6974,
+    26.1336,
+    0.3771
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "ind_concretefloor_01",
+   "shape": "levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+   "pos": [
+    2.6974,
+    26.1336,
+    26.5307
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "ind_concretefloor_01",
+   "shape": "levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+   "pos": [
+    -13.4517,
+    10.9482,
+    -13.6289
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    0.5,
+    1.0,
+    0.5
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "ind_concretefloor_01",
+   "shape": "levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+   "pos": [
+    -50.3478,
+    26.1336,
+    26.5307
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "ind_concretefloor_01",
+   "shape": "levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+   "pos": [
+    -23.8713,
+    26.1336,
+    50.4741
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "royalfarmsarena",
+   "shape": "levels/royalfarmsarena2015/art/shapes/RoyalFarmsArena/RoyalFarmsArena.dae",
+   "pos": [
+    -32.3441,
+    -0.0076,
+    38.4376
+   ],
+   "yawDeg": 180.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "",
+   "name": "track",
+   "shape": "levels/royalfarmsarena2015/art/shapes/Track/Track.dae",
+   "pos": [
+    -32.3441,
+    0.0074,
+    38.4376
+   ],
+   "yawDeg": 180.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  }
+ ],
+ "bbox": {
+  "props": null,
+  "decals": {
+   "min": [
+    -49.0168,
+    -0.0012,
+    24.4818
+   ],
+   "max": [
+    -0.1605,
+    2.4988,
+    51.5295
+   ],
+   "size": [
+    48.8563,
+    2.5,
+    27.0477
+   ],
+   "center": [
+    -24.5887,
+    1.2488,
+    38.0057
+   ]
+  },
+  "propsAndDecals": {
+   "min": [
+    -49.0168,
+    -0.0012,
+    24.4818
+   ],
+   "max": [
+    -0.1605,
+    2.4988,
+    51.5295
+   ],
+   "size": [
+    48.8563,
+    2.5,
+    27.0477
+   ],
+   "center": [
+    -24.5887,
+    1.2488,
+    38.0057
+   ]
+  }
+ },
+ "countsByGroup": {
+  "": {
+   "DecalRoad": 65,
+   "PointLight": 78,
+   "SFXSpace": 1,
+   "SimGroup": 7,
+   "TSStatic": 26
+  },
+  "AIDecalWaypointsGroup": {},
+  "AIWaypointsGroup": {},
+  "CameraBookmarks": {},
+  "Level_objects": {
+   "SimGroup": 4
+  },
+  "Level_objects/Sky": {
+   "CloudLayer": 1,
+   "LevelInfo": 1,
+   "scattersky": 1
+  },
+  "Level_objects/Terrain": {
+   "TerrainBlock": 1
+  },
+  "Level_objects/roads": {},
+  "Level_objects/vegetation": {
+   "ForestWindEmitter": 1,
+   "GroundCover": 2
+  },
+  "PlayerDropPoints": {},
+  "SimGroup_n": {},
+  "SimGroup_n2": {}
+ },
+ "generatedBy": "tools/import_track.py (placements from tools/parse_level.py)",
+ "convertedGlb": [],
+ "propsNote": "converted props carry a `url` (this track's props/ folder) and a `rot3` 3x3 rotation in the three.js frame plus a `scaleVec` when the level scales them non-uniformly; `collide` says whether the arena should build static colliders from the mesh; `levelHidden` means the level itself does NOT draw that placement \u2014 either the TSStatic carries hidden:true or it sits in a SimGroup the author named for the job (`hidden`, `hidden/Blocks`, ...), and `hiddenGroup` records that path; it is not part of the level's art (the level's sculpted dirt supersedes it), so it is neither drawn nor collided"
+}

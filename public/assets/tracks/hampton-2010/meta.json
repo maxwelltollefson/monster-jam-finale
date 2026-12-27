@@ -1,0 +1,92 @@
+{
+ "id": "hampton-2010",
+ "name": "Hampton 2010 Custom",
+ "sourceZip": "Hampton2010Custom.zip",
+ "sourceLevel": "Hampton2010Custom",
+ "importedAt": "2026-12-27T15:43:13",
+ "floorElevation": 40.0,
+ "cell": 0.5,
+ "cols": 175,
+ "rows": 82,
+ "bounds": {
+  "minX": -47.5,
+  "maxX": 39.5,
+  "minZ": 31.0,
+  "maxZ": 71.5
+ },
+ "spawn": {
+  "x": -1.5,
+  "y": 0.128,
+  "z": 51.0
+ },
+ "relief": {
+  "min": 0.0,
+  "max": 2.442
+ },
+ "terrainBlock": "levels/Hampton2010Custom/main/MissionGroup/BaseAssets/items.level.json",
+ "squareSize": 0.125,
+ "maxHeight": 255.0,
+ "stadium": {
+  "cx": -4.0,
+  "cz": 51.25,
+  "a": 46.0,
+  "b": 22.75,
+  "n": 12,
+  "margin": 2.5,
+  "kind": "superellipse",
+  "generatedBy": "tools/import_track.py",
+  "note": "the arena builds this track's stadium from this block (src/stadium.ts): a superellipse that encloses the dirt footprint, with `margin` metres of apron between the dirt edge and the inner barrier."
+ },
+ "grid": {
+  "cell": 0.5,
+  "vertexBudget": 60000,
+  "cropSamples": [
+   1660,
+   2359,
+   1468,
+   1795
+  ],
+  "clamped": false
+ },
+ "footprintArea": 2965.3,
+ "counts": {
+  "props": 0,
+  "propModels": 0,
+  "vehicles": 18,
+  "decals": 142,
+  "decalTiles": 15
+ },
+ "report": {
+  "footprint": "333 of 394 ground-evidence points (decal nodes + vehicles + props on the floor), densest 8 m cluster",
+  "propsConverted": [],
+  "propsFailed": [
+   {
+    "model": "greenstartlight",
+    "error": "RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
+   }
+  ],
+  "art": [
+   {
+    "shape": "/levels/hampton2010custom/art/assets/HamptonTrack/HamptonTrack.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/hampton2010custom/art/assets/HamptonColiseum/Coliseum.dae",
+    "status": "skipped: too large to convert",
+    "bytes": 88627676
+   },
+   {
+    "shape": "/levels/Hampton2010Custom/art/background/BlankMap_Backdrop.dae",
+    "status": "26 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "greenstartlight",
+    "status": "conversion failed: RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
+   }
+  ],
+  "decals": {
+   "ok": true,
+   "error": null
+  }
+ }
+}

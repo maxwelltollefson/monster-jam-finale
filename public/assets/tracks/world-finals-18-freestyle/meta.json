@@ -1,0 +1,503 @@
+{
+ "id": "world-finals-18-freestyle",
+ "name": "World Finals 18 Freestyle",
+ "sourceZip": "WorldFInals18Freestyle.zip",
+ "sourceLevel": "worldfinals18freestyle",
+ "importedAt": "2026-12-27T15:39:20",
+ "floorElevation": 1.1726304,
+ "cell": 0.600000024,
+ "cols": 290,
+ "rows": 166,
+ "bounds": {
+  "minX": 232.6256,
+  "maxX": 406.0256,
+  "minZ": 43.618,
+  "maxZ": 142.618
+ },
+ "spawn": {
+  "x": 319.0256,
+  "y": -1.5,
+  "z": 92.818
+ },
+ "relief": {
+  "min": -1.5,
+  "max": 1.75
+ },
+ "terrainBlock": "levels/worldfinals18freestyle/main/MissionGroup/Level_objects/Terrain/items.level.json",
+ "squareSize": 0.300000012,
+ "maxHeight": 2048.0,
+ "stadium": {
+  "cx": 319.326,
+  "cz": 93.118,
+  "a": 89.2,
+  "b": 52.0,
+  "n": 20,
+  "margin": 2.5,
+  "kind": "superellipse",
+  "generatedBy": "tools/import_track.py",
+  "note": "the arena builds this track's stadium from this block (src/stadium.ts): a superellipse that encloses the dirt footprint, with `margin` metres of apron between the dirt edge and the inner barrier."
+ },
+ "grid": {
+  "cell": 0.600000024,
+  "vertexBudget": 60000,
+  "cropSamples": [
+   858,
+   1437,
+   838,
+   1169
+  ],
+  "clamped": false
+ },
+ "footprintArea": 15905.9,
+ "counts": {
+  "props": 7,
+  "propModels": 4,
+  "vehicles": 0,
+  "decals": 3101,
+  "decalTiles": 2
+ },
+ "report": {
+  "footprint": "1077 of 7022 ground-evidence points (decal nodes + vehicles + props on the floor), densest 8 m cluster",
+  "propsConverted": [
+   {
+    "model": "container1",
+    "tris": 12,
+    "sizeM": [
+     2.396,
+     2.667,
+     6.675
+    ],
+    "bytes": 2660
+   },
+   {
+    "model": "container2",
+    "tris": 12,
+    "sizeM": [
+     2.396,
+     2.667,
+     6.675
+    ],
+    "bytes": 2660
+   },
+   {
+    "model": "fs",
+    "tris": 1439,
+    "sizeM": [
+     113.297,
+     3.612,
+     193.108
+    ],
+    "bytes": 50956
+   },
+   {
+    "model": "noncrushflatnose",
+    "tris": 17957,
+    "sizeM": [
+     2.497,
+     2.559,
+     12.033
+    ],
+    "bytes": 924552
+   },
+   {
+    "model": "noncrushpessima",
+    "tris": 22056,
+    "sizeM": [
+     1.691,
+     1.173,
+     4.533
+    ],
+    "bytes": 2581196
+   }
+  ],
+  "propsFailed": [
+   {
+    "model": "backflipwall",
+    "error": "RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
+   },
+   {
+    "model": "carsnotrailers",
+    "error": "RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
+   },
+   {
+    "model": "logbump",
+    "error": "RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
+   },
+   {
+    "model": "smalltirebump",
+    "error": "RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
+   }
+  ],
+  "art": [
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartychair.dae",
+    "status": "102 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytable.dae",
+    "status": "37 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartychair.dae",
+    "status": "99 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytruckpark.dae",
+    "status": "137 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartychair.dae",
+    "status": "117 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/yellowdice/yellowdice.dae",
+    "status": "parked 1.7 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytent.dae",
+    "status": "137 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytruckpark.dae",
+    "status": "29 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartychair.dae",
+    "status": "134 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytable.dae",
+    "status": "102 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytent.dae",
+    "status": "53 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytruckpark.dae",
+    "status": "96 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytent.dae",
+    "status": "121 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartychair.dae",
+    "status": "134 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartychair.dae",
+    "status": "98 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/TrackPropsOutside/wheelloaderz/wheelloadernewbucket.dae",
+    "status": "136 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytruckpark.dae",
+    "status": "24 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartychair.dae",
+    "status": "134 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytable.dae",
+    "status": "133 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytruckpark.dae",
+    "status": "129 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytable.dae",
+    "status": "53 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartychair.dae",
+    "status": "134 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytent.dae",
+    "status": "137 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartychair.dae",
+    "status": "99 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartychair.dae",
+    "status": "134 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/samboyd/samboydground.dae",
+    "status": "parked 1.2 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytruckpark.dae",
+    "status": "63 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartychair.dae",
+    "status": "115 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytent.dae",
+    "status": "137 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytent.dae",
+    "status": "137 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytable.dae",
+    "status": "121 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartychair.dae",
+    "status": "120 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartychair.dae",
+    "status": "36 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartychair.dae",
+    "status": "134 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytruckpark.dae",
+    "status": "137 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytable.dae",
+    "status": "133 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartychair.dae",
+    "status": "134 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartychair.dae",
+    "status": "52 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytent.dae",
+    "status": "96 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartychair.dae",
+    "status": "28 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytent.dae",
+    "status": "116 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartychair.dae",
+    "status": "134 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytable.dae",
+    "status": "133 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartychair.dae",
+    "status": "122 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytent.dae",
+    "status": "137 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartychair.dae",
+    "status": "134 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytent.dae",
+    "status": "96 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/NoncrushCarPackV1/noncrushpessima/noncrushpessima.dae",
+    "status": "parked 1.8 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartychair.dae",
+    "status": "54 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartychair.dae",
+    "status": "30 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytable.dae",
+    "status": "29 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytable.dae",
+    "status": "99 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytent.dae",
+    "status": "105 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytruckpark.dae",
+    "status": "124 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytent.dae",
+    "status": "96 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytruckpark.dae",
+    "status": "137 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartychair.dae",
+    "status": "99 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartychair.dae",
+    "status": "98 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytent.dae",
+    "status": "35 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/yellowdice/yellowdice.dae",
+    "status": "parked 1.7 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytruckpark.dae",
+    "status": "45 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/TrackPropsOutside/trailers/trailers.dae",
+    "status": "89 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytruckpark.dae",
+    "status": "105 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytable.dae",
+    "status": "99 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytruckpark.dae",
+    "status": "96 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/samboyd/samboyd.dae",
+    "status": "skipped: too large to convert",
+    "bytes": 17864779
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytruckpark.dae",
+    "status": "137 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartychair.dae",
+    "status": "134 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytable.dae",
+    "status": "133 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/yellowdice/yellowdice.dae",
+    "status": "parked 1.7 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytent.dae",
+    "status": "30 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartychair.dae",
+    "status": "37 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytruckpark.dae",
+    "status": "96 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytruckpark.dae",
+    "status": "137 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytable.dae",
+    "status": "133 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytruckpark.dae",
+    "status": "96 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytruckpark.dae",
+    "status": "96 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Carsnotrailers/carsnotrailers.dae",
+    "status": "386 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytruckpark.dae",
+    "status": "61 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytruckpark.dae",
+    "status": "38 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartychair.dae",
+    "status": "102 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytable.dae",
+    "status": "99 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/NoncrushCarPackV1/noncrushpessima2/noncrushpessima2.dae",
+    "status": "parked 1.8 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartytruckpark.dae",
+    "status": "137 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/Pitparty/pitpartychair.dae",
+    "status": "99 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/worldfinals18freestyle/art/shapes/NoncrushCarPackV1/noncrushpessima/noncrushpessima.dae",
+    "status": "parked 1.8 m under the floor (not placed)"
+   },
+   {
+    "shape": "backflipwall",
+    "status": "conversion failed: RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
+   },
+   {
+    "shape": "carsnotrailers",
+    "status": "conversion failed: RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
+   },
+   {
+    "shape": "fs",
+    "status": "level art (1439 tris, [113.297, 3.612, 193.108] m) - converted, not placed"
+   },
+   {
+    "shape": "logbump",
+    "status": "conversion failed: RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
+   },
+   {
+    "shape": "smalltirebump",
+    "status": "conversion failed: RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
+   }
+  ],
+  "decals": {
+   "ok": true,
+   "error": null
+  }
+ }
+}

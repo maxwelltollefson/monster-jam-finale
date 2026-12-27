@@ -64,6 +64,7 @@ import argparse
 import io
 import json
 import os
+import re
 import struct
 import sys
 import zipfile
@@ -422,6 +423,52 @@ def read_materials(z):
     return out
 
 
+#: `singleton Material(Name : Parent) { key = value; ... };` — Torque's material script syntax.
+CS_MATERIAL_RE = re.compile(
+    r"singleton\s+Material\s*\(\s*\"?([A-Za-z0-9_.\-]+)\"?\s*(?::\s*[A-Za-z0-9_]+)?\s*\)\s*\{(.*?)\}\s*;",
+    re.S)
+
+
+def cs_materials(text):
+    """A Torque material script -> the same table shape read_materials() reads.
+
+    A LEGACY level binds its DecalRoad materials in SCRIPT, not in a `*.materials.json`:
+    World Finals 18 (freestyle 3 103 splines, racing 2 859), World Finals 20 (155) and Royal
+    Farms Arena 2015 (65) define `chaulk2`, `Utah_dirt_road`, `dirtroad_tracks`, `Utah_dirt_trail`
+    only in `levels/<Level>/art/road/materials.cs`, and their `art/decals/*.materials.json` (where
+    one exists at all) holds SHAPE materials instead. Only the fields read_materials() consumes are
+    translated: `diffuseMap[0]` -> colorMap, `diffuseColor[0]` -> baseColorFactor (a flat colour
+    with no map is a real case — `chaulk2` is 0.996 white with no map at all), plus opacityMap.
+    Bare filenames resolve later through LevelView.find(), which searches the level's own tree
+    first, so the script's relative paths need no rewriting here.
+    """
+    out = {}
+    for m in CS_MATERIAL_RE.finditer(text or ""):
+        name, body = m.group(1), m.group(2)
+        st = {}
+        dm = re.search(r"diffuseMap\s*\[\s*0\s*\]\s*=\s*\"([^\"]+)\"", body)
+        if dm:
+            st["colorMap"] = dm.group(1)
+        dc = re.search(r"diffuseColor\s*\[\s*0\s*\]\s*=\s*\"([^\"]+)\"", body)
+        if dc:
+            try:
+                nums = [float(x) for x in dc.group(1).split()][:4]
+            except ValueError:
+                nums = []
+            if len(nums) >= 3:
+                st["baseColorFactor"] = (nums[:3] + [1.0])
+                # The 4th component IS the opacity: every flat `translucent = "1"` material in
+                # these levels is `... 0.68599999` (chaulk2, Utah_dirt_road, dirtroad_tracks).
+                if len(nums) == 4 and nums[3] < 1.0 and \
+                        re.search(r"translucent\s*=\s*\"?1", body):
+                    st["opacityFactor"] = max(0.0, nums[3])
+        om = re.search(r"(?:opacityMap|alphaMap)\s*\[\s*0\s*\]\s*=\s*\"([^\"]+)\"", body)
+        if om:
+            st["opacityMap"] = om.group(1)
+        out[name] = {"name": name, "mapTo": "unmapped_mat", "Stages": [st]}
+    return out
+
+
 def family_of(name):
     return "paint" if name.startswith(PAINT_MATS) else "dirt"
 
@@ -528,7 +575,10 @@ def compose_tile(lv, key, default_mat, factor, tile_px=None):
         # no opacityMap: the colour map's own alpha channel is the shape (BM_MonsterJamLogo)
         alpha = resize(np.dstack([base[..., 3]] * 3), content)[..., 0]
     else:
-        alpha = np.ones((content, content), np.float32)
+        # A material with NO map at all is a flat colour (legacy `chaulk2`, `Utah_dirt_road`,
+        # `dirtroad_tracks` — the 4th diffuseColor component, 0.686, is its opacity). Drawn
+        # opaque, World Finals 18's 2 863 chalk splines became a solid white sheet over the dirt.
+        alpha = np.ones((content, content), np.float32) * float(m.get("opacityFactor") or 1.0)
 
     # The factor is applied to the texture's stored (sRGB) values, not in linear light. That is
     # what the level's numbers only make sense under: BM_Dirt_Track (base 0.683) * 0.51 lands
@@ -838,11 +888,13 @@ def convert_track(track_id, out_dir=None, zip_path=None, level=None, props_json=
         cands = [n for n in names
                  if n.lower().startswith("levels/%s/art/decals/" % level.lower())
                  and n.lower().endswith("main.materials.json")]
-        if not cands:
-            return {"ok": False, "error": "no decal materials json in the level"}
-        mats_member = cands[0]
+        # A missing json is NOT fatal any more: a LEGACY level (World Finals 18/20, Royal Farms
+        # Arena 2015) binds its DecalRoad materials in Torque script, and its art/decals tree may
+        # hold shape materials only — the table below is filled from the scripts before the
+        # splines are filtered.
+        mats_member = cands[0] if cands else ""
     idx = {n.lower(): n for n in names}
-    mats_def = json.loads(zf.read(mats_member).decode("utf-8", "replace"))
+    mats_def = json.loads(zf.read(mats_member).decode("utf-8", "replace")) if mats_member else {}
 
     # A level can split its decal material table over several files: Atlanta 2009 keeps the dirt
     # marks in art/decals/main.materials.json and the painted surfaces in
@@ -871,7 +923,31 @@ def convert_track(track_id, out_dir=None, zip_path=None, level=None, props_json=
             if not lacking:
                 break
 
-    # splines whose material the level does not define cannot be decoded -> dropped, counted
+    # The tables above are JSON; a LEGACY level binds DecalRoad materials in Torque SCRIPT
+    # (`levels/<Level>/art/road/materials.cs`), which is the ONLY place World Finals 18's `chaulk2`
+    # (2 863 splines) / `Utah_dirt_road`, World Finals 20's `Utah_dirt_trail` (148) and Royal
+    # Farms' `dirtroad_tracks` (16) are defined. Fill what is still missing from every `.cs` in the
+    # level - again only the materials the splines use - or a legacy level loses its whole paint
+    # layer as "material the level does not define".
+    lacking = sorted(m for m in used_mats if m and m not in mats_def)
+    if lacking:
+        for mem in names:
+            if not (mem.lower().startswith("levels/%s/" % level.lower())
+                    and mem.lower().endswith(".cs")):
+                continue
+            try:
+                tbl = cs_materials(zf.read(mem).decode("utf-8", "replace"))
+            except Exception:                                       # noqa: BLE001
+                continue
+            for m in list(lacking):
+                if m in tbl:
+                    mats_def[m] = tbl[m]
+                    lacking.remove(m)
+            if not lacking:
+                break
+    if not mats_def:
+        return {"ok": False, "error": "no decal materials in the level "
+                                      "(no *.materials.json and no material script defines one)"}
     dropped_mats, dropped_roads, kept_roads = set(), 0, 0
     for key in ("decals", "decalsOther"):
         kept = []
@@ -883,6 +959,14 @@ def convert_track(track_id, out_dir=None, zip_path=None, level=None, props_json=
                 dropped_mats.add(str(e.get("decal")))
                 dropped_roads += 1
         props_doc[key] = kept
+    if not kept_roads:
+        # Nothing to paint: say so with the counts instead of letting the atlas sizing run on an
+        # empty road list (max() of an empty sequence) and report a traceback.
+        return {"ok": False, "droppedMaterials": sorted(dropped_mats),
+                "droppedRoads": dropped_roads, "roads": 0,
+                "error": "no DecalRoad spline uses a material this level defines "
+                         "(%d dropped: %s)" % (dropped_roads, ", ".join(sorted(dropped_mats)[:6])
+                                               or "unnamed material")}
     decal_props = props_json
     if dropped_mats:
         staged = os.path.join(CACHE_DIR, os.path.basename(out_dir))

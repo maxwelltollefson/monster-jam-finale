@@ -86,13 +86,23 @@ INDEX_PATH = os.path.join(TRACKS_DIR, "index.json")
 
 CELL_LADDER = (0.5, 0.625, 0.75, 1.0, 1.25, 1.5, 2.0)   # all integer multiples of squareSize 0.125
 VERT_BUDGET = 60000             # cols*rows: the shipped Allegiant grid is 42021 at 0.5 m
+#: Height range of a LEGACY (v8) .ter: those TerrainBlocks ship no `maxHeight` and their
+#: position[2] is the world-z base (the pre-0.9 levels sit at z -79.3286). Measured off the
+#: placements on World Finals 18/20 and Royal Farms Arena 2015 - see decode_terrain.
+LEGACY_MAX_HEIGHT = 2048.0
 MARGIN = 2.0                    # metres of flat floor kept around the evidence footprint
 CLUSTER_CELL = 8.0              # metres: ground-evidence clustering grid
 CLUSTER_MIN = 2                 # evidence points a cluster cell needs to count
 MAX_PROP_BYTES = 12 * 1024 * 1024    # a .dae bigger than this is level art, not a prop
 MAX_PROP_TRIS = 25000                # a prop heavier than this is instanced 100x = too much
 PROP_MAX_SIZE = 60.0                 # metres: a bigger model is scenery, not a prop
-PROP_REACH = 8.0                     # metres a prop may stand outside the evidence footprint
+PROP_REACH = 8.0                 # metres a prop may stand outside the evidence footprint
+#: Metres above the terrain DIRECTLY UNDER a placement that still counts as a prop. Higher than
+#: this it is level art: Royal Farms Arena 2015 stands 20 `ind_concretefloor_01` 27 m slabs 26 m
+#: above a floor whose own relief peaks at 25.7 m (the arena roof), and the runtime polish LOWERS
+#: what floats, which put six roof slabs flat on the dirt. Measured against the terrain under the
+#: placement, not the floor, so a prop standing on a mound or stacked on another prop passes.
+PROP_FLOAT_MAX = 8.0
 # A SimGroup whose NAME is one of these is the level author's junk bin: the props in it are the
 # ones the level does NOT draw (see group_is_hidden below).
 HIDDEN_GROUP_RE = re.compile(r"^(hidden|hidden_?components|hidden_?objects|not_?used)$", re.I)
@@ -241,12 +251,25 @@ def decode_terrain(zf: zipfile.ZipFile, level: str, ter_name: str, engine: str =
             "level %r has no TerrainBlock record in its MissionGroup (no squareSize/maxHeight "
             "to scale the heightmap with)" % level)
     square = float(tb["squareSize"])
-    max_h = float(tb["maxHeight"])
+    # A v9 TerrainBlock carries `maxHeight` (255) and sits at world z 0. The LEGACY v8 blocks
+    # (World Finals 18 freestyle/crush/racing, World Finals 20 freestyle/racing, Royal Farms
+    # Arena 2015) carry no `maxHeight` at all and park the block at z -79.3286, so the same
+    # u16 reads as a different ELEVATION and as a different SPAN. Both were measured off the
+    # placements, not guessed: props standing on each level's flat floor (u16 2528, the height
+    # mode) sit at z -0.34 (Royal Farms) / -0.37 (WF20) and WF18's mode u16 2576 reads z 1.17
+    # -> world z = position[2] + u16 * 2048/65535 to within 0.03 m on all three. With the v9
+    # 255 m range the floor would land 79 m above every prop and the whole import would report
+    # every TSStatic as `parked 79.3 m under the floor (not placed)`.
+    legacy = tb.get("maxHeight") is None
+    max_h = float(tb["maxHeight"]) if not legacy else LEGACY_MAX_HEIGHT
     pos = tuple(float(v) for v in (tb.get("position") or [0.0, 0.0, 0.0])[:3])
+    z_base = pos[2] if legacy else 0.0
     _, data = PT.read_heights(zf, ter_name, size, engine)
     field = PT.Field(data, size, engine)
     scale = max_h / 65535.0
     s = PT.survey(field, scale)
+    s["floor_m"] = z_base + s["floor_m"]
+    s["peak_m"] = z_base + s["peak_m"]
     _, rest = PT.read_tail(zf, ter_name)
     layer = size * size
     tail = rest[layer:] if len(rest) >= layer else b""
@@ -259,6 +282,18 @@ def decode_terrain(zf: zipfile.ZipFile, level: str, ter_name: str, engine: str =
         "materials": names, "terrainBlockMember": tb_member,
         "modes": s["modes"][:4],
     }
+
+
+def terrain_height_at(terrain: dict, x: float, y: float):
+    """The level's own heightmap at a BeamNG (x, y), in metres above the floor (None off-block)."""
+    f, size, sq = terrain["field"], terrain["size"], terrain["square"]
+    pos, scale = terrain["pos"], terrain["scale"]
+    sx = int(round((x - pos[0]) / sq))
+    sy = int(round((y - pos[1]) / sq))
+    if not (0 <= sx < size and 0 <= sy < size):
+        return None
+    v = f.data[sy][sx] if f.engine == "numpy" else f.data[sy * size + sx]
+    return (float(v) - float(terrain["floor_u16"])) * scale
 
 
 def ground_evidence(zf: zipfile.ZipFile, level: str, floor: float, tol: float = 2.5) -> list:
@@ -2233,6 +2268,27 @@ TAG_TABLE = {
     "indy-2008-freestyle":      ("indy-2008",         "arena",        "freestyle"),
     "houston-26-fall-racing":   ("houston-26-fall",   "stadium",      "racing"),
     "houston-26-fall-freestyle": ("houston-26-fall",  "stadium",      "freestyle"),
+    # World Finals 18 / 20 / 24 (each shipped a freestyle, a racing and/or a crush build; the WF24
+    # zip holds both layouts, WF18 ships freestyle + freestyle-crush + racing as three archives).
+    # Dirt footprint rect: WF24 11.4 k / 10.9 k m2, WF18 15.9 k / 15.9 k / 27.6 k m2 (the racing
+    # level is a 271 m two-lane strip), WF20 3.9 k / 5.2 k m2 - an older, smaller floor, but the
+    # venue is a World Finals, not an arena bowl, so the tier says so.
+    "world-finals-24-freestyle": ("world-finals-24", "world-finals", "freestyle"),
+    "world-finals-24-racing":   ("world-finals-24",  "world-finals",  "racing"),
+    "world-finals-20-freestyle": ("world-finals-20", "world-finals", "freestyle"),
+    "world-finals-20-racing":   ("world-finals-20",  "world-finals",  "racing"),
+    "world-finals-18-freestyle": ("world-finals-18", "world-finals", "freestyle"),
+    "world-finals-18-freestyle-crush": ("world-finals-18", "world-finals", "freestyle"),
+    "world-finals-18-racing":   ("world-finals-18",  "world-finals",  "racing"),
+    # 2026-12 custom batch: US Bank Stadium Minneapolis (stadium, 10.1-10.3 k m2), Tubernaut's
+    # Birmingham 2027 (arena, 9.1 k m2), Royal Farms Arena 2015 (arena, 1.5 k m2) and Hampton
+    # 2010 (arena, 3.0 k m2).
+    "us-bank-minneapolis-2026-freestyle": ("us-bank-minneapolis-2026", "stadium", "freestyle"),
+    "us-bank-minneapolis-2026-racing": ("us-bank-minneapolis-2026", "stadium", "racing"),
+    "birmingham-2027-freestyle": ("birmingham-2027",  "arena",        "freestyle"),
+    "birmingham-2027-racing":   ("birmingham-2027",   "arena",         "racing"),
+    "royal-farms-arena-2015":   ("royal-farms-arena-2015", "arena",    "freestyle"),
+    "hampton-2010":             ("hampton-2010",      "arena",        "freestyle"),
 }
 
 #: Dirt footprint rect (m2) at or below which a level the table does not know is an arena bowl.
@@ -2373,6 +2429,12 @@ def import_level(zip_path: str, level: str, ter_name: str, track_id: str | None,
                                 "%.0f m outside the footprint (level art, not placed)"
                                 % max(0.0, x0 - PROP_REACH - pos[0], pos[0] - x1 - PROP_REACH,
                                       y0 - PROP_REACH + pos[2], -pos[2] - y1 - PROP_REACH)})
+                    continue
+                th = terrain_height_at(terrain, pos[0], -pos[2])
+                if th is not None and pos[1] - th > PROP_FLOAT_MAX:
+                    art.append({"shape": shape, "status":
+                                "floats %.1f m above the terrain (level art, not placed)"
+                                % (pos[1] - th)})
                     continue
                 raw_placements.append({
                     "key": key, "member": member, "shape": shape, "pos": pos,
@@ -2862,8 +2924,12 @@ def import_zip(zip_path: str, levels: list | None = None, track_id: str | None =
     if not found:
         log("  %s: no BeamNG level (levels/<Level>/<Level>.ter + main/MissionGroup)" % zip_path)
         return out
-    multi = len(found) > 1
     picking = [l for l, _ in found if not levels or l in levels]
+    # `multi` is about THIS import, not the zip: an explicit `--track-id Y` on a zip that ships
+    # two levels, imported one at a time with `--levels X --track-id Y`, must land on `Y` — the
+    # per-level suffix is only for a call that really imports several levels at once (and would
+    # otherwise write two levels into one directory).
+    multi = len(picking) > 1
     if name and len(picking) != 1:
         raise SystemExit("--name names ONE track, but this import covers %d levels (%s) - the "
                          "display name of each comes from its level name"

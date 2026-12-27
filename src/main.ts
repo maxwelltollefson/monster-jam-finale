@@ -41,6 +41,7 @@ import { setChassisTubeRadial } from './chassisDetail';
 // The CONTROLS mapping screen is statically imported here, so the pause sheet opens it directly
 // (the same open/close `window.__CONTROLS` exposes) instead of going through a dynamic import.
 import { isControlsOpen, openControls } from './controlSettings';
+import { rumble, RUMBLE_MIN_IMPACT } from './gamepadRumble';
 // The default pad bindings, so the pause button's gamepad index (9) can never steal a control the
 // player has remapped onto it (see the PAUSE section: padPauseTakenByControlMap).
 import { CONTROL_IDS, controlMapStore } from './controlMap';
@@ -68,7 +69,7 @@ import {
   SKILL_TIME, SKILL_ATTEMPTS, SKILL_MANEUVERS, maneuverName, scoreSkills, skillsRule, SK,
   skillHudView, mountSkillHud, showSkillHud, setSkillHud,
 } from './game';
-import { Ui } from './ui';
+import { Ui, CHASSIS_TRAVEL_MAX_IN } from './ui';
 import { audio } from './audio';
 import { Fireworks, Replay } from './fx';
 import { DroneCam, ReplayCam, REPLAY_CAM_LABEL } from './replayCam';
@@ -3312,6 +3313,22 @@ vec3 mjFinite3( vec3 c ) {
     if (prevAirborne && snap.grounded) {
       const s = Math.min(1, Math.abs(prevYVel) / 11);
       if (s > 0.18) audio.impact(s);
+      // GAMEPAD RUMBLE (src/gamepadRumble.ts): the SAME landing number that drives the thump, the
+      // camera kick and the dust — plus the two things the motors need to say it well: how hard
+      // the tyres were working (mean wheel slip -> the HIGH-motor chatter) and how far the
+      // suspension had compressed (a chassis that has stopped hits harder than one still using its
+      // travel). Edge-triggered on the landing EVENT, so washboard ground cannot fire it at all,
+      // and the module's own refractory period is the second line of defence. Two tiny loops on a
+      // landing only, one vibration call, and nothing at all on an ordinary frame.
+      if (s >= RUMBLE_MIN_IMPACT) {
+        let slip = 0, bottom = 0;
+        for (let i = 0; i < 4; i++) {
+          slip += tel.wheelSlip[i] ?? 0;
+          const trav = tel.suspIn[i] ?? 0;
+          if (trav > bottom) bottom = trav;
+        }
+        rumble.landing(s, slip * 0.25, bottom / CHASSIS_TRAVEL_MAX_IN);
+      }
       if (s > 0.04) {
         lastLandImpact = Math.max(lastLandImpact, s);
         camShake = Math.max(camShake, s); // camera kick, decays in updateCamera
@@ -4012,6 +4029,15 @@ vec3 mjFinite3( vec3 c ) {
   function stepFrame() {
     const now = performance.now();
     pollViewport(now); // safety net: iOS can change the viewport with no JS event at all
+    // GAMEPAD RUMBLE (src/gamepadRumble.ts): the ONE call this file makes for the motors per frame.
+    // No vibration API is called here — it keeps the gates' clock, scans `navigator.getGamepads()`
+    // on a 4-frame cadence to learn which pad the player is using, and diffs the audio one-shot
+    // counters so a crush-car hit and a chassis bottom-out each make a pulse. `eventCounts()` hands
+    // back one reused object, so this is two number reads and a compare on an ordinary frame.
+    {
+      const ecR = audio.eventCounts();
+      rumble.frame(now, ecR.crush, ecR.bottomOut);
+    }
     frameId++;
     perf.begin();
     let dt = (now - lastNow) / 1000;
@@ -5737,6 +5763,26 @@ vec3 mjFinite3( vec3 c ) {
     get safetySnaps() { return safetySnaps; },
     /** The wheel guard (src/wheelGuard.ts): its lift and counters, for the headless checks. */
     wheelGuard,
+    /**
+     * GAMEPAD RUMBLE (src/gamepadRumble.ts). `state()` is everything the settings row and a probe
+     * read (the level, the pads, which one is active, its actuator kind, and the counters);
+     * `test(impact)` is ONE scripted landing through the real gates — pair it with `setClock(ms)`
+     * for a deterministic refractory check; `log()` is the last effects that actually went out.
+     */
+    rumble: {
+      state: () => rumble.state(),
+      log: () => rumble.log(),
+      pads: () => rumble.pads(),
+      level: (v?: string) => (v === undefined ? rumble.level : rumble.setLevel(v)),
+      setClock: (ms: number | null) => rumble.setClock(ms),
+      test: (impact = 0.8, slip = 0, bottom = 0) => rumble.landing(impact, slip, bottom),
+      /** The REAL per-frame call (stepFrame makes this one), for a probe that drives it by hand. */
+      frame: (now = 0, crushCount = 0, bottomOutCount = 0) => rumble.frame(now, crushCount, bottomOutCount),
+      crush: (n = 1) => rumble.crush(n),
+      slam: () => rumble.slam(),
+      reset: () => rumble.reset(),
+      reload: () => rumble.reload(),
+    },
     /** Shader warm-up bookkeeping (boot cost vs first-use compile stalls). */
     warmUp() { return { ...warmUp, preset: presetWarm }; },
     /** Renderer program/texture census — what the warm-up actually built. */

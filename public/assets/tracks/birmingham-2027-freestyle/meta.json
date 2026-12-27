@@ -1,0 +1,164 @@
+{
+ "id": "birmingham-2027-freestyle",
+ "name": "Tubernaut's MJ Birmingham 2027 Freestyle",
+ "sourceZip": "Tubernaut's Custom MJ Birmingham 2027.zip",
+ "sourceLevel": "TubernautsCustomMJBirmingham2027Freestyle",
+ "importedAt": "2026-12-27T15:40:05",
+ "floorElevation": 40.0,
+ "cell": 0.5,
+ "cols": 257,
+ "rows": 158,
+ "bounds": {
+  "minX": -31.0,
+  "maxX": 97.0,
+  "minZ": -15.0,
+  "maxZ": 63.5
+ },
+ "spawn": {
+  "x": 37.0,
+  "y": 0.249,
+  "z": 24.0
+ },
+ "relief": {
+  "min": 0.0,
+  "max": 3.397
+ },
+ "terrainBlock": "levels/TubernautsCustomMJBirmingham2027Freestyle/main/MissionGroup/BaseAssets/items.level.json",
+ "squareSize": 0.125,
+ "maxHeight": 255.0,
+ "stadium": {
+  "cx": 33.0,
+  "cz": 24.25,
+  "a": 66.5,
+  "b": 41.75,
+  "n": 16,
+  "margin": 2.5,
+  "kind": "superellipse",
+  "generatedBy": "tools/import_track.py",
+  "note": "the arena builds this track's stadium from this block (src/stadium.ts): a superellipse that encloses the dirt footprint, with `margin` metres of apron between the dirt edge and the inner barrier."
+ },
+ "grid": {
+  "cell": 0.5,
+  "vertexBudget": 60000,
+  "cropSamples": [
+   1792,
+   2819,
+   1532,
+   2163
+  ],
+  "clamped": false
+ },
+ "footprintArea": 9125.5,
+ "counts": {
+  "props": 11,
+  "propModels": 6,
+  "vehicles": 4,
+  "decals": 221,
+  "decalTiles": 5
+ },
+ "report": {
+  "footprint": "679 of 706 ground-evidence points (decal nodes + vehicles + props on the floor), densest 8 m cluster",
+  "propsConverted": [
+   {
+    "model": "8packnew",
+    "tris": 24800,
+    "sizeM": [
+     3.76,
+     1.653,
+     2.156
+    ],
+    "bytes": 773656
+   },
+   {
+    "model": "blankmap_backdrop",
+    "tris": 14100,
+    "sizeM": [
+     4776.013,
+     71.155,
+     4776.012
+    ],
+    "bytes": 401892
+   },
+   {
+    "model": "mjpipe",
+    "tris": 256,
+    "sizeM": [
+     4.589,
+     0.342,
+     0.339
+    ],
+    "bytes": 14848
+   },
+   {
+    "model": "mjplate",
+    "tris": 96,
+    "sizeM": [
+     5.881,
+     0.047,
+     4.825
+    ],
+    "bytes": 10564
+   },
+   {
+    "model": "protectivestadiumplywood",
+    "tris": 2504,
+    "sizeM": [
+     126.582,
+     0.051,
+     80.203
+    ],
+    "bytes": 378228
+   },
+   {
+    "model": "tarpeddumpster",
+    "tris": 600,
+    "sizeM": [
+     3.511,
+     2.358,
+     7.372
+    ],
+    "bytes": 24924
+   },
+   {
+    "model": "tarpeddumpsterlong",
+    "tris": 1001,
+    "sizeM": [
+     3.53,
+     2.362,
+     15.785
+    ],
+    "bytes": 39400
+   },
+   {
+    "model": "trenchbox",
+    "tris": 2468,
+    "sizeM": [
+     7.15,
+     3.15,
+     2.603
+    ],
+    "bytes": 152484
+   }
+  ],
+  "propsFailed": [],
+  "art": [
+   {
+    "shape": "/levels/TubernautsCustomMJBirmingham2027Freestyle/art/assets/ProtectiveStadium/ProtectiveStadium25.dae",
+    "status": "skipped: too large to convert",
+    "bytes": 126593760
+   },
+   {
+    "shape": "blankmap_backdrop",
+    "status": "level art (14100 tris, [4776.013, 71.155, 4776.012] m) - converted, not placed"
+   },
+   {
+    "shape": "protectivestadiumplywood",
+    "status": "level art (2504 tris, [126.582, 0.051, 80.203] m) - converted, not placed"
+   }
+  ],
+  "decals": {
+   "ok": true,
+   "error": null
+  }
+ }
+}

@@ -1,0 +1,183 @@
+{
+ "id": "royal-farms-arena-2015",
+ "name": "Royal Farms Arena 2015",
+ "sourceZip": "RoyalFarmsArena2015.zip",
+ "sourceLevel": "royalfarmsarena2015",
+ "importedAt": "2026-12-27T15:42:58",
+ "floorElevation": -0.3273925,
+ "cell": 0.600000024,
+ "cols": 94,
+ "rows": 56,
+ "bounds": {
+  "minX": -53.3783,
+  "maxX": 2.4217,
+  "minZ": 22.4349,
+  "maxZ": 55.4349
+ },
+ "spawn": {
+  "x": -24.5783,
+  "y": 0.188,
+  "z": 44.0349
+ },
+ "relief": {
+  "min": 0.0,
+  "max": 2.5
+ },
+ "terrainBlock": "levels/royalfarmsarena2015/main/MissionGroup/Level_objects/Terrain/items.level.json",
+ "squareSize": 0.300000012,
+ "maxHeight": 2048.0,
+ "stadium": {
+  "cx": -25.478,
+  "cz": 38.935,
+  "a": 30.4,
+  "b": 19.0,
+  "n": 8,
+  "margin": 2.5,
+  "kind": "superellipse",
+  "generatedBy": "tools/import_track.py",
+  "note": "the arena builds this track's stadium from this block (src/stadium.ts): a superellipse that encloses the dirt footprint, with `margin` metres of apron between the dirt edge and the inner barrier."
+ },
+ "grid": {
+  "cell": 0.600000024,
+  "vertexBudget": 60000,
+  "cropSamples": [
+   796,
+   983,
+   868,
+   979
+  ],
+  "clamped": false
+ },
+ "footprintArea": 1469.5,
+ "counts": {
+  "props": 0,
+  "propModels": 0,
+  "vehicles": 0,
+  "decals": 16,
+  "decalTiles": 1
+ },
+ "report": {
+  "footprint": "256 of 257 ground-evidence points (decal nodes + vehicles + props on the floor), densest 8 m cluster",
+  "propsConverted": [],
+  "propsFailed": [
+   {
+    "model": "royalfarmsarena",
+    "error": "RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
+   },
+   {
+    "model": "track",
+    "error": "RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
+   }
+  ],
+  "art": [
+   {
+    "shape": "/levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+    "status": "floats 25.9 m above the terrain (level art, not placed)"
+   },
+   {
+    "shape": "/levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+    "status": "18 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+    "status": "16 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+    "status": "15 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+    "status": "floats 26.1 m above the terrain (level art, not placed)"
+   },
+   {
+    "shape": "/levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+    "status": "30 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+    "status": "28 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+    "status": "16 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+    "status": "18 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+    "status": "15 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+    "status": "28 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+    "status": "floats 25.9 m above the terrain (level art, not placed)"
+   },
+   {
+    "shape": "/levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+    "status": "28 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+    "status": "15 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+    "status": "28 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+    "status": "23 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+    "status": "18 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+    "status": "30 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+    "status": "18 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+    "status": "16 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+    "status": "floats 26.1 m above the terrain (level art, not placed)"
+   },
+   {
+    "shape": "/levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+    "status": "30 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+    "status": "floats 25.9 m above the terrain (level art, not placed)"
+   },
+   {
+    "shape": "/levels/royalfarmsarena2015/art/shapes/buildings/ind_concretefloor_01.dae",
+    "status": "floats 25.9 m above the terrain (level art, not placed)"
+   },
+   {
+    "shape": "royalfarmsarena",
+    "status": "conversion failed: RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
+   },
+   {
+    "shape": "track",
+    "status": "conversion failed: RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
+   }
+  ],
+  "decals": {
+   "ok": true,
+   "error": null
+  }
+ }
+}

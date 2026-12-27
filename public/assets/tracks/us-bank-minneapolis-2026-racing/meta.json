@@ -1,0 +1,100 @@
+{
+ "id": "us-bank-minneapolis-2026-racing",
+ "name": "US Bank Minneapolis 2026 Racing",
+ "sourceZip": "MinneapolisCustom2026.zip",
+ "sourceLevel": "USBankRacing",
+ "importedAt": "2026-12-27T15:39:56",
+ "floorElevation": 40.0,
+ "cell": 0.5,
+ "cols": 271,
+ "rows": 165,
+ "bounds": {
+  "minX": -56.0,
+  "maxX": 79.0,
+  "minZ": -56.0,
+  "maxZ": 26.0
+ },
+ "spawn": {
+  "x": 11.5,
+  "y": 1.595,
+  "z": -15.0
+ },
+ "relief": {
+  "min": 0.0,
+  "max": 5.605
+ },
+ "terrainBlock": "levels/USBankRacing/main/MissionGroup/BaseAssets/items.level.json",
+ "squareSize": 0.125,
+ "maxHeight": 255.0,
+ "stadium": {
+  "cx": 11.5,
+  "cz": -15.0,
+  "a": 70.0,
+  "b": 43.5,
+  "n": 16,
+  "margin": 2.5,
+  "kind": "superellipse",
+  "generatedBy": "tools/import_track.py",
+  "note": "the arena builds this track's stadium from this block (src/stadium.ts): a superellipse that encloses the dirt footprint, with `margin` metres of apron between the dirt edge and the inner barrier."
+ },
+ "grid": {
+  "cell": 0.5,
+  "vertexBudget": 60000,
+  "cropSamples": [
+   1592,
+   2675,
+   1832,
+   2491
+  ],
+  "clamped": false
+ },
+ "footprintArea": 10098.6,
+ "counts": {
+  "props": 1,
+  "propModels": 1,
+  "vehicles": 12,
+  "decals": 246,
+  "decalTiles": 13
+ },
+ "report": {
+  "footprint": "791 of 826 ground-evidence points (decal nodes + vehicles + props on the floor), densest 8 m cluster",
+  "propsConverted": [
+   {
+    "model": "blankmap_backdrop",
+    "tris": 14100,
+    "sizeM": [
+     4776.013,
+     71.155,
+     4776.012
+    ],
+    "bytes": 401836
+   },
+   {
+    "model": "usbankcol_fixed",
+    "tris": 1,
+    "sizeM": [
+     0.01,
+     0.0,
+     0.01
+    ],
+    "bytes": 920
+   }
+  ],
+  "propsFailed": [],
+  "art": [
+   {
+    "shape": "/levels/usbankracing/art/assets/USbankStadium/USBankStadium.dae",
+    "status": "skipped: too large to convert",
+    "bytes": 504609306
+   },
+   {
+    "shape": "blankmap_backdrop",
+    "status": "level art (14100 tris, [4776.013, 71.155, 4776.012] m) - converted, not placed"
+   }
+  ],
+  "decals": {
+   "ok": true,
+   "error": null
+  }
+ }
+}

@@ -1,0 +1,159 @@
+{
+ "id": "world-finals-24-freestyle",
+ "name": "World Finals 24 Freestyle",
+ "sourceZip": "Monster_Jam_World_Finals_24.zip",
+ "sourceLevel": "Monster_Jam_World_Finals_24_Freestyle",
+ "importedAt": "2026-12-27T15:38:55",
+ "floorElevation": 40.0,
+ "cell": 0.5,
+ "cols": 326,
+ "rows": 154,
+ "bounds": {
+  "minX": -90.0,
+  "maxX": 72.5,
+  "minZ": -34.5,
+  "maxZ": 42.0
+ },
+ "spawn": {
+  "x": -5.0,
+  "y": 1.171,
+  "z": 3.5
+ },
+ "relief": {
+  "min": 0.0,
+  "max": 10.56
+ },
+ "terrainBlock": "levels/Monster_Jam_World_Finals_24_Freestyle/main/MissionGroup/BaseAssets/items.level.json",
+ "squareSize": 0.125,
+ "maxHeight": 255.0,
+ "stadium": {
+  "cx": -8.75,
+  "cz": 3.75,
+  "a": 83.75,
+  "b": 40.75,
+  "n": 16,
+  "margin": 2.5,
+  "kind": "superellipse",
+  "generatedBy": "tools/import_track.py",
+  "note": "the arena builds this track's stadium from this block (src/stadium.ts): a superellipse that encloses the dirt footprint, with `margin` metres of apron between the dirt edge and the inner barrier."
+ },
+ "grid": {
+  "cell": 0.5,
+  "vertexBudget": 60000,
+  "cropSamples": [
+   1320,
+   2623,
+   1704,
+   2319
+  ],
+  "clamped": false
+ },
+ "footprintArea": 11375.5,
+ "counts": {
+  "props": 0,
+  "propModels": 0,
+  "vehicles": 12,
+  "decals": 532,
+  "decalTiles": 10
+ },
+ "report": {
+  "footprint": "1643 of 1684 ground-evidence points (decal nodes + vehicles + props on the floor), densest 8 m cluster",
+  "propsConverted": [],
+  "propsFailed": [],
+  "art": [
+   {
+    "shape": "/levels/Monster_Jam_World_Finals_24/art/assets/flag_usa_anim.dae",
+    "status": "3 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "/levels/monster_jam_world_finals_24/art/shapes/DragTree/Table_Lights.dae",
+    "status": "skipped: too large to convert",
+    "bytes": 12991092
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_1.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_5.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_1.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_1.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_5.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_1.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_1.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_5.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "art/shapes/quarter_mile_display/display_1.dae",
+    "status": "missing from the archive"
+   },
+   {
+    "shape": "/levels/Monster_Jam_World_Finals_24/art/shapes/DragTree/StageLights.dae",
+    "status": "parked 12.9 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/Monster_Jam_World_Finals_24/art/shapes/DragTree/BM_LightRedPassive.dae",
+    "status": "parked 12.9 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/Monster_Jam_World_Finals_24/art/shapes/DragTree/BM_LightFalseStart_L.dae",
+    "status": "parked 12.9 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/Monster_Jam_World_Finals_24/art/shapes/DragTree/BM_LightFalseStart_R.dae",
+    "status": "parked 12.9 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/Monster_Jam_World_Finals_24/art/shapes/DragTree/BM_LightPreStage_L.dae",
+    "status": "parked 12.9 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/Monster_Jam_World_Finals_24/art/shapes/DragTree/BM_LightPreStage_R.dae",
+    "status": "parked 12.9 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/Monster_Jam_World_Finals_24/art/shapes/DragTree/BM_LightStage_L.dae",
+    "status": "parked 12.9 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/Monster_Jam_World_Finals_24/art/shapes/DragTree/BM_LightStage_R.dae",
+    "status": "parked 12.9 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/Monster_Jam_World_Finals_24/art/shapes/DragTree/BM_LightStart_L.dae",
+    "status": "parked 12.9 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/Monster_Jam_World_Finals_24/art/shapes/DragTree/BM_LightStart_R.dae",
+    "status": "parked 12.9 m under the floor (not placed)"
+   },
+   {
+    "shape": "/levels/Monster_Jam_World_Finals_24/art/shapes/DragTree/BM_MountainStaging.dae",
+    "status": "parked 12.9 m under the floor (not placed)"
+   }
+  ],
+  "decals": {
+   "ok": true,
+   "error": null
+  }
+ }
+}

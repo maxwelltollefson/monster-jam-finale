@@ -533,5 +533,213 @@
   "lapLength": 286.13,
   "laps": 2,
   "method": "authored"
+ },
+ {
+  "id": "birmingham-2027-freestyle",
+  "name": "Tubernaut's MJ Birmingham 2027 Freestyle",
+  "date": "2026-12-27",
+  "bounds": {
+   "minX": -31.0,
+   "maxX": 97.0,
+   "minZ": -15.0,
+   "maxZ": 63.5
+  },
+  "source": "Tubernaut's Custom MJ Birmingham 2027.zip",
+  "level": "TubernautsCustomMJBirmingham2027Freestyle",
+  "venue": "birmingham-2027",
+  "tier": "arena",
+  "mode": "freestyle"
+ },
+ {
+  "id": "birmingham-2027-racing",
+  "name": "Tubernaut's MJ Birmingham 2027 Racing",
+  "date": "2026-12-27",
+  "bounds": {
+   "minX": -31.0,
+   "maxX": 97.0,
+   "minZ": -15.0,
+   "maxZ": 63.5
+  },
+  "source": "Tubernaut's Custom MJ Birmingham 2027.zip",
+  "level": "TubernautsCustomMJBirmingham2027Racing",
+  "venue": "birmingham-2027",
+  "tier": "arena",
+  "mode": "racing"
+ },
+ {
+  "id": "hampton-2010",
+  "name": "Hampton 2010 Custom",
+  "date": "2026-12-27",
+  "bounds": {
+   "minX": -47.5,
+   "maxX": 39.5,
+   "minZ": 31.0,
+   "maxZ": 71.5
+  },
+  "source": "Hampton2010Custom.zip",
+  "level": "Hampton2010Custom",
+  "venue": "hampton-2010",
+  "tier": "arena",
+  "mode": "freestyle"
+ },
+ {
+  "id": "royal-farms-arena-2015",
+  "name": "Royal Farms Arena 2015",
+  "date": "2026-12-27",
+  "bounds": {
+   "minX": -53.3783,
+   "maxX": 2.4217,
+   "minZ": 22.4349,
+   "maxZ": 55.4349
+  },
+  "source": "RoyalFarmsArena2015.zip",
+  "level": "royalfarmsarena2015",
+  "venue": "royal-farms-arena-2015",
+  "tier": "arena",
+  "mode": "freestyle"
+ },
+ {
+  "id": "us-bank-minneapolis-2026-freestyle",
+  "name": "US Bank Minneapolis 2026 Freestyle",
+  "date": "2026-12-27",
+  "bounds": {
+   "minX": -56.0,
+   "maxX": 79.0,
+   "minZ": -56.0,
+   "maxZ": 27.5
+  },
+  "source": "MinneapolisCustom2026.zip",
+  "level": "USBankFreestyle",
+  "venue": "us-bank-minneapolis-2026",
+  "tier": "stadium",
+  "mode": "freestyle"
+ },
+ {
+  "id": "us-bank-minneapolis-2026-racing",
+  "name": "US Bank Minneapolis 2026 Racing",
+  "date": "2026-12-27",
+  "bounds": {
+   "minX": -56.0,
+   "maxX": 79.0,
+   "minZ": -56.0,
+   "maxZ": 26.0
+  },
+  "source": "MinneapolisCustom2026.zip",
+  "level": "USBankRacing",
+  "venue": "us-bank-minneapolis-2026",
+  "tier": "stadium",
+  "mode": "racing"
+ },
+ {
+  "id": "world-finals-18-freestyle",
+  "name": "World Finals 18 Freestyle",
+  "date": "2026-12-27",
+  "bounds": {
+   "minX": 232.6256,
+   "maxX": 406.0256,
+   "minZ": 43.618,
+   "maxZ": 142.618
+  },
+  "source": "WorldFInals18Freestyle.zip",
+  "level": "worldfinals18freestyle",
+  "venue": "world-finals-18",
+  "tier": "world-finals",
+  "mode": "freestyle"
+ },
+ {
+  "id": "world-finals-18-freestyle-crush",
+  "name": "World Finals 18 Freestyle Crush",
+  "date": "2026-12-27",
+  "bounds": {
+   "minX": 232.6256,
+   "maxX": 406.0256,
+   "minZ": 43.618,
+   "maxZ": 142.618
+  },
+  "source": "WorldFinals18FreestyleCrush.zip",
+  "level": "worldfinals18freestylecrush",
+  "venue": "world-finals-18",
+  "tier": "world-finals",
+  "mode": "freestyle"
+ },
+ {
+  "id": "world-finals-18-racing",
+  "name": "World Finals 18 Racing",
+  "date": "2026-12-27",
+  "bounds": {
+   "minX": 461.2256,
+   "maxX": 568.3256,
+   "minZ": -192.782,
+   "maxZ": 84.418
+  },
+  "source": "WorldFinals18Racing.zip",
+  "level": "worldfinals18racing",
+  "venue": "world-finals-18",
+  "tier": "world-finals",
+  "mode": "racing"
+ },
+ {
+  "id": "world-finals-20-freestyle",
+  "name": "World Finals 20 Freestyle",
+  "date": "2026-12-27",
+  "bounds": {
+   "minX": 112.575,
+   "maxX": 180.375,
+   "minZ": 54.418,
+   "maxZ": 121.018
+  },
+  "source": "WorldFinals20freestyle.zip",
+  "level": "WorldFinals20",
+  "venue": "world-finals-20",
+  "tier": "world-finals",
+  "mode": "freestyle"
+ },
+ {
+  "id": "world-finals-20-racing",
+  "name": "World Finals 20 Racing",
+  "date": "2026-12-27",
+  "bounds": {
+   "minX": 93.975,
+   "maxX": 185.175,
+   "minZ": 53.818,
+   "maxZ": 129.418
+  },
+  "source": "WorldFinals20Racing.zip",
+  "level": "WorldFinals20Racing",
+  "venue": "world-finals-20",
+  "tier": "world-finals",
+  "mode": "racing"
+ },
+ {
+  "id": "world-finals-24-freestyle",
+  "name": "World Finals 24 Freestyle",
+  "date": "2026-12-27",
+  "bounds": {
+   "minX": -90.0,
+   "maxX": 72.5,
+   "minZ": -34.5,
+   "maxZ": 42.0
+  },
+  "source": "Monster_Jam_World_Finals_24.zip",
+  "level": "Monster_Jam_World_Finals_24_Freestyle",
+  "venue": "world-finals-24",
+  "tier": "world-finals",
+  "mode": "freestyle"
+ },
+ {
+  "id": "world-finals-24-racing",
+  "name": "World Finals 24 Racing",
+  "date": "2026-12-27",
+  "bounds": {
+   "minX": -90.0,
+   "maxX": 66.0,
+   "minZ": -34.5,
+   "maxZ": 42.0
+  },
+  "source": "Monster_Jam_World_Finals_24.zip",
+  "level": "Monster_Jam_World_Finals_24",
+  "venue": "world-finals-24",
+  "tier": "world-finals",
+  "mode": "racing"
  }
 ]

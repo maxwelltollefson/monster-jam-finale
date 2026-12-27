@@ -108,6 +108,73 @@ JPEG_QUALITY = 88
 PACK_ROCKER_Z = 1.80
 
 # ---------------------------------------------------------------------------
+# Chassis packs (Willman, CRC).  These are the builders' own vehicle packs - body, skins, chassis
+# and engine in one tree - and their layout is NOT the chassis pack's per-body directory:
+#
+#   vehicles/<Pack>/DAE/Bodies/<Body>.dae          (Willman; CRC spells it Dae/Bodies)
+#   vehicles/<Pack>/Textures/Skins/skin_<key>.png  the paint, named after the pack's globalSkin
+#   vehicles/<Pack>/Jbeam/Bodies/<Pack>_skins.jbeam the authoritative paint table
+#
+# So a family opts in with "pack" and then resolves every path through fam_path() instead of
+# BODIES.  Its livery is found from the pack's own skin table (pack_skin_table) rather than a
+# per-body material preset, which these packs do not ship.
+# ---------------------------------------------------------------------------
+PACK_ROOT = {
+    "chassis": BODIES,
+    "willman": os.path.join(HERE, "bm", "willman", "vehicles", "Willman"),
+    "crc": os.path.join(HERE, "bm", "crc", "vehicles", "CRC"),
+}
+
+
+def fam_root(fam):
+    """The source tree a family's relative paths hang off."""
+    return PACK_ROOT.get(fam.get("pack") or "chassis") or BODIES
+
+
+def fam_path(fam, rel):
+    """Resolve a family-relative source path (BODIES for the chassis pack's per-body dirs, the
+    pack's own vehicle dir for a chassis pack)."""
+    return os.path.join(fam_root(fam), rel)
+
+
+def source_path(rel):
+    """Resolve a livery colour map: absolute for a chassis pack, else relative to BODIES."""
+    return rel if os.path.isabs(rel) else os.path.join(BODIES, rel)
+
+
+_PACK_SKINS = {}
+
+
+def pack_skin_table(pack):
+    """The chassis pack's own paint table -> [{obj, name, slot, key, texture, exists}].
+
+    <Pack>_skins.jbeam is a flat list of objects
+        "<obj>": { "information": {"name": "Hotwheels 2001"},
+                   "slotType": "skin_2002FordF250_body", "globalSkin": "HotWheels2001" },
+    where `slotType` is the body slot a paint belongs to and `globalSkin` is the key its texture
+    is named after (Textures/Skins/skin_<key>.png).  A skin whose PNG is not on disk is kept with
+    exists=False so the caller can skip it explicitly instead of silently.
+    """
+    if pack in _PACK_SKINS:
+        return _PACK_SKINS[pack]
+    root = PACK_ROOT[pack]
+    out = []
+    for path in sorted(glob.glob(os.path.join(root, "Jbeam", "Bodies", "*skins*.jbeam"))):
+        txt = open(path, encoding="utf-8", errors="replace").read()
+        for m in re.finditer(r'"(\w+)":\{\s*"information":\{(.*?)\},\s*"slotType":"([^"]+)"'
+                             r'(.*?)\n\}', txt, re.S):
+            obj, info, slot, rest = m.groups()
+            nm = re.search(r'"name":"([^"]*)"', info)
+            gs = re.search(r'"globalSkin":"([^"]*)"', rest)
+            if not gs:
+                continue
+            tex = os.path.join(root, "Textures", "Skins", "skin_%s.png" % gs.group(1))
+            out.append({"obj": obj, "name": nm.group(1) if nm else obj, "slot": slot,
+                        "key": gs.group(1), "texture": tex, "exists": os.path.isfile(tex)})
+    _PACK_SKINS[pack] = out
+    return out
+
+# ---------------------------------------------------------------------------
 # Body families.  `id` is the family key used in URLs and in the catalog; `dts` is the
 # compiled Torque shape used when the pack ships no .dae (decoded by tools/dts_to_glb.py
 # into DTS_CACHE/<id>.npz).  `skinMats` are the material slots a livery paints - everything
@@ -487,6 +554,87 @@ FAMILIES = [
                  "paint: BM_Skin_SpiderMan2023.dds (the pack's own preset maps the slot to its "
                  "blank base map instead, so the livery is pinned in FAMILIES)."),
     },
+    # ---- Willman + CRC chassis packs: ONE truck per NEW body silhouette, never a re-paint ------
+    # Two builders' packs, and their tree is not the chassis pack's (see PACK_ROOT): flat .dae
+    # bodies in DAE/Bodies, flat PNG paint in Textures/Skins named after the pack's globalSkin,
+    # and <Pack>_skins.jbeam as the table that names it.  What the packs ship vs what is used:
+    #   CRC      1957ChevyBelAir -> Avenger (45 paints on that one slot, 32 with art on disk);
+    #            1986ChevyS10 / 2002ChevyS10 -> Rage, 2017Custom3DShark -> Megalodon,
+    #            2008CustomZombie / 2016CustomMutt / 2016CustomPirate -> bodies already in the
+    #            garage; 1941Willys -> the Willys shell Son-uva Digger already wears;
+    #            1967Chevelle / 2014SuperDuty / 2008F150 / 2008F150CrewCab -> the pack registers
+    #            no livery art for their slot.
+    #   Willman  2002FordF250 -> Hot Wheels (9 paints: Hotwheels 2001/2002/2004/2006, High Roller
+    #            2001-2003, Bob & Tom 95/101.5); 1993ChevySilverado -> Monster Patrol / Taurus /
+    #            NWO (10 paints); 2010FordF250 -> Thor (one paint, and the same Super Duty shell
+    #            as the 2002); 2000CustomBull -> the bull El Toro Loco already wears;
+    #            MeentsST2022CustomRoboDino -> the robot dinosaur ThunderROARus already wears;
+    #            2003CustomTurtle / 2005CustomApe / the MeentsST stunt and police-helmet shells ->
+    #            no livery art for their slot in the pack.
+    # The two Willman families below are FRONT-ENGINE in the pack.  The game draws its own chassis
+    # detail (src/chassisDetail.ts), which builds ONE blown big block at a hard-coded mid-engine Z,
+    # and the packs' chassis models are never loaded - see the front-engine note in the skill.
+    {
+        "id": "belair",
+        "pack": "crc",
+        "dir": "Dae/Bodies",
+        "dae": "1957ChevyBelAir.dae",
+        "mainMat": "CRC_body_1957chevybelair",
+        "skinMats": ["CRC_body_1957chevybelair"],
+        "slot": "skin_1957chevybelair_body",
+        "label": "Avenger",
+        "skin": "Textures/Skins/skin_Avenger.png",
+        "note": ("The CRC pack's 1957 Chevy Bel Air - Avenger's body, and a silhouette the roster "
+                 "did not have (a 50s pillarless coupe next to the panel vans and pickups). The "
+                 "pack paints 45 Avenger liveries onto this one body; the base is the plain "
+                 "Avenger paint. The DAE's other slots (headlights, lexan, fibreglass, chassis) "
+                 "carry no maps in the Collada, so they export dark/glass like the panel vans'."),
+    },
+    {
+        "id": "f250",
+        "pack": "willman",
+        "dir": "DAE/Bodies",
+        "dae": "2002FordF250.dae",
+        "mainMat": "Willman_body_2002FordF250",
+        "skinMats": ["Willman_body_2002FordF250"],
+        "slot": "skin_2002FordF250_body",
+        "label": "Hot Wheels",
+        "skin": "Textures/Skins/skin_HotWheels2001.png",
+        "note": ("The Willman pack's 2002 Ford F-250 Super Duty - the modern full-size pickup "
+                 "shell, which the roster did not have. Nine liveries ship for it: Hot Wheels "
+                 "2001/2002/2004/2006, High Roller 2001-2003 and Bob & Tom 95/101.5. Base = the "
+                 "Hot Wheels 2001 paint. Willman chassis: FRONT ENGINE in the pack."),
+    },
+    {
+        "id": "k9",
+        "pack": "crc",
+        "dir": "Dae/Bodies",
+        "dae": "2004CustomK9.dae",
+        "mainMat": "CRC_body_2004customk9",
+        "skinMats": ["CRC_body_2004customk9"],
+        "slot": "skin_2004customk9_body",
+        "label": "Brutus",
+        "skin": "Textures/Skins/skin_BrutusA.png",
+        "note": ("The CRC pack's 2004 Custom K9 - the K9 pickup shell, painted Brutus (the pack "
+                 "also carries Spike 2012/2018 and two further Brutus paints). Base = the plain "
+                 "Brutus paint."),
+    },
+    {
+        "id": "silverado",
+        "pack": "willman",
+        "dir": "DAE/Bodies",
+        "dae": "1993ChevySilverado.dae",
+        "mainMat": "Willman_body_1993ChevySilverado",
+        "skinMats": ["Willman_body_1993ChevySilverado"],
+        "slot": "skin_1993ChevySilverado_body",
+        "label": "Monster Patrol",
+        "skin": "Textures/Skins/skin_MonsterPatrol1993.png",
+        "note": ("The Willman pack's 1993 Chevy Silverado - the early-90s OBS pickup, with the "
+                 "Monster Patrol light bar, mirrors and wing as its own material slots. Ten "
+                 "liveries ship for this slot: Monster Patrol 1993/1994/1997 (Shafer, Tom), "
+                 "Taurus 1992/1993/Black and NWO Debut/Spray Paint/World Finals 1. Base = "
+                 "Monster Patrol 1993. Willman chassis: FRONT ENGINE in the pack."),
+    },
 ]
 FAMILY_BY_ID = {f["id"]: f for f in FAMILIES}
 
@@ -669,6 +817,33 @@ ROSTER = [
     {"id": "schoolbus", "key": "ClassroomCrusher", "year": 2025, "rank": 25,
      "name": "Classroom Crusher", "driver": "",
      "note": "The 2025 Custom School Bus - the pack's only school bus and its only livery."},
+    # ------------------------------------------------- 26 Avenger (belair) - CRC chassis pack
+    {"id": "avenger", "key": "Avenger", "year": 0, "rank": 26,
+     "name": "Avenger", "driver": "",
+     "note": "Avenger on the CRC pack's 1957 Chevy Bel Air. The pack ships 45 Avenger paints for "
+             "this body (World Finals 7/12/13/21/22, USA, All Out, Christmas, Hagerstown, Spider, "
+             "Rusted); this is the plain Avenger one. New silhouette: the roster had no 50s car."},
+
+    # --------------------------------------------- 27 Hot Wheels (f250) - Willman chassis pack
+    {"id": "hotwheels", "key": "HotWheels2001", "year": 2001, "rank": 27,
+     "name": "Hot Wheels", "driver": "",
+     "note": "Hot Wheels on the Willman pack's 2002 Ford F-250 Super Duty. The pack ships eight "
+             "more paints for it (Hotwheels 2002/2004/2006, High Roller 2001-2003, Bob & Tom "
+             "95/101.5); this is the 2001 one. Willman chassis - front engine in the pack."},
+
+    # --------------------------------------------------- 28 Brutus (k9) - CRC chassis pack
+    {"id": "brutus", "key": "BrutusA", "year": 0, "rank": 28,
+     "name": "Brutus", "driver": "",
+     "note": "Brutus on the CRC pack's 2004 Custom K9 body. The pack also carries Brutus (2010), "
+             "two Spike paints and a Brutus Wolf; this is the plain Brutus paint."},
+
+    # ------------------------------------ 29 Monster Patrol (silverado) - Willman chassis pack
+    {"id": "monsterpatrol", "key": "MonsterPatrol1993", "year": 1993, "rank": 29,
+     "name": "Monster Patrol", "driver": "",
+     "note": "Monster Patrol on the Willman pack's 1993 Chevy Silverado - the early-90s OBS pickup "
+             "with its own light bar, mirrors and wing slots. The pack ships nine more paints for "
+             "it (Monster Patrol 1994/1997 Shafer and Tom, Taurus 1992/1993/Black, NWO "
+             "Debut/Spray Paint/World Finals 1). Willman chassis - front engine in the pack."},
 ]
 
 
@@ -853,8 +1028,21 @@ def discover_liveries():
     """
     out = {}
     for fam in FAMILIES:
-        bodydir = os.path.join(BODIES, fam["dir"])
+        bodydir = fam_path(fam, fam["dir"])
         if not os.path.isdir(bodydir):
+            continue
+        if fam.get("pack"):
+            # A chassis pack names its paint in its own skin table, keyed by the body SLOT the
+            # pack hangs it off and the globalSkin the texture file is named after.  The texture
+            # paths are absolute, so source_path() passes them through untouched.
+            for sk in pack_skin_table(fam["pack"]):
+                if sk["slot"] != fam["slot"] or not sk["exists"] or sk["key"] in out:
+                    continue
+                out[sk["key"]] = {
+                    "key": sk["key"], "family": fam["id"], "dir": fam["dir"], "name": sk["name"],
+                    "presets": [], "origin": "packskin",
+                    "materials": {fam["mainMat"]: sk["texture"]},
+                }
             continue
         skin_mats = set(fam["skinMats"])
         names = jbeam_skin_names(bodydir)
@@ -1007,7 +1195,7 @@ def rebuild_materials(family, bodydir, skin_path, report):
     # the dog body and its tail from two atlases).
     skins = {}
     for mat, rel in (family.get("skins") or {}).items():
-        skins[mat] = os.path.join(BODIES, rel)
+        skins[mat] = source_path(rel)
     if skin_path:
         skins.setdefault(family["mainMat"], skin_path)
     files = {f.lower(): f for f in os.listdir(bodydir)}
@@ -1564,7 +1752,7 @@ def convert(family_id):
     if fam is None:
         raise SystemExit("unknown body family %r (have: %s)" %
                          (family_id, ", ".join(f["id"] for f in FAMILIES)))
-    bodydir = os.path.join(BODIES, fam["dir"])
+    bodydir = fam_path(fam, fam["dir"])
     dts_source = fam.get("dts")
     dae = None if dts_source else os.path.join(bodydir, fam["dae"])
     if dae and not os.path.isfile(dae):
@@ -1573,7 +1761,7 @@ def convert(family_id):
         raise SystemExit("missing dts " + os.path.join(bodydir, dts_source))
     skin_path = None
     if fam.get("skin"):
-        skin_path = os.path.join(BODIES, fam["skin"])
+        skin_path = fam_path(fam, fam["skin"])
         if not os.path.isfile(skin_path):
             raise SystemExit("missing skin " + skin_path)
 
@@ -1790,7 +1978,7 @@ def export_liveries():
                  "presets": rec["presets"], "origin": rec["origin"], "materials": {}}
         for mat in sorted(rec["materials"]):
             rel = rec["materials"][mat]
-            im = bpy.data.images.load(os.path.join(BODIES, rel), check_existing=False)
+            im = bpy.data.images.load(source_path(rel), check_existing=False)
             im.colorspace_settings.name = "sRGB"
             w, h = im.size
             if max(w, h) > TEX_SIZE:

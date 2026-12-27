@@ -36,6 +36,7 @@ import {
 } from './controlMap';
 import type { Binding, ControlDef, ControlId, ControlGroup } from './controlMap';
 import { suppressDriverKeys } from './inputs';
+import { RUMBLE_LABELS, RUMBLE_LEVELS, actuatorKind, rumble } from './gamepadRumble';
 
 declare global {
   interface Window {
@@ -55,6 +56,9 @@ declare global {
       deadzone: (id: ControlId, dz: number) => number;
       reset: () => boolean;
       refresh: () => void;
+      /** GAMEPAD RUMBLE (src/gamepadRumble.ts): the live state and the row's own setter. */
+      rumble: () => Record<string, any>;
+      setRumble: (v: string) => string;
     };
   }
 }
@@ -220,6 +224,13 @@ body.mj-career-open #${CONTROLS_TAB_ID}{display:none;}
   #${CONTROLS_PANEL_ID} .ctlRow{padding:7px 10px 8px;}
   #${CONTROLS_PANEL_ID} .ctlBind{font-size:12.5px;}
 }
+/* ---- GAMEPAD RUMBLE row: four levels in one line, every one of them a >= 44 px target ---- */
+#${CONTROLS_PANEL_ID} .ctlSeg{display:flex;gap:5px;margin-top:6px;}
+#${CONTROLS_PANEL_ID} .ctlSeg .ctlBtn{flex:1 1 0;min-width:44px;padding:0 5px;letter-spacing:.06em;font-size:10.5px;}
+#${CONTROLS_PANEL_ID} .ctlSeg .ctlBtn.on{background:rgba(255,210,63,.26);border-color:rgba(255,210,63,.66);color:#ffe680;}
+#${CONTROLS_PANEL_ID} .ctlRumVal{margin-top:5px;font-size:13.5px;font-weight:800;color:#ffd23f;}
+#${CONTROLS_PANEL_ID} .ctlRumDev{margin-top:2px;font-size:10.5px;line-height:1.45;color:rgba(255,255,255,.5);
+  overflow-wrap:anywhere;}
 @media (prefers-reduced-motion: reduce){
   #${CONTROLS_PANEL_ID}, #${CONTROLS_SCRIM_ID}{transition:none;}
 }
@@ -265,6 +276,13 @@ let capEl: HTMLElement | null = null;
 let capTEl: HTMLElement | null = null;
 let capBEl: HTMLElement | null = null;
 let cancelBtn: HTMLButtonElement | null = null;
+/** GAMEPAD RUMBLE row (src/gamepadRumble.ts): the read-out, the pad line and the four buttons. */
+let rumbleValEl: HTMLElement | null = null;
+let rumbleDevEl: HTMLElement | null = null;
+const rumbleBtns: HTMLButtonElement[] = [];
+/** What the two rumble lines currently say, so the 20 Hz poll can change-gate its DOM writes. */
+let rumbleValText = '';
+let rumbleDevText = '';
 
 const rows: Partial<Record<ControlId, RowRefs>> = {};
 let isOpen = false;
@@ -592,12 +610,46 @@ function refreshReset(): void {
   resetBtn.textContent = controlMapStore.isDefault() ? 'Defaults in use' : 'Reset to defaults';
 }
 
+/**
+ * The GAMEPAD RUMBLE row: the current level in words, the four buttons, and a line that says what
+ * the FIRST pad can actually do — the honest answer to "why does nothing vibrate?". Change-gated
+ * (the panel polls at 20 Hz) so it never dirties the DOM for the same value twice.
+ */
+function refreshRumble(): void {
+  const lv = rumble.level;
+  if (rumbleValEl) {
+    const txt = lv === 'off' ? 'OFF — no vibration' : RUMBLE_LABELS[lv];
+    if (txt !== rumbleValText) { rumbleValText = txt; rumbleValEl.textContent = txt; }
+  }
+  for (let i = 0; i < rumbleBtns.length; i++) {
+    const on = rumbleBtns[i].dataset.level === lv;
+    if (rumbleBtns[i].classList.contains('on') !== on) rumbleBtns[i].classList.toggle('on', on);
+    const pressed = on ? 'true' : 'false';
+    if (rumbleBtns[i].getAttribute('aria-pressed') !== pressed) rumbleBtns[i].setAttribute('aria-pressed', pressed);
+  }
+  if (!rumbleDevEl) return;
+  const pads = padDevices();
+  let txt: string;
+  if (!pads.length) {
+    txt = 'no pad yet — press a button on the controller so the browser lists it';
+  } else {
+    const kind = actuatorKind(firstPad());
+    const d = pads[0];
+    txt = `${d.id} · ` + (kind === 'dual' ? 'two motors (strong + weak)'
+      : kind === 'pulse' ? 'one motor (single-pulse fallback)'
+      : 'no vibration motors — rumble is off for this pad');
+    if (pads.length > 1) txt += ` · +${pads.length - 1} more pad(s)`;
+  }
+  if (txt !== rumbleDevText) { rumbleDevText = txt; rumbleDevEl.textContent = txt; }
+}
+
 function refresh(): void {
   if (!panelEl) return;
   refreshDevice();
   refreshMonitor();
   refreshInvertSwitch();
   refreshReset();
+  refreshRumble();
   for (const id of CONTROL_IDS) refreshRow(id);
 }
 
@@ -790,6 +842,75 @@ function buildPanel(): void {
   secDev.appendChild(monEl);
   bodyEl.appendChild(secDev);
 
+  // ---- GAMEPAD RUMBLE section (src/gamepadRumble.ts) ----------------------------------------
+  // The motors are scaled by the landing (a small drop ticks, a big one slams), so the row is a
+  // LEVEL, not an on/off switch: Off / Low / Normal / Strong. It sits above the mapping rows
+  // because it is the one thing on this screen a driver changes mid-session.
+  const secRum = document.createElement('section');
+  secRum.className = 'ctlSec';
+  const hRum = document.createElement('div');
+  hRum.className = 'ctlSecH';
+  hRum.textContent = 'Rumble';
+  const rumRow = document.createElement('div');
+  rumRow.className = 'ctlRow';
+  rumRow.id = 'mj-ctl-rumble-row';
+  const rumTop = document.createElement('div');
+  rumTop.className = 'ctlRowTop';
+  const rumLabel = document.createElement('span');
+  rumLabel.className = 'ctlLabel';
+  rumLabel.textContent = 'Pad rumble on a hard landing';
+  const rumKeys = document.createElement('span');
+  rumKeys.className = 'ctlKeys';
+  rumKeys.textContent = 'vibration';
+  rumTop.appendChild(rumLabel);
+  rumTop.appendChild(rumKeys);
+  rumbleValEl = document.createElement('div');
+  rumbleValEl.className = 'ctlRumVal';
+  rumbleValEl.id = 'mj-ctl-rumble-val';
+  const seg = document.createElement('div');
+  seg.className = 'ctlSeg';
+  seg.id = 'mj-ctl-rumble-seg';
+  for (const lv of RUMBLE_LEVELS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'ctlBtn';
+    b.id = `mj-ctl-rumble-${lv}`;
+    b.dataset.level = lv;
+    b.textContent = RUMBLE_LABELS[lv];
+    b.setAttribute('aria-label', `Rumble ${RUMBLE_LABELS[lv]}`);
+    b.setAttribute('aria-pressed', 'false');
+    b.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      const now = rumble.setLevel(lv);
+      setHint(now === 'off'
+        ? 'Pad rumble <b>OFF</b> — the controllers are never asked to vibrate.'
+        : `Pad rumble <b>${RUMBLE_LABELS[now]}</b> — scaled by the landing: a small drop ticks the ` +
+          'motors, a big one slams them. Saved with the rest of your settings.');
+      refreshRumble();
+      refresh();
+    });
+    rumbleBtns.push(b);
+    seg.appendChild(b);
+  }
+  rumbleDevEl = document.createElement('div');
+  rumbleDevEl.className = 'ctlRumDev';
+  rumbleDevEl.id = 'mj-ctl-rumble-dev';
+  const rumHint = document.createElement('div');
+  rumHint.className = 'ctlHint';
+  rumHint.innerHTML = 'A landing is felt, not guessed: the <b>low motor</b> takes the chassis thud ' +
+    '(from the impact speed) and the <b>high motor</b> the tyre and suspension chatter. A big drop ' +
+    'is longer and harder; a small one barely ticks. <b>The browser only lists a pad after it has ' +
+    'sent its first button press</b>, and a pad with no vibration motors — or a browser with no ' +
+    'vibration at all, like Safari on iPhone — is simply ignored.';
+  rumRow.appendChild(rumTop);
+  rumRow.appendChild(rumbleValEl);
+  rumRow.appendChild(seg);
+  rumRow.appendChild(rumbleDevEl);
+  rumRow.appendChild(rumHint);
+  secRum.appendChild(hRum);
+  secRum.appendChild(rumRow);
+  bodyEl.appendChild(secRum);
+
   // rear steer invert section
   const secInv = document.createElement('section');
   secInv.className = 'ctlSec';
@@ -958,6 +1079,7 @@ function startPolling(): void {
   pollTimer = setInterval(() => {
     if (!isOpen) return;
     refreshMonitor();
+    refreshRumble();          // change-gated: a pad appearing / disappearing shows up here
     if (capture) pollCapture();
   }, 50) as unknown as number;
 }
@@ -1114,6 +1236,8 @@ function boot(): void {
       deadzone: (id, dz) => { const v = controlMapStore.setDeadzone(id, dz); refreshRow(id); return v; },
       reset: () => doReset(),
       refresh: () => refresh(),
+      rumble: () => rumble.state(),
+      setRumble: (v) => { const lv = rumble.setLevel(v); refreshRumble(); return lv; },
     };
   } catch { /* ignore */ }
 }

@@ -1,0 +1,12762 @@
+{
+ "frame": "beamng_xyz_zup -> three_xyz_yup: (x, z, -y)",
+ "floorElevation": 40.0,
+ "floorSource": "cli --floor",
+ "yawConvention": "Torque rotationMatrix is row-major; row0 = world image of local +X (the long axis of the MJTrackPropPack meshes). yawDeg = degrees(atan2(row0.y, row0.x)) in BeamNG XY, which equals three.js rotation.y under the (x, z, -y) mapping (positive yaw turns +X toward BeamNG +Y = three -Z). Missing/identity matrix -> 0.",
+ "source": {
+  "zip": "MinneapolisCustom2026.zip",
+  "level": "USBankFreestyle",
+  "groupPrefix": "levels/USBankFreestyle/main/MissionGroup/"
+ },
+ "propCount": 1,
+ "decalCount": 365,
+ "props": [
+  {
+   "id": "usbankcol_fixed",
+   "kind": "usbankcol_fixed",
+   "model": "usbankcol_fixed",
+   "pos": [
+    -0.001,
+    0.76,
+    -13.09
+   ],
+   "yawDeg": null,
+   "rot3": null,
+   "scale": 1.0,
+   "shape": "levels/USBankFreestyle/art/assets/Stadium_COL/USBankCOL_Fixed.dae",
+   "group": "Stadium",
+   "url": "./assets/tracks/us-bank-minneapolis-2026-freestyle/props/usbankcol_fixed.glb",
+   "collide": true,
+   "tris": 1,
+   "sizeM": [
+    0.01,
+    0.0,
+    0.01
+   ]
+  }
+ ],
+ "decals": [
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    40.7873,
+    2.553,
+    -0.1397
+   ],
+   "yawDeg": 180.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     40.7873,
+     2.553,
+     -0.1397
+    ],
+    [
+     37.5732,
+     1.6839,
+     -0.1398
+    ]
+   ],
+   "lengthM": 3.33,
+   "renderPriority": null,
+   "id": "583dff9b-3d17-4249-8c72-5d8c07d4fecf",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    40.7873,
+    2.553,
+    -3.0199
+   ],
+   "yawDeg": 180.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     40.7873,
+     2.553,
+     -3.0199
+    ],
+    [
+     37.5732,
+     1.6839,
+     -3.02
+    ]
+   ],
+   "lengthM": 3.33,
+   "renderPriority": null,
+   "id": "17784f02-baae-4c3b-9d59-6e18aa7dfd74",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    43.0771,
+    2.6628,
+    -0.0861
+   ],
+   "yawDeg": -16.46,
+   "scale": 0.8,
+   "nodes": [
+    [
+     43.0771,
+     2.6628,
+     -0.0861
+    ],
+    [
+     45.1705,
+     1.6504,
+     0.5322
+    ]
+   ],
+   "lengthM": 2.41,
+   "renderPriority": null,
+   "id": "9e45c6de-f167-4142-8699-98e575933c02",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    43.8569,
+    2.6325,
+    -2.8206
+   ],
+   "yawDeg": -16.46,
+   "scale": 0.8,
+   "nodes": [
+    [
+     43.8569,
+     2.6325,
+     -2.8206
+    ],
+    [
+     45.9503,
+     1.6352,
+     -2.2023
+    ]
+   ],
+   "lengthM": 2.4,
+   "renderPriority": null,
+   "id": "4c7e1bbe-690a-4227-940e-3c5d782d6ef3",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    13.6318,
+    2.4387,
+    -32.6987
+   ],
+   "yawDeg": 163.65,
+   "scale": 0.8,
+   "nodes": [
+    [
+     13.6318,
+     2.4387,
+     -32.6987
+    ],
+    [
+     12.1089,
+     1.6583,
+     -33.1456
+    ]
+   ],
+   "lengthM": 1.77,
+   "renderPriority": null,
+   "id": "40d7b975-dedf-4c54-a5fa-05ded461696d",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    33.4599,
+    3.1333,
+    -32.6562
+   ],
+   "yawDeg": 9.15,
+   "scale": 0.8,
+   "nodes": [
+    [
+     33.4599,
+     3.1333,
+     -32.6562
+    ],
+    [
+     36.7664,
+     1.7695,
+     -33.1885
+    ]
+   ],
+   "lengthM": 3.62,
+   "renderPriority": null,
+   "id": "9161fac0-274c-44c8-b7eb-0063fa23196f",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    14.8993,
+    2.428,
+    -36.8026
+   ],
+   "yawDeg": 163.65,
+   "scale": 0.8,
+   "nodes": [
+    [
+     14.8993,
+     2.428,
+     -36.8026
+    ],
+    [
+     13.3764,
+     1.6418,
+     -37.2494
+    ]
+   ],
+   "lengthM": 1.77,
+   "renderPriority": null,
+   "id": "4370c7dc-e8c7-41f2-b68e-2af50e0580ef",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    32.7327,
+    3.1477,
+    -36.7998
+   ],
+   "yawDeg": 9.15,
+   "scale": 0.8,
+   "nodes": [
+    [
+     32.7327,
+     3.1477,
+     -36.7998
+    ],
+    [
+     36.0391,
+     1.7692,
+     -37.3321
+    ]
+   ],
+   "lengthM": 3.62,
+   "renderPriority": null,
+   "id": "25087833-4846-456d-b60a-ebf0cb1bf928",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -13.1551,
+    2.9874,
+    10.7516
+   ],
+   "yawDeg": -180.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -13.1551,
+     2.9874,
+     10.7516
+    ],
+    [
+     -15.7954,
+     1.7104,
+     10.7518
+    ]
+   ],
+   "lengthM": 2.93,
+   "renderPriority": null,
+   "id": "56bccee4-918a-4c96-a305-48d9f3b3c05a",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    8.7911,
+    1.77,
+    10.752
+   ],
+   "yawDeg": 179.99,
+   "scale": 0.8,
+   "nodes": [
+    [
+     8.7911,
+     1.77,
+     10.752
+    ],
+    [
+     7.3819,
+     2.3621,
+     10.7518
+    ]
+   ],
+   "lengthM": 1.53,
+   "renderPriority": null,
+   "id": "e9e750c7-b9f5-4166-8d4d-3bdf1b3236ca",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -13.1551,
+    2.9904,
+    6.7952
+   ],
+   "yawDeg": -180.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -13.1551,
+     2.9904,
+     6.7952
+    ],
+    [
+     -15.7954,
+     1.7104,
+     6.7954
+    ]
+   ],
+   "lengthM": 2.93,
+   "renderPriority": null,
+   "id": "0377f09b-c130-48eb-b796-d79c0bd7864c",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    8.791,
+    1.77,
+    6.7952
+   ],
+   "yawDeg": -179.99,
+   "scale": 0.8,
+   "nodes": [
+    [
+     8.791,
+     1.77,
+     6.7952
+    ],
+    [
+     7.3819,
+     2.3621,
+     6.7954
+    ]
+   ],
+   "lengthM": 1.53,
+   "renderPriority": null,
+   "id": "fea55c87-6263-4d2e-8abf-547bf79674a4",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    3.257,
+    2.5177,
+    -5.0405
+   ],
+   "yawDeg": 100.1,
+   "scale": 0.8,
+   "nodes": [
+    [
+     3.257,
+     2.5177,
+     -5.0405
+    ],
+    [
+     2.8387,
+     2.5002,
+     -5.0922
+    ],
+    [
+     2.4701,
+     2.4974,
+     -5.3641
+    ],
+    [
+     2.2634,
+     2.4974,
+     -5.927
+    ],
+    [
+     2.4036,
+     2.4924,
+     -6.5059
+    ],
+    [
+     2.9366,
+     2.4103,
+     -6.8389
+    ]
+   ],
+   "lengthM": 2.71,
+   "renderPriority": 25,
+   "id": "e7aead1c-7aee-4750-a394-4dc738f8bd46",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    3.4079,
+    2.5386,
+    -0.3591
+   ],
+   "yawDeg": 88.82,
+   "scale": 0.8,
+   "nodes": [
+    [
+     3.4079,
+     2.5386,
+     -0.3591
+    ],
+    [
+     2.9649,
+     2.5013,
+     -0.4068
+    ],
+    [
+     2.6401,
+     2.4974,
+     -0.649
+    ],
+    [
+     2.5421,
+     2.4974,
+     -1.1127
+    ],
+    [
+     2.7105,
+     2.4974,
+     -1.5129
+    ],
+    [
+     3.0323,
+     2.5023,
+     -1.693
+    ],
+    [
+     3.436,
+     2.5438,
+     -1.7233
+    ]
+   ],
+   "lengthM": 2.54,
+   "renderPriority": 25,
+   "id": "4a84be9e-468a-46c4-9492-0fdf2aaae62f",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -7.0091,
+    2.6008,
+    -1.7428
+   ],
+   "yawDeg": -89.6,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -7.0091,
+     2.6008,
+     -1.7428
+    ],
+    [
+     -6.5216,
+     2.5157,
+     -1.6447
+    ],
+    [
+     -6.2377,
+     2.5013,
+     -1.4188
+    ],
+    [
+     -6.1291,
+     2.5013,
+     -1.0479
+    ],
+    [
+     -6.2022,
+     2.5013,
+     -0.6942
+    ],
+    [
+     -6.5118,
+     2.5144,
+     -0.4129
+    ],
+    [
+     -6.9994,
+     2.5984,
+     -0.3405
+    ]
+   ],
+   "lengthM": 2.53,
+   "renderPriority": 25,
+   "id": "62514bd9-9e43-4982-87da-0b02a5893046",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    25.4444,
+    3.1597,
+    -19.8498
+   ],
+   "yawDeg": -147.62,
+   "scale": 0.8,
+   "nodes": [
+    [
+     25.4444,
+     3.1597,
+     -19.8498
+    ],
+    [
+     26.0482,
+     3.1146,
+     -19.7682
+    ],
+    [
+     26.3473,
+     3.1092,
+     -19.4636
+    ],
+    [
+     26.4283,
+     3.1083,
+     -18.9698
+    ],
+    [
+     26.1339,
+     3.1083,
+     -18.4652
+    ],
+    [
+     25.2346,
+     3.1083,
+     -18.3031
+    ],
+    [
+     22.8911,
+     3.119,
+     -18.2307
+    ]
+   ],
+   "lengthM": 5.38,
+   "renderPriority": 25,
+   "id": "431ba790-4c9e-46c9-bbe9-51b0e92016cc",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    22.7733,
+    3.1358,
+    -14.9747
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     22.7733,
+     3.1358,
+     -14.9747
+    ],
+    [
+     30.6886,
+     3.145,
+     -14.975
+    ]
+   ],
+   "lengthM": 7.92,
+   "renderPriority": 25,
+   "id": "becc5576-b73a-4342-8608-b3ea37da44f6",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    37.0455,
+    3.6798,
+    -17.2947
+   ],
+   "yawDeg": 73.79,
+   "scale": 0.8,
+   "nodes": [
+    [
+     37.0455,
+     3.6798,
+     -17.2947
+    ],
+    [
+     36.5703,
+     3.7192,
+     -17.5129
+    ],
+    [
+     36.3569,
+     3.7192,
+     -17.8984
+    ],
+    [
+     36.4183,
+     3.7192,
+     -18.3367
+    ],
+    [
+     36.7508,
+     3.7192,
+     -18.6763
+    ],
+    [
+     37.4665,
+     3.6489,
+     -18.7429
+    ]
+   ],
+   "lengthM": 2.61,
+   "renderPriority": 25,
+   "id": "be9bb3f5-ad30-46fd-903b-222428ad9d6c",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    1.3323,
+    2.4392,
+    -9.8885
+   ],
+   "yawDeg": -177.2,
+   "scale": 0.8,
+   "nodes": [
+    [
+     1.3323,
+     2.4392,
+     -9.8885
+    ],
+    [
+     -1.675,
+     2.4888,
+     -9.888
+    ],
+    [
+     -2.8295,
+     2.4974,
+     -9.1522
+    ],
+    [
+     -3.6465,
+     2.5123,
+     -9.645
+    ]
+   ],
+   "lengthM": 5.33,
+   "renderPriority": 25,
+   "id": "b65c17ec-536f-40c7-a999-bfd24ed84450",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    30.4375,
+    3.1239,
+    -25.9942
+   ],
+   "yawDeg": -47.05,
+   "scale": 0.8,
+   "nodes": [
+    [
+     30.4375,
+     3.1239,
+     -25.9942
+    ],
+    [
+     29.8684,
+     3.1083,
+     -25.7973
+    ],
+    [
+     29.5962,
+     3.1083,
+     -25.4034
+    ],
+    [
+     29.5596,
+     3.1083,
+     -24.759
+    ],
+    [
+     29.8377,
+     3.1083,
+     -24.1808
+    ],
+    [
+     30.6194,
+     3.1083,
+     -23.861
+    ],
+    [
+     32.5197,
+     3.1503,
+     -23.7572
+    ]
+   ],
+   "lengthM": 5.12,
+   "renderPriority": 25,
+   "id": "2d09b1e0-b563-4c44-a871-1e77c430cc4c",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    25.4194,
+    3.1636,
+    -23.7743
+   ],
+   "yawDeg": 159.24,
+   "scale": 0.8,
+   "nodes": [
+    [
+     25.4194,
+     3.1636,
+     -23.7743
+    ],
+    [
+     25.9516,
+     3.1176,
+     -23.9155
+    ],
+    [
+     26.2847,
+     3.1111,
+     -24.2655
+    ],
+    [
+     26.3638,
+     3.1083,
+     -24.8274
+    ],
+    [
+     26.1993,
+     3.1083,
+     -25.3652
+    ],
+    [
+     25.5476,
+     3.1083,
+     -25.7707
+    ],
+    [
+     24.2075,
+     3.1083,
+     -25.9291
+    ],
+    [
+     19.6628,
+     3.1254,
+     -25.9561
+    ]
+   ],
+   "lengthM": 8.83,
+   "renderPriority": 25,
+   "id": "6400acef-7467-4bbb-9b93-942dd5d5b2a3",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -6.1602,
+    2.526,
+    -6.6756
+   ],
+   "yawDeg": -122.99,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -6.1602,
+     2.526,
+     -6.6756
+    ],
+    [
+     -5.7725,
+     2.5013,
+     -6.2581
+    ],
+    [
+     -5.7449,
+     2.4974,
+     -5.8157
+    ],
+    [
+     -6.145,
+     2.5013,
+     -5.388
+    ],
+    [
+     -7.0776,
+     2.6179,
+     -5.2624
+    ]
+   ],
+   "lengthM": 2.55,
+   "renderPriority": 25,
+   "id": "6c63eebe-5241-41c8-9dab-a8136a6dd7e7",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    13.5981,
+    1.623,
+    -16.4308
+   ],
+   "yawDeg": 97.61,
+   "scale": 0.8,
+   "nodes": [
+    [
+     13.5981,
+     1.623,
+     -16.4308
+    ],
+    [
+     13.1163,
+     1.5947,
+     -16.2659
+    ],
+    [
+     12.6773,
+     1.5947,
+     -16.4948
+    ],
+    [
+     12.2866,
+     1.5947,
+     -17.4562
+    ],
+    [
+     12.0909,
+     1.5947,
+     -19.1246
+    ],
+    [
+     12.4362,
+     1.5947,
+     -19.7544
+    ],
+    [
+     13.1422,
+     1.6934,
+     -19.8441
+    ]
+   ],
+   "lengthM": 5.16,
+   "renderPriority": 25,
+   "id": "ac11fd98-669d-4c30-878e-f2bebb2cfb80",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    15.1811,
+    1.6408,
+    -13.1958
+   ],
+   "yawDeg": -4.54,
+   "scale": 0.8,
+   "nodes": [
+    [
+     15.1811,
+     1.6408,
+     -13.1958
+    ],
+    [
+     14.6909,
+     1.5947,
+     -12.7346
+    ],
+    [
+     14.6157,
+     1.5947,
+     -12.0882
+    ],
+    [
+     15.0553,
+     1.5947,
+     -11.5434
+    ],
+    [
+     16.062,
+     1.5947,
+     -11.3583
+    ],
+    [
+     18.9579,
+     1.5947,
+     -11.2793
+    ],
+    [
+     28.5988,
+     1.5947,
+     -11.1878
+    ],
+    [
+     32.145,
+     1.5947,
+     -10.6226
+    ],
+    [
+     36.4536,
+     1.5947,
+     -9.4704
+    ],
+    [
+     38.1906,
+     1.5947,
+     -9.2175
+    ],
+    [
+     39.0586,
+     1.5947,
+     -9.5225
+    ],
+    [
+     39.3947,
+     1.5947,
+     -10.3404
+    ],
+    [
+     39.2235,
+     1.5947,
+     -10.9312
+    ],
+    [
+     38.7498,
+     1.6563,
+     -11.3255
+    ]
+   ],
+   "lengthM": 28.43,
+   "renderPriority": 25,
+   "id": "5d902d10-d8fa-4f25-a018-20ad457f58a7",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    41.5016,
+    1.6409,
+    -18.7664
+   ],
+   "yawDeg": -102.98,
+   "scale": 0.8,
+   "nodes": [
+    [
+     41.5016,
+     1.6409,
+     -18.7664
+    ],
+    [
+     42.0756,
+     1.5947,
+     -18.693
+    ],
+    [
+     42.3394,
+     1.5947,
+     -18.1998
+    ],
+    [
+     42.2803,
+     1.5947,
+     -17.0706
+    ],
+    [
+     41.8112,
+     1.5947,
+     -15.7723
+    ],
+    [
+     41.3237,
+     1.5947,
+     -15.4059
+    ],
+    [
+     40.7664,
+     1.6426,
+     -15.5779
+    ]
+   ],
+   "lengthM": 4.85,
+   "renderPriority": 25,
+   "id": "00254bb3-00e4-4452-9599-3a0c24d36e3c",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    43.748,
+    1.6535,
+    -25.9444
+   ],
+   "yawDeg": -136.23,
+   "scale": 0.8,
+   "nodes": [
+    [
+     43.748,
+     1.6535,
+     -25.9444
+    ],
+    [
+     44.3197,
+     1.5947,
+     -25.8616
+    ],
+    [
+     44.6614,
+     1.5947,
+     -25.4388
+    ],
+    [
+     44.6825,
+     1.5947,
+     -24.6816
+    ],
+    [
+     44.3502,
+     1.5947,
+     -24.123
+    ],
+    [
+     43.5015,
+     1.5947,
+     -23.8841
+    ],
+    [
+     41.4912,
+     1.6449,
+     -23.7824
+    ]
+   ],
+   "lengthM": 5.43,
+   "renderPriority": 25,
+   "id": "cfe781b9-568c-4947-b5e2-a9f180350026",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    41.8094,
+    1.5947,
+    -31.5444
+   ],
+   "yawDeg": -42.55,
+   "scale": 0.8,
+   "nodes": [
+    [
+     41.8094,
+     1.5947,
+     -31.5444
+    ],
+    [
+     43.5377,
+     1.5947,
+     -31.4643
+    ],
+    [
+     44.4214,
+     1.5947,
+     -31.2818
+    ],
+    [
+     44.7636,
+     1.5947,
+     -30.7961
+    ],
+    [
+     44.6956,
+     1.5947,
+     -30.141
+    ],
+    [
+     44.3177,
+     1.5947,
+     -29.8044
+    ],
+    [
+     43.7911,
+     1.6441,
+     -29.7256
+    ]
+   ],
+   "lengthM": 4.93,
+   "renderPriority": 25,
+   "id": "07aaecf2-80dc-4093-b47c-a3b926ff3e93",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    13.0323,
+    1.6631,
+    -23.7827
+   ],
+   "yawDeg": 141.55,
+   "scale": 0.8,
+   "nodes": [
+    [
+     13.0323,
+     1.6631,
+     -23.7827
+    ],
+    [
+     10.5241,
+     1.5947,
+     -23.8555
+    ],
+    [
+     9.474,
+     1.5947,
+     -24.2226
+    ],
+    [
+     9.2492,
+     1.5947,
+     -25.1479
+    ],
+    [
+     9.5849,
+     1.5947,
+     -25.8008
+    ],
+    [
+     10.3294,
+     1.6739,
+     -25.929
+    ]
+   ],
+   "lengthM": 6.07,
+   "renderPriority": 25,
+   "id": "1d1e4448-ad0d-4316-89b2-424084a5b029",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -27.8232,
+    1.6653,
+    -4.9053
+   ],
+   "yawDeg": 84.77,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -27.8232,
+     1.6653,
+     -4.9053
+    ],
+    [
+     -28.4359,
+     1.5947,
+     -4.9865
+    ],
+    [
+     -28.7648,
+     1.5947,
+     -5.6218
+    ],
+    [
+     -28.7412,
+     1.5947,
+     -7.5093
+    ],
+    [
+     -28.2463,
+     1.5947,
+     -8.1907
+    ],
+    [
+     -27.5406,
+     1.6984,
+     -7.9934
+    ]
+   ],
+   "lengthM": 4.81,
+   "renderPriority": 25,
+   "id": "29a8569c-436a-41e8-a117-60d3acb3adf4",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -27.8462,
+    1.6273,
+    -0.3539
+   ],
+   "yawDeg": 90.71,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -27.8462,
+     1.6273,
+     -0.3539
+    ],
+    [
+     -28.2846,
+     1.5947,
+     -0.3988
+    ],
+    [
+     -28.6493,
+     1.5947,
+     -0.6751
+    ],
+    [
+     -28.7765,
+     1.5947,
+     -1.1404
+    ],
+    [
+     -28.6933,
+     1.5947,
+     -1.6894
+    ],
+    [
+     -28.3238,
+     1.5947,
+     -2.0548
+    ],
+    [
+     -27.868,
+     1.6514,
+     -2.1131
+    ]
+   ],
+   "lengthM": 2.92,
+   "renderPriority": 25,
+   "id": "db8ff396-7e46-4e61-89bb-df26a3dd833e",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    7.1902,
+    1.6214,
+    -8.8158
+   ],
+   "yawDeg": -55.38,
+   "scale": 0.8,
+   "nodes": [
+    [
+     7.1902,
+     1.6214,
+     -8.8158
+    ],
+    [
+     7.8342,
+     1.5947,
+     -9.0266
+    ],
+    [
+     8.2882,
+     1.5947,
+     -8.6208
+    ],
+    [
+     9.0419,
+     1.5947,
+     -7.1428
+    ],
+    [
+     10.4217,
+     1.5947,
+     -6.8552
+    ],
+    [
+     10.8971,
+     1.5947,
+     -6.141
+    ],
+    [
+     10.7649,
+     1.5947,
+     -5.405
+    ],
+    [
+     10.3473,
+     1.5947,
+     -5.061
+    ],
+    [
+     9.7973,
+     1.6913,
+     -5.0396
+    ]
+   ],
+   "lengthM": 7.06,
+   "renderPriority": 25,
+   "id": "dbb36312-88e5-4355-ba9e-ec366c6d7f51",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -18.3162,
+    1.6821,
+    -11.745
+   ],
+   "yawDeg": 179.01,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -18.3162,
+     1.6821,
+     -11.745
+    ],
+    [
+     -17.6627,
+     1.5947,
+     -12.2085
+    ],
+    [
+     -17.5736,
+     1.5947,
+     -12.8561
+    ],
+    [
+     -17.9038,
+     1.5947,
+     -13.3945
+    ],
+    [
+     -18.7521,
+     1.5947,
+     -13.6449
+    ],
+    [
+     -20.8981,
+     1.5947,
+     -13.6993
+    ],
+    [
+     -23.3373,
+     1.5947,
+     -13.699
+    ],
+    [
+     -25.7299,
+     1.5947,
+     -13.6372
+    ],
+    [
+     -26.5473,
+     1.5947,
+     -13.2807
+    ],
+    [
+     -26.8066,
+     1.5947,
+     -12.6195
+    ],
+    [
+     -26.5729,
+     1.5947,
+     -12.1646
+    ],
+    [
+     -25.9932,
+     1.7093,
+     -11.8783
+    ]
+   ],
+   "lengthM": 12.73,
+   "renderPriority": 25,
+   "id": "ad3e4078-ded7-4b45-8ef3-953956f66f6c",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    3.1392,
+    1.5947,
+    -13.707
+   ],
+   "yawDeg": -180.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     3.1392,
+     1.5947,
+     -13.707
+    ],
+    [
+     -2.1138,
+     1.5947,
+     -13.7067
+    ]
+   ],
+   "lengthM": 5.25,
+   "renderPriority": 25,
+   "id": "6869ba4a-ee02-4baf-aa20-703187891987",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -11.6216,
+    1.6594,
+    -8.1997
+   ],
+   "yawDeg": 28.23,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -11.6216,
+     1.6594,
+     -8.1997
+    ],
+    [
+     -11.4973,
+     1.5947,
+     -8.8038
+    ],
+    [
+     -10.8887,
+     1.5947,
+     -9.368
+    ],
+    [
+     -9.9876,
+     1.5947,
+     -9.6684
+    ],
+    [
+     -9.3997,
+     1.6754,
+     -9.3927
+    ]
+   ],
+   "lengthM": 3.05,
+   "renderPriority": 25,
+   "id": "3a760491-811f-4aa6-8da7-c2de3f355d39",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -21.3124,
+    1.5947,
+    5.8227
+   ],
+   "yawDeg": 152.41,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -21.3124,
+     1.5947,
+     5.8227
+    ],
+    [
+     -25.874,
+     1.5947,
+     5.6043
+    ],
+    [
+     -28.0359,
+     1.5947,
+     5.3191
+    ],
+    [
+     -28.7412,
+     1.5947,
+     4.6898
+    ],
+    [
+     -28.8399,
+     1.5947,
+     3.2871
+    ],
+    [
+     -28.4979,
+     1.5947,
+     2.561
+    ],
+    [
+     -27.8518,
+     1.6263,
+     2.4051
+    ]
+   ],
+   "lengthM": 10.57,
+   "renderPriority": 25,
+   "id": "e0c80f98-c41c-4a79-b45c-a1fc415cda80",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    5.6401,
+    1.6253,
+    -12.1025
+   ],
+   "yawDeg": 149.84,
+   "scale": 0.8,
+   "nodes": [
+    [
+     5.6401,
+     1.6253,
+     -12.1025
+    ],
+    [
+     6.0758,
+     1.5947,
+     -12.5893
+    ],
+    [
+     6.1045,
+     1.5947,
+     -13.0619
+    ],
+    [
+     5.7279,
+     1.5947,
+     -13.4743
+    ],
+    [
+     4.7822,
+     1.5947,
+     -13.6723
+    ],
+    [
+     2.8786,
+     1.5947,
+     -13.707
+    ]
+   ],
+   "lengthM": 4.56,
+   "renderPriority": 25,
+   "id": "9cbc97ca-a041-4e41-abd7-444e1bc0e77a",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -6.811,
+    1.7216,
+    -12.2889
+   ],
+   "yawDeg": 15.74,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -6.811,
+     1.7216,
+     -12.2889
+    ],
+    [
+     -7.2182,
+     1.5947,
+     -12.7081
+    ],
+    [
+     -7.0911,
+     1.5947,
+     -13.2771
+    ],
+    [
+     -6.4045,
+     1.5947,
+     -13.6025
+    ],
+    [
+     -4.6429,
+     1.5947,
+     -13.7116
+    ],
+    [
+     -1.7507,
+     1.5947,
+     -13.7147
+    ]
+   ],
+   "lengthM": 6.6,
+   "renderPriority": 25,
+   "id": "a73a9e62-64c5-49af-a07e-9bafdcef2825",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    9.7928,
+    1.6929,
+    -1.715
+   ],
+   "yawDeg": -50.54,
+   "scale": 0.8,
+   "nodes": [
+    [
+     9.7928,
+     1.6929,
+     -1.715
+    ],
+    [
+     10.547,
+     1.5947,
+     -1.6286
+    ],
+    [
+     11.4443,
+     1.5947,
+     -1.0597
+    ],
+    [
+     12.2454,
+     1.5947,
+     -0.9362
+    ],
+    [
+     12.7595,
+     1.5947,
+     -0.5724
+    ],
+    [
+     12.9389,
+     1.5947,
+     -0.0425
+    ],
+    [
+     12.7792,
+     1.5947,
+     0.4617
+    ],
+    [
+     12.3321,
+     1.5947,
+     0.7138
+    ],
+    [
+     11.7555,
+     1.6836,
+     0.6694
+    ]
+   ],
+   "lengthM": 5.46,
+   "renderPriority": 25,
+   "id": "cd370c90-817f-46b0-a44c-6e91861de025",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -17.0936,
+    1.6417,
+    -8.8354
+   ],
+   "yawDeg": -29.34,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -17.0936,
+     1.6417,
+     -8.8354
+    ],
+    [
+     -16.5295,
+     1.5947,
+     -9.2026
+    ],
+    [
+     -16.0282,
+     1.5947,
+     -9.1302
+    ],
+    [
+     -15.8131,
+     1.5947,
+     -8.7028
+    ],
+    [
+     -15.8087,
+     1.7024,
+     -8.1133
+    ]
+   ],
+   "lengthM": 2.26,
+   "renderPriority": 25,
+   "id": "5cce4579-bac1-403f-a03c-0c0f7707c774",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -23.1112,
+    3.3926,
+    -10.6449
+   ],
+   "yawDeg": 157.03,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -23.1112,
+     3.3926,
+     -10.6449
+    ],
+    [
+     -26.3749,
+     1.5947,
+     -12.0283
+    ]
+   ],
+   "lengthM": 3.97,
+   "renderPriority": 25,
+   "id": "db81923c-bf60-4744-87a7-3a69abc889f6",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -21.3616,
+    3.3971,
+    -10.6348
+   ],
+   "yawDeg": 20.44,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -21.3616,
+     3.3971,
+     -10.6348
+    ],
+    [
+     -18.0205,
+     1.5966,
+     -11.8801
+    ]
+   ],
+   "lengthM": 3.99,
+   "renderPriority": 25,
+   "id": "f82bf513-3b58-4fcf-9a1a-ea78bfa66734",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -3.3753,
+    2.4974,
+    -9.4132
+   ],
+   "yawDeg": 140.04,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -3.3753,
+     2.4974,
+     -9.4132
+    ],
+    [
+     -7.0905,
+     1.5957,
+     -12.5263
+    ]
+   ],
+   "lengthM": 4.93,
+   "renderPriority": 25,
+   "id": "9ec998bf-cc40-4c6b-a9dc-1dd1f82ad3b6",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -19.9713,
+    3.3984,
+    -6.816
+   ],
+   "yawDeg": -180.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -19.9713,
+     3.3984,
+     -6.816
+    ],
+    [
+     -24.8362,
+     3.3296,
+     -6.8156
+    ]
+   ],
+   "lengthM": 4.87,
+   "renderPriority": 25,
+   "id": "35286a87-c441-46a1-8ffc-9f714ea811ee",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -11.6165,
+    3.3191,
+    -5.9432
+   ],
+   "yawDeg": 90.01,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -11.6165,
+     3.3191,
+     -5.9432
+    ],
+    [
+     -11.6167,
+     1.5947,
+     -8.3889
+    ]
+   ],
+   "lengthM": 2.99,
+   "renderPriority": 25,
+   "id": "c1c202f0-cd73-4c76-8fb4-8e97c5e5eba7",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -15.7784,
+    3.4794,
+    -5.9432
+   ],
+   "yawDeg": 90.01,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -15.7784,
+     3.4794,
+     -5.9432
+    ],
+    [
+     -15.7786,
+     1.5947,
+     -8.3889
+    ]
+   ],
+   "lengthM": 3.09,
+   "renderPriority": 25,
+   "id": "97ff45b9-5546-4f4c-8016-4161a0bb983d",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    2.6322,
+    2.4683,
+    -6.7031
+   ],
+   "yawDeg": 24.89,
+   "scale": 0.8,
+   "nodes": [
+    [
+     2.6322,
+     2.4683,
+     -6.7031
+    ],
+    [
+     7.5052,
+     1.5947,
+     -8.9636
+    ]
+   ],
+   "lengthM": 5.44,
+   "renderPriority": 25,
+   "id": "80d694aa-aed5-433e-9aa8-efc539431a75",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    1.0451,
+    2.4776,
+    -9.8122
+   ],
+   "yawDeg": 26.86,
+   "scale": 0.8,
+   "nodes": [
+    [
+     1.0451,
+     2.4776,
+     -9.8122
+    ],
+    [
+     5.9207,
+     1.5947,
+     -12.2811
+    ]
+   ],
+   "lengthM": 5.54,
+   "renderPriority": 25,
+   "id": "650f6c6a-05af-4000-a8ca-516cfade12f9",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -24.5884,
+    3.3969,
+    -6.7504
+   ],
+   "yawDeg": 157.33,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -24.5884,
+     3.3969,
+     -6.7504
+    ],
+    [
+     -27.8891,
+     1.5947,
+     -8.1291
+    ]
+   ],
+   "lengthM": 4.01,
+   "renderPriority": 25,
+   "id": "2f2d7a24-f59c-4d69-b356-c5065bcd10a3",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -5.9485,
+    2.5037,
+    -6.5054
+   ],
+   "yawDeg": 140.01,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -5.9485,
+     2.5037,
+     -6.5054
+    ],
+    [
+     -9.6304,
+     1.5947,
+     -9.5934
+    ]
+   ],
+   "lengthM": 4.89,
+   "renderPriority": 25,
+   "id": "d39a7de9-3431-4a44-8051-7048dbfe0d41",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -21.1472,
+    3.3421,
+    -10.678
+   ],
+   "yawDeg": -179.99,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -21.1472,
+     3.3421,
+     -10.678
+    ],
+    [
+     -23.3123,
+     3.3336,
+     -10.6776
+    ]
+   ],
+   "lengthM": 2.17,
+   "renderPriority": 25,
+   "id": "16acf036-ed81-4d57-9cbb-b835d6bdd1b8",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -20.2388,
+    3.4114,
+    -6.7071
+   ],
+   "yawDeg": 34.14,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -20.2388,
+     3.4114,
+     -6.7071
+    ],
+    [
+     -16.8955,
+     1.5966,
+     -8.9745
+    ]
+   ],
+   "lengthM": 4.43,
+   "renderPriority": 25,
+   "id": "465e8fc1-1e72-46da-8f45-555ce28e9115",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    17.1665,
+    3.688,
+    -25.9391
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     17.1665,
+     3.688,
+     -25.9391
+    ],
+    [
+     20.0441,
+     3.1122,
+     -25.939
+    ]
+   ],
+   "lengthM": 2.93,
+   "renderPriority": 25,
+   "id": "02c4e958-4ccb-48f1-b4a2-e5a61d9ccb87",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    30.3953,
+    3.1131,
+    -15.0123
+   ],
+   "yawDeg": -23.92,
+   "scale": 0.8,
+   "nodes": [
+    [
+     30.3953,
+     3.1131,
+     -15.0123
+    ],
+    [
+     39.0083,
+     1.5947,
+     -11.1925
+    ]
+   ],
+   "lengthM": 9.54,
+   "renderPriority": 25,
+   "id": "c33ef53e-d690-4c70-937c-819726fdbb3b",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    18.9295,
+    3.6919,
+    -14.9734
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     18.9295,
+     3.6919,
+     -14.9734
+    ],
+    [
+     23.2277,
+     3.1083,
+     -14.973
+    ]
+   ],
+   "lengthM": 4.34,
+   "renderPriority": 25,
+   "id": "2f5b5d6c-284c-4ca4-9fdb-a598713b4738",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    41.0422,
+    1.5947,
+    -15.4556
+   ],
+   "yawDeg": 155.35,
+   "scale": 0.8,
+   "nodes": [
+    [
+     41.0422,
+     1.5947,
+     -15.4556
+    ],
+    [
+     36.786,
+     3.7141,
+     -17.4089
+    ]
+   ],
+   "lengthM": 5.14,
+   "renderPriority": 25,
+   "id": "f774a275-fffa-4fc8-aed0-43050a9ad245",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    19.1834,
+    3.7166,
+    -15.0425
+   ],
+   "yawDeg": -154.49,
+   "scale": 0.8,
+   "nodes": [
+    [
+     19.1834,
+     3.7166,
+     -15.0425
+    ],
+    [
+     14.9728,
+     1.5947,
+     -13.0334
+    ]
+   ],
+   "lengthM": 5.13,
+   "renderPriority": 25,
+   "id": "0a12c5ae-6c16-4b17-9da4-c85365fe9620",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    17.326,
+    3.6706,
+    -18.236
+   ],
+   "yawDeg": 0.01,
+   "scale": 0.8,
+   "nodes": [
+    [
+     17.326,
+     3.6706,
+     -18.236
+    ],
+    [
+     23.2277,
+     3.1086,
+     -18.2375
+    ]
+   ],
+   "lengthM": 5.93,
+   "renderPriority": 25,
+   "id": "124aa5d5-93e6-4379-8abd-9e828a1376b6",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    17.099,
+    3.6777,
+    -23.7741
+   ],
+   "yawDeg": -180.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     17.099,
+     3.6777,
+     -23.7741
+    ],
+    [
+     12.7571,
+     1.596,
+     -23.774
+    ]
+   ],
+   "lengthM": 4.82,
+   "renderPriority": 25,
+   "id": "73e998a4-c32e-43f2-8c97-d11067b0d309",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    17.5514,
+    3.7174,
+    -18.3182
+   ],
+   "yawDeg": -154.49,
+   "scale": 0.8,
+   "nodes": [
+    [
+     17.5514,
+     3.7174,
+     -18.3182
+    ],
+    [
+     13.3407,
+     1.5947,
+     -16.3091
+    ]
+   ],
+   "lengthM": 5.13,
+   "renderPriority": 25,
+   "id": "44cafb35-b4b1-4afc-b047-c28b6d015c93",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    25.8209,
+    3.1233,
+    -23.7741
+   ],
+   "yawDeg": -180.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     25.8209,
+     3.1233,
+     -23.7741
+    ],
+    [
+     23.2854,
+     3.6836,
+     -23.774
+    ]
+   ],
+   "lengthM": 2.6,
+   "renderPriority": 25,
+   "id": "88237453-00e6-4457-ac05-9faaf0a9897e",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    25.8209,
+    3.1233,
+    -19.8523
+   ],
+   "yawDeg": -180.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     25.8209,
+     3.1233,
+     -19.8523
+    ],
+    [
+     23.2854,
+     3.6829,
+     -19.8522
+    ]
+   ],
+   "lengthM": 2.6,
+   "renderPriority": 25,
+   "id": "eee971c8-99ea-49c3-9fe5-b4ffc76c987a",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    17.099,
+    3.6777,
+    -19.8523
+   ],
+   "yawDeg": -180.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     17.099,
+     3.6777,
+     -19.8523
+    ],
+    [
+     12.7571,
+     1.596,
+     -19.8522
+    ]
+   ],
+   "lengthM": 4.82,
+   "renderPriority": 25,
+   "id": "27c887bd-706c-4352-adc8-032c164c35d4",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    41.7856,
+    1.5947,
+    -23.7741
+   ],
+   "yawDeg": -180.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     41.7856,
+     1.5947,
+     -23.7741
+    ],
+    [
+     32.0299,
+     3.1129,
+     -23.774
+    ]
+   ],
+   "lengthM": 9.87,
+   "renderPriority": 25,
+   "id": "ad07bd69-643a-405a-ae00-f8534a499037",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    41.7856,
+    1.5947,
+    -18.772
+   ],
+   "yawDeg": -180.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     41.7856,
+     1.5947,
+     -18.772
+    ],
+    [
+     37.1048,
+     3.712,
+     -18.7717
+    ]
+   ],
+   "lengthM": 5.14,
+   "renderPriority": 25,
+   "id": "00a7642a-524f-496e-a145-62b443547810",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    9.0713,
+    3.016,
+    0.2522
+   ],
+   "yawDeg": -8.85,
+   "scale": 0.8,
+   "nodes": [
+    [
+     9.0713,
+     3.016,
+     0.2522
+    ],
+    [
+     12.0794,
+     1.5961,
+     0.7206
+    ]
+   ],
+   "lengthM": 3.36,
+   "renderPriority": 25,
+   "id": "8e56d794-fc82-47d3-a705-6f5a2c378e96",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    37.958,
+    3.9759,
+    -29.752
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     37.958,
+     3.9759,
+     -29.752
+    ],
+    [
+     44.0917,
+     1.5957,
+     -29.7519
+    ]
+   ],
+   "lengthM": 6.58,
+   "renderPriority": 25,
+   "id": "f39338c2-9fa4-4252-9286-5e687d5b69ba",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    9.7653,
+    1.5947,
+    -29.7587
+   ],
+   "yawDeg": -0.12,
+   "scale": 0.8,
+   "nodes": [
+    [
+     9.7653,
+     1.5947,
+     -29.7587
+    ],
+    [
+     13.1289,
+     3.0766,
+     -29.7519
+    ]
+   ],
+   "lengthM": 3.68,
+   "renderPriority": 25,
+   "id": "b88fe6af-a667-4d5d-8793-0e8693f66f1d",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    17.1665,
+    3.6867,
+    -29.752
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     17.1665,
+     3.6867,
+     -29.752
+    ],
+    [
+     33.8776,
+     3.9822,
+     -29.752
+    ]
+   ],
+   "lengthM": 16.71,
+   "renderPriority": 25,
+   "id": "f35c6549-28ac-4fc6-a67c-d1c73d983bd7",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    37.958,
+    3.9798,
+    -25.9391
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     37.958,
+     3.9798,
+     -25.9391
+    ],
+    [
+     44.0917,
+     1.5957,
+     -25.939
+    ]
+   ],
+   "lengthM": 6.58,
+   "renderPriority": 25,
+   "id": "a3dc2813-bd50-442a-8843-3a691aa249be",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    10.0213,
+    1.5967,
+    -25.9391
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     10.0213,
+     1.5967,
+     -25.9391
+    ],
+    [
+     13.1289,
+     3.0767,
+     -25.939
+    ]
+   ],
+   "lengthM": 3.44,
+   "renderPriority": 25,
+   "id": "02b1081c-884e-403a-8169-3147c6e281bb",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    30.0682,
+    3.1104,
+    -25.939
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     30.0682,
+     3.1104,
+     -25.939
+    ],
+    [
+     33.8776,
+     3.9822,
+     -25.9391
+    ]
+   ],
+   "lengthM": 3.91,
+   "renderPriority": 25,
+   "id": "9b5055d1-bad7-4e6e-866c-c68efb5045b1",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    8.5076,
+    3.0156,
+    3.5602
+   ],
+   "yawDeg": -8.65,
+   "scale": 0.8,
+   "nodes": [
+    [
+     8.5076,
+     3.0156,
+     3.5602
+    ],
+    [
+     12.0399,
+     1.5947,
+     4.0973
+    ]
+   ],
+   "lengthM": 3.85,
+   "renderPriority": 25,
+   "id": "c9f57d78-3eec-45ae-a882-2604a1e3eb93",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -9.3712,
+    3.95,
+    -1.7242
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -9.3712,
+     3.95,
+     -1.7242
+    ],
+    [
+     -6.742,
+     2.5431,
+     -1.7243
+    ]
+   ],
+   "lengthM": 2.98,
+   "renderPriority": 25,
+   "id": "beb5d7cb-81c1-4996-96c4-989520335596",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    3.0847,
+    2.5039,
+    3.1809
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     3.0847,
+     2.5039,
+     3.1809
+    ],
+    [
+     5.2628,
+     3.1048,
+     3.1808
+    ]
+   ],
+   "lengthM": 2.26,
+   "renderPriority": 25,
+   "id": "4fad7588-6036-4169-ab83-57b113bf2755",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    3.085,
+    2.5039,
+    -5.0236
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     3.085,
+     2.5039,
+     -5.0236
+    ],
+    [
+     10.1038,
+     1.5993,
+     -5.0236
+    ]
+   ],
+   "lengthM": 7.08,
+   "renderPriority": 25,
+   "id": "b7cef017-c9e0-4c35-aba2-e1374fc0635c",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -9.3712,
+    3.95,
+    3.1809
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -9.3712,
+     3.95,
+     3.1809
+    ],
+    [
+     -6.742,
+     2.5429,
+     3.1808
+    ]
+   ],
+   "lengthM": 2.98,
+   "renderPriority": 25,
+   "id": "843e627b-ef84-4ce7-ba0d-666e2720bc74",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    3.085,
+    2.5039,
+    -1.7242
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     3.085,
+     2.5039,
+     -1.7242
+    ],
+    [
+     10.1038,
+     1.5993,
+     -1.7243
+    ]
+   ],
+   "lengthM": 7.08,
+   "renderPriority": 25,
+   "id": "d8436a1f-78e9-4db0-a3c8-a60e70fb2883",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -9.3712,
+    3.95,
+    -0.3502
+   ],
+   "yawDeg": 0.01,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -9.3712,
+     3.95,
+     -0.3502
+    ],
+    [
+     -6.7423,
+     2.5431,
+     -0.3506
+    ]
+   ],
+   "lengthM": 2.98,
+   "renderPriority": 25,
+   "id": "d6e9623f-2d4f-4fdb-95dc-450108d0debb",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -9.3712,
+    3.9496,
+    -5.2653
+   ],
+   "yawDeg": 0.01,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -9.3712,
+     3.9496,
+     -5.2653
+    ],
+    [
+     -6.7423,
+     2.5431,
+     -5.2658
+    ]
+   ],
+   "lengthM": 2.98,
+   "renderPriority": 25,
+   "id": "5f921e04-80e0-4d42-9d46-ad12ca632961",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    3.0847,
+    2.5039,
+    -0.3512
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     3.0847,
+     2.5039,
+     -0.3512
+    ],
+    [
+     5.2628,
+     3.1013,
+     -0.3512
+    ]
+   ],
+   "lengthM": 2.26,
+   "renderPriority": 25,
+   "id": "7519281c-5ef7-461f-a0e6-a5514725d02c",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -28.1165,
+    1.5952,
+    2.4046
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -28.1165,
+     1.5952,
+     2.4046
+    ],
+    [
+     -16.0128,
+     5.4574,
+     2.4049
+    ]
+   ],
+   "lengthM": 12.7,
+   "renderPriority": 25,
+   "id": "c48c0f3a-01ce-4dc0-a994-05a7ccb742ff",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -28.1165,
+    1.596,
+    -4.8823
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -28.1165,
+     1.596,
+     -4.8823
+    ],
+    [
+     -16.0128,
+     5.4574,
+     -4.8819
+    ]
+   ],
+   "lengthM": 12.7,
+   "renderPriority": 25,
+   "id": "6cc52fa5-930d-4b4b-aa33-a3ef1dc79093",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -28.1165,
+    1.596,
+    -2.0981
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -28.1165,
+     1.596,
+     -2.0981
+    ],
+    [
+     -16.0128,
+     5.4574,
+     -2.0978
+    ]
+   ],
+   "lengthM": 12.7,
+   "renderPriority": 25,
+   "id": "661a8bf4-99ae-4e00-998d-1fd6640cb267",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -28.1165,
+    1.5952,
+    -0.358
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -28.1165,
+     1.5952,
+     -0.358
+    ],
+    [
+     -16.0128,
+     5.4574,
+     -0.3577
+    ]
+   ],
+   "lengthM": 12.7,
+   "renderPriority": 25,
+   "id": "a3eea64c-0732-47a2-a2fc-57fb6771de2f",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    28.617,
+    2.2396,
+    -32.0516
+   ],
+   "yawDeg": -180.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     28.617,
+     2.2396,
+     -32.0516
+    ],
+    [
+     17.252,
+     2.3536,
+     -32.0516
+    ]
+   ],
+   "lengthM": 11.37,
+   "renderPriority": 25,
+   "id": "52db6c42-8bd3-4a7b-abe6-d278bb2db6dc",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    4.1024,
+    2.3135,
+    11.137
+   ],
+   "yawDeg": 180.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     4.1024,
+     2.3135,
+     11.137
+    ],
+    [
+     -8.2471,
+     2.1939,
+     11.1368
+    ]
+   ],
+   "lengthM": 12.35,
+   "renderPriority": 25,
+   "id": "1eab9427-8654-4d0f-8b5f-f2bd52b1ddc3",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    4.102,
+    2.3142,
+    6.2892
+   ],
+   "yawDeg": -180.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     4.102,
+     2.3142,
+     6.2892
+    ],
+    [
+     -8.247,
+     2.1978,
+     6.2892
+    ]
+   ],
+   "lengthM": 12.35,
+   "renderPriority": 25,
+   "id": "a4b92d75-1571-4db7-9a3d-2e967e7d1231",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    28.617,
+    2.2423,
+    -36.9045
+   ],
+   "yawDeg": -180.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     28.617,
+     2.2423,
+     -36.9045
+    ],
+    [
+     17.252,
+     2.3535,
+     -36.9045
+    ]
+   ],
+   "lengthM": 11.37,
+   "renderPriority": 25,
+   "id": "c735b65e-94f4-4690-a233-42433601904f",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    72.6432,
+    1.5947,
+    5.3633
+   ],
+   "yawDeg": 170.53,
+   "scale": 0.8,
+   "nodes": [
+    [
+     72.6432,
+     1.5947,
+     5.3633
+    ],
+    [
+     68.667,
+     1.5908,
+     6.9815
+    ],
+    [
+     66.7425,
+     1.5908,
+     13.3631
+    ],
+    [
+     61.8606,
+     1.5908,
+     16.744
+    ],
+    [
+     55.4564,
+     1.5908,
+     18.2281
+    ],
+    [
+     48.3642,
+     1.5908,
+     19.4637
+    ],
+    [
+     41.8375,
+     1.5908,
+     20.3817
+    ],
+    [
+     35.0692,
+     1.5908,
+     21.1353
+    ],
+    [
+     28.1806,
+     1.5908,
+     21.7637
+    ],
+    [
+     21.5448,
+     1.5908,
+     22.1616
+    ],
+    [
+     14.5272,
+     1.5908,
+     22.3674
+    ],
+    [
+     7.8038,
+     1.5908,
+     22.3196
+    ],
+    [
+     0.8012,
+     1.5908,
+     22.1348
+    ],
+    [
+     -5.9921,
+     1.5908,
+     21.7469
+    ],
+    [
+     -12.8563,
+     1.5908,
+     21.1871
+    ],
+    [
+     -19.6919,
+     1.5908,
+     20.4319
+    ],
+    [
+     -26.7026,
+     1.5908,
+     19.4606
+    ],
+    [
+     -33.0394,
+     1.5908,
+     18.334
+    ],
+    [
+     -38.842,
+     1.5908,
+     17.0356
+    ],
+    [
+     -42.5569,
+     1.5908,
+     15.3202
+    ],
+    [
+     -45.8712,
+     1.5908,
+     12.7037
+    ],
+    [
+     -47.8124,
+     1.583,
+     9.1819
+    ],
+    [
+     -48.477,
+     1.583,
+     4.9681
+    ],
+    [
+     -48.484,
+     1.583,
+     -1.7299
+    ],
+    [
+     -48.4843,
+     1.583,
+     -14.8496
+    ]
+   ],
+   "lengthM": 154.83,
+   "renderPriority": 60,
+   "id": "f50572a0-f140-47dc-a1f7-cabe76a33c02",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    11.1033,
+    1.5947,
+    -52.7148
+   ],
+   "yawDeg": -178.75,
+   "scale": 0.8,
+   "nodes": [
+    [
+     11.1033,
+     1.5947,
+     -52.7148
+    ],
+    [
+     10.4568,
+     1.5933,
+     -48.9965
+    ],
+    [
+     8.4429,
+     1.5908,
+     -47.9205
+    ],
+    [
+     1.9371,
+     1.5908,
+     -47.8325
+    ],
+    [
+     -9.9029,
+     1.5908,
+     -47.833
+    ],
+    [
+     -17.4255,
+     1.5908,
+     -47.8149
+    ],
+    [
+     -24.1101,
+     1.5908,
+     -47.1322
+    ],
+    [
+     -26.3908,
+     1.5947,
+     -48.2785
+    ],
+    [
+     -28.0437,
+     1.5908,
+     -51.8586
+    ]
+   ],
+   "lengthM": 45.14,
+   "renderPriority": 60,
+   "id": "2eb27506-f029-4818-a2ec-1eaa2bc73927",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -48.4964,
+    1.583,
+    -14.4279
+   ],
+   "yawDeg": 68.16,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -48.4964,
+     1.583,
+     -14.4279
+    ],
+    [
+     -48.2424,
+     1.583,
+     -15.6839
+    ],
+    [
+     -46.1567,
+     1.5908,
+     -15.9253
+    ],
+    [
+     -45.5972,
+     1.5908,
+     -17.6447
+    ],
+    [
+     -45.505,
+     1.5908,
+     -24.3052
+    ],
+    [
+     -44.307,
+     1.5908,
+     -32.712
+    ],
+    [
+     -40.3888,
+     1.5908,
+     -39.385
+    ],
+    [
+     -34.3629,
+     1.5908,
+     -44.6793
+    ],
+    [
+     -34.2471,
+     1.5909,
+     -49.9867
+    ]
+   ],
+   "lengthM": 41.41,
+   "renderPriority": 60,
+   "id": "4fc70bee-b4ac-4c5f-b09e-d8408b2aef91",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    17.23,
+    1.5923,
+    -52.7009
+   ],
+   "yawDeg": -44.75,
+   "scale": 0.8,
+   "nodes": [
+    [
+     17.23,
+     1.5923,
+     -52.7009
+    ],
+    [
+     17.749,
+     1.5908,
+     -49.0625
+    ],
+    [
+     19.7868,
+     1.5908,
+     -47.9285
+    ],
+    [
+     26.1411,
+     1.5908,
+     -47.6985
+    ],
+    [
+     38.302,
+     1.5908,
+     -47.2068
+    ],
+    [
+     46.3636,
+     1.5908,
+     -46.4105
+    ],
+    [
+     52.9022,
+     1.5908,
+     -44.9578
+    ],
+    [
+     57.8625,
+     1.5908,
+     -42.9415
+    ],
+    [
+     61.8368,
+     1.5908,
+     -40.2132
+    ],
+    [
+     65.8634,
+     1.5908,
+     -36.5203
+    ],
+    [
+     67.4492,
+     1.5908,
+     -33.1186
+    ],
+    [
+     68.2734,
+     1.5947,
+     -27.7436
+    ],
+    [
+     68.3711,
+     1.5908,
+     -19.8602
+    ],
+    [
+     68.3256,
+     1.5908,
+     -5.3876
+    ],
+    [
+     68.8887,
+     1.5908,
+     0.7573
+    ],
+    [
+     72.6326,
+     1.5936,
+     2.2137
+    ]
+   ],
+   "lengthM": 96.71,
+   "renderPriority": 60,
+   "id": "aecc7ce1-c5f3-4225-bab6-86c18a807a91",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_ChalkTrack",
+   "decal": "BM_Chalk_Real",
+   "pos": [
+    -7.0174,
+    2.6017,
+    3.181
+   ],
+   "yawDeg": 0.0,
+   "scale": 0.8,
+   "nodes": [
+    [
+     -7.0174,
+     2.6017,
+     3.181
+    ],
+    [
+     3.2884,
+     2.5216,
+     3.1808
+    ]
+   ],
+   "lengthM": 10.31,
+   "renderPriority": 25,
+   "id": "e5aa78fa-f44e-42c6-a668-e9b1d34a3705",
+   "textureLength": 1,
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Dirt_Black",
+   "pos": [
+    -11.2836,
+    3.0441,
+    8.732
+   ],
+   "yawDeg": 0.0,
+   "scale": 5.5,
+   "nodes": [
+    [
+     -11.2836,
+     3.0441,
+     8.732
+    ],
+    [
+     -8.1458,
+     2.1939,
+     8.7319
+    ]
+   ],
+   "lengthM": 3.25,
+   "renderPriority": 50,
+   "id": "a9e704dd-48b3-4fa6-a0db-c0e738f72d1c",
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Paint_Base2",
+   "pos": [
+    8.7624,
+    3.0291,
+    1.8792
+   ],
+   "yawDeg": -8.92,
+   "scale": 4.0,
+   "nodes": [
+    [
+     8.7624,
+     3.0291,
+     1.8792
+    ],
+    [
+     12.1945,
+     1.5947,
+     2.4178
+    ]
+   ],
+   "lengthM": 3.76,
+   "renderPriority": 40,
+   "id": "6a4465c7-bcb3-457a-977e-2f3bd6c094b9",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Dirt_Black",
+   "pos": [
+    -21.0138,
+    3.4118,
+    -8.7813
+   ],
+   "yawDeg": 24.46,
+   "scale": 4.5,
+   "nodes": [
+    [
+     -21.0138,
+     3.4118,
+     -8.7813
+    ],
+    [
+     -17.0573,
+     1.5947,
+     -10.5814
+    ]
+   ],
+   "lengthM": 4.71,
+   "renderPriority": 50,
+   "id": "e4b97840-5dc9-44ae-95e1-699afa99b218",
+   "widths": [
+    4.5,
+    3.5
+   ],
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Paint_Side",
+   "pos": [
+    44.9418,
+    1.5947,
+    -25.089
+   ],
+   "yawDeg": -179.5,
+   "scale": 3.0,
+   "nodes": [
+    [
+     44.9418,
+     1.5947,
+     -25.089
+    ],
+    [
+     29.5856,
+     3.1083,
+     -24.9542
+    ]
+   ],
+   "lengthM": 15.43,
+   "renderPriority": 55,
+   "id": "137a3519-46cb-41a1-b8de-6733b0f20555",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Paint_Base2",
+   "pos": [
+    30.5584,
+    2.8653,
+    -34.4571
+   ],
+   "yawDeg": 179.94,
+   "scale": 6.0,
+   "nodes": [
+    [
+     30.5584,
+     2.8653,
+     -34.4571
+    ],
+    [
+     23.9999,
+     2.2951,
+     -34.4637
+    ]
+   ],
+   "lengthM": 6.58,
+   "renderPriority": 55,
+   "id": "3d6c1aa4-ad9e-4d4b-9e57-9bb89eb4ed48",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Paint_Side",
+   "pos": [
+    10.2619,
+    1.5947,
+    -3.4147
+   ],
+   "yawDeg": -179.77,
+   "scale": 4.0,
+   "nodes": [
+    [
+     10.2619,
+     1.5947,
+     -3.4147
+    ],
+    [
+     2.5361,
+     2.4974,
+     -3.3841
+    ]
+   ],
+   "lengthM": 7.78,
+   "renderPriority": 40,
+   "id": "6d801d28-3bba-4ea9-8be2-172daabd700f",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Paint_Side2",
+   "pos": [
+    9.6363,
+    1.5947,
+    -30.9821
+   ],
+   "yawDeg": -0.57,
+   "scale": 3.0,
+   "nodes": [
+    [
+     9.6363,
+     1.5947,
+     -30.9821
+    ],
+    [
+     19.7894,
+     2.8679,
+     -30.882
+    ],
+    [
+     28.6146,
+     2.6234,
+     -30.8823
+    ],
+    [
+     38.3808,
+     2.7695,
+     -30.8782
+    ],
+    [
+     44.8518,
+     1.5947,
+     -30.6301
+    ]
+   ],
+   "lengthM": 35.41,
+   "renderPriority": 55,
+   "id": "5b19f11b-1d7c-4978-a3a6-95d953639b90",
+   "widths": [
+    3.0,
+    3.0,
+    3.0,
+    3.0,
+    2.5
+   ],
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Paint_Side2",
+   "pos": [
+    -27.5344,
+    1.5947,
+    -10.2991
+   ],
+   "yawDeg": 1.23,
+   "scale": 4.5,
+   "nodes": [
+    [
+     -27.5344,
+     1.5947,
+     -10.2991
+    ],
+    [
+     -23.7016,
+     3.407,
+     -8.7544
+    ],
+    [
+     -20.974,
+     3.411,
+     -8.7744
+    ],
+    [
+     -16.9811,
+     1.5947,
+     -10.5254
+    ]
+   ],
+   "lengthM": 11.96,
+   "renderPriority": 40,
+   "id": "021a81d8-ddb7-4df3-8f3f-9b11b0f3e6cf",
+   "widths": [
+    4.5,
+    4.5,
+    4.5,
+    4.0
+   ],
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Paint_Side2",
+   "pos": [
+    -9.6883,
+    3.6885,
+    1.423
+   ],
+   "yawDeg": 0.0,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -9.6883,
+     3.6885,
+     1.423
+    ],
+    [
+     -6.2032,
+     2.5013,
+     1.4232
+    ]
+   ],
+   "lengthM": 3.68,
+   "renderPriority": 40,
+   "id": "75cb709e-6ad0-4756-bf56-21b657331e14",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Paint_Base2",
+   "pos": [
+    36.3764,
+    3.7192,
+    -18.2239
+   ],
+   "yawDeg": -12.38,
+   "scale": 3.0,
+   "nodes": [
+    [
+     36.3764,
+     3.7192,
+     -18.2239
+    ],
+    [
+     42.335,
+     1.5947,
+     -16.9165
+    ]
+   ],
+   "lengthM": 6.46,
+   "renderPriority": 55,
+   "id": "6da854b8-940b-4700-a4d9-044bb0a3b2bd",
+   "widths": [
+    3.0,
+    4.0
+   ],
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Paint_Side2",
+   "pos": [
+    -28.3841,
+    1.5947,
+    -3.4654
+   ],
+   "yawDeg": 0.22,
+   "scale": 3.5,
+   "nodes": [
+    [
+     -28.3841,
+     1.5947,
+     -3.4654
+    ],
+    [
+     -20.9763,
+     3.8003,
+     -3.494
+    ]
+   ],
+   "lengthM": 7.73,
+   "renderPriority": 40,
+   "id": "69ef31dd-f9fe-458c-a20b-61f6d0880fb7",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Paint_Side2",
+   "pos": [
+    26.4235,
+    3.1083,
+    -24.8049
+   ],
+   "yawDeg": 179.5,
+   "scale": 3.0,
+   "nodes": [
+    [
+     26.4235,
+     3.1083,
+     -24.8049
+    ],
+    [
+     9.4474,
+     1.5947,
+     -24.9525
+    ]
+   ],
+   "lengthM": 17.04,
+   "renderPriority": 55,
+   "id": "1104793d-9c00-45a5-a296-cbffc526ef49",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Paint_Base2",
+   "pos": [
+    33.5265,
+    3.6783,
+    -13.1583
+   ],
+   "yawDeg": 78.94,
+   "scale": 4.0,
+   "nodes": [
+    [
+     33.5265,
+     3.6783,
+     -13.1583
+    ],
+    [
+     35.7257,
+     3.7192,
+     -18.6576
+    ],
+    [
+     35.7515,
+     3.635,
+     -24.5455
+    ]
+   ],
+   "lengthM": 11.81,
+   "renderPriority": 55,
+   "id": "e2d1b06d-f98c-40a5-b252-339c1960060b",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Paint_Side2",
+   "pos": [
+    11.6136,
+    1.5947,
+    8.774
+   ],
+   "yawDeg": -180.0,
+   "scale": 5.5,
+   "nodes": [
+    [
+     11.6136,
+     1.5947,
+     8.774
+    ],
+    [
+     -3.4668,
+     2.1988,
+     8.7743
+    ]
+   ],
+   "lengthM": 15.09,
+   "renderPriority": 40,
+   "id": "f48c06d7-b0a6-417e-8b84-36ce3c7b8133",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Paint_Base2",
+   "pos": [
+    22.2407,
+    3.2429,
+    -16.8496
+   ],
+   "yawDeg": 0.09,
+   "scale": 5.0,
+   "nodes": [
+    [
+     22.2407,
+     3.2429,
+     -16.8496
+    ],
+    [
+     32.4485,
+     3.3777,
+     -16.8661
+    ]
+   ],
+   "lengthM": 10.21,
+   "renderPriority": 55,
+   "id": "7fc6eb66-b258-416c-8504-5c419005998b",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Paint_Base2",
+   "pos": [
+    12.0424,
+    1.5947,
+    -17.563
+   ],
+   "yawDeg": 17.81,
+   "scale": 4.0,
+   "nodes": [
+    [
+     12.0424,
+     1.5947,
+     -17.563
+    ],
+    [
+     17.9087,
+     2.9978,
+     -19.4476
+    ]
+   ],
+   "lengthM": 6.32,
+   "renderPriority": 55,
+   "id": "6d6c55b2-cbe8-4f25-b669-a5d4ebaf545b",
+   "widths": [
+    4.0,
+    3.0
+   ],
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Paint_Base2",
+   "pos": [
+    -8.4001,
+    2.1947,
+    8.615
+   ],
+   "yawDeg": -180.0,
+   "scale": 5.5,
+   "nodes": [
+    [
+     -8.4001,
+     2.1947,
+     8.615
+    ],
+    [
+     -11.5239,
+     3.1406,
+     8.615
+    ]
+   ],
+   "lengthM": 3.26,
+   "renderPriority": 40,
+   "id": "7aba3bf4-e03a-48af-9cf1-6f8d563203fa",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Paint_Base2",
+   "pos": [
+    -24.4284,
+    2.4302,
+    1.0661
+   ],
+   "yawDeg": 0.28,
+   "scale": 3.5,
+   "nodes": [
+    [
+     -24.4284,
+     2.4302,
+     1.0661
+    ],
+    [
+     -15.0642,
+     4.6642,
+     1.0203
+    ]
+   ],
+   "lengthM": 9.63,
+   "renderPriority": 40,
+   "id": "610a98da-66fc-42d3-9579-6fdbddabcf5f",
+   "textureLength": 6,
+   "startEndFade": [
+    2,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Paint_Base2",
+   "pos": [
+    33.5908,
+    3.4468,
+    -21.69
+   ],
+   "yawDeg": -179.9,
+   "scale": 6.0,
+   "nodes": [
+    [
+     33.5908,
+     3.4468,
+     -21.69
+    ],
+    [
+     24.4543,
+     3.3662,
+     -21.6737
+    ]
+   ],
+   "lengthM": 9.14,
+   "renderPriority": 55,
+   "id": "26f399da-942a-44f3-98bf-8fa628adaff0",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Paint_Base2",
+   "pos": [
+    19.0626,
+    3.2056,
+    -27.8389
+   ],
+   "yawDeg": -29.63,
+   "scale": 6.0,
+   "nodes": [
+    [
+     19.0626,
+     3.2056,
+     -27.8389
+    ],
+    [
+     26.8115,
+     3.1083,
+     -27.4639
+    ],
+    [
+     29.1894,
+     3.1083,
+     -22.0796
+    ]
+   ],
+   "lengthM": 13.64,
+   "renderPriority": 55,
+   "id": "ef167ea0-913c-4263-b765-eb7a8c525deb",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Paint_Side",
+   "pos": [
+    39.2559,
+    1.5947,
+    -10.0252
+   ],
+   "yawDeg": 174.77,
+   "scale": 3.0,
+   "nodes": [
+    [
+     39.2559,
+     1.5947,
+     -10.0252
+    ],
+    [
+     30.1586,
+     2.6204,
+     -13.1094
+    ],
+    [
+     20.1153,
+     2.7773,
+     -13.2358
+    ],
+    [
+     14.6016,
+     1.5947,
+     -12.2836
+    ]
+   ],
+   "lengthM": 25.42,
+   "renderPriority": 55,
+   "id": "0a960baa-367f-4227-9006-04f299fb973d",
+   "widths": [
+    3.0,
+    4.0,
+    4.0,
+    2.5
+   ],
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Paint_Side2",
+   "pos": [
+    26.3666,
+    3.1086,
+    -19.3499
+   ],
+   "yawDeg": -179.77,
+   "scale": 3.0,
+   "nodes": [
+    [
+     26.3666,
+     3.1086,
+     -19.3499
+    ],
+    [
+     15.5432,
+     2.6483,
+     -19.3067
+    ]
+   ],
+   "lengthM": 10.83,
+   "renderPriority": 55,
+   "id": "c9fbb8a3-b502-4f8f-a333-f3faea4b926a",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Paint_Base2",
+   "pos": [
+    16.2806,
+    3.1321,
+    -21.5155
+   ],
+   "yawDeg": 0.23,
+   "scale": 6.0,
+   "nodes": [
+    [
+     16.2806,
+     3.1321,
+     -21.5155
+    ],
+    [
+     24.1641,
+     3.4502,
+     -21.5477
+    ]
+   ],
+   "lengthM": 7.89,
+   "renderPriority": 55,
+   "id": "dabd8bb1-297d-407a-9313-0eb3338cbcaa",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Paint_Base2",
+   "pos": [
+    -24.4284,
+    2.8631,
+    -3.4525
+   ],
+   "yawDeg": 0.28,
+   "scale": 3.5,
+   "nodes": [
+    [
+     -24.4284,
+     2.8631,
+     -3.4525
+    ],
+    [
+     -15.0642,
+     4.6642,
+     -3.4982
+    ]
+   ],
+   "lengthM": 9.54,
+   "renderPriority": 40,
+   "id": "877b4605-a229-4ca8-9454-f0a98ed34079",
+   "textureLength": 6,
+   "startEndFade": [
+    2,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Paint_Side",
+   "pos": [
+    -28.4178,
+    1.5947,
+    0.9746
+   ],
+   "yawDeg": -0.29,
+   "scale": 3.5,
+   "nodes": [
+    [
+     -28.4178,
+     1.5947,
+     0.9746
+    ],
+    [
+     -21.6687,
+     3.4809,
+     1.0089
+    ]
+   ],
+   "lengthM": 7.01,
+   "renderPriority": 40,
+   "id": "212acc14-4302-4e61-95ea-bedd143e8836",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Paint_Side2",
+   "pos": [
+    -6.2523,
+    2.5014,
+    -3.5495
+   ],
+   "yawDeg": -179.99,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -6.2523,
+     2.5014,
+     -3.5495
+    ],
+    [
+     -9.95,
+     3.4702,
+     -3.549
+    ]
+   ],
+   "lengthM": 3.82,
+   "renderPriority": 40,
+   "id": "5ac22df5-e9b5-4dbc-a95f-2b6d6f73c786",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Paint_Base2",
+   "pos": [
+    1.6417,
+    2.4925,
+    -8.1448
+   ],
+   "yawDeg": 26.26,
+   "scale": 4.5,
+   "nodes": [
+    [
+     1.6417,
+     2.4925,
+     -8.1448
+    ],
+    [
+     7.0421,
+     1.5947,
+     -10.8093
+    ]
+   ],
+   "lengthM": 6.09,
+   "renderPriority": 40,
+   "id": "d82b7c39-1669-4879-9a98-a14c030bdd36",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Paint_Side2",
+   "pos": [
+    5.1852,
+    3.0963,
+    1.3946
+   ],
+   "yawDeg": -179.99,
+   "scale": 4.0,
+   "nodes": [
+    [
+     5.1852,
+     3.0963,
+     1.3946
+    ],
+    [
+     2.4823,
+     2.4974,
+     1.395
+    ]
+   ],
+   "lengthM": 2.77,
+   "renderPriority": 40,
+   "id": "751cd94d-c516-49ad-8b4f-72763f9e9266",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Paint_Side2",
+   "pos": [
+    -4.5531,
+    2.5001,
+    -7.9087
+   ],
+   "yawDeg": 140.09,
+   "scale": 4.5,
+   "nodes": [
+    [
+     -4.5531,
+     2.5001,
+     -7.9087
+    ],
+    [
+     -8.4266,
+     1.5947,
+     -11.1482
+    ]
+   ],
+   "lengthM": 5.13,
+   "renderPriority": 40,
+   "id": "c05591c0-16bb-4a81-b5b7-8d64622ff93f",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Paint_Side",
+   "pos": [
+    12.0889,
+    1.5947,
+    12.3811
+   ],
+   "yawDeg": -179.91,
+   "scale": 3.5,
+   "nodes": [
+    [
+     12.0889,
+     1.5947,
+     12.3811
+    ],
+    [
+     -11.524,
+     2.4241,
+     12.4197
+    ]
+   ],
+   "lengthM": 23.63,
+   "renderPriority": 55,
+   "id": "e67e8e02-693c-409b-a1b0-c2a3ecfe226b",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Dirt_Black",
+   "pos": [
+    -28.5997,
+    1.5947,
+    0.9694
+   ],
+   "yawDeg": 0.04,
+   "scale": 3.5,
+   "nodes": [
+    [
+     -28.5997,
+     1.5947,
+     0.9694
+    ],
+    [
+     -15.7425,
+     5.2693,
+     0.9595
+    ]
+   ],
+   "lengthM": 13.37,
+   "renderPriority": 50,
+   "id": "5bea0c5f-90e2-45b7-b126-77ac58dd858a",
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Dirt_Black",
+   "pos": [
+    5.337,
+    3.1071,
+    1.3798
+   ],
+   "yawDeg": 179.99,
+   "scale": 4.0,
+   "nodes": [
+    [
+     5.337,
+     3.1071,
+     1.3798
+    ],
+    [
+     2.371,
+     2.4974,
+     1.3795
+    ]
+   ],
+   "lengthM": 3.03,
+   "renderPriority": 50,
+   "id": "3672c6f8-11d8-44a2-bf57-4140f5101034",
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Dirt_Black",
+   "pos": [
+    -3.6845,
+    2.1939,
+    8.732
+   ],
+   "yawDeg": 0.0,
+   "scale": 5.5,
+   "nodes": [
+    [
+     -3.6845,
+     2.1939,
+     8.732
+    ],
+    [
+     11.8649,
+     1.5947,
+     8.732
+    ]
+   ],
+   "lengthM": 15.56,
+   "renderPriority": 50,
+   "id": "32e4517d-0764-46f1-a75f-515cc223dbaa",
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Dirt_Black",
+   "pos": [
+    -8.5172,
+    1.5947,
+    -11.1957
+   ],
+   "yawDeg": -39.79,
+   "scale": 4.5,
+   "nodes": [
+    [
+     -8.5172,
+     1.5947,
+     -11.1957
+    ],
+    [
+     -4.4378,
+     2.4974,
+     -7.798
+    ]
+   ],
+   "lengthM": 5.39,
+   "renderPriority": 50,
+   "id": "d746fbef-310a-4a78-8071-db227bf8abc4",
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Dirt_Black",
+   "pos": [
+    12.2683,
+    1.5947,
+    2.4472
+   ],
+   "yawDeg": 171.09,
+   "scale": 4.0,
+   "nodes": [
+    [
+     12.2683,
+     1.5947,
+     2.4472
+    ],
+    [
+     8.7168,
+     3.0296,
+     1.8906
+    ]
+   ],
+   "lengthM": 3.87,
+   "renderPriority": 50,
+   "id": "d42aa22f-c04c-4719-b71d-7d1e68a61f99",
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Dirt_Black",
+   "pos": [
+    -27.6614,
+    1.5947,
+    -10.2995
+   ],
+   "yawDeg": -20.9,
+   "scale": 4.5,
+   "nodes": [
+    [
+     -27.6614,
+     1.5947,
+     -10.2995
+    ],
+    [
+     -23.7007,
+     3.4071,
+     -8.7873
+    ]
+   ],
+   "lengthM": 4.61,
+   "renderPriority": 50,
+   "id": "e9c3d262-62aa-49ba-85b2-01a3d9144dc1",
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Dirt_Black",
+   "pos": [
+    -6.0861,
+    2.5013,
+    -3.5512
+   ],
+   "yawDeg": -179.9,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -6.0861,
+     2.5013,
+     -3.5512
+    ],
+    [
+     -9.6397,
+     3.7748,
+     -3.5452
+    ]
+   ],
+   "lengthM": 3.77,
+   "renderPriority": 50,
+   "id": "7f7bf6a3-31d4-42c1-9250-e0025c970d93",
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Dirt_Black",
+   "pos": [
+    -6.086,
+    2.5013,
+    1.3692
+   ],
+   "yawDeg": -179.92,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -6.086,
+     2.5013,
+     1.3692
+    ],
+    [
+     -9.6397,
+     3.7748,
+     1.3739
+    ]
+   ],
+   "lengthM": 3.77,
+   "renderPriority": 50,
+   "id": "d1c07d4c-5cf5-40ff-9acc-f4d476fe0000",
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Dirt_Black",
+   "pos": [
+    7.116,
+    1.5947,
+    -10.869
+   ],
+   "yawDeg": -153.52,
+   "scale": 4.5,
+   "nodes": [
+    [
+     7.116,
+     1.5947,
+     -10.869
+    ],
+    [
+     1.5352,
+     2.4963,
+     -8.0886
+    ]
+   ],
+   "lengthM": 6.3,
+   "renderPriority": 50,
+   "id": "2c890399-5a69-4ca4-8e70-a84ee714eb77",
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Dirt_Black",
+   "pos": [
+    -28.5997,
+    1.5947,
+    -3.505
+   ],
+   "yawDeg": -0.02,
+   "scale": 3.5,
+   "nodes": [
+    [
+     -28.5997,
+     1.5947,
+     -3.505
+    ],
+    [
+     -15.839,
+     5.3421,
+     -3.5013
+    ]
+   ],
+   "lengthM": 13.3,
+   "renderPriority": 50,
+   "id": "184f5ace-30e7-4a6d-9519-b4d813f9795f",
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Black_Track",
+   "decal": "BM_Dirt_Black",
+   "pos": [
+    10.47,
+    1.5947,
+    -3.403
+   ],
+   "yawDeg": 180.0,
+   "scale": 4.0,
+   "nodes": [
+    [
+     10.47,
+     1.5947,
+     -3.403
+    ],
+    [
+     2.371,
+     2.4974,
+     -3.4033
+    ]
+   ],
+   "lengthM": 8.15,
+   "renderPriority": 50,
+   "id": "2d6e0e77-55a9-4747-9fac-7ba0ec540898",
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Paint_Side_ColorPurple",
+   "pos": [
+    15.182,
+    2.1781,
+    -38.0977
+   ],
+   "yawDeg": -0.01,
+   "scale": 3.5,
+   "nodes": [
+    [
+     15.182,
+     2.1781,
+     -38.0977
+    ],
+    [
+     30.558,
+     2.453,
+     -38.096
+    ]
+   ],
+   "lengthM": 15.38,
+   "renderPriority": 55,
+   "id": "1c8cf225-1486-4c49-9e33-0148916bc301",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Paint_Side2_ColorPurple",
+   "pos": [
+    -24.1394,
+    3.0464,
+    -5.7445
+   ],
+   "yawDeg": 168.99,
+   "scale": 3.5,
+   "nodes": [
+    [
+     -24.1394,
+     3.0464,
+     -5.7445
+    ],
+    [
+     -28.724,
+     1.5947,
+     -6.6364
+    ]
+   ],
+   "lengthM": 4.89,
+   "renderPriority": 55,
+   "id": "55be2630-bc5f-48b0-95ec-ad7642a32a3d",
+   "textureLength": 6,
+   "startEndFade": [
+    1,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Paint_Side2_ColorPurple",
+   "pos": [
+    23.2704,
+    3.6822,
+    -21.796
+   ],
+   "yawDeg": 0.01,
+   "scale": 4.5,
+   "nodes": [
+    [
+     23.2704,
+     3.6822,
+     -21.796
+    ],
+    [
+     26.2562,
+     3.112,
+     -21.7965
+    ]
+   ],
+   "lengthM": 3.04,
+   "renderPriority": 40,
+   "id": "ccbe4a0e-1f74-4758-8706-da6f857c22e9",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Paint_Base_ColorPurple",
+   "pos": [
+    25.2592,
+    2.1939,
+    -34.4545
+   ],
+   "yawDeg": -180.0,
+   "scale": 6.0,
+   "nodes": [
+    [
+     25.2592,
+     2.1939,
+     -34.4545
+    ],
+    [
+     15.182,
+     2.6509,
+     -34.454
+    ]
+   ],
+   "lengthM": 10.09,
+   "renderPriority": 40,
+   "id": "ffa804d5-805f-4ae7-9ea5-873cba30d79e",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Paint_Side2_ColorPurple",
+   "pos": [
+    11.0086,
+    1.5947,
+    -5.9485
+   ],
+   "yawDeg": 178.32,
+   "scale": 3.0,
+   "nodes": [
+    [
+     11.0086,
+     1.5947,
+     -5.9485
+    ],
+    [
+     7.296,
+     2.3707,
+     -6.0574
+    ]
+   ],
+   "lengthM": 3.79,
+   "renderPriority": 55,
+   "id": "4b7ca1b3-e223-447c-8011-58f64e9cd482",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Paint_Side2_ColorPurple",
+   "pos": [
+    36.9712,
+    3.7162,
+    -21.251
+   ],
+   "yawDeg": 0.01,
+   "scale": 5.5,
+   "nodes": [
+    [
+     36.9712,
+     3.7162,
+     -21.251
+    ],
+    [
+     42.289,
+     1.5947,
+     -21.2515
+    ]
+   ],
+   "lengthM": 5.73,
+   "renderPriority": 40,
+   "id": "a855d68b-1450-4074-a78f-dd0dc35a7399",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Paint_Side2_ColorPurple",
+   "pos": [
+    -8.7873,
+    2.2444,
+    8.7165
+   ],
+   "yawDeg": 0.01,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -8.7873,
+     2.2444,
+     8.7165
+    ],
+    [
+     -2.5407,
+     2.303,
+     8.7153
+    ]
+   ],
+   "lengthM": 6.25,
+   "renderPriority": 55,
+   "id": "3baf2d99-c8d7-4c64-aa2e-a467892e8887",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Paint_Base_ColorPurple",
+   "pos": [
+    12.4528,
+    1.5947,
+    -21.784
+   ],
+   "yawDeg": 0.0,
+   "scale": 4.5,
+   "nodes": [
+    [
+     12.4528,
+     1.5947,
+     -21.784
+    ],
+    [
+     17.0864,
+     3.6745,
+     -21.7841
+    ]
+   ],
+   "lengthM": 5.08,
+   "renderPriority": 40,
+   "id": "08c0d001-9328-4650-9d75-64a27315f05e",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Paint_Side_ColorPurple",
+   "pos": [
+    -7.0066,
+    1.5947,
+    -12.7323
+   ],
+   "yawDeg": 0.73,
+   "scale": 2.5,
+   "nodes": [
+    [
+     -7.0066,
+     1.5947,
+     -12.7323
+    ],
+    [
+     -2.6773,
+     2.0597,
+     -11.6311
+    ],
+    [
+     1.0147,
+     2.0036,
+     -11.7988
+    ],
+    [
+     6.1166,
+     1.5947,
+     -12.899
+    ]
+   ],
+   "lengthM": 13.42,
+   "renderPriority": 55,
+   "id": "5b5113d3-c809-4c07-bf4f-75632905a676",
+   "widths": [
+    2.5,
+    4.0,
+    4.0,
+    2.5
+   ],
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Paint_Side_ColorPurple",
+   "pos": [
+    12.3072,
+    1.5947,
+    5.3818
+   ],
+   "yawDeg": 176.0,
+   "scale": 3.0,
+   "nodes": [
+    [
+     12.3072,
+     1.5947,
+     5.3818
+    ],
+    [
+     6.6339,
+     2.441,
+     4.7101
+    ],
+    [
+     2.1254,
+     2.5663,
+     4.6695
+    ]
+   ],
+   "lengthM": 10.29,
+   "renderPriority": 55,
+   "id": "be920f88-0767-4f60-a1d8-d668935d180b",
+   "widths": [
+    3.0,
+    3.5,
+    3.5
+   ],
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Paint_Side2_ColorPurple",
+   "pos": [
+    14.0159,
+    1.5947,
+    -14.5945
+   ],
+   "yawDeg": 26.06,
+   "scale": 4.5,
+   "nodes": [
+    [
+     14.0159,
+     1.5947,
+     -14.5945
+    ],
+    [
+     18.3831,
+     3.7192,
+     -16.7304
+    ]
+   ],
+   "lengthM": 5.31,
+   "renderPriority": 40,
+   "id": "7d9d62e2-375f-49be-a43d-86e2cc429490",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Paint_Side2_ColorPurple",
+   "pos": [
+    -20.6744,
+    3.1996,
+    4.1381
+   ],
+   "yawDeg": -1.12,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -20.6744,
+     3.1996,
+     4.1381
+    ],
+    [
+     -4.5629,
+     2.3344,
+     4.7226
+    ],
+    [
+     5.203,
+     2.6061,
+     4.6418
+    ]
+   ],
+   "lengthM": 25.92,
+   "renderPriority": 55,
+   "id": "ae2fa888-b683-4e4f-8154-aab4b60074c7",
+   "textureLength": 6,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Paint_Side_ColorPurple",
+   "pos": [
+    33.8491,
+    3.9877,
+    -27.819
+   ],
+   "yawDeg": 179.99,
+   "scale": 4.5,
+   "nodes": [
+    [
+     33.8491,
+     3.9877,
+     -27.819
+    ],
+    [
+     29.771,
+     3.1083,
+     -27.8194
+    ]
+   ],
+   "lengthM": 4.17,
+   "renderPriority": 40,
+   "id": "dd36bf69-cde0-4b21-bf04-279f965576d8",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Paint_Side2_ColorPurple",
+   "pos": [
+    2.5845,
+    2.4659,
+    -6.8169
+   ],
+   "yawDeg": -176.4,
+   "scale": 8.0,
+   "nodes": [
+    [
+     2.5845,
+     2.4659,
+     -6.8169
+    ],
+    [
+     -6.6724,
+     2.5842,
+     -6.235
+    ]
+   ],
+   "lengthM": 9.28,
+   "renderPriority": 55,
+   "id": "4bc83809-8945-48ac-aae1-c710d39ae6e8",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Paint_Side_ColorPurple",
+   "pos": [
+    17.4035,
+    3.2533,
+    -16.648
+   ],
+   "yawDeg": 0.0,
+   "scale": 4.0,
+   "nodes": [
+    [
+     17.4035,
+     3.2533,
+     -16.648
+    ],
+    [
+     23.1479,
+     3.1083,
+     -16.6484
+    ]
+   ],
+   "lengthM": 5.75,
+   "renderPriority": 40,
+   "id": "78810565-856f-4e3d-9d7e-9064bca40aa8",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Paint_Side_ColorPurple",
+   "pos": [
+    20.2741,
+    3.1083,
+    -27.827
+   ],
+   "yawDeg": 179.99,
+   "scale": 4.5,
+   "nodes": [
+    [
+     20.2741,
+     3.1083,
+     -27.827
+    ],
+    [
+     17.1879,
+     3.69,
+     -27.8275
+    ]
+   ],
+   "lengthM": 3.14,
+   "renderPriority": 40,
+   "id": "e3961678-3395-45ec-acaf-1e949da7c4d7",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Paint_Side2_ColorPurple",
+   "pos": [
+    12.8408,
+    1.5947,
+    0.0561
+   ],
+   "yawDeg": 177.26,
+   "scale": 3.0,
+   "nodes": [
+    [
+     12.8408,
+     1.5947,
+     0.0561
+    ],
+    [
+     8.5529,
+     2.6035,
+     -0.3695
+    ],
+    [
+     2.5604,
+     2.4974,
+     -0.4358
+    ]
+   ],
+   "lengthM": 10.42,
+   "renderPriority": 55,
+   "id": "000b88ff-c6aa-4d2c-a5c5-aa2f4410d276",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Paint_Side2_ColorPurple",
+   "pos": [
+    4.1476,
+    2.7503,
+    1.9141
+   ],
+   "yawDeg": -0.66,
+   "scale": 5.0,
+   "nodes": [
+    [
+     4.1476,
+     2.7503,
+     1.9141
+    ],
+    [
+     10.2247,
+     2.2002,
+     1.9843
+    ]
+   ],
+   "lengthM": 6.1,
+   "renderPriority": 54,
+   "id": "2d73193c-fe6b-480a-9239-9188b8561c1e",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Paint_Side2_ColorPurple",
+   "pos": [
+    3.1373,
+    2.5063,
+    -0.0387
+   ],
+   "yawDeg": 180.0,
+   "scale": 8.0,
+   "nodes": [
+    [
+     3.1373,
+     2.5063,
+     -0.0387
+    ],
+    [
+     -7.0971,
+     2.6227,
+     -0.039
+    ]
+   ],
+   "lengthM": 10.24,
+   "renderPriority": 55,
+   "id": "1e2e3a05-1685-4b37-841a-f06c6617a64f",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Dirt_ColorPurple",
+   "pos": [
+    -13.7587,
+    1.5947,
+    -8.9413
+   ],
+   "yawDeg": -90.01,
+   "scale": 4.5,
+   "nodes": [
+    [
+     -13.7587,
+     1.5947,
+     -8.9413
+    ],
+    [
+     -13.7591,
+     3.5339,
+     -5.7998
+    ]
+   ],
+   "lengthM": 3.69,
+   "renderPriority": 50,
+   "id": "935a549c-190d-4667-921e-262ce7b05d75",
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Paint_Side2_ColorPurple",
+   "pos": [
+    9.8441,
+    1.5947,
+    -27.862
+   ],
+   "yawDeg": 0.01,
+   "scale": 4.5,
+   "nodes": [
+    [
+     9.8441,
+     1.5947,
+     -27.862
+    ],
+    [
+     13.1103,
+     3.0769,
+     -27.8624
+    ]
+   ],
+   "lengthM": 3.59,
+   "renderPriority": 40,
+   "id": "6e333065-9ac5-4880-bddc-c17066310a93",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Paint_Side_ColorPurple",
+   "pos": [
+    35.8047,
+    3.7115,
+    -15.2387
+   ],
+   "yawDeg": -24.64,
+   "scale": 5.5,
+   "nodes": [
+    [
+     35.8047,
+     3.7115,
+     -15.2387
+    ],
+    [
+     40.2346,
+     1.5947,
+     -13.2066
+    ]
+   ],
+   "lengthM": 5.31,
+   "renderPriority": 40,
+   "id": "b2ecb674-6f1e-4e11-bcd2-dfe5a1a91096",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Paint_Base_ColorPurple",
+   "pos": [
+    44.3569,
+    1.5947,
+    -27.845
+   ],
+   "yawDeg": 180.0,
+   "scale": 4.5,
+   "nodes": [
+    [
+     44.3569,
+     1.5947,
+     -27.845
+    ],
+    [
+     37.9478,
+     3.9779,
+     -27.8453
+    ]
+   ],
+   "lengthM": 6.84,
+   "renderPriority": 40,
+   "id": "66d0e2c1-f4b4-4d79-b3d2-a5cd348cfd1b",
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Paint_Side2_ColorPurple",
+   "pos": [
+    2.3192,
+    2.4974,
+    -6.0199
+   ],
+   "yawDeg": 8.7,
+   "scale": 3.0,
+   "nodes": [
+    [
+     2.3192,
+     2.4974,
+     -6.0199
+    ],
+    [
+     9.0346,
+     1.5947,
+     -7.0473
+    ]
+   ],
+   "lengthM": 6.85,
+   "renderPriority": 55,
+   "id": "25762c7d-b93f-4a60-a625-3a3d390aa0f4",
+   "widths": [
+    3.0,
+    4.0
+   ],
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Paint_Side_ColorPurple",
+   "pos": [
+    -26.8886,
+    1.5947,
+    -12.9459
+   ],
+   "yawDeg": -0.51,
+   "scale": 2.0,
+   "nodes": [
+    [
+     -26.8886,
+     1.5947,
+     -12.9459
+    ],
+    [
+     -22.1094,
+     2.6913,
+     -12.1711
+    ],
+    [
+     -17.4579,
+     1.5947,
+     -12.8624
+    ]
+   ],
+   "lengthM": 9.79,
+   "renderPriority": 55,
+   "id": "f3c29c66-a1e7-4a9b-b644-28e4b156578d",
+   "widths": [
+    2.0,
+    3.5,
+    2.0
+   ],
+   "textureLength": 6,
+   "startEndFade": [
+    0.349999994,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Paint_Side_ColorPurple",
+   "pos": [
+    -18.3822,
+    3.5845,
+    4.256
+   ],
+   "yawDeg": 177.93,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -18.3822,
+     3.5845,
+     4.256
+    ],
+    [
+     -28.8082,
+     1.5947,
+     3.8798
+    ]
+   ],
+   "lengthM": 10.62,
+   "renderPriority": 55,
+   "id": "8d9ebf82-0e70-408c-85fb-5d49a9e2828f",
+   "widths": [
+    4.0,
+    3.5
+   ],
+   "textureLength": 6,
+   "startEndFade": [
+    1,
+    0.349999994
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Dirt_ColorPurple",
+   "pos": [
+    44.512,
+    1.5947,
+    -27.829
+   ],
+   "yawDeg": -180.0,
+   "scale": 4.5,
+   "nodes": [
+    [
+     44.512,
+     1.5947,
+     -27.829
+    ],
+    [
+     37.9199,
+     3.9727,
+     -27.829
+    ]
+   ],
+   "lengthM": 7.01,
+   "renderPriority": 50,
+   "id": "7e0b833c-cf71-4c8c-b70c-4aa2fe9f0325",
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Dirt_ColorPurple",
+   "pos": [
+    25.2746,
+    2.1939,
+    -34.476
+   ],
+   "yawDeg": -180.0,
+   "scale": 5.5,
+   "nodes": [
+    [
+     25.2746,
+     2.1939,
+     -34.476
+    ],
+    [
+     15.1822,
+     2.6509,
+     -34.476
+    ]
+   ],
+   "lengthM": 10.1,
+   "renderPriority": 50,
+   "id": "8bf4a696-5849-49b2-a35d-5b8acd2729fd",
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Dirt_ColorPurple",
+   "pos": [
+    33.4739,
+    3.4119,
+    -24.0156
+   ],
+   "yawDeg": -102.74,
+   "scale": 3.5,
+   "nodes": [
+    [
+     33.4739,
+     3.4119,
+     -24.0156
+    ],
+    [
+     33.2956,
+     3.3705,
+     -18.802
+    ],
+    [
+     31.2756,
+     3.3793,
+     -14.2938
+    ]
+   ],
+   "lengthM": 10.16,
+   "renderPriority": 50,
+   "id": "9d32a42d-448f-4573-a00f-374766b25544",
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Dirt_ColorPurple",
+   "pos": [
+    35.7543,
+    3.7152,
+    -15.2627
+   ],
+   "yawDeg": -24.78,
+   "scale": 5.5,
+   "nodes": [
+    [
+     35.7543,
+     3.7152,
+     -15.2627
+    ],
+    [
+     40.3057,
+     1.5947,
+     -13.1614
+    ]
+   ],
+   "lengthM": 5.44,
+   "renderPriority": 50,
+   "id": "6793d2fc-d7ae-4f76-b50e-d696e1b9c3e2",
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Dirt_ColorPurple",
+   "pos": [
+    9.8069,
+    1.5947,
+    -27.851
+   ],
+   "yawDeg": 0.0,
+   "scale": 4.5,
+   "nodes": [
+    [
+     9.8069,
+     1.5947,
+     -27.851
+    ],
+    [
+     13.1299,
+     3.0803,
+     -27.8511
+    ]
+   ],
+   "lengthM": 3.64,
+   "renderPriority": 50,
+   "id": "be7a3499-72f5-493a-91a4-ed7b2a4d9dc6",
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Dirt_ColorPurple",
+   "pos": [
+    26.2896,
+    3.111,
+    -21.793
+   ],
+   "yawDeg": -179.95,
+   "scale": 4.5,
+   "nodes": [
+    [
+     26.2896,
+     3.111,
+     -21.793
+    ],
+    [
+     23.2388,
+     3.6716,
+     -21.7902
+    ]
+   ],
+   "lengthM": 3.1,
+   "renderPriority": 50,
+   "id": "837dfa2c-abe9-4673-8fcd-02b44ff58fe0",
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Dirt_ColorPurple",
+   "pos": [
+    20.3151,
+    3.1083,
+    -27.829
+   ],
+   "yawDeg": 180.0,
+   "scale": 4.5,
+   "nodes": [
+    [
+     20.3151,
+     3.1083,
+     -27.829
+    ],
+    [
+     17.1506,
+     3.6866,
+     -27.8291
+    ]
+   ],
+   "lengthM": 3.22,
+   "renderPriority": 50,
+   "id": "613e5a3b-bbb4-4ecb-9e8f-b4bc1a3c74d4",
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Dirt_ColorPurple",
+   "pos": [
+    33.8632,
+    3.9877,
+    -27.829
+   ],
+   "yawDeg": -180.0,
+   "scale": 4.5,
+   "nodes": [
+    [
+     33.8632,
+     3.9877,
+     -27.829
+    ],
+    [
+     29.693,
+     3.1083,
+     -27.829
+    ]
+   ],
+   "lengthM": 4.26,
+   "renderPriority": 50,
+   "id": "53ccdc95-083c-4028-9fd5-7b773fb2ce5c",
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Dirt_ColorPurple",
+   "pos": [
+    17.1127,
+    3.6811,
+    -21.793
+   ],
+   "yawDeg": -180.0,
+   "scale": 4.5,
+   "nodes": [
+    [
+     17.1127,
+     3.6811,
+     -21.793
+    ],
+    [
+     12.3626,
+     1.5947,
+     -21.793
+    ]
+   ],
+   "lengthM": 5.19,
+   "renderPriority": 50,
+   "id": "3e3ca72b-125d-4acf-87ee-d907eaf906bd",
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Dirt_ColorPurple",
+   "pos": [
+    13.9131,
+    1.5947,
+    -14.5396
+   ],
+   "yawDeg": 25.23,
+   "scale": 4.5,
+   "nodes": [
+    [
+     13.9131,
+     1.5947,
+     -14.5396
+    ],
+    [
+     18.4107,
+     3.7192,
+     -16.6589
+    ]
+   ],
+   "lengthM": 5.41,
+   "renderPriority": 50,
+   "id": "9e16fff8-d4a6-4e33-b11b-3ab0c7f8eb2a",
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Dirt_ColorPurple",
+   "pos": [
+    23.2178,
+    3.1083,
+    -16.6257
+   ],
+   "yawDeg": 180.0,
+   "scale": 4.0,
+   "nodes": [
+    [
+     23.2178,
+     3.1083,
+     -16.6257
+    ],
+    [
+     17.3799,
+     3.2289,
+     -16.626
+    ]
+   ],
+   "lengthM": 5.84,
+   "renderPriority": 50,
+   "id": "0f71319c-9461-486a-b9a5-02f97b76b7d0",
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_Dirt_Purple_Track",
+   "decal": "BM_Dirt_ColorPurple",
+   "pos": [
+    42.3623,
+    1.5947,
+    -21.236
+   ],
+   "yawDeg": -180.0,
+   "scale": 5.5,
+   "nodes": [
+    [
+     42.3623,
+     1.5947,
+     -21.236
+    ],
+    [
+     36.9474,
+     3.7169,
+     -21.2357
+    ]
+   ],
+   "lengthM": 5.82,
+   "renderPriority": 50,
+   "id": "9e6d79aa-7c6d-4ae5-a76b-f633b80bcfeb",
+   "startEndFade": [
+    0.150000006,
+    0.150000006
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -9.5584,
+    1.5947,
+    -10.6591
+   ],
+   "yawDeg": -42.12,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -9.5584,
+     1.5947,
+     -10.6591
+    ],
+    [
+     -4.6047,
+     2.4974,
+     -6.1798
+    ]
+   ],
+   "lengthM": 6.74,
+   "renderPriority": 12,
+   "id": "083c1222-7072-4351-aa58-a423ec3ac17f",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -21.816,
+    3.4219,
+    -3.5013
+   ],
+   "yawDeg": -178.45,
+   "scale": 5.0,
+   "nodes": [
+    [
+     -21.816,
+     3.4219,
+     -3.5013
+    ],
+    [
+     -29.6615,
+     1.5947,
+     -3.2892
+    ]
+   ],
+   "lengthM": 8.06,
+   "renderPriority": null,
+   "id": "0ae3cbea-323c-48f7-b997-9eccbdf24627",
+   "textureLength": 15,
+   "startEndFade": [
+    8,
+    8
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    9.8164,
+    1.5947,
+    -7.3476
+   ],
+   "yawDeg": 177.37,
+   "scale": 6.0,
+   "nodes": [
+    [
+     9.8164,
+     1.5947,
+     -7.3476
+    ],
+    [
+     2.445,
+     2.4282,
+     -7.6866
+    ]
+   ],
+   "lengthM": 7.43,
+   "renderPriority": 12,
+   "id": "e22c3287-1081-4781-aa99-9abf87a0c80d",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Paint_Side2_Ground",
+   "pos": [
+    7.3286,
+    1.5947,
+    -27.7047
+   ],
+   "yawDeg": 0.85,
+   "scale": 6.0,
+   "nodes": [
+    [
+     7.3286,
+     1.5947,
+     -27.7047
+    ],
+    [
+     13.1845,
+     3.0718,
+     -27.7915
+    ]
+   ],
+   "lengthM": 6.04,
+   "renderPriority": 11,
+   "id": "cacfacf1-3c47-4d71-a541-d04734cbec61",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    6.4357,
+    1.5947,
+    -28.7409
+   ],
+   "yawDeg": -10.52,
+   "scale": 5.0,
+   "nodes": [
+    [
+     6.4357,
+     1.5947,
+     -28.7409
+    ],
+    [
+     12.9347,
+     3.0156,
+     -27.5337
+    ]
+   ],
+   "lengthM": 6.76,
+   "renderPriority": 11,
+   "id": "8a670fcc-cdf7-461c-ad82-1500b8ccec02",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    7.2763,
+    1.5947,
+    -36.3693
+   ],
+   "yawDeg": -10.74,
+   "scale": 12.0,
+   "nodes": [
+    [
+     7.2763,
+     1.5947,
+     -36.3693
+    ],
+    [
+     22.951,
+     2.5105,
+     -33.3953
+    ]
+   ],
+   "lengthM": 15.98,
+   "renderPriority": null,
+   "id": "a9b065ad-898d-41e2-ae04-9076b207c748",
+   "textureLength": 15,
+   "startEndFade": [
+    8,
+    8
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Paint_Side2_Ground",
+   "pos": [
+    -24.1222,
+    2.8282,
+    -3.6485
+   ],
+   "yawDeg": 1.65,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -24.1222,
+     2.8282,
+     -3.6485
+    ],
+    [
+     -12.8619,
+     3.4992,
+     -3.9733
+    ]
+   ],
+   "lengthM": 11.28,
+   "renderPriority": 11,
+   "id": "f07f2a3e-5e7e-4900-9bc0-41d6e34f9461",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    8.408,
+    1.9131,
+    6.7854
+   ],
+   "yawDeg": -177.28,
+   "scale": 6.0,
+   "nodes": [
+    [
+     8.408,
+     1.9131,
+     6.7854
+    ],
+    [
+     -0.4716,
+     2.6492,
+     7.2069
+    ]
+   ],
+   "lengthM": 8.92,
+   "renderPriority": 12,
+   "id": "940af52e-26c9-4c88-bc5c-6f444a73af1f",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    47.1138,
+    1.5947,
+    -28.1841
+   ],
+   "yawDeg": -178.51,
+   "scale": 5.0,
+   "nodes": [
+    [
+     47.1138,
+     1.5947,
+     -28.1841
+    ],
+    [
+     38.7176,
+     3.6673,
+     -27.9658
+    ]
+   ],
+   "lengthM": 8.65,
+   "renderPriority": 11,
+   "id": "074b13e3-13b0-4651-bd5f-6cef2e58fc4a",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Paint_Side2_Ground",
+   "pos": [
+    47.8349,
+    1.5947,
+    -24.4775
+   ],
+   "yawDeg": 171.41,
+   "scale": 8.0,
+   "nodes": [
+    [
+     47.8349,
+     1.5947,
+     -24.4775
+    ],
+    [
+     39.3406,
+     3.3108,
+     -25.7603
+    ]
+   ],
+   "lengthM": 8.76,
+   "renderPriority": 11,
+   "id": "7da852bd-79ec-4156-b123-6cb5d7aee56f",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    6.5919,
+    1.5947,
+    -38.0985
+   ],
+   "yawDeg": -9.83,
+   "scale": 10.0,
+   "nodes": [
+    [
+     6.5919,
+     1.5947,
+     -38.0985
+    ],
+    [
+     20.8543,
+     2.653,
+     -35.6276
+    ]
+   ],
+   "lengthM": 14.51,
+   "renderPriority": 11,
+   "id": "ec029c64-2d30-4f5f-a59d-05be759b257b",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -25.8672,
+    1.5947,
+    7.2783
+   ],
+   "yawDeg": 88.52,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -25.8672,
+     1.5947,
+     7.2783
+    ],
+    [
+     -27.7206,
+     1.6498,
+     0.3053
+    ],
+    [
+     -25.3068,
+     1.5947,
+     -14.3765
+    ]
+   ],
+   "lengthM": 22.09,
+   "renderPriority": 12,
+   "id": "df68916f-696a-42c4-bc62-d75db4c32b6a",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -9.2392,
+    3.8583,
+    0.3498
+   ],
+   "yawDeg": -0.71,
+   "scale": 12.0,
+   "nodes": [
+    [
+     -9.2392,
+     3.8583,
+     0.3498
+    ],
+    [
+     5.1169,
+     3.0871,
+     0.5286
+    ]
+   ],
+   "lengthM": 14.38,
+   "renderPriority": 12,
+   "id": "bf250a15-b1d3-43cb-ae1f-49a5ccf30c03",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    12.2478,
+    1.5947,
+    -3.5863
+   ],
+   "yawDeg": -177.86,
+   "scale": 6.0,
+   "nodes": [
+    [
+     12.2478,
+     1.5947,
+     -3.5863
+    ],
+    [
+     5.9984,
+     3.1083,
+     -3.3528
+    ]
+   ],
+   "lengthM": 6.43,
+   "renderPriority": 12,
+   "id": "d892195b-2374-4ed2-9fdf-f7aed6902ed5",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -20.8309,
+    1.5947,
+    12.9867
+   ],
+   "yawDeg": 1.96,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -20.8309,
+     1.5947,
+     12.9867
+    ],
+    [
+     -5.1808,
+     2.1268,
+     12.4506
+    ]
+   ],
+   "lengthM": 15.67,
+   "renderPriority": 12,
+   "id": "d4578a4e-deb8-42cc-873f-a99e9b775847",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    47.3808,
+    1.5947,
+    -30.5817
+   ],
+   "yawDeg": -179.88,
+   "scale": 6.0,
+   "nodes": [
+    [
+     47.3808,
+     1.5947,
+     -30.5817
+    ],
+    [
+     36.1206,
+     3.0747,
+     -30.5572
+    ]
+   ],
+   "lengthM": 11.36,
+   "renderPriority": 12,
+   "id": "3d63c915-e7f3-4fff-979d-675856aac154",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    15.7608,
+    2.6043,
+    -32.0708
+   ],
+   "yawDeg": 1.31,
+   "scale": 4.0,
+   "nodes": [
+    [
+     15.7608,
+     2.6043,
+     -32.0708
+    ],
+    [
+     30.7331,
+     2.9393,
+     -32.4141
+    ]
+   ],
+   "lengthM": 14.98,
+   "renderPriority": 12,
+   "id": "74efe9fd-8c7a-44ed-9ebe-c4b689801fd5",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -16.1567,
+    1.5947,
+    -11.5786
+   ],
+   "yawDeg": -165.24,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -16.1567,
+     1.5947,
+     -11.5786
+    ],
+    [
+     -21.1995,
+     3.3945,
+     -10.2504
+    ]
+   ],
+   "lengthM": 5.52,
+   "renderPriority": 12,
+   "id": "ea31f33e-bdb5-4e5e-95bc-c2bdef548150",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -22.5525,
+    1.5947,
+    8.3734
+   ],
+   "yawDeg": 33.28,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -22.5525,
+     1.5947,
+     8.3734
+    ],
+    [
+     -14.5202,
+     4.0971,
+     3.1019
+    ]
+   ],
+   "lengthM": 9.93,
+   "renderPriority": 12,
+   "id": "88474eb8-1f1c-45ed-b678-119e70f65fca",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    36.0548,
+    3.7192,
+    -18.4439
+   ],
+   "yawDeg": 179.01,
+   "scale": 12.0,
+   "nodes": [
+    [
+     36.0548,
+     3.7192,
+     -18.4439
+    ],
+    [
+     15.9065,
+     2.8319,
+     -18.7929
+    ]
+   ],
+   "lengthM": 20.17,
+   "renderPriority": 12,
+   "id": "fd9bb5c8-c480-44e5-9cf6-3f52995b42f4",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    42.9045,
+    1.5947,
+    -11.9674
+   ],
+   "yawDeg": 154.54,
+   "scale": 6.0,
+   "nodes": [
+    [
+     42.9045,
+     1.5947,
+     -11.9674
+    ],
+    [
+     35.2683,
+     3.7192,
+     -15.6029
+    ]
+   ],
+   "lengthM": 8.72,
+   "renderPriority": 12,
+   "id": "9f0839dc-976e-42cd-8c44-d7d5e93fd8d5",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    7.3763,
+    1.5947,
+    -26.9854
+   ],
+   "yawDeg": -1.07,
+   "scale": 4.0,
+   "nodes": [
+    [
+     7.3763,
+     1.5947,
+     -26.9854
+    ],
+    [
+     13.5434,
+     2.7622,
+     -26.8705
+    ]
+   ],
+   "lengthM": 6.28,
+   "renderPriority": 12,
+   "id": "65461594-ffce-45ca-ac17-a10b4513a34d",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -15.3205,
+    1.5947,
+    -11.6316
+   ],
+   "yawDeg": -153.75,
+   "scale": 5.0,
+   "nodes": [
+    [
+     -15.3205,
+     1.5947,
+     -11.6316
+    ],
+    [
+     -20.0716,
+     2.9954,
+     -9.2884
+    ]
+   ],
+   "lengthM": 5.48,
+   "renderPriority": 11,
+   "id": "6f231630-3f02-4118-9546-957667fb9705",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    15.2146,
+    1.5947,
+    -11.1199
+   ],
+   "yawDeg": 27.63,
+   "scale": 5.0,
+   "nodes": [
+    [
+     15.2146,
+     1.5947,
+     -11.1199
+    ],
+    [
+     24.229,
+     3.1083,
+     -15.838
+    ]
+   ],
+   "lengthM": 10.29,
+   "renderPriority": 12,
+   "id": "4a90a2fc-adcf-4ca3-add3-38f165234f94",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    0.1122,
+    2.4974,
+    -7.5119
+   ],
+   "yawDeg": 26.06,
+   "scale": 6.0,
+   "nodes": [
+    [
+     0.1122,
+     2.4974,
+     -7.5119
+    ],
+    [
+     8.7766,
+     1.5947,
+     -11.7484
+    ]
+   ],
+   "lengthM": 9.69,
+   "renderPriority": 11,
+   "id": "a545ae30-32f0-48c3-b95b-7e7a8637f589",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    13.9344,
+    1.5947,
+    5.3654
+   ],
+   "yawDeg": -178.08,
+   "scale": 4.0,
+   "nodes": [
+    [
+     13.9344,
+     1.5947,
+     5.3654
+    ],
+    [
+     2.4212,
+     2.5851,
+     5.7514
+    ]
+   ],
+   "lengthM": 11.56,
+   "renderPriority": 12,
+   "id": "b65644b2-213b-4c79-bc5c-8124c90a63b9",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    43.6041,
+    1.5947,
+    -34.2001
+   ],
+   "yawDeg": -103.96,
+   "scale": 6.0,
+   "nodes": [
+    [
+     43.6041,
+     1.5947,
+     -34.2001
+    ],
+    [
+     42.6014,
+     1.5947,
+     -20.44
+    ],
+    [
+     37.2334,
+     1.5947,
+     -8.5674
+    ]
+   ],
+   "lengthM": 26.83,
+   "renderPriority": 12,
+   "id": "91a7095b-1a21-4174-b4ae-0c5f67132c79",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -30.7489,
+    1.5947,
+    -1.9831
+   ],
+   "yawDeg": 1.94,
+   "scale": 5.0,
+   "nodes": [
+    [
+     -30.7489,
+     1.5947,
+     -1.9831
+    ],
+    [
+     -22.0608,
+     3.3249,
+     -2.2777
+    ]
+   ],
+   "lengthM": 8.86,
+   "renderPriority": 11,
+   "id": "0b1113b1-bb59-4638-b2d8-3752bfccb402",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    6.7054,
+    1.5947,
+    -27.4156
+   ],
+   "yawDeg": 1.65,
+   "scale": 5.0,
+   "nodes": [
+    [
+     6.7054,
+     1.5947,
+     -27.4156
+    ],
+    [
+     12.3617,
+     2.6401,
+     -27.5781
+    ]
+   ],
+   "lengthM": 5.75,
+   "renderPriority": 11,
+   "id": "4d998b8d-681c-4c1d-865b-3c0f075c3927",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    7.9429,
+    1.5947,
+    -38.0647
+   ],
+   "yawDeg": -14.33,
+   "scale": 12.0,
+   "nodes": [
+    [
+     7.9429,
+     1.5947,
+     -38.0647
+    ],
+    [
+     22.3035,
+     2.6269,
+     -34.3963
+    ]
+   ],
+   "lengthM": 14.86,
+   "renderPriority": null,
+   "id": "7a315fb9-1f92-474c-9cd6-a1efb2bbf7f9",
+   "textureLength": 15,
+   "startEndFade": [
+    8,
+    8
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -27.8839,
+    1.5947,
+    -12.9997
+   ],
+   "yawDeg": -37.28,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -27.8839,
+     1.5947,
+     -12.9997
+    ],
+    [
+     -21.9124,
+     3.4118,
+     -8.4537
+    ]
+   ],
+   "lengthM": 7.72,
+   "renderPriority": 12,
+   "id": "2276c62e-bb9b-4431-accc-ed525d557dbf",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Paint_Side2_Ground",
+   "pos": [
+    -29.9313,
+    1.5947,
+    -3.5118
+   ],
+   "yawDeg": 1.31,
+   "scale": 5.0,
+   "nodes": [
+    [
+     -29.9313,
+     1.5947,
+     -3.5118
+    ],
+    [
+     -21.9931,
+     3.3521,
+     -3.6934
+    ]
+   ],
+   "lengthM": 8.13,
+   "renderPriority": 11,
+   "id": "9f79d978-767d-455a-99a6-0b695324086e",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    13.4073,
+    1.5947,
+    -3.5715
+   ],
+   "yawDeg": -179.52,
+   "scale": 6.0,
+   "nodes": [
+    [
+     13.4073,
+     1.5947,
+     -3.5715
+    ],
+    [
+     8.2343,
+     2.3588,
+     -3.5283
+    ]
+   ],
+   "lengthM": 5.23,
+   "renderPriority": 11,
+   "id": "9abc89b0-46f0-451d-a621-5dfc3cecd971",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    8.0394,
+    1.5947,
+    -20.3046
+   ],
+   "yawDeg": 1.55,
+   "scale": 5.0,
+   "nodes": [
+    [
+     8.0394,
+     1.5947,
+     -20.3046
+    ],
+    [
+     16.6943,
+     3.4618,
+     -20.5394
+    ]
+   ],
+   "lengthM": 8.86,
+   "renderPriority": 11,
+   "id": "cf1c3df8-fa78-4c5f-9163-9c2841855127",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    13.0438,
+    1.5947,
+    -7.472
+   ],
+   "yawDeg": -162.52,
+   "scale": 6.0,
+   "nodes": [
+    [
+     13.0438,
+     1.5947,
+     -7.472
+    ],
+    [
+     6.7035,
+     3.0723,
+     -5.4752
+    ]
+   ],
+   "lengthM": 6.81,
+   "renderPriority": 11,
+   "id": "dadb0448-1c63-450a-9182-d403a995cc0f",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    40.0584,
+    1.5947,
+    -7.5177
+   ],
+   "yawDeg": 129.59,
+   "scale": 6.0,
+   "nodes": [
+    [
+     40.0584,
+     1.5947,
+     -7.5177
+    ],
+    [
+     35.0755,
+     3.709,
+     -13.5435
+    ]
+   ],
+   "lengthM": 8.1,
+   "renderPriority": 12,
+   "id": "4bb30626-b64f-4f36-81a0-5078ec5384e4",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    11.7663,
+    1.5947,
+    -11.6164
+   ],
+   "yawDeg": 38.26,
+   "scale": 5.0,
+   "nodes": [
+    [
+     11.7663,
+     1.5947,
+     -11.6164
+    ],
+    [
+     18.063,
+     3.6555,
+     -16.5819
+    ]
+   ],
+   "lengthM": 8.28,
+   "renderPriority": 11,
+   "id": "e080c428-fadb-4ed3-a13b-7c83838e1c53",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -2.8378,
+    2.4974,
+    -8.2747
+   ],
+   "yawDeg": 139.33,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -2.8378,
+     2.4974,
+     -8.2747
+    ],
+    [
+     -8.0487,
+     1.5947,
+     -12.7524
+    ]
+   ],
+   "lengthM": 6.93,
+   "renderPriority": 12,
+   "id": "ac53e9f3-323b-483d-a247-b129ddc36d2f",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -30.0588,
+    1.5947,
+    0.7474
+   ],
+   "yawDeg": -2.04,
+   "scale": 5.0,
+   "nodes": [
+    [
+     -30.0588,
+     1.5947,
+     0.7474
+    ],
+    [
+     -16.7669,
+     5.6169,
+     1.2219
+    ]
+   ],
+   "lengthM": 13.9,
+   "renderPriority": null,
+   "id": "038f806f-4f8a-4684-9678-1b546feb2db8",
+   "textureLength": 15,
+   "startEndFade": [
+    8,
+    8
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Paint_Side2_Ground",
+   "pos": [
+    -11.2022,
+    1.5947,
+    -12.9978
+   ],
+   "yawDeg": -35.99,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -11.2022,
+     1.5947,
+     -12.9978
+    ],
+    [
+     -6.6018,
+     2.8769,
+     -9.6562
+    ]
+   ],
+   "lengthM": 5.83,
+   "renderPriority": 11,
+   "id": "43bcc1ff-81b2-4045-8aef-4ced4f66eb0c",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    45.5089,
+    1.5947,
+    -20.9141
+   ],
+   "yawDeg": 175.98,
+   "scale": 5.0,
+   "nodes": [
+    [
+     45.5089,
+     1.5947,
+     -20.9141
+    ],
+    [
+     36.8264,
+     3.7192,
+     -21.525
+    ]
+   ],
+   "lengthM": 8.96,
+   "renderPriority": 11,
+   "id": "83cbdb71-ef41-43de-a789-6d751b52d6ce",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    2.3234,
+    2.6027,
+    9.6261
+   ],
+   "yawDeg": 0.0,
+   "scale": 12.0,
+   "nodes": [
+    [
+     2.3234,
+     2.6027,
+     9.6261
+    ],
+    [
+     14.4542,
+     1.5947,
+     9.6265
+    ]
+   ],
+   "lengthM": 12.17,
+   "renderPriority": null,
+   "id": "154b1908-3073-49d9-9c0b-596ab29749ea",
+   "textureLength": 15,
+   "startEndFade": [
+    8,
+    8
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -14.5074,
+    2.1902,
+    7.062
+   ],
+   "yawDeg": 168.08,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -14.5074,
+     2.1902,
+     7.062
+    ],
+    [
+     -29.7419,
+     1.5947,
+     3.8453
+    ]
+   ],
+   "lengthM": 15.58,
+   "renderPriority": 12,
+   "id": "1baec1ef-2e48-461b-adf4-abdc0e740afb",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    13.9067,
+    1.5947,
+    5.7329
+   ],
+   "yawDeg": 169.74,
+   "scale": 6.0,
+   "nodes": [
+    [
+     13.9067,
+     1.5947,
+     5.7329
+    ],
+    [
+     6.2861,
+     2.6944,
+     4.3539
+    ]
+   ],
+   "lengthM": 7.82,
+   "renderPriority": 12,
+   "id": "7fdac4db-f616-450b-a9fb-51e2bc707771",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Paint_Side2_Ground",
+   "pos": [
+    45.4871,
+    1.686,
+    -1.2214
+   ],
+   "yawDeg": 179.0,
+   "scale": 8.0,
+   "nodes": [
+    [
+     45.4871,
+     1.686,
+     -1.2214
+    ],
+    [
+     35.4071,
+     1.5947,
+     -1.3982
+    ]
+   ],
+   "lengthM": 10.08,
+   "renderPriority": 11,
+   "id": "558ac0a7-2764-4da9-a7ea-a1c95bf40a06",
+   "textureLength": 8,
+   "startEndFade": [
+    5,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Paint_Side2_Ground",
+   "pos": [
+    45.8253,
+    1.5947,
+    -20.7783
+   ],
+   "yawDeg": 179.44,
+   "scale": 8.0,
+   "nodes": [
+    [
+     45.8253,
+     1.5947,
+     -20.7783
+    ],
+    [
+     36.8347,
+     3.7192,
+     -20.8655
+    ]
+   ],
+   "lengthM": 9.24,
+   "renderPriority": 11,
+   "id": "52b56561-f075-499c-bced-c352c1bcf1bb",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    18.2199,
+    1.5947,
+    -11.1698
+   ],
+   "yawDeg": 106.07,
+   "scale": 6.0,
+   "nodes": [
+    [
+     18.2199,
+     1.5947,
+     -11.1698
+    ],
+    [
+     14.5681,
+     2.0245,
+     -17.3619
+    ],
+    [
+     14.0706,
+     2.6161,
+     -25.578
+    ]
+   ],
+   "lengthM": 15.45,
+   "renderPriority": 12,
+   "id": "89aa1b28-0d08-445c-a65e-81f479d43d8b",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -24.1619,
+    1.5947,
+    -15.0961
+   ],
+   "yawDeg": -97.18,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -24.1619,
+     1.5947,
+     -15.0961
+    ],
+    [
+     -27.4118,
+     1.83,
+     -6.9535
+    ],
+    [
+     -26.9237,
+     1.5947,
+     6.8275
+    ]
+   ],
+   "lengthM": 22.56,
+   "renderPriority": 12,
+   "id": "1d420330-0601-4928-859b-544863047c18",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    11.4892,
+    1.5947,
+    12.7652
+   ],
+   "yawDeg": -179.6,
+   "scale": 3.0,
+   "nodes": [
+    [
+     11.4892,
+     1.5947,
+     12.7652
+    ],
+    [
+     2.9738,
+     1.5947,
+     13.3307
+    ],
+    [
+     -6.4414,
+     1.8305,
+     12.8913
+    ]
+   ],
+   "lengthM": 17.96,
+   "renderPriority": 12,
+   "id": "01a5ab3f-e6b0-4756-a999-93faa5e7ad38",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    3.8602,
+    2.153,
+    -7.7589
+   ],
+   "yawDeg": -157.75,
+   "scale": 12.0,
+   "nodes": [
+    [
+     3.8602,
+     2.153,
+     -7.7589
+    ],
+    [
+     -7.779,
+     2.865,
+     -2.996
+    ]
+   ],
+   "lengthM": 12.6,
+   "renderPriority": 12,
+   "id": "82150345-92e8-4b39-8a16-dc26c6ffcb75",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    8.4807,
+    1.5947,
+    -11.3583
+   ],
+   "yawDeg": -154.47,
+   "scale": 6.0,
+   "nodes": [
+    [
+     8.4807,
+     1.5947,
+     -11.3583
+    ],
+    [
+     -0.3992,
+     2.4974,
+     -7.1171
+    ]
+   ],
+   "lengthM": 9.88,
+   "renderPriority": 12,
+   "id": "1b7f8698-e4d0-4b2f-a112-d3a997034ac2",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    47.1989,
+    1.5947,
+    -26.7144
+   ],
+   "yawDeg": -179.73,
+   "scale": 6.0,
+   "nodes": [
+    [
+     47.1989,
+     1.5947,
+     -26.7144
+    ],
+    [
+     36.038,
+     3.3507,
+     -26.6611
+    ]
+   ],
+   "lengthM": 11.3,
+   "renderPriority": 12,
+   "id": "ac8c5d9c-ef2d-4927-8d4f-c9096f7121fe",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    28.9833,
+    2.3148,
+    -35.5401
+   ],
+   "yawDeg": -169.24,
+   "scale": 4.0,
+   "nodes": [
+    [
+     28.9833,
+     2.3148,
+     -35.5401
+    ],
+    [
+     20.8979,
+     2.653,
+     -34.0031
+    ]
+   ],
+   "lengthM": 8.24,
+   "renderPriority": 12,
+   "id": "b15b61ad-67da-4e05-99e3-4e36282107ca",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -15.6851,
+    1.5947,
+    -10.9747
+   ],
+   "yawDeg": -139.31,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -15.6851,
+     1.5947,
+     -10.9747
+    ],
+    [
+     -20.066,
+     3.3915,
+     -7.2076
+    ]
+   ],
+   "lengthM": 6.05,
+   "renderPriority": 12,
+   "id": "8186ddea-5db8-406a-83b8-924a5f3ffd79",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -6.914,
+    2.1939,
+    7.2725
+   ],
+   "yawDeg": -3.47,
+   "scale": 3.0,
+   "nodes": [
+    [
+     -6.914,
+     2.1939,
+     7.2725
+    ],
+    [
+     -0.8335,
+     2.631,
+     7.6407
+    ]
+   ],
+   "lengthM": 6.11,
+   "renderPriority": 12,
+   "id": "732072b6-e2c2-4b77-b5c5-6aa73649a3cf",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    6.4052,
+    1.5947,
+    -12.0073
+   ],
+   "yawDeg": -177.49,
+   "scale": 6.0,
+   "nodes": [
+    [
+     6.4052,
+     1.5947,
+     -12.0073
+    ],
+    [
+     -4.8574,
+     2.721,
+     -11.5131
+    ]
+   ],
+   "lengthM": 11.33,
+   "renderPriority": 12,
+   "id": "7e497357-0175-4817-963d-58badb507ba5",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    7.5909,
+    1.5947,
+    -24.2809
+   ],
+   "yawDeg": 7.37,
+   "scale": 4.0,
+   "nodes": [
+    [
+     7.5909,
+     1.5947,
+     -24.2809
+    ],
+    [
+     13.7244,
+     2.6185,
+     -25.074
+    ]
+   ],
+   "lengthM": 6.27,
+   "renderPriority": 12,
+   "id": "e233433a-16a1-4182-952d-63455957290d",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    15.6416,
+    2.1564,
+    -15.8494
+   ],
+   "yawDeg": 16.61,
+   "scale": 5.0,
+   "nodes": [
+    [
+     15.6416,
+     2.1564,
+     -15.8494
+    ],
+    [
+     22.1556,
+     3.2641,
+     -17.7922
+    ]
+   ],
+   "lengthM": 6.89,
+   "renderPriority": 12,
+   "id": "cbd8153e-87ea-4cfe-9a12-fe3a0ec7e01d",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    6.2188,
+    1.5947,
+    -27.8887
+   ],
+   "yawDeg": -0.62,
+   "scale": 5.0,
+   "nodes": [
+    [
+     6.2188,
+     1.5947,
+     -27.8887
+    ],
+    [
+     12.5629,
+     2.7817,
+     -27.8202
+    ]
+   ],
+   "lengthM": 6.45,
+   "renderPriority": 11,
+   "id": "3be28e2a-a021-40fa-b6c0-a42e1aaa37e8",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -30.3431,
+    1.5947,
+    -1.2445
+   ],
+   "yawDeg": -9.8,
+   "scale": 5.0,
+   "nodes": [
+    [
+     -30.3431,
+     1.5947,
+     -1.2445
+    ],
+    [
+     -16.2101,
+     5.5486,
+     1.1955
+    ]
+   ],
+   "lengthM": 14.88,
+   "renderPriority": 11,
+   "id": "e85e8b77-f6c4-4171-add7-055585f2c89e",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    15.5911,
+    1.5947,
+    3.2659
+   ],
+   "yawDeg": 171.23,
+   "scale": 6.0,
+   "nodes": [
+    [
+     15.5911,
+     1.5947,
+     3.2659
+    ],
+    [
+     10.353,
+     2.0992,
+     2.4574
+    ]
+   ],
+   "lengthM": 5.32,
+   "renderPriority": 11,
+   "id": "606fa931-2b15-4450-ac45-b2bd4ec2c65b",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    6.3159,
+    1.5947,
+    -30.0477
+   ],
+   "yawDeg": -6.26,
+   "scale": 5.0,
+   "nodes": [
+    [
+     6.3159,
+     1.5947,
+     -30.0477
+    ],
+    [
+     12.6039,
+     2.8098,
+     -29.3585
+    ]
+   ],
+   "lengthM": 6.44,
+   "renderPriority": 11,
+   "id": "aef32702-c020-4a19-9b8b-60b73f1bc8af",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    34.2402,
+    2.6337,
+    -33.8462
+   ],
+   "yawDeg": 177.78,
+   "scale": 12.0,
+   "nodes": [
+    [
+     34.2402,
+     2.6337,
+     -33.8462
+    ],
+    [
+     23.5752,
+     2.3799,
+     -34.2595
+    ]
+   ],
+   "lengthM": 10.68,
+   "renderPriority": null,
+   "id": "f1a9b65d-6079-4cf3-9959-c45d14c4e1ab",
+   "textureLength": 15,
+   "startEndFade": [
+    8,
+    8
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -15.696,
+    1.5947,
+    -13.9994
+   ],
+   "yawDeg": -142.38,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -15.696,
+     1.5947,
+     -13.9994
+    ],
+    [
+     -22.357,
+     3.4118,
+     -8.8652
+    ]
+   ],
+   "lengthM": 8.6,
+   "renderPriority": 12,
+   "id": "63b5959e-695e-4f12-a03b-bb26e9df288a",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Paint_Side2_Ground",
+   "pos": [
+    -29.7446,
+    1.5947,
+    1.2781
+   ],
+   "yawDeg": 1.67,
+   "scale": 5.0,
+   "nodes": [
+    [
+     -29.7446,
+     1.5947,
+     1.2781
+    ],
+    [
+     -21.2674,
+     3.661,
+     1.0311
+    ]
+   ],
+   "lengthM": 8.73,
+   "renderPriority": 11,
+   "id": "c2cd2c51-15bf-4b48-b584-d122c0d6820f",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    11.0894,
+    1.5947,
+    -14.6032
+   ],
+   "yawDeg": 26.25,
+   "scale": 5.0,
+   "nodes": [
+    [
+     11.0894,
+     1.5947,
+     -14.6032
+    ],
+    [
+     17.4335,
+     3.6147,
+     -17.7313
+    ]
+   ],
+   "lengthM": 7.36,
+   "renderPriority": 11,
+   "id": "f2108177-fa7a-414f-8576-1296b467d71f",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    0.9289,
+    1.8228,
+    -12.4158
+   ],
+   "yawDeg": -153.4,
+   "scale": 4.0,
+   "nodes": [
+    [
+     0.9289,
+     1.8228,
+     -12.4158
+    ],
+    [
+     -6.2797,
+     2.043,
+     -11.7947
+    ],
+    [
+     -10.1904,
+     2.5821,
+     -6.8488
+    ]
+   ],
+   "lengthM": 13.57,
+   "renderPriority": 12,
+   "id": "6080f76f-e352-4432-a088-fd2a90fc6fd2",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Paint_Side2_Ground",
+   "pos": [
+    11.8859,
+    1.5947,
+    -12.7872
+   ],
+   "yawDeg": 26.63,
+   "scale": 6.0,
+   "nodes": [
+    [
+     11.8859,
+     1.5947,
+     -12.7872
+    ],
+    [
+     18.2343,
+     3.6047,
+     -15.9702
+    ]
+   ],
+   "lengthM": 7.38,
+   "renderPriority": 11,
+   "id": "0fa3aa84-69a3-469e-8949-4c1e57d1c7c5",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    44.0628,
+    1.5947,
+    -16.9113
+   ],
+   "yawDeg": 166.0,
+   "scale": 6.0,
+   "nodes": [
+    [
+     44.0628,
+     1.5947,
+     -16.9113
+    ],
+    [
+     37.1506,
+     3.7098,
+     -18.6351
+    ]
+   ],
+   "lengthM": 7.43,
+   "renderPriority": 12,
+   "id": "a254feda-ac75-41cc-a857-36145f0c4294",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    9.1319,
+    1.5947,
+    -23.0302
+   ],
+   "yawDeg": -12.38,
+   "scale": 5.0,
+   "nodes": [
+    [
+     9.1319,
+     1.5947,
+     -23.0302
+    ],
+    [
+     16.6682,
+     3.4415,
+     -21.376
+    ]
+   ],
+   "lengthM": 7.93,
+   "renderPriority": 11,
+   "id": "e27af4cb-c367-45f3-ab7f-4a13cd207b39",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -30.0014,
+    1.5947,
+    4.4276
+   ],
+   "yawDeg": 3.83,
+   "scale": 5.0,
+   "nodes": [
+    [
+     -30.0014,
+     1.5947,
+     4.4276
+    ],
+    [
+     -17.6236,
+     4.681,
+     3.5996
+    ]
+   ],
+   "lengthM": 12.78,
+   "renderPriority": null,
+   "id": "6d28629e-22c7-4edf-904a-7d9374e5e5f3",
+   "textureLength": 15,
+   "startEndFade": [
+    8,
+    8
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Paint_Side2_Ground",
+   "pos": [
+    -15.6095,
+    1.5947,
+    -11.8709
+   ],
+   "yawDeg": -149.35,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -15.6095,
+     1.5947,
+     -11.8709
+    ],
+    [
+     -21.2016,
+     3.4118,
+     -8.5576
+    ]
+   ],
+   "lengthM": 6.75,
+   "renderPriority": 11,
+   "id": "067eefaf-a570-4510-8d67-fdae85f89b04",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    8.4687,
+    1.8904,
+    11.4534
+   ],
+   "yawDeg": 178.2,
+   "scale": 6.0,
+   "nodes": [
+    [
+     8.4687,
+     1.8904,
+     11.4534
+    ],
+    [
+     -0.5306,
+     2.6468,
+     11.1705
+    ]
+   ],
+   "lengthM": 9.04,
+   "renderPriority": 12,
+   "id": "f4f7c498-ff24-4ae5-973d-d59cdfcb9059",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    42.6023,
+    1.5947,
+    -11.241
+   ],
+   "yawDeg": 156.75,
+   "scale": 5.0,
+   "nodes": [
+    [
+     42.6023,
+     1.5947,
+     -11.241
+    ],
+    [
+     35.5061,
+     3.7041,
+     -14.29
+    ]
+   ],
+   "lengthM": 8.01,
+   "renderPriority": 11,
+   "id": "4949ac8e-cb7f-4618-9f7c-d03d61751997",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    42.8863,
+    1.5947,
+    -35.1349
+   ],
+   "yawDeg": -179.48,
+   "scale": 10.0,
+   "nodes": [
+    [
+     42.8863,
+     1.5947,
+     -35.1349
+    ],
+    [
+     26.1244,
+     2.1939,
+     -34.9825
+    ]
+   ],
+   "lengthM": 16.77,
+   "renderPriority": 11,
+   "id": "beab40c6-58fd-4f17-b007-a66e7d5c2e4a",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -30.4592,
+    1.5947,
+    -1.0746
+   ],
+   "yawDeg": -2.26,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -30.4592,
+     1.5947,
+     -1.0746
+    ],
+    [
+     -17.2393,
+     5.5616,
+     -0.554
+    ]
+   ],
+   "lengthM": 13.81,
+   "renderPriority": 12,
+   "id": "0cc57127-59b0-492f-bd4e-714026f69fac",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -12.4566,
+    3.2861,
+    7.5636
+   ],
+   "yawDeg": 1.56,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -12.4566,
+     3.2861,
+     7.5636
+    ],
+    [
+     -2.7251,
+     2.2686,
+     7.298
+    ]
+   ],
+   "lengthM": 9.79,
+   "renderPriority": 12,
+   "id": "3308b0a2-76f4-4c02-9c85-15bd0b3f98e9",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    45.9945,
+    1.5947,
+    -24.3082
+   ],
+   "yawDeg": 175.02,
+   "scale": 5.0,
+   "nodes": [
+    [
+     45.9945,
+     1.5947,
+     -24.3082
+    ],
+    [
+     38.1079,
+     3.6968,
+     -24.9956
+    ]
+   ],
+   "lengthM": 8.19,
+   "renderPriority": 11,
+   "id": "aa89b6a1-9912-48aa-94de-d8f53f4ff64f",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    43.478,
+    1.5947,
+    -33.3218
+   ],
+   "yawDeg": -108.85,
+   "scale": 6.0,
+   "nodes": [
+    [
+     43.478,
+     1.5947,
+     -33.3218
+    ],
+    [
+     40.8253,
+     1.7062,
+     -16.5031
+    ],
+    [
+     34.812,
+     1.5947,
+     -7.9441
+    ]
+   ],
+   "lengthM": 27.49,
+   "renderPriority": 12,
+   "id": "408b1f70-6164-4f93-b7c7-6e07fcb1fc12",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -29.424,
+    1.5947,
+    1.3079
+   ],
+   "yawDeg": 1.23,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -29.424,
+     1.5947,
+     1.3079
+    ],
+    [
+     -15.5761,
+     5.1279,
+     1.0098
+    ]
+   ],
+   "lengthM": 14.29,
+   "renderPriority": 12,
+   "id": "30c21390-7966-4084-9199-7a2fba481a0f",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    10.6664,
+    1.5947,
+    -9.6384
+   ],
+   "yawDeg": -169.53,
+   "scale": 6.0,
+   "nodes": [
+    [
+     10.6664,
+     1.5947,
+     -9.6384
+    ],
+    [
+     0.6714,
+     2.4974,
+     -7.7912
+    ]
+   ],
+   "lengthM": 10.2,
+   "renderPriority": 12,
+   "id": "7e04af6f-8aec-453a-bf47-f3f5fd6c929a",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    14.3489,
+    1.5947,
+    13.2
+   ],
+   "yawDeg": 175.34,
+   "scale": 4.0,
+   "nodes": [
+    [
+     14.3489,
+     1.5947,
+     13.2
+    ],
+    [
+     2.6859,
+     2.2416,
+     12.2484
+    ]
+   ],
+   "lengthM": 11.72,
+   "renderPriority": 12,
+   "id": "9beaa5ad-d7f7-4f1c-9990-e58eb01b789b",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    18.1243,
+    2.4467,
+    -36.8158
+   ],
+   "yawDeg": -2.26,
+   "scale": 4.0,
+   "nodes": [
+    [
+     18.1243,
+     2.4467,
+     -36.8158
+    ],
+    [
+     27.5355,
+     2.1939,
+     -36.4448
+    ]
+   ],
+   "lengthM": 9.42,
+   "renderPriority": 12,
+   "id": "2fef88eb-eed6-4279-9b81-cb1fcad28dc9",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -31.0268,
+    1.5947,
+    -8.9487
+   ],
+   "yawDeg": -17.27,
+   "scale": 5.0,
+   "nodes": [
+    [
+     -31.0268,
+     1.5947,
+     -8.9487
+    ],
+    [
+     -25.1309,
+     3.0792,
+     -7.1158
+    ]
+   ],
+   "lengthM": 6.35,
+   "renderPriority": 11,
+   "id": "7ebbe0cb-2597-4562-9c38-4f85ae6ab155",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    35.7468,
+    1.5947,
+    -8.8668
+   ],
+   "yawDeg": 141.27,
+   "scale": 5.0,
+   "nodes": [
+    [
+     35.7468,
+     1.5947,
+     -8.8668
+    ],
+    [
+     30.7529,
+     2.6088,
+     -12.8719
+    ]
+   ],
+   "lengthM": 6.48,
+   "renderPriority": 12,
+   "id": "a85a5d43-9548-4b8f-97f0-1be0e1a577d5",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    11.1676,
+    1.5947,
+    -32.9955
+   ],
+   "yawDeg": -89.8,
+   "scale": 4.0,
+   "nodes": [
+    [
+     11.1676,
+     1.5947,
+     -32.9955
+    ],
+    [
+     11.2027,
+     1.5947,
+     -23.0431
+    ]
+   ],
+   "lengthM": 9.95,
+   "renderPriority": 12,
+   "id": "b2c28823-6dd1-44e8-a995-78639f9563cd",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Paint_Side2_Ground",
+   "pos": [
+    25.22,
+    2.1939,
+    -34.5697
+   ],
+   "yawDeg": 175.11,
+   "scale": 8.0,
+   "nodes": [
+    [
+     25.22,
+     2.1939,
+     -34.5697
+    ],
+    [
+     14.2647,
+     2.4285,
+     -34.7931
+    ],
+    [
+     8.6157,
+     1.5947,
+     -35.9899
+    ]
+   ],
+   "lengthM": 16.79,
+   "renderPriority": 11,
+   "id": "5bb2a692-3db3-462d-9fb5-3d956d335779",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -16.316,
+    1.5947,
+    -10.572
+   ],
+   "yawDeg": 179.95,
+   "scale": 5.0,
+   "nodes": [
+    [
+     -16.316,
+     1.5947,
+     -10.572
+    ],
+    [
+     -22.4377,
+     3.4118,
+     -8.5387
+    ],
+    [
+     -27.8331,
+     1.5947,
+     -10.5819
+    ]
+   ],
+   "lengthM": 12.75,
+   "renderPriority": 11,
+   "id": "b1c57fdc-a5f2-42c8-8f98-ee4925536c7e",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -29.9536,
+    1.5947,
+    -3.1933
+   ],
+   "yawDeg": 1.57,
+   "scale": 5.0,
+   "nodes": [
+    [
+     -29.9536,
+     1.5947,
+     -3.1933
+    ],
+    [
+     -22.6008,
+     3.1205,
+     -3.3949
+    ]
+   ],
+   "lengthM": 7.51,
+   "renderPriority": 11,
+   "id": "192814eb-e48a-4e5e-9204-6a875d14fd91",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    15.2054,
+    1.5947,
+    5.9132
+   ],
+   "yawDeg": 170.4,
+   "scale": 6.0,
+   "nodes": [
+    [
+     15.2054,
+     1.5947,
+     5.9132
+    ],
+    [
+     8.626,
+     2.3413,
+     4.8003
+    ]
+   ],
+   "lengthM": 6.71,
+   "renderPriority": 11,
+   "id": "1d8c5540-ada8-4513-aba9-747df358cf28",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -19.6906,
+    1.5947,
+    7.1287
+   ],
+   "yawDeg": -0.66,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -19.6906,
+     1.5947,
+     7.1287
+    ],
+    [
+     -12.7785,
+     3.1606,
+     5.766
+    ],
+    [
+     -4.903,
+     2.1939,
+     7.299
+    ]
+   ],
+   "lengthM": 15.3,
+   "renderPriority": 12,
+   "id": "c843e069-5f7d-4ff1-bad5-6a2d9af117e7",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    6.2482,
+    1.5947,
+    -25.2283
+   ],
+   "yawDeg": 3.12,
+   "scale": 5.0,
+   "nodes": [
+    [
+     6.2482,
+     1.5947,
+     -25.2283
+    ],
+    [
+     12.6865,
+     2.8458,
+     -25.5797
+    ]
+   ],
+   "lengthM": 6.57,
+   "renderPriority": 11,
+   "id": "794013c5-79e2-4968-8400-550bb65862a7",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    9.6639,
+    1.5947,
+    -37.2008
+   ],
+   "yawDeg": -11.98,
+   "scale": 10.0,
+   "nodes": [
+    [
+     9.6639,
+     1.5947,
+     -37.2008
+    ],
+    [
+     22.2955,
+     2.6279,
+     -34.5201
+    ]
+   ],
+   "lengthM": 12.95,
+   "renderPriority": 11,
+   "id": "15e73a4e-c737-4f0d-85be-c008e139279c",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -31.2228,
+    1.5947,
+    2.4973
+   ],
+   "yawDeg": 2.77,
+   "scale": 5.0,
+   "nodes": [
+    [
+     -31.2228,
+     1.5947,
+     2.4973
+    ],
+    [
+     -15.8876,
+     5.3772,
+     1.7565
+    ]
+   ],
+   "lengthM": 15.81,
+   "renderPriority": 11,
+   "id": "77dc4703-0479-4fd3-a33c-d1a9d406a6f9",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -18.9861,
+    1.5947,
+    11.5863
+   ],
+   "yawDeg": -4.88,
+   "scale": 3.0,
+   "nodes": [
+    [
+     -18.9861,
+     1.5947,
+     11.5863
+    ],
+    [
+     -12.3608,
+     1.6566,
+     13.1331
+    ],
+    [
+     -3.3386,
+     1.8053,
+     12.9224
+    ]
+   ],
+   "lengthM": 15.83,
+   "renderPriority": 12,
+   "id": "af3f93b5-3ea9-427f-8534-cb74b4c71f14",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    50.5481,
+    1.5947,
+    1.1522
+   ],
+   "yawDeg": 166.02,
+   "scale": 12.0,
+   "nodes": [
+    [
+     50.5481,
+     1.5947,
+     1.1522
+    ],
+    [
+     30.085,
+     1.5947,
+     -3.9406
+    ]
+   ],
+   "lengthM": 21.09,
+   "renderPriority": 15,
+   "id": "0ef789fc-dccd-48d3-bcc1-b591abf45ae5",
+   "textureLength": 15,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -20.8824,
+    1.7637,
+    -13.0159
+   ],
+   "yawDeg": -72.99,
+   "scale": 4.0,
+   "nodes": [
+    [
+     -20.8824,
+     1.7637,
+     -13.0159
+    ],
+    [
+     -18.8037,
+     3.4491,
+     -6.2207
+    ]
+   ],
+   "lengthM": 7.3,
+   "renderPriority": 12,
+   "id": "0229496d-d70a-4bdd-a986-0ca6fc6bd3d9",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Paint_Side2_Ground",
+   "pos": [
+    -30.4959,
+    1.5947,
+    0.5601
+   ],
+   "yawDeg": -2.0,
+   "scale": 5.0,
+   "nodes": [
+    [
+     -30.4959,
+     1.5947,
+     0.5601
+    ],
+    [
+     -20.6164,
+     3.9686,
+     0.9053
+    ]
+   ],
+   "lengthM": 10.17,
+   "renderPriority": 11,
+   "id": "2ae40a49-48d1-4730-a39f-ce03cc017a6d",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Paint_Side2_Ground",
+   "pos": [
+    -21.0055,
+    1.5947,
+    9.0642
+   ],
+   "yawDeg": 3.75,
+   "scale": 8.0,
+   "nodes": [
+    [
+     -21.0055,
+     1.5947,
+     9.0642
+    ],
+    [
+     -13.6411,
+     2.6663,
+     7.4437
+    ],
+    [
+     -5.5451,
+     2.1939,
+     8.0501
+    ]
+   ],
+   "lengthM": 15.75,
+   "renderPriority": 11,
+   "id": "4e8696e8-3383-4a47-8fb2-62280f8371a0",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    12.4164,
+    1.5947,
+    -12.2829
+   ],
+   "yawDeg": 25.97,
+   "scale": 5.0,
+   "nodes": [
+    [
+     12.4164,
+     1.5947,
+     -12.2829
+    ],
+    [
+     18.5741,
+     3.6121,
+     -15.2825
+    ]
+   ],
+   "lengthM": 7.14,
+   "renderPriority": 11,
+   "id": "3cbdc698-0f4e-4b57-8747-33a463ad9856",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Paint_Side2_Ground",
+   "pos": [
+    14.7583,
+    1.5947,
+    11.5322
+   ],
+   "yawDeg": 175.42,
+   "scale": 8.0,
+   "nodes": [
+    [
+     14.7583,
+     1.5947,
+     11.5322
+    ],
+    [
+     2.2921,
+     2.6076,
+     10.5326
+    ]
+   ],
+   "lengthM": 12.55,
+   "renderPriority": 11,
+   "id": "269add2a-805f-4a04-89b7-0887bc74c278",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Paint_Side2_Ground",
+   "pos": [
+    10.5408,
+    1.5947,
+    -21.2784
+   ],
+   "yawDeg": 1.55,
+   "scale": 6.0,
+   "nodes": [
+    [
+     10.5408,
+     1.5947,
+     -21.2784
+    ],
+    [
+     16.7342,
+     3.4928,
+     -21.4458
+    ]
+   ],
+   "lengthM": 6.48,
+   "renderPriority": 11,
+   "id": "78f30c0a-6202-44ea-8a0a-8d13cd55019f",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    44.3515,
+    1.5947,
+    -31.8646
+   ],
+   "yawDeg": 175.5,
+   "scale": 6.0,
+   "nodes": [
+    [
+     44.3515,
+     1.5947,
+     -31.8646
+    ],
+    [
+     27.2969,
+     2.1939,
+     -33.2077
+    ]
+   ],
+   "lengthM": 17.12,
+   "renderPriority": 12,
+   "id": "933b5abb-bf51-43e3-bf16-8611541fb0a1",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    9.0966,
+    1.5947,
+    -20.0996
+   ],
+   "yawDeg": 15.95,
+   "scale": 5.0,
+   "nodes": [
+    [
+     9.0966,
+     1.5947,
+     -20.0996
+    ],
+    [
+     16.9819,
+     3.6434,
+     -22.3531
+    ]
+   ],
+   "lengthM": 8.45,
+   "renderPriority": 11,
+   "id": "9323ac50-6e73-43f6-80b4-35f14d7632b8",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -10.6172,
+    1.5947,
+    -12.8758
+   ],
+   "yawDeg": -40.2,
+   "scale": 5.0,
+   "nodes": [
+    [
+     -10.6172,
+     1.5947,
+     -12.8758
+    ],
+    [
+     -6.5716,
+     3.0018,
+     -9.4569
+    ]
+   ],
+   "lengthM": 5.48,
+   "renderPriority": 11,
+   "id": "34d2dc19-fcb3-4e9d-ae31-0f30fba36f14",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Paint_Side2_Ground",
+   "pos": [
+    -28.7499,
+    1.5947,
+    -10.6354
+   ],
+   "yawDeg": -19.37,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -28.7499,
+     1.5947,
+     -10.6354
+    ],
+    [
+     -23.5403,
+     3.4118,
+     -8.8037
+    ]
+   ],
+   "lengthM": 5.81,
+   "renderPriority": 11,
+   "id": "4ab92d11-208d-4c10-8965-6b85af159d85",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Paint_Side2_Ground",
+   "pos": [
+    41.0681,
+    2.647,
+    -1.65
+   ],
+   "yawDeg": -10.82,
+   "scale": 8.0,
+   "nodes": [
+    [
+     41.0681,
+     2.647,
+     -1.65
+    ],
+    [
+     47.3377,
+     1.5947,
+     -0.4522
+    ]
+   ],
+   "lengthM": 6.47,
+   "renderPriority": 11,
+   "id": "67a2059d-8218-446e-b234-d79e4a667422",
+   "textureLength": 8,
+   "startEndFade": [
+    5,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Paint_Side2_Ground",
+   "pos": [
+    47.4728,
+    1.5947,
+    -30.2625
+   ],
+   "yawDeg": -172.98,
+   "scale": 8.0,
+   "nodes": [
+    [
+     47.4728,
+     1.5947,
+     -30.2625
+    ],
+    [
+     39.423,
+     3.2721,
+     -29.2713
+    ]
+   ],
+   "lengthM": 8.28,
+   "renderPriority": 11,
+   "id": "9c8e0d47-0573-41d2-8eaf-c79dd2793606",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    20.6145,
+    2.653,
+    -33.4593
+   ],
+   "yawDeg": 178.98,
+   "scale": 10.0,
+   "nodes": [
+    [
+     20.6145,
+     2.653,
+     -33.4593
+    ],
+    [
+     6.613,
+     1.5947,
+     -33.7091
+    ]
+   ],
+   "lengthM": 14.04,
+   "renderPriority": 11,
+   "id": "576a4ceb-680c-4164-806c-056a789570a2",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -29.8405,
+    1.5947,
+    -4.3431
+   ],
+   "yawDeg": -1.12,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -29.8405,
+     1.5947,
+     -4.3431
+    ],
+    [
+     -17.4717,
+     5.5083,
+     -4.1011
+    ]
+   ],
+   "lengthM": 12.98,
+   "renderPriority": 12,
+   "id": "2f36e2a8-752e-46bc-9859-d56640e648a9",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    44.5382,
+    1.5947,
+    -17.8125
+   ],
+   "yawDeg": 165.92,
+   "scale": 5.0,
+   "nodes": [
+    [
+     44.5382,
+     1.5947,
+     -17.8125
+    ],
+    [
+     38.1367,
+     3.2205,
+     -19.4184
+    ]
+   ],
+   "lengthM": 6.8,
+   "renderPriority": 11,
+   "id": "d86870c2-801a-4c14-9c3d-561920b62623",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Paint_Side2_Ground",
+   "pos": [
+    43.948,
+    1.5947,
+    -11.7613
+   ],
+   "yawDeg": 156.5,
+   "scale": 8.0,
+   "nodes": [
+    [
+     43.948,
+     1.5947,
+     -11.7613
+    ],
+    [
+     35.7076,
+     3.7166,
+     -15.3438
+    ]
+   ],
+   "lengthM": 9.23,
+   "renderPriority": 11,
+   "id": "1bf7f4cb-b007-4bfc-8a87-8ed822a5d16f",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    12.7993,
+    1.5947,
+    -38.3346
+   ],
+   "yawDeg": 0.17,
+   "scale": 4.0,
+   "nodes": [
+    [
+     12.7993,
+     1.5947,
+     -38.3346
+    ],
+    [
+     20.722,
+     1.6318,
+     -38.8916
+    ],
+    [
+     33.0928,
+     2.1357,
+     -38.3961
+    ]
+   ],
+   "lengthM": 20.33,
+   "renderPriority": 12,
+   "id": "44466350-e660-4689-a3f2-e1bb3bf5a9e8",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    17.7479,
+    3.5565,
+    -26.7407
+   ],
+   "yawDeg": 0.98,
+   "scale": 12.0,
+   "nodes": [
+    [
+     17.7479,
+     3.5565,
+     -26.7407
+    ],
+    [
+     33.8655,
+     3.9877,
+     -27.0166
+    ]
+   ],
+   "lengthM": 16.13,
+   "renderPriority": 12,
+   "id": "f663daaa-f0ea-47ac-ad87-62035d8e1f88",
+   "textureLength": 12,
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    7.1283,
+    1.5947,
+    -14.2988
+   ],
+   "yawDeg": -140.49,
+   "scale": 6.0,
+   "nodes": [
+    [
+     7.1283,
+     1.5947,
+     -14.2988
+    ],
+    [
+     -0.4439,
+     2.4974,
+     -8.0537
+    ]
+   ],
+   "lengthM": 9.86,
+   "renderPriority": 12,
+   "id": "6c13c7ad-32ab-4c38-927a-6e8f2b0cfe11",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    45.3086,
+    1.5947,
+    -20.377
+   ],
+   "yawDeg": 169.08,
+   "scale": 6.0,
+   "nodes": [
+    [
+     45.3086,
+     1.5947,
+     -20.377
+    ],
+    [
+     36.6484,
+     3.7192,
+     -22.0481
+    ]
+   ],
+   "lengthM": 9.07,
+   "renderPriority": 12,
+   "id": "8a401d9d-a8ce-4310-86ac-68e0fa77fe42",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    7.5757,
+    1.5947,
+    -30.3327
+   ],
+   "yawDeg": -3.71,
+   "scale": 4.0,
+   "nodes": [
+    [
+     7.5757,
+     1.5947,
+     -30.3327
+    ],
+    [
+     13.1493,
+     3.0652,
+     -29.9712
+    ]
+   ],
+   "lengthM": 5.78,
+   "renderPriority": 12,
+   "id": "4a0ad4c1-4da4-4341-bf44-bcf5a484219e",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -29.7731,
+    1.5947,
+    -13.31
+   ],
+   "yawDeg": -28.25,
+   "scale": 5.0,
+   "nodes": [
+    [
+     -29.7731,
+     1.5947,
+     -13.31
+    ],
+    [
+     -23.7031,
+     3.2666,
+     -10.048
+    ]
+   ],
+   "lengthM": 7.09,
+   "renderPriority": 11,
+   "id": "68ff2089-8b66-4b99-9d96-d27dfe765cdb",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    0.8096,
+    2.653,
+    10.2601
+   ],
+   "yawDeg": 177.51,
+   "scale": 3.0,
+   "nodes": [
+    [
+     0.8096,
+     2.653,
+     10.2601
+    ],
+    [
+     -4.9957,
+     2.1939,
+     10.0074
+    ]
+   ],
+   "lengthM": 5.83,
+   "renderPriority": 12,
+   "id": "56dffec1-d63b-4b37-a2bb-aa7eb040704e",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    13.908,
+    1.5947,
+    -7.5523
+   ],
+   "yawDeg": -165.23,
+   "scale": 6.0,
+   "nodes": [
+    [
+     13.908,
+     1.5947,
+     -7.5523
+    ],
+    [
+     6.8359,
+     2.9289,
+     -5.6876
+    ]
+   ],
+   "lengthM": 7.43,
+   "renderPriority": 11,
+   "id": "fefce712-ac4f-491f-b135-577ed3b7a629",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    46.2831,
+    1.5947,
+    -31.1528
+   ],
+   "yawDeg": -171.41,
+   "scale": 5.0,
+   "nodes": [
+    [
+     46.2831,
+     1.5947,
+     -31.1528
+    ],
+    [
+     38.6621,
+     3.6826,
+     -30.002
+    ]
+   ],
+   "lengthM": 7.99,
+   "renderPriority": 11,
+   "id": "cb387862-8190-49d4-914d-0e1ed2ffd55c",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    42.9043,
+    1.5947,
+    -14.4199
+   ],
+   "yawDeg": 166.39,
+   "scale": 5.0,
+   "nodes": [
+    [
+     42.9043,
+     1.5947,
+     -14.4199
+    ],
+    [
+     36.444,
+     3.6793,
+     -15.9842
+    ]
+   ],
+   "lengthM": 6.97,
+   "renderPriority": 11,
+   "id": "45bde65a-8381-4264-9712-1c7ffce7f0bd",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    3.5577,
+    2.3971,
+    9.807
+   ],
+   "yawDeg": 0.0,
+   "scale": 10.0,
+   "nodes": [
+    [
+     3.5577,
+     2.3971,
+     9.807
+    ],
+    [
+     14.2993,
+     1.5947,
+     9.8072
+    ]
+   ],
+   "lengthM": 10.77,
+   "renderPriority": 11,
+   "id": "125d32cd-698b-4d44-9cf7-034bdbbb1ad7",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Paint_Side2_Ground",
+   "pos": [
+    42.0132,
+    1.5947,
+    -34.7821
+   ],
+   "yawDeg": -179.59,
+   "scale": 8.0,
+   "nodes": [
+    [
+     42.0132,
+     1.5947,
+     -34.7821
+    ],
+    [
+     22.6904,
+     2.563,
+     -34.644
+    ]
+   ],
+   "lengthM": 19.35,
+   "renderPriority": 11,
+   "id": "2a957697-b793-4ee7-991d-75de1399b2d8",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    14.9691,
+    1.5947,
+    2.0467
+   ],
+   "yawDeg": 170.68,
+   "scale": 6.0,
+   "nodes": [
+    [
+     14.9691,
+     1.5947,
+     2.0467
+    ],
+    [
+     6.7831,
+     3.0398,
+     0.7035
+    ]
+   ],
+   "lengthM": 8.42,
+   "renderPriority": 12,
+   "id": "96140309-b3c7-4d37-8b70-0a4b6db8642f",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -30.6068,
+    1.5947,
+    -4.8269
+   ],
+   "yawDeg": -7.09,
+   "scale": 5.0,
+   "nodes": [
+    [
+     -30.6068,
+     1.5947,
+     -4.8269
+    ],
+    [
+     -22.1114,
+     3.3044,
+     -3.7697
+    ]
+   ],
+   "lengthM": 8.73,
+   "renderPriority": 11,
+   "id": "b7a607c9-7d92-4003-b729-87b91b3cdc88",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -29.8184,
+    1.5947,
+    -3.4976
+   ],
+   "yawDeg": -1.26,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -29.8184,
+     1.5947,
+     -3.4976
+    ],
+    [
+     -22.4608,
+     3.1696,
+     -3.3361
+    ]
+   ],
+   "lengthM": 7.53,
+   "renderPriority": 12,
+   "id": "fc1d9341-85e1-433b-8238-84e3fe86d4d6",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    15.8378,
+    1.5947,
+    1.5816
+   ],
+   "yawDeg": 171.34,
+   "scale": 6.0,
+   "nodes": [
+    [
+     15.8378,
+     1.5947,
+     1.5816
+    ],
+    [
+     9.4135,
+     2.8035,
+     0.6031
+    ]
+   ],
+   "lengthM": 6.61,
+   "renderPriority": 11,
+   "id": "e736338b-eb77-48a4-b0ce-08e60b048cec",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Paint_Side2_Ground",
+   "pos": [
+    15.3092,
+    1.5947,
+    7.8512
+   ],
+   "yawDeg": 178.75,
+   "scale": 8.0,
+   "nodes": [
+    [
+     15.3092,
+     1.5947,
+     7.8512
+    ],
+    [
+     8.2094,
+     1.9925,
+     7.1289
+    ],
+    [
+     2.1822,
+     2.6226,
+     7.5655
+    ]
+   ],
+   "lengthM": 13.22,
+   "renderPriority": 11,
+   "id": "4c96f59f-a4e8-469f-a853-a5b497b2cac6",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    6.4352,
+    1.5947,
+    -30.3974
+   ],
+   "yawDeg": -3.89,
+   "scale": 5.0,
+   "nodes": [
+    [
+     6.4352,
+     1.5947,
+     -30.3974
+    ],
+    [
+     12.9356,
+     3.0071,
+     -29.9554
+    ]
+   ],
+   "lengthM": 6.67,
+   "renderPriority": 11,
+   "id": "d6ea7df9-9860-4ceb-8195-d2b149e3e960",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    9.5254,
+    1.5947,
+    -38.2411
+   ],
+   "yawDeg": -20.13,
+   "scale": 10.0,
+   "nodes": [
+    [
+     9.5254,
+     1.5947,
+     -38.2411
+    ],
+    [
+     21.4526,
+     2.653,
+     -33.8695
+    ]
+   ],
+   "lengthM": 12.75,
+   "renderPriority": 11,
+   "id": "5b33c41b-4644-4d80-bf55-862272eb4c54",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    25.7184,
+    2.1939,
+    -34.8414
+   ],
+   "yawDeg": -0.24,
+   "scale": 12.0,
+   "nodes": [
+    [
+     25.7184,
+     2.1939,
+     -34.8414
+    ],
+    [
+     43.3829,
+     1.5947,
+     -34.7677
+    ]
+   ],
+   "lengthM": 17.67,
+   "renderPriority": null,
+   "id": "2d75b8d5-547e-4a22-8d0f-b2548acc7932",
+   "textureLength": 15,
+   "startEndFade": [
+    8,
+    8
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -30.6916,
+    1.5947,
+    5.1702
+   ],
+   "yawDeg": 8.14,
+   "scale": 5.0,
+   "nodes": [
+    [
+     -30.6916,
+     1.5947,
+     5.1702
+    ],
+    [
+     -15.8179,
+     5.1618,
+     3.0421
+    ]
+   ],
+   "lengthM": 15.44,
+   "renderPriority": 11,
+   "id": "0d50f51b-dd65-4eb9-adeb-51e81c7ec106",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -22.0369,
+    1.5947,
+    9.58
+   ],
+   "yawDeg": 0.0,
+   "scale": 10.0,
+   "nodes": [
+    [
+     -22.0369,
+     1.5947,
+     9.58
+    ],
+    [
+     -5.8867,
+     2.1939,
+     9.5804
+    ]
+   ],
+   "lengthM": 16.16,
+   "renderPriority": 11,
+   "id": "cdba6e1b-6c36-4998-81cd-1461b022f6fa",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    12.6964,
+    1.5947,
+    -3.6514
+   ],
+   "yawDeg": -179.02,
+   "scale": 6.0,
+   "nodes": [
+    [
+     12.6964,
+     1.5947,
+     -3.6514
+    ],
+    [
+     7.5599,
+     2.7851,
+     -3.5634
+    ]
+   ],
+   "lengthM": 5.27,
+   "renderPriority": 11,
+   "id": "4b280907-eb71-4cbd-8d59-bed936b8af78",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -12.2807,
+    2.543,
+    12.3895
+   ],
+   "yawDeg": 8.18,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -12.2807,
+     2.543,
+     12.3895
+    ],
+    [
+     -2.9639,
+     2.2307,
+     11.0509
+    ]
+   ],
+   "lengthM": 9.42,
+   "renderPriority": 12,
+   "id": "7dcf32d9-6186-4094-93c8-892cb1ff358c",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    8.4356,
+    1.5947,
+    -23.1104
+   ],
+   "yawDeg": 0.79,
+   "scale": 5.0,
+   "nodes": [
+    [
+     8.4356,
+     1.5947,
+     -23.1104
+    ],
+    [
+     16.4985,
+     3.3055,
+     -23.2213
+    ]
+   ],
+   "lengthM": 8.24,
+   "renderPriority": 11,
+   "id": "c9eac6a7-581c-48a9-b076-28182252ab42",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_SplatterB",
+   "pos": [
+    -30.6894,
+    1.5947,
+    5.1336
+   ],
+   "yawDeg": 5.2,
+   "scale": 6.0,
+   "nodes": [
+    [
+     -30.6894,
+     1.5947,
+     5.1336
+    ],
+    [
+     -17.9549,
+     4.0905,
+     3.9744
+    ]
+   ],
+   "lengthM": 13.03,
+   "renderPriority": 12,
+   "id": "8c61d5cd-5e12-4bc3-b9a1-f25824d20e93",
+   "startEndFade": [
+    3,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Paint_Side2_Ground",
+   "pos": [
+    -31.2346,
+    1.5947,
+    1.461
+   ],
+   "yawDeg": 2.16,
+   "scale": 5.0,
+   "nodes": [
+    [
+     -31.2346,
+     1.5947,
+     1.461
+    ],
+    [
+     -17.5673,
+     5.4803,
+     0.9462
+    ]
+   ],
+   "lengthM": 14.22,
+   "renderPriority": 11,
+   "id": "bd157b16-7afc-4557-9797-389ceaea3eba",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -21.9066,
+    1.5947,
+    9.9195
+   ],
+   "yawDeg": 0.0,
+   "scale": 12.0,
+   "nodes": [
+    [
+     -21.9066,
+     1.5947,
+     9.9195
+    ],
+    [
+     -3.5937,
+     2.1949,
+     9.9199
+    ]
+   ],
+   "lengthM": 18.32,
+   "renderPriority": null,
+   "id": "14d178e4-4ce1-444a-aea6-378dec92cd21",
+   "textureLength": 15,
+   "startEndFade": [
+    8,
+    8
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    10.5925,
+    1.5947,
+    -10.05
+   ],
+   "yawDeg": -163.84,
+   "scale": 6.0,
+   "nodes": [
+    [
+     10.5925,
+     1.5947,
+     -10.05
+    ],
+    [
+     0.2177,
+     2.4974,
+     -7.0429
+    ]
+   ],
+   "lengthM": 10.84,
+   "renderPriority": 11,
+   "id": "e4bb62b7-4797-4baf-8471-9e56f5f17c56",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    1
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    10.473,
+    1.5947,
+    -13.9783
+   ],
+   "yawDeg": 17.98,
+   "scale": 5.0,
+   "nodes": [
+    [
+     10.473,
+     1.5947,
+     -13.9783
+    ],
+    [
+     17.9058,
+     3.5249,
+     -16.3909
+    ]
+   ],
+   "lengthM": 8.05,
+   "renderPriority": 11,
+   "id": "5256ca73-dc70-489a-af37-a778a1350167",
+   "textureLength": 8,
+   "startEndFade": [
+    1,
+    3
+   ]
+  },
+  {
+   "group": "Decals/BM_FreestyleWear",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    30.9683,
+    1.5947,
+    -0.8744
+   ],
+   "yawDeg": 2.81,
+   "scale": 12.0,
+   "nodes": [
+    [
+     30.9683,
+     1.5947,
+     -0.8744
+    ],
+    [
+     44.6768,
+     2.016,
+     -1.5469
+    ]
+   ],
+   "lengthM": 13.73,
+   "renderPriority": 15,
+   "id": "b8c08584-2ff9-449c-8fad-ce888197f788",
+   "textureLength": 15,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    36.6832,
+    1.5908,
+    -48.355
+   ],
+   "yawDeg": 177.22,
+   "scale": 10.0,
+   "nodes": [
+    [
+     36.6832,
+     1.5908,
+     -48.355
+    ],
+    [
+     2.9889,
+     1.5869,
+     -49.9882
+    ]
+   ],
+   "lengthM": 33.73,
+   "renderPriority": 14,
+   "id": "0c9b0513-57d8-4ca8-b774-4c965de08943",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    3.1818,
+    1.583,
+    25.2235
+   ],
+   "yawDeg": 5.13,
+   "scale": 10.0,
+   "nodes": [
+    [
+     3.1818,
+     1.583,
+     25.2235
+    ],
+    [
+     24.8473,
+     1.5908,
+     23.9389
+    ],
+    [
+     40.9813,
+     1.5908,
+     21.8285
+    ]
+   ],
+   "lengthM": 37.98,
+   "renderPriority": 14,
+   "id": "48643d17-8190-4d4f-8143-cc5ba6a386bb",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    15.3391,
+    1.5947,
+    -48.985
+   ],
+   "yawDeg": -177.39,
+   "scale": 10.0,
+   "nodes": [
+    [
+     15.3391,
+     1.5947,
+     -48.985
+    ],
+    [
+     -14.9799,
+     1.5908,
+     -47.6031
+    ]
+   ],
+   "lengthM": 30.35,
+   "renderPriority": 14,
+   "id": "81717985-e837-48f7-b8b0-33ba841fdf90",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    72.3452,
+    1.5947,
+    3.3278
+   ],
+   "yawDeg": -154.53,
+   "scale": 10.0,
+   "nodes": [
+    [
+     72.3452,
+     1.5947,
+     3.3278
+    ],
+    [
+     63.8484,
+     1.5908,
+     15.7692
+    ],
+    [
+     32.4276,
+     1.5908,
+     22.3424
+    ]
+   ],
+   "lengthM": 47.17,
+   "renderPriority": 14,
+   "id": "cc0c7723-6565-4255-883c-ff85995a0ca0",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -8.5637,
+    1.5908,
+    -48.7996
+   ],
+   "yawDeg": -157.7,
+   "scale": 10.0,
+   "nodes": [
+    [
+     -8.5637,
+     1.5908,
+     -48.7996
+    ],
+    [
+     -31.2484,
+     1.5947,
+     -48.0751
+    ],
+    [
+     -44.4992,
+     1.5908,
+     -34.0579
+    ]
+   ],
+   "lengthM": 41.99,
+   "renderPriority": 14,
+   "id": "0b808fc9-e67d-4194-8a57-1527da91ae2d",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -41.942,
+    1.5908,
+    17.6783
+   ],
+   "yawDeg": -11.03,
+   "scale": 10.0,
+   "nodes": [
+    [
+     -41.942,
+     1.5908,
+     17.6783
+    ],
+    [
+     -14.5949,
+     1.5908,
+     23.0099
+    ]
+   ],
+   "lengthM": 27.86,
+   "renderPriority": 14,
+   "id": "7887fe52-8f11-42f9-8c38-f917c14d545a",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    66.216,
+    1.5908,
+    -37.6363
+   ],
+   "yawDeg": 162.6,
+   "scale": 10.0,
+   "nodes": [
+    [
+     66.216,
+     1.5908,
+     -37.6363
+    ],
+    [
+     47.9758,
+     1.5908,
+     -47.1766
+    ],
+    [
+     30.0229,
+     1.5908,
+     -48.9806
+    ]
+   ],
+   "lengthM": 38.63,
+   "renderPriority": 14,
+   "id": "7dd4e540-a069-40e7-9b99-391be8fee48e",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -45.9964,
+    1.5869,
+    -33.7586
+   ],
+   "yawDeg": -92.75,
+   "scale": 10.0,
+   "nodes": [
+    [
+     -45.9964,
+     1.5869,
+     -33.7586
+    ],
+    [
+     -47.5784,
+     1.5869,
+     -0.782
+    ]
+   ],
+   "lengthM": 33.01,
+   "renderPriority": 14,
+   "id": "bdf29f49-f2f1-4b0a-b10a-6cf51dc5facf",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -16.8391,
+    1.583,
+    23.705
+   ],
+   "yawDeg": -0.15,
+   "scale": 10.0,
+   "nodes": [
+    [
+     -16.8391,
+     1.583,
+     23.705
+    ],
+    [
+     11.3297,
+     1.5908,
+     23.7776
+    ]
+   ],
+   "lengthM": 28.17,
+   "renderPriority": 14,
+   "id": "db233f9e-5851-41a6-b7f8-be2e2fe2ebdc",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    45.8503,
+    1.5947,
+    -44.0913
+   ],
+   "yawDeg": -65.1,
+   "scale": 10.0,
+   "nodes": [
+    [
+     45.8503,
+     1.5947,
+     -44.0913
+    ],
+    [
+     59.6618,
+     1.5908,
+     -34.5141
+    ],
+    [
+     60.2617,
+     1.5947,
+     -13.038
+    ]
+   ],
+   "lengthM": 38.29,
+   "renderPriority": 14,
+   "id": "5e4f3359-dc11-4b7f-bfc5-9079ca303adc",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    61.7881,
+    1.5947,
+    -22.1938
+   ],
+   "yawDeg": -121.31,
+   "scale": 10.0,
+   "nodes": [
+    [
+     61.7881,
+     1.5947,
+     -22.1938
+    ],
+    [
+     58.7816,
+     1.5947,
+     -0.4987
+    ],
+    [
+     43.8829,
+     1.5947,
+     7.2427
+    ]
+   ],
+   "lengthM": 38.69,
+   "renderPriority": 14,
+   "id": "3da850b5-1135-47b9-a468-d5d379ee9419",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    64.441,
+    1.5869,
+    -39.972
+   ],
+   "yawDeg": -75.21,
+   "scale": 10.0,
+   "nodes": [
+    [
+     64.441,
+     1.5869,
+     -39.972
+    ],
+    [
+     66.9193,
+     1.5947,
+     -25.1168
+    ],
+    [
+     67.5196,
+     1.5947,
+     1.0392
+    ],
+    [
+     76.6066,
+     -0.0006,
+     6.1046
+    ]
+   ],
+   "lengthM": 51.75,
+   "renderPriority": 14,
+   "id": "bbca157b-9208-406a-a0ce-8808e572e1d9",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -25.4009,
+    1.5947,
+    -30.1137
+   ],
+   "yawDeg": 1.6,
+   "scale": 8.0,
+   "nodes": [
+    [
+     -25.4009,
+     1.5947,
+     -30.1137
+    ],
+    [
+     -4.5018,
+     1.5947,
+     -31.0274
+    ],
+    [
+     10.3046,
+     1.6158,
+     -31.1094
+    ]
+   ],
+   "lengthM": 35.73,
+   "renderPriority": 15,
+   "id": "5b6832ba-e68b-45db-a626-09b60ada6154",
+   "textureLength": 15,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    59.4953,
+    1.5908,
+    -38.5392
+   ],
+   "yawDeg": 174.09,
+   "scale": 10.0,
+   "nodes": [
+    [
+     59.4953,
+     1.5908,
+     -38.5392
+    ],
+    [
+     38.4487,
+     1.5908,
+     -43.3321
+    ],
+    [
+     7.7884,
+     1.5908,
+     -43.8935
+    ]
+   ],
+   "lengthM": 52.25,
+   "renderPriority": 14,
+   "id": "6b077d9b-18b8-46db-811e-7c00cb722113",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    46.8433,
+    1.5947,
+    4.3079
+   ],
+   "yawDeg": -176.34,
+   "scale": 8.0,
+   "nodes": [
+    [
+     46.8433,
+     1.5947,
+     4.3079
+    ],
+    [
+     27.4418,
+     1.5947,
+     5.4293
+    ],
+    [
+     10.8979,
+     1.5947,
+     6.6101
+    ]
+   ],
+   "lengthM": 36.02,
+   "renderPriority": 15,
+   "id": "d65ab9eb-0384-42cf-abf8-669925d5ed84",
+   "textureLength": 15,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    14.6088,
+    1.5073,
+    -53.8366
+   ],
+   "yawDeg": -155.36,
+   "scale": 10.0,
+   "nodes": [
+    [
+     14.6088,
+     1.5073,
+     -53.8366
+    ],
+    [
+     11.1003,
+     1.5947,
+     -44.3405
+    ],
+    [
+     -7.731,
+     1.5947,
+     -43.5899
+    ]
+   ],
+   "lengthM": 28.97,
+   "renderPriority": 14,
+   "id": "2df4906e-6957-41c1-93fa-4e5003a96936",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    36.9216,
+    1.5976,
+    -1.315
+   ],
+   "yawDeg": -178.96,
+   "scale": 12.0,
+   "nodes": [
+    [
+     36.9216,
+     1.5976,
+     -1.315
+    ],
+    [
+     11.6094,
+     1.5947,
+     -0.857
+    ]
+   ],
+   "lengthM": 25.32,
+   "renderPriority": 15,
+   "id": "8ad9ac09-a3dd-410f-a935-4c4e15e28f3b",
+   "textureLength": 15,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    0.472,
+    1.5908,
+    -43.5583
+   ],
+   "yawDeg": -174.85,
+   "scale": 10.0,
+   "nodes": [
+    [
+     0.472,
+     1.5908,
+     -43.5583
+    ],
+    [
+     -20.0505,
+     1.5924,
+     -43.2616
+    ],
+    [
+     -32.9928,
+     1.5908,
+     -40.5399
+    ]
+   ],
+   "lengthM": 33.75,
+   "renderPriority": 14,
+   "id": "41608b92-e99f-4878-896f-024bf705eb1b",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -15.4216,
+    1.5947,
+    -24.4929
+   ],
+   "yawDeg": -0.39,
+   "scale": 12.0,
+   "nodes": [
+    [
+     -15.4216,
+     1.5947,
+     -24.4929
+    ],
+    [
+     11.082,
+     1.5947,
+     -24.3113
+    ]
+   ],
+   "lengthM": 26.5,
+   "renderPriority": 15,
+   "id": "46d7a01a-900b-4c02-99ef-0eb998b331df",
+   "textureLength": 15,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -31.0173,
+    -0.0006,
+    -52.5501
+   ],
+   "yawDeg": -117.26,
+   "scale": 10.0,
+   "nodes": [
+    [
+     -31.0173,
+     -0.0006,
+     -52.5501
+    ],
+    [
+     -31.1578,
+     1.5908,
+     -43.3075
+    ],
+    [
+     -41.8201,
+     1.5908,
+     -31.5798
+    ]
+   ],
+   "lengthM": 25.23,
+   "renderPriority": 14,
+   "id": "e46a278e-2346-42bd-a24b-d71a3dd810fd",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    12.4526,
+    1.5947,
+    -17.9522
+   ],
+   "yawDeg": 179.7,
+   "scale": 12.0,
+   "nodes": [
+    [
+     12.4526,
+     1.5947,
+     -17.9522
+    ],
+    [
+     -15.1902,
+     1.5947,
+     -18.0973
+    ]
+   ],
+   "lengthM": 27.64,
+   "renderPriority": 15,
+   "id": "557fc48b-e9e6-4805-b072-8a0018f23328",
+   "textureLength": 15,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -16.1412,
+    1.6184,
+    10.5098
+   ],
+   "yawDeg": 134.97,
+   "scale": 10.0,
+   "nodes": [
+    [
+     -16.1412,
+     1.6184,
+     10.5098
+    ],
+    [
+     -30.131,
+     1.5947,
+     8.4095
+    ],
+    [
+     -33.7229,
+     1.5947,
+     -7.0899
+    ]
+   ],
+   "lengthM": 30.06,
+   "renderPriority": 14,
+   "id": "1f357783-e673-4af8-8257-a06adc24ef43",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -32.9306,
+    1.5947,
+    -0.6146
+   ],
+   "yawDeg": 72.79,
+   "scale": 10.0,
+   "nodes": [
+    [
+     -32.9306,
+     1.5947,
+     -0.6146
+    ],
+    [
+     -32.6261,
+     1.5947,
+     -21.1387
+    ],
+    [
+     -25.3716,
+     1.5947,
+     -25.0201
+    ]
+   ],
+   "lengthM": 28.75,
+   "renderPriority": 14,
+   "id": "1ab9affa-00f7-4ab4-94c8-00fde6410c67",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    37.913,
+    1.5947,
+    -6.4469
+   ],
+   "yawDeg": 177.47,
+   "scale": 8.0,
+   "nodes": [
+    [
+     37.913,
+     1.5947,
+     -6.4469
+    ],
+    [
+     26.8276,
+     1.5947,
+     -7.7964
+    ],
+    [
+     8.9899,
+     1.5947,
+     -7.7235
+    ]
+   ],
+   "lengthM": 29.01,
+   "renderPriority": 15,
+   "id": "dc659f3e-7be8-43b7-8886-109aff09a588",
+   "textureLength": 15,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -21.4584,
+    1.5908,
+    20.6159
+   ],
+   "yawDeg": 119.59,
+   "scale": 10.0,
+   "nodes": [
+    [
+     -21.4584,
+     1.5908,
+     20.6159
+    ],
+    [
+     -37.3255,
+     1.5931,
+     8.7755
+    ],
+    [
+     -40.0885,
+     1.5908,
+     -12.1888
+    ]
+   ],
+   "lengthM": 40.94,
+   "renderPriority": 14,
+   "id": "4e34dafe-f13c-4a85-93fe-871eb2cedb7e",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    34.3161,
+    1.5947,
+    -7.1383
+   ],
+   "yawDeg": 1.14,
+   "scale": 6.0,
+   "nodes": [
+    [
+     34.3161,
+     1.5947,
+     -7.1383
+    ],
+    [
+     53.7218,
+     1.5947,
+     -7.5234
+    ]
+   ],
+   "lengthM": 19.41,
+   "renderPriority": 15,
+   "id": "a1b57464-2512-4d30-b243-3dc2888b356d",
+   "textureLength": 15,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    46.796,
+    1.5947,
+    -27.8771
+   ],
+   "yawDeg": -101.74,
+   "scale": 8.0,
+   "nodes": [
+    [
+     46.796,
+     1.5947,
+     -27.8771
+    ],
+    [
+     46.4069,
+     1.5947,
+     -15.0587
+    ],
+    [
+     42.1927,
+     1.5991,
+     -5.7329
+    ]
+   ],
+   "lengthM": 23.06,
+   "renderPriority": 15,
+   "id": "3763ad47-8a12-48a2-a790-e4a9ae915b2b",
+   "widths": [
+    8.0,
+    10.0,
+    10.0
+   ],
+   "textureLength": 15,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -40.0138,
+    1.5908,
+    -7.7844
+   ],
+   "yawDeg": 57.88,
+   "scale": 10.0,
+   "nodes": [
+    [
+     -40.0138,
+     1.5908,
+     -7.7844
+    ],
+    [
+     -37.707,
+     1.5908,
+     -24.7535
+    ],
+    [
+     -23.7209,
+     1.5947,
+     -33.7398
+    ]
+   ],
+   "lengthM": 33.75,
+   "renderPriority": 14,
+   "id": "5cd3889b-cd9c-43ef-8d27-bb8d52c4de6b",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -7.6399,
+    1.5947,
+    -16.711
+   ],
+   "yawDeg": 178.26,
+   "scale": 8.0,
+   "nodes": [
+    [
+     -7.6399,
+     1.5947,
+     -16.711
+    ],
+    [
+     -13.1961,
+     1.5947,
+     -11.7065
+    ],
+    [
+     -18.3709,
+     1.5947,
+     -17.0361
+    ]
+   ],
+   "lengthM": 14.91,
+   "renderPriority": 15,
+   "id": "8117177d-54c6-448c-8995-f1c828347b4e",
+   "textureLength": 15,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -44.4205,
+    1.5908,
+    -17.9524
+   ],
+   "yawDeg": 61.67,
+   "scale": 10.0,
+   "nodes": [
+    [
+     -44.4205,
+     1.5908,
+     -17.9524
+    ],
+    [
+     -40.7248,
+     1.5908,
+     -33.4062
+    ],
+    [
+     -31.3671,
+     1.5908,
+     -42.1675
+    ]
+   ],
+   "lengthM": 28.71,
+   "renderPriority": 14,
+   "id": "15a732b6-7f25-4e05-a9b0-e8ec9ca5669b",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -30.5009,
+    1.5947,
+    16.1169
+   ],
+   "yawDeg": -2.42,
+   "scale": 10.0,
+   "nodes": [
+    [
+     -30.5009,
+     1.5947,
+     16.1169
+    ],
+    [
+     -11.4933,
+     1.5947,
+     18.2722
+    ],
+    [
+     11.9004,
+     1.5947,
+     17.9063
+    ]
+   ],
+   "lengthM": 42.53,
+   "renderPriority": 14,
+   "id": "cfe4f147-cb50-43a8-b5ec-d67003d8961c",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -28.2336,
+    1.5947,
+    -50.2501
+   ],
+   "yawDeg": 1.91,
+   "scale": 8.0,
+   "nodes": [
+    [
+     -28.2336,
+     1.5947,
+     -50.2501
+    ],
+    [
+     -12.0854,
+     1.4644,
+     -51.5005
+    ],
+    [
+     11.8331,
+     1.5947,
+     -51.5853
+    ]
+   ],
+   "lengthM": 40.12,
+   "renderPriority": 15,
+   "id": "9a79473d-0a17-44f2-b5ba-e253e5503b80",
+   "textureLength": 15,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    10.3749,
+    1.5947,
+    10.753
+   ],
+   "yawDeg": 10.27,
+   "scale": 12.0,
+   "nodes": [
+    [
+     10.3749,
+     1.5947,
+     10.753
+    ],
+    [
+     44.152,
+     1.5947,
+     8.9918
+    ],
+    [
+     60.7628,
+     1.5947,
+     1.6202
+    ]
+   ],
+   "lengthM": 52.0,
+   "renderPriority": 14,
+   "id": "50d9a4cf-8349-4047-9f0b-8952b481af48",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    71.3879,
+    1.5818,
+    -23.5165
+   ],
+   "yawDeg": -89.48,
+   "scale": 8.0,
+   "nodes": [
+    [
+     71.3879,
+     1.5818,
+     -23.5165
+    ],
+    [
+     71.6491,
+     1.5947,
+     5.4462
+    ]
+   ],
+   "lengthM": 28.96,
+   "renderPriority": 15,
+   "id": "faba7374-3be1-4433-be17-60a0cb60268c",
+   "textureLength": 15,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    71.8908,
+    1.5947,
+    3.9663
+   ],
+   "yawDeg": -138.41,
+   "scale": 8.0,
+   "nodes": [
+    [
+     71.8908,
+     1.5947,
+     3.9663
+    ],
+    [
+     67.4756,
+     1.5869,
+     15.9649
+    ],
+    [
+     50.631,
+     1.5091,
+     22.8324
+    ]
+   ],
+   "lengthM": 30.98,
+   "renderPriority": 15,
+   "id": "11803095-9973-4c2d-8ff5-928026e7a1b7",
+   "textureLength": 15,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    56.7427,
+    1.5869,
+    20.7428
+   ],
+   "yawDeg": -171.54,
+   "scale": 8.0,
+   "nodes": [
+    [
+     56.7427,
+     1.5869,
+     20.7428
+    ],
+    [
+     31.8006,
+     1.583,
+     24.4519
+    ]
+   ],
+   "lengthM": 25.22,
+   "renderPriority": 15,
+   "id": "6dcf67f9-4823-4d87-a940-f45f89ecb440",
+   "textureLength": 15,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    39.184,
+    1.5856,
+    23.5421
+   ],
+   "yawDeg": -176.94,
+   "scale": 8.0,
+   "nodes": [
+    [
+     39.184,
+     1.5856,
+     23.5421
+    ],
+    [
+     6.0399,
+     1.583,
+     25.3116
+    ]
+   ],
+   "lengthM": 33.19,
+   "renderPriority": 15,
+   "id": "142f4aad-95d1-478c-a1c4-a7fa2c46fed5",
+   "textureLength": 15,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    15.119,
+    1.5406,
+    25.7473
+   ],
+   "yawDeg": 175.41,
+   "scale": 8.0,
+   "nodes": [
+    [
+     15.119,
+     1.5406,
+     25.7473
+    ],
+    [
+     -19.8658,
+     1.5869,
+     22.94
+    ]
+   ],
+   "lengthM": 35.1,
+   "renderPriority": 15,
+   "id": "29c4217d-d33a-4194-9850-96ed7b24bb32",
+   "textureLength": 15,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -10.2629,
+    1.5816,
+    24.5111
+   ],
+   "yawDeg": 155.12,
+   "scale": 8.0,
+   "nodes": [
+    [
+     -10.2629,
+     1.5816,
+     24.5111
+    ],
+    [
+     -39.1947,
+     1.5874,
+     19.3607
+    ],
+    [
+     -53.9019,
+     -0.0006,
+     4.2704
+    ]
+   ],
+   "lengthM": 50.52,
+   "renderPriority": 15,
+   "id": "4b59dda9-c18f-41f2-a523-5c83dd582e65",
+   "textureLength": 15,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -49.1406,
+    1.4872,
+    -16.754
+   ],
+   "yawDeg": 66.88,
+   "scale": 8.0,
+   "nodes": [
+    [
+     -49.1406,
+     1.4872,
+     -16.754
+    ],
+    [
+     -46.6381,
+     1.583,
+     -34.4323
+    ],
+    [
+     -35.377,
+     1.4354,
+     -48.9884
+    ]
+   ],
+   "lengthM": 36.26,
+   "renderPriority": 15,
+   "id": "7e019467-c02c-4017-a811-14b8806371b3",
+   "textureLength": 15,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    50.5253,
+    1.583,
+    -48.6634
+   ],
+   "yawDeg": -56.06,
+   "scale": 8.0,
+   "nodes": [
+    [
+     50.5253,
+     1.583,
+     -48.6634
+    ],
+    [
+     66.6935,
+     1.5869,
+     -38.8995
+    ],
+    [
+     71.6662,
+     1.5442,
+     -17.2516
+    ]
+   ],
+   "lengthM": 41.1,
+   "renderPriority": 15,
+   "id": "8df5d212-4fe6-40dc-91ee-9323338711e1",
+   "textureLength": 15,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    -34.0021,
+    1.5908,
+    20.135
+   ],
+   "yawDeg": 107.17,
+   "scale": 10.0,
+   "nodes": [
+    [
+     -34.0021,
+     1.5908,
+     20.135
+    ],
+    [
+     -46.251,
+     1.5908,
+     6.4545
+    ],
+    [
+     -47.0197,
+     1.5869,
+     -21.9852
+    ]
+   ],
+   "lengthM": 46.81,
+   "renderPriority": 14,
+   "id": "f1032a9c-e813-4d27-99ae-36d9e00dea61",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    11.2232,
+    1.5947,
+    -36.5656
+   ],
+   "yawDeg": -170.75,
+   "scale": 12.0,
+   "nodes": [
+    [
+     11.2232,
+     1.5947,
+     -36.5656
+    ],
+    [
+     -20.345,
+     1.5947,
+     -35.8523
+    ],
+    [
+     -34.3457,
+     1.5947,
+     -29.1421
+    ]
+   ],
+   "lengthM": 47.1,
+   "renderPriority": 14,
+   "id": "1f6db1a7-2f38-4ef2-90a1-38736a0cb624",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    54.4198,
+    1.5947,
+    -29.0767
+   ],
+   "yawDeg": -91.31,
+   "scale": 10.0,
+   "nodes": [
+    [
+     54.4198,
+     1.5947,
+     -29.0767
+    ],
+    [
+     53.8462,
+     1.5947,
+     -4.0133
+    ]
+   ],
+   "lengthM": 25.07,
+   "renderPriority": 14,
+   "id": "3d94ed59-7b3e-48a1-b89a-bd5a118feac1",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    37.5826,
+    1.5947,
+    16.8455
+   ],
+   "yawDeg": 30.42,
+   "scale": 10.0,
+   "nodes": [
+    [
+     37.5826,
+     1.5947,
+     16.8455
+    ],
+    [
+     60.3593,
+     1.5939,
+     11.9759
+    ],
+    [
+     65.6761,
+     1.5947,
+     0.353
+    ]
+   ],
+   "lengthM": 36.07,
+   "renderPriority": 14,
+   "id": "e22d806b-8256-4e09-970b-1aed3f5bdbb8",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    36.8068,
+    1.6509,
+    -35.616
+   ],
+   "yawDeg": -44.47,
+   "scale": 10.0,
+   "nodes": [
+    [
+     36.8068,
+     1.6509,
+     -35.616
+    ],
+    [
+     52.058,
+     1.5947,
+     -33.613
+    ],
+    [
+     53.2795,
+     1.5947,
+     -19.4461
+    ]
+   ],
+   "lengthM": 29.6,
+   "renderPriority": 14,
+   "id": "4705d699-a4ed-4622-825d-adda9767dedb",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    16.1572,
+    1.5947,
+    -50.6463
+   ],
+   "yawDeg": -8.21,
+   "scale": 8.0,
+   "nodes": [
+    [
+     16.1572,
+     1.5947,
+     -50.6463
+    ],
+    [
+     42.9902,
+     1.5727,
+     -50.0413
+    ],
+    [
+     62.4792,
+     1.5199,
+     -43.9599
+    ]
+   ],
+   "lengthM": 47.26,
+   "renderPriority": 15,
+   "id": "dbc5ff9e-f206-4030-ba57-906bc156dd02",
+   "textureLength": 15,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Smooth",
+   "pos": [
+    -31.8747,
+    1.5947,
+    -17.292
+   ],
+   "yawDeg": -1.14,
+   "scale": 8.0,
+   "nodes": [
+    [
+     -31.8747,
+     1.5947,
+     -17.292
+    ],
+    [
+     -11.0855,
+     1.5947,
+     -16.8794
+    ]
+   ],
+   "lengthM": 20.79,
+   "renderPriority": 15,
+   "id": "27d121e6-e601-47cf-a1be-002233768630",
+   "textureLength": 15,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    54.1649,
+    1.5947,
+    -13.6243
+   ],
+   "yawDeg": -124.74,
+   "scale": 10.0,
+   "nodes": [
+    [
+     54.1649,
+     1.5947,
+     -13.6243
+    ],
+    [
+     53.3713,
+     1.5947,
+     -2.8941
+    ],
+    [
+     45.9486,
+     1.6074,
+     -1.7748
+    ]
+   ],
+   "lengthM": 18.27,
+   "renderPriority": 14,
+   "id": "5d14a807-7a7f-40a5-9d28-aa9e508a707b",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  },
+  {
+   "group": "Decals/BM_GroundTrack",
+   "decal": "BM_Dirt_Track",
+   "pos": [
+    3.5472,
+    1.5947,
+    18.0633
+   ],
+   "yawDeg": 3.55,
+   "scale": 10.0,
+   "nodes": [
+    [
+     3.5472,
+     1.5947,
+     18.0633
+    ],
+    [
+     29.2233,
+     1.5947,
+     17.3247
+    ],
+    [
+     47.5917,
+     1.5947,
+     15.3346
+    ]
+   ],
+   "lengthM": 44.16,
+   "renderPriority": 14,
+   "id": "5673640a-5175-4858-bcc5-9c72fc7e3b45",
+   "textureLength": 12,
+   "startEndFade": [
+    10,
+    10
+   ]
+  }
+ ],
+ "decalsOther": [],
+ "decalGroupCounts": {
+  "Decals/BM_ChalkTrack": 93,
+  "Decals/BM_Dirt_Black_Track": 41,
+  "Decals/BM_Dirt_Purple_Track": 38,
+  "Decals/BM_FreestyleWear": 143,
+  "Decals/BM_GroundTrack": 50
+ },
+ "otherTSStatic": [
+  {
+   "group": "BaseAssets",
+   "name": "blankmap_backdrop",
+   "shape": "levels/USBankFreestyle/art/background/BlankMap_Backdrop.dae",
+   "pos": [
+    1.0,
+    0.0,
+    -1.0
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Stadium",
+   "name": "usbankcol_fixed",
+   "shape": "Stadium_COL/USBankCOL_Fixed.dae",
+   "pos": [
+    -0.001,
+    0.76,
+    -13.09
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  },
+  {
+   "group": "Stadium",
+   "name": "usbankstadium",
+   "shape": "USbankStadium/USBankStadium.dae",
+   "pos": [
+    -0.0007,
+    0.7599,
+    -13.0897
+   ],
+   "yawDeg": 0.0,
+   "scaleVec": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hidden": false
+  }
+ ],
+ "bbox": {
+  "props": null,
+  "decals": {
+   "min": [
+    -49.1406,
+    -0.0006,
+    -53.8366
+   ],
+   "max": [
+    72.6432,
+    3.9877,
+    25.7473
+   ],
+   "size": [
+    121.7838,
+    3.9883,
+    79.5839
+   ],
+   "center": [
+    11.7513,
+    1.9935,
+    -14.0446
+   ]
+  },
+  "propsAndDecals": {
+   "min": [
+    -49.1406,
+    -0.0006,
+    -53.8366
+   ],
+   "max": [
+    72.6432,
+    3.9877,
+    25.7473
+   ],
+   "size": [
+    121.7838,
+    3.9883,
+    79.5839
+   ],
+   "center": [
+    11.7513,
+    1.9935,
+    -14.0446
+   ]
+  }
+ },
+ "countsByGroup": {
+  "": {
+   "SimGroup": 7,
+   "PointLight": 6
+  },
+  "BaseAssets": {
+   "TerrainBlock": 1,
+   "TSStatic": 1,
+   "LevelInfo": 1,
+   "SimGroup": 6
+  },
+  "BaseAssets/Audio": {
+   "SFXEmitter": 8,
+   "SFXSpace": 1
+  },
+  "BaseAssets/CameraBookmarks": {
+   "CameraBookmark": 1
+  },
+  "BaseAssets/PlayerDropPoints": {
+   "SpawnSphere": 1
+  },
+  "BaseAssets/Sky": {},
+  "BaseAssets/Vegetation": {
+   "Forest": 1,
+   "GroundCover": 6
+  },
+  "BaseAssets/Water": {},
+  "Decals": {
+   "SimGroup": 5
+  },
+  "Decals/BM_ChalkTrack": {
+   "DecalRoad": 93
+  },
+  "Decals/BM_Dirt_Black_Track": {
+   "DecalRoad": 41
+  },
+  "Decals/BM_Dirt_Purple_Track": {
+   "DecalRoad": 38
+  },
+  "Decals/BM_FreestyleWear": {
+   "DecalRoad": 143
+  },
+  "Decals/BM_GroundTrack": {
+   "DecalRoad": 50
+  },
+  "LevelObjects": {
+   "CloudLayer": 1,
+   "TimeOfDay": 1
+  },
+  "Lighting": {
+   "SpotLight": 6
+  },
+  "SpawnedVehicles": {
+   "BeamNGVehicle": 12
+  },
+  "Stadium": {
+   "TSStatic": 2
+  },
+  "sunSkyGroup": {
+   "ScatterSky": 1
+  }
+ },
+ "generatedBy": "tools/import_track.py (placements from tools/parse_level.py)",
+ "convertedGlb": [
+  {
+   "key": "blankmap_backdrop",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\us-bank-minneapolis-2026-freestyle\\BlankMap_Backdrop.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\us-bank-minneapolis-2026-freestyle\\props\\blankmap_backdrop.glb",
+   "ok": true,
+   "tris": 14100,
+   "trisBefore": 14100,
+   "sizeM": [
+    4776.013,
+    71.155,
+    4776.012
+   ],
+   "objects": 1,
+   "bytes": 401840,
+   "materials": [
+    "backdrop"
+   ]
+  },
+  {
+   "key": "usbankcol_fixed",
+   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\us-bank-minneapolis-2026-freestyle\\USBankCOL_Fixed.dae",
+   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\us-bank-minneapolis-2026-freestyle\\props\\usbankcol_fixed.glb",
+   "ok": true,
+   "tris": 1,
+   "trisBefore": 1,
+   "sizeM": [
+    0.01,
+    0.0,
+    0.01
+   ],
+   "objects": 1,
+   "bytes": 920,
+   "materials": []
+  }
+ ],
+ "propsNote": "converted props carry a `url` (this track's props/ folder) and a `rot3` 3x3 rotation in the three.js frame plus a `scaleVec` when the level scales them non-uniformly; `collide` says whether the arena should build static colliders from the mesh; `levelHidden` means the level itself does NOT draw that placement \u2014 either the TSStatic carries hidden:true or it sits in a SimGroup the author named for the job (`hidden`, `hidden/Blocks`, ...), and `hiddenGroup` records that path; it is not part of the level's art (the level's sculpted dirt supersedes it), so it is neither drawn nor collided"
+}

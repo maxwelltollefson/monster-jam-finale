@@ -275,6 +275,39 @@ export const FALLBACK_TRUCKS: TruckDef[] = [
     skinMapUrl: 'assets/tex/skins/schoolbus.jpg',
     lengthM: 5.18,
   },
+  // ---- the two chassis packs (Willman, CRC): one truck per NEW body silhouette -------
+  // Appended after the 25: the catalog's `rank` 26..29 is the same order. One entry per
+  // body model - the packs' second paints (Avenger's 45 Bel Air liveries, Hot Wheels
+  // 2002/2004/2006 + High Roller + Bob & Tom, Monster Patrol's Taurus/NWO stablemates)
+  // are deliberately NOT here: one truck per truck NAME and per body.
+  {
+    id: 'avenger', name: 'Avenger', driver: '',
+    family: 'belair', familyName: 'Avenger',
+    body: 'assets/models/trucks/bodies/belair/body.glb',
+    skinMapUrl: 'assets/tex/skins/avenger.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'hotwheels', name: 'Hot Wheels', driver: '', year: 2001,
+    family: 'f250', familyName: 'Hot Wheels',
+    body: 'assets/models/trucks/bodies/f250/body.glb',
+    skinMapUrl: 'assets/tex/skins/hotwheels.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'brutus', name: 'Brutus', driver: '',
+    family: 'k9', familyName: 'Brutus',
+    body: 'assets/models/trucks/bodies/k9/body.glb',
+    skinMapUrl: 'assets/tex/skins/brutus.jpg',
+    lengthM: 5.18,
+  },
+  {
+    id: 'monsterpatrol', name: 'Monster Patrol', driver: '', year: 1993,
+    family: 'silverado', familyName: 'Monster Patrol',
+    body: 'assets/models/trucks/bodies/silverado/body.glb',
+    skinMapUrl: 'assets/tex/skins/monsterpatrol.jpg',
+    lengthM: 5.18,
+  },
   // THE CAREER BLANK SHELLS, appended after the 25-truck roster (they ride on four of its body
   // families and ship no new GLB: only the generated flat grey livery is new).  Mirrors the last
   // four rows of trucks.json so a career start body still resolves when the catalog fetch fails —

@@ -400,7 +400,12 @@ def parse_level(zip_path, level, floor_override=None):
                 w = [x for x in widths if x is not None]
                 e = {
                     "group": g,
-                    "decal": o.get("material") or "",
+                    # BeamNG writes this property in EITHER case: World Finals 18 Freestyle Crush's
+                    # 3 103 DecalRoads say "Material" (capital M), every other level says "material".
+                    # A plain o.get("material") read "" for all of them and the level's whole paint
+                    # layer was dropped as "materials this level does not define ()" (then crashed
+                    # the atlas sizing on max() of an empty list).
+                    "decal": next((o[k] for k in o if k.lower() == "material" and o[k]), "") or "",
                     "pos": [r4(v) for v in pos],
                     "yawDeg": r2(yaw),
                     "scale": r4(w[0]) if w else 1.0,
