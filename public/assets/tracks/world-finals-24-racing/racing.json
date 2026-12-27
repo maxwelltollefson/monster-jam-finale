@@ -1,0 +1,759 @@
+{
+ "id": "world-finals-24-racing",
+ "lanes": [
+  {
+   "index": 0,
+   "side": "left",
+   "waypoints": [
+    [
+     -45.0,
+     -26.0
+    ],
+    [
+     -42.99,
+     -26.0
+    ],
+    [
+     -40.98,
+     -26.0
+    ],
+    [
+     -38.97,
+     -26.0
+    ],
+    [
+     -36.96,
+     -26.0
+    ],
+    [
+     -34.95,
+     -26.0
+    ],
+    [
+     -32.94,
+     -26.0
+    ],
+    [
+     -30.93,
+     -26.0
+    ],
+    [
+     -28.92,
+     -26.0
+    ],
+    [
+     -26.91,
+     -26.0
+    ],
+    [
+     -24.9,
+     -26.0
+    ],
+    [
+     -22.89,
+     -26.0
+    ],
+    [
+     -20.88,
+     -26.0
+    ],
+    [
+     -18.87,
+     -26.0
+    ],
+    [
+     -16.86,
+     -26.0
+    ],
+    [
+     -14.85,
+     -26.0
+    ],
+    [
+     -12.84,
+     -26.0
+    ],
+    [
+     -10.83,
+     -26.0
+    ],
+    [
+     -8.82,
+     -26.0
+    ],
+    [
+     -6.81,
+     -26.0
+    ],
+    [
+     -4.8,
+     -26.0
+    ],
+    [
+     -2.79,
+     -26.0
+    ],
+    [
+     -0.78,
+     -26.0
+    ],
+    [
+     1.23,
+     -26.0
+    ],
+    [
+     3.24,
+     -26.0
+    ],
+    [
+     5.25,
+     -26.0
+    ],
+    [
+     7.26,
+     -26.0
+    ],
+    [
+     9.27,
+     -26.0
+    ],
+    [
+     11.28,
+     -26.0
+    ],
+    [
+     13.29,
+     -26.0
+    ],
+    [
+     15.3,
+     -26.0
+    ],
+    [
+     17.31,
+     -26.0
+    ],
+    [
+     19.32,
+     -26.0
+    ],
+    [
+     21.33,
+     -26.0
+    ],
+    [
+     23.34,
+     -26.0
+    ],
+    [
+     25.35,
+     -26.0
+    ],
+    [
+     27.36,
+     -26.0
+    ],
+    [
+     29.37,
+     -26.0
+    ],
+    [
+     31.38,
+     -26.0
+    ],
+    [
+     33.39,
+     -26.0
+    ],
+    [
+     35.4,
+     -25.92
+    ],
+    [
+     37.36,
+     -25.52
+    ],
+    [
+     39.24,
+     -24.8
+    ],
+    [
+     40.96,
+     -23.77
+    ],
+    [
+     42.5,
+     -22.47
+    ],
+    [
+     43.79,
+     -20.94
+    ],
+    [
+     44.81,
+     -19.21
+    ],
+    [
+     45.53,
+     -17.34
+    ],
+    [
+     45.92,
+     -15.37
+    ],
+    [
+     45.98,
+     -13.36
+    ],
+    [
+     45.71,
+     -11.37
+    ],
+    [
+     45.11,
+     -9.46
+    ],
+    [
+     44.19,
+     -7.67
+    ],
+    [
+     43.0,
+     -6.06
+    ],
+    [
+     41.55,
+     -4.67
+    ],
+    [
+     39.88,
+     -3.54
+    ],
+    [
+     38.06,
+     -2.71
+    ],
+    [
+     36.12,
+     -2.19
+    ],
+    [
+     34.12,
+     -2.0
+    ],
+    [
+     32.11,
+     -2.0
+    ],
+    [
+     30.1,
+     -2.0
+    ],
+    [
+     28.09,
+     -2.0
+    ],
+    [
+     26.08,
+     -2.0
+    ],
+    [
+     24.07,
+     -2.0
+    ],
+    [
+     22.06,
+     -2.0
+    ],
+    [
+     20.05,
+     -2.0
+    ],
+    [
+     18.04,
+     -2.0
+    ],
+    [
+     16.03,
+     -2.0
+    ],
+    [
+     14.02,
+     -2.0
+    ],
+    [
+     12.01,
+     -2.0
+    ],
+    [
+     10.0,
+     -2.0
+    ]
+   ],
+   "start": [
+    -45.0,
+    -26.0,
+    90.0
+   ],
+   "gateHeadingDeg": 90.0,
+   "finish": [
+    10.0,
+    -2.0
+   ],
+   "length": 140.66,
+   "closed": false,
+   "width": 6.0,
+   "jumps": []
+  },
+  {
+   "index": 1,
+   "side": "right",
+   "waypoints": [
+    [
+     -45.0,
+     32.0
+    ],
+    [
+     -42.99,
+     32.0
+    ],
+    [
+     -40.98,
+     32.0
+    ],
+    [
+     -38.97,
+     32.0
+    ],
+    [
+     -36.96,
+     32.0
+    ],
+    [
+     -34.95,
+     32.0
+    ],
+    [
+     -32.94,
+     32.0
+    ],
+    [
+     -30.93,
+     32.0
+    ],
+    [
+     -28.93,
+     32.0
+    ],
+    [
+     -26.92,
+     32.0
+    ],
+    [
+     -24.91,
+     32.0
+    ],
+    [
+     -22.9,
+     32.0
+    ],
+    [
+     -20.89,
+     32.0
+    ],
+    [
+     -18.88,
+     32.0
+    ],
+    [
+     -16.87,
+     32.0
+    ],
+    [
+     -14.86,
+     32.0
+    ],
+    [
+     -12.85,
+     32.0
+    ],
+    [
+     -10.84,
+     32.0
+    ],
+    [
+     -8.83,
+     32.0
+    ],
+    [
+     -6.82,
+     32.0
+    ],
+    [
+     -4.81,
+     32.0
+    ],
+    [
+     -2.8,
+     32.0
+    ],
+    [
+     -0.79,
+     32.0
+    ],
+    [
+     1.22,
+     32.0
+    ],
+    [
+     3.22,
+     32.0
+    ],
+    [
+     5.23,
+     32.0
+    ],
+    [
+     7.24,
+     32.0
+    ],
+    [
+     9.25,
+     32.0
+    ],
+    [
+     11.26,
+     32.0
+    ],
+    [
+     13.27,
+     32.0
+    ],
+    [
+     15.28,
+     32.0
+    ],
+    [
+     17.29,
+     32.0
+    ],
+    [
+     19.3,
+     32.0
+    ],
+    [
+     21.31,
+     32.0
+    ],
+    [
+     23.32,
+     32.0
+    ],
+    [
+     25.33,
+     32.0
+    ],
+    [
+     27.34,
+     32.0
+    ],
+    [
+     29.35,
+     32.0
+    ],
+    [
+     31.36,
+     32.0
+    ],
+    [
+     33.36,
+     32.0
+    ],
+    [
+     35.37,
+     31.92
+    ],
+    [
+     37.34,
+     31.52
+    ],
+    [
+     39.22,
+     30.8
+    ],
+    [
+     40.95,
+     29.78
+    ],
+    [
+     42.48,
+     28.49
+    ],
+    [
+     43.78,
+     26.95
+    ],
+    [
+     44.8,
+     25.22
+    ],
+    [
+     45.52,
+     23.35
+    ],
+    [
+     45.92,
+     21.38
+    ],
+    [
+     45.98,
+     19.37
+    ],
+    [
+     45.71,
+     17.38
+    ],
+    [
+     45.11,
+     15.46
+    ],
+    [
+     44.19,
+     13.67
+    ],
+    [
+     43.0,
+     12.06
+    ],
+    [
+     41.54,
+     10.67
+    ],
+    [
+     39.88,
+     9.54
+    ],
+    [
+     38.05,
+     8.71
+    ],
+    [
+     36.11,
+     8.19
+    ],
+    [
+     34.11,
+     8.0
+    ],
+    [
+     32.1,
+     8.0
+    ],
+    [
+     30.09,
+     8.0
+    ],
+    [
+     28.08,
+     8.0
+    ],
+    [
+     26.07,
+     8.0
+    ],
+    [
+     24.07,
+     8.0
+    ],
+    [
+     22.06,
+     8.0
+    ],
+    [
+     20.05,
+     8.0
+    ],
+    [
+     18.04,
+     8.0
+    ],
+    [
+     16.03,
+     8.0
+    ],
+    [
+     14.02,
+     8.0
+    ],
+    [
+     12.01,
+     8.0
+    ],
+    [
+     10.0,
+     8.0
+    ]
+   ],
+   "start": [
+    -45.0,
+    32.0,
+    90.0
+   ],
+   "gateHeadingDeg": 90.0,
+   "finish": [
+    10.0,
+    8.0
+   ],
+   "length": 140.65,
+   "closed": false,
+   "width": 6.0,
+   "jumps": []
+  }
+ ],
+ "startLine": {
+  "a": [
+   -45.0,
+   -26.0
+  ],
+  "b": [
+   -45.0,
+   32.0
+  ],
+  "headingDeg": 90.0,
+  "width": 68.0,
+  "laneWidth": 6.0,
+  "depthM": 1.0,
+  "from": [
+   "authored"
+  ],
+  "note": "an AUTHORED start line across both lanes' grid poses: this level brings no start gate of its own (no DragTriggers at all)"
+ },
+ "finishLine": {
+  "a": [
+   10.0,
+   -7.0
+  ],
+  "b": [
+   10.0,
+   13.0
+  ],
+  "headingDeg": 270.0,
+  "width": 20.0,
+  "laneWidth": 6.0,
+  "depthM": 1.0,
+  "note": "authored finish line: a separate line from the start, on the same circuit, facing the way the lanes arrive at it"
+ },
+ "lapLength": 140.66,
+ "laps": 1,
+ "raceDistance": 140.66,
+ "spawns": [
+  {
+   "lane": 0,
+   "x": -45.0,
+   "z": -26.0,
+   "headingDeg": 90.0,
+   "gateHeadingDeg": 90.0
+  },
+  {
+   "lane": 1,
+   "x": -45.0,
+   "z": 32.0,
+   "headingDeg": 90.0,
+   "gateHeadingDeg": 90.0
+  }
+ ],
+ "method": "authored",
+ "route": "World Finals 24 Racing (Monster_Jam_World_Finals_24.zip): a MIRROR two-lane course on a 156 x 76 m floor at a 1.15 m modal floor. The floor is a grid of corridors - two long E-W bands (z -30..-20, 112 m; z 30..36, 116 m) joined by N-S corridors at x -42..-36, 12..16 and 36..54 - because three sculpted ramp islands sit down the middle (x -32..-22, -10..7, 17..27, z -22..27) and a 4 m hill fills the far west (x -85..-57). The west corridor pinches to 11 m at x -42..-31, z 0..8 (hill one side, island toe the other), which cannot hold a 6.8 m lane pair, so the two lanes are MIRROR IMAGES about the field's own symmetry plane z = 3.0 (bands at z -26 / +32, islands symmetric about z 3). Lane 0: START (-45, -26) heading EAST, 79 m down the north band, a 12 m radius 180 degree hairpin at the east end (apex x 46, chosen over 14 m so the arc stays on the flat - x 54 is the east edge of the drivable dirt and the 11 crush cars stand at x 55), 24 m back WEST along the z -2 corridor to the FINISH at x 10. Lane 1 mirrors it: grid (-45, 32), finish (10, 8). MEASURED: lanes 140.7 / 140.6 m, relief 0.02 m, grade 0.000, min radius 10.57 / 10.58 m against the 5.32 m truck lock, 4.91 m of crush-car clearance, lanes never closer than 10.0 m, grids 58.0 m apart, 0 bad waypoints. The level places NO standing prop at all (propCount 0), so minClearanceM is 999.",
+ "verify": {
+  "lane0": {
+   "waypoints": 71,
+   "lengthM": 140.66,
+   "terrainMinM": 1.17,
+   "terrainMaxM": 1.17,
+   "maxGrade": 0.0,
+   "minClearanceM": 999.0,
+   "offDirt": 0,
+   "minRadiusM": 10.64,
+   "levelGates": {}
+  },
+  "lane1": {
+   "waypoints": 71,
+   "lengthM": 140.65,
+   "terrainMinM": 1.17,
+   "terrainMaxM": 1.17,
+   "maxGrade": 0.0,
+   "minClearanceM": 999.0,
+   "offDirt": 0,
+   "minRadiusM": 10.58,
+   "levelGates": {}
+  },
+  "minClearanceNote": "minClearanceM is the lane centreline's distance to the nearest SOLID PROP that STANDS UP out of the dirt (a Jolt collider the truck cannot drive through: 0.5 m or more above the terrain under it, see wall_vs_bump in tools/build_race_lanes.py); 999 means there is no such prop in reach (sunrise-2026-racing's only props are its island's blue ramp, tires and pipes, all flush with the 1.47 m island top - their distances are in minLowPropM); minCrushCarM is the same for the crush cars, which are free bodies the truck is meant to drive over (src/crush.ts) and which therefore never gate a lane, and minLowPropM is the same for the level's own furniture that is planted flush with or under the dirt (Fargo's two pipes lie 0.13 m under the lip of the 0.91 m table-top) - a kerb the truck rolls over, not a wall",
+  "minCrushCarM": {
+   "lane0": 6.45,
+   "lane1": 4.91
+  },
+  "minLowPropM": {
+   "lane0": 999.0,
+   "lane1": 999.0
+  },
+  "laneSeparationM": {
+   "min": 10.0,
+   "med": 58.0,
+   "max": 58.0
+  },
+  "minRadiusTarget": 8.0,
+  "truckLockRadiusM": 5.32,
+  "gradeProfile": {
+   "lane0": {
+    "climbGrade": 0.0,
+    "descentGrade": 0.0,
+    "crossSlopeMax": 0.0,
+    "bankClimbGrade": 0.0,
+    "bankDescentGrade": 0.0,
+    "bankCrossSlopeMax": 0.0,
+    "bankPeakHeightM": 0.0,
+    "bankNote": "the part of the lane more than 3.0 m above the field (the raised bank)"
+   },
+   "lane1": {
+    "climbGrade": 0.0,
+    "descentGrade": 0.0,
+    "crossSlopeMax": 0.0,
+    "bankClimbGrade": 0.0,
+    "bankDescentGrade": 0.0,
+    "bankCrossSlopeMax": 0.0,
+    "bankPeakHeightM": 0.0,
+    "bankNote": "the part of the lane more than 3.0 m above the field (the raised bank)"
+   }
+  },
+  "laneJumps": {
+   "note": "dirt under the lane centreline, m above the modal floor (1.15 m here): every contiguous run of the lane at or above 0.30 m, with its apex height, the waypoint the apex sits on, the run's own length and the metres of it above 0.5 m. A line that passes BESIDE a jump shows no run; one that drives over it shows the apex it climbed.",
+   "thresholdM": 0.3,
+   "lane0": [],
+   "lane1": []
+  }
+ },
+ "laneSeparationM": 58.0,
+ "generatedBy": "tools/build_race_lanes.py",
+ "methodNote": "lanes AUTHORED by hand (tools/build_race_lanes.py) as a Monster Jam two-lane one-lap sprint: each lane is an OPEN path from its start gate to the finish line, laid from the grid pose as straight runs and turns of an explicit radius, resampled every 2 m. The start gates, the mirror plane and the checkpoint doors are the level's own (DragTriggersL/R); the drivable dirt, the grades and the prop clearance are measured back into verify. tools/import_track.py will not replace a layout whose method is 'authored', so a re-import cannot undo this route.",
+ "source": "Monster_Jam_World_Finals_24",
+ "convention": {
+  "frame": "three.js plan: [x, z] with x right and z toward the viewer (BeamNG y = -z)",
+  "headingDeg": "the ENGINE's yaw, i.e. three.js Object3D.rotation.y in degrees, which is what src/racing.ts headingOf() returns: 0 = +Z, 90 = +X, 180 = -Z, 270 = -X, forward = (sin h, 0, cos h) because the truck's forward axis is its local +Z",
+  "start": "[x, z, headingDeg] = the grid pose: headings equal to rotation.y, so Euler(0, heading*PI/180, 0) faces the truck down the lane",
+  "waypoints": "OPEN lane, one lap: waypoints[0] is the grid pose on the start line and the last point is the finish line. `lanes[].closed` is false and src/racing.ts honours it, so no closing segment is invented",
+  "finish": "the lane's own last waypoint (where it crosses finishLine); the start line and the finish line are two different places on the course",
+  "width": "startLine/finishLine `width` is the drawn span a->b in metres (a crossing plane built with half = width/2 therefore spans both lanes); `laneWidth` is one lane's width at the line"
+ },
+ "gates": {},
+ "mirrorAxis": {
+  "point": [
+   -45.0,
+   3.0
+  ],
+  "dir": [
+   0.0,
+   1.0
+  ]
+ },
+ "laneMode": "mirror"
+}
