@@ -21,6 +21,16 @@
  *   decimated to ~44 samples on the long axis (a few hundred verts, ~1.2 k tris) — no new assets,
  *   the real height relief and dirt colours come from the handshipped grid.
  *
+ *   PAINT.  A card's bare dirt gave no clue what the layout was: a racing build and a freestyle
+ *   build of the same place looked alike. So once a card's relief is up, src/trackPreviewPaint.ts
+ *   drapes the track's DECAL layer onto it from the same files the game renders (`decals.json` +
+ *   the atlas PNGs, `src/trackDecals.ts`) — logos, chalk lines, painted ramp decks, racing lanes —
+ *   paint-family tiles only, one ring per spline node, ONE downscaled atlas sheet per card, and
+ *   ONE extra draw call (2 -> 3 per pass). It arrives AFTER the relief (so a 4-10 MB atlas never
+ *   delays the thumbnail) and its two loads share the same two-at-a-time gate. A track with no
+ *   decals.json / no paint tiles / a dead atlas simply keeps its bare relief: nothing throws and
+ *   no card can go blank.
+ *
  *   THROTTLED.  rAF loop capped at ~24 fps for the spin (a scroll wakes every frame so the preview
  *   never trails its row), paused while the tab is hidden, and STOPPED on close — the picker calls
  *   `setActive(false)` / `release()`, which disposes every geometry, material and the renderer, so
@@ -34,6 +44,9 @@
  */
 import * as THREE from 'three';
 import { trackBase } from './tracks';
+import {
+  buildPreviewPaint, disposePaint, clearPaintCache, type PaintGrid, type PaintLayer,
+} from './trackPreviewPaint';
 
 const TARGET_FPS = 24;
 const FRAME_MS = 1000 / TARGET_FPS;
@@ -166,6 +179,14 @@ function loadPreviewData(id: string): Promise<PreviewData | null> {
   return job;
 }
 
+/** The decimated grid handed to the paint layer: same origin, same gain, same heights. */
+function paintGridOf(d: PreviewData): PaintGrid {
+  return {
+    n: d.n, m: d.m, x0: d.x0, z0: d.z0, dx: d.dx, dz: d.dz,
+    heights: d.heights, gain: RELIEF_GAIN, cx: d.cx, cz: d.cz,
+  };
+}
+
 // ---------------------------------------------------------------- the meshes
 
 const DIRT_LOW = new THREE.Color(0x4a3826);
@@ -276,6 +297,8 @@ function buildBowlGeometry(d: PreviewData): THREE.BufferGeometry {
 
 // ---------------------------------------------------------------- the stage
 
+type PaintState = 'none' | 'queued' | 'loading' | 'ready' | 'failed';
+
 interface Slot {
   id: string;
   row: HTMLElement;
@@ -284,6 +307,9 @@ interface Slot {
   state: 'idle' | 'queued' | 'loading' | 'ready' | 'error';
   yaw: number;
   group: THREE.Group | null;
+  /** The decal paint layer: arrives after the relief, and 'none' covers every graceful skip. */
+  paint: PaintState;
+  paintTris: number;
 }
 
 export interface TrackPreviewStats {
@@ -299,6 +325,17 @@ export interface TrackPreviewStats {
   ready: number;
   loading: number;
   failed: number;
+  /** Cards whose paint (decal) layer is in, still fetching, skipped, or failed. */
+  painted: number;
+  paintPending: number;
+  paintSkipped: number;
+  paintFailed: number;
+  paintTris: number;
+  /** What the ONE shared renderer currently holds (three's own counters): the VRAM a probe can
+   *  watch. `geometries` = dirt + bowl + paint per ready card, `textures` = one atlas sheet per
+   *  painted card. Both drop to 0 when the sheet closes and the renderer is disposed. */
+  gpuGeometries: number;
+  gpuTextures: number;
   canvas: string;
   pixels: string;
   fps: number;
@@ -332,6 +369,9 @@ class TrackPreviewStage {
   private fpsN = 0;
   private bootCost = 0;
   private loadingNow = 0;
+  /** The paint layer's own two-at-a-time gate: a 4-10 MB atlas must never queue behind itself. */
+  private paintQueue: Array<{ slot: Slot; group: THREE.Group }> = [];
+  private paintNow = 0;
   private reduced = false;
   private hooksOn = false;
 
@@ -427,7 +467,7 @@ class TrackPreviewStage {
     this.dropSlots();
     this.slots = list.map((s) => ({
       id: s.id, row: s.row, thumb: s.thumb, visible: false, state: 'idle' as Slot['state'],
-      yaw: HERO_YAW, group: null,
+      yaw: HERO_YAW, group: null, paint: 'none' as PaintState, paintTris: 0,
     }));
     this.slotsDirty = true;
     this.observe();
@@ -493,6 +533,7 @@ class TrackPreviewStage {
         next.group = group;
         next.state = 'ready';
         next.thumb.setAttribute('data-prev', 'ready');
+        this.queuePaint(next, group);          // the paint layer follows, off the critical path
       } catch (e) {
         next.state = 'error';
         next.thumb.setAttribute('data-prev', 'error');
@@ -501,6 +542,56 @@ class TrackPreviewStage {
       this.slotsDirty = true;
       this.pump();
     });
+  }
+
+  /**
+   * Queue one card's paint layer. It runs AFTER the relief is on screen (a track's atlas is
+   * 1.6-10 MB of PNG — waiting for it would hold the thumbnail), through its own at-most-two
+   * gate, and its failure is invisible: the card keeps the bare relief it already showed.
+   */
+  private queuePaint(slot: Slot, group: THREE.Group): void {
+    slot.paint = 'queued';
+    slot.thumb.setAttribute('data-paint', 'loading');
+    this.paintQueue.push({ slot, group });
+    this.pumpPaint();
+  }
+
+  private pumpPaint(): void {
+    while (this.paintNow < MAX_SIMULTANEOUS_LOADS && this.paintQueue.length) {
+      const job = this.paintQueue.shift();
+      if (!job) break;
+      const { slot, group } = job;
+      const data = dataCache.get(slot.id);
+      if (!data || slot.group !== group || !group.parent) { slot.paint = 'none'; continue; }
+      this.paintNow++;
+      slot.paint = 'loading';
+      void buildPreviewPaint(slot.id, paintGridOf(data))
+        .then((layer: PaintLayer | null) => {
+          const alive = !!this.scene && slot.group === group && !!group.parent;
+          if (layer && alive) {
+            const mesh = new THREE.Mesh(layer.geometry, layer.material);
+            mesh.name = `previewPaint:${slot.id}`;
+            mesh.frustumCulled = false;            // the group is a turntable: culling never helps
+            mesh.renderOrder = 3;                  // after the dirt (0) and the bowl (0)
+            mesh.userData.ownMaterial = true;      // dropSlots() disposes it AND its atlas texture
+            group.add(mesh);
+            slot.paint = 'ready';
+            slot.paintTris = layer.stats.tris;
+            slot.thumb.setAttribute('data-paint', 'ready');
+            this.slotsDirty = true;
+            if (this.active && this.reduced) this.drawOnce();
+          } else {
+            if (layer) disposePaint(layer);        // closed, rebuilt, or nothing to paint
+            slot.paint = 'none';
+            slot.thumb.setAttribute('data-paint', 'none');
+          }
+        })
+        .catch(() => {
+          slot.paint = 'failed';
+          slot.thumb.setAttribute('data-paint', 'failed');
+        })
+        .then(() => { this.paintNow--; this.pumpPaint(); });
+    }
   }
 
   // ---- on/off
@@ -546,6 +637,7 @@ class TrackPreviewStage {
     this.active = false;
     this.stop();
     this.dropSlots();
+    clearPaintCache();                       // parsed decals.json (CPU only, but why keep it)
     if (this.io) { try { this.io.disconnect(); } catch { /* ignore */ } this.io = null; }
     const r = this.renderer;
     if (this.material) { try { this.material.dispose(); } catch { /* ignore */ } }
@@ -573,11 +665,26 @@ class TrackPreviewStage {
   }
 
   private dropSlots(): void {
+    this.paintQueue = [];
     for (const s of this.slots) {
       if (s.group) {
         const g = s.group;
         for (const child of g.children) {
-          try { (child as THREE.Mesh).geometry?.dispose(); } catch { /* ignore */ }
+          const mesh = child as THREE.Mesh;
+          try { mesh.geometry?.dispose(); } catch { /* ignore */ }
+          // The shared relief material is NOT ours to dispose here (every other card still uses
+          // it, and release() owns it). The paint layer's own material, and the atlas texture
+          // hanging off it, ARE: without this a closed sheet would leave its textures on the GPU.
+          if (mesh.userData && mesh.userData.ownMaterial) {
+            try {
+              const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+              for (const m of mats as THREE.Material[]) {
+                const map = (m as THREE.MeshLambertMaterial).map;
+                if (map) map.dispose();
+                m.dispose();
+              }
+            } catch { /* ignore */ }
+          }
         }
         try { g.removeFromParent(); } catch { /* ignore */ }
         s.group = null;
@@ -585,6 +692,9 @@ class TrackPreviewStage {
       if (s.thumb && (s.thumb.getAttribute('data-prev') === 'ready' || s.thumb.getAttribute('data-prev') === 'loading')) {
         s.thumb.setAttribute('data-prev', 'idle');
       }
+      if (s.thumb) s.thumb.setAttribute('data-paint', 'none');
+      s.paint = 'none';
+      s.paintTris = 0;
     }
     this.slots = [];
   }
@@ -714,6 +824,12 @@ class TrackPreviewStage {
     const ready = this.slots.filter((s) => s.state === 'ready').length;
     const loading = this.slots.filter((s) => s.state === 'loading' || s.state === 'queued').length;
     const failed = this.slots.filter((s) => s.state === 'error').length;
+    const painted = this.slots.filter((s) => s.paint === 'ready').length;
+    const paintPending = this.slots.filter((s) => s.paint === 'queued' || s.paint === 'loading').length;
+    const paintFailed = this.slots.filter((s) => s.paint === 'failed').length;
+    const paintSkipped = ready - painted - paintPending - paintFailed;
+    let paintTris = 0;
+    for (const s of this.slots) paintTris += s.paintTris;
     return {
       active: this.active,
       running: this.running,
@@ -727,6 +843,13 @@ class TrackPreviewStage {
       ready,
       loading,
       failed,
+      painted,
+      paintPending,
+      paintSkipped: Math.max(0, paintSkipped),
+      paintFailed,
+      paintTris,
+      gpuGeometries: this.renderer ? this.renderer.info.memory.geometries : 0,
+      gpuTextures: this.renderer ? this.renderer.info.memory.textures : 0,
       canvas: `${this.cssW}x${this.cssH}`,
       pixels: this.canvas
         ? `${this.canvas.width}x${this.canvas.height} @${this.renderer ? this.renderer.getPixelRatio().toFixed(2) : '-'}`
