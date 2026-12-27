@@ -54,6 +54,14 @@ export const DEFAULT_BANDS: SampleBandSpec[] = [
   { name: 'redline', file: 'band-redline.wav', refRpm: 5200 },
 ];
 
+/**
+ * Cache-bust revision for `public/audio/samples/` — bump it whenever a band WAV or `bank.json` is
+ * re-baked. `bank.json` is fetched `force-cache` and the service worker answers a cached WAV
+ * offline, so without a new URL a returning player keeps the OLD recordings: the same reason the
+ * worklet URL carries `WORKLET_REV`. Rev 2 = the de-throbbed band loops (NOTES.md).
+ */
+export const SAMPLE_REV = 2;
+
 /** playbackRate is clamped here so a band never has to stretch far past the recorded pitch. */
 export const RATE_MIN = 0.72;
 export const RATE_MAX = 1.46;
@@ -249,7 +257,7 @@ export async function loadSampleBank(
     // 1. the manifest (optional: the baked defaults are the fallback)
     let bands: SampleBandSpec[] = DEFAULT_BANDS;
     try {
-      const r = await fetch(dir + 'bank.json', { cache: 'force-cache' });
+      const r = await fetch(dir + 'bank.json?v=' + SAMPLE_REV, { cache: 'force-cache' });
       if (r.ok) {
         const j: any = await r.json();
         if (j && Array.isArray(j.bands) && j.bands.length) {
@@ -270,7 +278,7 @@ export async function loadSampleBank(
     let lastErr = '';
     for (const b of bands) {
       try {
-        const res = await fetch(dir + b.file);
+        const res = await fetch(dir + b.file + '?v=' + SAMPLE_REV);
         if (!res.ok) { lastErr = `${b.file}: HTTP ${res.status}`; continue; }
         const raw = await res.arrayBuffer();
         if (!raw || raw.byteLength < 64) { lastErr = `${b.file}: empty`; continue; }

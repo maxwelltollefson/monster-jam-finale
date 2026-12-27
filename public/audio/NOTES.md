@@ -1284,3 +1284,105 @@ above 2.6x the signal's OWN local p99 step, flagged samples grouped at 6 ms.
   next lever is `popGain` per camera mix, not the bank.
 * The service worker is network-first for `.wav`, so an online player gets the new files on the next
   load; an OFFLINE player keeps the old cached WAVs until `public/sw.js` `VERSION` is bumped.
+
+## "It sounds like compressed / streaming audio" — the band loops carried a 0.6 Hz throb
+
+Player, right after the seam fix: *"It sounds like really compressed audio or like audio that is
+streaming at low quality or something."* Every hypothesis was measured on the shipped graph
+(`EngineAudio.prepareOffline`, 8 s trace idle 1200 -> 7000 rpm limiter -> lift-off at 60 Hz,
+48 kHz, `spatial: false`, world/crowd stems disconnected) and on the shipped WAVs.
+
+### Verdicts
+
+| # | hypothesis | measured | verdict |
+|---|---|---|---|
+| 1 | the source recordings are low-bitrate / band-limited | **confirmed, not fixable here.** `bank.json` sources are `bb460_127980.mp3`, `openheader_432508.ogg`, `mt_742781.ogg`, `burnout_260445.mp3` — Freesound **preview** encodes (~128 kbps class). PSD re peak bin: mid/high **-86 dB @16 kHz -> -98 @18 kHz -> -117 @19 kHz**, idle -65 @16k -> -81 @17k: a hard codec brickwall. Worse, the *recordings* have no top octave to begin with: 99.9 % roll-off **idle 6.2 kHz, mid 3.1 kHz, high 3.1 kHz, redline 5.3 kHz, low 12.5 kHz**; mid/high put **71 % / 83 % of all energy in 160-320 Hz** (spectral flatness 0.068 / 0.079 = one dominant partial). | re-source required |
+| 2 | dynamic range is squashed | **refuted.** Band crest peak/RMS: idle 19.5, low 13.2, mid 9.5, high 10.4, redline 14.4 dB; the rendered bank layer 17.2 dB; mix 15.5 dB (per state 10.9-13.9). A real freestyle clip measures crest **4-5**. Nothing in the chain compresses: RMS-normalise only (0.16), no limiter, and the master soft-knee (knee 0.62) is never reached by the bank (peak 0.49). | not the cause |
+| 3 | the loop is short and phasey at the wrap | **confirmed + fixed.** Loop 1.44-1.70 s, fade 2425 samples = **3.35-3.81 %**. A phase-aligned wrap is impossible from this material: the best zero-lag correlation between head and tail over candidate loop lengths is only **0.26-0.52**. What *was* wrong is the **envelope**: every band replays a slow level signature once per revolution — 25 ms-frame p5..p95 **idle 11.7 dB, high 5.4, redline 5.4, low 5.0, mid 4.5**, and log-envelope modulation at the loop rate (0.59-0.69 Hz) **51.9 % / 21.9 / 19.9 / 13.1 / 9.3 %**. band-idle's cut lands on a rev *decay*: its envelope runs -6 -> 0 -> -15 dB across the 1.70 s. A sub-1 Hz throb on a 1.4 s period reads exactly like a low-bitrate loop. | fixed (data) |
+| 4 | playbackRate stepping aliases | **refuted.** Chrome resamples an `AudioBufferSourceNode` linearly: measured error against an ideal band-limited resample at 1.46x is **-55.6 dB (mid), -55.5 (high), -46.1 (redline), -45.4 (idle), -32.0 (low — the only wideband band)**, at 0.8x -54..-34 dB. Shipped rate range 0.72-1.46, and the audible band is always within +-4 % of the nearest `refRpm`. | not the cause |
+| 5 | the synth now dominates | **measured, not a defect.** Isolated by `A - B` (identical renders diff to **max 0.0, -132.6 dB** — the graph is bit-reproducible): bank **45.4 %** of mix RMS, synth 89.6 % (sqrt(0.454^2+0.896^2) = 1.00). Per state the bank sits 3-8 dB under the synth in RMS, and the mix tilt is on target in every state (-4.85 idle / -4.75 rev / -2.49 limiter / -5.18 lift-off against the documented -3..-5 dB/oct). | not the cause |
+
+**What the numbers name:** the bank is a 1.4 s loop of a 3 kHz-band-limited lossy-preview
+recording, and it replayed its own slow level envelope 0.6 times a second. Half of that is data
+that cannot be improved (no signal above 3-5 kHz, brickwall at 16-19 kHz); the other half is a
+bake defect and is now gone.
+
+### The fix (rebake rev 2, data only, `public/audio/samples/*.wav`)
+
+Circular operators (a loop: every filter wraps, so the seam stays continuous):
+
+1. **slow-gain envelope leveller** — `gain = clamp(-0.9 * 20log10(rms_env / geometric mean), +-6 dB)`,
+   `rms_env` from a 0.35 s Hann window, gain curve smoothed with a 0.20 s Hann (so the leveller can
+   never itself modulate at audio rate);
+2. **zero-phase de-boom EQ on mid + high only** — -3 dB @ 240 Hz (sigma 0.5 oct) + 2 dB @ 1.4 kHz
+   (sigma 1 oct). Those two bands are 71 % / 83 % one 160-320 Hz partial; the cut moves energy back
+   onto the *real* upper harmonics that are already there (mid 640-1280 Hz 10.9 %, 1280-2560 Hz
+   10.4 %);
+3. each band renormalised to its **shipped RMS** (0.16, idle 0.0939) — the layer level is unchanged.
+
+Per band, before -> after:
+
+| band | crest dB | env swing dB | loop-rate mod % | tilt dB/oct | seam level vs body dB | peak | wrap step / body p99 |
+|---|---|---|---|---|---|---|---|
+| idle | 19.53 -> 16.42 | **11.71 -> 5.36** | **51.9 -> 5.7** | -4.83 -> -4.95 | (no fade) | 0.890 -> 0.622 | 0.46 -> 0.44 |
+| low | 13.16 -> 13.66 | 5.04 -> 4.03 | 9.3 -> 2.5 | -3.88 -> -3.88 | -1.59 -> -0.39 | 0.728 -> 0.771 | 0.07 -> 0.08 |
+| mid | 9.45 -> **12.02** | 4.53 -> 2.57 | 21.9 -> 11.0 | -5.63 -> -5.25 | -0.90 -> -0.05 | 0.480 -> 0.639 | 0.19 -> 0.17 |
+| high | 10.45 -> **12.47** | 5.38 -> 2.11 | 19.9 -> 2.7 | -5.90 -> -5.47 | -1.04 -> +1.64 | 0.539 -> 0.672 | 0.07 -> 0.08 |
+| redline | 14.37 -> 13.74 | 5.38 -> 3.46 | 13.1 -> 3.2 | -4.35 -> -4.34 | +1.83 -> +1.14 | 0.830 -> 0.778 | 0.95 -> 0.88 |
+
+mid octave shares 160-320 Hz **72.1 -> 44.9 %**, 640-1280 **10.9 -> 22.3 %**, 1280-2560
+**10.4 -> 23.3 %**; high 160-320 **83.3 -> 63.4 %**, 640-1280 **7.7 -> 17.5 %**, 1280-2560
+**5.0 -> 12.1 %**. Crest went UP on the three bands that were under 11 dB.
+
+Rendered graph, same trace before -> after (engine only, world stems disconnected):
+
+| | mix RMS dBFS | mix peak | mix tilt | mix centroid | idle-state bank env swing | limiter bank crest |
+|---|---|---|---|---|---|---|
+| before | -16.36 | 0.908 | -4.15 | 707 Hz | **11.27 dB** | 13.93 |
+| after | -16.30 | 0.912 | -4.14 | 715 Hz | **4.22 dB** | 13.07 |
+
+Per-state mix changes are inside noise: tilt -4.83 -> -4.85 (idle), -2.48 -> -2.49 (limiter),
+-5.23 -> -5.18 (lift-off); centroid 218 -> 239 / 763 -> 768 / 665 -> 691 Hz. Bank layer envelope
+swing: idle **11.27 -> 4.22**, rev 5.42 -> 3.62, limiter 4.80 -> 3.05 dB. Peak 0.912, 0 clipped —
+headroom kept (the master knee ceiling is 0.97). Tone character unchanged by measurement; the
+0.6 Hz throb is ~63 % down and the mid/high drone is gone.
+
+### Traps found this pass
+
+* **Isolating the bank layer needs the WORLD stems disconnected too.** `render(bank on) -
+  render(bank trim 0)` with the world layer live measures the bank at **centroid 1247 Hz, 47.5 %**
+  of the mix, because tyre hiss / wind / crowd are broadband and sit right in the top octave; with
+  `hissGain / windGain / sprayGain / murmurGain / swellGain / rumbleGain / transGain / crowdGain`
+  disconnected the bank is centroid 1097 Hz, 44.4 %. Disconnect first, then difference.
+* **The graph is bit-reproducible** — two renders with the same options diff to max 0.0. Prove it
+  before trusting any A - B layer isolation.
+* **A `playbackRate` upshift brightens this material enormously** (redline at 1.46x: tilt -4.37 ->
+  -2.36, centroid 812 -> 1185, 2560-5120 Hz share 3.7 % -> 11.1 %). So the bank is a 3 kHz drone at
+  its own `refRpm` and bright at WOT *because of the rate*, not because of any HF in the recording.
+  Judge the layer by state, never by one aggregate number.
+* **Check the layer, not just the mix, for a periodic envelope.** The mix's own env swing at idle
+  was 4.4 dB *before* the fix (it hides under the synth's lope) — the 11.7 dB throb was only
+  visible in the isolated bank, and only after slicing by state.
+* `loadSampleBank` now cache-busts (`SAMPLE_REV` in `src/audioSamples.ts`, `?v=` on `bank.json` and
+  every band WAV): `bank.json` is fetched `force-cache` and the service worker answers a cached WAV
+  offline, so a rebake without a new URL never reaches a returning player.
+
+### What still cannot be fixed without new source audio
+
+* **The top octave.** The material has nothing above 3-5 kHz (99.9 % roll-off) and the shipped
+  files are transcoded from ~128 kbps previews with a brickwall at 16-19 kHz. A shelf was
+  evaluated and **rejected on the measurement**: the mix already reads -2.49 dB/oct at the limiter
+  and its 1-2.5 kHz / 2.5-5 kHz shares (8.2 % / 5.5 %) already match the reference clips, so a
+  bank HF lift would push the WOT mix past the -3..-5 dB/oct target and just amplify codec noise
+  (the 4-10 kHz region of mid/high is -58..-74 dB below the peak bin and noise-like, flatness 0.23).
+* **The 1.44-1.70 s loop length.** Longer loops need more source: the loop is the whole shipped
+  buffer. Re-cut 3-4 s (a whole number of firing periods, 60-80 ms equal-power wrap) from the
+  **Freesound originals** of 127980 (Henaway, *Big Block V8 Rev*), 432508 (holderall, *Open header
+  V8 cars idling and revving*), 742781 (phonoflora, *240622_02 Monster Truck*) and 260445 (Ears68,
+  *V-8_HotRod_BurnoutRun_113*) — WAV/FLAC downloads, which need a Freesound login; the previews are
+  what is shipped now. Best would be a lossless CC0 big-block recording with real content to
+  10 kHz+ (a close-miked engine, not a far-field phone capture): then drop `band-mid` / `band-high`
+  entirely and cut five bands from the one good source.
+* **The beat/timbre at the band edges.** `RATE_MIN 0.72 / RATE_MAX 1.46` bends the recorded pitch up
+  to +0.55 octave; more *recordings* (not more rate steps) is the only fix, because the bank's
+  brightness swing with rate is a bandwidth problem, not an interpolation one (-32 dB worst case).

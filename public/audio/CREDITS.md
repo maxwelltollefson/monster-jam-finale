@@ -71,6 +71,26 @@ exactly that reason).
 4. **55 ms equal-power wrap crossfade** (cosine/sine) across the loop point.
 5. **RMS-normalise** every band to 0.16 (−15.9 dBFS), with a peak ceiling of 0.89.
 6. Write mono 16-bit 44.1 kHz.
+7. **Bake rev 2 — de-throb + de-boom** (both operators CIRCULAR, so the loop seam stays continuous):
+   a slow-gain envelope leveller (`gain = clamp(-0.9·20log10(rms_env/geometric mean), ±6 dB)`, 0.35 s
+   Hann rms window, 0.20 s gain smoothing) on all five bands, which removes the level signature the
+   loop was replaying 0.6 times a second (mid 160–320 Hz share 72.1 % → 44.9 %), plus a **zero-phase
+   EQ on `band-mid` and `band-high` only** (−3 dB @ 240 Hz, σ 0.5 oct; +2 dB @ 1.4 kHz, σ 1 oct) that
+   takes those two bands off their single 160–320 Hz partial, then renormalise to the same RMS.
+   Numbers and the before/after table: `NOTES.md` §"the band loops carried a 0.6 Hz throb".
+
+### Known limitation of these sources (measured)
+
+The four sources above were fetched as **Freesound preview encodes** (`bb460_127980.mp3`,
+`openheader_432508.ogg`, `mt_742781.ogg`, `burnout_260445.mp3` in `bank.json`), which are lossy
+(~128 kbps class): their spectra brickwall at **16–19 kHz** (PSD re peak bin: −86 dB @16 kHz →
+−98 @18 kHz → −117 @19 kHz on mid/high). More importantly the recordings themselves are far-field
+phone/handheld captures with **no top octave at all** — 99.9 % of the energy sits below 6.2 kHz
+(idle), 3.1 kHz (mid), 3.1 kHz (high), 5.3 kHz (redline), 12.5 kHz (low). No EQ can restore what is
+not recorded, so a brighter texture layer needs **new source material**: the Freesound *original*
+WAV/FLAC downloads (a login is required; the previews are what ships) or, better, a lossless CC0
+big-block recording with real content past 10 kHz — cut 3–4 s loops from it rather than these
+1.4–1.7 s windows.
 
 `refRpm` is the rpm the recording was actually running at, measured — so a band at playbackRate
 1.0 **is** a real V8 at that rpm. The chain of `refRpm`s is 1200 / 1800 / 3030 / 3465 / 5200, and
