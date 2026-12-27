@@ -125,7 +125,17 @@ interface ModelInstance {
 // Constants
 // ---------------------------------------------------------------------------
 
-const LS_KEY = 'mj-truck-id';
+/**
+ * THE truck-pick key — the same canonical key src/trucks.ts owns (`mj-truck`).
+ *
+ * The garage used to write `mj-truck-id` while trucks.ts read `mj-truck`: a probe (or anything
+ * else) writing only the garage's key was ignored, and a stale `mj-truck-id` could disagree with
+ * `mj-truck`. There is ONE key now, written here and in src/trucks.ts, and read back with a
+ * legacy fallback (`mj-truck-id`, migrated onto the canonical key on first read) so a player who
+ * picked a truck before the fix keeps it.
+ */
+const LS_KEY = 'mj-truck';
+const LS_KEY_LEGACY = 'mj-truck-id';
 const DEFAULT_LENGTH_M = 5.18;
 /** Deck height of the turntable platform: everything on it stands on y = DECK_Y. */
 const DECK_Y = 0.18;
@@ -514,11 +524,26 @@ function foldText(v: unknown): string {
 }
 
 function readStoredId(): string {
-  try { return localStorage.getItem(LS_KEY) || ''; } catch { return ''; }
+  try {
+    const canonical = localStorage.getItem(LS_KEY);
+    if (canonical) return canonical;
+    // LEGACY: a pick stored by a build that wrote only `mj-truck-id`. Migrate it onto the
+    // canonical key so the game (src/trucks.ts) and the garage agree from now on.
+    const legacy = localStorage.getItem(LS_KEY_LEGACY);
+    if (legacy) {
+      try { localStorage.setItem(LS_KEY, legacy); } catch { /* ignore */ }
+      return legacy;
+    }
+    return '';
+  } catch { return ''; }
 }
 
 function writeStoredId(id: string): void {
-  try { localStorage.setItem(LS_KEY, id); } catch { /* private mode — selection still lives in memory */ }
+  try {
+    localStorage.setItem(LS_KEY, id);
+    // one key only: drop the legacy garage key so it can never disagree with the canonical one
+    localStorage.removeItem(LS_KEY_LEGACY);
+  } catch { /* private mode — selection still lives in memory */ }
 }
 
 function hash32(str: string): number {

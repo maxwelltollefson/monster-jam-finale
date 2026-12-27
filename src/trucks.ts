@@ -38,7 +38,17 @@ import type { EnginePlacement } from './chassisDetail';
 export const BODY_LENGTH_M = 5.18;
 
 const CATALOG_URL = './assets/models/trucks/trucks.json';
+/**
+ * THE truck-pick key. One canonical key for the whole game: src/trucks.ts reads it, src/garage.ts
+ * writes it, src/heroModel.ts loads the body it names.
+ *
+ * It used to be two: the garage wrote `mj-truck-id` while this module read `mj-truck`, so a probe
+ * (or anything else) writing only the garage's key was ignored and a stale `mj-truck-id` could
+ * disagree with `mj-truck`. LEGACY_STORAGE_KEY is read ONCE as a fallback and then migrated onto
+ * the canonical key (and dropped), so a player who picked a truck before the fix keeps it.
+ */
 const STORAGE_KEY = 'mj-truck';
+const LEGACY_STORAGE_KEY = 'mj-truck-id';
 
 export interface TruckDef {
   id: string;
@@ -608,7 +618,10 @@ const listeners: Array<(id: string) => void> = [];
  */
 let overrideSelected: string | null = null;
 
-/** The GARAGE pick: localStorage `mj-truck`, else DEFAULT_TRUCK_ID. Ignores any override. */
+/**
+ * The GARAGE pick: localStorage `mj-truck`, else the legacy `mj-truck-id` (read once and migrated
+ * onto the canonical key, then dropped), else DEFAULT_TRUCK_ID. Ignores any override.
+ */
 function storedTruckId(): string {
   if (cachedSelected) return cachedSelected;
   try {
@@ -617,6 +630,18 @@ function storedTruckId(): string {
     if (id) {
       cachedSelected = id;
       return id;
+    }
+    // LEGACY (pre-unification builds): the garage stored its pick under `mj-truck-id` only.
+    // Migrate it the first time we see it — a player mid-progress is not reset to the default,
+    // and the old key cannot linger to disagree with the canonical one later.
+    const legacy = slug(localStorage.getItem(LEGACY_STORAGE_KEY));
+    if (legacy) {
+      cachedSelected = legacy;
+      try {
+        localStorage.setItem(STORAGE_KEY, legacy);
+        localStorage.removeItem(LEGACY_STORAGE_KEY);
+      } catch { /* ignore: the pick still lives in memory for this session */ }
+      return legacy;
     }
   } catch { /* storage blocked (private mode / sandboxed iframe): session default */ }
   return DEFAULT_TRUCK_ID;
@@ -641,7 +666,11 @@ export function setSelectedTruckId(id: string): void {
   const next = slug(id) || DEFAULT_TRUCK_ID;
   const prev = getSelectedTruckId();
   cachedSelected = next;
-  try { localStorage.setItem(STORAGE_KEY, next); } catch { /* ignore */ }
+  try {
+    localStorage.setItem(STORAGE_KEY, next);
+    // one key only: drop the legacy garage key so it can never disagree with the canonical one
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+  } catch { /* ignore */ }
   if (next === prev) return;
   // The stored pick is already updated, so clearing the override later lands on THIS truck — but
   // while a career override is set the hero stays on the career's truck (the override wins).
@@ -700,6 +729,27 @@ export function selectedEnginePlacement(): EnginePlacement {
   const rows = loadedRows || FALLBACK_TRUCKS;
   const row = rows.find((t) => t.id === id) || FALLBACK_TRUCKS.find((t) => t.id === id);
   return enginePlacementOf(row);
+}
+
+/**
+ * The catalog NAME (e.g. "Grave Digger") of a truck id. Same lookup as selectedEnginePlacement:
+ * the fetched rows when they are in hand, the built-in FALLBACK_TRUCKS (which mirrors trucks.json
+ * row for row) until then, so it is safe to call at boot before the catalog resolves.
+ */
+export function truckNameOf(id: string): string {
+  const want = slug(id) || DEFAULT_TRUCK_ID;
+  const rows = loadedRows || FALLBACK_TRUCKS;
+  const row = rows.find((t) => t.id === want) || FALLBACK_TRUCKS.find((t) => t.id === want);
+  return row?.name || want;
+}
+
+/**
+ * The NAME of the truck the game is WEARING right now — the same selection the hero body, the
+ * garage and the physics are on (career override included). This is what the HUD title must show;
+ * the truck's scene-graph root name is a fixed authoring label and is NOT a source for it.
+ */
+export function selectedTruckName(): string {
+  return truckNameOf(getSelectedTruckId());
 }
 
 /** Subscribe to selection changes (the truck id is passed). */

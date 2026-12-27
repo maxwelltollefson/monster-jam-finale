@@ -28,7 +28,7 @@ import type { TrackIndexRow } from './tracks';
 import * as career from './career';
 import { initTrackPicker, TRACKS_HANDLE } from './trackPicker';
 import { createNetplay } from './netplay';
-import { getSelectedTruckId, onTruckChange, setSelectedTruckOverride } from './trucks';
+import { getSelectedTruckId, onTruckChange, selectedTruckName, setSelectedTruckOverride } from './trucks';
 import { loadCarModels, setWreckMerge, wrecksMerged } from './crush';
 import {
   createTruck, TRUCK, Truck, TruckTelemetry, SteerMode, readBodyTransform, applyInterpolatedTransform, latchPrevTransform,
@@ -506,6 +506,22 @@ function applyTrackText(name: string): void {
   set('titleTrack', pretty);
 }
 
+/**
+ * The truck's name in the HUD title / in-run banner. It was HARD-CODED in index.html
+ * (`<span id="titleTruck">Son-uva Digger</span>`) and nothing ever wrote it, so the banner named
+ * the default truck whatever the player had picked in the garage. The name now comes from the
+ * SELECTED truck def (src/trucks.ts `selectedTruckName()`, which reads the catalog row for the
+ * current selection — the career override included), never from the truck root object's name
+ * (`createTruck()` labels that `'Son-uva Digger'` unconditionally; it is an authoring label for
+ * the scene graph, not a display source).
+ *
+ * Called at boot and on every `onTruckChange`, so a garage pick repaints the title immediately.
+ */
+function applyTruckText(): void {
+  const el = document.getElementById('titleTruck');
+  if (el) el.textContent = selectedTruckName();
+}
+
 /** First line of an error, for the failure note stored across the fall-back reload. */
 function firstLine(e: unknown): string {
   const raw = e && (e as any).stack ? String((e as any).stack) : String(e);
@@ -881,6 +897,8 @@ vec3 mjFinite3( vec3 c ) {
   // at the top of the boot for the on-screen name; awaiting the same promise costs nothing.
   const track = await trackPromise;
   applyTrackText(trackDisplayName(track, trackId));
+  // the HUD title's truck name comes from the SELECTED truck def, not the hard-coded markup
+  applyTruckText();
   // meta.json is a plain fetch: nothing in the loading manager reports it, so the beat is ours.
   bootStage(`track ${trackId} meta in`);
   // `deferWrecks`: the crush wrecks are still registered by hand below (their models are the
@@ -1049,7 +1067,7 @@ vec3 mjFinite3( vec3 c ) {
     return lightRig;
   }
 
-  progress(72, 'rolling out Son-uva Digger…');
+  progress(72, `rolling out ${selectedTruckName()}…`);
   // The truck is built on the flat top of the central platform (arena.spawn), the same spot
   // resetTruck() returns it to; the hard-coded (0, -14) fallback in truck.ts sat on the south
   // approach slope, where the rear axle hangs down the grade and the truck rolls away on its own.
@@ -2129,6 +2147,8 @@ vec3 mjFinite3( vec3 c ) {
   race.onNetFinish = (time: number | null) => { netplay.onLocalRaceFinish(time); };
   // a garage pick re-announces my truck id: the peer's ghost re-dresses without waiting for a beacon
   onTruckChange((id) => { try { netplay.truckChanged(id); } catch { /* never break a pick */ } });
+  // a garage pick (or a career override) repaints the HUD title's truck name immediately
+  onTruckChange(() => { applyTruckText(); });
   { // the menu's MULTIPLAYER button opens the lobby
     const b = document.getElementById('multiBtn');
     if (b) b.addEventListener('click', () => { netplay.open(); });
@@ -2533,6 +2553,7 @@ vec3 mjFinite3( vec3 c ) {
         onTruckChange(() => {
           applyTuningToTruck();
           if (game.phase === 'menu') resetTruck();
+          applyTruckText();     // the HUD title follows the pick, however it was made
         });
       } catch (e) {
         console.warn('[trucks] onTruckChange failed', e);
