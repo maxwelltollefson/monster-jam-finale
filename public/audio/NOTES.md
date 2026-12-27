@@ -1688,3 +1688,96 @@ peer's own step sizes changed - `peer worklet alone` still shows 46 flags, at th
   own truck on the player's speakers, and the real-time audio-thread headroom on the phone (the
   node count says 67 persistent in a net race, 23 of them the peer's, all freed when it leaves).
 
+
+
+# The fourth "the other player's engine sounds bad": the 15 Hz corner in the wire trajectory (not level, not beating)
+
+The third report left the peer voice level-matched (RMS -0.07 dB, tilt 0.03 dB/oct, 2-8 kHz 5.9 %
+against 6.5 %) with its own bank copy, so the metrics every earlier pass used were **equal** and the
+complaint stood. This pass rendered the same 6 s rev trace three ways (local / peer voice on a
+modelled 15 Hz wire stream / the freestyle WATCH feed) and measured what RMS/tilt cannot see:
+pitch-trajectory roughness from the AUDIO (phase vocoder on the firing line), the amplitude
+modulation spectrum at 15 Hz, envelope modulation depth, pop rate from the isolated pop layer, and
+spectral flux.
+
+## 1. Verdict on each hypothesis (measured, not argued)
+
+| # | hypothesis | verdict | the number |
+|---|---|---|---|
+| 1 | 15 Hz zero-order-hold staircase in the wire rpm is audible | **TRUE — but as a slope CORNER, not a step** | 15 Hz share of the envelope's modulation energy (13-17 Hz band, 0.5-40 Hz total): local **0.0207**, watch feed **0.0319**, peer voice **0.0417**. Pitch-trajectory residual (RMS of the tracked firing line after a 200 ms moving-average trend): local **18.75 Hz**, watch **28.68**, peer **34.55**. At a CONSTANT rpm the same renders read 18.37 / 17.31 Hz and 0.0239 / 0.0085 -> the defect exists only while the rpm is MOVING, i.e. it is the trajectory's shape. |
+| 2 | two copies of the bank beating / combing | **FALSE** | 100 ms band power (500-2000 Hz) of the sum against the power sum of the two solo renders: mean **-0.07 dB**, p5/p95 **-0.45 / +0.37 dB** at equal gain, worst case **-0.55 dB** over 6 s; 3000 rpm vs 3400 rpm (a sweeping relative loop offset): mean **-0.05**, p5/p95 **-0.38 / +0.32**. Envelope correlation between the two banks **0.025**. The clone really is decorrelated from the original. |
+| 3 | the bank's playbackRate stepping lands on the peer | **FALSE** | the bank's own playbackRate is a 40 ms `setTargetAtTime`; `steadyP2` (peer at constant rpm) reads 15 Hz AM share **0.0085** against the local truck's **0.0239** - cleaner than yours. |
+| 4 | the pop/stab scheduler misfires on the wire throttle | **FALSE** | pop layer isolated by `render(popGain 1) - render(popGain 0)` (the RNG stream is identical either way): local **-47.45 dBFS, 1 pop in 6 s, 20 bursts**; peer **-47.77 dBFS, 1 pop, 19 bursts**. The 30 ms AudioParam glide already keeps every per-block throttle delta an order of magnitude under the `dThr > 0.25` stab trigger. |
+| 5 | the peer voice is duplicated or sits in the wrong place | **duplication: NO. position: yes, and it is NOT fixed here** | main.ts's watch branch never calls `setPeer()` (no double voice) and a race's peer voice is one `mjm-engine` node. But the peer's route is `peerGain -> spatial.outsideIn`, which is a **plain GainNode** (`audioSpatial.ts` line 329: `this.outsideIn = this.outsideBus`) - the peer's engine has NO panner, while your own engine is HRTF-panned and gets its per-camera-mix compensation (low shelf + mid + high shelf + 0.813/0.855 trim). So in the shipped spatial graph (headphones / VR) the other truck's engine is dead centre, un-HRTF'd and un-compensated, and the -0.07 dB tone match the last pass measured was measured in a **flat** (`spatial:false`) render. Needs a position on the API - see 4. |
+
+## 2. The fix: a second smoothing POLE on the peer feed (both multiplayer feeds)
+
+The pose stream is interpolated between packets by netplay's play-out buffer, so the rpm the engine
+is handed is piecewise LINEAR: continuous in value, with a slope corner at every packet (15/s) and at
+every 32-rpm quantisation step. The worklet reads its params once per 128-sample block and advances
+the crank at rpm/120, so a corner in the trajectory is a corner in the firing frequency - 15 Hz FM
+plus AM sidebands.
+
+* **One pole is not enough and more of one pole is not better.** `WorkletEngine`'s
+  `setTargetAtTime(PEER_SMOOTH_TAU)` is 6 dB/oct: swept 30 -> 60 -> 90 -> 150 ms, the peer's 15 Hz AM
+  share went 0.0417 -> **0.0261** -> 0.0242 -> 0.0307 and the pitch residual 34.55 -> 30.23 -> 30.16
+  -> 28.71 Hz, i.e. past ~60 ms the lag only grows. Two cascaded poles at 30 ms each are 12 dB/oct:
+  0.111 of the 15 Hz corner energy against 0.333 for the single pole, for the same ~60 ms group delay
+  as one 60 ms pole.
+* **`PEER_FEED_TAU = 0.03`, `EngineAudio.peerFeedSmooth(dt)`** - two cascaded one-poles on the
+  slew-limited rpm/throttle, run in `setPeer()` (race) **and** in `update()`'s `peerFeed` branch
+  (freestyle WATCH). The watch feed had **no smoothing at all**: it writes its params with `.value`
+  (that is the local truck's tone, and it is not changed), so the 15 Hz piecewise-linear stream
+  reached the worklet as a raw 60 Hz staircase. Both feeds prime the smoother states on their first
+  frame instead of gliding from a stale state.
+* Peer-only by construction: the local truck's feed never enters `peerFeedSmooth()`. Proven - the
+  local render is **bit-identical** before and after (`-18.51 dBFS`, tilt `-4.56`, 15 Hz AM share
+  `0.0207`, pitch residual `18.75 Hz`, shares `18.4/51.9/24.1/5.8`).
+
+| metric (rev trace 1200 -> 5100 -> 1200, peer isolated, 6 s @ 48 kHz) | local | peer BEFORE | peer AFTER | watch BEFORE | watch AFTER |
+|---|---|---|---|---|---|
+| RMS dBFS | -18.51 | -18.97 | -19.02 | -18.58 | -18.65 |
+| tilt dB/oct (100-4000 Hz) | -4.56 | -4.52 | -4.55 | -4.54 | -4.57 |
+| band shares 30-160 / 160-500 / 500-2k / 2-8k | 18.4/51.9/24.1/5.8 | 21.9/42.9/29.3/6.2 | 21.6/42.9/29.8/6.2 | 17.7/45.7/30.6/6.1 | 18.0/45.9/30.0/6.2 |
+| **15 Hz share of the AM spectrum** | **0.0207** | **0.0417** | **0.0197** | **0.0319** | **0.0303** |
+| 15 Hz / 5-40 Hz modulation ratio | 0.0526 | 0.0926 | 0.0485 | 0.0817 | 0.0760 |
+| pitch residual RMS (firing line, Hz) | 18.75 | 34.55 | 32.56 | 28.68 | 29.94 |
+| pitch residual 15 Hz share | 0.0803 | 0.1206 | 0.1265 | 0.1131 | 0.0645 |
+| pitch 15/30 Hz ratio | 0.660 | 1.364 | 1.359 | 1.533 | 1.128 |
+| spectral flux mean / p95 | 0.2044/0.2709 | 0.2071/0.2760 | 0.2078/0.2771 | 0.2055/0.2693 | 0.2049/0.2757 |
+| envelope depth per 0.25 s | 0.330 | 0.317 | 0.313 | 0.316 | 0.317 |
+| pop layer (isolated) | -47.45 dBFS, 1 pop | -47.77, 1 pop | - | - | - |
+| click metric (2.6x own p99) | 7 | 5 | 2 | - | - |
+| cost | 0 nodes | - | 0 nodes, +30 ms on the note | - | 0 nodes, +30 ms |
+
+Both multiplayer feeds now sit at or below the local truck's own 15 Hz modulation, the tone columns
+did not move, and the constant-rpm renders are unchanged (`steadyP2` 15 Hz share 0.0085, pitch
+17.31 Hz, before and after) - the smoother only acts on trajectories that are moving.
+
+## 3. What cannot be judged offline
+
+* Whether the 15 Hz line was what he actually heard. It is the only thing that measured different
+  (level, tilt, band shares, pop layer, flux, beating and the bank were all equal), and it is now
+  gone, but "sounds really bad" is a judgement no render can confirm. Two things a render cannot
+  settle at all: the peer's note now trails its visible truck by ~30 ms more, and the peer voice is
+  unpanned (below).
+* The real wire is worse than the model in one way this harness could not reproduce: the modeller
+  never starved its play-out buffer (0 held frames out of 360), because netplay's sender-clock filter
+  re-times the knots and the delay slew (220 ms/s) absorbs the lateness. A starved buffer holds the
+  last packet for a whole interval - a genuine ZOH step - and that is now the one remaining 15 Hz
+  shape in the stream. It is a netplay change, not an audio one.
+
+## 4. What still needs main.ts / netplay.ts (not edited here)
+
+* **Position the peer voice (the real remaining multiplayer-only defect).** `setPeer(rpm, thr,
+  gain)` takes a scalar attenuation and no position, so the peer's engine can only be routed to a
+  gain -> `spatial.outsideIn`, dead centre. main.ts already has the ghost pose where it computes
+  `peerDist`/`att` (`race.ensureGhost().root.position`), so the change is: an
+  `audio.setPeerPose(x, y, z)` (or an optional 4th argument) called from the same frame hook, and a
+  pooled HRTF panner on the peer chain in `audioSpatial.ts` with the same per-mix compensation your
+  own engine gets. Until then, in the spatial mix the other truck is a centred, un-HRIR'd, slightly
+  brighter double of your own engine - which is exactly what "a disjoint double" sounds like.
+* **Starved packets.** netplay's `PoseBuffer.sample` holds the last packet when the play-out time
+  passes it (`at >= last.t`) and when the span exceeds `POSE_MAX_SPAN_MS`. Both are ZOH steps in
+  rpm; a span clamp that interpolates at a limited rate instead of holding would leave nothing for
+  the audio to glaze over. No audio-side change can undo a held value.

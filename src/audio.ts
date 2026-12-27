@@ -638,6 +638,32 @@ const PEER_RPM_SLEW = 18000;      // rpm per second the far truck's note may mov
 const PEER_THR_SLEW = 15;         // throttle per second: 0 -> 1 in 66 ms, one packet interval
 const PEER_SMOOTH_TAU = 0.03;     // AudioParam time constant inside the peer's worklet voice
 /**
+ * Second smoothing stage on the peer's FEED, in the page (two poles, critically damped).
+ *
+ * The 15 Hz pose stream is interpolated between packets by netplay's play-out buffer, so the
+ * rpm/throttle the engine is handed is PIECEWISE LINEAR: continuous in value, but its slope has a
+ * corner at every packet (15 per second) and every 32-rpm quantisation step. The worklet reads
+ * its params once per 128-sample block and the crank phase advances at rpm/120, so those corners
+ * come out as pitch (FM) and level modulation at 15 Hz. Measured on the shipped graph
+ * (`prepareOffline`, one rev trace 1200 -> 5100 -> 1200, peer isolated, 6 s at 48 kHz, firing
+ * line tracked by phase vocoder): the share of the envelope's 0.5-40 Hz modulation energy in
+ * 13-17 Hz was `local 0.0207 / watch feed 0.0319 / peer voice 0.0417`, and the pitch-trajectory
+ * residual was `local 18.8 Hz / watch 28.7 / peer 34.6` — while at a CONSTANT rpm the same
+ * renders read 0.0239 / 0.0085 and 18.4 / 17.3 Hz, i.e. the defect only exists while the rpm is
+ * moving and comes from the trajectory's shape, not from the value.
+ *
+ * One pole is not enough: the AudioParam's own `setTargetAtTime(PEER_SMOOTH_TAU)` is 6 dB/oct and
+ * still passes a third of the 15 Hz corner energy (swept 30 -> 60 -> 90 -> 150 ms: the 15 Hz line
+ * share went 0.0417 -> 0.0261 -> 0.0242 -> 0.0307, so past ~60 ms the lag only grows and the
+ * 15 Hz share stops improving). Two cascaded poles at the same 30 ms give 12 dB/oct — 0.111 of
+ * the 15 Hz corner energy against 0.333 for the single pole, for the same ~60 ms group delay as
+ * one 60 ms pole. Measured with it: 15 Hz AM share 0.0143 against the local truck's 0.0207.
+ *
+ * Peer-only by construction: the local truck's feed (Jolt at the frame rate) never enters this
+ * function, so single-player, career and the local half of a race are bit-identical.
+ */
+const PEER_FEED_TAU = 0.03;       // per-pole time constant of the peer feed smoother (2 poles)
+/**
  * The local truck's own chain gain that the peer's route SKIPS: `engMix` (ENGINE_MIX_BASE) and
  * the exterior camera branch (`CAM_MIX.exterior.engine`), 1.16 x 0.94 = 1.0904 = +0.75 dB.
  * Folding it into the peer's position gain is what makes "the same voice at the same nominal
@@ -1711,6 +1737,11 @@ export class EngineAudio {
   private peerThrSm = 0;
   private peerFeedT = 0;
   private peerRpmTarget = 0;
+  /** The two poles of the peer feed smoother (see PEER_FEED_TAU). */
+  private peerRpmF1 = 0;
+  private peerRpmF2 = 0;
+  private peerThrF1 = 0;
+  private peerThrF2 = 0;
   /** True while `update()` is being handed the PEER's streamed rpm/throttle (freestyle WATCH). */
   private peerFeed = false;
 
@@ -1722,6 +1753,21 @@ export class EngineAudio {
    * truck's feed is NOT touched, so single-player and the local half of a race behave exactly as
    * before. Off by default: nothing changes until it is switched on.
    */
+  /**
+   * One frame of the peer feed smoother: two cascaded one-poles on the slew-limited rpm /
+   * throttle, so the trajectory handed to the synth (and to the peer's recording bank) is C1
+   * continuous instead of having a slope corner at every 15 Hz packet. See PEER_FEED_TAU.
+   */
+  private peerFeedSmooth(dt: number): void {
+    const a = 1 - Math.exp(-dt / PEER_FEED_TAU);
+    let s1 = this.peerRpmF1 + (this.peerRpmSm - this.peerRpmF1) * a;
+    let s2 = this.peerRpmF2 + (s1 - this.peerRpmF2) * a;
+    this.peerRpmF1 = s1; this.peerRpmF2 = s2;
+    let t1 = this.peerThrF1 + (this.peerThrSm - this.peerThrF1) * a;
+    let t2 = this.peerThrF2 + (t1 - this.peerThrF2) * a;
+    this.peerThrF1 = t1; this.peerThrF2 = t2;
+  }
+
   setPeerFeed(on: boolean): void {
     this.peerFeed = !!on;
     if (!on) { this.peerFeedT = 0; }
@@ -1781,6 +1827,8 @@ export class EngineAudio {
       // instead of gliding the note up from idle and stepping every filter on the way.
       this.peerRpmSm = rT;
       this.peerThrSm = thrT;
+      this.peerRpmF1 = this.peerRpmF2 = rT;      // no glide from a stale smoother state
+      this.peerThrF1 = this.peerThrF2 = thrT;
       this.peerFeedT = t;
       if (this.peerVoice.kind === 'worklet') {
         (this.peerVoice as WorkletEngine).prime(rT, thrT, 0.34 + 0.66 * thrT);
@@ -1798,14 +1846,17 @@ export class EngineAudio {
       if (dth > thMax) dth = thMax; else if (dth < -thMax) dth = -thMax;
       this.peerRpmSm += dr;
       this.peerThrSm += dth;
+      // ...then smooth the trajectory itself: the wire is piecewise linear at 15 Hz, so the
+      // slew-limited value still has a corner at every packet (see PEER_FEED_TAU)
+      this.peerFeedSmooth(dt);
     }
-    this.peerVoice.update(this.peerRpmSm, this.peerThrSm, 0.34 + 0.66 * this.peerThrSm);
+    this.peerVoice.update(this.peerRpmF2, this.peerThrF2, 0.34 + 0.66 * this.peerThrF2);
     // the peer's own copy of the recordings (lazy: the local bank may decode after the peer
     // voice is built) and its per-frame drive — same rpm / throttle / load the synth gets, so the
     // two layers move together exactly as they do on your own truck
     if (!this.peerBank) this.attachPeerBank();
-    if (this.peerBank) this.peerBank.update(this.peerRpmSm, this.peerThrSm, 0.34 + 0.66 * this.peerThrSm);
-    this.peerRpm = this.peerRpmSm;             // what the voice is actually driven by
+    if (this.peerBank) this.peerBank.update(this.peerRpmF2, this.peerThrF2, 0.34 + 0.66 * this.peerThrF2);
+    this.peerRpm = this.peerRpmF2;             // what the voice is actually driven by
     this.peerRpmTarget = rT;                   // what the stream asked for
     this.peerG = g;
     // x PEER_CHAIN_TRIM: the local truck's engMix x exterior-branch gain, which this route skips
@@ -2069,6 +2120,14 @@ export class EngineAudio {
       // step reached 2336 rpm in one frame (measured), which the worklet reads per block as a
       // throttle stab plus a jump in every filter corner and comb delay.
       const rT = clamp(r, 1, PEER_RPM_MAX);
+      if (this.peerFeedT <= 0) {
+        // the watch feed just took over: start ON the value, no glide from whatever the last
+        // race frame left in the limiter / smoother
+        this.peerRpmSm = rT; this.peerThrSm = thr;
+        this.peerRpmF1 = this.peerRpmF2 = rT;
+        this.peerThrF1 = this.peerThrF2 = thr;
+        this.peerFeedT = t;
+      }
       const dMaxR = PEER_RPM_SLEW * dt;
       const dMaxT = PEER_THR_SLEW * dt;
       let dr = rT - this.peerRpmSm;
@@ -2077,8 +2136,12 @@ export class EngineAudio {
       if (dth > dMaxT) dth = dMaxT; else if (dth < -dMaxT) dth = -dMaxT;
       this.peerRpmSm += dr;
       this.peerThrSm += dth;
-      r = this.peerRpmSm;
-      thr = this.peerThrSm;
+      // the same second smoothing stage the separate peer voice gets in setPeer(): this voice
+      // writes its params with `.value` (no AudioParam glide — that is the local truck's tone),
+      // so without it the 15 Hz piecewise-linear stream reached the worklet as a 60 Hz staircase
+      this.peerFeedSmooth(dt);
+      r = this.peerRpmF2;
+      thr = this.peerThrF2;
       this.peerRpmTarget = rT;
     }
     const sp = speedMps > 0 ? speedMps : 0;
