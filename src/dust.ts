@@ -58,6 +58,12 @@ const FADE_IN = 0.08;
 const SIZE_BIRTH = 0.5;
 const SIZE_GROW = 1.45;
 
+// ---- donut / cyclone smoke ring (emitSpinRing) ----
+/** Yaw rate (rad/s) below which the ring stands down — the same bar the judges use for a spin. */
+const SPIN_YAW_MIN = 0.55;
+/** Radius (m) of the ring the four tyre corners cut: half the truck's track/wheelbase diagonal. */
+const SPIN_RING_R = 1.95;
+
 const VERT = /* glsl */ `
   attribute float aSize;
   attribute float aAlpha;
@@ -133,6 +139,8 @@ export class Dust {
   private vpHeight = DEFAULT_HEIGHT;
   private vpPixelRatio = 1;
   private lastPpm = -1;
+  /** Round-robin cursor over the four tyre corners for emitSpinRing (no allocation). */
+  private spinCorner = 0;
 
   constructor(scene: THREE.Scene, sprite: THREE.Texture) {
     this.pos = new Float32Array(MAX_PARTICLES * 3);
@@ -336,6 +344,60 @@ export class Dust {
         sa * out,
         (0.7 + 0.55 * s) * (0.8 + Math.random() * 0.65),
         (0.95 + 0.85 * s) * (0.8 + Math.random() * 0.5),
+      );
+    }
+    return this.live.length - before;
+  }
+
+  /**
+   * DONUT / CYCLONE SMOKE RING — the four tyres sweeping dirt as the truck pivots on the spot.
+   *
+   * Driven entirely by the physics the judges measure (the body's yaw rate and the tyre slip), no
+   * scripted animation: each call throws a puff off ONE of the four tyre corners — the corners are
+   * walked round-robin and placed from the body heading, so as the truck rotates the puffs trace
+   * the ring the tyres are actually cutting, and each puff leaves the tyre TANGENTIALLY (the way
+   * a sliding tyre throws dirt) with a little outward drift and almost no lift, which is what a
+   * donut's ground-hugging smoke skirt looks like.
+   *
+   * Perf: at most `budget` particles per call, nothing allocated, and the ring stands down when
+   * the pool is already 80 % full so a donut can never starve the landings and crush puffs that
+   * the frame budget is really there for. Call it once per physics step while the truck is
+   * spinning; it is a no-op (one compare) when it is not.
+   */
+  emitSpinRing(
+    cx: number, cy: number, cz: number, fx: number, fz: number,
+    yawRate: number, slip: number, speedMps: number, dt: number, budget = 2,
+  ): number {
+    const w = Math.abs(yawRate);
+    if (!(w > SPIN_YAW_MIN) || !(dt > 0)) { this.spinCorner = 0; return 0; }
+    if (this.live.length > this.cap * 0.8) return 0;      // leave the pool for landings / crushes
+    // the heading is the body's own forward; the ring radius is the tyre track of the truck
+    const head = Math.atan2(fx, fz);
+    const spinSign = yawRate >= 0 ? 1 : -1;
+    // how hard the tyres are throwing: the surface speed round the ring plus the measured slip
+    const jet = Math.min(6.5, w * SPIN_RING_R * 0.55 + Math.min(2, Math.max(0, slip)) * 1.2 + speedMps * 0.05);
+    if (!(jet > 0.4)) return 0;
+    const before = this.live.length;
+    // the tyre corners sit at +-45 deg off the heading on the ring
+    const CORNERS = 4;
+    for (let n = 0; n < budget; n++) {
+      const c = this.spinCorner;
+      this.spinCorner = (this.spinCorner + 1) % CORNERS;
+      const ang = head + (c % 2 === 0 ? 1 : -1) * Math.PI * 0.25 + (c < 2 ? 0 : Math.PI);
+      const rx = Math.sin(ang), rz = Math.cos(ang);          // outward radial, unit
+      const r = SPIN_RING_R * (0.86 + Math.random() * 0.28);
+      const tx = rz * spinSign, tz = -rx * spinSign;          // tangential, in the spin's sense
+      const out = jet * (0.25 + Math.random() * 0.35);
+      const tan = jet * (0.75 + Math.random() * 0.5);
+      this.emit(
+        cx + rx * r,
+        cy + Math.random() * 0.25,
+        cz + rz * r,
+        rx * out + tx * tan,
+        0.35 + Math.random() * 0.85 + jet * 0.06,             // ground-hugging: a donut is a skirt
+        rz * out + tz * tan,
+        (0.95 + Math.random() * 0.7) * (0.75 + Math.min(1, jet / 5) * 0.6),
+        (1.15 + Math.random() * 0.75) * (0.8 + Math.min(1, jet / 6) * 0.5),
       );
     }
     return this.live.length - before;

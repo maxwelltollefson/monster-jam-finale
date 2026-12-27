@@ -64,8 +64,21 @@ export const TH = {
   CLEAN_LAND_UP_Y: 0.85,                       // upright enough to "stick" a rotation
   // ---- flips (full 360 deg about a horizontal axis, integrated from the body) ----
   FLIP_MIN_AIR: 0.45,
-  /** Forgiveness on the integrated rotation: within ~6 deg of a full turn still counts. */
-  FLIP_TOL: 0.1,
+  /**
+   * Forgiveness on the integrated rotation: 0.35 rad = 20 deg. MEASURED: the air-pitch assist
+   * caps the body's pitch rate at 4.0 rad/s (main.ts AIR_PITCH_RATE_CAP) over the 1.4-1.8 s of
+   * air the Allegiant kicker gives, i.e. 320-412 deg — a real 360 that lands a few degrees short
+   * of the full turn was being thrown away (the old 0.1 rad needed 354.3 deg). 340 deg is still
+   * a backflip to any judge and still far past any wheelie (grounded) or nose-dive (< 90 deg).
+   */
+  FLIP_TOL: 0.35,
+  /**
+   * A rotation SPLIT by a brief touchdown (a tyre brushing the lip, a hop that lands and
+   * re-launches) is still one rotation: a partial airborne rotation of at least this much
+   * (0.9 rad = 52 deg) carries into the next flight if it starts inside FLIP_CARRY_WINDOW.
+   */
+  FLIP_CARRY_MIN: 0.9,
+  FLIP_CARRY_WINDOW: 0.6,
   // ---- wheelies ----
   WHEELIE_PITCH: 0.12, WHEELIE_SPEED: 2, WHEELIE_MIN: 1.5,
   SKY_WHEELIE_PITCH: 1.05, SKY_WHEELIE_MIN: 0.6,
@@ -102,7 +115,45 @@ export const TH = {
    */
   MOONWALK_UPRIGHT: 0.55,
   // ---- donuts / cyclones ----
-  DONUT_YAW: 1.0, DONUT_SPEED: 14, CYCLONE_SPEED: 9, DONUT_GAP: 0.5,
+  // WHAT THE SPORT SAYS (Monster Jam's own glossary): DONUT = "spinning a Monster Jam truck in
+  // circles in one spot"; CYCLONE = "similar to a Donut, but done at a higher speed" (the press
+  // kit's line is "a high-speed donut"). The Donut Competition is judged on "rotating the truck
+  // as many times and as quickly as possible", so the two things a judge watches are ROTATIONS
+  // and SPEED — which is exactly the pair below. A real truck does it on opposite lock (front
+  // full lock, rear steer the other way) with the throttle pinned: in this game that is the
+  // default input, because A/D drive the rear axle's own steer while A/D also steer the front
+  // (src/inputs.ts), which is the counter-steer.
+  //
+  // MEASURED on Allegiant, 120 Hz, the real input path (__MJ.press('w')+press('a') and
+  // stepAssisted), 4 s-12 s of held W+A from a standstill:
+  //   yaw rate   p50 1.66-2.07 rad/s, p90 2.3-2.5, peak 3.34   (a lane change / slow turn: < 0.5)
+  //   speed      p50 10.4-12.6 mph, p90 13.5-17.8, peak 19-21   (the truck SLIDES: total speed)
+  //   rotation   2.02 turns in 8 s, 3.6 turns in 12 s
+  // The old gate (|yaw| > 1.0 rad/s AND speed < 14 mph, 0.5 s gap) held only 12-49 % of a real
+  // donut, so a 12 s spin was needed before ONE rotation banked and the player's report was
+  // right; the same 14 mph ceiling also made a CYCLONE ("a donut at a higher speed")
+  // unreachable, because any genuinely fast spin reads 15-21 mph and the gate shut.
+  /** Yaw rate (rad/s) the truck has to pass before it is SPINNING and not cornering. */
+  DONUT_YAW: 0.55,
+  /** Total-speed ceiling (mph): above this it is a corner, not a spin. 26 leaves headroom over
+   *  the measured 19-21 mph peak of a real donut but stays under any honest cornering speed. */
+  DONUT_SPEED: 26,
+  /**
+   * Mean speed INSIDE the spin that makes it a cyclone rather than a donut (mph). MEASURED, the
+   * real input path on Allegiant: a sustained opposite-lock spin (W+A held) banks its turns at a
+   * mean of 15-17 mph and 1.7-1.8 rad/s, so 13 mph put EVERY donut in the cyclone bucket and the
+   * plain donut was unreachable. 18 mph sits just above what the truck settles into on its own
+   * (the 10 s spin's own p90 was 17.8) and the fanned spin peaks 19-21, so the cyclone is the
+   * same move DRIVEN HARDER — which is exactly the sport's own definition.
+   */
+  CYCLONE_SPEED: 18,
+  /** The other half of "as quickly as possible": a mean yaw rate of 2.4 rad/s or more is a
+   *  cyclone whatever the speed (the ordinary spin measured 1.7-1.8, its p90 2.3-2.5). */
+  CYCLONE_YAW: 2.4,
+  /** Seconds the spin may drop out (a bump, a bounce) and still be the same spin. */
+  DONUT_GAP: 0.75,
+  /** upY floor: a two-wheel wall ride or a rollover is not a donut. */
+  DONUT_UPRIGHT: 0.6,
   // ---- two wheels down on one side: wall ride ----
   TWO_WHEEL_MIN: 1.0, TWO_WHEEL_SPEED: 8,
   // ---- saves ----
@@ -406,11 +457,24 @@ interface AirSeg {
   peakY: number;
   pitchRot: number;      // signed rotation in the pitch plane (rad, + = nose-up = backflip)
   rollRot: number;       // rotation about the long axis (rad, absolute)
+  /** Seconds of AIR that went into `pitchRot` — a carried rotation brings its own time. */
+  rotT: number;
   speed0: number;
   valid: boolean;
 }
 
-interface SpinRun { angle: number; rot: number; speedSum: number; t: number; }
+interface SpinRun {
+  /** Rotation accumulated IN the run's own direction (rad, never negative). */
+  angle: number;
+  /** Full turns already banked. */
+  rot: number;
+  /** Sum of speedMph over the time inside the gate, and the seconds it was held. */
+  speedSum: number; t: number;
+  /** +1 / -1 — the direction the truck is spinning; a slalom cancels instead of adding. */
+  dir: number;
+  /** Sum of |yawRate| * dt over the run, for the mean rate in the detail string. */
+  yawSum: number;
+}
 interface HoldRun { t: number; done: boolean; }
 
 /**
@@ -440,6 +504,11 @@ export class RunTracker {
   private twoWheelDone = false;
   private spin: SpinRun | null = null;
   private spinGapT = 0;
+  /** Partial rotation carried across a brief touchdown (see TH.FLIP_CARRY_*). */
+  private flipCarry = 0;
+  private flipCarryAt = -99;
+  /** Last body attitude, so an air segment still open at the flag can be closed honestly. */
+  private lastPitch = 0; private lastUpY = 1;
   // saves
   private scareOn = false; private scareT = 0; private scarePeak = 1; private scareSpeed0 = 0;
   private scarePowerOut = false;
@@ -475,6 +544,8 @@ export class RunTracker {
     this.skyT = 0; this.skyDone = false;
     this.twoWheel = null; this.twoWheelDone = false;
     this.spin = null; this.spinGapT = 0;
+    this.flipCarry = 0; this.flipCarryAt = -99;
+    this.lastPitch = 0; this.lastUpY = 1;
     this.scareOn = false; this.scareT = 0; this.scarePeak = 1; this.scareSpeed0 = 0; this.scarePowerOut = false;
     this.dirHX = []; this.dirHZ = []; this.dirSampleAt = -99; this.dirT = -99;
     this.spotHit = {}; this.spotEvents = {}; this.spotCooked = {};
@@ -537,7 +608,21 @@ export class RunTracker {
    * teleport (`resetTruck`, `__MJ.place`, the under-terrain safety snap).
    */
   private discontinuity() {
+    // A teleport does not un-do what the truck already did. A rotation that had gone all the way
+    // round in the air BEFORE the teleport is a flip the judges saw (the rollover reset gate
+    // teleports a truck that is on its lid — which is exactly how a backflip that lands on the
+    // roof ends), so bank it instead of dropping it with the rest of the open state.
+    if (this.air) {
+      const seg = this.air;
+      const dur = this.stats.clockUsed - seg.t0;
+      const TAU = Math.PI * 2;
+      this.air = null;
+      if (seg.valid && dur >= TH.FLIP_MIN_AIR && Math.abs(seg.pitchRot) >= TAU - TH.FLIP_TOL) {
+        this.landAir(seg, this.px, this.pz, this.py, this.lastPitch, this.lastUpY, 0, dur);
+      }
+    }
     this.air = null;
+    this.flipCarry = 0; this.flipCarryAt = -99;
     this.wheelie = null; this.wheelieGapT = 0;
     this.stoppie = null;
     this.moonwalk = null;
@@ -569,6 +654,8 @@ export class RunTracker {
     const c0 = !!contact[0], c1 = !!contact[1], c2 = !!contact[2], c3 = !!contact[3];
     const grounded = !!snap.grounded || c0 || c1 || c2 || c3;
     const angSpeed = fin(snap.angSpeed ?? NaN, NaN);
+    // remembered so an air segment still open at the flag / at a teleport can be closed honestly
+    this.lastPitch = pitch; this.lastUpY = upY;
 
     // ---- travel, coverage, momentum ----
     const stepX = x - this.px, stepZ = z - this.pz;
@@ -619,14 +706,19 @@ export class RunTracker {
     if (airborne) {
       if (!this.air) {
         const ok = speedMph * 0.44704 >= TH.AIR_MIN_SPEED;
+        // a rotation split by a brief touchdown (a tyre brushing the lip) carries on into the
+        // next flight: the truck is still turning the same way, so it is the same rotation
+        const carry = t - this.flipCarryAt <= TH.FLIP_CARRY_WINDOW ? this.flipCarry : 0;
+        this.flipCarry = 0; this.flipCarryAt = -99;
         this.air = {
           t0: t, y0: y, x0: x, z0: z, peakY: y,
-          pitchRot: 0, rollRot: 0, speed0: speedMph, valid: ok,
+          pitchRot: carry, rollRot: 0, rotT: carry !== 0 ? 1 : 0, speed0: speedMph, valid: ok,
         };
       }
       const seg = this.air;
       seg.peakY = Math.max(seg.peakY, y);
       seg.pitchRot += dThP;
+      seg.rotT += dt;
       const usedPitch = Math.min(horiz, Math.abs(dThP) / dt);
       seg.rollRot += Math.max(0, horiz - usedPitch) * dt;
       if (speedMph > 2) {
@@ -758,26 +850,40 @@ export class RunTracker {
       this.twoWheel = null;
     }
 
-    // ---- donuts and cyclones ----
+    // ---- donuts and cyclones: the truck pivoting on its tyres in one spot ----
+    // A DONUT is "spinning the truck in circles in one spot" and a CYCLONE is "similar, but done
+    // at a higher speed" (Monster Jam's own glossary), so the gate is YAW RATE + SPEED and the
+    // ladder is TURNS. Everything is measured off the body: no scripted animation.
     s.maxYawRate = Math.max(s.maxYawRate, Math.abs(yawRate));
-    const spinning = Math.abs(yawRate) > TH.DONUT_YAW && speedMph < TH.DONUT_SPEED;
+    const yawMag = Math.abs(yawRate);
+    const spinning = grounded && yawMag > TH.DONUT_YAW && speedMph < TH.DONUT_SPEED && upY > TH.DONUT_UPRIGHT;
     if (spinning) {
-      if (!this.spin) this.spin = { angle: 0, rot: 0, speedSum: 0, t: 0 };
+      const dir = yawRate > 0 ? 1 : -1;
+      if (!this.spin) this.spin = { angle: 0, rot: 0, speedSum: 0, t: 0, dir, yawSum: 0 };
       const run = this.spin;
-      run.angle += Math.abs(yawRate) * dt;
+      if (run.dir === 0) run.dir = dir;
+      // SIGNED rotation: a left-right slalom, a quick-turn and a flick all cancel out; only a
+      // genuine 360 in one direction banks. (Integrating |yawRate| let a zig-zag add up to a
+      // donut, which is the one thing the old gate could be farmed with.)
+      const signed = dir === run.dir ? yawMag : -yawMag;
+      run.angle = Math.max(0, run.angle + signed * dt);
+      run.yawSum += yawMag * dt;
       run.speedSum += speedMph * dt;
       run.t += dt;
-      s.donuts += (Math.abs(yawRate) * dt) / (Math.PI * 2);
+      s.donuts = Math.max(0, s.donuts + (signed * dt) / (Math.PI * 2));
       if (s.donuts > 0.75) s.varietyMask |= TRICK_DONUT;
-      while (run.angle >= Math.PI * 2 * (run.rot + 1)) {
+      const TAU = Math.PI * 2;
+      while (run.angle >= TAU * (run.rot + 1)) {
         run.rot++;
         const meanSpeed = run.t > 0 ? run.speedSum / run.t : 0;
-        const cyc = meanSpeed >= TH.CYCLONE_SPEED;
+        const meanYaw = run.t > 0 ? run.yawSum / run.t : 0;
+        // Monster Jam's own split: the SAME move at a higher speed is the cyclone
+        const cyc = meanSpeed >= TH.CYCLONE_SPEED || meanYaw >= TH.CYCLONE_YAW;
         const n = run.rot;
         let id = cyc ? 'cyclone' : 'donut';
         if (n === 2) id = cyc ? 'double_cyclone' : 'double_donut';
         else if (n >= 3) id = cyc ? 'triple_cyclone' : 'triple_donut';
-        this.award(id, `${n} full rotation${n > 1 ? 's' : ''} at ${meanSpeed.toFixed(0)} mph, ${Math.abs(yawRate).toFixed(1)} rad/s`);
+        this.award(id, `${n} full rotation${n > 1 ? 's' : ''} at ${meanSpeed.toFixed(0)} mph, ${meanYaw.toFixed(1)} rad/s, ${run.t.toFixed(1)} s`);
       }
       this.spinGapT = 0;
     } else if (this.spin) {
@@ -903,7 +1009,8 @@ export class RunTracker {
     const TAU = Math.PI * 2;
     const tol = TH.FLIP_TOL;
     let flipped = false;
-    if (dur >= TH.FLIP_MIN_AIR) {
+    // rotT, not dur: a rotation carried across a brief touchdown brings its own air time with it
+    if (seg.rotT >= TH.FLIP_MIN_AIR) {
       const backs = Math.floor((seg.pitchRot + tol) / TAU);
       const fronts = Math.floor((-seg.pitchRot + tol) / TAU);
       if (backs >= 2) {
@@ -930,6 +1037,15 @@ export class RunTracker {
         flipped = true;
       }
       if (flipped) s.varietyMask |= TRICK_FLIP;
+    }
+    // A rotation that came up short is NOT thrown away: if the truck was genuinely turning in
+    // the air (>= 52 deg of it) the remainder carries into the next flight, so a flip split by a
+    // tyre brushing the lip — or by a hop that lands and re-launches — still banks as one flip.
+    if (!flipped && seg.rotT >= TH.FLIP_MIN_AIR) {
+      if (Math.abs(seg.pitchRot) >= TH.FLIP_CARRY_MIN) {
+        this.flipCarry = seg.pitchRot;
+        this.flipCarryAt = s.clockUsed;
+      }
     }
     if (flipped && upY > TH.CLEAN_LAND_UP_Y) {
       this.award('stuck_landing', `rotation landed on all four tyres (up ${(upY * 100).toFixed(0)}%)`);
@@ -979,6 +1095,15 @@ export class RunTracker {
   finish(upright: boolean, onClock: boolean) {
     const s = this.stats;
     s.endUpright = !!upright;
+    // A flight that is still OPEN at the flag is a flight the judges saw. landAir is only ever
+    // reached from a GROUNDED step, so a truck that rotated in the air and then came down on its
+    // lid — the classic backflip-into-a-rollover, and the way a backflip ends the run on the
+    // rollover rule — banked NOTHING however big the rotation was. Close it here.
+    if (this.air) {
+      const seg = this.air;
+      this.air = null;
+      this.landAir(seg, this.px, this.pz, this.py, this.lastPitch, this.lastUpY, 0, s.clockUsed - seg.t0);
+    }
     if (!onClock) return;
     if (s.clockUsed >= this.eventTime - 5) {
       this.award('full_time', `${s.clockUsed.toFixed(0)} s of the ${this.eventTime} s used`);

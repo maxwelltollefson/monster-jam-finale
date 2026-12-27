@@ -3246,6 +3246,16 @@ vec3 mjFinite3( vec3 c ) {
     }
 
     const snap = snapshot(tel);
+    // Donut / cyclone smoke ring: puffs leave the four tyre corners tangentially in the spin's
+    // sense, scaled by the measured yaw rate and slip (src/dust.ts emitSpinRing). Cheap: two
+    // puffs per step at most, and it stands down above 80 % of the pool so a spin can never
+    // starve the landing dust.
+    {
+      let sl = 0;
+      for (let i = 0; i < 4; i++) sl += tel.wheelSlip[i] ?? 0;
+      dust.emitSpinRing(_bp.x, Math.max(0.05, _bp.y - TRUCK.originHeight), _bp.z,
+        _fwd.x, _fwd.z, snap.yawRate, sl / 4, speedMps, dt);
+    }
     // landing thump
     if (prevAirborne && snap.grounded) {
       const s = Math.min(1, Math.abs(prevYVel) / 11);
