@@ -1378,6 +1378,51 @@ ROSTER = [
      "note": "The CRC pack's 1957 Chevy Nomad - the pack's own Beam-Monsters house livery on a 50s "
              "wagon shell the garage had no silhouette for. Three of its four registered paints "
              "have art; the other two are Avenger's own Nomad paints."},
+
+    # ---------------------------------------------------------------- THE CAREER PLAIN SHELLS
+    #
+    # NOT garage trucks: these four are the unpainted mid-grey shells a career run starts on
+    # (src/careerData.ts START_BODIES, mirrored by FALLBACK_TRUCKS in src/trucks.ts and
+    # src/garage.ts).  They are listed HERE, after the 49 ranked trucks, because the catalog pass
+    # prunes every row and every JPEG no ROSTER entry references - without these specs a
+    # `catalog` run (or any `<family>` run, which ends in a soft catalog pass) deleted all four
+    # rows and their skins, and the career's start bodies vanished until they were restored by
+    # hand.
+    #
+    # What makes them different from a pack truck, and what `blank` tells the writer:
+    #   * they have no pack livery, so no `key` and nothing to look up in the livery manifest -
+    #     their art is a generated flat mid-grey sheet that lives only in public/assets/tex/skins/
+    #     (publish_skins keeps that file, stamps its hash, and skips the fingerprint/dedupe pass);
+    #   * their `family` is named in the spec, because there is no livery record to carry it;
+    #   * `familyName` is the BODY class, not the family's label: the four families these bodies
+    #     belong to are shared with a named truck, so their label is that truck's name (Grave
+    #     Digger the Legend, Son-uva Digger, Lucas Oil Stabilizer, KnuckleHead) and calling a
+    #     plain grey shell that in the career UI would be a lie;
+    #   * NO `rank`.  build_catalog omits the field for them, so they sort after the ranked 49
+    #     and the garage list (which renders the catalog in order) never shows them as a truck to
+    #     buy - they are only reachable through the career / the debug override.
+    {"id": "blankpanel", "blank": True, "family": "ford", "familyName": "1951 Ford Panel Van",
+     "name": "Plain Panel Van (1951 Ford)", "driver": "",
+     "note": "A blank, unpainted independent shell: the 1951 Ford Panel Van body with a generated "
+             "flat mid-grey livery. Career-mode start body. Same shared GLB as Grave Digger the "
+             "Legend."},
+
+    {"id": "blankwillys", "blank": True, "family": "willys", "familyName": "1948 Willys Panel Van",
+     "name": "Plain Panel Van (1948 Willys)", "driver": "",
+     "note": "A blank, unpainted independent shell: the 1948 Willys Panel Van body with a "
+             "generated flat mid-grey livery. Career-mode start body. Same shared GLB as "
+             "Son-uva Digger."},
+
+    {"id": "blankpeterbilt", "blank": True, "family": "peterbilt", "familyName": "2022 Custom Peterbilt",
+     "name": "Plain Long-Nose (Peterbilt)", "driver": "",
+     "note": "A blank, unpainted independent shell: the 2022 Custom Peterbilt long-nose with a "
+             "generated flat mid-grey livery. Career-mode start body. Same shared GLB as the "
+             "Lucas Oil Stabilizer."},
+
+    {"id": "blankskull", "blank": True, "family": "knucklehead", "familyName": "2015 Custom Skull",
+     "name": "Plain Skull Shell", "driver": "",
+     "note": "A blank, unpainted independent shell: the 2015 Custom Skull body with a generated "
+             "flat mid-grey livery. Career-mode start body. Same shared GLB as KnuckleHead."},
 ]
 
 
@@ -2691,7 +2736,7 @@ def export_liveries():
     """
     import numpy as np
     os.makedirs(STAGE, exist_ok=True)
-    roster_keys = set(s["key"] for s in ROSTER)
+    roster_keys = set(s["key"] for s in ROSTER if s.get("key"))    # the career shells ship no pack livery
     livers = discover_liveries()
     print("[skins] %d candidate liveries in the pack" % len(livers))
     manifest = {"texSize": TEX_SIZE, "families": {}, "liveries": {}}
@@ -2820,6 +2865,24 @@ def publish_skins(manifest):
     rows, kept, dropped, missing = [], [], [], []
     closest = None                      # the nearest pair that BOTH survive (the dedupe margin)
     for spec in ROSTER:
+        if spec.get("blank"):
+            # THE CAREER PLAIN SHELLS: no pack livery to look up, no fingerprint, no dedupe.  The
+            # flat mid-grey sheet is already in SKIN_OUT (it is generated art, not a pack decode),
+            # so the row only has to name it and carry its bytes - which is what keeps the JPEG
+            # alive through the prune in build_catalog below.  A missing file is reported as
+            # missing and the row is NOT written (a catalog row pointing at no art is worse than
+            # a loud gap).
+            fam = FAMILY_BY_ID[spec["family"]]
+            mat = fam["mainMat"]
+            name = spec["id"] + ".jpg"
+            dst = os.path.join(SKIN_OUT, name)
+            if not os.path.isfile(dst):
+                missing.append("%s (%s)" % (spec["id"], mat))
+                continue
+            url = "assets/tex/skins/%s?v=%s" % (name, sha1_file(dst, 10))
+            rows.append({"spec": spec, "livery": None,
+                         "skinsByMaterial": {mat: url}, "bytesByMat": {mat: os.path.getsize(dst)}})
+            continue
         rec = livers.get(spec["key"])
         if rec is None:
             missing.append(spec["key"])
@@ -2878,7 +2941,9 @@ def build_catalog(soft=False):
     entries, skipped = [], []
     for row in rows:
         spec, rec = row["spec"], row["livery"]
-        fam = FAMILY_BY_ID[rec["family"]]
+        blank = bool(spec.get("blank"))
+        # A career shell has no livery record, so the spec itself names the body family.
+        fam = FAMILY_BY_ID[spec["family"] if blank else rec["family"]]
         glb = os.path.join(BODY_OUT, fam["id"], "body.glb")
         meta_path = os.path.join(BODY_OUT, fam["id"], "meta.json")
         if not os.path.isfile(glb):
@@ -2892,40 +2957,53 @@ def build_catalog(soft=False):
             glb_meta = json.load(open(meta_path, encoding="utf-8")).get("body", {})
         skins = row["skinsByMaterial"]
         main_url = skins.get(fam["mainMat"]) or next(iter(skins.values()), "")
-        main_mat = fam["mainMat"] if fam["mainMat"] in rec["materials"] \
-            else next(iter(rec["materials"]))
+        if blank:
+            main_mat = fam["mainMat"]
+        else:
+            main_mat = fam["mainMat"] if fam["mainMat"] in rec["materials"] \
+                else next(iter(rec["materials"]))
         ent = {
             "id": spec["id"],
             "name": spec["name"],
             "driver": spec.get("driver", ""),
-            # 1 = the most famous truck.  The rows are written in ROSTER order, which is this
-            # ranking, and the garage renders the catalog in order - the field makes that order
-            # explicit and lets a reader (or a probe) sort on it.
-            "rank": int(spec.get("rank") or (len(entries) + 1)),
+        }
+        # 1 = the most famous truck.  The rows are written in ROSTER order, which is this
+        # ranking, and the garage renders the catalog in order - the field makes that order
+        # explicit and lets a reader (or a probe) sort on it.
+        # THE CAREER SHELLS GET NO `rank` AT ALL: they are not part of the ranking, they sit
+        # after the 49 ranked rows in ROSTER order, and their absence from the garage list is
+        # what keeps the plain shells out of the truck picker (src/trucks.ts / src/garage.ts
+        # carry them in FALLBACK_TRUCKS instead, for the career and the debug override).
+        if not blank:
+            ent["rank"] = int(spec.get("rank") or (len(entries) + 1))
+        ent.update({
             # WHERE THE ENGINE SITS, from the family row ("engine": "front" on the two Willman
             # trucks).  Written for the families that have it and OMITTED for everything else, so
             # an existing row is byte-identical and the absent field means the mid-engine truck
             # (src/trucks.ts toDef whitelists it; src/garage.ts mirrors it).
             "family": fam["id"],
-            "familyName": fam["label"],
+            "familyName": spec["familyName"] if blank else fam["label"],
             "body": body_url,
             "bodyUrl": body_url,
             "bodyPath": body_path,
             "hash": rev,
-            "skin": os.path.basename(rec["materials"][main_mat]["src"]),
-            "skinId": rec["key"],
+        })
+        if not blank:       # a shell's art is generated, so there is no pack colour-map filename
+            ent["skin"] = os.path.basename(rec["materials"][main_mat]["src"])
+        ent.update({
+            "skinId": "BlankGrey" if blank else rec["key"],
             "skinMapUrl": main_url,
             "skinsByMaterial": skins,
             "lengthM": glb_meta.get("lengthM", TARGET_LEN),
             "tris": glb_meta.get("tris", 0),
             "bytes": os.path.getsize(glb),
             "skinBytes": sum(row["bytesByMat"].values()),
-        }
+        })
         if fam.get("engine"):
             ent["enginePlacement"] = fam["engine"]
         if spec.get("year"):
             ent["year"] = int(spec["year"])
-        if rec.get("presets") and rec["presets"][0] != rec["key"]:
+        if not blank and rec.get("presets") and rec["presets"][0] != rec["key"]:
             ent["preset"] = rec["presets"][0]
         if spec.get("note"):
             ent["note"] = spec["note"]
