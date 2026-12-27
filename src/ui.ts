@@ -813,7 +813,9 @@ export class Ui {
       const frac = clamp01(Number.isFinite(raw) ? raw / CHASSIS_TRAVEL_MAX_IN : 0);
       const bar = this.chBars[i];
       if (bar) {
-        bar.style.width = (frac * 100).toFixed(1) + '%';
+        // Painted full width and squeezed (composited) — a width write invalidates layout on
+        // every HUD tick. Same range as the old width: scaleX(0) empty, scaleX(1) fills the track.
+        bar.style.transform = 'scaleX(' + frac.toFixed(3) + ')';
         bar.style.background = travelColor(frac);
         bar.style.boxShadow = frac > 0.92 ? '0 0 8px rgba(255,59,48,.85)' : '';
       }

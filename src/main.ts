@@ -967,7 +967,10 @@ vec3 mjFinite3( vec3 c ) {
   let crowdTargets: THREE.InstancedMesh[] = (arena.crowdInstances ?? []).slice();
   try {
     const src: any = crowdTargets[0];
-    if (src && src.isInstancedMesh === true) {
+    // Only split when the arena gave us ONE unbucketed mesh (Allegiant). stadium.ts already builds
+    // imported tracks as one InstancedMesh per 45deg sector — splitting one of those added 7 more
+    // draws for nothing (15 meshes instead of 8, measured on a stadium track).
+    if (crowdTargets.length === 1 && src && src.isInstancedMesh === true) {
       const buckets = splitCrowdBuckets(src, 8);
       if (buckets.length > 1) {
         if (src.parent) src.parent.remove(src);

@@ -22,6 +22,8 @@ import * as THREE from 'three';
 const MAX_PARTICLES = 1400;
 /** Parked particles are shoved far below the arena so they clip instead of drawing. */
 const PARK_Y = -9999;
+/** Resolution of the remaining-life histogram setCap() uses to pick which puffs to retire. */
+const RETIRE_BUCKETS = 32;
 /** Reference height used until setViewport() tells us the real one. */
 const DEFAULT_HEIGHT = 1080;
 
@@ -125,6 +127,8 @@ export class Dust {
    * main.ts had to halve the update RATE instead (which it still does).
    */
   private cap = MAX_PARTICLES;
+  /** Scratch histogram for setCap(), allocated once with the pool so a cap change allocates nothing. */
+  private readonly retireHist = new Int32Array(RETIRE_BUCKETS);
 
   private vpHeight = DEFAULT_HEIGHT;
   private vpPixelRatio = 1;
@@ -206,22 +210,50 @@ export class Dust {
 
   /**
    * Set the live-particle ceiling (QualityManager.applyDust passes pool * dustFraction).
-   * Lowering it kills the oldest excess immediately rather than waiting for them to expire, so
+   * Lowering it retires the OLDEST excess immediately rather than waiting for them to expire, so
    * the saving starts on the frame the preset changes. Never raises above the pool.
    */
   setCap(n: number): void {
     const next = Math.max(0, Math.min(MAX_PARTICLES, Math.round(Number(n))));
     if (!Number.isFinite(next)) return;
     this.cap = next;
-    if (this.live.length > next) {
-      // the tail of `live` is the most recently spawned: drop from the end
-      while (this.live.length > next) {
-        const i = this.live.pop() as number;
+    const excess = this.live.length - next;
+    if (excess <= 0) return;
+    // Retire the oldest, never the newest. `live` is unordered (dead slots are swap-removed by
+    // update()), so age is read off the particle itself: the smallest remaining share of its own
+    // life IS the oldest. A particle 90 % through its life is already faded to almost nothing in
+    // the shader (alpha tails off with the life fraction), so dropping it is invisible, while
+    // dropping the newest would delete a fresh, fully opaque puff out of mid-air. One histogram
+    // pass finds the cutoff, a second removes exactly `excess` slots; the histogram is allocated
+    // with the pool, so this allocates nothing, and it only runs when a preset changes.
+    const hist = this.retireHist;
+    hist.fill(0);
+    for (let k = 0; k < this.live.length; k++) hist[this.retireBucket(this.live[k])]++;
+    let acc = 0;
+    let cut = 0;
+    while (cut < RETIRE_BUCKETS - 1 && acc + hist[cut] < excess) {
+      acc += hist[cut];
+      cut++;
+    }
+    let need = excess - acc;      // how many to take out of the cutoff bucket itself
+    let k = 0;
+    while (k < this.live.length) {
+      const i = this.live[k];
+      const b = this.retireBucket(i);
+      if (b < cut || (b === cut && need > 0)) {
+        if (b === cut) need--;
         this.park(i);
         this.free.push(i);
+        this.live[k] = this.live[this.live.length - 1];
+        this.live.pop();
+        continue;                 // re-examine the slot we just swapped in
       }
-      this.dirty = true;
+      k++;
     }
+    this.dirty = true;
+    // Upload the parked slots NOW: a retired puff must not be drawn one more frame, and main.ts
+    // only calls update() every other frame on the phone presets.
+    this.flush();
   }
 
   /**
@@ -391,6 +423,17 @@ export class Dust {
   }
 
   // ---------- internals ----------
+
+  /**
+   * Bucket of a live particle's REMAINING life: 0 = about to expire (the oldest, and the least
+   * visible — the shader has already faded it out), RETIRE_BUCKETS-1 = just spawned.
+   */
+  private retireBucket(i: number): number {
+    const l0 = this.life0[i];
+    const f = l0 > 0 ? this.life[i] / l0 : 0;
+    const b = (f * RETIRE_BUCKETS) | 0;
+    return b < 0 ? 0 : b >= RETIRE_BUCKETS ? RETIRE_BUCKETS - 1 : b;
+  }
 
   private park(i: number): void {
     const p3 = i * 3;

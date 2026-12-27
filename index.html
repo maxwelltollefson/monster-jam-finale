@@ -42,7 +42,13 @@
     font-variant-numeric: tabular-nums; font-size: 12px; line-height: 1.45; min-width: 172px; }
   #drive b { font-size: 22px; }
   .bar { height: 6px; border-radius: 4px; background: rgba(255,255,255,.13); overflow: hidden; margin: 3px 0 5px; }
-  .bar > i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg,#39d353,#d7ff3a 65%,#ff3b30); }
+  /* #rpmBar is painted full width and SQUEEZED with transform: scaleX() — a composited change, so
+     a HUD tick never invalidates layout (main.ts updateHud sets width 100% + transform-origin +
+     scaleX(k) on the first tick). Same pixels as the old width: k%: a width of k% drew the
+     gradient across k% of the track, scaleX(k) draws it across the whole track and compresses it
+     into the same k%. scaleX(0) is invisible (was width: 0%), scaleX(1) fills it (was 100%). */
+  .bar > i { display: block; height: 100%; width: 100%; transform: scaleX(0); transform-origin: left center;
+    background: linear-gradient(90deg,#39d353,#d7ff3a 65%,#ff3b30); }
   /* ---------- chassis / suspension telemetry ---------- */
   #chassis { top: calc(112px + var(--safe-t)); left: calc(14px + var(--safe-l)); min-width: 142px;
     padding: 7px 10px; font-variant-numeric: tabular-nums; font-size: 10px; line-height: 1.2; }
@@ -52,8 +58,12 @@
   .chDot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.16); }
   .chDot.on { background: #39d353; box-shadow: 0 0 7px rgba(57,211,83,.9); }
   .chBar { flex: 1 1 auto; height: 6px; border-radius: 4px; background: rgba(255,255,255,.13); overflow: hidden; }
-  .chBar > i { display: block; height: 100%; width: 0%; border-radius: 4px; background: #39d353;
-    transition: background .12s linear; }
+  /* #chBar0..3 paint full width and are SQUEEZED with transform: scaleX() — a composited change, so
+     src/ui.ts setChassis (bar.style.transform = scaleX(frac)) never invalidates layout. Same
+     visual range as the old width: k%: a width of k% drew across k% of the track, scaleX(k) draws
+     the full-width bar compressed into the same k%. scaleX(0) is empty, scaleX(1) fills it. */
+  .chBar > i { display: block; height: 100%; width: 100%; border-radius: 4px; background: #39d353;
+    transform: scaleX(0); transform-origin: left center; transition: background .12s linear; }
   #chassis .chFoot { display: flex; align-items: center; gap: 6px; margin-top: 5px; }
   #chArt { opacity: .8; white-space: nowrap; }
   .chFlags { margin-left: auto; display: inline-flex; gap: 4px; }
