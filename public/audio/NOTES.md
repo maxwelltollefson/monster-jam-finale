@@ -1,16 +1,14 @@
 # Engine audio: research, camera mixes, and what was measured
 
-> **REVERTED (player request):** the two band re-bakes below — the 55 ms wrap crossfade
-> (`ebb55af`) and the slow-gain leveller + de-boom EQ (`22eda07`) — are **out of the shipped
-> files.** The player preferred the original engine tone and clarified that his crackle report
-> was about the OTHER player's truck in multiplayer, so the shipped
-> `public/audio/samples/band-*.wav` + `bank.json` are the original recordings again and the
-> multiplayer-only fix is the peer slew limiter (`WorkletEngine smoothTau` +
-> `audio.setPeer()` / `setPeerFeed()`, commit `a03c3d6`). The measurements in the rebake
-> sections stay as the record of what was tried. Consequences, honestly: the loop seam click is
-> back in every mode, and the source clips are still lossy Freesound previews (nothing above
-> 3-5 kHz). A seam-only crossfade (measurably tone-neutral: band RMS 0.1600 -> 0.1600, peak
-> unchanged) is the one-command alternative if the click bothers him later.
+> **WHAT IS IN THE SHIPPED FILES NOW (third multiplayer report).** The slow-gain leveller +
+> de-boom EQ (`22eda07`) is still **REVERTED** — the player rejected the tone change. The
+> **seam-only** 55 ms equal-power wrap crossfade (`ebb55af`'s bake, nothing else) is back in
+> `band-low / band-mid / band-high / band-redline` as of this pass (`SAMPLE_REV` 4, `sw.js`
+> `VERSION` v6) because it is the one bake that was measured tone-neutral and it is the only
+> click the engine mix still had. `band-idle` is untouched (its loop point was already clean).
+> Read §"The third 'the other player's engine' report" at the END of this file for the per-path
+> click list, the attribution and the before/after numbers; the re-bake sections below stay as
+> the record of what was tried and reverted.
 
 
 This file is the working record for the **supercharger / engine level / camera-mode** pass on
@@ -1399,3 +1397,176 @@ headroom kept (the master knee ceiling is 0.97). Tone character unchanged by mea
 * **The beat/timbre at the band edges.** `RATE_MIN 0.72 / RATE_MAX 1.46` bends the recorded pitch up
   to +0.55 octave; more *recordings* (not more rate steps) is the only fix, because the bank's
   brightness swing with rate is a bandwidth problem, not an interpolation one (-32 dB worst case).
+
+---
+
+# The third "the other player's engine" report: the peer feed is clean, the loop seam is not
+
+Player, third time: *"The multiplayer audio for the engine is still not fixed. The other audio
+seems fine."* Two passes had already tried (the peer slew limiter, `a03c3d6`; and a band re-bake
+the player then had reverted, `88817ab`). This pass rendered **all three engine paths side by side
+before touching anything**, and the answer is in the table.
+
+## 1. Method
+
+Static probe page `public/audio/_probe.html` (`<base href="/">`, no Vite HMR client, deleted again
+after the pass), `EngineAudio.prepareOffline(ctx, { worklet: true, samples: true, spatial: false,
+crowdSamples: false, crowdBaseUrl: '/audio/__probe_none__/' })` on a 6 s `OfflineAudioContext`
+(48 kHz), world stems disconnected (`murmurGain / swellGain / hissGain / sprayGain / rumbleGain /
+windGain / transGain`), driven at 60 Hz through `ctx.suspend(t)` + `resume()`.
+
+* **Click = a single-sample step above 2.6x the signal's own local p99 step** (p99 per 250 ms
+  frame, taken as the max of the frame and its neighbours), flagged samples grouped at 6 ms, the
+  largest step in each group reported. Detection runs on the max of both channels.
+* **One ground-truth drive trace** (idle 1200 -> rev to 5100 -> high-rpm hold -> lift-off -> idle,
+  6 s) is used raw for the LOCAL voice and through a **wire model** for the peer/watch voices: 15
+  Hz packets, 32 rpm quantisation, 90-120 ms jittered arrival, every 7th packet 160 ms late,
+  zero-order-hold play-out at 60 Hz. The wire hands the voice **928 rpm in one frame** (the local
+  trace's worst frame is 79 rpm).
+* **Isolation renders** per path: `sampleBank.mute(true)` = worklet alone, `voice.mute(true)` =
+  bank alone, both = peer voice alone. Everything is seeded and bit-reproducible (the worklet-only
+  render is identical to 3 decimals before and after the fix).
+
+## 2. The click list, per path (before the fix)
+
+| path | clicks | times (s) | what they are |
+|---|---|---|---|
+| **local voice** (`update()` at 60 Hz, full graph) | 2 | 1.013, 4.603 | band-low's **own recorded** pops (the seams sit under this bar in the full mix - the synth's pops raise the local p99) |
+| ... worklet alone | 0 | - | - |
+| ... bank alone | 4 | 1.013, 1.972, 3.496, 4.603 | **1.972 and 3.496 = redline's loop seam** (loop-phase model matches them to 1 ms and 4 ms); 1.013 and 4.603 = band-low's recorded pops |
+| **peer voice** (`setPeer()`, wire stream, gain 0.55) | **0** | - | the slew limiter holds: **nothing clicks** |
+| ... at a 2.0x bar | 1 (r 2.29) | 3.914 | same rate as the local worklet voice's own 1 at 2.0x |
+| **watch feed** (`setPeerFeed(true)` + `update()`, wire) | 2 | 2.356, 4.656 | 2.356 = a worklet pop, 4.656 = a **bank loop seam** |
+| ... worklet alone | 1 | 2.356 | worklet pop |
+| ... bank alone | 4 | 1.243, 2.008, 3.532, 4.656 | loop seams + band-low's recorded pops |
+
+**Attribution, airtight** (band alone, steady rpm so the seam has to land on an exact multiple of
+the loop revolution; loop lengths `bank.json`: idle 1.7015, low 1.6985, mid 1.5999, high 1.4989,
+redline 1.4992 s):
+
+| render | clicks | times | verdict |
+|---|---|---|---|
+| bank @3030 (mid, rate 1.0, loop 1.600 s) | 3 | 1.603, 3.202, 4.802 = k x 1.600 | **seam** (r 4.15-4.31x local p99) |
+| bank @5200 (redline, rate 1.0, loop 1.499 s) | 4 | 1.502, 3.001, 4.500, 5.999 = k x 1.499 | **seam** (r 4.28-4.30) |
+| bank @1800 (low, rate 1.0, loop 1.699 s) | 9 | seam at 1.701, 3.4 **plus** 0.759, 1.572, 2.457, 3.27, 4.156, 4.969, 5.854 | 2 seams + 7 of the recording's own pops |
+| worklet alone @4200 WOT | 3 | 0.093, 1.224, 3.956 | the synth's designed pops (**not** the bank - they do not move when the loop length changes) |
+
+Loop phase in the drive trace was checked against the loop-phase model (rate = rpm/refRpm clamped
+to 0.72..1.46, accumulated per band, seam where the phase crosses an integer, weighted by the
+equal-power crossfade): the two clicks that vanish with the bake are redline's seam, the ones that
+stay are band-low's recorded pops.
+
+So on the shipped files: **the peer feed is not clicking** (the wire's 928 rpm/frame catch-up no
+longer reaches the worklet as a step), and the only click class left in the engine mix is the
+**hard loop seam** in the reverted band WAVs - which the player hears in every mode, including the
+freestyle WATCH path where the other device's truck *is* the bank-supplied engine voice.
+`band-low` also plays **two loud recorded pops per loop** (0.756 s and 1.569 s into the loop: 88 of
+88 sample steps > 0.1 within +-2 ms, 44 > 0.2, 5 ms frames at -11.7..-18.6 dBFS) - that is the
+open-header V8 recording's own crackle, not an edit point, and removing it would be a tone change.
+It stays.
+
+## 3. The fix: the seam-only wrap crossfade, and nothing else
+
+`public/audio/samples/band-{low,mid,high,redline}.wav` re-baked with the documented 55 ms
+equal-power wrap crossfade - **no leveller, no EQ, no re-normalise** (that bake is `22eda07`, still
+reverted):
+
+```
+N = round(0.055 * sr) = 2425 samples,  L = n - N
+y[i] = x[i]*sin(t) + x[i+L]*cos(t)   i < N,  t = (i+0.5)/N * pi/2
+y[i] = x[i]                          N <= i < L
+```
+
+The loop's last sample is then `x[L-1]` and its first `x[L]`: the wrap becomes **a pair of adjacent
+source samples**. `band-idle` untouched (wrap was already 0.23x its local p99). `bank.json`:
+`seconds` / `rms` / `peak` re-measured and `wrapFadeS: 0.055` recorded. `SAMPLE_REV` 3 -> **4**,
+`public/sw.js` `VERSION` v5 -> **v6** so a returning/offline player gets the new files.
+
+Seam measurement, before -> after (|x[0] - x[n-1]| against the buffer's own local p99):
+
+| band | wrap before | wrap after | wrap / local p99 before -> after | loop length |
+|---|---|---|---|---|
+| idle | 0.0197 | untouched | 0.23 -> 0.23 | 1.7015 s |
+| low | 0.3802 | **0.0101** | 2.19 -> **0.06** | 1.6985 -> 1.6435 s |
+| mid | 0.1571 | **0.0083** | 3.05 -> **0.16** | 1.5999 -> 1.5449 s |
+| high | 0.1141 | **0.0023** | 2.88 -> **0.06** | 1.4989 -> 1.4439 s |
+| redline | 0.2515 | **0.0655** | 3.16 -> **0.82** | 1.4992 -> 1.4442 s |
+
+redline's 0.82 is the loop point sitting in the loudest part of that recording: the wrap is
+literally two adjacent source samples there, i.e. as smooth as the recording itself (0.0655 against
+a local p99 of 0.0685-0.0720 at the join).
+
+**After the fix, same renders, same traces, same seeds:**
+
+| path | before | after |
+|---|---|---|
+| local voice, full graph | 2 (1.013, 4.603 - band-low's recorded pops) | 2 (1.013, 4.454 - the same class) |
+| ... worklet alone | 0 | 0 (identical numbers) |
+| ... bank alone | 4 | 3 (1.013, 4.454, 5.103) - band-low's recorded pops only |
+| **peer voice** (wire) | 0 | 0 |
+| **watch feed**, full graph | 2 (2.356 pop, 4.656 seam) | **0** |
+| ... worklet alone | 1 (pop) | 1 (same pop) |
+| ... bank alone | 4 | 2 (1.243, 4.668 - band-low's pops, r 2.6) |
+| bank @3030 (mid) | 3 seams | **0** |
+| bank @5200 (redline) | 4 seams | **0** |
+| bank @1800 (low) | 9 (2 seams + 7 recorded) | 7 (**0 seams** + 7 recorded) |
+| bank @4200 (high+redline) | - | **0** |
+
+## 4. Tone neutrality (per band, measured on the WAVs - no renders involved)
+
+| band | RMS dB | crest dB | tilt dB/oct | worst octave-share delta |
+|---|---|---|---|---|
+| idle | -20.54 -> -20.54 | 19.53 -> 19.53 | -4.83 -> -4.83 | 0.0 pt (untouched) |
+| low | -15.92 -> -15.92 | 13.16 -> 13.16 | -3.92 -> -3.88 | 0.4 pt |
+| mid | -15.92 -> -15.83 (+0.09) | 9.82 -> 9.45 | -5.69 -> -5.63 | 1.7 pt |
+| high | -15.92 -> -15.82 (+0.10) | 10.55 -> 10.45 | -5.84 -> -5.90 | 1.0 pt |
+| redline | -15.92 -> -15.98 (-0.06) | 14.05 -> 14.37 | -4.38 -> -4.35 | 0.6 pt |
+
+Band RMS 0.1600 -> 0.1600 / 0.1616 / 0.1618 / 0.1588, same as the reverted seam bake measured.
+Peak: low and high identical (0.728 / 0.539), mid 0.4958 -> 0.4795, redline 0.8062 -> 0.8304 (the
+blend of head and tail at one point in redline's 55 ms fade lands 0.26 dB higher).
+
+Rendered graph, drive trace, engine only, world stems off:
+
+| | RMS dBFS | peak | crest | tilt | bands 30-160 / 160-500 / 500-2k / 2k-8k |
+|---|---|---|---|---|---|
+| local, full, before | -18.30 | 0.8312 | 16.69 | -4.97 | 18.4 / 51.4 / 24.1 / 6.1 |
+| local, full, after | -18.42 | 0.7587 | 16.02 | -4.90 | 19.6 / 50.2 / 24.0 / 6.3 |
+| local, worklet alone (both) | -19.57 | 0.7581 | 17.16 | -4.88 | 22.4 / 53.7 / 19.4 / 4.5 |
+| watch, full, before | -18.36 | 0.8712 | 17.16 | -4.88 | 20.0 / 50.8 / 23.2 / 6.1 |
+| watch, full, after | -18.36 | 0.7919 | 16.34 | -4.85 | 20.5 / 50.8 / 22.4 / 6.2 |
+| peer (both) | -25.72 | 0.366 | 16.99 | -5.72 | 26.9 / 52.3 / 18.3 / 2.5 |
+
+The worklet layer is **bit-identical**; every movement is the deleted click transient (the mix peak
+was the seam) - -0.12 dB RMS, -0.8 dB peak, tilt +0.07, octave shares within 1.2 points. No level
+processing, no EQ, no re-normalise.
+
+## 5. Left open, deliberately
+
+* **The peer voice in a net RACE has no recording bank at all** (`buildPeerVoice` builds a second
+  `mjm-engine` node and sets `bodyGain = SAMPLE_BODY_TRIM` 0.70, the value that exists *because*
+  the recordings supply the body). Measured, wire-driven: -25.72 dBFS vs the local voice's -18.42,
+  tilt -5.72 vs -4.90, 2-8 kHz share 2.5 % vs 6.3 %. It is a **tone** gap (a synth-only ghost where
+  your own truck has the bank), not a click, and closing it means 10 more nodes (a second
+  `SampleBank` over the buffers already in memory) plus a new peer timbre - the player's call, not
+  this pass's. It is the remaining candidate for "the other player's truck sounds wrong".
+* **band-low's own recorded pops** (2 per loop revolution, 0.29 / 0.20 sample steps, 3.5-4.2x its
+  local p99): real exhaust crackle in the source recording, present at the same loop positions
+  before and after. Removing them is a tone change.
+* **Unhearable in a render:** real-time audio-thread underruns on the player's machine, and whether
+  removing a 1-per-1.6 s click is what he still hears. Everything above is an offline render.
+
+## 6. Traps
+
+* **A dev server another agent owns can vanish mid-pass** (8792 answered, then was gone two calls
+  later, and the harness page turned into a chrome error page - the symptom is
+  `Cannot read properties of undefined (reading 'render')`). Check the port before every batch and
+  run your own; Vite's `vite:command-lock` refuses a second dev server for the project unless you
+  pass `--bypass-lock`, and the lock it finds may be a stale one on a port nothing is listening on.
+* **A seam click is identified by MOVING with the loop length.** At steady rpm the seam lands on
+  exact multiples of `seconds / playbackRate`; the clicks that stay put when the loop gets 55 ms
+  shorter (a worklet pop at 1.224 s, band-low's recorded pops) are not the seam - isolate the voice
+  (`voice.mute(true)`) before attributing anything.
+* **The 2.6x-local-p99 bar hides a seam in the full mix** (the synth's pops raise the p99): the
+  bank-only render needed 4-9 flags while the full mix showed 2. Judge the layer and the mix.
+

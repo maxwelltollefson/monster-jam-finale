@@ -58,9 +58,11 @@ export const DEFAULT_BANDS: SampleBandSpec[] = [
  * Cache-bust revision for `public/audio/samples/` — bump it whenever a band WAV or `bank.json` is
  * re-baked. `bank.json` is fetched `force-cache` and the service worker answers a cached WAV
  * offline, so without a new URL a returning player keeps the OLD recordings: the same reason the
- * worklet URL carries `WORKLET_REV`. Rev 2 = the de-throbbed band loops (NOTES.md).
+ * worklet URL carries `WORKLET_REV`. Rev 2 = the de-throbbed band loops, rev 3 = the revert
+ * back to the original recordings, rev 4 = the SEAM-ONLY wrap crossfade (low/mid/high/redline;
+ * tone-neutral — no leveller, no EQ. See NOTES.md).
  */
-export const SAMPLE_REV = 3;
+export const SAMPLE_REV = 4;
 
 /** playbackRate is clamped here so a band never has to stretch far past the recorded pitch. */
 export const RATE_MIN = 0.72;
