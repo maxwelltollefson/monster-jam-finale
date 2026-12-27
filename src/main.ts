@@ -2729,6 +2729,10 @@ vec3 mjFinite3( vec3 c ) {
     o.pitch = Math.asin(Math.max(-1, Math.min(1, _fwd.y)));
     o.yawRate = av.GetX() * _up.x + av.GetY() * _up.y + av.GetZ() * _up.z;
     o.speedMph = tel.speedMph;
+    // the SIGNED forward speed (m/s): `speedMph` is an absolute value, so the judges cannot tell
+    // a nose-down stoppie rolling forward from the same attitude backing up — the moonwalk
+    // (src/judging.ts, TH.MOONWALK_*) is the one move that hangs on the sign of this number.
+    o.fwdMps = tel.fwdMps;
     o.yVel = lv.GetY();
     o.contact = tel.contact;
     o.wheelTravelIn = tel.suspIn;
@@ -4238,11 +4242,13 @@ vec3 mjFinite3( vec3 c ) {
       // hear IS theirs. The whole local engine — voice (worklet or native), recording bank, rev
       // limiter, exhaust pops, camera mix and the tyre/suspension world layer — is driven from
       // their streamed state. Nothing is double-voiced and no node is added.
+      audio.setPeerFeed(true);      // the peer's 15 Hz rpm feed is slew-limited, not replayed raw
       audio.update(pa.rpm, pa.throttle, pa.speedMps, true, pa.extra);
       audio.setDamage(pa.grind, pa.sputter);
       // the crowd and the PA react to THEIR credited moves and THEIR run clock
       audio.setRun('running', pa.run, pa.clockLeft, '');
     } else {
+      audio.setPeerFeed(false);     // our own engine is local and needs no peer-feed limiting
       audio.update(tel.rpm, game.phase === 'running' ? inputs.lastThrottle : 0, tel.speedMph * 0.44704, game.phase === 'running', tel);
       // NET RACE: our own engine keeps the mix and the peer is a second voice beside it, placed
       // by the ghost's distance from the camera (closer = louder, on top of 1/r-ish rolloff).
@@ -5684,7 +5690,7 @@ vec3 mjFinite3( vec3 c ) {
       return {
         pos: { x: p.x, y: p.y, z: p.z },
         fwd: { x: f.x, y: f.y, z: f.z },
-        speedMph: t.speedMph, rpm: t.rpm, gear: t.gear,
+        speedMph: t.speedMph, fwdMps: t.fwdMps, rpm: t.rpm, gear: t.gear,
         suspIn: t.suspIn, contact: t.contact, steerMode: truck.steerMode,
         timer: game.timer, airTime: game.stats.airTime, bestAir: game.stats.maxAir, camMode,
         fov: camera.fov, dust: dust.alive,

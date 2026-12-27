@@ -18,8 +18,9 @@
  * This module turns a physics trace into that model in three layers:
  *   1. RunTracker — a per-step state machine that recognises NAMED MOVES from the truck body
  *      (air time and rise, long jumps, full-rotation flips and barrel rolls integrated from the
- *      body orientation, wheelies / sky wheelies / slap wheelies / stoppies, donuts and cyclones,
- *      weighted obstacle crushes, saves, criss-crosses, wall rides, combos, the finish).
+ *      body orientation, wheelies / sky wheelies / slap wheelies / stoppies, moonwalks — the
+ *      reverse wheelie on the front tyres — donuts and cyclones, weighted obstacle crushes,
+ *      saves, criss-crosses, wall rides, combos, the finish).
  *   2. Criteria — six weighted sub-scores in 0..1 (Air, Variety, Difficulty, Use of Track, Saves,
  *      Finish) plus a cleanliness factor (dead time, time on the lid, rollover end).
  *   3. JudgeCards — three deterministic judge personas with their own weights, strictness and
@@ -70,6 +71,36 @@ export const TH = {
   SKY_WHEELIE_PITCH: 1.05, SKY_WHEELIE_MIN: 0.6,
   SLAP_MIN: 0.35, SLAP_WINDOW: 0.9, SLAP_MIN_NEW: 0.3, SLAP_COOLDOWN: 3.0,
   STOPPIE_PITCH: -0.12, STOPPIE_MIN: 0.6,
+  // ---- moonwalk: the REVERSE WHEELIE — balanced on the front tyres, nose down, backing up ----
+  // Monster Jam's own glossary defines it under STOPPIE ("the truck noses onto its front wheels,
+  // leaving the rear wheels in the air. Many drivers will put the truck in reverse and 'moonwalk'
+  // it") and Road & Track calls Ryan Anderson's Syracuse moonwalk "a slow-motion wheelie while
+  // driving in reverse". So the two things that make it a moonwalk and not a stoppie are: the
+  // FRONT tyres are the only wheels on the dirt with the nose genuinely down, and the truck is
+  // TRAVELLING BACKWARD (the signed forward speed, not |speedMph| — a brake-stop nose-dive reads
+  // the same absolute speed and is a stoppie).
+  /**
+   * Nose-down angle (rad) that counts: ~8.6 deg nosed over. Measured on the live sim: reversing
+   * STRAIGHT never gets past -0.093 rad (0.00 s held), while throwing the truck into a reverse
+   * turn and letting it stand up on the nose holds 0.30 s at -0.15..-0.28 — so the pitch bar
+   * alone separates the move from ordinary reversing.
+   */
+  MOONWALK_PITCH: -0.15,
+  /** Backward speed (m/s) it has to be travelling: 2 m/s ≈ 4.5 mph the wrong way. */
+  MOONWALK_REV: 2.0,
+  /**
+   * The balance has to be HELD this long before it banks — a bump through the nose is not a move.
+   * Measured: the best deliberate reverse-turn balance holds ~0.30 s; straight reversing holds 0.
+   */
+  MOONWALK_MIN: 0.25,
+  /** Held longer than this it pays a bonus (seconds of balance past MOONWALK_MIN -> points). */
+  MOONWALK_BONUS_PER_S: 60, MOONWALK_BONUS_MAX: 20,
+  /**
+   * Still a truck, not a nose-stand crash: the body's up-vector floor (0.55 ≈ 57 deg of pitch).
+   * Reversing fast into an obstacle digs the nose in and stands the truck on its bumper
+   * (upY ~ 0.05) — that is a wreck, and the SAVE rule owns it, so the moonwalk stands down.
+   */
+  MOONWALK_UPRIGHT: 0.55,
   // ---- donuts / cyclones ----
   DONUT_YAW: 1.0, DONUT_SPEED: 14, CYCLONE_SPEED: 9, DONUT_GAP: 0.5,
   // ---- two wheels down on one side: wall ride ----
@@ -152,6 +183,12 @@ export const MOVES: Record<string, MoveSpec> = {
   sky_wheelie:        { id: 'sky_wheelie',        name: 'Sky Wheelie',          family: 'wheelie',  pts: 18, tier: 1.2 },
   slap_wheelie:       { id: 'slap_wheelie',       name: 'Slap Wheelie',         family: 'wheelie',  pts: 11, tier: 1.1 },
   stoppie:            { id: 'stoppie',            name: 'Stoppie',              family: 'wheelie',  pts: 12, tier: 1.2 },
+  // THE MOONWALK — a reverse wheelie: nosed onto the front tyres and backing up. Real drivers
+  // call it one of the hardest technical moves there is (Cynthia Gauthier: "I will say the
+  // moonwalk is tough for me. That's the one you stay on your front wheels and you go in
+  // reverse"), so it is the top-paying non-rotation move in the table: above the backflip (55)
+  // and the front flip (60), under only the double backflip (95). Tier 1.9 = elite difficulty.
+  moonwalk:           { id: 'moonwalk',           name: 'Moonwalk',             family: 'wheelie',  pts: 70, tier: 1.9 },
   // ---- donuts / cyclones ----
   donut:              { id: 'donut',              name: 'Donut',                family: 'donut',    pts: 8,  tier: 0.7 },
   double_donut:       { id: 'double_donut',       name: 'Double Donut',         family: 'donut',    pts: 14, tier: 0.8 },
@@ -240,6 +277,12 @@ export interface JudgeSnapshot {
   pitch: number;
   yawRate: number;
   speedMph: number;
+  /**
+   * SIGNED speed along the truck's forward axis (m/s) — `TruckTelemetry.fwdMps`. `speedMph` is
+   * an absolute value, so it cannot tell a forward stoppie from a moonwalk; this can. Optional:
+   * a caller that does not pass it can never earn a moonwalk (no invented direction).
+   */
+  fwdMps?: number;
   yVel: number;
   contact: boolean[];
   grounded: boolean;
@@ -279,6 +322,7 @@ export interface RunStats {
   barrelRolls: number;
   skyWheelieTime: number;
   stoppieTime: number;
+  moonwalkTime: number;   // seconds balanced on the front tyres while reversing
   twoWheelTime: number;   // seconds riding on two tyres on one side
   crissCross: number;     // direction reversals
   quadrants: number;      // bitfield: 4 track quadrants visited
@@ -305,7 +349,7 @@ export function freshStats(): RunStats {
     donuts: 0, maxYawRate: 0, bigHits: 0, obstacleHits: 0, saves: 0, topSpeed: 0,
     distance: 0, varietyMask: 0, flipTime: 0,
     maxRise: 0, maxJump: 0, backflips: 0, frontFlips: 0, barrelRolls: 0,
-    skyWheelieTime: 0, stoppieTime: 0, twoWheelTime: 0, crissCross: 0,
+    skyWheelieTime: 0, stoppieTime: 0, moonwalkTime: 0, twoWheelTime: 0, crissCross: 0,
     quadrants: 0, cells: 0, obstacleKinds: 0, bigSaves: 0, combos: 0,
     deadTime: 0, timeMoving: 0,
     airSpeedSum: 0, airSpeedN: 0, hitSpeedSum: 0, hitSpeedN: 0,
@@ -390,6 +434,7 @@ export class RunTracker {
   private lastSlapAt = -99;
   private wheelieGapT = 0;
   private stoppie: HoldRun | null = null;
+  private moonwalk: HoldRun | null = null;
   private skyT = 0; private skyDone = false;
   private twoWheel: HoldRun | null = null;
   private twoWheelDone = false;
@@ -426,6 +471,7 @@ export class RunTracker {
     this.air = null;
     this.wheelie = null; this.wheelieDone = false; this.lastWheelieDrop = -99; this.lastSlapAt = -99; this.wheelieGapT = 0;
     this.stoppie = null;
+    this.moonwalk = null;
     this.skyT = 0; this.skyDone = false;
     this.twoWheel = null; this.twoWheelDone = false;
     this.spin = null; this.spinGapT = 0;
@@ -494,6 +540,7 @@ export class RunTracker {
     this.air = null;
     this.wheelie = null; this.wheelieGapT = 0;
     this.stoppie = null;
+    this.moonwalk = null;
     this.twoWheel = null;
     this.spin = null; this.spinGapT = 0;
     this.scareOn = false; this.scareT = 0; this.scarePeak = 1;
@@ -645,7 +692,12 @@ export class RunTracker {
     }
 
     // ---- stoppies: nose on the front tyres, rear in the air ----
-    const isStoppie = grounded && (c0 && c1) && !c2 && !c3 && pitch < TH.STOPPIE_PITCH && speedMph > 1;
+    // Signed forward speed (m/s): the ONLY field that can tell a nose-dive rolling forward (a
+    // stoppie) from the same attitude travelling backward (a moonwalk, below).
+    const fwdSigned = fin(snap.fwdMps ?? NaN, NaN);
+    const reversing = Number.isFinite(fwdSigned) && fwdSigned <= -TH.MOONWALK_REV;
+    const frontOnly = c0 && c1 && !c2 && !c3;
+    const isStoppie = grounded && frontOnly && pitch < TH.STOPPIE_PITCH && speedMph > 1 && !reversing;
     if (isStoppie) {
       s.stoppieTime += dt;
       if (!this.stoppie) this.stoppie = { t: 0, done: false };
@@ -656,6 +708,36 @@ export class RunTracker {
       }
     } else {
       this.stoppie = null;
+    }
+
+    // ---- moonwalks: THE REVERSE WHEELIE — nosed onto the FRONT tyres, backing up ----
+    // Monster Jam's own glossary files it under STOPPIE ("the truck noses onto its front wheels,
+    // leaving the rear wheels in the air. Many drivers will put the truck in reverse and
+    // 'moonwalk' it"); Road & Track on Ryan Anderson's Syracuse moonwalk: "a slow-motion wheelie
+    // while driving in reverse". Reverse thrust is what noses the truck over (ground force at the
+    // contact patch, behind and below the centre of mass), so the state is: the front tyres are
+    // the ONLY wheels on the dirt, the nose is past TH.MOONWALK_PITCH, the body is still a truck
+    // (upY >= TH.MOONWALK_UPRIGHT — a nose-stand wreck is a save, not a moonwalk) and the signed
+    // forward speed says the truck is going BACKWARD. Held for TH.MOONWALK_MIN it banks; held
+    // longer it pays a bonus, the way a long wheelie does. Driving forward in a nose-dive is the
+    // stoppie above (isStoppie stands down while reversing), so the two never double-count.
+    const isMoonwalk = grounded && frontOnly && reversing &&
+      pitch < TH.MOONWALK_PITCH && upY >= TH.MOONWALK_UPRIGHT;
+    if (isMoonwalk) {
+      s.moonwalkTime += dt;
+      if (!this.moonwalk) this.moonwalk = { t: 0, done: false };
+      const mw = this.moonwalk as any;
+      mw.t += dt;
+      mw.deep = mw.deep === undefined ? pitch : Math.min(mw.deep, pitch);
+      if (mw.t >= TH.MOONWALK_MIN && !this.moonwalk.done) {
+        this.moonwalk.done = true;
+        const extra = Math.min(TH.MOONWALK_BONUS_MAX, Math.max(0, mw.t - TH.MOONWALK_MIN) * TH.MOONWALK_BONUS_PER_S);
+        this.award('moonwalk',
+          `${mw.t.toFixed(1)} s balanced on the front tyres, backing up at ${(Math.abs(fwdSigned) * 2.23694).toFixed(0)} mph, nose ${(-mw.deep * 57.2958).toFixed(0)} deg down`,
+          Math.round(MOVES.moonwalk.pts + extra));
+      }
+    } else {
+      this.moonwalk = null;
     }
 
     // ---- two tyres down on one side: a two-wheel ride (wall ride / save) ----
