@@ -1,5 +1,18 @@
 # Engine audio: research, camera mixes, and what was measured
 
+> **REVERTED (player request):** the two band re-bakes below — the 55 ms wrap crossfade
+> (`ebb55af`) and the slow-gain leveller + de-boom EQ (`22eda07`) — are **out of the shipped
+> files.** The player preferred the original engine tone and clarified that his crackle report
+> was about the OTHER player's truck in multiplayer, so the shipped
+> `public/audio/samples/band-*.wav` + `bank.json` are the original recordings again and the
+> multiplayer-only fix is the peer slew limiter (`WorkletEngine smoothTau` +
+> `audio.setPeer()` / `setPeerFeed()`, commit `a03c3d6`). The measurements in the rebake
+> sections stay as the record of what was tried. Consequences, honestly: the loop seam click is
+> back in every mode, and the source clips are still lossy Freesound previews (nothing above
+> 3-5 kHz). A seam-only crossfade (measurably tone-neutral: band RMS 0.1600 -> 0.1600, peak
+> unchanged) is the one-command alternative if the click bothers him later.
+
+
 This file is the working record for the **supercharger / engine level / camera-mode** pass on
 `src/audio.ts`, `src/audioEngine.ts`, `src/audioSamples.ts` and `public/audio/engine-worklet.js`.
 `CREDITS.md` holds provenance and licences (recordings, models, prior art); this file holds the

@@ -60,7 +60,7 @@ export const DEFAULT_BANDS: SampleBandSpec[] = [
  * offline, so without a new URL a returning player keeps the OLD recordings: the same reason the
  * worklet URL carries `WORKLET_REV`. Rev 2 = the de-throbbed band loops (NOTES.md).
  */
-export const SAMPLE_REV = 2;
+export const SAMPLE_REV = 3;
 
 /** playbackRate is clamped here so a band never has to stretch far past the recorded pitch. */
 export const RATE_MIN = 0.72;
