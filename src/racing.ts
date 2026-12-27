@@ -38,6 +38,7 @@ import { Game } from './game';
 import { createRolloverAssist, RolloverAssistInstance, RolloverAssistState } from './rolloverAssist';
 import { AiDriver, AiTuning, AI_TUNING, Path2, buildPath, unrollPath, pointAt, projectOnPath, wrapPi, ratingPace } from './aiDriver';
 import { createRaceHud, RaceHudApi, BracketView, RaceHudView, BracketTruckView } from './raceHud';
+import { netRaceLane } from './netplay';
 import { createRaceGuidance, RaceGuidanceApi, GuidancePlane } from './raceGuidance';
 import {
   TruckDef, loadTruckCatalog, FALLBACK_TRUCKS, getSelectedTruckId, skinTargets,
@@ -1624,8 +1625,21 @@ export class Race {
   netPeerTime: number | null = null;
   /** The other device's progress along its lane (0..1), fed from its pose stream. */
   netPeerFrac = 0;
-  /** The peer's arc distance along lane 1 (m) — the projection hint for the next pose. */
+  /** The peer's arc distance along its own lane (m) — the projection hint for the next pose. */
   netPeerS = 0;
+  /**
+   * THE LANE THE LOCAL TRUCK DRIVES THIS HEAT. 0 everywhere except a NET RACE, where the device's
+   * role decides it (see netplay.netRaceLane): the HOST races lane 0 — the player's own grid slot
+   * — and the GUEST lane 1, the slot the AI starts from in a single-player heat. That is what puts
+   * the two humans on the TWO grid slots a normal race uses; both devices get the same answer for
+   * who is where because it is a pure function of the role, and the peer's ghost is drawn on the
+   * other lane (`mapPeerToLane1`), which is the lane the peer's own truck is really standing on.
+   */
+  private localLane: 0 | 1 = 0;
+  /** The lane index the local truck is judged on. */
+  private myLane(): number { return Math.min(this.localLane, Math.max(0, this.lanes.length - 1)); }
+  /** The lane index the OTHER truck is on (the bracket AI, or the peer in a net race). */
+  private oppLane(): number { return Math.min(1 - this.localLane, Math.max(0, this.lanes.length - 1)); }
   /** True once this heat's result has been reported to netplay (one report per round). */
   private netReported = false;
   /** netplay calls this with the local finish time, or null for a DNF / timeout. */
@@ -1776,6 +1790,7 @@ export class Race {
       return { ok: false, layout: null, error: String(e) };
     }
     this.lanes = buildLaneRuns(this.layout);
+    this.localLane = 0;                // a bracket heat is always the player's own lane
     this.buildGuidance();
     this.catalog = await this.loadCatalog();
     const distance = Math.max(10, this.layout.lapLength * Math.max(1, this.layout.laps));
@@ -1813,6 +1828,7 @@ export class Race {
     this.active = false;
     this.phase = 'idle';
     this.netMode = false;
+    this.localLane = 0;
     this.externalGhost = false;
     this.netStartAt = 0;
     this.parkAi();
@@ -1859,6 +1875,7 @@ export class Race {
     }
     this.layout = layout;
     this.lanes = buildLaneRuns(layout);
+    this.localLane = 0;                // a career heat is always the player's own lane
     this.buildGuidance();
     this.catalog = await this.loadCatalog();
     // the career engine owns the bracket: this heat has none of its own (see the header note)
@@ -1940,6 +1957,7 @@ export class Race {
    * its body is mounted by `mountOpponent`); `driverName` is the name on the HUD.
    */
   private async armHeat(opp: BracketTruck | null, label: string, roundName: string, driverName: string): Promise<void> {
+    this.localLane = 0;                // a bracket/career heat never leaves the player's own lane
     this.heatLabel = label;
     this.roundName = roundName;
     this.playerTime = null;
@@ -2613,10 +2631,12 @@ export class Race {
    * the truck drives straight through the gate. Hidden until a heat is live.
    */
   private buildGuidance(): void {
-    const lane0 = this.lanes[0];
+    // the ribbon, the chevrons and the gate panels are drawn on the lane the LOCAL truck drives:
+    // lane 0 in a bracket/career heat, and lane 1 for a net-race GUEST (see localLane)
+    const lane0 = this.lanes[this.myLane()] ?? this.lanes[0];
     const layout = this.layout;
     if (!lane0 || !layout) return;
-    const lane1 = this.lanes[Math.min(1, this.lanes.length - 1)];
+    const lane1 = this.lanes[this.oppLane()] ?? this.lanes[Math.min(1, this.lanes.length - 1)];
     const fin = lane0.finish;
     // Which way does the truck actually arrive at the line? A layout's shared finishLine
     // carries its own heading, and on World Finals 25 that heading (270 deg) points the panel's
@@ -2747,11 +2767,15 @@ export class Race {
 
   // ------------------------------------------------------------------ net race ---
   // NET RACE (src/netplay.ts): BOTH trucks are human, on their own device, on the same track.
-  // This side drives lane 0 exactly like a bracket heat (same grid, same guidance, same finish
-  // plane), the other device's truck is a GHOST drawn on lane 1 — no collision, no AI, no bracket.
-  // The host decides every round; this class only reports its own finish time.
+  // This side drives ITS OWN LANE exactly like a bracket heat (same grid slot, same guidance, same
+  // finish plane) and the other device's truck is a GHOST drawn on the other lane — no collision,
+  // no AI, no bracket. WHICH lane is this device's is netplay's `netRaceLane()`: the host takes
+  // lane 0 (the regular player spot) and the guest lane 1 (the spot the AI starts from), so the
+  // two humans start on the two DIFFERENT grid slots a single-player heat uses instead of both
+  // straddling the player's own slot. The host decides every round; this class only reports its
+  // own finish time.
 
-  /** Start (or restart) one net round: grid on lane 0, lights held until `startAt` (perf.now). */
+  /** Start (or restart) one net round: grid on THIS device's lane, lights held until `startAt` (perf.now). */
   async startNetHeat(opts: { round: number; peerName: string; startAt?: number }): Promise<{ ok: boolean; error?: string }> {
     const trackId = this.h.trackId;
     try {
@@ -2760,6 +2784,8 @@ export class Race {
       return { ok: false, error: String(e) };
     }
     this.lanes = buildLaneRuns(this.layout);
+    // the lane comes FIRST: buildGuidance() draws the ribbon / chevrons / gates on the local lane
+    this.localLane = netRaceLane();
     this.buildGuidance();
     this.bracket = null;
     this.active = true;
@@ -2780,16 +2806,29 @@ export class Race {
     this.goFlash = 0;
     this.bracketShown = true;          // never pop the bracket overlay in a net match
     this.aiInvertedT = 0;
+    // ---- WHO IS ON WHICH GRID SLOT: host = lane 0 (the regular player spot), guest = lane 1
+    // (the spot the AI starts from). Both devices derive it from the role, so both agree, and
+    // each side's own truck stands on one of the two slots a single-player heat's trucks use.
+    const mine = this.myLane(), theirs = this.oppLane();
     this.runners = [
-      newRunner(0, this.lanes[0].checkpoints.length),
-      newRunner(1, this.lanes[Math.min(1, this.lanes.length - 1)].checkpoints.length),
+      newRunner(mine, this.lanes[mine].checkpoints.length),
+      newRunner(theirs, this.lanes[theirs].checkpoints.length),
     ];
     this.ensureAi();
     this.parkAi();                     // the second truck is the ghost: no physics, no AI driver
     this.externalGhost = true;
-    const g0 = this.gridSlot(0);
-    this.gridSlots = [g0];
-    this.gridShift = [g0.s, g0.s];
+    // THE SAME TWO SLOTS A BRACKET HEAT USES (`gridSlotsForHeat`: both lanes at the same flat
+    // offset along them), one each — so a net race's grid IS the single-player grid, not each
+    // lane's own flat spot, which can differ by a metre along the lane.
+    const pair = this.gridSlotsForHeat();
+    const g0 = pair[mine] ?? this.gridSlot(mine);
+    // BOTH slots are recorded, indexed by lane: ours is where our truck stands, the other is the
+    // slot the peer's truck stands on (nothing here moves a body — the ghost is streamed).
+    this.gridSlots = [];
+    this.gridSlots[mine] = g0;
+    this.gridSlots[theirs] = pair[theirs] ?? this.gridSlot(theirs);
+    this.gridShift = [0, 0];
+    this.gridShift[mine] = g0.s;
     this.noteGridSlope([g0]);
     this.h.placePlayer(g0.x, g0.z, g0.headingDeg);
     this.runners[0].px = g0.x;
@@ -2815,6 +2854,7 @@ export class Race {
   stopNetHeat(): void {
     if (!this.netMode) return;
     this.netMode = false;
+    this.localLane = 0;
     this.externalGhost = false;
     this.netStartAt = 0;
     this.active = false;
@@ -2930,14 +2970,18 @@ export class Race {
     this.parkAi();
   }
 
-  /** Where a remote truck at (x,z) should be DRAWN: its slot on lane 1 (projected by arc length). */
+  /**
+   * Where a remote truck at (x,z) should be DRAWN: its slot on THE PEER'S LANE, projected by arc
+   * length. (Named for lane 1 because that is what the host's peer — the guest — drives; the guest
+   * projects the host's truck onto lane 0. See `localLane`.)
+   */
   mapPeerToLane1(x: number, z: number): { x: number; z: number } | null {
-    const lane = this.lanes[1] ?? this.lanes[0];
+    const lane = this.lanes[this.oppLane()] ?? this.lanes[0];
     if (!lane) return null;
     const s = projectOnPath(lane.path, x, z, this.netPeerS || lane.length / 2, lane.length + 10).s;
     const p = pointAt(lane.path, Math.max(0, Math.min(lane.length, s)));
     // ...and the peer's progress feeds the racing HUD's progress bar / gap (one projector, twice
-    // the use: the ghost's slot on lane 1 IS the peer's distance down the course)
+    // the use: the ghost's slot on its lane IS the peer's distance down the course)
     this.netPeerS = s;
     this.netPeerFrac = lane.length > 0 ? clamp(s / lane.length, 0, 1) : 0;
     return { x: p.x, z: p.z };
@@ -3750,7 +3794,8 @@ export class Race {
   view(): RaceHudView {
     const b = this.bracket;
     const pr = this.runners[0], ar = this.runners[1];
-    const l0 = this.lanes[0], l1 = this.lanes[Math.min(1, this.lanes.length - 1)];
+    const l0 = this.lanes[this.myLane()] ?? this.lanes[0];
+    const l1 = this.lanes[this.oppLane()] ?? this.lanes[Math.min(1, this.lanes.length - 1)];
     const oppSlot = b && !b.playerOut ? playerOpponentSlot(b, b.roundIdx) : -1;
     const oppName = oppSlot >= 0 ? (b?.trucks[oppSlot]?.name ?? 'Opponent') : 'Opponent';
     // gap in seconds. Before anyone finishes it is the distance between them over the leader's
@@ -3867,6 +3912,8 @@ export class Race {
         round: this.netRound, peerName: this.netPeerName, peerTime: this.netPeerTime,
         peerFrac: +this.netPeerFrac.toFixed(3), reported: this.netReported,
         startAt: this.netStartAt, ghostOwnedExternally: this.externalGhost,
+        /** which lane the LOCAL truck races and which one the peer is drawn on */
+        localLane: this.myLane(), peerLane: this.oppLane(),
       } : null,
       /** The peer truck's body on the ghost (net only): what was asked for and what is mounted. */
       ghostBody: this.ghostBodyId ? { ...this.ghostBodyStats } : null,

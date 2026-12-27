@@ -844,6 +844,7 @@ export class NetSession {
   host(code = randomCode(), keepId = ''): string {
     this.close(true);
     this.role = 'host';
+    pairedRole = 'host';                 // lane 0: the regular player grid slot (see netRaceLane)
     this.code = normCode(code);
     this.myId = keepId || ('h' + Math.random().toString(36).slice(2, 8));
     // a device that never typed a driver name still needs a name the OTHER screen can label it
@@ -867,6 +868,7 @@ export class NetSession {
     if (c.length < CODE_LEN) return false;
     this.close(true);
     this.role = 'guest';
+    pairedRole = 'guest';                // lane 1: the grid slot the AI starts from
     this.code = c;
     this.myId = keepId || ('g' + Math.random().toString(36).slice(2, 8));
     this.myName = this.h.myName() || 'GUEST';
@@ -925,6 +927,7 @@ export class NetSession {
     for (let k = 0; k < 4; k++) this.peerCnt[k] = -1;
   }
   private close(silent = false): void {
+    pairedRole = null;                    // no role, no lane: racing.ts falls back to lane 0
     if (this.phase !== 'lobby' || this.turn !== null) this.teardownMatch();
     for (const tm of this.timers) clearTimeout(tm);
     this.timers = [];
@@ -2230,6 +2233,25 @@ export interface NetplayApi {
   view(): NetView;
   /** Diagnostics for `__NET` and the headless checks. */
   stats(): any;
+}
+
+/**
+ * WHICH LANE THIS DEVICE RACES ON — the one thing src/racing.ts needs from the session to put the
+ * two humans on the two grid slots a single-player heat uses (`startNetHeat()`).
+ *
+ * It used to be lane 0 for BOTH devices: each side placed its own truck on the player's grid slot
+ * and drew the peer as a ghost projected onto lane 1. On the arena ovals lane 0's start lies ON
+ * lane 1's path (measured 0.00 m on sunrise / albuquerque / nashville, 4.2-7.0 m on the others),
+ * so at the start each player saw the two trucks stacked in the SAME place instead of the two
+ * grids a normal race shows. The HOST takes lane 0 — the regular player spot — and the GUEST lane
+ * 1, the spot the AI starts from, so the two humans start where the two trucks start in a bracket
+ * heat and both devices agree on who is where (a pure function of the role, no negotiation).
+ */
+let pairedRole: NetRole | null = null;
+
+/** 0 for the host (the player's own grid slot), 1 for the guest (the AI's grid slot). */
+export function netRaceLane(): 0 | 1 {
+  return pairedRole === 'guest' ? 1 : 0;
 }
 
 export function createNetplay(hooks: NetplayHooks): NetplayApi {
