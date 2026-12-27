@@ -18,7 +18,7 @@
  *
  * CACHE is versioned: bumping VERSION is the lever that evicts everything on activate.
  */
-const VERSION = 'v4';
+const VERSION = 'v5';
 const CACHE = `mj-real-finale-${VERSION}`;
 
 /** How long a navigation may wait for the network before the cached shell is served instead.

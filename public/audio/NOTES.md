@@ -1222,3 +1222,65 @@ harness sweeps them by patching the live nodes between renders.
 * **A 0 dB highshelf is bit-exact transparent** (verified: max sample difference 0 against a direct
   connection), which is what makes the VR cabin stage free in the flat game - no bypass switch, no
   reconnect click.
+
+
+## The loop seam was clicking: the baked wrap crossfade was never in the WAVs
+
+Report: "the audio still doesn't work for the engine, it's still cracking" AFTER the peer-feed slew
+pass. Measured with an OfflineAudioContext render of the shipped graph (`prepareOffline`, 6 s
+scripted rpm/throttle traces driven at 60 Hz through `ctx.suspend`); a click = a single-sample step
+above 2.6x the signal's OWN local p99 step, flagged samples grouped at 6 ms.
+
+* **Hypotheses that measured FALSE (none of them is the crackle):**
+  - **The pop scheduler is not running hot.** 16 pops in 6 s of idle -> rev -> limiter -> lift-off
+    (limitPop 0 because REDLINE_RPM is 7600 and the trace only reached 7000), and `limitPop` 20 in
+    6 s of WOT on the limiter (4/s) - on the documented design rates. The biggest single-sample
+    steps in the mix (0.40-0.45) are its bright limiter pop and the overrun clusters, and a
+    worklet-only render (bank muted) reproduces them at the SAME times: by design.
+  - **Band crossfade / gain stepping:** no click at any band boundary through a 900 -> 7600 -> 900
+    sweep (5 clicks in 6 s, all worklet pops).
+  - **Double `audio.update()`:** calling `update()` twice per frame on the same trace gives a
+    bit-identical click list (the per-frame writes are idempotent), and main.ts has one call per
+    branch (watch 4246 / local 4252).
+  - **Sample rate:** 44.1 kHz WAVs into a 48 kHz context resample band-limited
+    (`buf.sampleRate` = 48000 in the harness) - no aliasing product.
+* **The real cause: the "55 ms equal-power wrap crossfade" the bank documents was not in the shipped
+  WAVs.** Loop seam of the raw files - |x[0]-x[n-1]| against the buffer's own local p99 and its
+  maximum internal adjacent-sample step:
+
+  | band | wrap step | local p99 | wrap/p99 | vs internal max |
+  |---|---|---|---|---|
+  | idle | 0.0197 | 0.1214 | 0.16 | clean (its loop point had been searched) |
+  | low | 0.3802 | 0.1124 | 3.38 | 1.51x |
+  | mid | 0.1571 | 0.0421 | 3.74 | 2.80x |
+  | high | 0.1141 | 0.0338 | 3.37 | 2.52x |
+  | redline | 0.2515 | 0.0902 | 2.79 | 1.46x |
+
+  `SampleBank` plays each band as a looping `AudioBufferSourceNode` over the whole buffer, so that
+  seam sounds once per loop revolution (every 1.44-1.70 s, faster as playbackRate rises) - a click
+  per second, per audible band, in EVERY state of the game including a local-only drive. The peer
+  slews were correct; this layer had been clicking since the hybrid bank landed. The old acceptance
+  bar ("worst sample step <= ~0.3") was set at the seam's own value, which is why it passed.
+* **Fix (data only, `public/audio/samples/*.wav`):** bake the documented 55 ms equal-power wrap
+  crossfade into the four bad bands - `L = n - 2425`, `y[i] = x[i]*sin(t) + x[i+L]*cos(t)` for
+  `i < 2425` with `t = (i+0.5)/N * pi/2`, `y[i] = x[i]` beyond. The loop's last sample is then
+  `x[L-1]` and its first `x[L]`: the wrap becomes a pair of ADJACENT SOURCE SAMPLES.
+  band-idle is untouched (already 0.16x p99). `bank.json` `seconds` updated and `wrapFadeS: 0.055`
+  recorded; the code reads only name/file/refRpm.
+* **Before -> after (same seeded renders, same traces):**
+  - bare looping source per band, rate 1, gain 0.5, 5.2 s: idle 3 seam clicks -> 3 (untouched);
+    low 13 -> 11 (its body carries bright HF steps of its own - 197/s above 0.08 - that is the
+    recording); **mid 3 -> 0, high 3 -> 0, redline 3 -> 0**. Max step mid 0.0808 -> 0.0398,
+    high 0.0498 -> 0.0266, redline 0.1405 -> 0.0698.
+  - `SampleBank` alone in the shipped graph (worklet off, native voice muted): drive trace
+    5 -> 1 (the survivor is band-low's own transient at 0.9375 s); steady 4200 rpm 2 -> 0.
+  - full mix, drive trace: 4 -> 4 (0.67/s) - unchanged, because those four ARE the worklet's
+    designed pops; the max single-sample step fell 0.4824 -> 0.442. Pedal trace 6 -> 5.
+  - **Tone unchanged**: band RMS 0.1600 -> 0.1600 / 0.1616 / 0.1618 / 0.1588, steady-state graph
+    RMS 0.1181 -> 0.1185 (+0.03 dB), peak 0.9215 unchanged.
+* Not verifiable without ears: real-time audio-thread underruns on the player's machine (an offline
+  render cannot starve; 48 live nodes, under the ~50 budget, worklet ~7 % of one core). The seeded
+  pop layer is untouched by this pass - if the player still hears crackle over a steady cruise, the
+  next lever is `popGain` per camera mix, not the bank.
+* The service worker is network-first for `.wav`, so an online player gets the new files on the next
+  load; an OFFLINE player keeps the old cached WAVs until `public/sw.js` `VERSION` is bumped.
