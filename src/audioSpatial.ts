@@ -105,6 +105,18 @@ export const SPATIAL_NEAR: DistanceSpec = { ref: 14, roll: 0.85, max: 200 };
 export const SPATIAL_CROWD: DistanceSpec = { ref: 26, roll: 0.65, max: 320 };
 
 /**
+ * The OTHER truck's panner (net race). DIRECTION ONLY — no distance gain.
+ *
+ * The peer's distance attenuation is main.ts's own measured curve
+ * (`att = 1 / (1 + (d / 18)^1.5)`), which is the level the peer/local tone match was calibrated
+ * at; a panner that attenuated a second time would change that balance by the panner's own
+ * inverse curve. The inverse model is exactly 1.0 inside refDistance, so refDistance =
+ * maxDistance = 200 leaves the level alone and keeps the two cues the flat mix never had: the
+ * azimuth/elevation (ILD, front/back shadow) and the HRTF's inter-aural time difference.
+ */
+export const SPATIAL_PEER: DistanceSpec = { ref: 200, roll: 0.85, max: 200 };
+
+/**
  * THE CALIBRATION BLOCK — every mix number the positional layer owns, in one place, so the offline
  * harness can sweep them (the graph reads them at build and on a camera change; never per frame).
  * public/audio/NOTES.md §"Positional audio" has the full tables behind every number here.
@@ -219,6 +231,8 @@ export interface SpatialDebug {
   wheels: Array<{ x: number; y: number; z: number; azDeg: number; elDeg: number; dist: number; w: number }>;
   crowd: { azimuths: number[]; gain: number; trim: number };
   pool: { slots: number; fired: number; last: { x: number; y: number; z: number; azDeg: number; elDeg: number; dist: number } };
+  /** The OTHER truck's pooled panner (net race) — see setPeerPose / ensurePeerPanner. */
+  peer: { built: boolean; x: number; y: number; z: number; azDeg: number; elDeg: number; dist: number; gain: number; nodes: number };
   outside: { gain: number; shelfDb: number; shelfHz: number };
   ticks: { frames: number; sources: number; listener: number };
 }
@@ -266,6 +280,18 @@ export class SpatialMix {
   private readonly pool: PannerNode[] = [];
   private readonly poolUntil: number[] = [0, 0];
 
+  // ---- the OTHER truck's pooled panner (net race: see setPeerPose / ensurePeerPanner) ----
+  // Built on the FIRST setPeerPose and reused for the life of the graph: a net round builds it
+  // once, the peer voice comes and goes around it, and nothing is created per frame or per voice.
+  private peerPan: PannerNode | null = null;
+  private peerEqLo: BiquadFilterNode | null = null;
+  private peerEqMid: BiquadFilterNode | null = null;
+  private peerEqHi: BiquadFilterNode | null = null;
+  private peerPanNodes = 0;
+  private peerX = 0; private peerY = 0; private peerZ = 0;
+  private peerSeen = false;
+  private readonly counter: { nodes: number } | undefined;
+
   private readonly crowdPos: number[] = new Array(12).fill(0);
   private readonly wheelW: number[] = [0.25, 0.25, 0.25, 0.25];
   private readonly wheelWLast: number[] = [0.25, 0.25, 0.25, 0.25];
@@ -310,6 +336,7 @@ export class SpatialMix {
   constructor(ctx: BaseAudioContext, out: AudioNode, model: SpatialModel = 'hrtf', counter?: { nodes: number }) {
     this.ctx = ctx;
     this.model = model;
+    this.counter = counter;
     const hrtf = model === 'hrtf';
     const cabHrtf = model !== 'off';
     const before = counter ? counter.nodes : 0;
@@ -428,8 +455,12 @@ export class SpatialMix {
 
   // ------------------------------------------------------------------ public API ---
 
-  /** Nodes this layer created (constant for the life of the graph). */
-  get nodes(): number { return this.builtNodes; }
+  /** Nodes this layer created: the build-time constant plus the pooled peer panner once a net
+   *  race has positioned the other truck (see ensurePeerPanner). */
+  get nodes(): number { return this.builtNodes + this.peerPanNodes; }
+
+  /** Nodes the pooled peer panner is holding (0 until a peer has been positioned). */
+  get peerNodes(): number { return this.peerPanNodes; }
 
   /** Which panning models are live ('HRTF' | 'equalpower' | 'mixed') — for the debug read-out. */
   get panningModel(): string { return String(this.engineIn.panningModel); }
@@ -520,10 +551,96 @@ export class SpatialMix {
     set(this.engineEqHi.gain, on ? c.hi : 0);
     set(this.exhaustEqLo.gain, on ? c.lo : 0);
     this.eqKind = kind;
+    // the peer's panner is an HRTF path too, so it carries the SAME per-mix correction block
+    this.applyPeerEq(rampSec);
   }
 
   /** Which mix's engine correction is live ('exterior' | 'interior') — debug only. */
   get engineEqKind(): string { return this.eqKind; }
+
+  /**
+   * THE OTHER TRUCK'S POSITION (net race) — the one thing the flat mix could never say.
+   *
+   * The peer's engine voice used to land on `outsideIn`, a plain GainNode: dead centre, no HRTF,
+   * no inter-aural time difference, and none of the per-camera-mix compensation your own engine
+   * gets. In headphones (and in VR, where the listener IS the head) that is a centred, slightly
+   * brighter double of your own engine instead of a truck somewhere on the dirt where its ghost
+   * is drawn. This places ONE POOLED HRTF panner for it; the AudioParams are written on the 15 Hz
+   * source tick with the rest of the positional graph, never per frame.
+   */
+  setPeerPose(x: number, y: number, z: number): void {
+    this.peerX = x; this.peerY = y; this.peerZ = z;
+    this.peerSeen = true;
+  }
+
+  /** The pooled peer panner, or null while no peer has ever been positioned. */
+  get peerIn(): PannerNode | null { return this.peerPan; }
+
+  /**
+   * Build the peer truck's panner the first time a position arrives, and keep it.
+   *
+   * 4 nodes: one HRTF PannerNode (SPATIAL_PEER — direction only) and the same three biquads your
+   * own engine path passes through (SPATIAL_CAL.eq: low shelf, mid peak, high shelf — the inverse
+   * of the kernel's colouration for whichever camera mix is live), into the OUTSIDE stage, which
+   * is where the peer voice already went (the other truck is outside your fibreglass body, so the
+   * VR cabin stage still attenuates it). Idempotent: the same node for the life of the graph, so
+   * a net round, a rematch or ten of them add nothing after the first.
+   */
+  ensurePeerPanner(): PannerNode | null {
+    if (this.peerPan) return this.peerPan;
+    try {
+      const before = this.counter ? this.counter.nodes : 0;
+      const p = this.ctx.createPanner();
+      configurePanner(p, this.hrtfNear ? 'HRTF' : 'equalpower', SPATIAL_PEER);
+      const lo = this.ctx.createBiquadFilter();
+      lo.type = 'lowshelf';
+      lo.frequency.value = SPATIAL_CAL.engineLowHz;
+      lo.gain.value = 0;
+      const mid = this.ctx.createBiquadFilter();
+      mid.type = 'peaking';
+      mid.frequency.value = SPATIAL_CAL.engineMidHz;
+      mid.Q.value = 1.1;
+      mid.gain.value = 0;
+      const hi = this.ctx.createBiquadFilter();
+      hi.type = 'highshelf';
+      hi.frequency.value = SPATIAL_CAL.engineShelfHz;
+      hi.gain.value = 0;
+      p.connect(lo);
+      lo.connect(mid);
+      mid.connect(hi);
+      hi.connect(this.outsideBus);
+      this.peerPan = p;
+      this.peerEqLo = lo;
+      this.peerEqMid = mid;
+      this.peerEqHi = hi;
+      this.peerPanNodes = this.counter ? Math.max(0, this.counter.nodes - before) : 4;
+      setPannerPos(p, this.peerX, this.peerY, this.peerZ, this.hasPannerParams);
+      this.applyPeerEq(0);
+      return p;
+    } catch (e) {
+      console.warn('[audio] could not build the peer panner', e);
+      return null;
+    }
+  }
+
+  /** Write the peer path's kernel correction for the live camera mix (see SPATIAL_CAL.eq). */
+  private applyPeerEq(rampSec: number): void {
+    const c = SPATIAL_CAL.eq[this.eqKind];
+    const on = this.model !== 'off';
+    const t = this.ctx.currentTime;
+    const tc = Math.max(0.005, rampSec / 3);
+    const set = (param: AudioParam | undefined, v: number): void => {
+      if (!param || !Number.isFinite(v)) return;
+      try {
+        if (rampSec > 0) param.setTargetAtTime(v, t, tc);
+        else param.setValueAtTime(v, t);
+      } catch { param.value = v; }
+    };
+    if (!this.peerEqLo || !this.peerEqMid || !this.peerEqHi) return;
+    set(this.peerEqLo.gain, on ? c.lo : 0);
+    set(this.peerEqMid.gain, on ? c.mid : 0);
+    set(this.peerEqHi.gain, on ? c.hi : 0);
+  }
 
   /**
    * Claim a positional slot for a one-shot at (x, y, z): the caller connects the voice's gain node
@@ -589,6 +706,7 @@ export class SpatialMix {
       azs.push(+g.az.toFixed(1));
     }
     const lp = this.geo(this.lastPoolX, this.lastPoolY, this.lastPoolZ);
+    const pe = this.geo(this.peerX, this.peerY, this.peerZ);
     return {
       built: true,
       model: this.model,
@@ -604,6 +722,13 @@ export class SpatialMix {
       exhaust: { x: +this.exhX.toFixed(3), y: +this.exhY.toFixed(3), z: +this.exhZ.toFixed(3), azDeg: +ex.az.toFixed(2), elDeg: +ex.el.toFixed(2), dist: +ex.d.toFixed(3), gain: +distanceGain(ex.d, SPATIAL_NEAR).toFixed(4) },
       wheels,
       crowd: { azimuths: azs, gain: +distanceGain(SPATIAL_POS.crowdR, SPATIAL_CROWD).toFixed(4), trim: +this.crowdTrim.toFixed(3) },
+      peer: {
+        built: !!this.peerPan,
+        x: +this.peerX.toFixed(3), y: +this.peerY.toFixed(3), z: +this.peerZ.toFixed(3),
+        azDeg: +pe.az.toFixed(2), elDeg: +pe.el.toFixed(2), dist: +pe.d.toFixed(3),
+        gain: +distanceGain(pe.d, SPATIAL_PEER).toFixed(4),
+        nodes: this.peerPanNodes,
+      },
       pool: { slots: this.pool.length, fired: this.poolFired, last: { x: +this.lastPoolX.toFixed(2), y: +this.lastPoolY.toFixed(2), z: +this.lastPoolZ.toFixed(2), azDeg: +lp.az.toFixed(2), elDeg: +lp.el.toFixed(2), dist: +lp.d.toFixed(2) } },
       outside: { gain: +this.outsideBus.gain.value.toFixed(4), shelfDb: +this.outsideShelf.gain.value.toFixed(2), shelfHz: this.outsideShelf.frequency.value },
       ticks: { frames: this.frames, sources: this.sourceTicks, listener: this.listenerTicks },
@@ -750,6 +875,11 @@ export class SpatialMix {
       this.wheelWLast[i] = wn;
       const g = Math.max(0, wn) * SPATIAL_CAL.wheelTrim;
       this.wheelGain[i].gain.setTargetAtTime(g, t, tc);
+    }
+
+    // ---- the other truck (net race): the pooled panner, on the same 15 Hz tick ----
+    if (this.peerPan && this.peerSeen) {
+      setPannerPos(this.peerPan, this.peerX, this.peerY, this.peerZ, this.hasPannerParams);
     }
 
     this.placeCrowdRing();

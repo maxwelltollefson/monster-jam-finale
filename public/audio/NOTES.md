@@ -1781,3 +1781,129 @@ did not move, and the constant-rpm renders are unchanged (`steadyP2` 15 Hz share
   passes it (`at >= last.t`) and when the span exceeds `POSE_MAX_SPAN_MS`. Both are ZOH steps in
   rpm; a span clamp that interpolates at a limited rate instead of holding would leave nothing for
   the audio to glaze over. No audio-side change can undo a held value.
+
+
+# The other truck is a thing on the dirt now, and the wire has no hold left to step on
+
+The fourth pass closed the 15 Hz corner and left two items it had measured and not fixed: the peer
+voice was **dead centre, un-HRTF'd and un-compensated** (`peerGain -> spatial.outsideIn`, a plain
+GainNode), and `PoseBuffer.sample` still **held** the newest packet when the play-out time had
+passed it or the span was clamped — a zero-order hold in rpm that no audio-side filter can undo.
+
+## 1. The peer engine is positional (pooled panner + the live mix's compensation)
+
+* `SpatialMix.setPeerPose(x, y, z)` / `ensurePeerPanner()` (src/audioSpatial.ts) — **one pooled HRTF
+  PannerNode** plus the same three biquads your own engine path carries (`SPATIAL_CAL.eq`: low
+  shelf, mid peak, high shelf), built on the FIRST position and reused for the life of the graph
+  (`clearPeer()` does not free it), into the OUTSIDE stage where the peer voice already went.
+  Distance spec `SPATIAL_PEER = { ref: 200, roll: 0.85, max: 200 }`: **direction only** — main.ts
+  already attenuates the peer with its own measured curve, and a second inverse rolloff would
+  change the balance the level match was calibrated at. Position written on the 15 Hz source tick
+  with the engine/exhaust/tyres, never per frame.
+* `EngineAudio.setPeerPose(x, y, z)` (src/audio.ts) — called from main.ts's frame hook with the
+  ghost root's world position (the truck you can SEE, already interpolated by the play-out
+  buffer). It builds the pooled panner once, re-routes an already-built peer voice onto it, and
+  multiplies the peer's position gain by `peerChainTrim()` = `PEER_CHAIN_TRIM` x the live camera
+  mix's kernel trim (`SPATIAL_CAL.eq[kind].trim`) — the compensation your own engine's branch gets
+  in `applyCamera`, which the peer skipped.
+* **Matched exhaust tap** (+2 nodes): the local engine path's behind-the-cab tap measures **+0.44
+  dB** in the spatial graph (`exhGain = 0` vs not, 6 s rev trace), a term the peer's route has no
+  equivalent of. The peer gets the same 420 Hz low-passed copy into the same position gain
+  (0.14 / (0.94 x 0.813) = 0.183 = the local tap/main ratio). Built only when the positional layer
+  is live — flat there is no local tap to match.
+
+**It pans** (offline, 48 kHz, peer isolated, `verbIn = 0`, listener at (0, 1.63, -8) facing +Z,
+source 8 m away at the four sides; ILD = ch1 - ch0, ITD = cross-correlation peak):
+
+| peer position | azimuth | ILD dB | ITD ms | xcorr | level dBFS |
+|---|---|---|---|---|---|
+| 56 deg right | 56.3 | **+3.11** | **-0.583** | 0.94 | -15.81 / -18.92 |
+| 56 deg left | -56.3 | **-3.21** | **+0.563** | 0.93 | -16.38 / -19.59 |
+| dead ahead | 0 | 0.00 | 0.000 | 1.00 | -17.76 / -17.76 |
+| dead behind | 180 | 0.00 | 0.000 | 1.00 | -18.65 / -18.65 |
+
+With the stadium reverb send live the same sweep reads 3.6 / -3.1 / 1.0 / 0.2 dB — the wet send is
+stereo-wide and dilutes the dry cue, which is what the room does to a real source too. The ILD is
+2-3 dB smaller than the 10-13 dB the layer's own white-noise check measured because an engine's
+energy is at 100-500 Hz: at these frequencies the **ITD is the cue** (0.57 ms at 56 deg, close to
+the 0.65 ms HRIR maximum), and the front/back pair is 0.89 dB down behind, not silent.
+
+**The tone match holds with spatial ON** (prepareOffline, 6 s, 48 kHz, 60 Hz drive, world stems
+disconnected, peer at the engine's own position so the kernel is the same, gain 1.0):
+
+| graph | peer - local RMS | tilt delta | 2-8 kHz share (localhost / peer) | band shares |
+|---|---|---|---|---|
+| flat (`spatial:false`) | **-0.76 dB** | +0.21 dB/oct | 5.6 / 6.2 % | 17.6/52.9/23.9/5.6 vs 21/48/24.8/6.2 |
+| **spatial ON (now)** | **-0.68 dB** | **+0.16 dB/oct** | 5.7 / 6.2 % | 15/60.3/19/5.7 vs 15.9/58.2/19.7/6.2 |
+
+Before the matched tap the spatial graph read -1.33 dB / +0.31 dB/oct: the whole of the regression
+was the local-only exhaust tap (-0.44 dB) plus -0.13 dB of kernel/EQ at a different elevation.
+The residual -0.68 dB is the peer's 60 ms two-pole feed smoother lagging your own truck's drive —
+it is the same in both graphs and it is the price of the 15 Hz corner fix.
+
+**Node budget** (worklet path, `__AUDIO__.debug()`, one 6 s render with two net rounds — 0.2-1.2 s
+audible, silent, 3.9-5.9 s audible again):
+
+| t | nodes | liveNodes | persistentNodes | spatialNodes | peerNodes | panNodes | voice |
+|---|---|---|---|---|---|---|---|
+| 0.05 (panner built, no voice) | 105 | 84 | 85 | **34** | 0 | **4** | none |
+| 0.5 / 1.15 / 2.2 | 121 | 100 | 101 | 34 | 16 | 4 | worklet |
+| 3.8 (silent > 2 s -> clearPeer) | 121 | **84** | **85** | 34 | 0 | 4 | none |
+| 4.3 / 5.8 (round 2) | 137 | 100 | 101 | 34 | 16 | 4 | worklet |
+
+`spatialNodes` 30 -> **34** (+4, the pooled panner + its three biquads) and it stays 34 across both
+rounds: the panner is built once and never again. `persistentNodes` returns to 85 between rounds
+(peer voice + bank + tap = 16 nodes all given back), and the peer's RMS in the two rounds is
+-19.24 / -18.91 dBFS against -62.1 dBFS in the silent gap. `createPanner` is already in
+`COUNTED_FACTORIES`, so the panner and its biquads are in `debug().nodes` like everything else.
+
+## 2. `PoseBuffer.sample` no longer holds
+
+`POSE_CATCH_TAU_MS = 45` (0.67 of a packet interval). Three changes, one mechanism:
+
+* past the newest packet the pose **keeps moving** at the rate the last two packets established,
+  the offset saturating as `(1 - e^(-t/tau)) * tau / span` (`catchFrac`), so a truck that was
+  mid-rev keeps its rev instead of freezing and then stepping a whole packet in one frame;
+* a span longer than `POSE_MAX_SPAN_MS` (a stall, not jitter) replays at real speed for the clamped
+  part and then **catches up past `b`** with the same saturating offset instead of holding on `b`;
+* when the packets bracket the play-out time again, the difference between what was handed out
+  last frame and what the brackets now say is carried as a **residual that decays** with the same
+  time constant (`easeCatch`, 22 continuous fields, seeded so that frame repeats the previous
+  value) — the ghost, and the engine note driven from it, eases onto the new anchor.
+
+Wire model: 15 Hz packets, 32-rpm quantisation, 90-120 ms arrival jitter, every 7th packet N ms
+late, 6 s of the rev trace played out at 60 Hz, per-frame second difference
+`|rpm[i] - 2 rpm[i-1] + rpm[i-2]|` over the last 4 s:
+
+| packet lateness | before: max d2 / rms d2 | after: max d2 / rms d2 | before: max d1 / rms d1 | after: max d1 / rms d1 |
+|---|---|---|---|---|
+| **160 ms** | **566.4 / 71.0 rpm** | **188.6 / 18.3 rpm** | 566.4 / 60.6 | 188.6 / 40.3 |
+| 260 ms | 948.3 / 119.3 | 304.6 / 29.8 | 948.3 / 91.0 | 304.6 / 51.9 |
+| 400 ms | 1496.9 / 213.1 | 474.2 / 51.8 | 1496.9 / 154.3 | 474.2 / 70.4 |
+
+d2 rms is down **74 %** and the worst single frame **566 -> 189 rpm** (which the audio-side slew
+limiter at 300 rpm/frame then covers completely; the old 566 was over it). The residual 188.6 is a
+one-frame step that survives with zero jitter too (145.7) and grows with lateness — the sender-clock
+offset filter in `push()` steps the knot timeline when a lower-latency path is discovered
+(`off += (d - off) * 0.5`), which is a separate, deliberate behaviour and not a hold.
+
+## 3. Still not judgeable without ears
+
+* Whether a truck that pans is what he meant by "sounds bad". Every metric the last four passes
+  matched is matched, and the two defects they named as remaining are now fixed and measured; the
+  judgement of the result is not something a render can give.
+* The peer now trails the ghost it belongs to by one more 15 Hz source tick (<= 66 ms) of position
+  quantisation, exactly like your own engine already does behind the camera.
+* Real-time audio-thread headroom on the phone with 4 more nodes (the panner + biquads) and 2 more
+  while a peer is audible.
+
+## 4. Traps
+
+* **`prepareOffline` can only build ONE graph per page** (`if (this.built) return`). A second
+  offline render on the same page silently renders silence, and its sample-bank connect fails with
+  "cannot connect to an AudioNode belonging to a different audio context". Use one page load per
+  render (results through localStorage), as the harness above does.
+* **`setListenerPose` only STORES the pose.** The listener and the source positions reach Web Audio
+  from `spatial.update()`, which `audio.update()` calls — a peer-only render that never calls
+  `audio.update()` measures a source sitting on the listener's own origin (0 dB ILD, 0 ITD) and
+  looks exactly like "the panner is not working".

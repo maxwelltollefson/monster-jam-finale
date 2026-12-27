@@ -158,6 +158,29 @@ export const POSE_MAX_SPAN_MS = 250;
 /** How fast the play-out delay may change (ms of delay per second of wall clock). 220 = the ghost
  *  runs at 0.78x..1.22x for a moment instead of teleporting when the jitter estimate moves. */
 export const POSE_DELAY_SLEW = 220;
+/**
+ * Time constant (ms) of the rate-limited CATCH-UP that replaced the play-out hold.
+ *
+ * `sample` used to HOLD the newest packet whenever the play-out time had passed it, and hold on
+ * `b` once a span was longer than POSE_MAX_SPAN_MS. A hold is a zero-order hold: the value sits
+ * still and then steps a whole packet in one frame, and nothing downstream can undo a step — the
+ * engine's two-pole 30 ms feed smoother only glazes a slope corner, so a starved buffer came out
+ * as an audible rpm step. The catch-up instead keeps the pose moving at the rate the last two
+ * packets established, with the offset saturating as (1 - e^(-t/tau)): 45 ms is 0.67 of a packet
+ * interval, so by ~150 ms of starvation the offset has saturated (the ghost stops inventing
+ * motion) and a packet that lands late is absorbed as a decaying residual over ~3 frames instead
+ * of as a step.
+ */
+export const POSE_CATCH_TAU_MS = 45;
+/** How long after a late stretch the residual ease keeps running (6 tau = 0.25 % left). */
+const POSE_CATCH_EASE_MS = 6 * POSE_CATCH_TAU_MS;
+/** Continuous fields a pose hands out (the ones the catch-up ease may touch). */
+const POSE_FIELDS = 22;
+/** The saturating catch-up fraction of one `span`-long packet interval after `dt` ms past it. */
+function catchFrac(dt: number, span: number): number {
+  if (!(dt > 0)) return 0;
+  return (1 - Math.exp(-dt / POSE_CATCH_TAU_MS)) * POSE_CATCH_TAU_MS / Math.max(1, span);
+}
 /** The send gate fires a hair early so a 30 fps page lands on an exact 15 Hz (67 ms) cadence. */
 export const POSE_SEND_TOL_MS = 6;
 /** Pose stream rate (Hz). */
@@ -458,6 +481,18 @@ export class PoseBuffer {
   /** The play-out delay actually in use (ms), slew-limited — see POSE_DELAY_SLEW. */
   private curDelay = GHOST_DELAY_MS;
   private lastSampleAt = 0;
+  // ---- the rate-limited catch-up (see POSE_CATCH_TAU_MS) ----
+  /** True while the last frame ran past the newest packet (the pose was catching up). */
+  private wasLate = false;
+  /** `now` until which the residual ease keeps running. */
+  private catchUntil = 0;
+  /** `now` of the last frame the residual was decayed at. */
+  private corrAt = 0;
+  /** The decaying residual between what was handed out and what the brackets say. */
+  private readonly corr = new Float64Array(POSE_FIELDS);
+  private readonly cur = new Float64Array(POSE_FIELDS);
+  /** The last continuous pose handed out (the residual is seeded from it). */
+  private readonly prevOut = new Float64Array(POSE_FIELDS);
   get delay(): number { return Math.round(this.curDelay); }
   /** The delay this buffer wants right now: the widest recent interval + a jitter margin. */
   private targetDelay(): number {
@@ -502,7 +537,13 @@ export class PoseBuffer {
     if (this.buf.length > 40) this.buf.splice(0, this.buf.length - 40);
   }
 
-  clear(): void { this.buf.length = 0; }
+  clear(): void {
+    this.buf.length = 0;
+    this.wasLate = false;
+    this.catchUntil = 0;
+    this.corrAt = 0;
+    this.corr.fill(0);
+  }
 
   /** Age (ms) of the newest sample at `now`. */
   newestAge(now: number): number {
@@ -535,22 +576,49 @@ export class PoseBuffer {
       return true;
     }
     const last = this.buf[n - 1];
+    let late = false;
     if (at >= last.t) {
-      out.x = last.x; out.y = last.y; out.z = last.z;
-      out.qx = last.qx; out.qy = last.qy; out.qz = last.qz; out.qw = last.qw; out.v = last.v;
-      copyWheels(last, out);
-      copyEngine(last, out);
+      // ---- PAST THE NEWEST PACKET: no hold ----
+      // The pose keeps moving at the rate the last two packets established, the offset saturating
+      // (see POSE_CATCH_TAU_MS), so a rev that is mid-climb keeps climbing instead of freezing
+      // and then stepping. `u > 1` is the extrapolation: the same interpolation, past `b`.
+      const p = n >= 2 ? this.buf[n - 2] : last;
+      const span = Math.max(1, last.t - p.t);
+      this.interp(p, last, 1 + catchFrac(at - last.t, span), out);
       this.holds++;
-      return true;
+      late = true;
+    } else {
+      // find the bracketing pair (the buffer is short: a reverse scan is cheaper than a search)
+      let i = n - 2;
+      while (i > 0 && this.buf[i].t > at) i--;
+      const a = this.buf[i], b = this.buf[i + 1];
+      const real = b.t - a.t;
+      if (real <= POSE_MAX_SPAN_MS) {
+        this.interp(a, b, Math.max(0, Math.min(1, (at - a.t) / Math.max(1e-3, real))), out);
+      } else {
+        // A HOLE WIDER THAN THE CLAMP (a stall, not jitter): the ghost covers the gap at real
+        // speed for POSE_MAX_SPAN_MS and then CATCHES UP past `b` with the same saturating offset
+        // instead of holding on it — the old hold was the same zero-order step by another route.
+        const over = at - (a.t + POSE_MAX_SPAN_MS);
+        if (over <= 0) {
+          this.interp(a, b, Math.max(0, (at - a.t) / POSE_MAX_SPAN_MS), out);
+        } else {
+          this.interp(a, b, 1 + catchFrac(over, POSE_MAX_SPAN_MS), out);
+          this.holds++;
+          late = true;
+        }
+      }
     }
-    // find the bracketing pair (the buffer is short: a reverse scan is cheaper than a search)
-    let i = n - 2;
-    while (i > 0 && this.buf[i].t > at) i--;
-    const a = this.buf[i], b = this.buf[i + 1];
-    // the span is CLAMPED: across a stall the ghost covers the gap at up to 1/0.25x and then holds
-    // on `b` until its time comes, instead of smearing a two-second hole over the whole screen
-    const span = Math.max(1e-3, Math.min(POSE_MAX_SPAN_MS, b.t - a.t));
-    const u = Math.max(0, Math.min(1, (at - a.t) / span));
+    // ---- the catch-up ease: a packet that comes back must never STEP the pose (or the note) ----
+    const wasLate = this.wasLate;
+    this.wasLate = late;
+    if (late) this.catchUntil = now + POSE_CATCH_EASE_MS;
+    if (late || wasLate || now < this.catchUntil) this.easeCatch(now, out, wasLate && !late);
+    return true;
+  }
+
+  /** The continuous pose between two packets — or, with `u > 1`, past the second one. */
+  private interp(a: PoseSample, b: PoseSample, u: number, out: PoseOut): void {
     out.x = a.x + (b.x - a.x) * u;
     out.y = a.y + (b.y - a.y) * u;
     out.z = a.z + (b.z - a.z) * u;
@@ -580,7 +648,43 @@ export class PoseBuffer {
     out.landS = src.landS;
     const ca = a.cnt, cb = b.cnt, co = out.cnt;
     for (let k = 0; k < 4; k++) co[k] = (src === a ? ca : cb)[k];
-    return true;
+  }
+
+  /**
+   * The no-jump ease: out = the bracket's value + a residual decaying with POSE_CATCH_TAU_MS.
+   *
+   * `seed` is true on the first frame the packets bracket the play-out time again after a late
+   * stretch. The residual is then set to exactly (what was handed out last frame − the raw value
+   * now), so that frame repeats the previous value and the catch-up to the new anchor happens
+   * over the next ~3 frames. Without it the returned packet would step the pose (and the engine
+   * note driven from it) by up to a whole packet in one frame.
+   */
+  private easeCatch(now: number, out: PoseOut, seed: boolean): void {
+    let dt = this.corrAt > 0 ? now - this.corrAt : 0;
+    if (!(dt > 0)) dt = 0; else if (dt > 120) dt = 120;
+    this.corrAt = now;
+    const k = dt > 0 ? Math.exp(-dt / POSE_CATCH_TAU_MS) : 1;
+    const c = this.corr, p = this.cur, q = this.prevOut;
+    this.pack(out, p);
+    if (seed) { for (let i = 0; i < POSE_FIELDS; i++) c[i] = q[i] - p[i]; }
+    else { for (let i = 0; i < POSE_FIELDS; i++) c[i] *= k; }
+    for (let i = 0; i < POSE_FIELDS; i++) { p[i] += c[i]; q[i] = p[i]; }
+    this.unpack(p, out);
+  }
+
+  /** Pack / unpack the continuous fields of a pose (the ones the catch-up ease may touch). */
+  private pack(o: PoseOut, p: Float64Array): void {
+    p[0] = o.x; p[1] = o.y; p[2] = o.z;
+    p[3] = o.qx; p[4] = o.qy; p[5] = o.qz; p[6] = o.qw;
+    p[7] = o.v; p[8] = o.rpm; p[9] = o.thr;
+    for (let k = 0; k < 4; k++) { p[10 + k] = o.suspM[k]; p[14 + k] = o.steer[k]; p[18 + k] = o.omega[k]; }
+  }
+
+  private unpack(p: Float64Array, o: PoseOut): void {
+    o.x = p[0]; o.y = p[1]; o.z = p[2];
+    o.qx = p[3]; o.qy = p[4]; o.qz = p[5]; o.qw = p[6];
+    o.v = p[7]; o.rpm = p[8]; o.thr = p[9];
+    for (let k = 0; k < 4; k++) { o.suspM[k] = p[10 + k]; o.steer[k] = p[14 + k]; o.omega[k] = p[18 + k]; }
   }
 }
 

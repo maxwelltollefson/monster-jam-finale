@@ -4370,6 +4370,9 @@ vec3 mjFinite3( vec3 c ) {
         const ghost = race.ensureGhost();
         if (ghost && ghost.root.visible) {
           const gp = ghost.root.position;
+          // ...and WHERE it is: the same position the panner needs, so the other truck's engine
+          // is a thing on the dirt at that spot (HRTF, ILD, ITD) instead of a centred double
+          audio.setPeerPose(gp.x, gp.y, gp.z);
           const dx = gp.x - camera.position.x, dy = gp.y - camera.position.y, dz = gp.z - camera.position.z;
           const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
           peerDist = d;

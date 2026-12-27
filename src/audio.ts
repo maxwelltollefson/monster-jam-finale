@@ -234,6 +234,12 @@ export interface AudioDebug extends UnlockDebug {
   peerNodes: number;
   /** Recording bands in the peer's own bank copy (0 = synth only, e.g. the bank failed to load). */
   peerBankBands: number;
+  /** True once the peer's voice is routed through the pooled HRTF panner (net race + spatial on). */
+  peerPanned: boolean;
+  /** Nodes the pooled peer panner holds (0 until a peer has been positioned; constant after). */
+  peerPanNodes: number;
+  /** The peer's world position the panner was last given, or null when it has never had one. */
+  peerPose: number[] | null;
   /** World buffers baked so far, and their names. */
   worldBuffers: number;
   worldBufferNames: string[];
@@ -673,6 +679,7 @@ const PEER_FEED_TAU = 0.03;       // per-pole time constant of the peer feed smo
  */
 const PEER_CHAIN_TRIM = ENGINE_MIX_BASE * CAM_MIX.exterior.engine;
 
+
 function clamp(v: number, lo: number, hi: number): number { return v < lo ? lo : v > hi ? hi : v; }
 
 // ------------------------------------------------------------------ audio engine ---
@@ -828,12 +835,23 @@ export class EngineAudio {
    *  local voice's camera branch (see buildPeerVoice / attachPeerBank). */
   private peerBank: SampleBank | null = null;
   private peerShelf: BiquadFilterNode | null = null;
+  /** The peer's matching exhaust tap (a 420 Hz low-passed copy, positional layer only). */
+  private peerTap: AudioNode[] = [];
+  private peerTapN = 0;
   private peerKind: 'none' | 'worklet' | 'native' = 'none';
   /** Persistent nodes the peer is holding (voice + shelf + position gain + its bank), for the
    *  node budget. */
   private peerNodes = 0;
   private peerRpm = 0;
   private peerG = 0;
+  /** The OTHER truck's world position, as main.ts's frame hook reports it (net race). */
+  private peerPosX = 0;
+  private peerPosY = 0;
+  private peerPosZ = 0;
+  /** True once a position has been handed in (so the panner is moved, not left at the origin). */
+  private peerPoseOn = false;
+  /** True once the peer voice has been re-routed through the pooled panner (one-way per graph). */
+  private peerPanned = false;
   /** ctx.currentTime the peer voice first went silent (0 = it is audible / not built). */
   private peerSilentSince = 0;
 
@@ -1774,6 +1792,50 @@ export class EngineAudio {
   }
 
   /**
+   * WHERE THE OTHER TRUCK IS (net race). main.ts calls this from the same frame hook that feeds
+   * `setPeer` (the ghost root's world position — the truck you can SEE), so the peer's engine is
+   * spatialised where the other truck actually is instead of arriving dead centre.
+   *
+   * With the positional layer live the peer's voice is routed through ONE POOLED HRTF panner
+   * (`spatial.ensurePeerPanner`: built on the first call, 4 nodes, reused for every net round
+   * after it and deliberately NOT freed by `clearPeer`, so a rematch adds nothing), and its gain
+   * carries the live camera mix's kernel trim exactly like your own engine's branch does
+   * (`peerChainTrim`). Without the positional layer this is a store and nothing else: a flat mix
+   * has no direction to give. `spatial.setPeerPose` is written on the 15 Hz source tick with the
+   * rest of the positional graph — no per-frame AudioParam writes.
+   */
+  setPeerPose(x: number, y: number, z: number): void {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
+    this.peerPosX = x; this.peerPosY = y; this.peerPosZ = z;
+    this.peerPoseOn = true;
+    const sp = this.spatial;
+    if (!sp) return;
+    if (!this.peerPanned) {
+      if (!sp.ensurePeerPanner()) return;
+      this.peerPanned = true;
+      // the voice may already exist (the ghost became visible a frame after it went audible):
+      // move it onto the panner. One disconnect, once per graph — never in the frame path.
+      if (this.peerGain) {
+        try { this.peerGain.disconnect(); } catch { /* ignore */ }
+        try { this.peerGain.connect(sp.peerIn ?? sp.outsideIn); } catch { /* ignore */ }
+      }
+    }
+    sp.setPeerPose(x, y, z);
+  }
+
+  /**
+   * The chain gain the peer's route skips, for whichever camera mix is live: `engMix`
+   * (ENGINE_MIX_BASE) x the exterior camera branch (CAM_MIX.exterior.engine) x — with the
+   * positional layer live — that mix's HRTF kernel trim (SPATIAL_CAL.eq[kind].trim), which your
+   * own engine's branch carries too (`applyCamera`). Without the trim the peer would sit 1.8 dB
+   * (exterior) under your own truck for a reason that is topology, not distance.
+   */
+  private peerChainTrim(): number {
+    const sp = this.spatial;
+    return PEER_CHAIN_TRIM * (sp ? sp.engineTrimFor(this.camKind) : 1);
+  }
+
+  /**
    * The PEER's truck as a second engine voice (netplay, PROTO_VER 3).
    *
    * How a multiplayer watcher hears the other device, in two pieces:
@@ -1859,12 +1921,16 @@ export class EngineAudio {
     this.peerRpm = this.peerRpmF2;             // what the voice is actually driven by
     this.peerRpmTarget = rT;                   // what the stream asked for
     this.peerG = g;
-    // x PEER_CHAIN_TRIM: the local truck's engMix x exterior-branch gain, which this route skips
-    try { this.peerGain.gain.setTargetAtTime(g * PEER_CHAIN_TRIM, t, 0.08); } catch { this.peerGain.gain.value = g * PEER_CHAIN_TRIM; }
+    // x the chain gain this route skips, and x the live mix's HRTF kernel trim (see peerChainTrim)
+    const cg = g * this.peerChainTrim();
+    try { this.peerGain.gain.setTargetAtTime(cg, t, 0.08); } catch { this.peerGain.gain.value = cg; }
   }
 
   /** Free the peer voice (the match ended, or the peer has been silent for two seconds). */
   clearPeer(): void {
+    for (const n of this.peerTap) { try { n.disconnect(); } catch { /* ignore */ } }
+    this.peerTap = [];
+    this.peerTapN = 0;
     if (this.peerBank) { try { this.peerBank.dispose(); } catch { /* ignore */ } }
     if (this.peerVoice) { try { this.peerVoice.dispose(); } catch { /* ignore */ } }
     if (this.peerShelf) { try { this.peerShelf.disconnect(); } catch { /* ignore */ } }
@@ -1903,7 +1969,11 @@ export class EngineAudio {
       // outside stage, so the VR cabin mix attenuates it along with the crowd and the PA. Flat
       // that stage is unity and a 0 dB shelf, which is bit-exact transparent (measured: max
       // sample difference 0 against a direct connection).
-      g.connect(this.spatial ? this.spatial.outsideIn : this.engBus);
+      // ...and, once main.ts has given us a position, through the POOLED peer panner instead
+      // (setPeerPose): the same outside stage, plus the direction the flat mix cannot carry.
+      g.connect(this.peerPanned && this.spatial && this.spatial.peerIn
+        ? this.spatial.peerIn
+        : (this.spatial ? this.spatial.outsideIn : this.engBus));
       this.peerGain = g;
       const shelf = ctx.createBiquadFilter();
       shelf.type = 'highshelf';
@@ -1911,6 +1981,31 @@ export class EngineAudio {
       shelf.gain.value = CAM_MIX.exterior.shelfDb;
       shelf.connect(g);
       this.peerShelf = shelf;
+      // THE EXHAUST TAP, MATCHED. With the positional layer live your own engine path also carries
+      // the behind-the-cab tap (engMix -> 420 Hz low-pass -> 0.14 -> its own HRTF panner, see
+      // buildGraph / SPATIAL_CAL.exhaustGain), and that tap measures **+0.44 dB** on the 6 s rev
+      // trace (`prepareOffline`, spatial on, `exhGain = 0` against not) — a term the peer's route
+      // does not have, so without it the other truck sat 0.44 dB under your own in the spatial
+      // graph and level with it flat. The peer has no cab to put a pipe behind and its own
+      // orientation never crosses the wire, so its tap is the same filtered copy into the same
+      // position gain (0.14 / (exterior branch x trim) = the local tap/main ratio, 0.183): the two
+      // trucks keep the same recipe with the positional layer ON as they have flat. 2 nodes, and
+      // nothing at all when the layer is off (there is no local tap to match).
+      if (this.spatial) {
+        try {
+          const lp = ctx.createBiquadFilter();
+          lp.type = 'lowpass';
+          lp.frequency.value = EXHAUST_TAP_HZ;
+          lp.Q.value = 0.7;
+          const tg = ctx.createGain();
+          tg.gain.value = SPATIAL_CAL.exhaustGain / (CAM_MIX.exterior.engine * SPATIAL_CAL.eq.exterior.trim);
+          shelf.connect(lp);
+          lp.connect(tg);
+          tg.connect(g);
+          this.peerTap = [lp, tg];
+          this.peerTapN = 2;
+        } catch { this.peerTap = []; this.peerTapN = 0; }
+      }
       if (this.workletActive) {
         const node = makeEngineWorkletNode(ctx);
         if (node) {
@@ -1921,7 +2016,7 @@ export class EngineAudio {
           wl.setBodyGain(this.bodyTrim);
           this.peerVoice = wl;
           this.peerKind = 'worklet';
-          this.peerNodes = 4;                 // the worklet node, its out gain, the shelf, the position gain
+          this.peerNodes = 4 + this.peerTapN; // the worklet node, its out gain, the shelf, the position gain (+ the tap)
           this.attachPeerBank();
           return;
         }
@@ -1929,7 +2024,7 @@ export class EngineAudio {
       const nv = new NativeEngine(ctx, shelf, this.engineSpec);
       this.peerVoice = nv;
       this.peerKind = 'native';
-      this.peerNodes = nv.nodes.length + 2;   // + the shelf + the position gain
+      this.peerNodes = nv.nodes.length + 2 + this.peerTapN;   // + the shelf + the position gain
       this.attachPeerBank();
     } catch (e) {
       console.warn('[audio] could not build the peer engine voice', e);
@@ -3376,6 +3471,12 @@ export class EngineAudio {
     if (opts.spatial === false) this.spatialOn = false;
     else this.spatialOn = true;
     if (opts.spatialModel) this.panMode = opts.spatialModel;
+    // A FRESH graph on a FRESH context: whatever the peer was holding belongs to the old graph
+    // (its voice, its bank copy and the pooled panner). prepareOffline is the only caller that can
+    // be handed a second context, so this is where that state is dropped.
+    this.clearPeer();
+    this.peerPanned = false;
+    this.peerPoseOn = false;
     this.buildGraph(ctx);
     if (opts.pose && this.spatial && opts.pose.length >= 9) {
       this.spatial.setListenerPose(opts.pose[0], opts.pose[1], opts.pose[2], opts.pose[3], opts.pose[4], opts.pose[5], opts.pose[6], opts.pose[7], opts.pose[8]);
@@ -3534,12 +3635,16 @@ export class EngineAudio {
       runLive: this.runLive,
       worldBakeMs: this.worldBakeMs,
       persistentNodes: this.graphNodes + (this.bedBuilt ? 4 : 0) + (this.spraySrc ? 2 : 0)
-        + (this.peerVoice ? this.peerNodes : 0),
+        + (this.peerVoice ? this.peerNodes : 0)
+        + (this.peerPanned && this.spatial ? this.spatial.peerNodes : 0),
       peerEngine: this.peerKind,
       peerGainLevel: this.peerG,
       peerRpm: this.peerRpm,
       peerNodes: this.peerVoice ? this.peerNodes : 0,
       peerBankBands: this.peerBank ? this.peerBank.bands.length : 0,
+      peerPanned: this.peerPanned,
+      peerPanNodes: this.peerPanned && this.spatial ? this.spatial.peerNodes : 0,
+      peerPose: this.peerPoseOn ? [this.peerPosX, this.peerPosY, this.peerPosZ] : null,
       worldBuffers: Object.keys(this.worldBuf).length,
       worldBufferNames: Object.keys(this.worldBuf),
       crowdSamples: this.crowdSampleReason,
@@ -3609,6 +3714,8 @@ export class EngineAudio {
       camera: () => this.camera(),
       /** Peer engine voice (netplay): drive it by hand and read what it is doing. */
       setPeer: (rpm: number, thr: number, gain: number) => this.setPeer(rpm, thr, gain),
+      /** Where the other truck is (net race): drives the pooled HRTF panner (see setPeerPose). */
+      setPeerPose: (x: number, y: number, z: number) => this.setPeerPose(x, y, z),
       clearPeer: () => this.clearPeer(),
       peer: () => this.peer(),
       /** The one-shot counters the net stream carries (PROTO_VER 3). */
