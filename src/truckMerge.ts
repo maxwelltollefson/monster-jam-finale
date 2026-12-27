@@ -100,6 +100,49 @@ export interface WeldStats {
   groups: number;
   /** Mesh/mesh pairs that could not be welded (different signatures). */
   kept: number;
+  /** Transparent double-sided materials folded from two render passes into one. */
+  singlePass: number;
+}
+
+/**
+ * Fold a transparent, double-sided material's TWO render passes into one.
+ *
+ * three's `renderObject()` draws any material with `transparent === true`, `side === DoubleSide`
+ * and `forceSinglePass === false` TWICE — BackSide, then FrontSide — because the back faces of a
+ * closed alpha-blended solid have to blend before the front ones. The truck's two lexan window
+ * panes (`BM_Lexan` 764 tris, `BM_LexanBlack` 112 tris) are SINGLE-LAYER panes with
+ * `depthWrite: false`, so every triangle is drawn exactly once either way: the two schemes differ
+ * only in the order the pane's own triangles blend.
+ *
+ * Measured on the iPhone proxy (390x844 dpr 2, `?q=balanced`, frozen loop, camera pinned) against
+ * a same-state null control:
+ *   two draws -> one draw:  renderer.info.render.calls 78 -> 76 -> 78 (2 colour draws a frame, and
+ *                           the same again on a race ghost, which carries its own cloned panes)
+ *   pixels:                 167-177 pixels move, by at most 2/255, mean |d| 0.0001
+ *   null control (identical state, two consecutive renders): 87 555 pixels move by up to 8/255
+ * so the change is below this scene's own re-render noise — nothing is visible.
+ *
+ * Deliberately narrow: `depthWrite === false` only (a pane, never a solid), and `forceSinglePass`
+ * is a no-op for any material three was only drawing once anyway, so an opaque or FrontSide
+ * material can never be affected.
+ */
+export function singlePassTransparent(root: THREE.Object3D): number {
+  let n = 0;
+  if (!root) return n;
+  const seen = new Set<any>();
+  root.traverse((o: any) => {
+    if (!o.isMesh || !o.material) return;
+    const list: any[] = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of list) {
+      if (!m || seen.has(m)) continue;
+      seen.add(m);
+      if (m.transparent !== true || m.depthWrite !== false) continue;
+      if (m.isShaderMaterial === true || m.forceSinglePass !== false) continue;
+      m.forceSinglePass = true;
+      n++;
+    }
+  });
+  return n;
 }
 
 /**
@@ -121,9 +164,15 @@ export interface WeldStats {
  *    untouched, so the picture is bit-identical.
  */
 export function weldMirrorMaterials(root: THREE.Object3D, opts: MergeOpts = {}): WeldStats {
-  const stats: WeldStats = { merged: 0, groups: 0, kept: 0 };
+  const stats: WeldStats = { merged: 0, groups: 0, kept: 0, singlePass: 0 };
   if (!root) return stats;
   root.updateMatrixWorld(true);
+  // Transparent panes: two render passes -> one. Independent of the mirror weld below, and it has
+  // to run before the early return (a body with no mirrored pair still has lexan panes).
+  stats.singlePass = singlePassTransparent(root);
+  if (stats.singlePass) {
+    console.info(`[merge] transparent single-pass: ${stats.singlePass} material(s) folded from two draws to one`);
+  }
 
   // base name -> side -> material[]
   const byBase = new Map<string, Map<string, any[]>>();
@@ -356,6 +405,14 @@ export interface WheelBatchOpts {
 export function batchWheels(root: THREE.Object3D, opts: WheelBatchOpts = {}): WheelBatch | null {
   const nameRe = opts.nameRe ?? /^wheel-\d+$/;
   if (!root) return null;
+  // The transparent-pane fold has to be applied to the LIVE tree. The boot-time
+  // weldMirrorMaterials() calls (src/trucks.ts on the cached prototype, src/main.ts on the truck
+  // root) both run before the hero body GLB has arrived, and a prototype material property only
+  // reaches the instance through clone() — measured: the fold applied to the prototype left both
+  // lexan panes at forceSinglePass false on the mounted truck (census unchanged at 53 calls).
+  // batchWheels() is the first thing main.ts runs on the live root once the wheel GLB is mounted,
+  // so the panes are folded here, on every root it is handed (player truck, race ghost).
+  singlePassTransparent(root);
   root.updateMatrixWorld(true);
   const hubs = root.children.filter((c) => nameRe.test(c.name || ''));
   if (hubs.length < 2) return null;

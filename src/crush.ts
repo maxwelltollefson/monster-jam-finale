@@ -654,8 +654,13 @@ export function wrecksMerged(): number { return mergedWrecks; }
  * the picture — which is the whole point (see the block comment above: the vertex-colour weld
  * that pass 7/8 shipped turned these textured packs chalk white).
  */
-function weldSignature(m: any): string {
-  const tex = (t: any) => (t ? t.uuid : '-');
+function weldSignature(m: any, mode: 'exact' | 'atlas' = 'exact'): string {
+  const atlas = mode === 'atlas';
+  // 'exact' compares the texture OBJECTS (the pass-9 rule). 'atlas' compares only whether a map
+  // is there: the atlas weld replaces the texture objects with one packed image, so the meshes in
+  // an atlas group must agree on everything ELSE the shader reads and may differ only in which
+  // image they sample.
+  const tex = (t: any) => (atlas ? (t ? 'T' : '-') : (t ? t.uuid : '-'));
   const c = m.color;
   const e = m.emissive;
   const s = (v: any, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 1e4) / 1e4 : d);
@@ -666,7 +671,10 @@ function weldSignature(m: any): string {
   }
   const rot = m.map && m.map.rotation ? `rot:${s(m.map.rotation, 0)};` : '';
   return [
-    m.type, m.name ? '' : '', s(m.metalness), s(m.roughness), m.side, m.vertexColors === true ? 'vc' : '',
+    m.type, m.name ? '' : '', s(m.metalness), s(m.roughness), m.side,
+    // vertexColors is NOT part of the atlas signature: the atlas mesh carries a colour attribute
+    // for every vertex, white where the source material ignored it (see the weld loop)
+    atlas ? '' : (m.vertexColors === true ? 'vc' : ''),
     c ? `${s(c.r, 1)},${s(c.g, 1)},${s(c.b, 1)}` : '-',
     e && (e.r || e.g || e.b) ? `${s(e.r)},${s(e.g)},${s(e.b)}` : '-',
     s(m.emissiveIntensity, 1), m.transparent === true ? 'tr' : '', s(m.opacity, 1),
@@ -674,7 +682,211 @@ function weldSignature(m: any): string {
     m.alphaTest ? `at${s(m.alphaTest, 0)}` : '', m.flatShading === true ? 'flat' : '',
     tex(m.map), tex(m.normalMap), tex(m.roughnessMap), tex(m.metalnessMap), tex(m.emissiveMap),
     tex(m.aoMap), tex(m.alphaMap), tex(m.lightMap), tex(m.envMap), o, rot,
+    atlas && m.normalScale ? `ns${s(m.normalScale.x, 1)},${s(m.normalScale.y, 1)}` : '',
   ].join('|');
+}
+
+// ------------------------------------------------------------- the runtime wreck atlas ----
+//
+// The pass-9 rule (weld only meshes with an IDENTICAL shader signature) leaves one big group
+// behind: the crush packs a wreck is built from have 6-8 meshes whose materials differ ONLY in
+// which image they sample. `crush-taxi/taxi.glb` (twelve of Fargo's 24 wrecks) is the worked
+// example — `main_frame`, `interior2`, `plate`, `interior_bottom`, `wheels_and_parts` and
+// `taxi_sign` are all `MeshStandardMaterial`, colour #ffffff, metalness 0.2, roughness 0.55,
+// alphaTest 0.5, DoubleSide, and each one carries its own 512x512 albedo + normal map. Six
+// draw calls in the colour pass and six more in the depth pass for ONE car, because the shader
+// has six textures instead of one.
+//
+// So: pack those textures into ONE atlas per model and rewrite the meshes' UVs into their tile.
+// Nothing about the shading changes — the same pixels are sampled through the same shader with
+// the same uniforms — and the six meshes become one. That is the SAME rule as pass 9, taken one
+// step further: a mesh only joins an atlas group when every shader input EXCEPT the texture
+// object is equal (see weldSignature 'atlas'), and any material that reads something a plain
+// MeshStandardMaterial cannot express (clearcoat, sheen, transmission, iridescence, a specular
+// override, ior) is refused outright rather than approximated.
+//
+// The tile packing is exact, not resampled:
+//   * the tile is drawn 1:1 into the atlas (imageSmoothingEnabled false, integer rects), so the
+//     atlas holds the source's own pixels;
+//   * UVs are remapped as `(tile.x + u * size) / atlasW` — at u=0 and u=1 that lands on the outer
+//     edge of the tile's first/last texel, and the 8-texel gutter (the border texel repeated
+//     outwards, drawn with 8 extra drawImage calls per tile) makes the bilinear tap on that edge
+//     return the same texel the clamped source did. It also keeps a mip level from bleeding the
+//     neighbouring tile in: 8 texels of gutter are eaten at mip 4, where a wreck is already a
+//     handful of pixels wide.
+//   * a mesh whose UVs leave [0, 1] is refused (the source would tile, the atlas clamps).
+//
+// The atlases are cached per texture set, so the twelve taxis share ONE atlas and ONE material
+// (the source textures are shared objects, so the cache key is identical for all of them).
+// Any failure — no canvas, a tainted image, a non-square tile, an odd material — returns null and
+// the wreck keeps today's exact-signature weld. Nothing here can break a model.
+
+/** Gutter (texels) of border-repeated pixels around every atlas tile. */
+const ATLAS_GUTTER = 8;
+/** Atlases built this session (probes). */
+let atlasCount = 0;
+
+interface WreckAtlas {
+  mat: THREE.MeshStandardMaterial;
+  rects: { x: number; y: number; s: number }[];
+  w: number;
+  h: number;
+  vertexColors: boolean;
+}
+
+/** Atlases by texture set: all wrecks built from one model share one atlas + one material. */
+const atlasCache = new Map<string, WreckAtlas>();
+
+interface AtlasTile {
+  img: any; w: number; h: number;
+  /** Source column / row the gutter must repeat: the OPPOSITE edge for a tiling (REPEAT) map,
+   *  the same edge for a clamped one — that is what the source texture itself does at u = 0 / 1. */
+  l: number; r: number; t: number; b: number;
+}
+
+function atlasTile(t: any): AtlasTile | null {
+  const img = t && t.image;
+  if (!img) return null;
+  const w = Number(img.width) || 0, h = Number(img.height) || 0;
+  if (!(w > 0 && h > 0)) return null;
+  // Only these two wrap modes can be reproduced exactly by the gutter; refuse anything else.
+  const okS = t.wrapS === THREE.RepeatWrapping || t.wrapS === THREE.ClampToEdgeWrapping;
+  const okT = t.wrapT === THREE.RepeatWrapping || t.wrapT === THREE.ClampToEdgeWrapping;
+  if (!okS || !okT) return null;
+  const rx = t.wrapS === THREE.RepeatWrapping, ry = t.wrapT === THREE.RepeatWrapping;
+  return { img, w, h, l: rx ? w - 1 : 0, r: rx ? 0 : w - 1, t: ry ? h - 1 : 0, b: ry ? 0 : h - 1 };
+}
+
+/** Pack equal-sized square tiles into one canvas texture, with a border-repeated gutter. */
+function packAtlas(tiles: AtlasTile[], srgb: boolean): { tex: THREE.Texture; rects: { x: number; y: number; s: number }[]; w: number; h: number } | null {
+  if (typeof document === 'undefined' || !tiles.length) return null;
+  const size = tiles[0].w;
+  for (const t of tiles) if (t.w !== size || t.h !== size) return null;
+  const n = tiles.length, g = ATLAS_GUTTER;
+  const cols = Math.ceil(Math.sqrt(n)), rows = Math.ceil(n / cols);
+  const cell = size + g * 2;
+  const w = cols * cell, h = rows * cell;
+  let cv: HTMLCanvasElement;
+  try { cv = document.createElement('canvas'); } catch { return null; }
+  cv.width = w; cv.height = h;
+  const ctx = cv.getContext('2d');
+  if (!ctx) return null;
+  ctx.imageSmoothingEnabled = false;
+  const rects: { x: number; y: number; s: number }[] = [];
+  try {
+    for (let i = 0; i < n; i++) {
+      const T = tiles[i], img = T.img;
+      const x = (i % cols) * cell + g, y = Math.floor(i / cols) * cell + g;
+      ctx.drawImage(img, 0, 0, size, size, x, y, size, size);
+      // Gutter = the texel the SOURCE would have read past the edge (its own wrap mode), so the
+      // half-texel tap on the tile's outer edge returns exactly what the source texture returned
+      // — including on an alpha-MASK silhouette, where half a texel of alpha flips the cutout.
+      // It also keeps a coarse mip from dragging a neighbouring tile in.
+      ctx.drawImage(img, T.l, 0, 1, size, x - g, y, g, size);
+      ctx.drawImage(img, T.r, 0, 1, size, x + size, y, g, size);
+      ctx.drawImage(img, 0, T.t, size, 1, x, y - g, size, g);
+      ctx.drawImage(img, 0, T.b, size, 1, x, y + size, size, g);
+      ctx.drawImage(img, T.l, T.t, 1, 1, x - g, y - g, g, g);
+      ctx.drawImage(img, T.r, T.t, 1, 1, x + size, y - g, g, g);
+      ctx.drawImage(img, T.l, T.b, 1, 1, x - g, y + size, g, g);
+      ctx.drawImage(img, T.r, T.b, 1, 1, x + size, y + size, g, g);
+      rects.push({ x, y, s: size });
+    }
+  } catch { return null; }      // a tainted image throws here — keep the authored materials
+  const tex = new THREE.CanvasTexture(cv);
+  tex.flipY = false;            // glTF textures are uploaded unflipped; keep the same convention
+  tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  tex.anisotropy = 4;           // what loadCarModels gives the wreck maps
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return { tex, rects, w, h };
+}
+
+/** True when a plain MeshStandardMaterial can express everything this material does. */
+function atlasPlain(m: any): boolean {
+  if (m.type !== 'MeshStandardMaterial' && m.type !== 'MeshPhysicalMaterial') return false;
+  if ((m.clearcoat || 0) > 0 || (m.sheen || 0) > 0 || (m.transmission || 0) > 0) return false;
+  if ((m.iridescence || 0) > 0 || (m.anisotropy || 0) > 0 || (m.specularIntensity ?? 1) !== 1) return false;
+  if (m.ior !== undefined && Math.abs(m.ior - 1.5) > 1e-6) return false;
+  if (m.emissive && (m.emissive.r || m.emissive.g || m.emissive.b)) return false;
+  if (m.emissiveMap || m.aoMap || m.alphaMap || m.lightMap || m.envMap) return false;
+  if (m.roughnessMap || m.metalnessMap) return false;   // a second sampler the atlas does not pack
+  const c = m.color;
+  if (!c || Math.abs(c.r - 1) > 1e-4 || Math.abs(c.g - 1) > 1e-4 || Math.abs(c.b - 1) > 1e-4) return false;
+  if (m.map && m.map.channel !== 0) return false;
+  if (m.normalMap && m.normalMap.channel !== 0) return false;
+  return true;
+}
+
+/**
+ * Build (or look up) the atlas for one group of meshes that differ only in their textures.
+ * Returns null when the group cannot be packed exactly — the caller then leaves it alone.
+ */
+function wreckAtlasFor(srcs: THREE.Mesh[]): WreckAtlas | null {
+  if (typeof document === 'undefined' || srcs.length < 2) return null;
+  const key = srcs.map((s) => {
+    const m: any = s.material;
+    return `${weldSignature(m, 'atlas')}#${m.map ? m.map.uuid : '-'}/${m.normalMap ? m.normalMap.uuid : '-'}`;
+  }).join(';');
+  const hit = atlasCache.get(key);
+  if (hit) return hit;
+
+  const albedo: AtlasTile[] = [];
+  const normal: AtlasTile[] = [];
+  let anyNormal = false, anyFlat = false, vertexColors = false;
+  for (const s of srcs) {
+    const m: any = s.material;
+    if (!atlasPlain(m)) return null;
+    const a = atlasTile(m.map);
+    if (!a) return null;                                   // an atlas needs an albedo map
+    const uv = s.geometry.attributes.uv;
+    if (!uv) return null;
+    // the source tiles when a UV leaves [0,1]; the atlas clamps. Refuse rather than change it.
+    for (let i = 0; i < uv.count; i++) {
+      const u = uv.getX(i), v = uv.getY(i);
+      if (!(u >= -0.001 && u <= 1.001 && v >= -0.001 && v <= 1.001)) return null;
+    }
+    albedo.push(a);
+    if (m.normalMap) {
+      const nn = atlasTile(m.normalMap);
+      if (!nn) return null;
+      normal.push(nn); anyNormal = true;
+    } else anyFlat = true;
+    if (m.vertexColors === true && s.geometry.attributes.color) vertexColors = true;
+  }
+  // a mix of normal-mapped and flat meshes would need a flat (0.5,0.5,1) tile, which is not the
+  // same normal the flat mesh had (three would suddenly perturb it) — leave that group alone
+  if (anyNormal && anyFlat) return null;
+
+  const A = packAtlas(albedo, true);
+  if (!A) return null;
+  const N = anyNormal ? packAtlas(normal, false) : null;
+  if (anyNormal && !N) return null;
+
+  const m0: any = srcs[0].material;
+  const mat = new THREE.MeshStandardMaterial({
+    name: `wreck-atlas:${m0.name || 'wreck'}`,
+    map: A.tex,
+    normalMap: N ? N.tex : null,
+    color: new THREE.Color(1, 1, 1),
+    metalness: m0.metalness,
+    roughness: m0.roughness,
+    alphaTest: m0.alphaTest || 0,
+    side: m0.side,
+    vertexColors,
+    transparent: false,
+    opacity: 1,
+    depthWrite: true,
+    flatShading: m0.flatShading === true,
+  });
+  if (m0.normalScale) mat.normalScale.copy(m0.normalScale);
+  const out: WreckAtlas = { mat, rects: A.rects, w: A.w, h: A.h, vertexColors };
+  atlasCache.set(key, out);
+  atlasCount++;
+  return out;
 }
 
 /**
@@ -687,9 +899,8 @@ export function mergeWreck(inner: THREE.Object3D): number {
   const inv = new THREE.Matrix4();
   try { inv.copy(inner.matrixWorld).invert(); } catch { return 0; }
 
-  // ---- bucket the weldable meshes by their shader signature ----
-  const buckets = new Map<string, THREE.Mesh[]>();
-  const matOf = new Map<string, THREE.Material>();
+  // ---- collect the weldable meshes (the bail rules are the pass-9 ones, unchanged) ----
+  const weldable: THREE.Mesh[] = [];
   let bail = false;
   inner.traverse((o: any) => {
     if (bail || !o.isMesh || !o.geometry) return;
@@ -701,96 +912,152 @@ export function mergeWreck(inner: THREE.Object3D): number {
     if (m.transparent === true || m.depthWrite === false) return;      // leave as authored
     if (isGlassMaterial(m)) return;                                    // the crusher owns glass
     if (!g.attributes || !g.attributes.position) { bail = true; return; }
-    const sig = weldSignature(m);
-    const list = buckets.get(sig);
-    if (list) list.push(o as THREE.Mesh);
-    else { buckets.set(sig, [o as THREE.Mesh]); matOf.set(sig, m); }
+    weldable.push(o as THREE.Mesh);
   });
   if (bail) return 0;
 
-  const jobs: { sig: string; mat: THREE.Material; srcs: THREE.Mesh[] }[] = [];
-  buckets.forEach((srcs, sig) => { if (srcs.length > 1) jobs.push({ sig, mat: matOf.get(sig) as THREE.Material, srcs }); });
-  if (!jobs.length) return 0;
+  const made = new Set<THREE.Mesh>();
+  // pass 1 — the exact-signature weld (pass 9): same shader inputs INCLUDING the texture objects
+  let removed = weldGroups(inner, inv, made, weldable, 'exact');
+  // pass 2 — the atlas weld: same shader inputs EXCEPT the texture objects, packed into one atlas
+  const rest = weldable.filter((m) => !made.has(m) && m.parent !== null);
+  const atlased = weldGroups(inner, inv, made, rest, 'atlas');
+  if (atlased > 0) atlasedWrecks++;
+  return removed + atlased;
+}
 
+/** Meshes welded with the runtime atlas (probes; 0 = the atlas weld never ran). */
+let atlasedWrecks = 0;
+/** How many wreck models got a runtime atlas this session. */
+export function wrecksAtlased(): number { return atlasedWrecks; }
+/** How many atlases exist (one per wreck model, shared by every wreck built from it). */
+export function wreckAtlasCount(): number { return atlasCount; }
+
+/** Group `meshes` by their signature for one weld mode and weld every group of two or more. */
+function weldGroups(inner: THREE.Object3D, inv: THREE.Matrix4, made: Set<THREE.Mesh>,
+  meshes: THREE.Mesh[], mode: 'exact' | 'atlas'): number {
+  const buckets = new Map<string, THREE.Mesh[]>();
+  const matOf = new Map<string, THREE.Material>();
+  for (const mesh of meshes) {
+    const m: any = mesh.material;
+    if (!m) continue;
+    const sig = weldSignature(m, mode);
+    const list = buckets.get(sig);
+    if (list) list.push(mesh);
+    else { buckets.set(sig, [mesh]); matOf.set(sig, m); }
+  }
+  let removed = 0;
+  buckets.forEach((srcs, sig) => {
+    const live = srcs.filter((s) => s.parent !== null);
+    if (live.length < 2) return;
+    let atlas: WreckAtlas | null = null;
+    if (mode === 'atlas') {
+      atlas = wreckAtlasFor(live);
+      if (!atlas) return;                      // cannot be packed exactly: leave it as authored
+    }
+    removed += weldOne(inner, inv, live, atlas ? atlas.mat : matOf.get(sig) as THREE.Material, atlas, made);
+  });
+  return removed;
+}
+
+/** Weld one group of meshes into a single mesh (optionally through the atlas' UV remap). */
+function weldOne(inner: THREE.Object3D, inv: THREE.Matrix4, srcs: THREE.Mesh[],
+  mat: THREE.Material, atlas: WreckAtlas | null, made: Set<THREE.Mesh>): number {
   const m4 = new THREE.Matrix4();
   const n3 = new THREE.Matrix3();
   const v = new THREE.Vector3();
-  let removed = 0;
-
-  for (const job of jobs) {
-    const srcs = job.srcs;
-    // ---- size the welded buffers ----
-    let nVert = 0, nIdx = 0;
-    for (const mesh of srcs) {
-      const g: any = mesh.geometry;
-      nVert += g.attributes.position.count;
-      nIdx += g.index ? g.index.count : g.attributes.position.count;
-    }
-    const pos = new Float32Array(nVert * 3);
-    const nrm = new Float32Array(nVert * 3);
-    const uv = new Float32Array(nVert * 2);
-    const idx = nVert > 65535 ? new Uint32Array(nIdx) : new Uint16Array(nIdx);
-
-    let vo = 0, io = 0;
-    let anyCast = false, anyRecv = false;
-    for (const mesh of srcs) {
-      const g: any = mesh.geometry;
-      m4.multiplyMatrices(inv, mesh.matrixWorld);
-      n3.getNormalMatrix(m4);
-      const p = g.attributes.position;
-      const nn = g.attributes.normal;
-      const uu = g.attributes.uv;
-      for (let i = 0; i < p.count; i++) {
-        const o3 = (vo + i) * 3;
-        v.set(p.getX(i), p.getY(i), p.getZ(i)).applyMatrix4(m4);
-        if (!Number.isFinite(v.x) || !Number.isFinite(v.y) || !Number.isFinite(v.z)) v.set(0, 0, 0);
-        pos[o3] = v.x; pos[o3 + 1] = v.y; pos[o3 + 2] = v.z;
-        if (nn) {
-          v.set(nn.getX(i), nn.getY(i), nn.getZ(i)).applyMatrix3(n3);
-          const len = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
-          if (len > 1e-6 && Number.isFinite(len)) { nrm[o3] = v.x / len; nrm[o3 + 1] = v.y / len; nrm[o3 + 2] = v.z / len; }
-          else { nrm[o3] = 0; nrm[o3 + 1] = 1; nrm[o3 + 2] = 0; }
-        } else { nrm[o3] = 0; nrm[o3 + 1] = 1; nrm[o3 + 2] = 0; }
-        const o2 = (vo + i) * 2;
-        if (uu) { uv[o2] = uu.getX(i); uv[o2 + 1] = uu.getY(i); }
-      }
-      const gi = g.index;
-      if (gi) for (let k = 0; k < gi.count; k++) idx[io++] = vo + gi.getX(k);
-      else for (let k = 0; k < p.count; k++) idx[io++] = vo + k;
-      vo += p.count;
-      if (mesh.castShadow) anyCast = true;
-      if (mesh.receiveShadow) anyRecv = true;
-    }
-
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
-    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    geo.setIndex(new THREE.BufferAttribute(idx, 1));
-    geo.computeBoundingBox();
-    geo.computeBoundingSphere();
-
-    // THE SOURCE MATERIAL, unchanged: this is the same shader, the same textures and the same
-    // uniforms the meshes drew with — only the number of draw calls changes.
-    const out = new THREE.Mesh(geo, job.mat);
-    out.name = srcs[0].name || 'wreck-welded';
-    out.castShadow = anyCast;
-    out.receiveShadow = anyRecv;
-    out.matrixAutoUpdate = false;
-    out.matrix.identity();
-    out.position.set(0, 0, 0);
-    inner.add(out);
-
-    // Drop the originals. Their GEOMETRY IS NOT DISPOSED: `model.scene.clone(true)` shares geometry
-    // between every wreck built from the same GLB, so disposing here would pull the buffers out
-    // from under the other 23 wrecks.
-    for (const mesh of srcs) {
-      const p = mesh.parent;
-      if (p) p.remove(mesh);
-    }
-    removed += srcs.length - 1;
+  // ---- size the welded buffers ----
+  let nVert = 0, nIdx = 0;
+  for (const mesh of srcs) {
+    const g: any = mesh.geometry;
+    nVert += g.attributes.position.count;
+    nIdx += g.index ? g.index.count : g.attributes.position.count;
   }
-  return removed;
+  const pos = new Float32Array(nVert * 3);
+  const nrm = new Float32Array(nVert * 3);
+  const uv = new Float32Array(nVert * 2);
+  // The atlas mesh reads one material for the whole group, so every vertex carries its own
+  // colour: the source's COLOR_0 where the source material used vertex colours, WHITE where it
+  // did not (multiplying by white is a no-op, so a mesh that ignored its colour attribute keeps
+  // looking exactly as it did).
+  const col = atlas && atlas.vertexColors ? new Float32Array(nVert * 3) : null;
+  const idx = nVert > 65535 ? new Uint32Array(nIdx) : new Uint16Array(nIdx);
+
+  let vo = 0, io = 0, ti = 0;
+  let anyCast = false, anyRecv = false;
+  for (const mesh of srcs) {
+    const g: any = mesh.geometry;
+    m4.multiplyMatrices(inv, mesh.matrixWorld);
+    n3.getNormalMatrix(m4);
+    const p = g.attributes.position;
+    const nn = g.attributes.normal;
+    const uu = g.attributes.uv;
+    const tile = atlas ? atlas.rects[ti] : null;
+    const useCol = col && (mesh.material as any).vertexColors === true ? g.attributes.color : null;
+    for (let i = 0; i < p.count; i++) {
+      const o3 = (vo + i) * 3;
+      v.set(p.getX(i), p.getY(i), p.getZ(i)).applyMatrix4(m4);
+      if (!Number.isFinite(v.x) || !Number.isFinite(v.y) || !Number.isFinite(v.z)) v.set(0, 0, 0);
+      pos[o3] = v.x; pos[o3 + 1] = v.y; pos[o3 + 2] = v.z;
+      if (nn) {
+        v.set(nn.getX(i), nn.getY(i), nn.getZ(i)).applyMatrix3(n3);
+        const len = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+        if (len > 1e-6 && Number.isFinite(len)) { nrm[o3] = v.x / len; nrm[o3 + 1] = v.y / len; nrm[o3 + 2] = v.z / len; }
+        else { nrm[o3] = 0; nrm[o3 + 1] = 1; nrm[o3 + 2] = 0; }
+      } else { nrm[o3] = 0; nrm[o3 + 1] = 1; nrm[o3 + 2] = 0; }
+      const o2 = (vo + i) * 2;
+      if (uu) {
+        if (tile && atlas) {
+          // into the tile: u=0/u=1 land on the outer edge of the tile's first/last texel, which
+          // the border-repeated gutter makes identical to what the clamped source returned
+          uv[o2] = (tile.x + uu.getX(i) * tile.s) / atlas.w;
+          uv[o2 + 1] = (tile.y + uu.getY(i) * tile.s) / atlas.h;
+        } else { uv[o2] = uu.getX(i); uv[o2 + 1] = uu.getY(i); }
+      }
+      if (col) {
+        if (useCol) { col[o3] = useCol.getX(i); col[o3 + 1] = useCol.getY(i); col[o3 + 2] = useCol.getZ(i); }
+        else { col[o3] = 1; col[o3 + 1] = 1; col[o3 + 2] = 1; }
+      }
+    }
+    const gi = g.index;
+    if (gi) for (let k = 0; k < gi.count; k++) idx[io++] = vo + gi.getX(k);
+    else for (let k = 0; k < p.count; k++) idx[io++] = vo + k;
+    vo += p.count;
+    ti++;
+    if (mesh.castShadow) anyCast = true;
+    if (mesh.receiveShadow) anyRecv = true;
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  if (col) geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+
+  // THE SOURCE MATERIAL (exact weld), unchanged: this is the same shader, the same textures and
+  // the same uniforms the meshes drew with — only the number of draw calls changes. For an atlas
+  // weld it is the packed material: the same pixels, the same uniforms, one sampler instead of N.
+  const out = new THREE.Mesh(geo, mat);
+  out.name = srcs[0].name || 'wreck-welded';
+  out.castShadow = anyCast;
+  out.receiveShadow = anyRecv;
+  out.matrixAutoUpdate = false;
+  out.matrix.identity();
+  out.position.set(0, 0, 0);
+  inner.add(out);
+  made.add(out);
+
+  // Drop the originals. Their GEOMETRY IS NOT DISPOSED: `model.scene.clone(true)` shares geometry
+  // between every wreck built from the same GLB, so disposing here would pull the buffers out
+  // from under the other 23 wrecks.
+  for (const mesh of srcs) {
+    const p = mesh.parent;
+    if (p) p.remove(mesh);
+  }
+  return srcs.length - 1;
 }
 
 export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,

@@ -92,6 +92,7 @@ import {
 } from './bootProgress';
 import { DamageModel, newDamageInput, loadDamageEnabled, saveDamageEnabled, DAMAGE, onDamageEnabledChange,
   failedSubsystems } from './damage';
+import { shellImpact, shellStep, repairShell, shellSummary, settleShellDebris } from './shellDamage';
 
 const FIXED_DT = 1 / 120;
 /**
@@ -1158,6 +1159,30 @@ vec3 mjFinite3( vec3 c ) {
   /** Wreck draw distance (m) for the live preset; 0 = never cull (the desktop look). */
   let wreckCull = 0;
   /**
+   * Wreck SHADOW-CASTER radius (m) for the live preset — `quality.shadowCullRadius`, i.e. the
+   * preset's `shadowCull` clamped to the inscribed radius of the box the shadow camera renders.
+   * 0 = every caster draws (desktop `high`).
+   *
+   * The depth pass is the phone frame's second-largest block and it was the growth area in
+   * docs/PERF-pass10.md: on the Fargo pile frame the shadow pass measured **94 of 223 draw calls
+   * and 503 716 of 1 122 717 triangles**, with 120 wreck meshes registered as casters. The 1024 px
+   * depth map has 3.2x the texel density of the desktop's full-field map (`shadowFrustum` 0.35),
+   * so a wreck 15-25 m from the truck is a 4-6 px smudge on the dirt — and its own contact blob
+   * (a 2-triangle quad that already ships for all 24 wrecks and is drawn from the colour pass) is
+   * the shadow the player actually sees. So: inside the radius the wreck casts exactly as
+   * authored, outside it keeps its blob and leaves the depth pass. Colour pass, geometry,
+   * colliders, crush and `propCull` are untouched.
+   */
+  let shadowCullR = 0;
+  /** Hysteresis band for the caster cull (m): off past R, back on below R*0.8, so a wreck on the
+   *  boundary cannot flap its castShadow flag (and force a depth map) every frame. */
+  const SHADOW_CULL_ON = 0.8;
+  /** 1 per wreck in sceneOpt.wrecks: 0 = casts, 1 = culled out of the depth pass. */
+  const wreckShadowFar: number[] = [];
+  /** Set by the preset-change restore below, so a step back to a no-cull preset refills the map. */
+  let wreckCullRestored = false;
+
+  /**
    * Kill `material.transmission` on everything in the scene.
    *
    * THE single biggest cost in the frame, and it was invisible in every counter that only reads
@@ -1441,6 +1466,27 @@ vec3 mjFinite3( vec3 c ) {
     const low2 = lod >= 2;
     dustFullRate = !low;
     wreckCull = quality.propCull;
+    shadowCullR = quality.shadowCullRadius;
+    // A preset step can turn the caster cull OFF (`high`) or move its band: restore every wreck
+    // mesh the old radius had switched off and forget the bands, so the next frame re-derives
+    // them. Without this a step to a no-cull preset left `castShadow = false` on those meshes
+    // forever (measured: a census after `setPresetOverride({ shadowCull: 0 })` still read the
+    // culled 44 shadow calls). Exact restore: `authoredCast` holds what each mesh was BUILT with,
+    // and only the meshes it knows about are touched.
+    for (let i = 0; i < wreckShadowFar.length; i++) {
+      if (wreckShadowFar[i] !== 1) continue;
+      wreckShadowFar[i] = 0;
+      const wc: any = sceneOpt.wrecks[i];
+      const g: any = wc && wc.group;
+      if (!g) continue;
+      g.traverse((o: any) => {
+        if (o.isMesh && sceneOpt.authoredCast.has(o)) {
+          const want = sceneOpt.authoredCast.get(o) === true;
+          if (o.castShadow !== want) { o.castShadow = want; wreckCullRestored = true; }
+        }
+      });
+    }
+    if (wreckCullRestored) { wreckCullRestored = false; quality.forceShadowUpdate(); }
     syncStepRate();
     // the Low preset's merged wreck mesh: read by src/crush.ts when a wreck is BUILT, which is
     // after this first call (the wreck GLBs attach behind the menu) and before the second one.
@@ -2493,6 +2539,51 @@ vec3 mjFinite3( vec3 c ) {
   }
   // "the GPU is working", sent before the compile starts (see the beat after it).
   bootSoftBeat();
+  // ---------- the shell TEAR path's first-use build (the 0.4 s mid-run hitch) ----------------
+  // docs/PERF-pass13.md: the only 0.3-0.4 s stall left in a throttled pile run is NOT a shader
+  // compile and NOT the render at all. Measured at 4x CPU throttle on the iPhone proxy, Fargo
+  // pile: a 372 ms frame whose `physics` section took 335 ms, of which the `damage` section
+  // (`damageModel.step`, src/damage.ts) was **298.5 ms against a 0.1 ms p50** — one frame in
+  // 400. Across that frame the renderer created **0 programs (0 gl.linkProgram), 0 textures
+  // (0 texImage2D), 0 geometries** and the heap grew 9 MB, i.e. nothing was compiled or
+  // uploaded: the fibre-glass shell (src/shellDamage.ts) built its tear. Forcing one panel
+  // through the same entry point an impact uses costs **712 ms at 4x** (a full 8-panel tear
+  // measured 808 ms inside the damage section), and it costs it again after a repair, so most
+  // of it is per-tear geometry work that belongs to shellDamage.ts (reported, not fixed here —
+  // it is not this file's module). What IS a one-off and can be moved behind the splash is the
+  // FIRST tear's own additions: the crack mesh's material/program and the debris mesh's
+  // buffers — pre-built here with a throwaway tear of one panel, then put back exactly as the
+  // truck was built (`repairShell` restores every vertex, index and visibility, `settleShellDebris`
+  // drops nothing: verified `__SHELL.summary()` == {damaged 0, gone 0, debris 0} after repair).
+  const shellWarm = { ms: 0, ok: false, reason: '' };
+  /** A neutral step input: the tear is built in `shellStep`, so the warm-up must run a few. */
+  const shellWarmInput: any = {
+    dt: 1 / 120, upY: 1, rollSin: 0, fwdY: 0, vy: 0, latMps: 0, fwdMps: 0, speedMps: 0,
+    loaded: [1, 1, 1, 1], suspLen: [0.5, 0.5, 0.5, 0.5],
+  };
+  function warmShellTear(): void {
+    try {
+      const before = shellSummary();
+      if (!before || (before as any).attached !== true) { shellWarm.reason = 'shell not attached'; return; }
+      const worn = (before as any).damaged || 0;
+      const t0 = performance.now();
+      shellImpact('hood', 1);
+      for (let i = 0; i < 4; i++) shellStep(shellWarmInput);
+      settleShellDebris();
+      repairShell();
+      // the truck must be exactly as it arrived: an intact shell, no debris
+      const after: any = shellSummary();
+      shellWarm.ok = !!after && (after.damaged || 0) === 0 && (after.debris || 0) === 0;
+      shellWarm.ms = Math.round((performance.now() - t0) * 10) / 10;
+      bootStage(`shell tear warm (${Math.round(shellWarm.ms)} ms)`);
+      console.info(`[warmup] shell tear path warm in ${Math.round(shellWarm.ms)} ms`,
+        { ok: shellWarm.ok, wornBefore: worn, after: { damaged: after && after.damaged, debris: after && after.debris } });
+    } catch (e) {
+      shellWarm.reason = String(e);
+      console.warn('[warmup] shell tear prewarm skipped', e);
+    }
+  }
+  warmShellTear();
   // Draw the COARSE terrain index in this warm-up render: the `performance` preset's index
   // buffer is built at boot (captureTerrainIndex) but three only creates its GL buffer the first
   // time it is drawn — and that first draw is exactly the frame a ladder step lands on.
@@ -4027,6 +4118,49 @@ vec3 mjFinite3( vec3 c ) {
     const tScen = perf.sectionsOn ? performance.now() : 0;
     quality.noteMotion(worldCastsMoved());
     quality.update(dt);
+    // ---- wreck SHADOW casters: distance cull out of the depth pass (phone presets) ----------
+    // Measured (docs/PERF-pass13.md): the depth pass on the Fargo pile frame is 94 of the frame's
+    // 223 draw calls and 503 716 of its 1 122 717 triangles, and 120 wreck meshes are its
+    // casters. Only the wrecks around the truck cast a shadow anyone can resolve on the phone's
+    // 1024 px map (3.2x the texel density of the desktop's full-field map); the rest were drawing
+    // a 4-6 px smudge that their own contact blob — already on screen, 8 calls / 16 tris for all
+    // 19 — is drawing anyway. `shadowCullR` is `quality.shadowCullRadius`: the preset's
+    // `shadowCull` clamped to the inscribed radius of the box the shadow camera renders, so this
+    // can never un-cull a caster the light frustum already rejects. `high` keeps 0 (every caster,
+    // the authored look) and the band is hysteretic so a wreck on the boundary cannot flap.
+    // The flag flip is the ONLY thing this touches: colour pass, geometry, colliders and
+    // propCull are untouched, and it happens on a band change only, so a steady frame costs a
+    // distance test per wreck (17 wrecks, no allocation).
+    if (shadowCullR > 0) {
+      const anchor = quality.shadowAnchor();
+      const list = sceneOpt.wrecks;
+      const n = list.length;
+      const off = shadowCullR, on = shadowCullR * SHADOW_CULL_ON;
+      let flipped = false;
+      for (let i = 0; i < n; i++) {
+        const c = list[i];
+        const g = c && c.group;
+        if (!g) continue;
+        const gp = g.position;
+        const dx = gp.x - anchor.x, dz = gp.z - anchor.z;
+        const d2 = dx * dx + dz * dz;
+        const far = wreckShadowFar[i] === 1;
+        // hysteresis: a casting wreck leaves at R, a culled one comes back at 0.8 R
+        const wantFar = far ? d2 > on * on : d2 > off * off;
+        if (wantFar === far) continue;
+        wreckShadowFar[i] = wantFar ? 1 : 0;
+        // only now walk the group (a band change, not a frame)
+        g.traverse((o: any) => {
+          if (!o.isMesh) return;
+          if (!sceneOpt.authoredCast.has(o)) sceneOpt.authoredCast.set(o, o.castShadow === true);
+          const want = wantFar ? false : sceneOpt.authoredCast.get(o) !== false;
+          if (o.castShadow !== want) { o.castShadow = want; flipped = true; }
+        });
+      }
+      // the map the last frame drew has the wrong caster set: fill one now (this also re-arms the
+      // `shadowEvery` cadence), exactly what a detail-budget castShadow flip does
+      if (flipped) quality.forceShadowUpdate();
+    }
     if (tScen > 0) perf.mark('scenery', performance.now() - tScen);
     if (!hudDue(now)) {
       updateRunBanner();          // self-gated on a text change, so it stays per-frame
@@ -5416,6 +5550,10 @@ vec3 mjFinite3( vec3 c ) {
     setHudHz(n: number) { hudHz = Math.max(1, Number(n) || 10); hudNext = 0; return hudHz; },
     /** Scene optimizations this build applied: frozen matrices, truck parts on the low presets. */
     sceneOpt,
+    /** The boot-time shell-tear warm-up: { ms, ok, reason } — the 0.4 s hitch probe hook. */
+    shellWarm() { return { ...shellWarm }; },
+    /** Wreck shadow-caster cull state for the live preset: radius (m), 0 = never cull. */
+    shadowCull() { return { radius: shadowCullR, on: shadowCullR * SHADOW_CULL_ON, far: wreckShadowFar.slice(0, sceneOpt.wrecks.length) }; },
     /**
      * The GRAPHICS setting (SETTINGS panel): Auto / Low / Medium / High. `setGraphics` persists
      * it, re-resolves the preset and re-applies everything, exactly like tapping the panel.

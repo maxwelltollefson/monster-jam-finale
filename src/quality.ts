@@ -83,6 +83,20 @@ export interface QualityPreset {
   shadowFollow: boolean;
   shadowEvery: number;
   /**
+   * Distance (m) from the shadow box's centre beyond which a crush wreck keeps its BLOB shadow
+   * but stops being drawn into the depth pass. 0 = never cull (every caster draws, as authored).
+   *
+   * The depth pass is the phone frame's second-largest block: measured on the Fargo pile frame
+   * with the truck standing in the cluster (390x844, `balanced`, 4x CPU throttle) the depth pass
+   * is **94 of the frame's 223 draw calls and 503 716 of its 1 122 717 triangles**, and 120
+   * wreck meshes are its casters. Inside 15 m of the truck the shadow is a legible truck-shaped
+   * dark patch; at 20 m on a 1024 px depth map one wreck is a 4-6 px smudge that the wreck's own
+   * contact blob (a 2-triangle quad that already ships for every wreck) is already drawing.
+   * Read through `shadowCullRadius` — never this field — so the boundary stays inside the box
+   * the live `shadowFrustum` actually renders.
+   */
+  shadowCull: number;
+  /**
    * Wall-clock ceiling (ms) on the physics catch-up inside ONE frame. The step loop already
    * stops when the accumulator is empty; this is what keeps a late frame from spending its
    * whole remaining budget on catch-up steps and pushing the NEXT frame late too.
@@ -265,6 +279,8 @@ const HIGH: QualityPreset = {
   physicsBudgetMs: 120,
   terrainLod: 1,
   propCull: 0,
+  // the desktop keeps every caster in the depth pass — the authored look, untouched
+  shadowCull: 0,
   // a desktop frame owes 2 steps and never sees the cap; keeps the authored catch-up intact
   maxStepsPerFrame: 32,
   dropMs: 22,
@@ -374,6 +390,13 @@ const BALANCED: QualityPreset = {
    *  36 of its menu camera's 115. Colliders are untouched — this is `group.visible` only, so a
    *  wreck that is hidden at 40 m cannot be hit either (the truck is ~27 m short of it). */
   propCull: 40,
+  /** 15 m of the shadow box centre (`shadowCullRadius` clamps it to the box itself, which at
+   *  shadowFrustum 0.35 is 16.1 m of inscribed radius — so the value is the one that binds).
+   *  Measured on the Fargo pile frame: the depth pass is 94 calls / 503 716 tris of the frame's
+   *  223 / 1 122 717 and the wreck meshes are 120 of its casters; only 8 of the 17 visible
+   *  wrecks are inside 15 m of the truck, so the rest keep their contact blob and leave the
+   *  depth pass. Colours, geometry, colliders and the crush model are untouched. */
+  shadowCull: 15,
   // The phone frame is submission-bound, not fill-bound: a resolution drop buys ~0 ms here (see
   // the field comment). Only a frame that is missing every other vsync may start the walk down.
   dropMs: 30,
@@ -421,6 +444,9 @@ const PERFORMANCE: QualityPreset = {
   /** 40 m, the same radius as balanced (pass 9). The weak-Android preset had 70 — a wreck is
    *  8-10 draws there too and the phone already had to come down to 40 (see the field comment). */
   propCull: 40,
+  /** 12 m: a 512 px depth map makes a 15-20 m wreck shadow a 2-3 px smudge, and the tablet has
+   *  half the texels of the phone's 1024 map. Same rule as balanced (`shadowCullRadius`). */
+  shadowCull: 12,
   // 4 -> 8 (pass 8): same reason as `balanced` — the share ceiling bounds the loop now, and at 4
   // a 100 ms frame on the throttled tablet proxies could only advance 67 ms of sim (measured
   // 6x: sim rate 0.75-0.90 with the cap hit on 60-70 % of frames).
@@ -1280,6 +1306,8 @@ export class QualityManager {
 
   /** Translate a light + its target so the shadow box is centred on (x, y, z), direction kept. */
   private parkShadowRig(l: any, rig: { dir: Float32Array; span: number; pos: Float32Array; targetPos: Float32Array }, x: number, y: number, z: number): void {
+    // the box's centre, recorded for `shadowAnchor()` (the distance cull in main.ts reads it)
+    this.shadowCentre.x = x; this.shadowCentre.y = y; this.shadowCentre.z = z;
     const dx = rig.dir[0], dy = rig.dir[1], dz = rig.dir[2];
     const span = rig.span;
     const wantLX = x - dx * span, wantLY = y - dy * span, wantLZ = z - dz * span;
@@ -2083,6 +2111,43 @@ export class QualityManager {
   /** Distance (m) beyond which static props / wrecks are not drawn; 0 = never cull. */
   get propCull(): number {
     return Math.max(0, num(this.preset.propCull, 0));
+  }
+
+  /** Centre of the shadow box as `parkShadowRig` last set it (a live reference: read only). */
+  private shadowCentre = { x: 0, y: 0, z: 0 };
+  /**
+   * World-space centre of the shadow box: the follow target when the preset follows the truck,
+   * else the light's parked target. Returned by reference (no allocation) — read x/z, never keep.
+   */
+  shadowAnchor(): { x: number; y: number; z: number } {
+    return this.shadowCentre;
+  }
+
+  /**
+   * The radius (m) the wreck shadow-caster cull uses for the LIVE preset, or 0 for "cull
+   * nothing" (desktop `high`).
+   *
+   * DERIVED, not a free-standing number: the preset's `shadowCull` is clamped to the inscribed
+   * radius of the ortho box the shadow camera is actually rendering — the authored extents
+   * (left/right/top/bottom) scaled by the preset's own `shadowFrustum`. A caster outside that box
+   * throws no shadow at all, so a bigger radius could only un-cull objects three's own frustum
+   * test already rejects; and a preset that shrinks its frustum automatically shrinks the cull
+   * with it (`balanced`: shadowFrustum 0.35 x authored +-46 m = 16.1 m inscribed, so its 15 m is
+   * what binds; `performance`: 0.45 x 46 = 20.7 m, its 12 m binds).
+   *
+   * Read by `main.ts` (applyDetailBudget) on every preset change — never recomputed per frame.
+   */
+  get shadowCullRadius(): number {
+    const want = Math.max(0, num(this.preset.shadowCull, 0));
+    if (!(want > 0)) return 0;
+    const k = clamp(num(this.preset.shadowFrustum, 1), 0.05, 4);
+    let inscribed = Infinity;
+    this.shadowCamOrig.forEach((orig: any) => {
+      const hx = Math.min(Math.abs(num(orig.left, -46)), Math.abs(num(orig.right, 46))) * k;
+      const hz = Math.min(Math.abs(num(orig.top, 72)), Math.abs(num(orig.bottom, -72))) * k;
+      inscribed = Math.min(inscribed, Math.min(hx, hz));
+    });
+    return isFinite(inscribed) ? Math.min(want, inscribed) : want;
   }
 
   /**
