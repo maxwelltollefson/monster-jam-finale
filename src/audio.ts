@@ -232,6 +232,8 @@ export interface AudioDebug extends UnlockDebug {
   peerRpm: number;
   /** Persistent nodes the peer voice is holding (0 when no net race is on). */
   peerNodes: number;
+  /** Recording bands in the peer's own bank copy (0 = synth only, e.g. the bank failed to load). */
+  peerBankBands: number;
   /** World buffers baked so far, and their names. */
   worldBuffers: number;
   worldBufferNames: string[];
@@ -635,6 +637,15 @@ const PEER_RPM_MAX = 8500;        // the wire tops out at 8160 (32 rpm a step); 
 const PEER_RPM_SLEW = 18000;      // rpm per second the far truck's note may move (18000/s = 300/frame at 60 Hz)
 const PEER_THR_SLEW = 15;         // throttle per second: 0 -> 1 in 66 ms, one packet interval
 const PEER_SMOOTH_TAU = 0.03;     // AudioParam time constant inside the peer's worklet voice
+/**
+ * The local truck's own chain gain that the peer's route SKIPS: `engMix` (ENGINE_MIX_BASE) and
+ * the exterior camera branch (`CAM_MIX.exterior.engine`), 1.16 x 0.94 = 1.0904 = +0.75 dB.
+ * Folding it into the peer's position gain is what makes "the same voice at the same nominal
+ * gain" mean the same level for both trucks — without it the peer sat 0.75 dB under the local one
+ * for a reason that is topology, not distance. It is folded into the position gain rather than
+ * given a node of its own, and `peerGainLevel` still reports the gain main.ts asked for.
+ */
+const PEER_CHAIN_TRIM = ENGINE_MIX_BASE * CAM_MIX.exterior.engine;
 
 function clamp(v: number, lo: number, hi: number): number { return v < lo ? lo : v > hi ? hi : v; }
 
@@ -787,8 +798,13 @@ export class EngineAudio {
   /** Second engine voice, attenuated by the ghost's distance to the camera. Lazily built. */
   private peerVoice: EngineVoice | null = null;
   private peerGain: GainNode | null = null;
+  /** The peer's own copy of the recording bank, and the exterior high shelf it shares with the
+   *  local voice's camera branch (see buildPeerVoice / attachPeerBank). */
+  private peerBank: SampleBank | null = null;
+  private peerShelf: BiquadFilterNode | null = null;
   private peerKind: 'none' | 'worklet' | 'native' = 'none';
-  /** Persistent nodes the peer voice is holding (3 worklet / 12 native), for the node budget. */
+  /** Persistent nodes the peer is holding (voice + shelf + position gain + its bank), for the
+   *  node budget. */
   private peerNodes = 0;
   private peerRpm = 0;
   private peerG = 0;
@@ -1725,9 +1741,12 @@ export class EngineAudio {
    *
    * `gain` is that position attenuation (0..1). 0 fades the voice out and, once it has been silent
    * for two seconds, frees it again (a disconnected AudioWorkletNode is not pulled by the audio
-   * thread, so a peer that leaves costs nothing). Cost while it IS live: the worklet path adds a
-   * second `mjm-engine` node + its out gain + the position gain = 3 nodes, the native path (iOS
-   * over plain http) a second NativeEngine = 12. Routing is peer -> peerGain -> engBus directly,
+   * thread, so a peer that leaves costs nothing). Cost while it IS live: the worklet path is a
+   * second `mjm-engine` node + its out gain + the exterior shelf + the position gain = 4, plus 10
+   * for the peer's own copy of the recording bank (`attachPeerBank`) = 14; the native path (iOS
+   * over plain http) is a second NativeEngine = 11 + shelf + position gain + the same 10 = 23. All
+   * of it is counted in `peerNodes` / `persistentNodes` and given back in `clearPeer()`.
+   * Routing is peer -> peerShelf -> peerGain -> outsideIn/engBus directly,
    * deliberately NOT through engMix/camExtIn: the local engine's camera mix, rev-limiter bounce
    * and damage levers belong to the local truck alone, while the peer still shares the stadium
    * reverb send, the master mute and the soft-knee ceiling.
@@ -1781,16 +1800,26 @@ export class EngineAudio {
       this.peerThrSm += dth;
     }
     this.peerVoice.update(this.peerRpmSm, this.peerThrSm, 0.34 + 0.66 * this.peerThrSm);
+    // the peer's own copy of the recordings (lazy: the local bank may decode after the peer
+    // voice is built) and its per-frame drive — same rpm / throttle / load the synth gets, so the
+    // two layers move together exactly as they do on your own truck
+    if (!this.peerBank) this.attachPeerBank();
+    if (this.peerBank) this.peerBank.update(this.peerRpmSm, this.peerThrSm, 0.34 + 0.66 * this.peerThrSm);
     this.peerRpm = this.peerRpmSm;             // what the voice is actually driven by
     this.peerRpmTarget = rT;                   // what the stream asked for
     this.peerG = g;
-    try { this.peerGain.gain.setTargetAtTime(g, t, 0.08); } catch { this.peerGain.gain.value = g; }
+    // x PEER_CHAIN_TRIM: the local truck's engMix x exterior-branch gain, which this route skips
+    try { this.peerGain.gain.setTargetAtTime(g * PEER_CHAIN_TRIM, t, 0.08); } catch { this.peerGain.gain.value = g * PEER_CHAIN_TRIM; }
   }
 
   /** Free the peer voice (the match ended, or the peer has been silent for two seconds). */
   clearPeer(): void {
+    if (this.peerBank) { try { this.peerBank.dispose(); } catch { /* ignore */ } }
     if (this.peerVoice) { try { this.peerVoice.dispose(); } catch { /* ignore */ } }
+    if (this.peerShelf) { try { this.peerShelf.disconnect(); } catch { /* ignore */ } }
     if (this.peerGain) { try { this.peerGain.disconnect(); } catch { /* ignore */ } }
+    this.peerBank = null;
+    this.peerShelf = null;
     this.peerVoice = null;
     this.peerGain = null;
     this.peerKind = 'none';
@@ -1805,6 +1834,15 @@ export class EngineAudio {
    * Build the peer voice on the SAME backend the local engine is using, so the two trucks sound
    * like two of the same thing: a second `mjm-engine` worklet node when the worklet is live (the
    * module is already loaded — no re-fetch), otherwise a second NativeEngine.
+   *
+   * The chain is the local voice's, node for node, minus the parts that belong to YOUR camera:
+   *   peer voice + peer bank -> peerShelf (the exterior branch's own +3.6 dB @2.4 kHz)
+   *                          -> peerGain (position attenuation x PEER_CHAIN_TRIM) -> outsideIn/engBus
+   * The shelf is what the peer's route was missing on the way out: the local voice and the local
+   * bank both pass through `camShelf`, so without a matching one the peer measured 0.83 dB/oct
+   * darker than your own truck and put 2.6 % of its energy in 2-8 kHz against your 6.5 %. The
+   * peer is an OUTSIDE source, so the exterior balance is the honest one; the VR cabin stage
+   * (spatial.outsideIn) still attenuates it separately.
    */
   private buildPeerVoice(ctx: BaseAudioContext): void {
     try {
@@ -1816,28 +1854,58 @@ export class EngineAudio {
       // sample difference 0 against a direct connection).
       g.connect(this.spatial ? this.spatial.outsideIn : this.engBus);
       this.peerGain = g;
+      const shelf = ctx.createBiquadFilter();
+      shelf.type = 'highshelf';
+      shelf.frequency.value = CAM_MIX.exterior.shelfHz;
+      shelf.gain.value = CAM_MIX.exterior.shelfDb;
+      shelf.connect(g);
+      this.peerShelf = shelf;
       if (this.workletActive) {
         const node = makeEngineWorkletNode(ctx);
         if (node) {
           this.counter.nodes++;               // built by hand: count it like takeOverWithWorklet does
-          const wl = new WorkletEngine(ctx, g, node, { smoothTau: PEER_SMOOTH_TAU });
-          // the same synth-body trim the local voice carries (its real-recording bank cannot be
-          // duplicated cheaply), so the two trucks are the same recipe and the distant one is not
-          // hotter than the near one
+          const wl = new WorkletEngine(ctx, shelf, node, { smoothTau: PEER_SMOOTH_TAU });
+          // the same synth-body trim the local voice carries: the recordings carry the body on
+          // BOTH trucks now (attachPeerBank), so the synth stays the pitch reference for both
           wl.setBodyGain(this.bodyTrim);
           this.peerVoice = wl;
           this.peerKind = 'worklet';
-          this.peerNodes = 3;                 // the worklet node + its out gain + the position gain
+          this.peerNodes = 4;                 // the worklet node, its out gain, the shelf, the position gain
+          this.attachPeerBank();
           return;
         }
       }
-      const nv = new NativeEngine(ctx, g, this.engineSpec);
+      const nv = new NativeEngine(ctx, shelf, this.engineSpec);
       this.peerVoice = nv;
       this.peerKind = 'native';
-      this.peerNodes = nv.nodes.length + 1;
+      this.peerNodes = nv.nodes.length + 2;   // + the shelf + the position gain
+      this.attachPeerBank();
     } catch (e) {
       console.warn('[audio] could not build the peer engine voice', e);
       this.clearPeer();
+    }
+  }
+
+  /**
+   * Give the peer its own copy of the recording bank, once the local bank has decoded.
+   *
+   * This is the whole of the "the other player's engine sounds wrong" tone gap: the bank is the
+   * engine's recorded body (45-58 % of the mix RMS), and a peer voice with the synth body trim but
+   * no bank is a thin ghost of your own truck. The copy is 10 nodes over buffers that are already
+   * in memory (`SampleBank.cloneInto`), built lazily here so it costs nothing while the peer is
+   * silent, and freed in clearPeer().
+   */
+  private attachPeerBank(): void {
+    if (this.peerBank || !this.sampleBank || !this.peerShelf || !this.peerVoice) return;
+    try {
+      const b = this.sampleBank.cloneInto(this.peerShelf);
+      this.peerBank = b;
+      this.peerNodes += b.nodes.length;       // five looping sources + their five gains
+      // both voices are the same recipe now: recordings for the body, synth trimmed under them
+      if (this.peerVoice.kind === 'worklet') (this.peerVoice as WorkletEngine).setBodyGain(SAMPLE_BODY_TRIM);
+    } catch (e) {
+      this.peerBank = null;
+      console.warn('[audio] could not build the peer recording bank', e);
     }
   }
 
@@ -3408,6 +3476,7 @@ export class EngineAudio {
       peerGainLevel: this.peerG,
       peerRpm: this.peerRpm,
       peerNodes: this.peerVoice ? this.peerNodes : 0,
+      peerBankBands: this.peerBank ? this.peerBank.bands.length : 0,
       worldBuffers: Object.keys(this.worldBuf).length,
       worldBufferNames: Object.keys(this.worldBuf),
       crowdSamples: this.crowdSampleReason,

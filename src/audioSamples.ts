@@ -95,6 +95,8 @@ export class SampleBank {
 
   private srcs: AudioBufferSourceNode[] = [];
   private gains: GainNode[] = [];
+  /** The decoded bands, kept so a SECOND bank can be built on them (see `cloneInto`). */
+  private readonly buffers: AudioBuffer[];
   private weight: number[];
   private rate: number[];
   /** Overall trim, 0..1 (1 = the tuned BANK_LEVEL). */
@@ -106,6 +108,7 @@ export class SampleBank {
 
   constructor(ctx: BaseAudioContext, dest: AudioNode, bands: SampleBandSpec[], buffers: AudioBuffer[]) {
     this.bands = bands;
+    this.buffers = buffers;
     this.weight = bands.map(() => 0);
     this.rate = bands.map(() => 1);
     this.logRef = bands.map((b) => Math.log(Math.max(1, b.refRpm)));
@@ -185,6 +188,24 @@ export class SampleBank {
   /** Trim the whole layer (0..1 of full). */
   setLevel(v: number): void {
     this.trim = v < 0 ? 0 : v > 1 ? 1 : v;
+  }
+
+  /**
+   * A SECOND bank over the SAME decoded buffers, on another destination — the netplay peer's
+   * truck (see `EngineAudio.setPeer`).
+   *
+   * Why a copy and not a second synth voice: this bank is the engine's BODY (45-58 % of the
+   * mix's RMS) and the peer voice was being given the synth body trim that only exists *because*
+   * the recordings are there — measured 7.0 dB under your own truck with a spectral tilt 0.8
+   * dB/oct darker and a 2-8 kHz share of 2.6 % against 6.5 %. Every band is already decoded and
+   * in memory, so a copy is 5 looping `AudioBufferSource`s + 5 gains = 10 nodes, no fetch, no
+   * decode, no extra RAM. Its loop position starts on its own (the sources are started here, not
+   * shared), so the two trucks are not phase-locked to one another.
+   */
+  cloneInto(dest: AudioNode): SampleBank {
+    const ctx = (this.srcs.length ? this.srcs[0].context : null) as BaseAudioContext | null;
+    if (!ctx || !this.buffers.length) throw new Error('bank has no context / buffers to clone');
+    return new SampleBank(ctx, dest, this.bands, this.buffers);
   }
 
   /** Silence / restore without disconnecting, so the graph stays intact. */

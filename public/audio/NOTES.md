@@ -1570,3 +1570,121 @@ processing, no EQ, no re-normalise.
 * **The 2.6x-local-p99 bar hides a seam in the full mix** (the synth's pops raise the p99): the
   bank-only render needed 4-9 flags while the full mix showed 2. Judge the layer and the mix.
 
+# The peer truck gets the same engine: its own bank copy, the exterior shelf, and the trim its route skipped
+
+Closes the item the seam pass left open: **in a net RACE the other player's truck had no recording
+bank** (`buildPeerVoice` built a bare `mjm-engine` node and set `bodyGain = SAMPLE_BODY_TRIM`
+0.70, the trim that only exists *because* the recordings supply the body). That is a TONE gap, not
+a click: the other truck read as a thin, dull ghost of your own.
+
+## 1. Method
+
+Same offline harness as the seam pass (static probe page in `public/audio/`, deleted again after
+the pass; `prepareOffline(ctx, {worklet:true, samples:true, spatial:false, crowdSamples:false,
+crowdBaseUrl:'/audio/__probe_none__/'})`, 6 s `OfflineAudioContext` at 48 kHz, world stems
+disconnected, driven at 60 Hz through `ctx.suspend(t)` + `resume()`). One ground-truth drive
+trace (idle 1200 -> rev to 5100 -> high-rpm hold -> lift-off -> idle) is used RAW for the local
+voice and through the **wire model** for the peer (15 Hz packets, 32 rpm quantisation, 90-120 ms
+jitter, every 7th packet 160 ms late, zero-order-hold play-out). The peer is rendered alone
+(`E.engMix.disconnect()`), the local voice alone, the watch feed with `setPeerFeed(true)`.
+
+Metrics: RMS dBFS, peak, crest, **tilt** (least squares of 10log10(psd) vs log2 f, 100-4000 Hz,
+welch 8192 hann - the one definition that reproduced both reference clips), band energy shares
+over 30-160 / 160-500 / 500-2k / 2-8k, and the 2.6x-local-p99 click metric of the seam pass.
+
+## 2. The gap, measured before anything changed
+
+| path | RMS dBFS | tilt | 30-160 / 160-500 / 500-2k / 2-8k | clicks (2.6x) | nodes |
+|---|---|---|---|---|---|
+| local voice, full graph | -18.61 | -4.58 | 20.3 / 47.2 / 26.0 / **6.5** | 9 | persistent 53 |
+| watch feed (peer's engine IS the engine) | -18.39 | -4.65 | 19.1 / 46.6 / 28.2 / 6.2 | 3 | 53 |
+| **peer voice @ gain 1.0** | **-20.41** | **-5.41** | 26.6 / 50.0 / 20.7 / **2.6** | 73 | 56 |
+| **peer voice @ gain 0.55** (what main.ts asks for) | **-25.60** | -5.41 | 26.6 / 50.0 / 20.7 / 2.6 | 73 | 56 |
+| ... worklet alone (`samples:false` local, for scale) | -16.67 | -4.58 | 23.4 / 49.5 / 22.6 / 4.5 | 79 | 53 |
+
+Two separate defects, and the second one is not the bank:
+
+* **the bank** (the body) is missing -> 2-8 kHz 2.6 % against 6.5 %, low band 26.6 % against 20.3 %.
+* **the route** skips `engMix` (ENGINE_MIX_BASE 1.16) and the exterior camera branch
+  (`CAM_MIX.exterior.engine` 0.94, `camShelf` +3.6 dB @2.4 kHz) = **1.0904 (+0.75 dB) and the
+  whole high shelf**: 0.83 dB/oct of tilt. `camShelf` is what your own voice AND your own bank
+  both pass through, so without a matching one the peer cannot have the same tilt whatever you do
+  to its synth.
+* the other 5.19 dB at gain 0.55 is `PEER_VOICE_TRIM` in main.ts - intended distance attenuation,
+  not a defect.
+
+Sanity: this harness reproduces the previous pass's numbers (-25.72 / -5.72 / 2.5 % then; -25.60 /
+-5.41 / 2.6 % now) while its own local and watch figures sit within 0.2 dB of that pass's.
+
+## 3. What shipped (option (a): a bank per peer, and only that)
+
+* `SampleBank` keeps its decoded `buffers` and gains **`cloneInto(dest)`**: a second bank over the
+  same in-memory buffers - no fetch, no decode, no extra RAM, **10 nodes** (5 looping
+  `AudioBufferSource`s + 5 gains). Its sources are started in the clone, so the two trucks are not
+  phase-locked.
+* `EngineAudio.attachPeerBank()` builds it on the peer's own chain, lazily (the local bank can
+  decode AFTER the peer voice exists), and re-pins the peer's `bodyGain` to `SAMPLE_BODY_TRIM` so
+  both trucks are the same recipe: recordings for the body, synth as the pitch reference.
+* `buildPeerVoice` now puts **one** `highshelf` on the peer chain, the exterior branch's own
+  (`CAM_MIX.exterior.shelfHz/shelfDb`) - **+1 node** - and the peer's position gain carries
+  `PEER_CHAIN_TRIM = ENGINE_MIX_BASE * CAM_MIX.exterior.engine` (1.0904, folded in: no node).
+  `setPeer`'s `peerGainLevel` still reports the gain main.ts asked for.
+* `clearPeer()` disposes the bank and the shelf and retires all of it; `peerNodes` is 14 (worklet)
+  / 23 (native), `debug().peerBankBands` reports the bands in the peer's copy (0 = synth only,
+  e.g. the bank failed to load - then both trucks are synth-only, which is the honest fallback).
+
+Measured after, same traces, same seeds:
+
+| path | RMS dBFS | tilt | 30-160 / 160-500 / 500-2k / 2-8k | clicks | nodes |
+|---|---|---|---|---|---|
+| local voice, full graph | -18.61 | -4.58 | 20.3 / 47.2 / 26.0 / 6.5 | 9 | 53 |
+| **peer @ gain 1.0** | **-18.54** (+0.07 vs local) | **-4.61** | 22.5 / 46.1 / 25.4 / **5.9** | 3 | 67 |
+| **peer @ gain 0.55** | -23.73 (5.12 dB under local = the trim) | -4.61 | same | 3 | 67 |
+| ... peer worklet alone | -24.74 | -4.54 | 26.0 / 48.8 / 20.8 / 4.4 | 46 | 67 |
+| ... peer bank alone | -30.55 | -4.35 | 11.1 / 37.1 / 39.9 / 11.9 | 1 | 67 |
+| watch feed | -18.39 | -4.65 | 19.1 / 46.6 / 28.2 / 6.2 | 3 | 53 |
+| **both trucks, gain 0.55** | -17.65 | -4.60 | 17.0 / 48.9 / 27.6 / 6.5 | 3 | 67, peak 0.9113, 0 clipped |
+
+Peer vs local: **-0.07 dB** in level (was -1.80), **0.03 dB/oct** in tilt (was 0.83), 2-8 kHz share
+5.9 % against 6.5 % (was 2.6 %). What is left is the drive, not the timbre: the peer is driven by
+the wire stream, so its rev lands ~0.1-0.2 s late and it spends slightly more of the 6 s at low
+rpm (30-160 Hz 22.5 % against 20.3 %). The peer is an OUTSIDE source, so it gets the exterior
+balance; the interior camera mix (cabin low-pass, +5 dB @118 Hz, engine 1.50) stays your truck's
+alone, and the VR cabin stage still attenuates the peer through `spatial.outsideIn`.
+
+## 4. Clicks on the peer path: none new
+
+Same metric, same trace, peer isolated at gain 0.55 (scale-invariant): **73 -> 3** flags. The three
+that are left are the same class the local full graph shows (a worklet pop at 0.46 s, band-low's
+recorded crackle at 4.568 s). The peer bank layer alone flags **1** in 6 s - band-low's own
+recorded pop at 4.568 s, the same time the local bank-alone render flags it - and **no loop-seam
+click** at any multiple of the band loop lengths, i.e. the seam fix holds on the peer's copy of the
+bank too. The 73 -> 3 drop is the metric being relative to the layer's own p99 (the local voice
+reads 79 worklet-alone against 9 with the bank for exactly the same reason); nothing about the
+peer's own step sizes changed - `peer worklet alone` still shows 46 flags, at the same times.
+
+## 5. Node budget and rematches
+
+* **+14 persistent nodes** while a peer is audible on the worklet path (53 -> 67): **4** for the
+  voice (the second `mjm-engine` node, its out gain, the new shelf, the position gain) + **10** for
+  the bank copy. Native path (iOS over plain http): 11 for the second `NativeEngine` + the same
+  shelf + position gain + the same 10 = **23**.
+* **Nothing accumulates.** 8 s render, 1 s audible / 2.5 s silent per round, 2 full rounds:
+  `persistentNodes` 49 -> 63 -> **49**, `liveNodes` 48 -> 62 -> **48**, `nodes` 69 -> 97 (+2 x 14),
+  `retiredNodes` 21 -> 35 -> **49**. The voice is rebuilt once per round (it is disposed 2 s after
+  the peer goes quiet) and every node it made is retired - the bank copy included.
+* Audio-thread cost of the second bank on this desktop: **+27 ms per 6 s render** (720 ms with the
+  bank against 693 ms with it muted) = 0.45 % of one core; the local bank's own cost measures the
+  same order (753 vs 740 ms).
+
+## 6. Left open / not verifiable offline
+
+* **Two banks at the same rpm are only mostly decorrelated.** The clone starts its loops on its own
+  (so it is not phase-locked to the local bank), but two trucks sitting at the same rpm still share
+  a lot of spectrum: the combined render is +0.4 dB above a power sum. That reads as two engines
+  beating, which is what two engines do; it also means the mix peak with both trucks is 0.9113
+  (0 clipped, master knee at 0.97) against 0.7662 for the local voice alone.
+* **Unhearable in a render:** whether the peer's own bank copy is now indistinguishable from your
+  own truck on the player's speakers, and the real-time audio-thread headroom on the phone (the
+  node count says 67 persistent in a net race, 23 of them the peer's, all freed when it leaves).
+
