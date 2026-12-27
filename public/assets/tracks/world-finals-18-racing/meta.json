@@ -3,35 +3,35 @@
  "name": "World Finals 18 Racing",
  "sourceZip": "WorldFinals18Racing.zip",
  "sourceLevel": "worldfinals18racing",
- "importedAt": "2026-12-27T15:39:29",
- "floorElevation": 1.1726304,
+ "importedAt": "2026-12-27T16:22:45",
+ "floorElevation": -0.3273925,
  "cell": 0.900000036,
- "cols": 120,
- "rows": 309,
+ "cols": 272,
+ "rows": 148,
  "bounds": {
-  "minX": 461.2256,
-  "maxX": 568.3256,
-  "minZ": -192.782,
-  "maxZ": 84.418
+  "minX": 214.6256,
+  "maxX": 458.5256,
+  "minZ": 28.618,
+  "maxZ": 160.918
  },
  "spawn": {
-  "x": 515.2256,
+  "x": 330.7256,
   "y": 0.0,
-  "z": -54.182
+  "z": 94.318
  },
  "relief": {
-  "min": -0.031,
-  "max": 4.031
+  "min": 0.0,
+  "max": 5.469
  },
  "terrainBlock": "levels/worldfinals18racing/main/MissionGroup/Level_objects/Terrain/items.level.json",
  "squareSize": 0.300000012,
  "maxHeight": 2048.0,
  "stadium": {
-  "cx": 514.776,
-  "cz": -54.182,
-  "a": 56.05,
-  "b": 141.1,
-  "n": 24,
+  "cx": 336.576,
+  "cz": 94.768,
+  "a": 124.45,
+  "b": 68.65,
+  "n": 32,
   "margin": 2.5,
   "kind": "superellipse",
   "generatedBy": "tools/import_track.py",
@@ -41,301 +41,269 @@
   "cell": 0.900000036,
   "vertexBudget": 60000,
   "cropSamples": [
-   1620,
-   1979,
-   1032,
-   1958
+   798,
+   1613,
+   777,
+   1220
   ],
   "clamped": false
  },
- "footprintArea": 27635.6,
+ "footprintArea": 30667.1,
  "counts": {
   "props": 0,
   "propModels": 0,
   "vehicles": 0,
   "decals": 2837,
-  "decalTiles": 2
+  "decalTiles": 5
  },
  "report": {
-  "footprint": "984 of 6615 ground-evidence points (decal nodes + vehicles + props on the floor), densest 8 m cluster",
+  "footprint": "legacy arena basin at 0.00 m: 24290 m2, x 216.7..456.1 y -158.8..-30.7",
   "propsConverted": [],
   "propsFailed": [],
   "art": [
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartychair.dae",
-    "status": "326 m outside the footprint (level art, not placed)"
+    "status": "87 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytable.dae",
-    "status": "242 m outside the footprint (level art, not placed)"
+    "status": "19 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartychair.dae",
-    "status": "328 m outside the footprint (level art, not placed)"
+    "status": "80 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytruckpark.dae",
-    "status": "366 m outside the footprint (level art, not placed)"
+    "status": "119 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartychair.dae",
-    "status": "346 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals18racing/art/shapes/NoncrushCarPackV1/noncrushpessima2/noncrushpessima2.dae",
-    "status": "parked 1.3 m under the floor (not placed)"
+    "status": "98 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytent.dae",
-    "status": "366 m outside the footprint (level art, not placed)"
+    "status": "119 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytruckpark.dae",
-    "status": "245 m outside the footprint (level art, not placed)"
+    "status": "10 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartychair.dae",
-    "status": "363 m outside the footprint (level art, not placed)"
+    "status": "116 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytable.dae",
-    "status": "325 m outside the footprint (level art, not placed)"
+    "status": "86 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytent.dae",
-    "status": "282 m outside the footprint (level art, not placed)"
+    "status": "35 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytruckpark.dae",
-    "status": "325 m outside the footprint (level art, not placed)"
+    "status": "78 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytent.dae",
-    "status": "350 m outside the footprint (level art, not placed)"
+    "status": "102 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartychair.dae",
-    "status": "363 m outside the footprint (level art, not placed)"
+    "status": "116 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartychair.dae",
-    "status": "328 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals18racing/art/shapes/wf18/wf18middle.dae",
-    "status": "115 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals18racing/art/shapes/NoncrushCarPackV1/noncrushpessima2/noncrushpessima2.dae",
-    "status": "parked 1.3 m under the floor (not placed)"
+    "status": "80 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/TrackPropsOutside/wheelloaderz/wheelloadernewbucket.dae",
-    "status": "365 m outside the footprint (level art, not placed)"
+    "status": "117 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytruckpark.dae",
-    "status": "249 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals18racing/art/shapes/NoncrushCarPackV1/noncrushpessima/noncrushpessima.dae",
-    "status": "parked 1.3 m under the floor (not placed)"
+    "status": "5 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartychair.dae",
-    "status": "363 m outside the footprint (level art, not placed)"
+    "status": "116 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytable.dae",
-    "status": "362 m outside the footprint (level art, not placed)"
+    "status": "115 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytruckpark.dae",
-    "status": "358 m outside the footprint (level art, not placed)"
+    "status": "110 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytable.dae",
-    "status": "282 m outside the footprint (level art, not placed)"
+    "status": "35 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartychair.dae",
-    "status": "363 m outside the footprint (level art, not placed)"
+    "status": "116 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytent.dae",
-    "status": "366 m outside the footprint (level art, not placed)"
+    "status": "119 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartychair.dae",
-    "status": "328 m outside the footprint (level art, not placed)"
+    "status": "81 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartychair.dae",
-    "status": "363 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals18racing/art/shapes/samboyd/samboydground.dae",
-    "status": "parked 1.2 m under the floor (not placed)"
+    "status": "116 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytruckpark.dae",
-    "status": "293 m outside the footprint (level art, not placed)"
+    "status": "45 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartychair.dae",
-    "status": "344 m outside the footprint (level art, not placed)"
+    "status": "96 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytent.dae",
-    "status": "366 m outside the footprint (level art, not placed)"
+    "status": "119 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytent.dae",
-    "status": "366 m outside the footprint (level art, not placed)"
+    "status": "119 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytable.dae",
-    "status": "350 m outside the footprint (level art, not placed)"
+    "status": "103 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartychair.dae",
-    "status": "349 m outside the footprint (level art, not placed)"
+    "status": "102 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartychair.dae",
-    "status": "242 m outside the footprint (level art, not placed)"
+    "status": "17 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartychair.dae",
-    "status": "363 m outside the footprint (level art, not placed)"
+    "status": "116 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytruckpark.dae",
-    "status": "366 m outside the footprint (level art, not placed)"
+    "status": "119 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytable.dae",
-    "status": "362 m outside the footprint (level art, not placed)"
+    "status": "115 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartychair.dae",
-    "status": "363 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals18racing/art/shapes/CollisionProps/container1/container1.dae",
-    "status": "62 m outside the footprint (level art, not placed)"
+    "status": "116 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartychair.dae",
-    "status": "281 m outside the footprint (level art, not placed)"
+    "status": "33 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytent.dae",
-    "status": "325 m outside the footprint (level art, not placed)"
+    "status": "77 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartychair.dae",
-    "status": "258 m outside the footprint (level art, not placed)"
+    "status": "10 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytent.dae",
-    "status": "345 m outside the footprint (level art, not placed)"
+    "status": "98 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartychair.dae",
-    "status": "363 m outside the footprint (level art, not placed)"
+    "status": "116 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytable.dae",
-    "status": "362 m outside the footprint (level art, not placed)"
+    "status": "115 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartychair.dae",
-    "status": "351 m outside the footprint (level art, not placed)"
+    "status": "104 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytent.dae",
-    "status": "366 m outside the footprint (level art, not placed)"
+    "status": "119 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartychair.dae",
-    "status": "363 m outside the footprint (level art, not placed)"
+    "status": "116 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytent.dae",
-    "status": "325 m outside the footprint (level art, not placed)"
+    "status": "78 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartychair.dae",
-    "status": "283 m outside the footprint (level art, not placed)"
+    "status": "35 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartychair.dae",
-    "status": "260 m outside the footprint (level art, not placed)"
+    "status": "12 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytable.dae",
-    "status": "259 m outside the footprint (level art, not placed)"
+    "status": "11 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytable.dae",
-    "status": "329 m outside the footprint (level art, not placed)"
+    "status": "81 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytent.dae",
-    "status": "325 m outside the footprint (level art, not placed)"
+    "status": "90 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytruckpark.dae",
-    "status": "353 m outside the footprint (level art, not placed)"
+    "status": "106 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytent.dae",
-    "status": "325 m outside the footprint (level art, not placed)"
+    "status": "78 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytruckpark.dae",
-    "status": "366 m outside the footprint (level art, not placed)"
+    "status": "119 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartychair.dae",
-    "status": "328 m outside the footprint (level art, not placed)"
+    "status": "81 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartychair.dae",
-    "status": "328 m outside the footprint (level art, not placed)"
+    "status": "80 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytent.dae",
-    "status": "239 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals18racing/art/shapes/NoncrushCarPackV1/noncrushpessima/noncrushpessima.dae",
-    "status": "parked 1.3 m under the floor (not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals18racing/art/shapes/TrackPropsOutside/Tires/SmallTireBump.dae",
-    "status": "150 m outside the footprint (level art, not placed)"
+    "status": "16 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytruckpark.dae",
-    "status": "274 m outside the footprint (level art, not placed)"
+    "status": "26 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/TrackPropsOutside/trailers/trailers.dae",
-    "status": "318 m outside the footprint (level art, not placed)"
+    "status": "71 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytruckpark.dae",
-    "status": "333 m outside the footprint (level art, not placed)"
+    "status": "90 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytable.dae",
-    "status": "329 m outside the footprint (level art, not placed)"
+    "status": "81 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytruckpark.dae",
-    "status": "325 m outside the footprint (level art, not placed)"
+    "status": "79 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/samboyd/samboyd.dae",
@@ -344,83 +312,75 @@
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytruckpark.dae",
-    "status": "366 m outside the footprint (level art, not placed)"
+    "status": "119 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartychair.dae",
-    "status": "363 m outside the footprint (level art, not placed)"
+    "status": "116 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytable.dae",
-    "status": "362 m outside the footprint (level art, not placed)"
+    "status": "115 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytent.dae",
-    "status": "259 m outside the footprint (level art, not placed)"
+    "status": "12 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartychair.dae",
-    "status": "241 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals18racing/art/shapes/CollisionProps/container2/container2.dae",
-    "status": "62 m outside the footprint (level art, not placed)"
+    "status": "19 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytruckpark.dae",
-    "status": "325 m outside the footprint (level art, not placed)"
+    "status": "77 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytruckpark.dae",
-    "status": "366 m outside the footprint (level art, not placed)"
+    "status": "119 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytable.dae",
-    "status": "362 m outside the footprint (level art, not placed)"
+    "status": "115 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytruckpark.dae",
-    "status": "325 m outside the footprint (level art, not placed)"
+    "status": "78 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytruckpark.dae",
-    "status": "325 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals18racing/art/shapes/samboyd/backflipwall.dae",
-    "status": "193 m outside the footprint (level art, not placed)"
+    "status": "77 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Carsnotrailers/carsnotrailers.dae",
-    "status": "444 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals18racing/art/shapes/Carsnotrailers/carsnotrailers.dae",
-    "status": "193 m outside the footprint (level art, not placed)"
+    "status": "367 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytruckpark.dae",
-    "status": "290 m outside the footprint (level art, not placed)"
+    "status": "43 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytruckpark.dae",
-    "status": "267 m outside the footprint (level art, not placed)"
+    "status": "20 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartychair.dae",
-    "status": "324 m outside the footprint (level art, not placed)"
+    "status": "87 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytable.dae",
-    "status": "329 m outside the footprint (level art, not placed)"
+    "status": "81 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartytruckpark.dae",
-    "status": "366 m outside the footprint (level art, not placed)"
+    "status": "119 m outside the footprint (level art, not placed)"
    },
    {
     "shape": "/levels/worldfinals18racing/art/shapes/Pitparty/pitpartychair.dae",
-    "status": "328 m outside the footprint (level art, not placed)"
+    "status": "80 m outside the footprint (level art, not placed)"
+   },
+   {
+    "shape": "*",
+    "status": "props skipped: --no-props"
    }
   ],
   "decals": {

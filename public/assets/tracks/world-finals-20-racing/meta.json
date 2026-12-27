@@ -3,35 +3,35 @@
  "name": "World Finals 20 Racing",
  "sourceZip": "WorldFinals20Racing.zip",
  "sourceLevel": "WorldFinals20Racing",
- "importedAt": "2026-12-27T15:39:13",
+ "importedAt": "2026-12-27T16:22:50",
  "floorElevation": -0.3273926,
  "cell": 0.600000023841858,
- "cols": 153,
- "rows": 127,
+ "cols": 268,
+ "rows": 133,
  "bounds": {
-  "minX": 93.975,
+  "minX": 24.975,
   "maxX": 185.175,
   "minZ": 53.818,
-  "maxZ": 129.418
+  "maxZ": 133.018
  },
  "spawn": {
-  "x": 143.175,
+  "x": 104.775,
   "y": 0.0,
-  "z": 87.418
+  "z": 93.418
  },
  "relief": {
   "min": 0.0,
-  "max": 4.625
+  "max": 10.776
  },
  "terrainBlock": "levels/WorldFinals20Racing/main/MissionGroup/Level_objects/Terrain/items.level.json",
  "squareSize": 0.300000011920929,
  "maxHeight": 2048.0,
  "stadium": {
-  "cx": 139.575,
-  "cz": 91.618,
-  "a": 48.1,
-  "b": 40.3,
-  "n": 12,
+  "cx": 105.075,
+  "cz": 93.418,
+  "a": 82.6,
+  "b": 42.1,
+  "n": 16,
   "margin": 2.5,
   "kind": "superellipse",
   "generatedBy": "tools/import_track.py",
@@ -41,212 +41,51 @@
   "cell": 0.600000023841858,
   "vertexBudget": 60000,
   "cropSamples": [
-   1366,
+   1136,
    1671,
-   882,
+   870,
    1135
   ],
   "clamped": false
  },
- "footprintArea": 5155.9,
+ "footprintArea": 11592.5,
  "counts": {
-  "props": 9,
+  "props": 10,
   "propModels": 2,
   "vehicles": 0,
   "decals": 129,
   "decalTiles": 2
  },
  "report": {
-  "footprint": "540 of 738 ground-evidence points (decal nodes + vehicles + props on the floor), densest 8 m cluster",
+  "footprint": "734 of 738 ground-evidence points, 2-cell gap link (no enclosed basin (0.00 m: 375679 m2 (99 %); 0.10 m: 93 m2 (0 %); 2.00 m: 295 m2 (0 %); 0.20 m: 84 m2 (0 %)))",
   "propsConverted": [
    {
     "model": "container_01_b",
-    "tris": 278,
-    "sizeM": [
-     2.552,
-     2.763,
-     12.096
-    ],
+    "tris": null,
+    "sizeM": null,
     "bytes": 19080
    },
    {
     "model": "wheelloadernewbucket",
-    "tris": 988,
-    "sizeM": [
-     8.612,
-     3.559,
-     3.162
-    ],
+    "tris": null,
+    "sizeM": null,
     "bytes": 35608
    }
   ],
-  "propsFailed": [
-   {
-    "model": "bkttire",
-    "error": "RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
-   },
-   {
-    "model": "logbump",
-    "error": "RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
-   },
-   {
-    "model": "smalltirebump",
-    "error": "RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
-   }
-  ],
+  "propsFailed": [],
   "art": [
-   {
-    "shape": "/levels/WorldFinals20Racing/art/shapes/Log_Single/Logbump.dae",
-    "status": "33 m outside the footprint (level art, not placed)"
-   },
    {
     "shape": "/levels/WorldFinals20Racing/art/shapes/wf20shitszplzworkretardus/gaylol.dae",
     "status": "skipped: too large to convert",
     "bytes": 21497342
    },
    {
-    "shape": "/levels/WorldFinals20Racing/art/shapes/Log_Single/Logbump.dae",
-    "status": "33 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20Racing/art/shapes/Log_Single/Logbump.dae",
-    "status": "33 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20racing/art/shapes/boxes/mjbox.dae",
-    "status": "32 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20Racing/art/shapes/Log_Single/Logbump.dae",
-    "status": "33 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20Racing/art/shapes/Log_Single/Logbump.dae",
-    "status": "33 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20Racing/art/shapes/Log_Single/Logbump.dae",
-    "status": "33 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20Racing/art/shapes/Log_Single/Logbump.dae",
-    "status": "33 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20Racing/art/shapes/Log_Single/Logbump.dae",
-    "status": "33 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20racing/art/shapes/boxes/mjbox.dae",
-    "status": "35 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20Racing/art/shapes/Log_Single/Logbump.dae",
-    "status": "33 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20Racing/art/shapes/Log_Single/Logbump.dae",
-    "status": "33 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20Racing/art/shapes/Log_Single/Logbump.dae",
-    "status": "33 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20Racing/art/shapes/Log_Single/Logbump.dae",
-    "status": "33 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20Racing/art/shapes/Log_Single/Logbump.dae",
-    "status": "33 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20racing/art/shapes/boxes/bluebox.dae",
-    "status": "32 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20Racing/art/shapes/Log_Single/Logbump.dae",
-    "status": "33 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20racing/art/shapes/boxes/bluebox.dae",
-    "status": "32 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20Racing/art/shapes/Log_Single/Logbump.dae",
-    "status": "33 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20Racing/art/shapes/Log_Single/Logbump.dae",
-    "status": "33 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20Racing/art/shapes/Log_Single/Logbump.dae",
-    "status": "33 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20racing/art/shapes/boxes/bluebox.dae",
-    "status": "35 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20Racing/art/shapes/Log_Single/Logbump.dae",
-    "status": "33 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20racing/art/shapes/boxes/bluebox.dae",
-    "status": "35 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20Racing/art/shapes/Log_Single/Logbump.dae",
-    "status": "33 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20Racing/art/shapes/Log_Single/Logbump.dae",
-    "status": "33 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20Racing/art/shapes/wheelloaderz/wheelloadernewbucket.dae",
-    "status": "3 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20Racing/art/shapes/Log_Single/Logbump.dae",
-    "status": "33 m outside the footprint (level art, not placed)"
-   },
-   {
     "shape": "/levels/WorldFinals20Racing/art/shapes/background/Derby_background.dae",
-    "status": "98 m outside the footprint (level art, not placed)"
+    "status": "29 m outside the footprint (level art, not placed)"
    },
    {
-    "shape": "/levels/WorldFinals20Racing/art/shapes/Log_Single/Logbump.dae",
-    "status": "33 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20Racing/art/shapes/Log_Single/Logbump.dae",
-    "status": "33 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20Racing/art/shapes/Log_Single/Logbump.dae",
-    "status": "33 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20racing/art/shapes/boxes/mjbox.dae",
-    "status": "32 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20racing/art/shapes/boxes/mjbox.dae",
-    "status": "35 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "bkttire",
-    "status": "conversion failed: RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
-   },
-   {
-    "shape": "logbump",
-    "status": "conversion failed: RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
-   },
-   {
-    "shape": "smalltirebump",
-    "status": "conversion failed: RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
+    "shape": "*",
+    "status": "props skipped: --no-props"
    }
   ],
   "decals": {

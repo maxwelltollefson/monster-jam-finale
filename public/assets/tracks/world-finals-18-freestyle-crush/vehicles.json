@@ -1,6 +1,6 @@
 {
  "frame": "beamng_xyz_zup -> three_xyz_yup: (x, z, -y)",
- "floorElevation": 1.1726304,
+ "floorElevation": -0.3273925,
  "floorSource": "cli --floor",
  "yawConvention": "Torque rotationMatrix is row-major; row0 = world image of local +X (the long axis of the MJTrackPropPack meshes). yawDeg = degrees(atan2(row0.y, row0.x)) in BeamNG XY, which equals three.js rotation.y under the (x, z, -y) mapping (positive yaw turns +X toward BeamNG +Y = three -Z). Missing/identity matrix -> 0.",
  "source": {
@@ -17,7 +17,7 @@
   {
    "pos": [
     304.3999,
-    0.6817,
+    2.1817,
     102.4644
    ],
    "yawDeg": -180.0,
@@ -54,7 +54,7 @@
   {
    "pos": [
     396.0541,
-    0.3308,
+    1.8309,
     93.7839
    ],
    "yawDeg": 90.0,
@@ -91,7 +91,7 @@
   {
    "pos": [
     396.0751,
-    0.2875,
+    1.7875,
     96.1309
    ],
    "yawDeg": 90.0,
@@ -128,7 +128,7 @@
   {
    "pos": [
     272.8068,
-    -1.6248,
+    -0.1248,
     93.2534
    ],
    "yawDeg": 90.0,
@@ -165,7 +165,7 @@
   {
    "pos": [
     303.7235,
-    0.6817,
+    2.1817,
     109.1647
    ],
    "yawDeg": 0.0,
@@ -202,7 +202,7 @@
   {
    "pos": [
     272.8853,
-    -1.6351,
+    -0.1351,
     96.9191
    ],
    "yawDeg": 90.0,
@@ -239,7 +239,7 @@
   {
    "pos": [
     272.858,
-    -1.6302,
+    -0.1302,
     95.0466
    ],
    "yawDeg": 90.0,
@@ -276,7 +276,7 @@
   {
    "pos": [
     301.4545,
-    -0.0535,
+    1.4466,
     109.1647
    ],
    "yawDeg": 0.0,
@@ -313,7 +313,7 @@
   {
    "pos": [
     299.9114,
-    0.6817,
+    2.1817,
     102.4644
    ],
    "yawDeg": -180.0,
@@ -350,7 +350,7 @@
   {
    "pos": [
     299.235,
-    0.6817,
+    2.1817,
     109.1647
    ],
    "yawDeg": 0.0,
@@ -388,12 +388,12 @@
  "bbox": {
   "min": [
    272.8068,
-   -1.6351,
+   -0.1351,
    93.2534
   ],
   "max": [
    396.0751,
-   0.6817,
+   2.1817,
    109.1647
   ],
   "size": [
@@ -403,19 +403,19 @@
   ],
   "center": [
    334.441,
-   -0.4767,
+   1.0233,
    101.2091
   ]
  },
  "bboxPropsAndVehicles": {
   "min": [
    272.8068,
-   -1.6351,
+   -0.1351,
    93.2534
   ],
   "max": [
    396.0751,
-   0.6817,
+   2.1817,
    109.1647
   ],
   "size": [
@@ -425,13 +425,13 @@
   ],
   "center": [
    334.441,
-   -0.4767,
+   1.0233,
    101.2091
   ]
  },
  "bboxProps": null,
  "notes": [
-  "'pos' is the authored BeamNG origin with the 1.1726 m floor elevation subtracted, so y is height above the dirt plane and NOT necessarily 0 (cars sit up to ~1.1 m above it on the banks). The converted crush-car GLBs have their base at y = 0, so use y = 0 (or sample the terrain) if the base is already at ground level.",
+  "'pos' is the authored BeamNG origin with the -0.3274 m floor elevation subtracted, so y is height above the dirt plane and NOT necessarily 0 (cars sit up to ~1.1 m above it on the banks). The converted crush-car GLBs have their base at y = 0, so use y = 0 (or sample the terrain) if the base is already at ground level.",
   "'color' is the authored BeamNG paint (linear RGB, 0..1 clamped); 'colorSrgb' is the sRGB-encoded equivalent for direct use as a three.js material color.",
   "'hero' marks non-wreck vehicles; skip those when instancing crush cars. Nothing in this level is tagged hero (all 4 are simple_traffic, MonsterTruckAssets is empty).",
   "'idx' is the 0-based order in SpawnedVehicles/items.level.json."

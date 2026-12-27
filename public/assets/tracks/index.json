@@ -645,10 +645,10 @@
   "name": "World Finals 18 Freestyle",
   "date": "2026-12-27",
   "bounds": {
-   "minX": 232.6256,
-   "maxX": 406.0256,
-   "minZ": 43.618,
-   "maxZ": 142.618
+   "minX": 214.6256,
+   "maxX": 458.5256,
+   "minZ": 28.618,
+   "maxZ": 160.918
   },
   "source": "WorldFInals18Freestyle.zip",
   "level": "worldfinals18freestyle",
@@ -661,10 +661,10 @@
   "name": "World Finals 18 Freestyle Crush",
   "date": "2026-12-27",
   "bounds": {
-   "minX": 232.6256,
-   "maxX": 406.0256,
-   "minZ": 43.618,
-   "maxZ": 142.618
+   "minX": 214.6256,
+   "maxX": 458.5256,
+   "minZ": 28.618,
+   "maxZ": 160.918
   },
   "source": "WorldFinals18FreestyleCrush.zip",
   "level": "worldfinals18freestylecrush",
@@ -677,31 +677,30 @@
   "name": "World Finals 18 Racing",
   "date": "2026-12-27",
   "bounds": {
-   "minX": 461.2256,
-   "maxX": 568.3256,
-   "minZ": -192.782,
-   "maxZ": 84.418
+   "minX": 214.6256,
+   "maxX": 458.5256,
+   "minZ": 28.618,
+   "maxZ": 160.918
   },
   "source": "WorldFinals18Racing.zip",
   "level": "worldfinals18racing",
-  "venue": "world-finals-18",
-  "tier": "world-finals",
-  "mode": "racing",
   "racing": true,
   "racingLanes": 2,
   "lapLength": 315.48,
   "laps": 1,
-  "method": "authored"
+  "venue": "world-finals-18",
+  "tier": "world-finals",
+  "mode": "racing"
  },
  {
   "id": "world-finals-20-freestyle",
   "name": "World Finals 20 Freestyle",
   "date": "2026-12-27",
   "bounds": {
-   "minX": 112.575,
-   "maxX": 180.375,
-   "minZ": 54.418,
-   "maxZ": 121.018
+   "minX": 12.375,
+   "maxX": 185.175,
+   "minZ": 53.818,
+   "maxZ": 133.018
   },
   "source": "WorldFinals20freestyle.zip",
   "level": "WorldFinals20",
@@ -714,21 +713,20 @@
   "name": "World Finals 20 Racing",
   "date": "2026-12-27",
   "bounds": {
-   "minX": 93.975,
+   "minX": 24.975,
    "maxX": 185.175,
    "minZ": 53.818,
-   "maxZ": 129.418
+   "maxZ": 133.018
   },
   "source": "WorldFinals20Racing.zip",
   "level": "WorldFinals20Racing",
-  "venue": "world-finals-20",
-  "tier": "world-finals",
-  "mode": "racing",
   "racing": true,
   "racingLanes": 2,
   "lapLength": 203.32,
   "laps": 1,
-  "method": "authored"
+  "venue": "world-finals-20",
+  "tier": "world-finals",
+  "mode": "racing"
  },
  {
   "id": "world-finals-24-freestyle",

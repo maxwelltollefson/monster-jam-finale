@@ -281,6 +281,9 @@ def decode_terrain(zf: zipfile.ZipFile, level: str, ter_name: str, engine: str =
         "bounds_any": s["bounds_any"], "bounds_ramp": s["bounds_ramp"],
         "materials": names, "terrainBlockMember": tb_member,
         "modes": s["modes"][:4],
+        # a legacy v8 block carries no maxHeight and parks the block at a z base; both the floor
+        # reference and the arena recovery below need to know which reader produced this terrain.
+        "legacy": legacy, "z_base": z_base,
     }
 
 
@@ -359,6 +362,191 @@ def footprint_bounds(pts, cell: float = CLUSTER_CELL, min_count: int = CLUSTER_M
     xs = [p[0] for p in sel]
     ys = [p[1] for p in sel]
     return (min(xs), max(xs), min(ys), max(ys)), len(sel), len(pts)
+
+
+
+# ---- LEGACY (v8 TerrainBlock) arena recovery ------------------------------------------------
+# World Finals 18 / 20 and Royal Farms Arena 2015 are v8 levels: no `maxHeight` on the
+# TerrainBlock, the block parked at z -79.3286, and a 614 m heightmap whose flat surroundings
+# hold 83-98 % of the samples. Two things went wrong there, both measured off the level itself:
+#
+#   FLOOR.  decode_terrain takes the floor from the modal u16 of the WHOLE map. On World Finals
+#   18 that mode is the ground OUTSIDE the stadium (1.1726 m, 313 816 m2 of it) while the arena
+#   is a 1.5 m deep basin at -0.3274 m (25 228 m2). Every imported height was therefore 1.5 m
+#   too low and floorWorldY was 1.5 m too high: the player's "World finals 18 is sunk into the
+#   ground". The arena's own base plane is the modal u16 inside the ARENA, not inside the map.
+#
+#   FOOTPRINT.  The footprint was the densest 8 m connected cluster of ground evidence (a cell
+#   needed CLUSTER_MIN points and only touching cells joined), so a level painted with long
+#   sparse splines lost everything but its densest corner: World Finals 20 kept 443 of 864
+#   evidence points - a 68x67 m crop for a 153x75 m field, with the decal mesh spanning
+#   x -27..177 / z -46..237, i.e. 85 % of the level's paint drawn off the terrain mesh. World
+#   Finals 18 racing cropped to x 461..568, y -84..193, a 107x277 m strip 100 m EAST of its
+#   own stadium basin.
+#
+# The rule now: a legacy level's arena is the ENCLOSED BASIN its own ground evidence stands on
+# (the stadium bowl is a closed region of the heightmap at one elevation; the surrounding plane
+# is rejected because it covers most of the map), and if the level has no such basin the
+# evidence is clustered with a gap tolerance instead of requiring touching dense cells. The
+# floor then comes from the arena's own base plane. Non-legacy levels keep the old path.
+
+BASIN_TOL = 0.35          # m: samples within this of the datum are the same surface
+BASIN_CELL = 2.0          # m: coarse grid the basin flood fill runs on
+BASIN_MAX_SHARE = 0.40    # a "basin" covering more of the map than this is just the base plane
+BASIN_MIN_M2 = 2500.0       # m2: an arena is at least 50x50 m; a ramp top or a dirt pad is not
+FLOOR_BAND = 0.60         # m: the arena base plane is the modal u16 within this of the crop min
+EVIDENCE_GAP = 2          # empty cells a run of evidence may cross and still be one arena
+MAX_ARENA_SHARE = 0.40    # same sanity cap for the linked-evidence fallback
+
+
+def _numpy_grid(terrain, cell=BASIN_CELL):
+    """(world-z array, cell metres) - the level's elevation, subsampled. numpy only."""
+    import numpy as _np
+    field, size, sq = terrain["field"], terrain["size"], terrain["square"]
+    step = max(1, int(round(cell / sq)))
+    data = field.data
+    if field.engine == "numpy":
+        z = _np.asarray(data)[::step, ::step].astype(_np.float32)
+    else:
+        z = _np.asarray(data, dtype=_np.float32).reshape(size, size)[::step, ::step]
+    return terrain["z_base"] + z * terrain["scale"], step * sq
+
+
+def _flood8(mask, sy, sx):
+    """The 8-connected component of `mask` holding (sy, sx), as a list of (y, x) cells."""
+    h, w = mask.shape
+    if not (0 <= sy < h and 0 <= sx < w) or not mask[sy, sx]:
+        return []
+    seen = {(sy, sx)}
+    stack = [(sy, sx)]
+    out = []
+    while stack:
+        y, x = stack.pop()
+        out.append((y, x))
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                ny, nx = y + dy, x + dx
+                if 0 <= ny < h and 0 <= nx < w and mask[ny, nx] and (ny, nx) not in seen:
+                    seen.add((ny, nx))
+                    stack.append((ny, nx))
+    return out
+
+
+def legacy_arena_basin(terrain, pts, core, z_at):
+    """The enclosed basin the level's ground evidence stands on -> (bounds, note) or (None, why).
+
+    Candidate datums are the modal elevations the evidence actually stands on; a datum whose
+    region covers more than BASIN_MAX_SHARE of the map is the level's base plane (every legacy
+    level has one), so it is skipped rather than cropping 614 m of flat nothing.
+    """
+    import numpy as _np
+    if terrain["engine"] != "numpy":
+        return None, "no numpy"
+    Z, cz = _numpy_grid(terrain)
+    pos = terrain["pos"]
+    zs = [z_at(x, y) for x, y in pts]
+    zs = [z for z in zs if z is not None]
+    if not zs:
+        return None, "no evidence sits on the heightmap"
+    q = _np.round(_np.asarray(zs, dtype=_np.float64) * 10).astype(_np.int32)
+    vals, cnts = _np.unique(q, return_counts=True)
+    map_area = float(cz * cz * Z.size)
+    cy = int((core[1] - pos[1]) / cz)
+    cx = int((core[0] - pos[0]) / cz)
+    best = None
+    tried = []
+    for i in _np.argsort(-cnts)[:4]:
+        datum = float(vals[int(i)]) / 10.0
+        mask = _np.abs(Z - datum) <= BASIN_TOL
+        if not mask.size or not mask.any():
+            continue
+        if not (0 <= cy < mask.shape[0] and 0 <= cx < mask.shape[1] and mask[cy, cx]):
+            idx = _np.argwhere(mask)
+            k = int(_np.argmin((idx[:, 1] - cx) ** 2 + (idx[:, 0] - cy) ** 2))
+            sy, sx = int(idx[k][0]), int(idx[k][1])
+        else:
+            sy, sx = cy, cx
+        comp = _flood8(mask, sy, sx)
+        area = len(comp) * cz * cz
+        tried.append("%.2f m: %.0f m2 (%.0f %%)" % (datum, area, 100.0 * area / map_area))
+        if area < BASIN_MIN_M2 or area > BASIN_MAX_SHARE * map_area:
+            continue
+        ys = [c[0] for c in comp]
+        xs = [c[1] for c in comp]
+        bb = (pos[0] + min(xs) * cz, pos[0] + max(xs) * cz,
+              pos[1] + min(ys) * cz, pos[1] + max(ys) * cz)
+        if best is None or area > best[0]:
+            best = (area, bb, datum)
+    if best is None:
+        return None, "no enclosed basin (%s)" % "; ".join(tried)
+    area, bb, datum = best
+    return bb, "basin at %.2f m: %.0f m2, x %.1f..%.1f y %.1f..%.1f" % (
+        datum, area, bb[0], bb[1], bb[2], bb[3])
+
+
+def evidence_cluster_linked(pts, cell: float = CLUSTER_CELL, gaps: int = EVIDENCE_GAP):
+    """Largest run of occupied evidence cells, letting a run cross `gaps` empty cells.
+
+    footprint_bounds() needed CLUSTER_MIN points in a cell and joined only touching cells, so a
+    layout painted with long sparse splines (a racing course, World Finals 20's dirt trails) kept
+    only its densest corner.
+    """
+    if not pts:
+        return None
+    occ = collections.Counter((math.floor(x / cell), math.floor(y / cell)) for x, y in pts)
+    keep = set(occ)
+    seen, best = set(), None
+    for k in keep:
+        if k in seen:
+            continue
+        comp, stack = [], [k]
+        seen.add(k)
+        while stack:
+            cx, cy = stack.pop()
+            comp.append((cx, cy))
+            for dx in range(-gaps, gaps + 1):
+                for dy in range(-gaps, gaps + 1):
+                    nb = (cx + dx, cy + dy)
+                    if nb in keep and nb not in seen:
+                        seen.add(nb)
+                        stack.append(nb)
+        n = sum(occ[c] for c in comp)
+        if best is None or n > best[0]:
+            best = (n, set(comp))
+    comp = best[1]
+    sel = [(x, y) for x, y in pts if (math.floor(x / cell), math.floor(y / cell)) in comp]
+    xs = [p[0] for p in sel]
+    ys = [p[1] for p in sel]
+    return (min(xs), max(xs), min(ys), max(ys)), len(sel), len(pts)
+
+
+def arena_floor_u16(terrain, bounds):
+    """The arena's own base plane: the modal u16 inside `bounds` within FLOOR_BAND of its min.
+
+    decode_terrain's floor is the modal u16 of the whole map, which on a legacy level is the
+    ground OUTSIDE the stadium. Inside the arena the base plane is the lowest surface the dirt
+    was sculpted up from, so it is the mode of the low band.
+    """
+    import numpy as _np
+    if terrain["engine"] != "numpy":
+        return None
+    field, size, sq, pos = terrain["field"], terrain["size"], terrain["square"], terrain["pos"]
+    x0, x1, y0, y1 = bounds
+    sx0 = max(0, int((x0 - pos[0]) / sq))
+    sx1 = min(size - 1, int((x1 - pos[0]) / sq))
+    sy0 = max(0, int((y0 - pos[1]) / sq))
+    sy1 = min(size - 1, int((y1 - pos[1]) / sq))
+    if sx1 <= sx0 or sy1 <= sy0:
+        return None
+    data = _np.asarray(field.data)
+    sub = data[sy0:sy1, sx0:sx1] if data.ndim == 2 else data.reshape(size, size)[sy0:sy1, sx0:sx1]
+    lo = int(sub.min())
+    band = int(round(FLOOR_BAND / terrain["scale"]))
+    sel = sub[(sub >= lo) & (sub <= lo + band)]
+    if not sel.size:
+        return None
+    vals, cnts = _np.unique(sel, return_counts=True)
+    return int(vals[int(_np.argmax(cnts))])
 
 
 def relief_bounds_world(terrain: dict):
@@ -2374,6 +2562,40 @@ def import_level(zip_path: str, level: str, ter_name: str, track_id: str | None,
         if cluster is None:
             log("  ! no footprint: the heightmap is flat and the level places nothing")
             return {"ok": False, "error": "no footprint", **summary}
+
+        # ---- LEGACY v8 levels: recover the ARENA, not its paint scatter -------------------
+        # See the note above legacy_arena_basin(). Two defects measured on World Finals 18/20:
+        # the footprint was the densest 8 m cluster of ground evidence (World Finals 20 kept 443
+        # of 864 points -> a 68x67 m crop for a 153x75 m field; World Finals 18 racing cropped to
+        # a 107x277 m strip 100 m east of its own stadium), and the floor was the modal u16 of
+        # the WHOLE map (World Finals 18: the ground outside the stadium, 1.5 m above the arena
+        # -> every height 1.5 m too low, "sunk into the ground").
+        if terrain.get("legacy"):
+            z_at = lambda _x, _y: terrain_height_at(terrain, _x, _y)
+            core = ((cluster[0] + cluster[1]) * 0.5, (cluster[2] + cluster[3]) * 0.5)
+            basin, basin_note = legacy_arena_basin(terrain, ev, core, z_at)
+            if basin is not None:
+                cluster = basin
+                fp_src = "legacy arena %s" % basin_note
+            else:
+                linked = evidence_cluster_linked(ev)
+                map_span = terrain["size"] * terrain["square"]
+                if linked and (linked[0][1] - linked[0][0]) * (linked[0][3] - linked[0][2]) \
+                        <= MAX_ARENA_SHARE * map_span * map_span:
+                    cluster = linked[0]
+                    fp_src = ("%d of %d ground-evidence points, %d-cell gap link (%s)"
+                              % (linked[1], linked[2], EVIDENCE_GAP, basin_note))
+            log("  legacy arena: %s" % fp_src)
+            f16 = arena_floor_u16(terrain, cluster)
+            if f16 is not None:
+                new_floor = terrain["z_base"] + f16 * terrain["scale"]
+                if abs(new_floor - floor) >= 0.5:
+                    log("  legacy floor: modal u16 of the map %d (%.4f m) is not the arena - the"
+                        " arena's own base plane is u16 %d (%.4f m), heights rescaled"
+                        % (terrain["floor_u16"], floor, f16, new_floor))
+                    terrain["floor_u16"] = f16
+                    terrain["floor_m"] = new_floor
+                    floor = round(new_floor, 7)
         x0, x1, y0, y1 = cluster
         fp_area = round((x1 - x0) * (y1 - y0), 1)
         log("  footprint: x %.2f..%.2f  y %.2f..%.2f  (%.1f x %.1f m = %.0f m2) - %s"
@@ -2573,6 +2795,28 @@ def import_level(zip_path: str, level: str, ter_name: str, track_id: str | None,
                 os.remove(os.path.join(glb_dir, fn))
     elif do_props:
         log("  no level-specific props to convert")
+
+    # --no-props must still PLACE the props: their GLBs are already on disk from an earlier
+    # conversion, so adopt them instead of dropping every placement out of props.json. Without
+    # this a `--no-props` re-import silently emptied World Finals 18's prop list (the arena lost
+    # its own art) even though the meshes were sitting right there in the track folder.
+    if not do_props and raw_placements:
+        glb_dir0 = os.path.join(out_dir, "props")
+        adopted = []
+        for key in sorted({p_["key"] for p_ in raw_placements}):
+            fn = key + ".glb"
+            path0 = os.path.join(glb_dir0, fn)
+            if not os.path.exists(path0):
+                continue
+            glb_urls[key] = "./assets/tracks/%s/props/%s" % (out_id, fn)
+            adopted.append({
+                "key": key, "ok": True, "bytes": os.path.getsize(path0), "adopted": True,
+                "dae": sorted({p_["member"] for p_ in raw_placements if p_["key"] == key})[0],
+            })
+        if adopted:
+            glb_report = list(glb_report) + adopted
+            log("  props: %d model(s) adopted from the GLBs a previous conversion left in"
+                " props/ (--no-props)" % len(adopted))
 
     # ---- the grid covers the footprint AND every prop that will be placed in it -------
     placed = [p_ for p_ in raw_placements if p_["key"] in glb_urls]

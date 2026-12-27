@@ -8,7 +8,7 @@
   "level": "WorldFinals20Racing",
   "groupPrefix": "levels/WorldFinals20Racing/main/MissionGroup/"
  },
- "propCount": 9,
+ "propCount": 10,
  "decalCount": 134,
  "props": [
   {
@@ -16,9 +16,9 @@
    "kind": "container_01_b",
    "model": "container_01_b",
    "pos": [
-    177.9485,
-    -0.0385,
-    108.7376
+    177.9283,
+    -9.806,
+    108.7377
    ],
    "yawDeg": null,
    "rot3": null,
@@ -37,20 +37,21 @@
     1.2306,
     0.6409
    ],
-   "tris": 278,
-   "sizeM": [
-    2.552,
-    2.763,
-    12.096
-   ]
+   "originFix": [
+    0.0154,
+    7.9371,
+    -0.0001
+   ],
+   "tris": null,
+   "sizeM": null
   },
   {
    "id": "container_01_b",
    "kind": "container_01_b",
    "model": "container_01_b",
    "pos": [
-    177.9485,
-    -0.0385,
+    177.9283,
+    -9.806,
     93.1408
    ],
    "yawDeg": null,
@@ -70,12 +71,13 @@
     1.2306,
     0.6409
    ],
-   "tris": 278,
-   "sizeM": [
-    2.552,
-    2.763,
-    12.096
-   ]
+   "originFix": [
+    0.0154,
+    7.9371,
+    -0.0001
+   ],
+   "tris": null,
+   "sizeM": null
   },
   {
    "id": "wheelloadernewbucket",
@@ -103,21 +105,17 @@
    "group": "",
    "url": "./assets/tracks/world-finals-20-racing/props/wheelloadernewbucket.glb",
    "collide": true,
-   "tris": 988,
-   "sizeM": [
-    8.612,
-    3.559,
-    3.162
-   ]
+   "tris": null,
+   "sizeM": null
   },
   {
    "id": "container_01_b",
    "kind": "container_01_b",
    "model": "container_01_b",
    "pos": [
-    172.2108,
-    0.2239,
-    87.5468
+    172.2107,
+    -9.5436,
+    87.5266
    ],
    "yawDeg": 90.0,
    "rot3": [
@@ -146,20 +144,21 @@
     1.2306,
     0.5181
    ],
-   "tris": 278,
-   "sizeM": [
-    2.552,
-    2.763,
-    12.096
-   ]
+   "originFix": [
+    0.0154,
+    7.9371,
+    -0.0001
+   ],
+   "tris": null,
+   "sizeM": null
   },
   {
    "id": "container_01_b",
    "kind": "container_01_b",
    "model": "container_01_b",
    "pos": [
-    177.9485,
-    -0.0385,
+    177.9283,
+    -9.806,
     77.6474
    ],
    "yawDeg": null,
@@ -179,20 +178,21 @@
     1.2306,
     0.6409
    ],
-   "tris": 278,
-   "sizeM": [
-    2.552,
-    2.763,
-    12.096
-   ]
+   "originFix": [
+    0.0154,
+    7.9371,
+    -0.0001
+   ],
+   "tris": null,
+   "sizeM": null
   },
   {
    "id": "container_01_b",
    "kind": "container_01_b",
    "model": "container_01_b",
    "pos": [
-    177.9485,
-    -0.0385,
+    177.9283,
+    -9.806,
     69.8379
    ],
    "yawDeg": null,
@@ -212,21 +212,22 @@
     1.2306,
     0.6409
    ],
-   "tris": 278,
-   "sizeM": [
-    2.552,
-    2.763,
-    12.096
-   ]
+   "originFix": [
+    0.0154,
+    7.9371,
+    -0.0001
+   ],
+   "tris": null,
+   "sizeM": null
   },
   {
    "id": "container_01_b",
    "kind": "container_01_b",
    "model": "container_01_b",
    "pos": [
-    177.9485,
-    -0.0385,
-    85.3743
+    177.9283,
+    -9.806,
+    85.3744
    ],
    "yawDeg": null,
    "rot3": null,
@@ -245,21 +246,51 @@
     1.2306,
     0.6409
    ],
-   "tris": 278,
-   "sizeM": [
-    2.552,
-    2.763,
-    12.096
-   ]
+   "originFix": [
+    0.0154,
+    7.9371,
+    -0.0001
+   ],
+   "tris": null,
+   "sizeM": null
+  },
+  {
+   "id": "wheelloadernewbucket",
+   "kind": "wheelloadernewbucket",
+   "model": "wheelloadernewbucket",
+   "pos": [
+    179.3163,
+    -0.036,
+    130.7078
+   ],
+   "yawDeg": -34.74,
+   "rot3": [
+    0.821793,
+    0.0,
+    0.569784,
+    0.0,
+    1.0,
+    0.0,
+    -0.569784,
+    0.0,
+    0.821793
+   ],
+   "scale": 1.0,
+   "shape": "levels/WorldFinals20Racing/art/shapes/wheelloaderz/wheelloadernewbucket.dae",
+   "group": "",
+   "url": "./assets/tracks/world-finals-20-racing/props/wheelloadernewbucket.glb",
+   "collide": true,
+   "tris": null,
+   "sizeM": null
   },
   {
    "id": "container_01_b",
    "kind": "container_01_b",
    "model": "container_01_b",
    "pos": [
-    177.9485,
-    -0.0385,
-    100.9324
+    177.9283,
+    -9.806,
+    100.9325
    ],
    "yawDeg": null,
    "rot3": null,
@@ -278,21 +309,22 @@
     1.2306,
     0.6409
    ],
-   "tris": 278,
-   "sizeM": [
-    2.552,
-    2.763,
-    12.096
-   ]
+   "originFix": [
+    0.0154,
+    7.9371,
+    -0.0001
+   ],
+   "tris": null,
+   "sizeM": null
   },
   {
    "id": "container_01_b",
    "kind": "container_01_b",
    "model": "container_01_b",
    "pos": [
-    177.9485,
-    -0.0385,
-    116.554
+    177.9283,
+    -9.806,
+    116.5541
    ],
    "yawDeg": null,
    "rot3": null,
@@ -311,12 +343,13 @@
     1.2306,
     0.6409
    ],
-   "tris": 278,
-   "sizeM": [
-    2.552,
-    2.763,
-    12.096
-   ]
+   "originFix": [
+    0.0154,
+    7.9371,
+    -0.0001
+   ],
+   "tris": null,
+   "sizeM": null
   }
  ],
  "decals": [
@@ -7483,46 +7516,17 @@
  "convertedGlb": [
   {
    "key": "container_01_b",
-   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\world-finals-20-racing\\container_01_b.dae",
-   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\world-finals-20-racing\\props\\container_01_b.glb",
    "ok": true,
-   "tris": 278,
-   "trisBefore": 278,
-   "sizeM": [
-    2.552,
-    2.763,
-    12.096
-   ],
-   "objects": 3,
    "bytes": 19080,
-   "materials": [
-    "ColorEffectR225G87B143-material",
-    "containers_01_a"
-   ]
+   "adopted": true,
+   "dae": "levels/WorldFinals20Racing/art/shapes/misc/container_01_b.dae"
   },
   {
    "key": "wheelloadernewbucket",
-   "dae": "C:\\Users\\Leon\\monster-jam-finale\\tools\\.cache\\tracks\\world-finals-20-racing\\wheelloadernewbucket.dae",
-   "out": "C:\\Users\\Leon\\monster-jam-finale\\public\\assets\\tracks\\world-finals-20-racing\\props\\wheelloadernewbucket.glb",
    "ok": true,
-   "tris": 988,
-   "trisBefore": 988,
-   "sizeM": [
-    8.612,
-    3.559,
-    3.162
-   ],
-   "objects": 7,
    "bytes": 35608,
-   "materials": [
-    "wheelloaderbucketsupport",
-    "wheelloaderbucket",
-    "wheelloadernew",
-    "wheelloadermiddlething",
-    "wheelloaderhydro",
-    "frontofwheelloader",
-    "wheelloaderwheels"
-   ]
+   "adopted": true,
+   "dae": "levels/WorldFinals20Racing/art/shapes/wheelloaderz/wheelloadernewbucket.dae"
   }
  ],
  "propsNote": "converted props carry a `url` (this track's props/ folder) and a `rot3` 3x3 rotation in the three.js frame plus a `scaleVec` when the level scales them non-uniformly; `collide` says whether the arena should build static colliders from the mesh; `levelHidden` means the level itself does NOT draw that placement \u2014 either the TSStatic carries hidden:true or it sits in a SimGroup the author named for the job (`hidden`, `hidden/Blocks`, ...), and `hiddenGroup` records that path; it is not part of the level's art (the level's sculpted dirt supersedes it), so it is neither drawn nor collided"

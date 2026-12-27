@@ -3,35 +3,35 @@
  "name": "World Finals 20 Freestyle",
  "sourceZip": "WorldFinals20freestyle.zip",
  "sourceLevel": "WorldFinals20",
- "importedAt": "2026-12-27T15:39:10",
+ "importedAt": "2026-12-27T16:22:47",
  "floorElevation": -0.3273925,
  "cell": 0.600000024,
- "cols": 114,
- "rows": 112,
+ "cols": 289,
+ "rows": 133,
  "bounds": {
-  "minX": 112.575,
-  "maxX": 180.375,
-  "minZ": 54.418,
-  "maxZ": 121.018
+  "minX": 12.375,
+  "maxX": 185.175,
+  "minZ": 53.818,
+  "maxZ": 133.018
  },
  "spawn": {
-  "x": 146.175,
+  "x": 98.775,
   "y": 0.0,
-  "z": 87.418
+  "z": 93.418
  },
  "relief": {
-  "min": 0.0,
-  "max": 4.625
+  "min": -0.039,
+  "max": 10.776
  },
  "terrainBlock": "levels/WorldFinals20/main/MissionGroup/Level_objects/Terrain/items.level.json",
  "squareSize": 0.300000012,
  "maxHeight": 2048.0,
  "stadium": {
-  "cx": 146.475,
-  "cz": 87.718,
-  "a": 36.4,
-  "b": 35.8,
-  "n": 12,
+  "cx": 98.775,
+  "cz": 93.418,
+  "a": 88.9,
+  "b": 42.1,
+  "n": 20,
   "margin": 2.5,
   "kind": "superellipse",
   "generatedBy": "tools/import_track.py",
@@ -41,14 +41,14 @@
   "cell": 0.600000024,
   "vertexBudget": 60000,
   "cropSamples": [
-   1428,
-   1655,
-   910,
-   1133
+   1094,
+   1671,
+   870,
+   1135
   ],
   "clamped": false
  },
- "footprintArea": 3921.4,
+ "footprintArea": 12530.6,
  "counts": {
   "props": 8,
   "propModels": 1,
@@ -57,238 +57,29 @@
   "decalTiles": 2
  },
  "report": {
-  "footprint": "443 of 864 ground-evidence points (decal nodes + vehicles + props on the floor), densest 8 m cluster",
+  "footprint": "860 of 864 ground-evidence points, 2-cell gap link (no enclosed basin (0.00 m: 375560 m2 (99 %); 0.10 m: 35 m2 (0 %); 1.60 m: 437 m2 (0 %); 2.30 m: 146 m2 (0 %)))",
   "propsConverted": [
    {
     "model": "container_01_b",
-    "tris": 278,
-    "sizeM": [
-     2.552,
-     2.763,
-     12.096
-    ],
+    "tris": null,
+    "sizeM": null,
     "bytes": 19080
    }
   ],
-  "propsFailed": [
-   {
-    "model": "logbump",
-    "error": "RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
-   }
-  ],
+  "propsFailed": [],
   "art": [
-   {
-    "shape": "/levels/worldfinals20/art/shapes/Log_Single/Logbump.dae",
-    "status": "52 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/boxes/greenbox.dae",
-    "status": "53 m outside the footprint (level art, not placed)"
-   },
    {
     "shape": "/levels/WorldFinals20/art/shapes/wf20shitszplzworkretardus/gaylol.dae",
     "status": "skipped: too large to convert",
     "bytes": 21497342
    },
    {
-    "shape": "/levels/worldfinals20/art/shapes/Log_Single/Logbump.dae",
-    "status": "52 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20/art/shapes/BKTTire/BKTTire.dae",
-    "status": "22 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20/art/shapes/BKTTire/BKTTire.dae",
-    "status": "22 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/Log_Single/Logbump.dae",
-    "status": "52 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/boxes/mjbox.dae",
-    "status": "51 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/Log_Single/Logbump.dae",
-    "status": "52 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/Log_Single/Logbump.dae",
-    "status": "52 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/Log_Single/Logbump.dae",
-    "status": "52 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/wheelloaderz/wheelloadernewbucket.dae",
-    "status": "1 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20/art/shapes/BKTTire/BKTTire.dae",
-    "status": "22 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20/art/shapes/BKTTire/BKTTire.dae",
-    "status": "21 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/Log_Single/Logbump.dae",
-    "status": "52 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/Log_Single/Logbump.dae",
-    "status": "52 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20/art/shapes/misc/concrete_road_barrier_a.dae",
-    "status": "18 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/boxes/greenbox.dae",
-    "status": "53 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/Log_Single/Logbump.dae",
-    "status": "52 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/Log_Single/Logbump.dae",
-    "status": "52 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/Tires/SmallTireBump.dae",
-    "status": "13 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20/art/shapes/BKTTire/BKTTire.dae",
-    "status": "21 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/Log_Single/Logbump.dae",
-    "status": "52 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/Log_Single/Logbump.dae",
-    "status": "52 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/Log_Single/Logbump.dae",
-    "status": "52 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/Log_Single/Logbump.dae",
-    "status": "52 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/Log_Stack/LogStack.dae",
-    "status": "23 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/boxes/bluebox.dae",
-    "status": "51 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20/art/shapes/BKTTire/BKTTire.dae",
-    "status": "21 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/Log_Single/Logbump.dae",
-    "status": "52 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/Log_Single/Logbump.dae",
-    "status": "52 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/boxes/greenbox.dae",
-    "status": "51 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20/art/shapes/BKTTire/BKTTire.dae",
-    "status": "21 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/Log_Single/Logbump.dae",
-    "status": "52 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20/art/shapes/misc/concrete_road_barrier_a.dae",
-    "status": "13 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/Log_Single/Logbump.dae",
-    "status": "52 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/boxes/bluebox.dae",
-    "status": "53 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/Tires/SmallTireBump.dae",
-    "status": "12 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/Log_Single/Logbump.dae",
-    "status": "52 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/Log_Single/Logbump.dae",
-    "status": "52 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/wheelloaderz/wheelloadernewbucket.dae",
-    "status": "4 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20/art/shapes/BKTTire/BKTTire.dae",
-    "status": "21 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/boxes/greenbox.dae",
-    "status": "51 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20/art/shapes/misc/concrete_road_barrier_a.dae",
-    "status": "15 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20/art/shapes/BKTTire/BKTTire.dae",
-    "status": "21 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/WorldFinals20/art/shapes/misc/concrete_road_barrier_a.dae",
-    "status": "15 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/Log_Single/Logbump.dae",
-    "status": "52 m outside the footprint (level art, not placed)"
-   },
-   {
     "shape": "/levels/WorldFinals20/art/shapes/background/Derby_background.dae",
-    "status": "116 m outside the footprint (level art, not placed)"
+    "status": "16 m outside the footprint (level art, not placed)"
    },
    {
-    "shape": "/levels/worldfinals20/art/shapes/Log_Single/Logbump.dae",
-    "status": "52 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/Log_Single/Logbump.dae",
-    "status": "52 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/Log_Single/Logbump.dae",
-    "status": "52 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "/levels/worldfinals20/art/shapes/boxes/mjbox.dae",
-    "status": "53 m outside the footprint (level art, not placed)"
-   },
-   {
-    "shape": "logbump",
-    "status": "conversion failed: RuntimeError: Error: Parsing errors in Document (see Blender Console)\n"
+    "shape": "*",
+    "status": "props skipped: --no-props"
    }
   ],
   "decals": {
