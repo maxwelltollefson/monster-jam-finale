@@ -5,7 +5,7 @@ import { LAYER_MOVING, PhysicsCtx } from './physics';
 import { Materials } from './assets';
 import { tryHeroBody } from './heroModel';
 import { buildChassisDetail, type EnginePlacement } from './chassisDetail';
-import { selectedEnginePlacement } from './trucks';
+import { selectedEnginePlacement, selectedTruckName } from './trucks';
 import type { TruckDamageHooks, DamageInput } from './damage';
 import { shiftAdoptGear, shiftGear, shiftIsManual, shiftNoteShifting, shiftNoteSpeed } from './shift';
 
@@ -1448,6 +1448,14 @@ const SUSP_RIDE_BOX_COM_Y = 0.1579;
  * contact patch, F_front x wheelbase = W x (halfBase + cgZ). Rearward CG (cgZ < 0) -> less front.
  */
 export const FRONT_ENGINE_CG_BIAS = 0.1731;
+/**
+ * How far a FRONT-engine truck's corners have to move to sit level at its own (heavier-front)
+ * split: the front rises 0.085 m, the rear comes down 0.100 m — the measured static error of the
+ * mid-split charge calibration on the front layout. Applied in axleShock() as a length, gated on
+ * cgBiasZ (the layout flag), so it can neither compound nor touch a mid-engine truck.
+ */
+export const FRONT_ENGINE_TRIM_FRONT = 0.085;
+export const FRONT_ENGINE_TRIM_REAR = -0.100;
 
 export function axleShareFront(cgZ: number): number {
   const z = Number.isFinite(cgZ) ? Math.max(-0.9 * SUSP_HALF_BASE, Math.min(0.9 * SUSP_HALF_BASE, cgZ)) : 0;
@@ -1798,6 +1806,62 @@ const ROLL_DAMP_MAX_TORQUE = 18000;    // N m — cap on one step's roll torque
  * assist's settle damper, so a driver rocking the truck back up still owns the rock.
  */
 const ROLL_DAMP_FLANK = 0.35;
+
+// ---------------------------------------------- donut -> cyclone (pivot) ----
+//
+// "The real monster truck starts going faster and faster in a circle and then the truck starts to
+// tip on one side and can even flip over if it goes too fast."
+//
+// WHY IT COULD NOT HAPPEN BEFORE. A donut's roll is set by ONE number: the lateral force the tyres
+// can make, because in a steady state every overturning moment on this truck is m x a_lat x h. The
+// measured lateral mu on the dirt is 0.90 (see TYRE GRIP), so a_lat can never pass 0.90 g — and
+// the tip threshold is (track/2)/CG = 1.357/1.271 = 1.07 g. So no matter how fast the truck spun it
+// could never reach a tipping load transfer: measured, the body lean PLATEAUS (8.86 deg at 1.5-2.0
+// rad/s, 8.9 at 2.0-3.0) and the roll does not grow with the yaw rate at all. The roll damper
+// (ROLL_DAMPING, capped at 18 kN m) and the two sway bars sit on top of that and flatten the
+// transient further.
+//
+// WHAT A REAL FAST DONUT DOES. Those tyres are not cornering at 5 deg of slip; they are lit up at
+// 40-90 deg and they are shearing a rut. A rut has WALLS — the outer tyres dig into the trench
+// they are cutting and hold far more lateral force than flat dirt does, which is exactly why a
+// truck in a fast donut goes over instead of sliding away. So the escalation is modelled where it
+// physically is: the LATERAL mu of the tyres while the truck is HOLDING a sustained power-pivot,
+// with the roll clamp (a damper and two sway bars — neither of which a real truck has in that
+// state) fading out of the way as it builds.
+//
+// WHY IT CANNOT LEAK INTO ORDINARY DRIVING. `pivot` needs ALL of:
+//   - a real yaw rate (1.20 -> 2.90 rad/s). A 20 mph full-lock corner is ~1.5 rad/s, so this one
+//     alone is NOT the gate,
+//   - the steering at lock (0.55 -> 0.95 of the driver's input),
+//   - the tyres LIT UP (>35 -> 95 % slip) OR the body sliding sideways (>26 -> 55 deg of slip
+//     angle). A gripping corner has both near zero, and this is the gate that excludes
+//     cornering, the 0-28 launch (no steer, no yaw), a landing (no contact, then no yaw) and every
+//     straight-line manoeuvre,
+//   - 3+ wheels on the ground and the body still upright-ish (the blend holds down to ~70 deg of
+//     roll, so the escalation can carry the truck over instead of switching off at 25 deg),
+//   - HELD for PIVOT_SUSTAIN (0.55 s). A transient tail-slide, a flick or a bounce is shorter.
+// Anything less and `pivot` is 0: the truck is bit-identical to what it was. The rollover assist
+// is untouched — it still owns every landed flip.
+const PIVOT_YAW_LO = 0.95;            // rad/s — the spin has to BE a spin (measured: a
+// full-lock power donut in this build runs 1.4-1.9 rad/s, a 20 mph full-lock CORNER ~1.5, so
+// this gate alone is not the discriminator — the lit-up-tyre gate below is)
+const PIVOT_YAW_HI = 2.10;            // rad/s — full escalation
+const PIVOT_SLIP_LO = 0.35;           // tyre slip ratio — lit up
+const PIVOT_SLIP_HI = 0.95;
+const PIVOT_BETA_LO = 26;             // deg of body slip angle — sliding sideways
+const PIVOT_BETA_HI = 55;
+const PIVOT_OVER_LO = 1.35;           // yaw rate / the kinematic rate the steered wheelbase
+// could produce (v tan(delta) / wheelbase): a hard corner is 0.8-1.15, a pivot 1.6-2.5
+const PIVOT_OVER_HI = 2.10;
+const PIVOT_STEER_LO = 0.55;          // |steer| input — the driver is at lock
+const PIVOT_STEER_HI = 0.95;
+const PIVOT_UP_LO = 0.34;             // body up-axis — still on at ~70 deg of roll
+const PIVOT_UP_HI = 0.72;
+const PIVOT_SUSTAIN = 0.55;           // s of held pivot before it is fully on
+const PIVOT_RELEASE = 2.0;            // 1/s — how fast it lets go when the pivot breaks
+const PIVOT_MU = 0.75;                // lateral mu multiplier at full pivot: 0.90 -> 1.58 g
+const PIVOT_ROLL_DAMP_FADE = 0.85;    // the roll damper's share that goes away at full pivot
+const PIVOT_SWAY_FADE = 0.40;         // ... and the sway bars'
 // ------------------------------------------------------------- wheel brakes ----
 //
 // 9000 N·m a wheel is 10.7 kN at the 0.8382 m tire radius — right ON the grip limit, so the wheels
@@ -2110,7 +2174,14 @@ export function axleShock(front: boolean, t: TruckTuning, trimM = 0): AxleShock 
   const kVol = gasKVol(rateNm, stroke, load);
   const gasVolExt = kVol * GAS_SHAFT_AREA * stroke;
   const kRide = GAS_EXPONENT * load / (stroke * (kVol - SUSP_RIDE_FRAC));
-  const chargeFrac = 1 + (t.rideHeight + trimM) * kRide / load;
+  // THE FRONT-ENGINE LAYOUT'S OWN RIDE TRIM. The charge pressures are calibrated for the mid
+  // split (47.7 / 52.3): a front-engine truck puts ~1.5 kN more on each front corner and ~1.3 kN
+  // less on each rear, so with the same charge it sits 2.9 deg NOSE-DOWN (front corners 0.085 m
+  // low, rear 0.10 m high, measured). The trim is a LENGTH, exactly like rideHeight, and it is
+  // applied from the layout flag (cgBiasZ), never from a tuning value — so it cannot compound
+  // through getTuning/applyTuning. The weight split is untouched: this only re-levels the truck.
+  const layoutTrim = Math.abs(t.cgBiasZ || 0) > 1e-6 ? (front ? FRONT_ENGINE_TRIM_FRONT : FRONT_ENGINE_TRIM_REAR) : 0;
+  const chargeFrac = 1 + (t.rideHeight + trimM + layoutTrim) * kRide / load;
   const chargePsi = Math.max(10, front ? t.gasChargeFront : t.gasChargeRear);
   const p0 = chargePsi * 6894.757 * Math.max(0.2, chargeFrac);
   const xRide = SUSP_RIDE_FRAC * stroke;
@@ -2474,6 +2545,8 @@ export interface Truck {
     upY: number;          // body up-axis this step (1 upright, 0 on the flank, -1 on the roof)
     side: number;         // flank -> upright spring blend, 0..1 (sideSpringBlend(upY))
     antiRoll: number;     // the blend the anti-roll bars ran at (same as `side`)
+    /** The donut->cyclone escalation this step, 0..1 (see the PIVOT block). Probes read it. */
+    pivot: number;
     len: number[];        // raw ray travel, m
     filtLen: number[];    // low-passed travel the spring read, m
     shaftVel: number[];   // low-passed shaft speed, m/s (positive = compressing)
@@ -2826,7 +2899,7 @@ export function createTruck(
 
   // ---------- visual root (local space = Jolt body space) ----------
   const root = new THREE.Group();
-  root.name = 'Son-uva Digger';
+  root.name = selectedTruckName();
   scene.add(root);
 
 
@@ -3832,7 +3905,7 @@ export function createTruck(
   const contactBlend = [0, 0, 0, 0];
   /** The numbers the last step commanded (see Truck.suspDiag). */
   const suspDiag = {
-    upY: 1, side: 1, antiRoll: 1,
+    upY: 1, side: 1, antiRoll: 1, pivot: 0,
     len: [TRUCK.suspMaxFront, TRUCK.suspMaxFront, TRUCK.suspMaxRear, TRUCK.suspMaxRear],
     filtLen: [TRUCK.suspRide, TRUCK.suspRide, TRUCK.suspRide, TRUCK.suspRide],
     shaftVel: [0, 0, 0, 0],
@@ -4119,6 +4192,12 @@ export function createTruck(
   }
 
   /** Centre of the gas trick: secant stiffness + digressive, side-specific damping. */
+  /** Sustained-pivot timer (0..1) and the escalation it produces (see the PIVOT block). */
+  let pivotS = 0;
+  let pivotNow = 0;
+  const pivotMulW = [1, 1, 1, 1];
+  const pivotBaseW = [-2, -2, -2, -2];
+
   function updateSuspension(): void {
     syncFilterAlphas();
     const bq = body.GetRotation();
@@ -4144,10 +4223,68 @@ export function createTruck(
     // Anti-roll bars are impulses proportional to (left length - right length): on the flank one
     // side is buried and the other is in the air, so the bars hammer the body there — they now
     // fade with the same blend instead of being switched off and on.
+    // ---- DONUT -> CYCLONE: the sustained-pivot escalation (see the PIVOT block) ----
+    let pivot = 0;
+    {
+      const pfX = 2 * (qx * qz + qw * qy), pfY = 2 * (qy * qz - qw * qx), pfZ = 1 - 2 * (qx * qx + qy * qy);
+      const plX = upY * pfZ - upZw * pfY, plY = upZw * pfX - upXw * pfZ, plZ = upXw * pfY - upY * pfX;
+      const avp = body.GetAngularVelocity();
+      const yawSigned = avp.GetX() * upXw + avp.GetY() * upY + avp.GetZ() * upZw;
+      const bvp = body.GetLinearVelocity();
+      const vx = bvp.GetX(), vy = bvp.GetY(), vz = bvp.GetZ();
+      const fwdV = vx * pfX + vy * pfY + vz * pfZ;
+      const latV = vx * plX + vy * plY + vz * plZ;
+      const betaDeg = Math.abs(Math.atan2(latV, Math.max(0.5, Math.abs(fwdV)))) * (180 / Math.PI);
+      let slip = 0, down = 0;
+      for (let i = 0; i < 4; i++) {
+        const wj = constraint.GetWheel(i);
+        if (!wj.HasContact()) continue;
+        down++;
+        const surf = Math.abs(wj.GetAngularVelocity() * wheelSettings[i].mRadius);
+        const s = Math.abs(surf - Math.abs(fwdV)) / Math.max(3, Math.abs(fwdV));
+        if (s > slip) slip = s;
+      }
+      // THE PIVOT ITSELF: the yaw rate against the yaw rate the STEERED wheelbase could ever
+      // produce, r_kin = v tan(delta) / wheelbase. A truck going round a corner — however hard,
+      // however much lock — sits at 0.8-1.15 of r_kin; it can only exceed it by sliding, and a
+      // sustained 1.4x r_kin is a pivot and nothing else. Measured: a 20 mph full-lock CORNER is
+      // 1.1x r_kin, the scripted donuts that tip are 1.6-2.5x.
+      const steerAng = constraint.GetWheel(WHEEL_FL).GetSteerAngle();
+      const kinYaw = Math.hypot(vx, vz) * Math.abs(Math.tan(steerAng)) / TRUCK.wheelbase;
+      const overYaw = Math.abs(yawSigned) / Math.max(0.30, kinYaw);
+      const want = smoothBlend(Math.abs(yawSigned), PIVOT_YAW_LO, PIVOT_YAW_HI)
+        * smoothBlend(overYaw, PIVOT_OVER_LO, PIVOT_OVER_HI)
+        * Math.max(smoothBlend(slip, PIVOT_SLIP_LO, PIVOT_SLIP_HI), smoothBlend(betaDeg, PIVOT_BETA_LO, PIVOT_BETA_HI))
+        * smoothBlend(Math.abs(truck.lastInput.right), PIVOT_STEER_LO, PIVOT_STEER_HI)
+        * smoothBlend(upY, PIVOT_UP_LO, PIVOT_UP_HI) * smoothBlend(down, 2, 3);
+      pivotS = want > 0.08
+        ? Math.min(1, pivotS + SUSP_STEP_DT / PIVOT_SUSTAIN)
+        : Math.max(0, pivotS - SUSP_STEP_DT * PIVOT_RELEASE);
+      pivot = want * pivotS;
+      pivotNow = pivot;
+      suspDiag.pivot = pivot;
+      // The rut wall: the lateral mu the tyres hold goes up while the pivot is held. Written on the
+      // LATERAL curves only, and only when the multiplier actually moved (or the damage model
+      // re-wrote the base, which is tracked so the two never fight).
+      const mul = 1 + PIVOT_MU * pivot;
+      for (let i = 0; i < 4; i++) {
+        if (Math.abs(mul - pivotMulW[i]) > 0.02 || dl.grip[i] !== pivotBaseW[i]) {
+          const front = i === WHEEL_FL || i === WHEEL_FR;
+          const psi = front ? tuning.tirePressureFront : tuning.tirePressureRear;
+          const dmgGrip = dl.grip[i] > 0 ? dl.grip[i] : 1;
+          writeFrictionCurve(wheelSettings[i].mLateralFriction, FRICTION_LATERAL_ORIGINAL,
+            gripScale(psi) * dmgGrip * mul * surfaceFrictionScale(tuning.surfaceGrip, false));
+          pivotMulW[i] = mul;
+          pivotBaseW[i] = dl.grip[i];
+        }
+      }
+    }
+    // ... the sway bars give up their share of the roll clamp with it.
+    const swayFade = 1 - PIVOT_SWAY_FADE * pivot;
     const bars = constraint.GetAntiRollBars();
     if (bars && bars.size() >= 2) {
-      bars.at(0).mStiffness = swayDiffFromKnmRad(tuning.antiRollFront) * side;
-      bars.at(1).mStiffness = swayDiffFromKnmRad(tuning.antiRollRear) * side;
+      bars.at(0).mStiffness = swayDiffFromKnmRad(tuning.antiRollFront) * side * swayFade;
+      bars.at(1).mStiffness = swayDiffFromKnmRad(tuning.antiRollRear) * side * swayFade;
     }
     /** Sum of the contact blends (0..4 loaded wheels), for the roll damper's fade. */
     let loaded = 0;
@@ -4285,7 +4422,8 @@ export function createTruck(
     // wheels at 4.4-4.9 rad/s and hopped 0.2 m off its own springs. A truck being rocked back onto
     // its wheels keeps its roll freedom (18 kN m is a tenth of the rollover assist's damper, and
     // that one now stands down whenever the driver is on the pedals).
-    const rollGain = (ROLL_DAMP_FLANK + (1 - ROLL_DAMP_FLANK) * side) * smoothBlend(loaded, 1, 2);
+    const rollGain = (ROLL_DAMP_FLANK + (1 - ROLL_DAMP_FLANK) * side) * smoothBlend(loaded, 1, 2)
+      * (1 - PIVOT_ROLL_DAMP_FADE * pivotNow);
     if (rollGain > 0.001) {
       // the body's forward axis in world space: local +Z through the body quaternion
       const fx = 2 * (qx * qz + qw * qy);

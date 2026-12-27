@@ -243,15 +243,24 @@ export const SK = {
    * 14.7-15.3 deg elsewhere), so starting from a standstill still burns nothing — the user's own
    * earlier complaint. Anything HELD instead of popped registers on `WHEELIE_LONG` below.
    */
-  WHEELIE_COMMIT: 0.28,
-  /** A wheelie held this long counts as an attempt (s) — was 0.16. */
-  WHEELIE_MIN: 0.14,
+  WHEELIE_COMMIT: 0.35,
+  /**
+   * THE CONTINUOUS HOLD (s) on the commit band — a wheelie has to be HELD this long in ONE spell
+   * (was 0.14 s of ACCUMULATED time, which ordinary driving reached in rut bursts).
+   *
+   * MEASURED on glendale-wf-custom-skills (the skills track he plays), 120 Hz, the real keyboard
+   * path: driving straight, an arc, a 90 deg corner, a slalom, a 12 m lap, a brake-stop and a lap
+   * put the truck on the nose-up two-wheel state in 0.10-0.18 s bursts at 14-18 deg — 0.92-1.31 s
+   * of TOTAL "wheelie" per run in 5-7 separate spells, which is how a plain lap burned one of the
+   * two attempts. A deliberate sky wheelie on the same track held 0.44-2.13 s in ONE spell.
+   */
+  WHEELIE_MIN: 0.45,
   /**
    * THE LONG-HOLD ROUTE (s): a LOWER wheelie held this long is an attempt on its own, commit band
    * or not — a rider who balances a 13 deg wheelie for a second has done a wheelie, and the old
    * rule threw it away. A launch pop (0.23-0.37 s) never reaches it.
    */
-  WHEELIE_LONG: 0.85,
+  WHEELIE_LONG: 1.2,
   /** Pitch rate (rad/s) at which the stability term reaches zero: below it the nose is held. */
   WHEELIE_RATE: 3.0,
   /**
@@ -261,13 +270,19 @@ export const SK = {
    */
   WHEELIE_GAP: 0.12,
   // ---- sky wheelie (the top of the wheelie, and a move of its own) ----
-  /** Seconds above `SKY_PITCH` that register a sky wheelie attempt (s). */
-  SKY_MIN: 0.15,
+  /** Seconds above `SKY_PITCH` that register a sky wheelie attempt (s) — the LONGEST CONTINUOUS
+   *  spell (see `reachesMin`), was 0.15 s of accumulated time. MEASURED on the skills track:
+   *  ordinary driving pitches the truck 41-49 deg over a rut for 0.11-0.46 s (never more), while
+   *  a deliberate sky wheelie holds 0.81-2.70 s at 65-90 deg. */
+  SKY_MIN: 0.50,
   // ---- nose wheelie / endo (front tyres only, rear axle in the air) ----
-  /** Nose-down angle that starts a nose wheelie (rad; 0.10 = 5.7 deg). */
-  NOSE_PITCH: 0.10,
+  /** Nose-down angle that starts a nose wheelie (rad; 0.35 = 20.0 deg — was 0.10 = 5.7 deg). A
+   *  hard brake-stop on this truck ALWAYS lifts the rear axle, so depth is the only thing that
+   *  separates a deliberate endo from ordinary braking: measured, an ordinary brake noses down
+   *  10.1-13.8 deg, a brake from 20-25 mph 6.9-22.1 deg, and a held brake endo runs on to 43 deg. */
+  NOSE_PITCH: 0.35,
   /** Seconds nose-down on the fronts that register a nose wheelie (s). */
-  NOSE_MIN: 0.30,
+  NOSE_MIN: 0.20,
   /** The angle at which the nose-wheelie quality curve reaches its full value (rad; 0.44 = 25 deg). */
   NOSE_FULL: 0.44,
   /** Nose-down pitch rate (rad/s) at which the nose-wheelie stability term reaches zero. */
@@ -305,7 +320,7 @@ export const SK = {
    * on the side tyres through a corner or a slide registers the BICYCLE, and it scores on how long
    * and how far over it was (SKILL_BARS.attDur.bicycle 1.2 s, attPeak.bicycle 32 deg).
    */
-  BICYCLE_MIN: 0.10,
+  BICYCLE_MIN: 0.35,
   /** The tilt (deg) at which the bicycle quality curve reaches its full value. */
   BICYCLE_FULL_DEG: 30,
   // ---- donut / cyclone ----
@@ -738,6 +753,13 @@ interface OpenAttempt {
   q: Record<SkillManeuverKind, number>;
   /** Wheelie / sky: peak nose-up deg. Nose: peak nose-down deg (absolute). Bicycle: peak tilt deg. Donut: rotations. */
   peak: Record<SkillManeuverKind, number>;
+  /**
+   * THE LONGEST CONTINUOUS SPELL of each state inside this attempt (s) — the running spell and
+   * the best one. The gates read `maxCont`, not `dur`: `dur` totals every flicker, so ordinary
+   * driving over ruts adds up to a "move" (see `reachesMin`).
+   */
+  cont: Record<SkillManeuverKind, number>;
+  maxCont: Record<SkillManeuverKind, number>;
   rot: number;
   rots: number;
   /** Seconds the two-wheel state has been OFF inside this attempt (the candidate gap). */
@@ -989,19 +1011,29 @@ export class SkillTracker {
    *   - donut: `SPIN_MIN_ROT` (0.25 turns) of accredited PIVOT rotation held `SPIN_MIN_T` (0.7 s).
    */
   private reachesMin(a: OpenAttempt, kind: SkillManeuverKind): boolean {
+    // EVERY GATE READS `a.maxCont` (the LONGEST CONTINUOUS SPELL), NOT `a.dur` (the total across
+    // the whole attempt). THE RULE: a move is a move only if the truck HELD it, and this truck
+    // driving over the track at 15-25 mph is in a two-wheel state constantly in short bursts —
+    // the fronts unload over a rut for 0.10-0.18 s at 14-18 deg, the nose dives 10-14 deg under
+    // ordinary braking, a corner leans onto a side pair for 0.10-0.17 s. `a.dur` ADDED those
+    // bursts up (a plain straight measured 0.92 s of "nose" in 7 spells, a 12 m lap 0.92 s of
+    // "nose" and 1.31 s of "wheelie" in 5-7 spells) and burned one of the two attempts on
+    // ordinary driving: measured on the skills track, 7 of 7 plain scenarios (straight, arc, 90
+    // deg corner, slalom, 12 m lap, brake-stop, a lap) burned an attempt before this rule.
+    // A deliberate move is one CONTINUOUS hold, so the gate is the continuous spell AND the depth.
     switch (kind) {
       case 'donut':
         // a quarter turn AND `SPIN_MIN_T` of accredited pivot — a flick is not a donut
         return a.rot >= SK.SPIN_MIN_ROT && a.dur.donut >= SK.SPIN_MIN_T;
       case 'sky':
-        return a.dur.sky >= SK.SKY_MIN && a.peak.sky >= SK.SKY_PITCH * RAD2DEG;
+        return a.maxCont.sky >= SK.SKY_MIN && a.peak.sky >= SK.SKY_PITCH * RAD2DEG;
       case 'nose':
-        return a.dur.nose >= SK.NOSE_MIN && a.peak.nose >= SK.NOSE_PITCH * RAD2DEG;
+        return a.maxCont.nose >= SK.NOSE_MIN && a.peak.nose >= SK.NOSE_PITCH * RAD2DEG;
       case 'bicycle':
-        return a.dur.bicycle >= SK.BICYCLE_MIN;
+        return a.maxCont.bicycle >= SK.BICYCLE_MIN;
       default:
-        return (a.dur.wheelie >= SK.WHEELIE_MIN && a.peak.wheelie >= SK.WHEELIE_COMMIT * RAD2DEG)
-          || (a.dur.wheelie >= SK.WHEELIE_LONG && a.peak.wheelie >= SK.WHEELIE_PITCH * RAD2DEG);
+        return (a.maxCont.wheelie >= SK.WHEELIE_MIN && a.peak.wheelie >= SK.WHEELIE_COMMIT * RAD2DEG)
+          || (a.maxCont.wheelie >= SK.WHEELIE_LONG && a.peak.wheelie >= SK.WHEELIE_PITCH * RAD2DEG);
     }
   }
 
@@ -1275,6 +1307,8 @@ export class SkillTracker {
         dur: zeroByKind(),
         q: zeroByKind(),
         peak: zeroByKind(),
+        cont: zeroByKind(),
+        maxCont: zeroByKind(),
         rot: 0, rots: 0, gapT: 0, holdT: 0, holdGapT: 0, slamSeen: false, wobbleSeen: false,
         registered: false, kind: null, n: this.attemptsUsed + 1, openT: 0,
       };
@@ -1293,6 +1327,17 @@ export class SkillTracker {
         a.dur.donut += dt; a.q.donut += dt * qs; a.rot += dRot; a.peak.donut = a.rot;
         while (a.rots < Math.floor(a.rot + 0.05)) { a.rots++; this.donutCount++; }
       }
+      // ---- THE LONGEST CONTINUOUS SPELL (the gate's own measure — see `reachesMin`) ----
+      a.cont.wheelie = wheelieOn ? a.cont.wheelie + dt : 0;
+      a.cont.sky = skyOn ? a.cont.sky + dt : 0;
+      a.cont.nose = noseOn ? a.cont.nose + dt : 0;
+      a.cont.bicycle = bikeOn ? a.cont.bicycle + dt : 0;
+      a.cont.donut = spinOn ? a.cont.donut + dt : 0;
+      if (a.cont.wheelie > a.maxCont.wheelie) a.maxCont.wheelie = a.cont.wheelie;
+      if (a.cont.sky > a.maxCont.sky) a.maxCont.sky = a.cont.sky;
+      if (a.cont.nose > a.maxCont.nose) a.maxCont.nose = a.cont.nose;
+      if (a.cont.bicycle > a.maxCont.bicycle) a.maxCont.bicycle = a.cont.bicycle;
+      if (a.cont.donut > a.maxCont.donut) a.maxCont.donut = a.cont.donut;
       a.gapT = onKind ? 0 : a.gapT + dt;
       // it becomes a real attempt — and burns one of the two — the moment it clears a move's gate
       if (!a.registered) {
