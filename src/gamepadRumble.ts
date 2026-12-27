@@ -38,7 +38,10 @@
  *   - a pad that refuses an effect (`playEffect` rejects) is remembered and never called again, so a
  *     half-implemented rumble driver cannot spam the console;
  *   - a pad with no `vibrationActuator` at all (iOS Safari, an old driver, a pad without motors) is
- *     ignored silently — nothing is called, nothing throws, `noActuator` is counted.
+ *     ignored silently — nothing is called, nothing throws, `noActuator` is counted. SILENTLY IN
+ *     THE FRAME LOOP, NOT ON SCREEN: `diagnoseRumble()` gives the CONTROLS row the exact reason
+ *     (its `note` is non-empty only when a pad IS connected and cannot be driven), because on an
+ *     iPhone the pad works perfectly and only the motors are unreachable — see `actuatorApiPresent`.
  *
  * WHICH PAD. More than one can be connected, so the module keeps a slot per index (the array is
  * capped at 4) and remembers the LAST pad that produced input within the last 10 s — the same rule
@@ -221,13 +224,140 @@ function dualSupported(a: any): boolean {
   return false;
 }
 
+/**
+ * A pad's actuator object, whichever way its browser spells it: the standard
+ * `gamepad.vibrationActuator`, or the legacy `gamepad.hapticActuators[0]` array that Firefox
+ * exposed and never replaced. Both are optional and both are feature-detected here, so a shimmed
+ * or hostile pad object (a getter that throws, a missing field) is simply "no actuator".
+ */
+function padActuator(p: any): any {
+  try {
+    if (!p || p.connected === false) return null;
+    const a: any = p.vibrationActuator;
+    if (a && (typeof a.playEffect === 'function' || typeof a.pulse === 'function')) return a;
+    const list: any = p.hapticActuators;
+    if (list && typeof list.length === 'number' && list.length > 0) {
+      const first: any = list[0];
+      if (first && (typeof first.playEffect === 'function' || typeof first.pulse === 'function')) return first;
+    }
+  } catch { /* a throwing getter on a shimmed pad: treat it as a pad with no motors */ }
+  return null;
+}
+
 /** What sort of actuator a pad has, for the settings read-out and the probes. */
 export function actuatorKind(p: any): 'dual' | 'pulse' | 'none' {
-  const a = p && p.connected !== false ? p.vibrationActuator : null;
+  const a = padActuator(p);
   if (!a) return 'none';
   if (typeof a.playEffect === 'function' && dualSupported(a)) return 'dual';
   if (typeof a.pulse === 'function') return 'pulse';
   return 'none';
+}
+
+/**
+ * DOES THIS BROWSER IMPLEMENT GAMEPAD RUMBLE AT ALL? A PLATFORM question, asked separately from
+ * the per-pad question, because the two failures need different words on screen.
+ *
+ * `vibrationActuator` exists on `Gamepad.prototype` in Chrome/Edge (desktop and Android) and in
+ * Safari on macOS 16.4+. It does NOT exist in Safari on iOS/iPadOS in ANY version up to and
+ * including 27.3 (caniuse "Gamepad haptic feedback": Safari on iOS = not supported) — WebKit's iOS
+ * Gamepad binding never wires up GameController.framework's haptics (WebKit bug 263022, filed
+ * against Safari 17 iOS, still open, and bug 288839 covering iPadOS/visionOS was merged into it).
+ * `navigator.getGamepads()` itself HAS worked on iOS since 10.3, so the pad enumerates and drives
+ * the truck perfectly on an iPhone; it is only this one property that is missing, and the motors
+ * are unreachable from a web page. The same is true of every other route on iOS: WebHID and WebUSB
+ * (the HID output-report way to drive a rumble pack) are Chromium-desktop only, and
+ * `navigator.vibrate` has never shipped in Safari on iOS either.
+ */
+export function actuatorApiPresent(): boolean {
+  try {
+    const proto: any = typeof Gamepad !== 'undefined' ? (Gamepad as any).prototype : null;
+    if (proto && ('vibrationActuator' in proto || 'hapticActuators' in proto)) return true;
+  } catch { /* a shim with no usable prototype: fall through to the instance check */ }
+  const pads = readPads();
+  if (pads) {
+    for (let i = 0; i < pads.length && i < 8; i++) {
+      try {
+        if (padActuator(pads[i])) return true;
+      } catch { /* ignore an odd slot */ }
+    }
+  }
+  return false;
+}
+
+/**
+ * What the CONTROLS row prints about the motors — the honest answer to "why does nothing vibrate?".
+ * Split into a `line` (what is connected and what it can do) and a `note` that is ONLY non-empty
+ * when a pad IS connected and cannot rumble, so the warning appears on an iPhone and on a pad with
+ * no motors, and never on the PC where the same pad rumbles fine.
+ */
+export interface RumbleDiagnosis {
+  /** 'no-api': no Gamepad API at all · 'no-pad': nothing connected · 'no-actuator': a connected pad
+   *  that cannot be made to vibrate · 'ok': a connected pad that can. */
+  state: 'no-api' | 'no-pad' | 'no-actuator' | 'ok';
+  /** The browser implements a gamepad rumble API (false on Safari for iOS). */
+  api: boolean;
+  /** How the pad that WILL be driven is driven; 'none' when nothing can vibrate. */
+  kind: 'dual' | 'pulse' | 'none';
+  padCount: number;
+  /** The id of the pad the module would drive (or of the first connected pad). */
+  padId: string;
+  /** True only when a connected pad cannot rumble: the note below is shown then, and only then. */
+  warn: boolean;
+  line: string;
+  note: string;
+}
+
+/** Read the pads the same way `pick()` does: the ACTIVE pad first, then any connected pad. */
+export function diagnoseRumble(): RumbleDiagnosis {
+  const api = actuatorApiPresent();
+  const res: RumbleDiagnosis = {
+    state: 'no-api', api, kind: 'none', padCount: 0, padId: '', warn: false, line: '', note: '',
+  };
+  const pads = readPads();
+  if (!pads) {
+    res.line = 'this browser exposes no Gamepad API — no pad can be read at all';
+    return res;
+  }
+  let count = 0;
+  let firstId = '';
+  let kind: 'dual' | 'pulse' | 'none' = 'none';
+  let bestId = '';
+  for (let i = 0; i < pads.length && i < 8; i++) {
+    let p: any;
+    try { p = pads[i]; } catch { continue; }
+    if (!p || typeof p !== 'object' || p.connected === false) continue;
+    count++;
+    const id = String(p.id || 'Gamepad');
+    if (count === 1) firstId = id;
+    const k = actuatorKind(p);
+    if (k !== 'none' && kind === 'none') { kind = k; bestId = id; }
+  }
+  res.padCount = count;
+  res.kind = kind;
+  res.padId = bestId || firstId;
+  if (!count) {
+    res.state = 'no-pad';
+    res.line = 'no pad yet — press a button on the controller so the browser lists it';
+    return res;
+  }
+  if (kind === 'none') {
+    res.state = 'no-actuator';
+    res.warn = true;
+    res.line = `${firstId} · connected, but nothing here can drive its motors`;
+    res.note = api
+      ? `${firstId} reports no vibration actuator, so rumble is off for this pad. The pad still ` +
+        'drives the truck; the landing is carried by the camera kick and the audio thump.'
+      : 'Safari on iPhone has no controller-rumble API — it never exposes ' +
+        'Gamepad.vibrationActuator (WebKit bug 263022), so your pad\'s motors cannot be reached ' +
+        'from a web page. The phone\'s own vibration cannot be triggered from a page either. The ' +
+        'pad still drives the truck and the landing is carried by the camera kick and the audio ' +
+        'thump; the same game rumbles on the PC.';
+    return res;
+  }
+  res.state = 'ok';
+  res.line = `${bestId} · ` + (kind === 'dual' ? 'two motors (strong + weak)' : 'one motor (single-pulse fallback)');
+  if (count > 1) res.line += ` · +${count - 1} more pad(s)`;
+  return res;
 }
 
 // ------------------------------------------------------------------------------ the class ----
@@ -421,17 +551,17 @@ export class GamepadRumble {
     this.actMode = NO_ACTUATOR;
     const pads = readPads();
     if (!pads) return false;
-    for (let pass = 0; pass < 2; pass++) {
-      for (let i = 0; i < PAD_SLOTS; i++) {
-        if (pass === 0 && i !== this.activeIndex) continue;
-        const p: any = pads[i];
-        if (!p || p.connected === false) continue;
-        const a: any = p.vibrationActuator;
-        if (!a) continue;
-        if (typeof a.playEffect === 'function' && dualSupported(a)) { this.actRef = a; this.actMode = MODE_DUAL; return true; }
-        if (typeof a.pulse === 'function') { this.actRef = a; this.actMode = MODE_PULSE; return true; }
+    try {
+      for (let pass = 0; pass < 2; pass++) {
+        for (let i = 0; i < PAD_SLOTS; i++) {
+          if (pass === 0 && i !== this.activeIndex) continue;
+          const a: any = padActuator(pads[i]);
+          if (!a) continue;
+          if (typeof a.playEffect === 'function' && dualSupported(a)) { this.actRef = a; this.actMode = MODE_DUAL; return true; }
+          if (typeof a.pulse === 'function') { this.actRef = a; this.actMode = MODE_PULSE; return true; }
+        }
       }
-    }
+    } catch { /* an odd pad shape must never break the frame: "nothing can vibrate" */ }
     return false;
   }
 
@@ -560,6 +690,10 @@ export class GamepadRumble {
       label: RUMBLE_LABELS[this.level],
       scale: LEVEL_SCALE[this.level],
       api: gamepadApiPresent(),
+      /** False on Safari for iOS: the browser has no gamepad rumble API at all. */
+      actuatorApi: actuatorApiPresent(),
+      /** What the CONTROLS row prints (line + the no-actuator note). */
+      diagnosis: diagnoseRumble(),
       padCount: this.pads().length,
       pads: this.pads(),
       activeIndex: this.activeIndex,

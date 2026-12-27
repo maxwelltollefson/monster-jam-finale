@@ -36,7 +36,7 @@ import {
 } from './controlMap';
 import type { Binding, ControlDef, ControlId, ControlGroup } from './controlMap';
 import { suppressDriverKeys } from './inputs';
-import { RUMBLE_LABELS, RUMBLE_LEVELS, actuatorKind, rumble } from './gamepadRumble';
+import { RUMBLE_LABELS, RUMBLE_LEVELS, diagnoseRumble, rumble } from './gamepadRumble';
 
 declare global {
   interface Window {
@@ -231,6 +231,12 @@ body.mj-career-open #${CONTROLS_TAB_ID}{display:none;}
 #${CONTROLS_PANEL_ID} .ctlRumVal{margin-top:5px;font-size:13.5px;font-weight:800;color:#ffd23f;}
 #${CONTROLS_PANEL_ID} .ctlRumDev{margin-top:2px;font-size:10.5px;line-height:1.45;color:rgba(255,255,255,.5);
   overflow-wrap:anywhere;}
+/* The "this pad cannot rumble" note: shown ONLY when a pad is connected and cannot be driven
+   (an iPhone, or a pad with no motors), never on the PC where the same pad rumbles. */
+#${CONTROLS_PANEL_ID} .ctlRumNote{margin-top:6px;padding:7px 9px;border-left:3px solid #ff9f43;
+  background:rgba(255,159,67,.13);border-radius:0 6px 6px 0;
+  font-size:10.5px;line-height:1.5;font-weight:700;color:#ffd9a3;overflow-wrap:anywhere;}
+#${CONTROLS_PANEL_ID} .ctlRumNote[hidden]{display:none;}
 @media (prefers-reduced-motion: reduce){
   #${CONTROLS_PANEL_ID}, #${CONTROLS_SCRIM_ID}{transition:none;}
 }
@@ -279,10 +285,13 @@ let cancelBtn: HTMLButtonElement | null = null;
 /** GAMEPAD RUMBLE row (src/gamepadRumble.ts): the read-out, the pad line and the four buttons. */
 let rumbleValEl: HTMLElement | null = null;
 let rumbleDevEl: HTMLElement | null = null;
+/** The "this pad cannot rumble" note (hidden unless a connected pad has no actuator). */
+let rumbleNoteEl: HTMLElement | null = null;
 const rumbleBtns: HTMLButtonElement[] = [];
 /** What the two rumble lines currently say, so the 20 Hz poll can change-gate its DOM writes. */
 let rumbleValText = '';
 let rumbleDevText = '';
+let rumbleNoteText = '';
 
 const rows: Partial<Record<ControlId, RowRefs>> = {};
 let isOpen = false;
@@ -330,10 +339,13 @@ export function padDevices(): DeviceInfo[] {
   if (typeof navigator === 'undefined' || !navigator.getGamepads) return out;
   let pads: any;
   try { pads = navigator.getGamepads(); } catch { return out; }
-  if (!pads) return out;
-  let i = 0;
-  for (const p of pads) {
-    if (p && p.connected) {
+  // `getGamepads()` is allowed to hand back anything (null, a short array, a shim's odd object):
+  // never `for..of` it and never trust its length — index into it, guarded.
+  if (!pads || typeof pads.length !== 'number') return out;
+  for (let i = 0; i < pads.length && i < 16; i++) {
+    let p: any;
+    try { p = pads[i]; } catch { continue; }
+    if (p && typeof p === 'object' && p.connected) {
       out.push({
         index: p.index ?? i,
         id: p.id || 'Gamepad',
@@ -342,7 +354,6 @@ export function padDevices(): DeviceInfo[] {
         axes: p.axes ? p.axes.length : 0,
       });
     }
-    i++;
   }
   return out;
 }
@@ -351,8 +362,12 @@ function firstPad(): Gamepad | null {
   if (typeof navigator === 'undefined' || !navigator.getGamepads) return null;
   let pads: any;
   try { pads = navigator.getGamepads(); } catch { return null; }
-  if (!pads) return null;
-  for (const p of pads) if (p && p.connected) return p as Gamepad;
+  if (!pads || typeof pads.length !== 'number') return null;
+  for (let i = 0; i < pads.length && i < 16; i++) {
+    let p: any;
+    try { p = pads[i]; } catch { continue; }
+    if (p && typeof p === 'object' && p.connected) return p as Gamepad;
+  }
   return null;
 }
 
@@ -611,9 +626,12 @@ function refreshReset(): void {
 }
 
 /**
- * The GAMEPAD RUMBLE row: the current level in words, the four buttons, and a line that says what
- * the FIRST pad can actually do — the honest answer to "why does nothing vibrate?". Change-gated
- * (the panel polls at 20 Hz) so it never dirties the DOM for the same value twice.
+ * The GAMEPAD RUMBLE row: the current level in words, the four buttons, a line that says what the
+ * pad can actually do, and — only when a pad IS connected and cannot be driven — the honest
+ * "this browser/pad has no rumble" note. All of it comes from `diagnoseRumble()` in
+ * src/gamepadRumble.ts, which reads the pads the way the module itself does (so the row can never
+ * disagree with what will actually be called). Change-gated (the panel polls at 20 Hz) so it never
+ * dirties the DOM for the same value twice.
  */
 function refreshRumble(): void {
   const lv = rumble.level;
@@ -628,19 +646,17 @@ function refreshRumble(): void {
     if (rumbleBtns[i].getAttribute('aria-pressed') !== pressed) rumbleBtns[i].setAttribute('aria-pressed', pressed);
   }
   if (!rumbleDevEl) return;
-  const pads = padDevices();
-  let txt: string;
-  if (!pads.length) {
-    txt = 'no pad yet — press a button on the controller so the browser lists it';
-  } else {
-    const kind = actuatorKind(firstPad());
-    const d = pads[0];
-    txt = `${d.id} · ` + (kind === 'dual' ? 'two motors (strong + weak)'
-      : kind === 'pulse' ? 'one motor (single-pulse fallback)'
-      : 'no vibration motors — rumble is off for this pad');
-    if (pads.length > 1) txt += ` · +${pads.length - 1} more pad(s)`;
+  const d = diagnoseRumble();
+  if (d.line !== rumbleDevText) { rumbleDevText = d.line; rumbleDevEl.textContent = d.line; }
+  if (!rumbleNoteEl) return;
+  // shown ONLY for a connected pad that cannot rumble: never for "no pad yet", and never on a
+  // browser whose pad reports a working actuator (the PC).
+  const note = d.warn ? d.note : '';
+  if (note !== rumbleNoteText) {
+    rumbleNoteText = note;
+    rumbleNoteEl.textContent = note;
+    rumbleNoteEl.hidden = note === '';
   }
-  if (txt !== rumbleDevText) { rumbleDevText = txt; rumbleDevEl.textContent = txt; }
 }
 
 function refresh(): void {
@@ -895,17 +911,26 @@ function buildPanel(): void {
   rumbleDevEl = document.createElement('div');
   rumbleDevEl.className = 'ctlRumDev';
   rumbleDevEl.id = 'mj-ctl-rumble-dev';
+  // The honest "why nothing vibrates" note. Hidden by default and only ever shown when a pad IS
+  // connected and the browser exposes no actuator for it — on the PC it never appears.
+  rumbleNoteEl = document.createElement('div');
+  rumbleNoteEl.className = 'ctlRumNote';
+  rumbleNoteEl.id = 'mj-ctl-rumble-note';
+  rumbleNoteEl.setAttribute('role', 'note');
+  rumbleNoteEl.hidden = true;
   const rumHint = document.createElement('div');
   rumHint.className = 'ctlHint';
   rumHint.innerHTML = 'A landing is felt, not guessed: the <b>low motor</b> takes the chassis thud ' +
     '(from the impact speed) and the <b>high motor</b> the tyre and suspension chatter. A big drop ' +
     'is longer and harder; a small one barely ticks. <b>The browser only lists a pad after it has ' +
-    'sent its first button press</b>, and a pad with no vibration motors — or a browser with no ' +
-    'vibration at all, like Safari on iPhone — is simply ignored.';
+    'sent its first button press.</b> If this browser or this pad cannot vibrate the motors, the ' +
+    'orange note just above says exactly why — on an iPhone the pad drives the truck perfectly ' +
+    'and only its motors are out of reach, because Safari on iOS has no controller-rumble API.';
   rumRow.appendChild(rumTop);
   rumRow.appendChild(rumbleValEl);
   rumRow.appendChild(seg);
   rumRow.appendChild(rumbleDevEl);
+  rumRow.appendChild(rumbleNoteEl);
   rumRow.appendChild(rumHint);
   secRum.appendChild(hRum);
   secRum.appendChild(rumRow);
