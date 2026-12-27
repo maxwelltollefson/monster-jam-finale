@@ -133,11 +133,43 @@ export const TH = {
   // donut, so a 12 s spin was needed before ONE rotation banked and the player's report was
   // right; the same 14 mph ceiling also made a CYCLONE ("a donut at a higher speed")
   // unreachable, because any genuinely fast spin reads 15-21 mph and the gate shut.
-  /** Yaw rate (rad/s) the truck has to pass before it is SPINNING and not cornering. */
-  DONUT_YAW: 0.55,
-  /** Total-speed ceiling (mph): above this it is a corner, not a spin. 26 leaves headroom over
-   *  the measured 19-21 mph peak of a real donut but stays under any honest cornering speed. */
+  /**
+   * THE PIVOT TEST. This replaced a bare yaw-rate gate, and it had to: a yaw rate cannot tell a
+   * donut from a corner, because a corner IS a yaw rate. With DONUT_YAW 0.55 at anything under
+   * 26 mph a 15 mph full-lock corner (1.26 rad/s) and a whole 18 mph lap of a 12 m circle (12.5
+   * rad of yaw = 2 rotations) both read as a spin, and the judges called ordinary driving a donut.
+   *
+   * What actually separates them is the TURN RADIUS, r = speed / yawRate, and a truck that is
+   * merely ROLLING has a hard floor on it: its own steering geometry, 5.32 m (wheelbase 3.048 m /
+   * tan(lock 0.52 rad)) at ANY speed. A donut is the tyres SLIDING, inside that floor.
+   *
+   * MEASURED in the game (Allegiant, the real keyboard path W+A = 4WS full lock, 120 Hz, radius
+   * taken only while |yawRate| > 0.5 and a tyre is down):
+   *   donut 5 s    1.24 turns, mean yaw 1.55 rad/s at 13.6 mph, r p50 3.59 m, peak lean 11.3 deg
+   *   donut 9 s    2.22 turns, mean yaw 1.55 rad/s at 14.0 mph, r p50 3.55 m, peak lean 11.4 deg
+   *   donut 13 s   3.29 turns, mean yaw 1.59 rad/s at 13.8 mph, r p50 3.71 m, peak lean 11.4 deg
+   *   fanned spin  1.77 turns, mean yaw 1.65 rad/s at 18.8 mph, r p50 3.94 m, peak lean 21.8 deg
+   *   4WS full-lock CORNER at 10-16 mph: r p50 4.09-4.6 m, ACCREDITED ROTATION 0.25-0.38 turns
+   *   18 mph lap of a 12 m circle: r 6-15 m, 0.12-0.27 turns; brake-stop r p50 2.3 m at 0.4 rad/s.
+   * The radius does NOT separate a 4WS full-lock corner from a donut on this truck (they overlap
+   * at 4.1-4.6 m) — what separates them is that the corner nets 0.38 of a turn and stops, while a
+   * donut nets 1.2-3.3 TURNS in one direction. So the rungs below are the real test and the
+   * radius is only "not a wide cornering arc": 5.6 m is above every measured donut sample and
+   * 2.5x under the lap. (A first pass at 4.6 m threw away half a real donut's rotation and the
+   * 5/9/13 s ladder stopped awarding — measured, and why it is 5.6.) The yaw gate is the spin itself (a real donut turns 1.8-2.0 rad/s); the speed floor
+   * exists because r = v / yaw collapses to zero as v does (a 25 mph brake-stop read sub-metre
+   * "radii" at 0.4-0.6 rad/s); and DONUT_BOX is the SPOT the glossary's "in circles in ONE SPOT"
+   * asks for, measured as bounding travel from the spin's own centroid.
+   */
+  DONUT_YAW: 0.85,
+  DONUT_RADIUS: 5.6,
+  DONUT_MIN_SPEED: 4,
+  /** Total-speed ceiling (mph): above this it is a corner, not a spin. */
   DONUT_SPEED: 26,
+  /** How far (m) the truck may stray from the centroid of its own spin before the run is dropped.
+   *  The truck SLIDES outward while it spins (measured: a 13 s donut drifts as it winds on), so
+   *  this is a guard against a runaway arc, not a tight leash. */
+  DONUT_BOX: 12,
   /**
    * Mean speed INSIDE the spin that makes it a cyclone rather than a donut (mph). MEASURED, the
    * real input path on Allegiant: a sustained opposite-lock spin (W+A held) banks its turns at a
@@ -146,10 +178,21 @@ export const TH = {
    * (the 10 s spin's own p90 was 17.8) and the fanned spin peaks 19-21, so the cyclone is the
    * same move DRIVEN HARDER — which is exactly the sport's own definition.
    */
-  CYCLONE_SPEED: 18,
-  /** The other half of "as quickly as possible": a mean yaw rate of 2.4 rad/s or more is a
-   *  cyclone whatever the speed (the ordinary spin measured 1.7-1.8, its p90 2.3-2.5). */
-  CYCLONE_YAW: 2.4,
+  CYCLONE_SPEED: 12.5,
+  /**
+   * THE LEAN (deg of body tilt inside the banked rotation): a cyclone is the truck up on its
+   * side, which is what the player asked for and what a fanning donut actually does. MEASURED
+   * peak lean per turn: a plain donut 12.2-13.3 deg at 10.7-12.4 mph, a fanned spin 26.7 deg at
+   * 14.4 mph. 15 deg is above every plain donut and well under the fanned one.
+   */
+  CYCLONE_LEAN: 15,
+  /**
+   * The other route, kept from the sport's "as quickly as possible" reading: a mean yaw rate of
+   * 2.0 rad/s or more inside the banked turn (a plain donut measures 1.81-1.98, so it can no
+   * longer reach this on its own). A cyclone needs CYCLONE_SPEED **and** one of these two — a
+   * speed constant on its own is not a cyclone.
+   */
+  CYCLONE_YAW: 2.0,
   /** Seconds the spin may drop out (a bump, a bounce) and still be the same spin. */
   DONUT_GAP: 0.75,
   /** upY floor: a two-wheel wall ride or a rollover is not a donut. */
@@ -474,6 +517,10 @@ interface SpinRun {
   dir: number;
   /** Sum of |yawRate| * dt over the run, for the mean rate in the detail string. */
   yawSum: number;
+  /** The SPOT: running centroid of the spin, its sample count and the worst offset from it. */
+  cx: number; cz: number; sn: number; maxOff: number;
+  /** THE ROTATION JUST BANKED — its own yaw / speed / lean accumulators (see TH.CYCLONE_*). */
+  turnYawSum: number; turnSpeedSum: number; turnLeanSum: number; turnT: number; turnLeanPeak: number;
 }
 interface HoldRun { t: number; done: boolean; }
 
@@ -856,36 +903,75 @@ export class RunTracker {
     // ladder is TURNS. Everything is measured off the body: no scripted animation.
     s.maxYawRate = Math.max(s.maxYawRate, Math.abs(yawRate));
     const yawMag = Math.abs(yawRate);
-    const spinning = grounded && yawMag > TH.DONUT_YAW && speedMph < TH.DONUT_SPEED && upY > TH.DONUT_UPRIGHT;
+    // ---- THE PIVOT TEST (TH.DONUT_RADIUS): the truck has to be sliding on the spot, not tracking
+    // a corner. Radius, a speed floor (r = v / yaw collapses as v does) and the spin itself.
+    const vMps = speedMph * 0.44704;
+    const turnR = yawMag > 1e-3 ? vMps / yawMag : Infinity;
+    const leanDeg = tilt * 57.2958;
+    const spinning = grounded && yawMag > TH.DONUT_YAW && speedMph >= TH.DONUT_MIN_SPEED
+      && speedMph < TH.DONUT_SPEED && upY > TH.DONUT_UPRIGHT && turnR <= TH.DONUT_RADIUS;
     if (spinning) {
       const dir = yawRate > 0 ? 1 : -1;
-      if (!this.spin) this.spin = { angle: 0, rot: 0, speedSum: 0, t: 0, dir, yawSum: 0 };
+      if (!this.spin) {
+        this.spin = {
+          angle: 0, rot: 0, speedSum: 0, t: 0, dir, yawSum: 0,
+          cx: x, cz: z, sn: 1, maxOff: 0,
+          turnYawSum: 0, turnSpeedSum: 0, turnLeanSum: 0, turnT: 0, turnLeanPeak: 0,
+        };
+      }
       const run = this.spin;
       if (run.dir === 0) run.dir = dir;
-      // SIGNED rotation: a left-right slalom, a quick-turn and a flick all cancel out; only a
-      // genuine 360 in one direction banks. (Integrating |yawRate| let a zig-zag add up to a
-      // donut, which is the one thing the old gate could be farmed with.)
-      const signed = dir === run.dir ? yawMag : -yawMag;
-      run.angle = Math.max(0, run.angle + signed * dt);
-      run.yawSum += yawMag * dt;
-      run.speedSum += speedMph * dt;
-      run.t += dt;
-      s.donuts = Math.max(0, s.donuts + (signed * dt) / (Math.PI * 2));
-      if (s.donuts > 0.75) s.varietyMask |= TRICK_DONUT;
-      const TAU = Math.PI * 2;
-      while (run.angle >= TAU * (run.rot + 1)) {
-        run.rot++;
-        const meanSpeed = run.t > 0 ? run.speedSum / run.t : 0;
-        const meanYaw = run.t > 0 ? run.yawSum / run.t : 0;
-        // Monster Jam's own split: the SAME move at a higher speed is the cyclone
-        const cyc = meanSpeed >= TH.CYCLONE_SPEED || meanYaw >= TH.CYCLONE_YAW;
-        const n = run.rot;
-        let id = cyc ? 'cyclone' : 'donut';
-        if (n === 2) id = cyc ? 'double_cyclone' : 'double_donut';
-        else if (n >= 3) id = cyc ? 'triple_cyclone' : 'triple_donut';
-        this.award(id, `${n} full rotation${n > 1 ? 's' : ''} at ${meanSpeed.toFixed(0)} mph, ${meanYaw.toFixed(1)} rad/s, ${run.t.toFixed(1)} s`);
+      // THE SPOT ("spinning in circles in ONE SPOT"): the centroid of the spin so far and how far
+      // the truck has strayed from it. A donut stays on it; a slide or a wide arc walks away and
+      // the run is dropped rather than banked.
+      run.cx += (x - run.cx) / (run.sn + 1);
+      run.cz += (z - run.cz) / (run.sn + 1);
+      run.sn++;
+      run.maxOff = Math.max(run.maxOff, Math.hypot(x - run.cx, z - run.cz));
+      if (run.maxOff > TH.DONUT_BOX) {
+        this.spin = null;
+        this.spinGapT = 0;
+      } else {
+        // SIGNED rotation: a left-right slalom, a quick-turn and a flick all cancel out; only a
+        // genuine 360 in one direction banks. (Integrating |yawRate| let a zig-zag add up to a
+        // donut, which is the one thing the old gate could be farmed with.)
+        const signed = dir === run.dir ? yawMag : -yawMag;
+        run.angle = Math.max(0, run.angle + signed * dt);
+        run.yawSum += yawMag * dt;
+        run.speedSum += speedMph * dt;
+        run.t += dt;
+        run.turnYawSum += yawMag * dt;
+        run.turnSpeedSum += speedMph * dt;
+        run.turnLeanSum += leanDeg * dt;
+        run.turnT += dt;
+        run.turnLeanPeak = Math.max(run.turnLeanPeak, leanDeg);
+        s.donuts = Math.max(0, s.donuts + (signed * dt) / (Math.PI * 2));
+        if (s.donuts > 0.75) s.varietyMask |= TRICK_DONUT;
+        const TAU = Math.PI * 2;
+        while (run.angle >= TAU * (run.rot + 1)) {
+          run.rot++;
+          // THE RUNG IS DECIDED BY THE ROTATION THAT EARNED IT — mean yaw and mean speed over
+          // THAT turn, and how far the body leaned in it. Not a whole-run average and not a
+          // speed constant on its own.
+          const meanSpeed = run.turnT > 0 ? run.turnSpeedSum / run.turnT : 0;
+          const meanYaw = run.turnT > 0 ? run.turnYawSum / run.turnT : 0;
+          const meanR = meanYaw > 1e-3 ? (meanSpeed * 0.44704) / meanYaw : Infinity;
+          // Monster Jam's own split: a CYCLONE is "similar to a Donut, but done at a higher
+          // speed" — a fanned spin, up on the side, held for the whole rotation.
+          const cyc = meanSpeed >= TH.CYCLONE_SPEED
+            && (run.turnLeanPeak >= TH.CYCLONE_LEAN || meanYaw >= TH.CYCLONE_YAW);
+          const n = run.rot;
+          let id = cyc ? 'cyclone' : 'donut';
+          if (n === 2) id = cyc ? 'double_cyclone' : 'double_donut';
+          else if (n >= 3) id = cyc ? 'triple_cyclone' : 'triple_donut';
+          this.award(id, `${n} full rotation${n > 1 ? 's' : ''} at ${meanSpeed.toFixed(0)} mph, `
+            + `${meanYaw.toFixed(1)} rad/s, ${meanR.toFixed(1)} m radius, leaning `
+            + `${run.turnLeanPeak.toFixed(0)} deg, ${run.turnT.toFixed(1)} s`);
+          run.turnYawSum = 0; run.turnSpeedSum = 0; run.turnLeanSum = 0;
+          run.turnT = 0; run.turnLeanPeak = 0;
+        }
+        this.spinGapT = 0;
       }
-      this.spinGapT = 0;
     } else if (this.spin) {
       this.spinGapT += dt;
       if (this.spinGapT > TH.DONUT_GAP) this.spin = null;

@@ -251,7 +251,7 @@ export const SK = {
    * or not — a rider who balances a 13 deg wheelie for a second has done a wheelie, and the old
    * rule threw it away. A launch pop (0.23-0.37 s) never reaches it.
    */
-  WHEELIE_LONG: 0.50,
+  WHEELIE_LONG: 0.85,
   /** Pitch rate (rad/s) at which the stability term reaches zero: below it the nose is held. */
   WHEELIE_RATE: 3.0,
   /**
@@ -267,7 +267,7 @@ export const SK = {
   /** Nose-down angle that starts a nose wheelie (rad; 0.10 = 5.7 deg). */
   NOSE_PITCH: 0.10,
   /** Seconds nose-down on the fronts that register a nose wheelie (s). */
-  NOSE_MIN: 0.15,
+  NOSE_MIN: 0.30,
   /** The angle at which the nose-wheelie quality curve reaches its full value (rad; 0.44 = 25 deg). */
   NOSE_FULL: 0.44,
   /** Nose-down pitch rate (rad/s) at which the nose-wheelie stability term reaches zero. */
@@ -309,14 +309,52 @@ export const SK = {
   /** The tilt (deg) at which the bicycle quality curve reaches its full value. */
   BICYCLE_FULL_DEG: 30,
   // ---- donut / cyclone ----
-  /** Yaw rate that starts a spin (rad/s) — was 1.0, so a slow tight donut counts too. */
+  /** Yaw rate the quality curve and the calm / settle tests read (rad/s). */
   SPIN_YAW: 0.7,
-  /** Yaw rate that earns full marks on the rate term (rad/s) — was 2.4. */
+  /**
+   * THE PIVOT GATE (rad/s) — a donut has to be a PIVOT, not a corner, and a yaw rate alone
+   * cannot say so: a 15 mph full-lock corner reads 1.26 rad/s and a whole lap of the arena reads
+   * 0.5-1.2 rad/s for 20 s. In this event a false donut is EXPENSIVE — it burns one of the two
+   * attempts — so the gate is the TURN RADIUS (see SPIN_RADIUS) plus the spin itself, the speed
+   * floor and THE SPOT below.
+   */
+  SPIN_PIVOT_YAW: 0.85,
+  /**
+   * THE TURN-RADIUS CEILING (m). A truck that is merely ROLLING cannot turn tighter than its own
+   * steering geometry — 5.32 m (wheelbase 3.048 / tan(lock 0.52)) at any speed — while a donut is
+   * the tyres SLIDING inside that floor. MEASURED in the game (W+A 4WS full lock, Allegiant):
+   * healthy truck: donut r p50 3.55-3.71 m (5/9/13 s, 13.6-14.0 mph), fanned spin 3.94 m, a 4WS
+   * full-lock CORNER 4.09-4.6 m at 10-16 mph, an 18 mph lap of a 12 m circle 6-15 m. The corner
+   * overlaps the donut in radius, so `SPIN_MIN_ROT` below (the corner nets 0.25-0.38 turns, a
+   * donut 1.24-3.29) is what actually keeps a turn from burning an attempt.
+   */
+  SPIN_RADIUS: 5.6,
+  /** Speed floor for the radius test (mph): r = v / yaw collapses to 0 as v does. */
+  SPIN_MIN_SPEED: 4,
+  /** Yaw rate that earns full marks on the rate term (rad/s). */
   SPIN_YAW_GOOD: 2.2,
-  /** Above this forward speed a yaw is a corner or a slide, not a donut (mph) — was 16. */
-  SPIN_SPEED: 18,
-  /** Rotations needed before a spin counts as an attempt (0.25 = a quarter turn) — was 0.4. */
-  SPIN_MIN_ROT: 0.25,
+  /** Speed ceiling (mph). No longer the "is it a corner" test — the radius is — so it is 26 and a
+   *  fanned cyclone still counts (18 shut the gate on a 19-21 mph spin). */
+  SPIN_SPEED: 26,
+  /**
+   * Rotations of accredited PIVOT needed before a spin counts as an attempt. MEASURED, and this
+   * is the leg that keeps a tight corner from burning an attempt: A/D held is this game's 4WS
+   * quick-turn (and its donut input), so a 90 deg full-lock CORNER at 10-16 mph pivots at a
+   * 4.1-4.6 m radius and accumulates 0.25-0.66 rotations — over the old quarter-turn gate, which
+   * is how "I just turned" became a donut and cost the driver one of his two attempts. A real
+   * donut banks 1.4 rotations in 5 s, 2.7 in 9 s, 4.0 in 13 s. 0.85 of a rotation sits 29 % above
+   * the worst measured corner and 40 % under the shortest measured donut.
+   */
+  SPIN_MIN_ROT: 0.85,
+  /**
+   * ...AND the accredited pivot has to have HELD this long (s). A handbrake flick through a corner
+   * rotates 1.0-1.5 rad in 0.2-0.5 s; a quarter turn of a real donut at the measured 1.8-2.0 rad/s
+   * takes 0.8-0.9 s, so 0.7 s sits under every real donut and over every flick, and a false
+   * reading in this event would cost the driver one of his two attempts.
+   */
+  SPIN_MIN_T: 0.7,
+  /** THE SPOT (m): how far the truck may stray from the centroid of its own spin. */
+  SPIN_BOX: 12,
   /** How long a spin may drop under the yaw gate without throwing the candidate away (s). */
   SPIN_GAP: 0.5,
   // ---- stumbles ----
@@ -825,6 +863,8 @@ export class SkillTracker {
   private lastUpY = 1;
   private lastGrounded = true;
   private prevX = 0; private prevZ = 0;
+  // ---- the spin's own SPOT (see SK.SPIN_BOX): centroid, sample count, worst offset, last offset ----
+  private pivCx = 0; private pivCz = 0; private pivN = 0; private pivMaxOff = 0; private pivOff = 0;
   // ---- the FLAT-AND-QUIET test the close rule reads (see SKILL_COMPLETE) ----
   /** Continuous airtime (s): 0 while a tyre is on the dirt. */
   private airT = 0;
@@ -863,6 +903,7 @@ export class SkillTracker {
     this.graceOn = false; this.graceT = 0; this.graceRestT = 0;
     this.lastUpY = 1; this.lastGrounded = true;
     this.prevX = this.prevZ = 0;
+    this.pivCx = this.pivCz = 0; this.pivN = 0; this.pivMaxOff = 0; this.pivOff = 0;
     this.airT = 0; this.emaYVel = 0; this.emaAng = 0; this.quietNow = false;
     // the section starts ARMED: the first attempt may begin the moment the clock runs
     this.coolOn = false; this.coolT = 0; this.coolGapT = 0;
@@ -945,12 +986,13 @@ export class SkillTracker {
    *   - sky wheelie: `SKY_MIN` (0.15 s) past `SKY_PITCH` (40 deg);
    *   - nose wheelie: `NOSE_MIN` (0.15 s) nose-down on the fronts past `NOSE_PITCH` (5.7 deg);
    *   - bicycle: `BICYCLE_MIN` (0.20 s) on two side tyres tilted 10 deg+;
-   *   - donut: `SPIN_MIN_ROT` (0.25 turns = a quarter turn).
+   *   - donut: `SPIN_MIN_ROT` (0.25 turns) of accredited PIVOT rotation held `SPIN_MIN_T` (0.7 s).
    */
   private reachesMin(a: OpenAttempt, kind: SkillManeuverKind): boolean {
     switch (kind) {
       case 'donut':
-        return a.rot >= SK.SPIN_MIN_ROT;
+        // a quarter turn AND `SPIN_MIN_T` of accredited pivot — a flick is not a donut
+        return a.rot >= SK.SPIN_MIN_ROT && a.dur.donut >= SK.SPIN_MIN_T;
       case 'sky':
         return a.dur.sky >= SK.SKY_MIN && a.peak.sky >= SK.SKY_PITCH * RAD2DEG;
       case 'nose':
@@ -1025,6 +1067,7 @@ export class SkillTracker {
       // about the new placement, so the settle window restarts (the cooldown itself continues)
       this.coolT = 0;
       this.coolGapT = 0;
+      this.pivN = 0; this.pivMaxOff = 0; this.pivOff = 0;
       return;
     }
 
@@ -1086,9 +1129,28 @@ export class SkillTracker {
     const frontDown = c0 || c1;
     const rolling = speedMph > SK.WHEELIE_SPEED;
     const tilt = Math.acos(Math.max(-1, Math.min(1, upY))) * RAD2DEG;
-    // (1) the DONUT / CYCLONE: yaw above the spin gate with the truck slow enough that the yaw is a
-    //     spin and not a corner. The gate is LOW (0.7 rad/s) so a tight slow donut counts.
-    const spinOn = grounded && Math.abs(yawRate) >= SK.SPIN_YAW && speedMph < SK.SPIN_SPEED;
+    // (1) the DONUT / CYCLONE: a PIVOT, not a corner. The old gate was a bare yaw rate (0.7 rad/s
+    //     under 18 mph) and a 15 mph full-lock corner reads 1.26 rad/s, so ordinary cornering
+    //     burned an attempt and the judges named it a donut. The test is now the TURN RADIUS
+    //     r = v / yaw (a rolling truck cannot better 5.32 m, a donut is 2.3-3.4 m), a speed floor
+    //     (r → 0 as v → 0) and THE SPOT: the truck has to stay on the centroid of its own spin.
+    const vMps = speedMph * 0.44704;
+    const spinR = Math.abs(yawRate) > 1e-3 ? vMps / Math.abs(yawRate) : Infinity;
+    let spinOn = grounded && Math.abs(yawRate) >= SK.SPIN_PIVOT_YAW && speedMph >= SK.SPIN_MIN_SPEED
+      && speedMph < SK.SPIN_SPEED && spinR <= SK.SPIN_RADIUS;
+    if (spinOn) {
+      if (this.pivN === 0) { this.pivCx = x; this.pivCz = z; this.pivN = 1; this.pivMaxOff = 0; }
+      else {
+        this.pivCx += (x - this.pivCx) / (this.pivN + 1);
+        this.pivCz += (z - this.pivCz) / (this.pivN + 1);
+        this.pivN++;
+      }
+      this.pivMaxOff = Math.max(this.pivMaxOff, Math.hypot(x - this.pivCx, z - this.pivCz));
+      this.pivOff = this.pivMaxOff;
+      if (this.pivMaxOff > SK.SPIN_BOX) spinOn = false;
+    } else {
+      this.pivN = 0; this.pivMaxOff = 0; this.pivOff = 0;
+    }
     // (2) the WHEELIE: fronts in the air, rear axle down, rolling, nose up. A WHEELIE is not a
     //     spin: a 4WS donut lifts the nose as it breaks traction, and that lift is the donut
     //     biting, not a wheelie attempt (measured: a full-lock 4WS donut pops the fronts off for
@@ -1126,8 +1188,9 @@ export class SkillTracker {
     }
     if (spinOn) {
       const rateQ = clamp01((Math.abs(yawRate) - SK.SPIN_YAW) / (SK.SPIN_YAW_GOOD - SK.SPIN_YAW));
-      // a tight pivot scores over a wide slide: the slower the truck, the tighter the circle
-      const tight = 0.5 + 0.5 * clamp01((SK.SPIN_SPEED - speedMph) / SK.SPIN_SPEED);
+      // a tight pivot scores over a wide slide — read off the measured TURN RADIUS itself (a real
+      // donut is 2.3-3.4 m against the 4.6 m ceiling) instead of inferred from the speed
+      const tight = 0.55 + 0.45 * clamp01((SK.SPIN_RADIUS - spinR) / (SK.SPIN_RADIUS - 1.8));
       qs = rateQ * tight;
       dRot = (Math.abs(yawRate) * dt) / TAU;
       this.spinTime += dt;

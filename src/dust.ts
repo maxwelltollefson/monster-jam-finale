@@ -378,14 +378,21 @@ export class Dust {
     const jet = Math.min(6.5, w * SPIN_RING_R * 0.55 + Math.min(2, Math.max(0, slip)) * 1.2 + speedMps * 0.05);
     if (!(jet > 0.4)) return 0;
     const before = this.live.length;
+    // THE DIG: the ring has to BITE as the donut is fanned into a cyclone. `dig` is the measured
+    // yaw rate above the spin gate, so a slow 1.0-1.5 rad/s donut still gets the two-puff skirt
+    // while a 2.5-3.5 rad/s cyclone buys a third puff, bigger and longer-lived particles, and a
+    // slightly tighter ring (the truck is pivoting harder, not drifting wider) — the visual
+    // signal that the truck is digging in, driven by physics and not by a timer.
+    const dig = Math.min(1, Math.max(0, (w - SPIN_YAW_MIN) / 1.6));
+    const puffs = budget + (dig > 0.55 ? 1 : 0);
     // the tyre corners sit at +-45 deg off the heading on the ring
     const CORNERS = 4;
-    for (let n = 0; n < budget; n++) {
+    for (let n = 0; n < puffs; n++) {
       const c = this.spinCorner;
       this.spinCorner = (this.spinCorner + 1) % CORNERS;
       const ang = head + (c % 2 === 0 ? 1 : -1) * Math.PI * 0.25 + (c < 2 ? 0 : Math.PI);
       const rx = Math.sin(ang), rz = Math.cos(ang);          // outward radial, unit
-      const r = SPIN_RING_R * (0.86 + Math.random() * 0.28);
+      const r = SPIN_RING_R * (1 - dig * 0.12) * (0.86 + Math.random() * 0.28);
       const tx = rz * spinSign, tz = -rx * spinSign;          // tangential, in the spin's sense
       const out = jet * (0.25 + Math.random() * 0.35);
       const tan = jet * (0.75 + Math.random() * 0.5);
@@ -396,8 +403,8 @@ export class Dust {
         rx * out + tx * tan,
         0.35 + Math.random() * 0.85 + jet * 0.06,             // ground-hugging: a donut is a skirt
         rz * out + tz * tan,
-        (0.95 + Math.random() * 0.7) * (0.75 + Math.min(1, jet / 5) * 0.6),
-        (1.15 + Math.random() * 0.75) * (0.8 + Math.min(1, jet / 6) * 0.5),
+        (0.95 + Math.random() * 0.7) * (0.75 + Math.min(1, jet / 5) * 0.6) * (1 + dig * 0.45),
+        (1.15 + Math.random() * 0.75) * (0.8 + Math.min(1, jet / 6) * 0.5) * (1 + dig * 0.35),
       );
     }
     return this.live.length - before;
