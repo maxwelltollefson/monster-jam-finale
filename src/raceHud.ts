@@ -3,18 +3,34 @@
  * its own <style> and its own DOM, so index.html needs no markup for any of it.
  *
  * Three things live here:
- *   1. the racing HUD strip (round/heat + lap, both trucks' names and times, the live gap in
- *      seconds, and a progress bar with one marker per truck),
- *   2. the start tree (three bulbs in the strip + a big green GO), and the FINISH banner,
+ *   1. the racing HUD strip — ONE row: the start tree's lamps, the live gap in seconds (that is
+ *      the position readout: signed, green = you are ahead), your clock, the lap chip when the
+ *      layout has laps, and the next gate as a rotated arrow + distance; a 6 px progress bar with
+ *      one marker per truck sits under it (the markers ARE the "you / opp" percentages),
+ *   2. the start tree (three bulbs + a big green GO), and the FINISH banner,
  *   3. the bracket overlay — the 8-truck single-elimination grid (QUARTERFINALS / SEMIFINALS /
  *      FINAL) with who advanced and with what time, the player's next opponent, and a trophy
  *      when the player wins the final.
  *
- * Sizing rules (learned on this project): the strip sits at the top-left/top-right in a strip
- * the width of the screen at y 70 px, where the freestyle `#title` / `#chassis` / `#scoreBadge`
- * panels live — so while a race is on, `body.mj-racing` hides those three (they measure
- * suspension travel and the judges' score, which mean nothing in a race) and the strip takes
- * their place. Everything fits 390 px wide, and landscape 844x390 with the bracket scrolling.
+ * SIZING (the player: "make the racing screen way more narrow … I can't see when driving for
+ * racing"): the strip is a readout over the LIVE VIEW, so it is judged by how little of the
+ * screen it takes, not by how much it can hold. The previous layout measured 155 px tall at
+ * 390x844 (y 92..247 = 17.2 % of the viewport) and 114 px of a 390 px tall landscape phone
+ * (16.9 %): a truck-name block, a reaction-time row, a "YOU 0 % / OPP 3 %" line under the bar
+ * and a full-width "NEXT: CHECKPOINT 68 m" line, all stacked. What a driver reads at a glance is
+ * am I ahead, how far to the next gate, which lap — so:
+ *   - the strip is ONE row (y 88..133 at 390x844 = 5.4 % of the viewport) plus a 6 px bar,
+ *   - the gap pill is the loudest thing in it (14 px/900) and the clock is 17 px/900,
+ *   - the next gate stays UNMISTAKABLE (SKILL: "race guidance must be unmistakable"): the rotated
+ *     arrow in a gold chip with the gate and the distance, right-aligned on the same row; only
+ *     the redundant "NEXT:" prefix and the second line went,
+ *   - everything that is not a driving readout (round name, opponent, reaction time, penalties)
+ *     moved to a 9 px line that is shown ONLY while the truck is standing still — the staging
+ *     phase and the finish (.rh-idle) — so the strip is 45 px while driving, 59 px at the line.
+ *
+ * `body.mj-racing` (set by setVisible) hides the freestyle `#title` / `#chassis` / `#scoreBadge`
+ * panels — suspension travel and the judges' score mean nothing in a race — and index.html keys
+ * #pauseBtn / #dmg off the strip's height, so keep those two numbers in step with this file.
  */
 
 const STYLE_ID = 'mjRaceCss';
@@ -142,85 +158,75 @@ export interface RaceHudApi {
 const CSS = `
 /* ---------- racing HUD strip (replaces the freestyle panels while racing) ---------- */
 body.mj-racing #title, body.mj-racing #chassis, body.mj-racing #scoreBadge { display: none !important; }
+/* THE STRIP: ONE row + a 6 px progress bar, pinned to the top edge inside the safe area. Every
+   item in the row is a driving readout — the second (9 px) line exists only while the truck is
+   standing still (start-line staging / the finish), see .rh-idle. */
 #${HUD_ID} {
-  position: fixed; top: calc(92px + var(--safe-t, 0px));
+  position: fixed; top: calc(88px + var(--safe-t, 0px));
   left: calc(12px + var(--safe-l, 0px)); right: calc(12px + var(--safe-r, 0px));
   z-index: 12; pointer-events: none; display: none;
-  background: rgba(8,10,14,.62); border: 1px solid rgba(255,255,255,.12); border-radius: 12px;
-  padding: 7px 10px 8px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  background: rgba(8,10,14,.60); border: 1px solid rgba(255,255,255,.12); border-radius: 12px;
+  padding: 4px 8px 5px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
   font-variant-numeric: tabular-nums; color: #fff;
 }
 #${HUD_ID}.on { display: block; }
-#${HUD_ID} .rhTop { display: flex; align-items: center; gap: 8px; font-size: 9px;
-  letter-spacing: 2.2px; text-transform: uppercase; opacity: .62; margin-bottom: 4px; }
-#${HUD_ID} .rhRound { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
-  white-space: nowrap; font-weight: 800; }
-#${HUD_ID} .rhLap { flex: 0 0 auto; font-weight: 700; }
-#${HUD_ID} .rhTree { flex: 0 0 auto; display: inline-flex; gap: 3px; align-items: center; }
-#${HUD_ID} .rhTree b { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,.14); }
-/* ONE LAMP AT A TIME: the tree shows a STATE, not a count of bulbs (a real Monster Jam tree is
-   hold/red -> fire/amber -> staged/amber -> green, never a 3-2-1) */
-#${HUD_ID} .rhTree b.on { background: #ffb020; box-shadow: 0 0 8px rgba(255,176,32,.95); }
-#${HUD_ID} .rhTree b.red { background: #ff3b30; box-shadow: 0 0 9px rgba(255,59,48,.95); }
-#${HUD_ID} .rhTree b.foul { background: #ff2d20; box-shadow: 0 0 13px rgba(255,45,32,1); }
-#${HUD_ID} .rhTree b.go { background: #39d353; box-shadow: 0 0 10px rgba(57,211,83,1); }
+#${HUD_ID} .rhLine { display: flex; align-items: center; gap: 6px; min-width: 0; }
+/* the start tree: three lamps, ONE lit at a time — a real Monster Jam tree is hold/red ->
+   fire/amber -> staged/amber -> green, never a 3-2-1 (docs/MONSTER-JAM-RACING-RULES.md §1) */
+#${HUD_ID} .rhTree { flex: 0 0 auto; display: inline-flex; gap: 2px; align-items: center; }
+#${HUD_ID} .rhTree b { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.14); }
+#${HUD_ID} .rhTree b.on { background: #ffb020; box-shadow: 0 0 7px rgba(255,176,32,.95); }
+#${HUD_ID} .rhTree b.red { background: #ff3b30; box-shadow: 0 0 8px rgba(255,59,48,.95); }
+#${HUD_ID} .rhTree b.foul { background: #ff2d20; box-shadow: 0 0 12px rgba(255,45,32,1); }
+#${HUD_ID} .rhTree b.go { background: #39d353; box-shadow: 0 0 9px rgba(57,211,83,1); }
 #${HUD_ID} .rhTree b.blink { animation: mjRaceBlink .42s steps(2, end) infinite; }
 @keyframes mjRaceBlink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: .22; } }
-#${HUD_ID} .rhRows { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
-  gap: 6px; }
-#${HUD_ID} .rhRow { min-width: 0; display: flex; flex-direction: column; }
-#${HUD_ID} .rhRow.ai { text-align: right; }
-#${HUD_ID} .rhName { font-size: 11px; font-weight: 800; letter-spacing: .4px; white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis; }
-#${HUD_ID} .rhRow.you .rhName { color: #ffd400; }
-#${HUD_ID} .rhRow.ai .rhName { color: #ff6b6b; }
-#${HUD_ID} .rhTime { font-size: 18px; font-weight: 900; letter-spacing: .5px; line-height: 1.05; }
-#${HUD_ID} .rhTime.done { color: #5ee07f; }
-#${HUD_ID} .rhGap { text-align: center; font-size: 11px; font-weight: 900; letter-spacing: 1px;
-  padding: 3px 7px; border-radius: 999px; background: rgba(255,255,255,.08);
-  border: 1px solid rgba(255,255,255,.14); white-space: nowrap; }
+/* THE POSITION READOUT: one pill, signed, green = you are ahead. It is the loudest thing in the
+   row (14 px/900) because "am I ahead?" is the question a racing driver asks most. */
+#${HUD_ID} .rhGap { flex: 0 0 auto; line-height: 1; font-size: 14px; font-weight: 900;
+  letter-spacing: .4px; padding: 4px 7px; border-radius: 999px; white-space: nowrap;
+  background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14); }
 #${HUD_ID} .rhGap.ahead { color: #5ee07f; border-color: rgba(52,199,89,.5); }
 #${HUD_ID} .rhGap.behind { color: #ff7a70; border-color: rgba(255,69,58,.5); }
-/* the 5-second penalty, printed under the time it is added to: "11.85 +5" (the real call is a
-   sentence — "an 11.850, but he was assessed a 5-second penalty, which puts him at a 16.850") */
-#${HUD_ID} .rhPen { font-size: 8.5px; font-weight: 800; letter-spacing: .6px; color: #ffb020;
-  line-height: 1.1; min-height: 10px; }
-#${HUD_ID} .rhPen.on { color: #ffb020; }
-/* reaction times: measured from the green light, SHOWN and never judged. HOLESHOT is Monster
-   Jam's own glossary word for being first off the line. */
-#${HUD_ID} .rhReact { display: none; align-items: center; justify-content: center; gap: 6px;
-  margin-top: 3px; font-size: 9px; font-weight: 800; letter-spacing: .7px; }
-#${HUD_ID} .rhReact.on { display: flex; }
-#${HUD_ID} .rhReact .rtYou { color: #ffd400; }
-#${HUD_ID} .rhReact .rtAi { color: #ff6b6b; }
-#${HUD_ID} .rhReact .rtTag { padding: 1px 6px; border-radius: 999px; background: rgba(255,255,255,.08);
-  border: 1px solid rgba(255,255,255,.14); white-space: nowrap; }
-#${HUD_ID} .rhReact .rtTag.ahead { color: #5ee07f; border-color: rgba(52,199,89,.5); }
-#${HUD_ID} .rhReact .rtTag.behind { color: #ff7a70; border-color: rgba(255,69,58,.5); }
-#${HUD_ID} .rhBar { position: relative; height: 10px; border-radius: 6px; margin-top: 7px;
-  background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.20); overflow: visible; }
-#${HUD_ID} .rhBar .rhFill { position: absolute; inset: 0 auto 0 0; width: 0%; border-radius: 6px;
-  background: linear-gradient(90deg, rgba(255,212,0,.55), rgba(255,212,0,.16)); }
-#${HUD_ID} .rhMark { position: absolute; top: 50%; width: 12px; height: 12px; border-radius: 50%;
-  margin: -6px 0 0 -6px; border: 2px solid rgba(0,0,0,.6); transition: left .08s linear; }
-#${HUD_ID} .rhMark.you { background: #ffd400; box-shadow: 0 0 9px rgba(255,212,0,.85); z-index: 2; }
-#${HUD_ID} .rhMark.ai { background: #ff5b5b; box-shadow: 0 0 9px rgba(255,91,91,.85); z-index: 1; }
-#${HUD_ID} .rhBar .rhFlag { position: absolute; right: -2px; top: -5px; width: 10px; height: 18px;
-  border-left: 2px solid rgba(255,255,255,.75); }
-#${HUD_ID} .rhFoot { display: flex; justify-content: space-between; margin-top: 4px; font-size: 8px;
-  letter-spacing: 1.8px; text-transform: uppercase; opacity: .5; }
-/* direction hint: the next gate's name, distance and a glyph pointing at it relative to the
-   camera's heading (rotated from JS, so it turns as the truck turns) */
-#${HUD_ID} .rhHint { display: none; align-items: center; gap: 7px; margin-top: 6px;
-  padding: 3px 9px 3px 7px; border-radius: 9px; background: rgba(255,186,32,.16);
-  border: 1px solid rgba(255,186,32,.46); }
+/* your clock: elapsed while the heat is on, the official time (green) once you cross */
+#${HUD_ID} .rhTime { flex: 0 0 auto; line-height: 1; font-size: 17px; font-weight: 900;
+  letter-spacing: .3px; }
+#${HUD_ID} .rhTime.done { color: #5ee07f; }
+/* the lap chip: only there when the layout actually has laps — a one-lap sprint has nothing to
+   say, and the strip's height does not change either way */
+#${HUD_ID} .rhLap { flex: 0 0 auto; font-size: 9.5px; font-weight: 800; letter-spacing: 1.2px;
+  text-transform: uppercase; opacity: .62; white-space: nowrap; }
+/* THE NEXT GATE — the one thing that must never be missing (he could not tell where to go
+   racing). A gold chip on the right of the same row: the arrow rotated to the gate's bearing plus
+   the gate's name and its distance. It ellipsises rather than wrapping onto a second line. */
+#${HUD_ID} .rhHint { flex: 0 1 auto; min-width: 0; margin-left: auto; display: none;
+  align-items: center; gap: 5px; padding: 3px 8px 3px 6px; border-radius: 999px;
+  background: rgba(255,186,32,.20); border: 1px solid rgba(255,186,32,.52); }
 #${HUD_ID} .rhHint.on { display: flex; }
-#${HUD_ID} .rhArrow { flex: 0 0 auto; width: 17px; height: 17px; transform-origin: 50% 50%;
+#${HUD_ID} .rhArrow { flex: 0 0 auto; width: 16px; height: 16px; transform-origin: 50% 50%;
   transition: transform .12s linear; }
-#${HUD_ID} .rhArrow svg { display: block; width: 17px; height: 17px; }
-#${HUD_ID} .rhHintTxt { flex: 1 1 auto; min-width: 0; font-size: 10.5px; font-weight: 900;
-  letter-spacing: 1.5px; color: #ffe27a; white-space: nowrap; overflow: hidden;
+#${HUD_ID} .rhArrow svg { display: block; width: 16px; height: 16px; }
+#${HUD_ID} .rhHintTxt { flex: 0 1 auto; min-width: 0; line-height: 1; font-size: 12px;
+  font-weight: 900; letter-spacing: .7px; color: #ffe27a; white-space: nowrap; overflow: hidden;
   text-overflow: ellipsis; }
+/* progress: a 6 px bar with one marker per truck (those two dots say "you 42 % / opp 38 %"
+   without a second line of text under it) */
+#${HUD_ID} .rhBar { position: relative; height: 6px; border-radius: 4px; margin-top: 4px;
+  background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.20); overflow: visible; }
+#${HUD_ID} .rhBar .rhFill { position: absolute; inset: 0 auto 0 0; width: 0%; border-radius: 4px;
+  background: linear-gradient(90deg, rgba(255,212,0,.55), rgba(255,212,0,.16)); }
+#${HUD_ID} .rhMark { position: absolute; top: 50%; width: 9px; height: 9px; border-radius: 50%;
+  margin: -4.5px 0 0 -4.5px; border: 1.5px solid rgba(0,0,0,.6); transition: left .08s linear; }
+#${HUD_ID} .rhMark.you { background: #ffd400; box-shadow: 0 0 7px rgba(255,212,0,.85); z-index: 2; }
+#${HUD_ID} .rhMark.ai { background: #ff5b5b; box-shadow: 0 0 7px rgba(255,91,91,.85); z-index: 1; }
+#${HUD_ID} .rhBar .rhFlag { position: absolute; right: -2px; top: -3px; width: 8px; height: 12px;
+  border-left: 2px solid rgba(255,255,255,.75); }
+/* STAGING / RESULT LINE: round · opponent · reaction time · penalties. Never on screen while the
+   truck is moving — the strip is 45 px then and 59 px at the line. */
+#${HUD_ID} .rhMeta { display: none; margin-top: 3px; font-size: 9px; font-weight: 800;
+  letter-spacing: 1.2px; text-transform: uppercase; opacity: .66; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; }
+#${HUD_ID}.rh-idle .rhMeta { display: block; }
 
 /* ---------- GO! + banner ---------- */
 #${GO_ID} { position: fixed; left: 50%; top: 40%; transform: translate(-50%,-50%) scale(.9);
@@ -336,17 +342,10 @@ body.mj-racing #title, body.mj-racing #chassis, body.mj-racing #scoreBadge { dis
   #${BRACKET_ID} .brTrophy { flex-direction: row; gap: 10px; padding: 6px 10px; margin: 2px 0 8px; }
   #${BRACKET_ID} .brTrophy svg { width: 34px; height: 34px; }
   /* landscape phone: the clock owns the top centre, the steering pad the lower left and the
-     pedals the right column — the strip fits in the band between them (x 214..704 at 844x390,
-     y 90..~190), clear of every control */
-  #${HUD_ID} { top: calc(90px + var(--safe-t, 0px)); padding: 5px 9px 6px;
+     pedals the right column — the strip fits in the band between them. It is the SAME one row as
+     in portrait (y 88..133 at 844x390, x 214..100vw-140), clear of every control. */
+  #${HUD_ID} { top: calc(88px + var(--safe-t, 0px)); padding: 4px 8px 5px;
     left: calc(214px + var(--safe-l, 0px)); right: calc(140px + var(--safe-r, 0px)); }
-  #${HUD_ID} .rhTime { font-size: 16px; }
-  /* the percentage line goes: the direction hint that replaced it is what a racing driver
-     reads, and it has to fit the ~100 px band between the clock and the pedals */
-  #${HUD_ID} .rhFoot { display: none; }
-  #${HUD_ID} .rhHint { margin-top: 5px; padding: 2px 8px 2px 6px; }
-  #${HUD_ID} .rhHintTxt { font-size: 10px; }
-  #${HUD_ID} .rhArrow, #${HUD_ID} .rhArrow svg { width: 15px; height: 15px; }
 }
 `;
 
@@ -365,6 +364,16 @@ function el<K extends keyof HTMLElementTagNameMap>(
   if (cls) n.className = cls;
   if (text !== undefined) n.textContent = text;
   return n;
+}
+
+/** "CHECKPOINT 2" -> "CP 2" so the gate chip fits beside the clock on a 320 px screen. */
+function shortGate(label: string): string {
+  const s = (label || '').trim();
+  if (/^checkpoint/i.test(s)) {
+    const rest = s.replace(/^checkpoint\s*/i, '');
+    return rest ? `CP ${rest}` : 'CP';
+  }
+  return s;
 }
 
 /** The direction hint's arrow: a navigation glyph, rotated from JS to point at the next gate. */
@@ -393,59 +402,36 @@ export function createRaceHud(hooks: RaceHudHooks): RaceHudApi {
   }
   ensureStyle();
 
-  // ---------- HUD strip ----------
+  // ---------- HUD strip: ONE row + a progress bar ----------
   const hud = el('div');
   hud.id = HUD_ID;
-  const top = el('div', 'rhTop');
-  const roundEl = el('span', 'rhRound', 'RACE');
+  const line = el('div', 'rhLine');
   const tree = el('span', 'rhTree');
   // THREE LAMPS, ONE LIT AT A TIME — the real tree (hold / fire / staged / green), never a 3-2-1
   const bulbs: HTMLElement[] = [];
   for (let i = 0; i < 3; i++) { const b = el('b'); tree.appendChild(b); bulbs.push(b); }
-  const lapEl = el('span', 'rhLap', 'LAP 1/1');
-  top.append(roundEl, tree, lapEl);
-  const rows = el('div', 'rhRows');
-  const rowYou = el('div', 'rhRow you');
-  const youName = el('span', 'rhName', 'YOU');
+  const gapEl = el('span', 'rhGap', '+0.0s');
+  gapEl.id = 'rhGap';
   const youTime = el('span', 'rhTime', '0.00');
   youTime.id = 'rhYouTime';
-  const youPen = el('span', 'rhPen', '');
-  youPen.id = 'rhYouPen';
-  rowYou.append(youName, youTime, youPen);
-  const gapEl = el('div', 'rhGap', '+0.0');
-  gapEl.id = 'rhGap';
-  const rowAi = el('div', 'rhRow ai');
-  const aiName = el('span', 'rhName', 'OPPONENT');
-  const aiTime = el('span', 'rhTime', '0.00');
-  aiTime.id = 'rhAiTime';
-  const aiPen = el('span', 'rhPen', '');
-  aiPen.id = 'rhAiPen';
-  rowAi.append(aiName, aiTime, aiPen);
-  rows.append(rowYou, gapEl, rowAi);
-  // ---- reaction times: "RT 0.213  OPP RT 0.184  HOLESHOT" ----
-  const reactRow = el('div', 'rhReact');
-  reactRow.id = 'rhReact';
-  const rtYou = el('span', 'rtYou', '');
-  const rtAi = el('span', 'rtAi', '');
-  const rtTag = el('span', 'rtTag', '');
-  reactRow.append(rtYou, rtAi, rtTag);
+  const lapEl = el('span', 'rhLap', '');
+  // ---- direction hint: arrow glyph + "CP 40 m" / "FINISH 34 m" ----
+  const hint = el('span', 'rhHint');
+  const hintArrow = el('span', 'rhArrow');
+  hintArrow.innerHTML = ARROW_SVG;
+  const hintTxt = el('span', 'rhHintTxt', '');
+  hint.append(hintArrow, hintTxt);
+  line.append(tree, gapEl, youTime, lapEl, hint);
+  // progress: the fill plus one marker per truck
   const bar = el('div', 'rhBar');
   const fill = el('i', 'rhFill');
   const youMark = el('b', 'rhMark you');
   const aiMark = el('b', 'rhMark ai');
   const flag = el('span', 'rhFlag');
   bar.append(fill, youMark, aiMark, flag);
-  const foot = el('div', 'rhFoot');
-  const footL = el('span', undefined, 'YOU');
-  const footR = el('span', undefined, 'FINISH');
-  foot.append(footL, footR);
-  // ---- direction hint: arrow glyph + "NEXT: FINISH 40 m" ----
-  const hint = el('div', 'rhHint');
-  const hintArrow = el('span', 'rhArrow');
-  hintArrow.innerHTML = ARROW_SVG;
-  const hintTxt = el('span', 'rhHintTxt', '');
-  hint.append(hintArrow, hintTxt);
-  hud.append(top, rows, reactRow, bar, foot, hint);
+  // staging / result line (round · opponent · reaction · penalty) — only while NOT driving
+  const metaEl = el('div', 'rhMeta', '');
+  hud.append(line, bar, metaEl);
   document.body.appendChild(hud);
 
   // ---------- GO! + banner ----------
@@ -575,7 +561,6 @@ export function createRaceHud(hooks: RaceHudHooks): RaceHudApi {
 
   function update(v: RaceHudView): void {
     if (!v.active) return;
-    roundEl.textContent = v.heatLabel || v.roundName || 'RACE';
     // ---- THE START TREE: ONE lamp lit at a time, and it shows a STATE, not a count ----
     // hold  = red    (nobody may fire)
     // fire  = amber  (start it up)
@@ -589,79 +574,74 @@ export function createRaceHud(hooks: RaceHudHooks): RaceHudApi {
     else if (v.startLight === 'green') bulbs[2].className = 'go';
     else if (v.startLight === 'foul') bulbs[0].className = 'foul blink';
     else if (v.phase === 'racing' || v.phase === 'done') bulbs[2].className = 'go';
-    lapEl.textContent = v.laps > 1
-      ? `LAP ${Math.min(v.laps, v.playerLap + 1)}/${v.laps}`
-      : `${Math.round(v.lapLength)} m`;
 
-    const live = v.phase === 'racing' || v.phase === 'grid';
-    youName.textContent = v.playerTruck ? `YOU · ${v.playerTruck}` : 'YOU';
-    aiName.textContent = v.oppName || 'OPPONENT';
-    if (v.playerTime != null) {
-      youTime.textContent = v.playerTime.toFixed(2);
-      youTime.classList.add('done');
-    } else {
-      youTime.textContent = v.elapsed.toFixed(2);
-      youTime.classList.remove('done');
-    }
-    if (v.aiTime != null) {
-      aiTime.textContent = v.aiTime.toFixed(2);
-      aiTime.classList.add('done');
-    } else {
-      aiTime.textContent = live ? '—' : (v.elapsed ? v.elapsed.toFixed(2) : '—');
-      aiTime.classList.remove('done');
-    }
-    // ---- THE 5-SECOND PENALTIES: the official time is the raw time PLUS the penalties, and the
-    //      HUD says both, the way the call is made out loud ("an 11.850, but he was assessed a
-    //      5-second penalty, which puts him at a 16.850") ----
-    youPen.textContent = v.playerPenaltyS > 0
-      ? (v.playerRawTime != null
-        ? `${v.playerRawTime.toFixed(2)} +${v.playerPenaltyS.toFixed(0)}`
-        : `+${v.playerPenaltyS.toFixed(0)}`)
-      : '';
-    youPen.className = 'rhPen' + (v.playerPenaltyS > 0 ? ' on' : '');
-    aiPen.textContent = v.aiPenaltyS > 0
-      ? (v.aiRawTime != null
-        ? `${v.aiRawTime.toFixed(2)} +${v.aiPenaltyS.toFixed(0)}`
-        : `+${v.aiPenaltyS.toFixed(0)}`)
-      : '';
-    aiPen.className = 'rhPen' + (v.aiPenaltyS > 0 ? ' on' : '');
-    // ---- REACTION TIMES: shown, never judged. HOLESHOT is Monster Jam's own glossary word for
-    //      being first off the starting line ----
-    const haveRt = v.playerReact != null || v.aiReact != null;
-    reactRow.classList.toggle('on', haveRt && live);
-    if (haveRt) {
-      rtYou.textContent = v.playerReact != null ? `RT ${v.playerReact.toFixed(3)}` : 'RT —';
-      rtAi.textContent = v.aiReact != null ? `OPP RT ${v.aiReact.toFixed(3)}` : 'OPP RT —';
-      if (v.playerReact != null && v.aiReact != null) {
-        const d = v.playerReact - v.aiReact;          // + = the player was slower off the line
-        if (d < -0.005) { rtTag.textContent = 'HOLESHOT'; rtTag.className = 'rtTag ahead'; }
-        else if (d > 0.10) { rtTag.textContent = `OFF THE LINE +${d.toFixed(2)}`; rtTag.className = 'rtTag behind'; }
-        else { rtTag.textContent = ''; rtTag.className = 'rtTag'; }
-      } else {
-        rtTag.textContent = ''; rtTag.className = 'rtTag';
-      }
-    }
+    // ---- the position readout: ONE signed pill (green = you are ahead) ----
     const gap = Math.abs(v.gapS);
     gapEl.textContent = (v.gapS >= 0 ? '+' : '-') + gap.toFixed(1) + 's';
     gapEl.className = 'rhGap' + (v.gapS >= 0 ? ' ahead' : ' behind');
+    gapEl.title = `${v.gapS >= 0 ? 'Ahead of' : 'Behind'} ${v.oppName || 'opponent'}`;
+
+    // ---- your clock: elapsed while the heat is on, the official time (green) once you cross ----
+    if (v.playerTime != null) {
+      youTime.textContent = v.playerTime.toFixed(2);
+      youTime.className = 'rhTime done';
+    } else {
+      youTime.textContent = v.elapsed.toFixed(2);
+      youTime.className = 'rhTime';
+    }
+
+    // ---- the lap chip: only when the layout actually has laps ----
+    if (v.laps > 1) {
+      lapEl.style.display = '';
+      lapEl.textContent = `LAP ${Math.min(v.laps, v.playerLap + 1)}/${v.laps}`;
+    } else {
+      lapEl.style.display = 'none';
+      lapEl.textContent = '';
+    }
+
+    // ---- progress: the fill plus both trucks' markers. These two dots replace the old
+    //      "YOU 0 % / OPP 3 %" line — the same information, in the bar instead of under it ----
     const py = (v.playerFrac * 100).toFixed(1) + '%';
     const ay = (v.aiFrac * 100).toFixed(1) + '%';
     if (youMark.style.left !== py) youMark.style.left = py;
     if (aiMark.style.left !== ay) aiMark.style.left = ay;
     const pf = (v.gapS >= 0 ? v.playerFrac : Math.min(v.playerFrac, v.aiFrac)) * 100;
     fill.style.width = pf.toFixed(1) + '%';
-    footL.textContent = `YOU ${Math.round(v.playerFrac * 100)}%`;
-    footR.textContent = `OPP ${Math.round(v.aiFrac * 100)}%`;
 
-    // ---- direction hint: "NEXT: FINISH 40 m" + the arrow turned to the gate's bearing ----
+    // ---- direction hint: the arrow turned to the gate's bearing + "<GATE> 40 m" ----
+    const live = v.phase === 'racing' || v.phase === 'grid';
     const hasHint = live && !!v.hintLabel;
     hint.classList.toggle('on', hasHint);
     if (hasHint) {
       const d = Math.max(0, Math.round(v.hintDistM));
-      hintTxt.textContent = `NEXT: ${v.hintLabel} ${d} m`;
+      hintTxt.textContent = `${shortGate(v.hintLabel)} ${d} m`;
       const deg = Number.isFinite(v.hintRelDeg) ? v.hintRelDeg : 0;
       hintArrow.style.transform = `rotate(${deg.toFixed(1)}deg)`;
     }
+
+    // ---- the staging / result line: round, opponent, reaction time, penalties. Hidden while the
+    //      truck is moving (.rh-idle off), so the strip is ONE row for the whole heat ----
+    hud.classList.toggle('rh-idle', v.phase !== 'racing');
+    const bits: string[] = [];
+    // "QUARTERFINALS" + "HEAT 4" is the round; racing.ts sometimes already prefixes the heat
+    // label with the round name, so drop a repeat rather than printing it twice
+    const rn = (v.roundName || '').trim();
+    const hl = (v.heatLabel || '').trim();
+    let round = hl || rn || 'RACE';
+    if (rn && hl && !hl.toUpperCase().includes(rn.toUpperCase())) round = `${rn} · ${hl}`;
+    bits.push(round);
+    if (v.oppName) bits.push(`vs ${v.oppName}`);
+    if (v.playerReact != null) {
+      const holeshot = v.aiReact != null && v.playerReact - v.aiReact < -0.005;
+      bits.push(`RT ${v.playerReact.toFixed(3)}${holeshot ? ' · HOLESHOT' : ''}`);
+    }
+    if (v.aiTime != null) bits.push(`opp ${v.aiTime.toFixed(2)}`);
+    if (v.playerPenaltyS > 0) {
+      bits.push(v.playerRawTime != null
+        ? `${v.playerRawTime.toFixed(2)} +${v.playerPenaltyS.toFixed(0)}s PEN`
+        : `+${v.playerPenaltyS.toFixed(0)}s PEN`);
+    }
+    metaEl.textContent = bits.join(' · ');
 
     // GO! flash (the tree's green, shown big for ~1.5 s)
     const goOn = v.goFlash > 0 && v.phase === 'racing';
@@ -695,4 +675,3 @@ export function createRaceHud(hooks: RaceHudHooks): RaceHudApi {
     bracketEl: () => overlay,
   };
 }
-

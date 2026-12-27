@@ -116,9 +116,11 @@
   #dmgList .s2 { color: #ff8a00; }
   #dmgList .s3 { color: #ff3b30; }
   #dmgTip { color: #fff; opacity: .85; font-weight: 700; }
-  /* RACE in portrait: the race HUD strip owns y 92..192 across the full width, so the schematic
-     drops below it (it still clears the TRACKS pill, which moves to the top-right while racing). */
-  body.mj-racing #dmg { top: calc(202px + var(--safe-t)); }
+  /* RACE in portrait: the race HUD strip is ONE 45 px row + its 6 px bar at y 88..133 (59 px,
+     i.e. to y 146, while the truck is standing on the line and the staging line shows), so the
+     schematic drops just under it (it still clears the TRACKS pill, which moves to the top-right
+     while racing). Keep this number in step with src/raceHud.ts. */
+  body.mj-racing #dmg { top: calc(152px + var(--safe-t)); }
   /* short landscape (<=560 px tall, where the right edge is the pedals and the bottom-left the
      steering pad): the band between the CAM button (ends x 78) and the clock (starts x 276-365). */
   @media (orientation: landscape) and (max-height: 560px) {
@@ -256,13 +258,14 @@
      A 46 px target in the top-right column, which is the ONLY free 46 px slot a run leaves there:
      the score badge ends at y 79 and the TRACKS pill starts at y 126 (measured 390x844, 320x568,
      768x1024 — see the #mj-track-btn placement note).
-     RACING: body.mj-racing hides #title / #chassis / #scoreBadge and #mjRaceHud owns y 92..222
-     across the whole width (the strip grows with its guidance hint row), so the button drops
-     under the strip on the LEFT — the damage schematic is the right column there.
+     RACING: body.mj-racing hides #title / #chassis / #scoreBadge and #mjRaceHud is ONE slim row
+     at y 88..133 across the whole width (y 88..146 while the truck stands on the line and the
+     staging line shows — see src/raceHud.ts), so the button drops under the strip on the LEFT —
+     the damage schematic is the right column there.
      SHORT LANDSCAPE (<=560 px tall): the right column is the pedals and the TRACKS pill sits at
      right 124, so the button goes under the clock — the one free band in the middle — 8 px right
      of centre so it also clears the skills HUD, which is centred there. In a RACE there the strip
-     is x 214..100vw-140 / y 90..194, so the button goes just under its left end instead.
+     is x 214..100vw-140 / y 88..133, so the button goes just under its left end instead.
      It lives OUTSIDE #touch (like #muteBtn) so it is there on a desktop, on a phone AND with a
      controller connected: body.mj-pad hides the touch pads, not this. The pad's own way in is
      button 9 (START / OPTIONS) and the keyboard's is Escape or P.
@@ -277,20 +280,15 @@
   #pauseBtn.down { background: rgba(255,180,60,.45); }
   body.mj-run #pauseBtn { display: flex; }
   body.mj-paused #pauseBtn { background: rgba(255,212,0,.26); border-color: rgba(255,212,0,.7); }
-  body.mj-racing #pauseBtn { top: calc(232px + var(--safe-t)); right: auto;
+  body.mj-racing #pauseBtn { top: calc(152px + var(--safe-t)); right: auto;
     left: calc(14px + var(--safe-l)); }
   @media (orientation: landscape) and (max-height: 560px) {
     #pauseBtn { top: calc(112px + var(--safe-t)); right: auto; left: calc(50% + 92px); }
-    body.mj-racing #pauseBtn { top: calc(200px + var(--safe-t)); left: calc(214px + var(--safe-l)); }
+    body.mj-racing #pauseBtn { top: calc(142px + var(--safe-t)); left: calc(214px + var(--safe-l)); }
   }
-  /* 320 px phone, a RACE heat AND the manual gearbox: the strip owns y 92..222, the shifter
-     x 14..160 / y 226..272, the 4WS pill x 207..306 / y 222..262 and GAS x 186..306 from y 270 —
-     there is no free 46 px square. The button takes the strip's bottom-right corner: the strip is
-     a `pointer-events: none` readout, so no tap is taken from a control. Measured at 320x568. */
-  @media (max-width: 380px) {
-    body.mj-racing.mj-manual #pauseBtn { top: calc(160px + var(--safe-t));
-      right: calc(12px + var(--safe-r)); left: auto; }
-  }
+  /* 320 px phone with the manual gearbox in a RACE: the slim strip ends at y 146 (staging) and
+     the shifter row sits at y 220..272 (bottom 296), so the same top-left slot (152..198) is free
+     at every portrait width — the old "no free square" workaround for the 155 px strip is gone. */
   /* The caption gives up the right end of its band while a run is live: the pause button owns
      x 100vw-58..100vw-12 at y 80..126, and a long venue name ("WMT Albuquerque 2026 — Tingley
      Coliseum, Albuquerque, NM") wrapped the 15 px bold line right under it. With the box pinned
