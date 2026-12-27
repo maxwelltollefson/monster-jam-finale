@@ -446,7 +446,16 @@ def cs_materials(text):
     for m in CS_MATERIAL_RE.finditer(text or ""):
         name, body = m.group(1), m.group(2)
         st = {}
-        dm = re.search(r"diffuseMap\s*\[\s*0\s*\]\s*=\s*\"([^\"]+)\"", body)
+        # Torque spells a material's colour map two ways and a level uses one or the other:
+        # `diffuseMap[0]` (modern) and `colorMap[0]` (what the LEGACY v8 road materials use -
+        # World Finals 18's `chaulk2` = chalk_marking_d.dds, `Utah_dirt_road` =
+        # dirtroad_tracks_d.dds, `Utah_dirt_road1` = Utah_dirt_road_d.dds). Reading only
+        # `diffuseMap` left all three with NO map, so 3 085 of WF18's 3 101 splines collapsed
+        # into one flat white swatch at the material's 0.686 alpha - a white sheet on the
+        # level's white floor, i.e. "there is no paint on World Finals 18". Every one of those
+        # maps IS in the zip, beside the script.
+        dm = (re.search(r"diffuseMap\s*\[\s*0\s*\]\s*=\s*\"([^\"]+)\"", body)
+              or re.search(r"colorMap\s*\[\s*0\s*\]\s*=\s*\"([^\"]+)\"", body))
         if dm:
             st["colorMap"] = dm.group(1)
         dc = re.search(r"diffuseColor\s*\[\s*0\s*\]\s*=\s*\"([^\"]+)\"", body)
