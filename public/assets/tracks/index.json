@@ -564,7 +564,12 @@
   "level": "TubernautsCustomMJBirmingham2027Racing",
   "venue": "birmingham-2027",
   "tier": "arena",
-  "mode": "racing"
+  "mode": "racing",
+  "racing": true,
+  "racingLanes": 2,
+  "lapLength": 390.49,
+  "laps": 1,
+  "method": "authored"
  },
  {
   "id": "hampton-2010",
@@ -628,7 +633,12 @@
   "level": "USBankRacing",
   "venue": "us-bank-minneapolis-2026",
   "tier": "stadium",
-  "mode": "racing"
+  "mode": "racing",
+  "racing": true,
+  "racingLanes": 2,
+  "lapLength": 362.49,
+  "laps": 1,
+  "method": "authored"
  },
  {
   "id": "world-finals-18-freestyle",
@@ -676,7 +686,12 @@
   "level": "worldfinals18racing",
   "venue": "world-finals-18",
   "tier": "world-finals",
-  "mode": "racing"
+  "mode": "racing",
+  "racing": true,
+  "racingLanes": 2,
+  "lapLength": 315.48,
+  "laps": 1,
+  "method": "authored"
  },
  {
   "id": "world-finals-20-freestyle",
@@ -708,7 +723,12 @@
   "level": "WorldFinals20Racing",
   "venue": "world-finals-20",
   "tier": "world-finals",
-  "mode": "racing"
+  "mode": "racing",
+  "racing": true,
+  "racingLanes": 2,
+  "lapLength": 203.32,
+  "laps": 1,
+  "method": "authored"
  },
  {
   "id": "world-finals-24-freestyle",
@@ -740,6 +760,11 @@
   "level": "Monster_Jam_World_Finals_24",
   "venue": "world-finals-24",
   "tier": "world-finals",
-  "mode": "racing"
+  "mode": "racing",
+  "racing": true,
+  "racingLanes": 2,
+  "lapLength": 140.66,
+  "laps": 1,
+  "method": "authored"
  }
 ]

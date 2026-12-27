@@ -1,0 +1,116 @@
+{
+  "body": {
+    "family": "whiplash",
+    "label": "Whiplash",
+    "body": "assets/models/trucks/bodies/whiplash/body.glb",
+    "baseSkin": "BM_skin_1941WillysFeld_Whiplash.color.dds",
+    "skinMats": [
+      "BM_Body_1941WillysFeld"
+    ],
+    "bodySource": "1941WillysFeld/BM_Body_1941WillysFeld.cached.dts",
+    "lengthM": 5.18,
+    "tris": 24576,
+    "bytes": 1215584,
+    "note": "The 1941 Willys - the FELD Whiplash body (24 576 triangles, a single shell plus its windshield). The pack ships Whiplash and a WGears paint; this is Whiplash. Distinct from the 1948/1951 panel vans the Willys shapes already carry (Son-uva Digger, Grave Digger the Legend) - this is the flat-fender Jeep pickup. Compiled Torque shape with a blank shared base map, so the base livery is pinned here."
+  },
+  "report": {
+    "family": "whiplash",
+    "materials": [
+      {
+        "mat": "BM_Body_1941WillysFeld",
+        "mode": "skin",
+        "base": "BM_skin_1941WillysFeld_Whiplash.color.dds"
+      },
+      {
+        "mat": "BM_Lexan",
+        "mode": "glass"
+      }
+    ],
+    "notes": [],
+    "dts": {
+      "file": "BM_Body_1941WillysFeld.cached.dts",
+      "objects": 2,
+      "tris": 24576,
+      "materials": [
+        "BM_Lexan",
+        "BM_Body_1941WillysFeld"
+      ],
+      "decoder": "tools/dts_to_glb.py"
+    },
+    "meshes": 2,
+    "tris_raw": 24576,
+    "size_raw": [
+      1.9474,
+      5.112,
+      1.3752
+    ],
+    "size_scaled": [
+      1.9733,
+      5.18,
+      1.3935
+    ],
+    "scale": 1.013307,
+    "tris": 24576,
+    "shell_culled": [],
+    "images": [
+      {
+        "name": "BM_skin_1941WillysFeld_Whiplash.color.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      }
+    ],
+    "glb": {
+      "tris": 24576,
+      "verts": 25656,
+      "materials": [
+        {
+          "name": "BM_Lexan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_1941WillysFeld",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": false
+        }
+      ],
+      "images": [
+        {
+          "name": "BM_skin_1941WillysFeld_Whiplash.color",
+          "mime": "image/jpeg",
+          "bytes": 244571
+        }
+      ],
+      "bbox": {
+        "min": [
+          -0.9867,
+          0,
+          -2.59
+        ],
+        "max": [
+          0.9867,
+          1.3935,
+          2.59
+        ]
+      },
+      "bytes": 1215584,
+      "binBytes": 1213020
+    },
+    "bytes": 1215584,
+    "blend": [],
+    "over_budget": {
+      "bytes": false,
+      "tris": false
+    }
+  }
+}

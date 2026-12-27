@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeStaticByMaterial, mergeSummary, weldMirrorMaterials } from './truckMerge';
+import type { EnginePlacement } from './chassisDetail';
 
 /**
  * Truck catalog + hero-body loading.
@@ -60,6 +61,14 @@ export interface TruckDef {
   /** Popularity rank from the catalog (1 = the most famous truck).  The catalog is written in
    *  rank order, so the garage's list order already is this ranking; the field labels it. */
   rank?: number;
+  /**
+   * WHERE THE ENGINE SITS — `'front'` for the Willman pack's trucks (engine in the nose, gearbox
+   * behind it, radiator in the grille) and `'mid'` (or absent) for everything else, which is the
+   * kit's authored mid-engine truck. Written by tools/convert_trucks.py from the FAMILIES table
+   * and WHITELISTED in toDef() below: a catalog field that toDef does not copy is invisible to the
+   * whole game (the `rank` trap).
+   */
+  enginePlacement?: EnginePlacement;
   /** The pack's livery id (`GraveDigger42_AAnderson2026`) — provenance, never fetched. */
   skinId?: string;
   /** Source .dds the livery JPEG was decoded from. */
@@ -292,6 +301,7 @@ export const FALLBACK_TRUCKS: TruckDef[] = [
     family: 'f250', familyName: 'Hot Wheels',
     body: 'assets/models/trucks/bodies/f250/body.glb',
     skinMapUrl: 'assets/tex/skins/hotwheels.jpg',
+    enginePlacement: 'front',
     lengthM: 5.18,
   },
   {
@@ -306,6 +316,7 @@ export const FALLBACK_TRUCKS: TruckDef[] = [
     family: 'silverado', familyName: 'Monster Patrol',
     body: 'assets/models/trucks/bodies/silverado/body.glb',
     skinMapUrl: 'assets/tex/skins/monsterpatrol.jpg',
+    enginePlacement: 'front',
     lengthM: 5.18,
   },
   // THE CAREER BLANK SHELLS, appended after the 25-truck roster (they ride on four of its body
@@ -432,6 +443,10 @@ function toDef(raw: any): TruckDef | null {
   if (Number.isFinite(year) && year > 0) def.year = year;
   const rank = Number(raw.rank);
   if (Number.isFinite(rank) && rank > 0) def.rank = Math.round(rank);
+  // ENGINE LAYOUT — copied through the whitelist (see TruckDef.enginePlacement). Read from either
+  // spelling the catalog may use; anything that is not exactly 'front' is the mid-engine default.
+  const placement = String(raw.enginePlacement ?? raw.engine ?? '').trim().toLowerCase();
+  if (placement === 'front' || placement === 'mid') def.enginePlacement = placement as EnginePlacement;
   const hash = raw.hash ?? raw.v ?? raw.rev;
   if (typeof hash === 'string' && hash.trim()) def.hash = hash.trim();
   const len = Number(raw.lengthM ?? raw.length);
@@ -504,6 +519,7 @@ export async function loadTruckCatalog(): Promise<TruckDef[]> {
     });
   }
   const list = await catalogPromise;
+  loadedRows = list;
   return list.slice();
 }
 
@@ -596,6 +612,31 @@ export function getSelectedTruckOverride(): string | null {
 /** The garage's own pick, ignoring any override (diagnostics / probes). */
 export function getStoredTruckId(): string {
   return storedTruckId();
+}
+
+/**
+ * The engine layout a def asks for. Absent / anything else = `'mid'`, the authored truck, so a
+ * catalog that predates the field keeps building exactly what it always did.
+ */
+export function enginePlacementOf(def: TruckDef | null | undefined): EnginePlacement {
+  return def && def.enginePlacement === 'front' ? 'front' : 'mid';
+}
+
+/** The catalog rows the game has actually loaded (null until loadTruckCatalog() resolves). */
+let loadedRows: TruckDef[] | null = null;
+
+/**
+ * The engine layout of the truck the game is WEARING right now — the same selection the hero body
+ * and the garage are on (career override included), so src/truck.ts builds the layout the garage
+ * is showing. Sync on purpose: createTruck() runs at boot, possibly before the catalog fetch has
+ * resolved, so it reads the built-in FALLBACK_TRUCKS (which mirrors trucks.json row for row) and
+ * only prefers the fetched rows when they are already in hand.
+ */
+export function selectedEnginePlacement(): EnginePlacement {
+  const id = getSelectedTruckId();
+  const rows = loadedRows || FALLBACK_TRUCKS;
+  const row = rows.find((t) => t.id === id) || FALLBACK_TRUCKS.find((t) => t.id === id);
+  return enginePlacementOf(row);
 }
 
 /** Subscribe to selection changes (the truck id is passed). */

@@ -1,0 +1,229 @@
+{
+  "body": {
+    "family": "sparkle",
+    "label": "Sparkle Smash",
+    "body": "assets/models/trucks/bodies/sparkle/body.glb",
+    "baseSkin": "BM_Skin_SparkleSmash2024.dds",
+    "skinMats": [
+      "BM_Body_2023CustomUnicorn",
+      "BM_Body_2023CustomUnicorn_Misc"
+    ],
+    "bodySource": "2023CustomUnicorn/BM_Body_2023CustomUnicorn.cached.dts",
+    "lengthM": 5.18,
+    "tris": 59989,
+    "bytes": 1714128,
+    "note": "The 2023 Custom Unicorn - Sparkle Smash, the rainbow unicorn (284 840 triangles: mane, ears, horn and tail are separate parts). Two atlases per livery, so the catalog row carries a skinsByMaterial pair. Eight paints ship (Sparkle Smash 2024/2025 Blood/Sullivan/VanCleave/World Finals XXV and three S&S ones); this is Sparkle Smash 2024. Compiled Torque shape with a blank shared base map, so the base livery is pinned here."
+  },
+  "report": {
+    "family": "sparkle",
+    "materials": [
+      {
+        "mat": "BM_Body_2023CustomUnicorn",
+        "mode": "skin",
+        "base": "BM_Skin_SparkleSmash2024.dds"
+      },
+      {
+        "mat": "BM_Body_2023CustomUnicorn_Misc",
+        "mode": "skin",
+        "base": "BM_Skin_2023CustomUnicorn_Misc_b.color.dds"
+      },
+      {
+        "mat": "BM_Fiberglass",
+        "base": null
+      },
+      {
+        "mat": "BM_Lexan",
+        "mode": "glass"
+      },
+      {
+        "mat": "BM_LexanBlack",
+        "mode": "glass"
+      }
+    ],
+    "notes": [],
+    "dts": {
+      "file": "BM_Body_2023CustomUnicorn.cached.dts",
+      "objects": 10,
+      "tris": 284840,
+      "materials": [
+        "BM_Lexan",
+        "BM_LexanBlack",
+        "BM_Body_2023CustomUnicorn_Misc",
+        "BM_Body_2023CustomUnicorn",
+        "BM_Fiberglass"
+      ],
+      "decoder": "tools/dts_to_glb.py"
+    },
+    "meshes": 10,
+    "tris_raw": 284840,
+    "size_raw": [
+      2.0529,
+      4.9111,
+      2.0737
+    ],
+    "size_scaled": [
+      2.1653,
+      5.18,
+      2.1872
+    ],
+    "scale": 1.054749,
+    "tris": 59989,
+    "shell_pairs": [
+      {
+        "mesh": "BM_Body_2023CustomUnicorn_RoofPanel",
+        "outer": "BM_Body_2023CustomUnicorn",
+        "inner": "BM_Fiberglass",
+        "area_m2": 3.626,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.769,
+          0.231
+        ]
+      },
+      {
+        "mesh": "BM_Body_2023CustomUnicorn_HoodPanel",
+        "outer": "BM_Body_2023CustomUnicorn",
+        "inner": "BM_Fiberglass",
+        "area_m2": 3.424,
+        "covered": 1.0,
+        "normal_dot": -0.999,
+        "outward": [
+          0.985,
+          0.015
+        ]
+      },
+      {
+        "mesh": "BM_Body_2023CustomUnicorn_BodysidePanel_R",
+        "outer": "BM_Body_2023CustomUnicorn",
+        "inner": "BM_Fiberglass",
+        "area_m2": 4.678,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.927,
+          0.073
+        ]
+      },
+      {
+        "mesh": "BM_Body_2023CustomUnicorn_BodysidePanel_L",
+        "outer": "BM_Body_2023CustomUnicorn",
+        "inner": "BM_Fiberglass",
+        "area_m2": 4.678,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.925,
+          0.075
+        ]
+      }
+    ],
+    "shell_setback": [
+      "BM_Body_2023CustomUnicorn_RoofPanel/BM_Fiberglass",
+      "BM_Body_2023CustomUnicorn_HoodPanel/BM_Fiberglass",
+      "BM_Body_2023CustomUnicorn_BodysidePanel_R/BM_Fiberglass",
+      "BM_Body_2023CustomUnicorn_BodysidePanel_L/BM_Fiberglass"
+    ],
+    "shell_culled": [
+      "BM_Body_2023CustomUnicorn",
+      "BM_Fiberglass"
+    ],
+    "images": [
+      {
+        "name": "BM_Skin_2023CustomUnicorn_Misc_b.color.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "BM_Skin_SparkleSmash2024.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      }
+    ],
+    "glb": {
+      "tris": 59989,
+      "verts": 33511,
+      "materials": [
+        {
+          "name": "BM_Lexan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_LexanBlack",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2023CustomUnicorn_Misc",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2023CustomUnicorn",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": true,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Fiberglass",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        }
+      ],
+      "images": [
+        {
+          "name": "BM_Skin_2023CustomUnicorn_Misc_b.color",
+          "mime": "image/jpeg",
+          "bytes": 179340
+        },
+        {
+          "name": "BM_Skin_SparkleSmash2024",
+          "mime": "image/jpeg",
+          "bytes": 87624
+        }
+      ],
+      "bbox": {
+        "min": [
+          -1.0828,
+          -0.002,
+          -2.5896
+        ],
+        "max": [
+          1.0828,
+          2.1872,
+          2.5902
+        ]
+      },
+      "bytes": 1714128,
+      "binBytes": 1699264
+    },
+    "bytes": 1714128,
+    "blend": [],
+    "over_budget": {
+      "bytes": false,
+      "tris": false
+    }
+  }
+}

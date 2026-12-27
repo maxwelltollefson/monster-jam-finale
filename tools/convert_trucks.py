@@ -159,7 +159,15 @@ def pack_skin_table(pack):
         return _PACK_SKINS[pack]
     root = PACK_ROOT[pack]
     out = []
-    for path in sorted(glob.glob(os.path.join(root, "Jbeam", "Bodies", "*skins*.jbeam"))):
+    by_key = {}
+    # EVERY jbeam in Jbeam/Bodies, not just the pack's own <Pack>_skins.jbeam: the builders
+    # register most of their liveries inside the PER-BODY jbeams instead (<Owner>_body_<Body>.
+    # jbeam - Meents3_body_2000FuturisticSpikedSUV.jbeam carries Max-D's six paints, HARPER_body_
+    # 1999fordf350.jbeam Outlaw's ten, Meents1_body_2003customturtle.jbeam TMNT's four).  Reading
+    # only *skins*.jbeam left Max-D, Outlaw, Sniper, Bear Foot, TMNT and Equalizer undiscoverable
+    # even though the art is on disk.  Same block shape, so the same regex; one row per globalSkin
+    # key, preferring a row whose PNG actually exists.
+    for path in sorted(glob.glob(os.path.join(root, "Jbeam", "Bodies", "*.jbeam"))):
         txt = open(path, encoding="utf-8", errors="replace").read()
         for m in re.finditer(r'"(\w+)":\{\s*"information":\{(.*?)\},\s*"slotType":"([^"]+)"'
                              r'(.*?)\n\}', txt, re.S):
@@ -169,8 +177,16 @@ def pack_skin_table(pack):
             if not gs:
                 continue
             tex = os.path.join(root, "Textures", "Skins", "skin_%s.png" % gs.group(1))
-            out.append({"obj": obj, "name": nm.group(1) if nm else obj, "slot": slot,
-                        "key": gs.group(1), "texture": tex, "exists": os.path.isfile(tex)})
+            row = {"obj": obj, "name": nm.group(1) if nm else obj, "slot": slot,
+                   "key": gs.group(1), "texture": tex, "exists": os.path.isfile(tex),
+                   "file": os.path.basename(path)}
+            prev = by_key.get(row["key"])
+            if prev is None:
+                by_key[row["key"]] = row
+                out.append(row)
+            elif row["exists"] and not prev["exists"]:
+                out[out.index(prev)] = row
+                by_key[row["key"]] = row
     _PACK_SKINS[pack] = out
     return out
 
@@ -600,6 +616,10 @@ FAMILIES = [
         "slot": "skin_2002FordF250_body",
         "label": "Hot Wheels",
         "skin": "Textures/Skins/skin_HotWheels2001.png",
+        # The Willman pack builds this chassis with the engine in the NOSE: src/chassisDetail.ts
+        # has a front-engine layout (engine just behind the front axle, gearbox behind it,
+        # radiator in the grille) and src/truck.ts also moves the weight split with it.
+        "engine": "front",
         "note": ("The Willman pack's 2002 Ford F-250 Super Duty - the modern full-size pickup "
                  "shell, which the roster did not have. Nine liveries ship for it: Hot Wheels "
                  "2001/2002/2004/2006, High Roller 2001-2003 and Bob & Tom 95/101.5. Base = the "
@@ -629,11 +649,392 @@ FAMILIES = [
         "slot": "skin_1993ChevySilverado_body",
         "label": "Monster Patrol",
         "skin": "Textures/Skins/skin_MonsterPatrol1993.png",
+        "engine": "front",
         "note": ("The Willman pack's 1993 Chevy Silverado - the early-90s OBS pickup, with the "
                  "Monster Patrol light bar, mirrors and wing as its own material slots. Ten "
                  "liveries ship for this slot: Monster Patrol 1993/1994/1997 (Shafer, Tom), "
                  "Taurus 1992/1993/Black and NWO Debut/Spray Paint/World Finals 1. Base = "
                  "Monster Patrol 1993. Willman chassis: FRONT ENGINE in the pack."),
+    },
+
+    # =====================================================================================
+    # THE SECOND WAVE (ranks 30..49).  The player's rule: "Take all trucks that are not like
+    # the same" - one row per GENUINELY DIFFERENT body silhouette, never a re-paint.  Surveyed
+    # and deliberately NOT here:
+    #   * a second paint of a name already shipped: Max-D 10th/RED/BLACK (Max-D 2016 ships),
+    #     Outlaw 2012..2019 (Outlaw 2011 ships), Blue Thunder 2016/2017/2022 and the other 50
+    #     paints of the 2008 F-150, TMNT don/leo/mikey, Sparkle Smash 2025 Blood/Sullivan/
+    #     VanCleave/WorldFinalsXXV, Wrecking Crew's Rage paints, Axe Arlington 2022, the second
+    #     Nomad paints (AvengerNomad / AvengerUSACustom / BeamMonstersNomadBlackOut)
+    #   * a body whose pack slot registers no paint art on disk (every NEAPolice* key of the
+    #     Willman police helmet, 1995FordF150, 2000CustomApe, 2014SuperDuty, 2008f150crewcab,
+    #     1991ChevySilverado, 2008FordSUV, 1967Chevelle, the Meents stunt shells)
+    #   * the 12-triangle IndyCar stub in the CRC pack - nothing to render
+    #   * a SECOND truck on a silhouette already spoken for: the 1941 Willys shapes already
+    #     carry Son-uva Digger, the crew cab is Northern Nightmare's and has no art anyway, and
+    #     the 1971 C10's only art is Avenger's own paint (skin_avengerc102023) which would put
+    #     Avenger in the garage twice
+    # The seven WILLMAN rows are FRONT-ENGINE in the pack ("engine": "front"), which
+    # src/chassisDetail.ts renders and src/truck.ts weights - the same field ranks 27 and 29
+    # already carry.
+    {
+        "id": "maxd",
+        "pack": "willman",
+        "dir": "DAE/Bodies",
+        "dae": "2000FuturisticSpikedSUV_meents3.dae",
+        "mainMat": "Meents3_body_2000FuturisticSpikedSUV",
+        "skinMats": ["Meents3_body_2000FuturisticSpikedSUV"],
+        "slot": "skin_2000FuturisticSpikedSUV_body",
+        "label": "Max-D",
+        "skin": "Textures/Skins/skin_MaxD2016.png",
+        "engine": "front",
+        "note": ("The Willman pack's 2000 Futuristic Spiked SUV - Max-D's own body, spikes and "
+                 "all, which the roster did not have. Six paints ship for the slot; the PNG art "
+                 "exists for five (MaxD2016, MaxD10th, MaxD10thchrome, MaxDRED, MaxDBLACK - "
+                 "MaxD2016Orange is a jbeam key with no texture). This is Max-D 2016. Willman "
+                 "chassis: FRONT ENGINE in the pack."),
+    },
+    {
+        "id": "outlaw",
+        "pack": "willman",
+        "dir": "DAE/Bodies",
+        "dae": "1999FordF350.dae",
+        "mainMat": "HARPER_body_1999fordf350",
+        "skinMats": ["HARPER_body_1999fordf350"],
+        "slot": "skin_1999fordf350_body",
+        "label": "Outlaw",
+        "skin": "Textures/Skins/skin_Outlaw2011.png",
+        "engine": "front",
+        "note": ("The Willman pack's 1999 Ford F-350 - Outlaw's body, a silhouette the roster did "
+                 "not have (a 1-ton dually nose next to the F-250 and the Silverado). Ten paints "
+                 "ship for the slot (Outlaw 2011-2019 + Commander 2014) and all ten have art on "
+                 "disk; this is Outlaw 2011. Willman chassis: FRONT ENGINE in the pack."),
+    },
+    {
+        "id": "bigfoot",
+        "dir": "2020FordRaptor",
+        "dae": "BM_Body_2020FordRaptor.dae",
+        "mainMat": "BM_Body_2020FordRaptor",
+        "skinMats": ["BM_Body_2020FordRaptor"],
+        "label": "Bigfoot",
+        # The body's own main.materials.json points at Shared/BM_Body_Base_B.color.dds - a blank
+        # grey sheet - so the baked base livery is pinned to the pack's Bigfoot art instead: a
+        # body GLB that ships blank reads in the garage as a broken truck.
+        "skin": "2020FordRaptor/BM_skin_Bigfoot19_RS.color.dds",
+        "note": ("The 2020 Ford Raptor - Bigfoot 19 (the monster truck that started the whole "
+                 "sport, on a modern Raptor shell). The pack paints it Bigfoot 19 RS, Gunkster, "
+                 "RaceAce and four SnakeBite liveries; this is Bigfoot 19 RS. The body is a "
+                 "96 640-triangle .dae with a blank shared base map, so the base livery is "
+                 "pinned here."),
+    },
+    {
+        "id": "thor",
+        "dir": "2023CustomThor",
+        "dts": "BM_Body_2023CustomThor.cached.dts",
+        "mainMat": "BM_Body_2023CustomThor",
+        "skinMats": ["BM_Body_2023CustomThor"],
+        "label": "Thor",
+        "skin": "2023CustomThor/BM_Body_2023CustomThor_B.color.dds",
+        "note": ("The 2023 Custom Thor - the hammer-and-cape truck (268 068 triangles, 14 objects: "
+                 "cape panels, wing panels, the Mjolnir hammer on its own material). One paint: "
+                 "Thor2023. Compiled Torque shape; the cape and hammer keep the maps baked into "
+                 "the GLB, only the painted shell takes the livery."),
+    },
+    {
+        "id": "panther",
+        "dir": "2023CustomPanther",
+        "dts": "BM_Body_2023CustomPanther.cached.dts",
+        "mainMat": "BM_Body_2023CustomPanther",
+        "skinMats": ["BM_Body_2023CustomPanther"],
+        "label": "Black Panther",
+        "skin": "2023CustomPanther/BM_Body_2023CustomPanther_b.color.dds",
+        "note": ("The 2023 Custom Black Panther - 157 750 triangles over five body panels. One "
+                 "paint (BlackPanther2023), which IS the body's own colour map. Compiled Torque "
+                 "shape."),
+    },
+    {
+        "id": "ironman",
+        "dir": "2023CustomIronMan",
+        "dts": "BM_Body_2023CustomIronMan.cached.dts",
+        "mainMat": "BM_Body_2023CustomIronMan",
+        "skinMats": ["BM_Body_2023CustomIronMan"],
+        "label": "Iron Man",
+        "skin": "2023CustomIronMan/BM_Body_2023CustomIronMan_B.color.dds",
+        "note": ("The 2023 Custom Iron Man - the armoured red-and-gold suit (136 038 triangles; "
+                 "the plastics, the lights and the emissive slots keep their baked maps). One "
+                 "paint: IronMan2023. Compiled Torque shape."),
+    },
+    {
+        "id": "sparkle",
+        "dir": "2023CustomUnicorn",
+        "dts": "BM_Body_2023CustomUnicorn.cached.dts",
+        "mainMat": "BM_Body_2023CustomUnicorn",
+        # TWO atlases: the unicorn body and its "misc" trim (mane, horn, tail, ears).  The pack's
+        # skin.materials.json spells the second slot BM_Body_2023CustomUnicorn_misc while the
+        # compiled shape calls it BM_Body_2023CustomUnicorn_Misc - discover_liveries now matches
+        # material names case-insensitively so both atlases are found.
+        "skinMats": ["BM_Body_2023CustomUnicorn", "BM_Body_2023CustomUnicorn_Misc"],
+        "skins": {
+            "BM_Body_2023CustomUnicorn": "2023CustomUnicorn/BM_Skin_SparkleSmash2024.dds",
+            "BM_Body_2023CustomUnicorn_Misc":
+                "2023CustomUnicorn/BM_Skin_2023CustomUnicorn_Misc_b.color.dds",
+        },
+        "label": "Sparkle Smash",
+        # main.materials.json maps both slots at Shared/BM_Body_Base_B.color.dds (blank), and the
+        # pack's only skin.materials.json presets are the two Stars & Stripes paints.  The real
+        # Sparkle Smash 2024 art is BM_Skin_SparkleSmash2024.dds, which carries no ".color" in its
+        # name so the art pass cannot see it either - the livery is PINNED here, the way
+        # Spider-Man's is.  Second atlas = the pack's own "misc" sheet from the same skin.
+        "livery": {"key": "SparkleSmash2024",
+                   "materials": {
+                       "BM_Body_2023CustomUnicorn": "BM_Skin_SparkleSmash2024.dds",
+                       "BM_Body_2023CustomUnicorn_Misc":
+                           "BM_Skin_2023CustomUnicorn_Misc_b.color.dds"}},
+        "skin": "2023CustomUnicorn/BM_Skin_SparkleSmash2024.dds",
+        "note": ("The 2023 Custom Unicorn - Sparkle Smash, the rainbow unicorn (284 840 triangles: "
+                 "mane, ears, horn and tail are separate parts). Two atlases per livery, so the "
+                 "catalog row carries a skinsByMaterial pair. Eight paints ship (Sparkle Smash "
+                 "2024/2025 Blood/Sullivan/VanCleave/World Finals XXV and three S&S ones); this "
+                 "is Sparkle Smash 2024. Compiled Torque shape with a blank shared base map, so "
+                 "the base livery is pinned here."),
+    },
+    {
+        "id": "bluethunder",
+        "dir": "2008FordF150",
+        # ONLY the body .dae: the folder also ships BM_Body_2008FordF150_BaileyAddons.dae (a
+        # Bailey-circuit add-on shell 24 MB of its own) which is not body shell and would drag a
+        # second set of panels and its own material into the GLB.
+        "dae": "BM_Body_2008FordF150.dae",
+        "mainMat": "BM_Body_2008FordF150",
+        "skinMats": ["BM_Body_2008FordF150"],
+        "label": "Blue Thunder",
+        "skin": "2008FordF150/BM_skin_2008FordF150_BlueThunder2014.color.dds",
+        "note": ("The 2008 Ford F-150 - Blue Thunder's body (172 284 triangles). The pack paints "
+                 "some 54 liveries onto this one shell (Blue Thunder 2014/2016/2017/2022, Madusa, "
+                 "Superman, Metal Mulisha, Monster Energy, Nitro Circus, the military ones); this "
+                 "is Blue Thunder 2014. New silhouette: the roster had no 2008 F-150."),
+    },
+    {
+        "id": "wreckingcrew",
+        "pack": "crc",
+        "dir": "Dae/Bodies",
+        "dae": "2002ChevyS10.dae",
+        "mainMat": "CRC_body_2002chevys10",
+        "skinMats": ["CRC_body_2002chevys10"],
+        "slot": "skin_2002chevys10_body",
+        "label": "Wrecking Crew",
+        "skin": "Textures/Skins/skin_WreckingCrew.png",
+        "note": ("The CRC pack's 2002 Chevy S-10 - Wrecking Crew's compact pickup (115 300 "
+                 "triangles, the pack's double-shelled S-10 so the outer skin is backface-culled "
+                 "against its inner liner). Fourteen paints ship for the slot; this is the "
+                 "WreckingCrew one (the Rage A-D and the Avenger/Spike/Brutus ones are other "
+                 "trucks)."),
+    },
+    {
+        "id": "nea",
+        "dir": "2014CustomHelmet",
+        "dts": "BM_Body_2014CustomHelmet.cached.dts",
+        "mainMat": "BM_Body_2014CustomHelmet",
+        "skinMats": ["BM_Body_2014CustomHelmet"],
+        "label": "N.E.A.",
+        # Both of the pack's presets (NEAPolice2014, NEAPolice2017BlueCustom) map the body slot at
+        # Shared/BM_Body_Base_B.color.dds - the BLANK shared base map - so the preset route loses
+        # the whole paint (that file is not even in the body's own folder).  The real art sits in
+        # the folder as BM_skin_NEABlue.color.dds / BM_skin_NEAChrome.color.dds, whose names match
+        # no jbeam key, so the livery is PINNED here.
+        "livery": {"key": "NEAPolice2014",
+                   "materials": {"BM_Body_2014CustomHelmet": "BM_skin_NEABlue.color.dds"}},
+        "skin": "2014CustomHelmet/BM_skin_NEABlue.color.dds",
+        "note": ("The 2014 Custom Police Helmet - N.E.A.'s riot helmet (13 538 triangles, the "
+                 "smallest body in the garage after the skate deck's sibling parts: dome, visor, "
+                 "hood, back, LED strips). The pack's skin table registers seven NEAPolice*/"
+                 "Doomsday keys but only two colour maps exist on disk (NEABlue, NEAChrome); the "
+                 "base livery is pinned to NEA Blue. Compiled Torque shape with a blank shared "
+                 "base map."),
+    },
+    {
+        "id": "whiplash",
+        "dir": "1941WillysFeld",
+        "dts": "BM_Body_1941WillysFeld.cached.dts",
+        "mainMat": "BM_Body_1941WillysFeld",
+        "skinMats": ["BM_Body_1941WillysFeld"],
+        "label": "Whiplash",
+        # Both presets (Whiplash2018, Whiplash2019) map the body slot at the BLANK shared base map
+        # Shared/BM_Body_Base_B.color.dds; the paint art is BM_skin_1941WillysFeld_Whiplash.color.dds
+        # whose name matches no jbeam key.  Pinned, like Spider-Man's and N.E.A.'s.
+        "livery": {"key": "Whiplash2018",
+                   "materials": {"BM_Body_1941WillysFeld":
+                                 "BM_skin_1941WillysFeld_Whiplash.color.dds"}},
+        "skin": "1941WillysFeld/BM_skin_1941WillysFeld_Whiplash.color.dds",
+        "note": ("The 1941 Willys - the FELD Whiplash body (24 576 triangles, a single shell plus "
+                 "its windshield). The pack ships Whiplash and a WGears paint; this is Whiplash. "
+                 "Distinct from the 1948/1951 panel vans the Willys shapes already carry "
+                 "(Son-uva Digger, Grave Digger the Legend) - this is the flat-fender Jeep pickup. "
+                 "Compiled Torque shape with a blank shared base map, so the base livery is "
+                 "pinned here."),
+    },
+    {
+        "id": "tmnt",
+        "pack": "willman",
+        "dir": "DAE/Bodies",
+        "dae": "2003CustomTurtle.dae",
+        "mainMat": "Meents1_body_2003customturtle",
+        "skinMats": ["Meents1_body_2003customturtle"],
+        "slot": "skin_2003customturtlemeents3_body",
+        "label": "Teenage Mutant Ninja Turtles",
+        "skin": "Textures/Skins/skin_TMNT.png",
+        "engine": "front",
+        "note": ("The Willman pack's 2003 Custom Turtle - the Teenage Mutant Ninja Turtles body "
+                 "(230 688 triangles in a 72 MB Collada: a turtle shell with its own hood/roof/"
+                 "cab/shell parts and a teeth material). Four paints ship (TMNT, TMNTdon, "
+                 "TMNTleo, TMNTmikey); ONE is picked here - the plain TMNT paint. Willman "
+                 "chassis: FRONT ENGINE in the pack."),
+    },
+    {
+        "id": "shellshocked",
+        "dir": "2025CustomTurtle",
+        "dts": "BM_Body_2025CustomTurtle.cached.dts",
+        "mainMat": "BM_Body_2025CustomTurtle",
+        "skinMats": ["BM_Body_2025CustomTurtle"],
+        # The shape carries the pack's CHASSIS support bar (CRD3_Chassis_2025CustomTurtleSupportBar,
+        # 320 tris at z 2.62..3.24): it is mounted on the chassis, not on the shell, and the
+        # export re-bases the body on its lowest vertex, so a part that reaches under the rocker
+        # moves the whole shell.  Dropped for the same reason Spider-Man's hub discs are.
+        "dropParts": ["CRD3_Chassis_2025CustomTurtleSupportBar"],
+        "label": "Shell Shocked",
+        "skin": "2025CustomTurtle/BM_Skin_2025CustomTurtle_ShellShocked_B.color.dds",
+        "note": ("The 2025 Custom Turtle - Shell Shocked's armoured turtle (365 632 triangles over "
+                 "11 objects: cab side panels, body side panels, hood, lenses, lights). One paint "
+                 "(ShellShockedDebut). Compiled Torque shape; the chassis support bar the shape "
+                 "carries is dropped in dropParts so it cannot move the body anchor."),
+    },
+    {
+        "id": "sniper",
+        "pack": "willman",
+        "dir": "DAE/Bodies",
+        "dae": "2001ChevySilverado.dae",
+        "mainMat": "HARPER_body_2001ChevySilverado",
+        "skinMats": ["HARPER_body_2001ChevySilverado"],
+        "slot": "skin_2001ChevySilverado_body",
+        "label": "Sniper",
+        "skin": "Textures/Skins/skin_Sniper.png",
+        "engine": "front",
+        "note": ("The Willman pack's 2001 Chevy Silverado - Sniper's body (31 656 triangles). "
+                 "Three paints ship for the slot (Sniper, SniperLate, Incinirator); this is the "
+                 "plain Sniper one. A different Silverado generation from the OBS Monster Patrol "
+                 "already in the garage. Willman chassis: FRONT ENGINE in the pack."),
+    },
+    {
+        "id": "bearfoot",
+        "pack": "willman",
+        "dir": "DAE/Bodies",
+        "dae": "2005FordF150.dae",
+        "mainMat": "HARPER_body_2005FordF150",
+        "skinMats": ["HARPER_body_2005FordF150"],
+        "slot": "skin_2005FordF150_body",
+        "label": "Bear Foot",
+        "skin": "Textures/Skins/skin_BearFoot.png",
+        "engine": "front",
+        "note": ("The Willman pack's 2005 Ford F-150 - Bear Foot's body (41 908 triangles), a "
+                 "generation of F-150 the garage did not have. Three paints ship for the slot "
+                 "(ElOsoLoco, BearFoot, TexasStomper); this is Bear Foot. Willman chassis: FRONT "
+                 "ENGINE in the pack."),
+    },
+    {
+        "id": "firestorm",
+        "pack": "willman",
+        "dir": "DAE/Bodies",
+        "dae": "2012F150hotwheelsfirestormmeents.dae",
+        "mainMat": "Meents8_body_2012f150hotwheelsfirestorm",
+        "skinMats": ["Meents8_body_2012f150hotwheelsfirestorm"],
+        # This one skin block is registered on a BODY-TYPE slot (Meents3_body_type_F) rather than
+        # a skin_<Body>_body slot, so the family names that slot to find its paint.
+        "slot": "Meents3_body_type_F",
+        "label": "Team Hot Wheels Firestorm",
+        "skin": "Textures/Skins/skin_HWFS2012.png",
+        "engine": "front",
+        "note": ("The Willman pack's 2012 Ford F-150 Hot Wheels Firestorm - Team Hot Wheels' "
+                 "fire-breathing F-150 (34 380 triangles, one paint: HWFS2012). A second Hot "
+                 "Wheels card is fine here: it is a different truck on a different body (the "
+                 "2002 F-250 Super Duty is the Hot Wheels truck already in the garage). Willman "
+                 "chassis: FRONT ENGINE in the pack."),
+    },
+    {
+        "id": "equalizer",
+        "pack": "willman",
+        "dir": "DAE/Bodies",
+        "dae": "1998ChevySilverado.dae",
+        "mainMat": "HARPER_body_1998ChevySilverado",
+        "skinMats": ["HARPER_body_1998ChevySilverado"],
+        "slot": "skin_1998ChevySilverado_body",
+        "label": "Equalizer",
+        "skin": "Textures/Skins/skin_Equalizer.png",
+        # 46 468 triangles of panels with ~1.6 vertices per triangle: under MAX_TRIS, so the
+        # "too many triangles" path never welded them, and the collapse decimator needs shared
+        # edges.  "weld" runs weld_exact_duplicates() unconditionally.
+        "weld": True,
+        "engine": "front",
+        "note": ("The Willman pack's 1998 Chevy Silverado - Equalizer (46 468 triangles, one "
+                 "paint). Its panels ship unwelded (~1.6 vertices per triangle), so the weld runs "
+                 "before anything else touches the mesh. Willman chassis: FRONT ENGINE in the "
+                 "pack."),
+    },
+    {
+        "id": "wreckdeck",
+        "dir": "2025CustomSkateBoard",
+        "dts": "BM_Body_2025CustomSkateBoard.cached.dts",
+        "mainMat": "BM_Body_2025CustomSkateBoard",
+        "skinMats": ["BM_Body_2025CustomSkateBoard", "BM_Body_2025CustomSkateBoard_Extras"],
+        "skins": {
+            "BM_Body_2025CustomSkateBoard":
+                "2025CustomSkateBoard/BM_Skin_2025CustomSkateBoard_TechDeckWreckDeck_B.color.dds",
+            "BM_Body_2025CustomSkateBoard_Extras":
+                "2025CustomSkateBoard/"
+                "BM_Skin_2025CustomSkateBoard_TechDeckWreckDeck_Extras_B.color.dds",
+        },
+        # The shape carries the skateboard's own truck/bogie hardware (TrucksPanels, 216 tris)
+        # hanging 0.26 m BELOW the deck - it is running gear, not shell, and the export drops
+        # the lowest vertex onto the body datum, so leaving it in lifts the whole deck.
+        "dropParts": ["BM_Body_2025CustomSkateBoard_TrucksPanels"],
+        "label": "Wreck Deck",
+        "skin": "2025CustomSkateBoard/BM_Skin_2025CustomSkateBoard_TechDeckWreckDeck_B.color.dds",
+        "note": ("The 2025 Custom Skateboard - the Tech Deck Wreck Deck body (40 888 triangles, "
+                 "two atlases: the deck and its Extras trim, so the row carries a "
+                 "skinsByMaterial pair). One paint. The pack names no driver and the skin id is "
+                 "TechDeckWreckDeck, so the truck is called Wreck Deck and claims no driver. "
+                 "Compiled Torque shape with a blank shared base map, so the base livery is "
+                 "pinned here."),
+    },
+    {
+        "id": "axe",
+        "pack": "crc",
+        "dir": "Dae/Bodies",
+        "dae": "1941Willys.dae",
+        "mainMat": "CRC_body_1941willys",
+        "skinMats": ["CRC_body_1941willys"],
+        "slot": "skin_1941willys_body",
+        "label": "Axe",
+        "skin": "Textures/Skins/skin_Axe.png",
+        "note": ("The CRC pack's 1941 Willys - Axe's flat-fender Jeep (58 100 triangles). Two "
+                 "paints ship for the slot (Axe, AxeArlington2022) but only the Axe one has art "
+                 "on disk. A body shape of its own in the CRC tree, separate from the 1948/1951 "
+                 "panel vans the Willys shapes carry in the garage."),
+    },
+    {
+        "id": "nomad",
+        "pack": "crc",
+        "dir": "Dae/Bodies",
+        "dae": "1957ChevyNomad.dae",
+        "mainMat": "CRC_body_1957chevynomad",
+        "skinMats": ["CRC_body_1957chevynomad"],
+        "slot": "skin_1957chevynomad_body",
+        "label": "Beam-Monsters Nomad",
+        "skin": "Textures/Skins/skin_BeamMonstersNomad.png",
+        "note": ("The CRC pack's 1957 Chevy Nomad - the pack's own Beam-Monsters house truck on a "
+                 "50s Nomad wagon shell (a silhouette the garage had no wagon for; the other 50s "
+                 "car in the roster is the Bel Air coupe). Four paints are registered for the "
+                 "slot and three have art: the BeamMonstersNomad house livery is the base, the "
+                 "other two are Avenger's own Nomad paints."),
     },
 ]
 FAMILY_BY_ID = {f["id"]: f for f in FAMILIES}
@@ -844,6 +1245,139 @@ ROSTER = [
              "with its own light bar, mirrors and wing slots. The pack ships nine more paints for "
              "it (Monster Patrol 1994/1997 Shafer and Tom, Taurus 1992/1993/Black, NWO "
              "Debut/Spray Paint/World Finals 1). Willman chassis - front engine in the pack."},
+
+    # =====================================================================================
+    # 30..49: THE SECOND WAVE.  Appended after the 29 so ranks 1-29 do not move.  One entry per
+    # GENUINELY DIFFERENT truck (the player's rule: "Take all trucks that are not like the
+    # same") - every row is a body silhouette the garage did not have, and every one has paint
+    # art of its own on disk (no blank shells: the three that a pack maps at its blank shared
+    # base map - Sparkle Smash, N.E.A., Whiplash - pin their livery in FAMILIES instead).
+    # `driver` is filled ONLY where the pack's own skin label names one: every label here is a
+    # truck name, except Shell Shock'ed's "Debut D.Widner".
+    {"id": "maxd", "key": "MaxD2016", "year": 2016, "rank": 30,
+     "name": "Max-D", "driver": "",
+     "note": "The Willman pack's 2000 Futuristic Spiked SUV: Max-D's own spiked body. Six paints "
+             "ship for the slot (Max-D 2016, 10th Anniversary, 10th Chrome, RED, BLACK, and a "
+             "MaxD2016Orange key with no art); this is Max-D 2016. Willman chassis - front "
+             "engine in the pack."},
+
+    {"id": "outlaw", "key": "Outlaw2011", "year": 2011, "rank": 31,
+     "name": "Outlaw", "driver": "",
+     "note": "The Willman pack's 1999 Ford F-350 - Outlaw's one-ton dually nose, a silhouette the "
+             "garage did not have. Ten paints ship (Outlaw 2011-2019 + Commander 2014); this is "
+             "Outlaw 2011. Willman chassis - front engine in the pack."},
+
+    {"id": "bigfoot", "key": "Bigfoot19_RS", "year": 0, "rank": 32,
+     "name": "Bigfoot", "driver": "",
+     "note": "The 2020 Ford Raptor shell painted Bigfoot 19 (Racing Stripe) - the truck that "
+             "started monster trucks, on a modern Raptor. The pack also paints it Gunkster, "
+             "Race Ace and two Snake Bite liveries. The body's own material table points at the "
+             "blank shared base map, so the base livery is pinned in FAMILIES."},
+
+    {"id": "thor", "key": "Thor2023", "year": 2023, "rank": 33,
+     "name": "Thor", "driver": "",
+     "note": "The 2023 Custom Thor - a Thor head with cape panels, wing panels and the Mjolnir "
+             "hammer on its own material. One paint (Thor 2023). Compiled Torque shape."},
+
+    {"id": "panther", "key": "BlackPanther2023", "year": 2023, "rank": 34,
+     "name": "Black Panther", "driver": "",
+     "note": "The 2023 Custom Black Panther - 157 750 triangles of panther bodywork over five "
+             "panels. One paint (Black Panther 2023), which is the body's own colour map. "
+             "Compiled Torque shape."},
+
+    {"id": "ironman", "key": "IronMan2023", "year": 2023, "rank": 35,
+     "name": "Iron Man", "driver": "",
+     "note": "The 2023 Custom Iron Man - the armoured suit, red and gold, with separate plastics "
+             "and light slots. One paint (Iron Man 2023). Compiled Torque shape."},
+
+    {"id": "sparkle", "key": "SparkleSmash2024", "year": 2024, "rank": 36,
+     "name": "Sparkle Smash", "driver": "",
+     "note": "The 2023 Custom Unicorn - Sparkle Smash: mane, horn, ears and tail are separate "
+             "parts, and the livery paints TWO atlases (the body and its misc trim), so the row "
+             "carries a skinsByMaterial pair. Eight paints ship; this is Sparkle Smash 2024, "
+             "pinned in FAMILIES because the pack maps both slots at the blank shared base map."},
+
+    {"id": "bluethunder", "key": "BlueThunder2014", "year": 2014, "rank": 37,
+     "name": "Blue Thunder", "driver": "",
+     "note": "The 2008 Ford F-150 - Blue Thunder's body. The pack paints some 54 liveries onto "
+             "this one shell (Blue Thunder 2014/2016/2022, Madusa, Superman, Metal Mulisha, "
+             "Monster Energy, Nitro Circus, the military ones); this is Blue Thunder 2014. Only "
+             "the body .dae is used - the folder's _BaileyAddons.dae is a separate add-on shell."},
+
+    {"id": "wreckingcrew", "key": "WreckingCrew", "year": 0, "rank": 38,
+     "name": "Wrecking Crew", "driver": "",
+     "note": "The CRC pack's 2002 Chevy S-10 - Wrecking Crew's compact pickup (double-shelled, so "
+             "the outer skin is backface-culled against its inner liner). Fourteen paints ship "
+             "for the slot (Rage A-D, Avenger's, Spike's, Brutus's); this is Wrecking Crew."},
+
+    {"id": "nea", "key": "NEAPolice2014", "year": 2014, "rank": 39,
+     "name": "N.E.A.", "driver": "",
+     "note": "The 2014 Custom Police Helmet - N.E.A.'s riot helmet (13 538 triangles: dome, "
+             "visor, hood, LED strips). Both of the pack's presets point the body slot at the "
+             "blank shared base map, so the livery is pinned to the pack's own NEA Blue art."},
+
+    {"id": "whiplash", "key": "Whiplash2018", "year": 2018, "rank": 40,
+     "name": "Whiplash", "driver": "",
+     "note": "The 1941 Willys - the FELD Whiplash flat-fender Jeep pickup, a body of its own "
+             "next to the 1948/1951 panel vans the Willys shapes carry. The pack's presets point "
+             "at the blank shared base map, so the livery is pinned to its Whiplash art."},
+
+    {"id": "tmnt", "key": "TMNT", "year": 0, "rank": 41,
+     "name": "Teenage Mutant Ninja Turtles", "driver": "",
+     "note": "The Willman pack's 2003 Custom Turtle - the Ninja Turtles body (a turtle shell with "
+             "its own hood, roof, cab and shell parts). Four paints ship (one per turtle); this "
+             "is the plain TMNT one. Willman chassis - front engine in the pack."},
+
+    {"id": "shellshocked", "key": "ShellShockedDebut", "year": 0, "rank": 42,
+     "name": "Shell Shocked", "driver": "D. Widner",
+     "note": "The 2025 Custom Turtle - Shell Shocked's armoured turtle. The pack's own skin "
+             "label for this paint is \"Shell Shock'ed (Debut D.Widner)\", so the driver is "
+             "credited from the pack rather than guessed. The chassis support bar the shape "
+             "carries is dropped in FAMILIES so it cannot move the body anchor."},
+
+    {"id": "sniper", "key": "Sniper", "year": 0, "rank": 43,
+     "name": "Sniper", "driver": "",
+     "note": "The Willman pack's 2001 Chevy Silverado - Sniper's body, a later Silverado "
+             "generation than the OBS Monster Patrol. Three paints ship (Sniper, Sniper Late, "
+             "Incinirator); this is the early Sniper one. Willman chassis - front engine in the "
+             "pack."},
+
+    {"id": "bearfoot", "key": "BearFoot", "year": 0, "rank": 44,
+     "name": "Bear Foot", "driver": "",
+     "note": "The Willman pack's 2005 Ford F-150 - Bear Foot, an F-150 generation the garage did "
+             "not have. Three paints ship (El Oso Loco, Bear Foot, Texas Stomper); this is Bear "
+             "Foot. Willman chassis - front engine in the pack."},
+
+    {"id": "firestorm", "key": "HWFS2012", "year": 2012, "rank": 45,
+     "name": "Team Hot Wheels Firestorm", "driver": "",
+     "note": "The Willman pack's 2012 Ford F-150 Hot Wheels Firestorm - Team Hot Wheels' "
+             "fire-breathing F-150, one paint (the pack calls it the \"2012 F-150 Hot Wheels "
+             "Firestorm Fiberglass Body\"). A second Hot Wheels card on a different body. Willman "
+             "chassis - front engine in the pack."},
+
+    {"id": "equalizer", "key": "Equalizer", "year": 0, "rank": 46,
+     "name": "Equalizer", "driver": "",
+     "note": "The Willman pack's 1998 Chevy Silverado - Equalizer, one paint. Its panels ship "
+             "unwelded (~1.6 vertices per triangle), so the weld runs before anything else "
+             "touches the mesh. Willman chassis - front engine in the pack."},
+
+    {"id": "wreckdeck", "key": "TechDeckWreckDeck", "year": 0, "rank": 47,
+     "name": "Wreck Deck", "driver": "",
+     "note": "The 2025 Custom Skateboard - the Tech Deck Wreck Deck body: the deck and its "
+             "Extras trim on two atlases (a skinsByMaterial pair). One paint, no driver named by "
+             "the pack. The skateboard's own truck hardware is dropped in FAMILIES: it hangs "
+             "0.26 m under the deck and would lift the whole body off its datum."},
+
+    {"id": "axe", "key": "Axe", "year": 0, "rank": 48,
+     "name": "Axe", "driver": "",
+     "note": "The CRC pack's 1941 Willys - Axe's flat-fender Jeep pickup. Two paints are "
+             "registered for the slot but only the Axe one has art on disk."},
+
+    {"id": "nomad", "key": "BeamMonstersNomad", "year": 0, "rank": 49,
+     "name": "Beam-Monsters Nomad", "driver": "",
+     "note": "The CRC pack's 1957 Chevy Nomad - the pack's own Beam-Monsters house livery on a 50s "
+             "wagon shell the garage had no silhouette for. Three of its four registered paints "
+             "have art; the other two are Avenger's own Nomad paints."},
 ]
 
 
@@ -1045,6 +1579,12 @@ def discover_liveries():
                 }
             continue
         skin_mats = set(fam["skinMats"])
+        # Material-name CASE: a pack's skin table spells a slot the other way round from the
+        # compiled shape (Sparkle Smash's second atlas is BM_Body_2023CustomUnicorn_misc in
+        # skin.materials.json and BM_Body_2023CustomUnicorn_Misc in the .dts), and an exact
+        # compare silently dropped that atlas.  Match case-insensitively and keep the family's
+        # own spelling in the result, since that is what the GLB's material is called.
+        skin_by_low = {m.lower(): m for m in skin_mats}
         names = jbeam_skin_names(bodydir)
         presets = skin_presets(bodydir)
         on_disk = set(os.listdir(bodydir))
@@ -1056,11 +1596,12 @@ def discover_liveries():
         for preset, mats in presets.items():
             sel = {}
             for m, f in mats.items():
-                if m not in skin_mats:
+                canon = skin_by_low.get(m.lower())
+                if canon is None:
                     continue
                 real = by_lower.get(f.lower())
                 if real:
-                    sel[m] = real
+                    sel[canon] = real
             if not sel:
                 continue
             sig = tuple(sorted(sel.values()))
@@ -1835,7 +2376,14 @@ def convert(family_id):
         cull_double_shells(meshes, report)
         bpy.context.view_layer.update()
 
-    # ---- decimate to budget -------------------------------------------------
+    # ---- weld / decimate to budget ------------------------------------------
+    # A family can ask for the weld outright (`"weld": True`).  The Willman 1998 Chevy Silverado
+    # (Equalizer) ships panels with ~1.6 vertices per triangle: unwelded, but only 46 k tris, so
+    # the > MAX_TRIS test below never fired and the weld - the thing that gives the collapse
+    # decimator shared edges to collapse - never ran.
+    if fam.get("weld"):
+        weld_exact_duplicates(meshes, report)
+        report["tris"] = tri_count(meshes)
     if report["tris"] > MAX_TRIS:
         # Weld BEFORE decimating when a panel is unwelded - collapse decimation needs shared
         # edges, and decimating first only mangles the mesh (the skull's 642 k tris came out at
@@ -2166,6 +2714,10 @@ def build_catalog(soft=False):
             # ranking, and the garage renders the catalog in order - the field makes that order
             # explicit and lets a reader (or a probe) sort on it.
             "rank": int(spec.get("rank") or (len(entries) + 1)),
+            # WHERE THE ENGINE SITS, from the family row ("engine": "front" on the two Willman
+            # trucks).  Written for the families that have it and OMITTED for everything else, so
+            # an existing row is byte-identical and the absent field means the mid-engine truck
+            # (src/trucks.ts toDef whitelists it; src/garage.ts mirrors it).
             "family": fam["id"],
             "familyName": fam["label"],
             "body": body_url,
@@ -2181,6 +2733,8 @@ def build_catalog(soft=False):
             "bytes": os.path.getsize(glb),
             "skinBytes": sum(row["bytesByMat"].values()),
         }
+        if fam.get("engine"):
+            ent["enginePlacement"] = fam["engine"]
         if spec.get("year"):
             ent["year"] = int(spec["year"])
         if rec.get("presets") and rec["presets"][0] != rec["key"]:

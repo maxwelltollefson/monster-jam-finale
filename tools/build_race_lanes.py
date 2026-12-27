@@ -68,7 +68,12 @@ RACING_TRACKS = ("allegiant-2026-racing", "world-finals-25-racing",
                  "wmt-albuquerque-2026-racing", "wmt-tacoma-2026-racing",
                  # the 2026-12 import batch #2: Indy 2008 (the RCA Dome arena) ships no DragTriggers
                  # at all, and Houston 2026 Fall's own gates define an OPEN mirror pair.
-                 "indy-2008-racing", "houston-26-fall-racing")
+                 "indy-2008-racing", "houston-26-fall-racing",
+                 # the 2026-12 import batch #3: the four older World Finals levels (18 / 20 / 24),
+                 # US Bank Minneapolis 2026 and Birmingham 2027 - five racing layouts that shipped
+                 # with NO racing.json at all, so RACE was off at those venues.
+                 "world-finals-24-racing", "world-finals-20-racing", "world-finals-18-racing",
+                 "us-bank-minneapolis-2026-racing", "birmingham-2027-racing")
 
 # The shared MJTrackPropPack meshes the arena loads for a prop whose own row carries no `url`
 # (src/arena.ts TRACK_BASE = ./assets/models/track/): model -> its glb bbox (x, y, z) in metres.
@@ -1380,6 +1385,213 @@ def heading360(a, b) -> float:
 # reproduces the same field.
 
 LAYOUTS = {
+    # ------------------------------------------------------------------ the 2026-12 import batch #3
+    # THE FIVE RACING LAYOUTS THAT SHIPPED WITH NO racing.json (World Finals 18 / 20 / 24, US Bank
+    # Minneapolis 2026, Birmingham 2027) - RACE was off at all five venues. NONE of the five levels
+    # carries a DragTriggers group, so there is no start gate, mirror plane or checkpoint door to
+    # read: every route below is authored from the imported terrain (a 1 m drivability scan of
+    # relief <= 0.40 m over the modal floor, local grade <= 0.22, 2.4 m off every standing prop and
+    # 1.6 m off every crush car) and the lanes are then measured back in `verify`.
+    #
+    # WORLD FINALS 24 (Monster_Jam_World_Finals_24.zip). THE FIELD IS A GRID OF CORRIDORS, not a
+    # ring: a 156 x 76 m floor at a 1.15 m modal floor with a 4 m hill on the far west (x -85..-57)
+    # and three sculpted ramp islands down the middle (x -32..-22, -10..7, 17..27, z -22..27), so
+    # the open dirt is two long E-W bands (z -30..-20, 112 m, and z 30..36, 116 m) joined by N-S
+    # corridors at x -42..-36, x 12..16 and x 36..54. The west corridor is only 11 m wide at its
+    # pinch (x -42..-31 at z 0..8, between the hill and the island toe), which will not hold a
+    # 6.8 m lane PAIR - so this is a MIRROR pair (the Houston / Fargo shape), one lane per half of
+    # the field, mirrored about the field's own symmetry plane z = 3.0 (the two bands sit at
+    # z = -26 and z = +32, the islands are symmetric about z = 3). Lane 0: START at (-45, -26)
+    # heading EAST, 79 m down the north band, a 12 m radius 180 degree hairpin at the east end
+    # (apex x 46), then 24 m back west along the z -2 corridor to the FINISH at x = 10. Lane 1 is
+    # that lane MIRRORED about z = 3: it grids at (-45, 32) and finishes at (10, 8). The two lanes
+    # never come closer than 10.0 m and grid 58 m apart; both are 140.7 m, dead flat (relief 0.02 m,
+    # grade 0.000), min radius 10.6 m, 4.9 m clear of the nearest crush car, 0 bad waypoints.
+    "world-finals-24-racing": {
+        "mirror": ("z", 3.0),
+        "lane_width": 6.0,
+        "pose": (-45.0, -26.0, 90.0),
+        "cmds": [("S", 79.0), ("T", -90.0, 12.0), ("T", -90.0, 12.0), ("S", 24.0)],
+        "start_line": {"a": [-45.0, -26.0], "b": [-45.0, 32.0], "headingDeg": 90.0, "width": 68.0,
+                       "from": ["authored"]},
+        "finish_line": {"a": [10.0, -7.0], "b": [10.0, 13.0], "headingDeg": 270.0, "width": 20.0},
+        "laps": 1,
+        "meta": True,
+        "grade_report": True,
+        "jump_report": True,
+        "route": "World Finals 24 Racing (Monster_Jam_World_Finals_24.zip): a MIRROR two-lane "
+                 "course on a 156 x 76 m floor at a 1.15 m modal floor. The floor is a grid of "
+                 "corridors - two long E-W bands (z -30..-20, 112 m; z 30..36, 116 m) joined by "
+                 "N-S corridors at x -42..-36, 12..16 and 36..54 - because three sculpted ramp "
+                 "islands sit down the middle (x -32..-22, -10..7, 17..27, z -22..27) and a 4 m "
+                 "hill fills the far west (x -85..-57). The west corridor pinches to 11 m at "
+                 "x -42..-31, z 0..8 (hill one side, island toe the other), which cannot hold a "
+                 "6.8 m lane pair, so the two lanes are MIRROR IMAGES about the field's own "
+                 "symmetry plane z = 3.0 (bands at z -26 / +32, islands symmetric about z 3). "
+                 "Lane 0: START (-45, -26) heading EAST, 79 m down the north band, a 12 m radius "
+                 "180 degree hairpin at the east end (apex x 46, chosen over 14 m so the arc stays "
+                 "on the flat - x 54 is the east edge of the drivable dirt and the 11 crush cars "
+                 "stand at x 55), 24 m back WEST along the z -2 corridor to the FINISH at x 10. "
+                 "Lane 1 mirrors it: grid (-45, 32), finish (10, 8). MEASURED: lanes 140.7 / "
+                 "140.6 m, relief 0.02 m, grade 0.000, min radius 10.57 / 10.58 m against the "
+                 "5.32 m truck lock, 4.91 m of crush-car clearance, lanes never closer than 10.0 "
+                 "m, grids 58.0 m apart, 0 bad waypoints. The level places NO standing prop at "
+                 "all (propCount 0), so minClearanceM is 999.",
+    },
+    # WORLD FINALS 20 (WorldFinals20Racing.zip). A 91 x 75 m floor at a 0.00 m modal floor with
+    # ONE big sculpted mound in the middle (x 104..144, z 68..118, up to 4.6 m) and two small
+    # ones mirrored north/south of it (x 154..161 at z 68..82 and z 104..118); the level's own
+    # barrier props stand at x 176..180 and one long one reaches west to x 164.3 at z 85.9..89.2.
+    # The drivable lanes are therefore the two bands (z 56..68 north, 119..127 south) and the two
+    # corridors (x 96..103 west, x 145..153 east) - an ARENA OVAL round the mound, the sunrise /
+    # indy shape, closed, start == finish, one lap. `shift: [0, 5]` is a pure Z translation so the
+    # lanes are COLLINEAR on the two N-S legs (one lane wide: the east corridor is 8 m) and 5 m
+    # apart side by side on the two E-W bands, which is what an 8 m south band needs. a0/a1/s1/s2
+    # put the straights at x 99 / 150 and z 60 / 121; MEASURED: lap 203.3 m, relief 0.00 m, grade
+    # 0.013, min radius 10.55 / 10.57 m, 14.29 m clear of the nearest standing prop, 0 bad
+    # waypoints on either lane. (Every wider oval was measured and rejected: the east leg at
+    # x 165 clips the z 85.9..89.2 barrier, and a south leg at z 117..119 rides the mound's own
+    # shoulder at 0.4-0.6 grade.)
+    "world-finals-20-racing": {
+        "lane_mode": "oval",
+        "lane_width": 6.0,
+        "oval": {"axis": "x", "a0": 111.0, "a1": 138.0, "s1": 60.0, "s2": 121.0, "R": 12.0,
+                 "shift": [0.0, 5.0], "start": 0.5, "grid": 0.5},
+        "laps": 1,
+        "meta": True,
+        "grade_report": True,
+        "jump_report": True,
+        "route": "World Finals 20 Racing (WorldFinals20Racing.zip): an ARENA OVAL round the "
+                 "middle mound. The floor is 91 x 75 m at a 0.00 m modal floor with one big "
+                 "sculpted mound in the middle (x 104..144, z 68..118, up to 4.62 m) and two small "
+                 "mirrored ones (x 154..161, z 68..82 and z 104..118); the level's barrier props "
+                 "stand at x 176..180 and one long barrier reaches west to x 164.3 at z 85.9..89.2. "
+                 "So the course is the ring around the mound: straights at x 99 (west corridor "
+                 "x 96..103) and x 150 (east corridor x 145..153), ends at z 60 (north band "
+                 "z 56..68) and z 121 (south band z 119..127), four 12 m corners, ONE CLOSED LAP of "
+                 "203.3 m. `shift: [0, 5]` is a pure Z translation, so the two lanes are COLLINEAR "
+                 "on the two N-S legs - one lane wide, which is all the 8 m east corridor can hold "
+                 "- and 5 m apart side by side on the two E-W bands; the two trucks grid half a lap "
+                 "apart on opposite sides of the oval as a Monster Jam race is started. MEASURED: "
+                 "lap 203.3 m, relief 0.00 m, grade 0.013, min radius 10.55 / 10.57 m against the "
+                 "5.32 m truck lock, 14.29 m clear of the nearest standing prop, 0 bad waypoints. "
+                 "Wider ovals were measured and rejected: the east leg at x 165 clips the "
+                 "z 85.9..89.2 barrier (clearance -0.7 m) and a south leg at z 117..119 rides the "
+                 "mound's shoulder at 0.4-0.6 grade; this level places no crush car (0 vehicles).",
+    },
+    # WORLD FINALS 18 (WorldFinals18Racing.zip). The biggest floor of the batch: 107 x 277 m at a
+    # 0.00 m modal floor, dead flat over almost all of it, with NO props and NO crush cars at all
+    # (propCount 0, 0 vehicles) - a 271 m clear run at x 557..562. A 277 m long, 107 m wide floor
+    # takes a long ring, so this is the OFFSET two-lane loop (the atlanta-25 shape): ONE
+    # centreline round the usable rectangle x 520..561, z -30..78, two lanes 6.8 m either side.
+    # MEASURED: lanes 315.5 / 272.8 m (the inside lane is 4*pi*3.4 shorter - expected for an
+    # offset pair, src/racing.ts scales the AI's speed by aiLane/playerLane), relief 0.00..0.56 m,
+    # max grade 0.190, min radius 11.75 / 7.28 m, 0 bad waypoints other than a 0.56 m / 0.19 grade
+    # bank the outer lane crosses at (516.6, 62..70).
+    "world-finals-18-racing": {
+        "lane_width": 6.0,
+        "lane_mode": "offset",
+        "pose": (526.0, -30.0, 90.0),
+        "cmds": [("S", 23.0), ("T", -90.0, 12.0), ("S", 84.0), ("T", -90.0, 12.0), ("S", 17.0),
+                 ("T", -90.0, 12.0), ("S", 84.0), ("T", -90.0, 12.0), ("S", 11.0)],
+        "lane_offsets": (3.4, -3.4),
+        "start_line": {"a": [526.0, -39.0], "b": [526.0, -21.0], "headingDeg": 90.0, "width": 18.0,
+                       "from": ["authored"]},
+        "finish_line": {"a": [543.0, -45.0], "b": [543.0, -15.0], "headingDeg": 90.0, "width": 30.0},
+        "laps": 1,
+        "meta": True,
+        "grade_report": True,
+        "jump_report": True,
+        "route": "World Finals 18 Racing (WorldFinals18Racing.zip): a two-lane OFFSET loop round "
+                 "the middle of the floor. The level is the biggest of the batch - 107 x 277 m at "
+                 "a 0.00 m modal floor, flat almost everywhere, 271 m of clear run at x 557..562, "
+                 "and it places NO prop and NO crush car at all (so minClearanceM and minCrushCarM "
+                 "are both 999). The loop is the rounded rectangle x 520..561, z -30..78: a full "
+                 "41 x 108 m lap of four 12 m corners with the START at (526, -30) heading EAST "
+                 "and the FINISH at x 543 on the same straight, 17 m into the closing leg - a "
+                 "separate line from the start, one lap. Both lanes follow that one centreline, "
+                 "6.8 m either side of it. MEASURED: lanes 315.5 / 272.8 m (the inside lane is "
+                 "4*pi*3.4 m shorter, which src/racing.ts compensates for by scaling the AI's top "
+                 "speed by aiLane/playerLane), relief 0.00..0.56 m, max grade 0.190, min radius "
+                 "11.75 / 7.28 m against the 5.32 m truck lock, 0 off-dirt waypoints. The only "
+                 "relief either lane touches is a 0.56 m bank at (516.6, 62..70) under the outer "
+                 "lane - the rest of both lanes is dead flat.",
+    },
+    # US BANK MINNEAPOLIS 2026 (MinneapolisCustom2026.zip). 135 x 82 m at a 1.60 m modal floor,
+    # NO standing prop (propCount 0) and 12 crush cars; the floor is a deep plateau with a
+    # sculpted ridge across its north part (relief up to 1.2 m at z -36..-33). The two-lane corner
+    # has to sit NORTH of that ridge: the rectangle x -34..54, z -44..17 with 12 m corners puts
+    # lane 1's north leg at z -40.6 (clear, lean 0.19) and lane 0's at z -47.4 (clear) instead of
+    # at the z -36.6 a z0 = -40 rectangle put the inside lane on (relief 1.05 m, grade 0.33).
+    # MEASURED: lanes 362.5 / 319.8 m, relief -0.01..0.00 m, max grade 0.191 (cross-slope, not
+    # along the lane: along-grade 0.003), min radius 11.98 / 7.44 m, 9.36 m of crush-car
+    # clearance, 0 bad waypoints. The finish is at x 36 on the start straight, 58 m into the
+    # closing leg: a separate line from the start at x -28.
+    "us-bank-minneapolis-2026-racing": {
+        "lane_width": 6.0,
+        "lane_mode": "offset",
+        "pose": (-28.0, -44.0, 90.0),
+        "cmds": [("S", 70.0), ("T", -90.0, 12.0), ("S", 37.0), ("T", -90.0, 12.0), ("S", 64.0),
+                 ("T", -90.0, 12.0), ("S", 37.0), ("T", -90.0, 12.0), ("S", 58.0)],
+        "lane_offsets": (3.4, -3.4),
+        "start_line": {"a": [-28.0, -53.0], "b": [-28.0, -35.0], "headingDeg": 90.0, "width": 18.0,
+                       "from": ["authored"]},
+        "finish_line": {"a": [36.0, -59.0], "b": [36.0, -29.0], "headingDeg": 90.0, "width": 30.0},
+        "laps": 1,
+        "meta": True,
+        "grade_report": True,
+        "jump_report": True,
+        "route": "US Bank Minneapolis 2026 Racing (MinneapolisCustom2026.zip): a two-lane OFFSET "
+                 "loop round the north half of the floor. The level is 135 x 82 m at a 1.60 m "
+                 "modal floor with no standing prop at all (propCount 0) and 12 crush cars, and a "
+                 "sculpted ridge crosses the north part of the dirt (up to 1.2 m relief at "
+                 "z -36..-33). The rounded rectangle is x -34..54, z -44..17 (88 x 61 m, four 12 m "
+                 "corners): START at (-28, -44) heading EAST, down the north straight, the east "
+                 "sweeper, the 64 m south straight, the west sweeper, the 37 m north straight and "
+                 "the FINISH at x 36 - 58 m into the closing leg, so the start and finish are two "
+                 "different lines on the same straight. Both lanes follow that centreline 6.8 m "
+                 "either side. MEASURED: lanes 362.5 / 319.8 m (the inside lane is 4*pi*3.4 m "
+                 "shorter; src/racing.ts scales the AI's speed by aiLane/playerLane to compensate), "
+                 "relief -0.01..0.00 m on the lane centreline, max grade 0.191 (the cross-slope "
+                 "over the ridge, along-path grade 0.003), min radius 11.98 / 7.44 m against the "
+                 "5.32 m truck lock, 9.36 m clear of the nearest crush car, 0 bad waypoints. A "
+                 "z0 = -40 rectangle was measured first and rejected: it puts the inside lane "
+                 "through the ridge at 1.05 m relief and 0.33 grade.",
+    },
+    # BIRMINGHAM 2027 (Tubernaut's Custom MJ Birmingham 2027.zip). 128 x 78.5 m at a 0.25 m modal
+    # floor; six standing props and four crush cars, all of them OUTSIDE the loop (nearest prop
+    # 3.40 m from lane 0). The flattest floor of the batch: every waypoint of both lanes is
+    # within 0.001 m of the modal floor. Offset two-lane loop round the rectangle x -18..76,
+    # z -9..57 (94 x 66 m, four 12 m corners). The finish is at x 58, 64 m into the closing leg.
+    "birmingham-2027-racing": {
+        "lane_width": 6.0,
+        "lane_mode": "offset",
+        "pose": (-12.0, -9.0, 90.0),
+        "cmds": [("S", 76.0), ("T", -90.0, 12.0), ("S", 42.0), ("T", -90.0, 12.0), ("S", 70.0),
+                 ("T", -90.0, 12.0), ("S", 42.0), ("T", -90.0, 12.0), ("S", 64.0)],
+        "lane_offsets": (3.4, -3.4),
+        "start_line": {"a": [-12.0, -18.0], "b": [-12.0, 0.0], "headingDeg": 90.0, "width": 18.0,
+                       "from": ["authored"]},
+        "finish_line": {"a": [58.0, -24.0], "b": [58.0, 6.0], "headingDeg": 90.0, "width": 30.0},
+        "laps": 1,
+        "meta": True,
+        "grade_report": True,
+        "jump_report": True,
+        "route": "Tubernaut's MJ Birmingham 2027 Racing (Tubernaut's Custom MJ Birmingham 2027.zip): "
+                 "a two-lane OFFSET loop round the whole floor. The level is 128 x 78.5 m at a "
+                 "0.25 m modal floor - the flattest of the batch, every waypoint of both lanes "
+                 "within 0.001 m of the modal floor - with six standing props (3.40 m from the "
+                 "nearest lane) and four crush cars (3.94 m). The rounded rectangle is x -18..76, "
+                 "z -9..57 (94 x 66 m, four 12 m corners): START at (-12, -9) heading EAST, the "
+                 "76 m north straight, the east sweeper, the 42 m south leg, the west sweeper, the "
+                 "70 m south straight, 42 m north, and the FINISH at x 58 on the start straight - "
+                 "64 m into the closing leg, a separate line from the start. Both lanes follow that "
+                 "centreline 6.8 m either side. MEASURED: lanes 390.5 / 347.8 m (the inside lane "
+                 "is 4*pi*3.4 m shorter; src/racing.ts scales the AI's speed by "
+                 "aiLane/playerLane), relief 0.00 m, grade 0.000, min radius 12.22 / 7.44 m "
+                 "against the 5.32 m truck lock, 3.40 / 10.20 m clear of the nearest standing "
+                 "prop, 0 bad waypoints.",
+    },
     # ------------------------------------------------------------------ the 2026-12 import batch #2
     # INDY 2008 (the RCA Dome arena, Indy2008Custom.zip). An ARENA OVAL ROUND THE ISLAND, the
     # Sunrise shape, and the floor decides every number:

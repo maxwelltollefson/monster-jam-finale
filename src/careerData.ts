@@ -399,6 +399,36 @@ export const ARENA_VENUES: CareerVenue[] = [
     raceTrackId: 'wmt-tacoma-2026-racing',
     onDisk: true,
   },
+  // THE TWO 2026-12 IMPORTED FREESTYLE-ONLY ARENAS, appended to the pool the calendar is drawn
+  // from. Neither ships a racing layout of its own (the importer found no racing course in the
+  // zip), so `raceTrackId` is null: `setTrackIndex()` leaves racing to fall back to the level the
+  // event is already running on, exactly like any venue whose racing id is missing. Both are
+  // arena-sized dirt — Royal Farms 55.8 x 33 m, Hampton 87 x 40.5 m — so they belong to the
+  // 8-truck arena tour, not the stadiums.
+  {
+    id: 'royal-farms-arena-2015',
+    name: 'Royal Farms Arena 2015 — Baltimore, MD',
+    city: 'Baltimore, MD',
+    tier: 'arena',
+    fsTrackId: 'royal-farms-arena-2015',
+    raceTrackId: null,
+    skillsTrackId: null,
+    onDisk: true,
+    note: 'the 2015 arena (55.8 x 33 m of dirt); no racing layout in the level, so its racing ' +
+          'competition runs the freestyle level (RACE derives a sprint on any track)',
+  },
+  {
+    id: 'hampton-2010',
+    name: 'Hampton 2010 — Atlanta Motor Speedway infield, Hampton, GA',
+    city: 'Hampton, GA',
+    tier: 'arena',
+    fsTrackId: 'hampton-2010',
+    raceTrackId: null,
+    skillsTrackId: null,
+    onDisk: true,
+    note: 'the 2010 infield layout (87 x 40.5 m of dirt); no racing layout in the level, so its ' +
+          'racing competition runs the freestyle level (RACE derives a sprint on any track)',
+  },
 ];
 
 /**
@@ -414,6 +444,10 @@ export const STADIUM_VENUES: CareerVenue[] = [
   { id: 'atlanta-georgia-dome', name: 'Atlanta — Georgia Dome',                  city: 'Atlanta, GA',   tier: 'stadium', fsTrackId: 'atlanta-2009-freestyle',  raceTrackId: 'atlanta-2009-racing',      onDisk: true },
   { id: 'atlanta-speedway',   name: 'Atlanta Motor Speedway — Hampton, GA',     city: 'Hampton, GA',   tier: 'stadium', fsTrackId: 'atlanta-25-freestyle',    raceTrackId: 'atlanta-25-freestyle',     onDisk: true },
   { id: 'ford-field-detroit', name: 'Ford Field — Detroit, MI',                 city: 'Detroit, MI',   tier: 'stadium', fsTrackId: 'mj-detroit-2022-freestyle', raceTrackId: 'mj-detroit-2022-racing', onDisk: true },
+  // THE 2026 IMPORT BATCH: two full stadium venues, each with its own freestyle AND racing level
+  // (the racing levels carry the authored racing.json that tools/build_race_lanes.py writes).
+  { id: 'us-bank-minneapolis-2026', name: 'US Bank Stadium — Minneapolis, MN',  city: 'Minneapolis, MN', tier: 'stadium', fsTrackId: 'us-bank-minneapolis-2026-freestyle', raceTrackId: 'us-bank-minneapolis-2026-racing', onDisk: true },
+  { id: 'birmingham-2027',          name: 'Birmingham 2027 — Birmingham, AL',     city: 'Birmingham, AL',  tier: 'stadium', fsTrackId: 'birmingham-2027-freestyle',          raceTrackId: 'birmingham-2027-racing',          onDisk: true },
 ];
 
 /**
@@ -451,13 +485,59 @@ export const WORLDFINALS_VENUES: CareerVenue[] = [
     onDisk: true,
     note: 'all three levels: freestyle, racing and its own 2-Wheel Skills layout',
   },
+  // THE THREE OLDER WORLD FINALS, imported 2026-12. Each is a full Finals venue with its own
+  // freestyle AND racing level; none has a dedicated Two-Wheel Skills layout, so their skills
+  // competition falls back to the freestyle level (the world-finals-25 / WMT-city rule).
+  // `world-finals-18` is the one with a SECOND freestyle build on disk - the crush-heavy
+  // `world-finals-18-freestyle-crush` - which is the level its skills competition runs, so both of
+  // that level's layouts are part of the career.
+  {
+    id: 'world-finals-24',
+    name: 'World Finals 24 — Orlando, FL',
+    city: 'Orlando, FL',
+    tier: 'worldfinals',
+    fsTrackId: 'world-finals-24-freestyle',
+    raceTrackId: 'world-finals-24-racing',
+    skillsTrackId: null,
+    onDisk: true,
+    note: 'no skills level on disk: 2-Wheel Skills runs the world-finals-24-freestyle level',
+  },
+  {
+    id: 'world-finals-20',
+    name: 'World Finals 20 — Orlando, FL',
+    city: 'Orlando, FL',
+    tier: 'worldfinals',
+    fsTrackId: 'world-finals-20-freestyle',
+    raceTrackId: 'world-finals-20-racing',
+    skillsTrackId: null,
+    onDisk: true,
+    note: 'no skills level on disk: 2-Wheel Skills runs the world-finals-20-freestyle level',
+  },
+  {
+    id: 'world-finals-18',
+    name: 'World Finals 18 — Orlando, FL',
+    city: 'Orlando, FL',
+    tier: 'worldfinals',
+    fsTrackId: 'world-finals-18-freestyle',
+    raceTrackId: 'world-finals-18-racing',
+    skillsTrackId: 'world-finals-18-freestyle-crush',
+    onDisk: true,
+    note: 'the level ships two freestyle builds: the plain one for Freestyle, the crush-heavy one ' +
+          'for the judged 2-Wheel Skills competition',
+  },
 ];
 
 /**
- * WORLDFINALS_ORDER — the alternation, in the order the Finals are PLAYED: appearance 1 goes to
- * `world-finals-25`, appearance 2 to `glendale-wf`, then back and forth for every later Finals.
+ * WORLDFINALS_ORDER — the run of Finals venues, in the order the Finals are PLAYED: appearance 1
+ * goes to `world-finals-25`, appearance 2 to `glendale-wf` (UNCHANGED, so a career that has
+ * already been to one or two Finals keeps the venue it earned), then the three older Finals that
+ * were imported in 2026-12 - 24, then 20, then 18 - and round again from the top. Adding them at
+ * the END is what keeps `worldFinalsVenue(n)` identical for the appearances a player has already
+ * played; a save mid-Finals is pinned by the event's own copy of the three ids either way.
  */
-export const WORLDFINALS_ORDER: readonly string[] = ['world-finals-25', 'glendale-wf'];
+export const WORLDFINALS_ORDER: readonly string[] = [
+  'world-finals-25', 'glendale-wf', 'world-finals-24', 'world-finals-20', 'world-finals-18',
+];
 
 /**
  * The venue one World Finals APPEARANCE runs on. `appearance` is 1 for the first World Finals the

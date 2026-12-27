@@ -60,6 +60,14 @@ export interface GarageTruckDef {
   /** Popularity rank from the catalog (1 = the most famous truck).  The catalog is written in
    *  rank order, so this only labels what the list order already says. */
   rank?: number;
+  /**
+   * WHERE THE ENGINE SITS — `'front'` for the Willman pack's trucks, absent/'mid' otherwise.
+   * Mirrors src/trucks.ts TruckDef.enginePlacement: the garage needs it only so the card and the
+   * selection carry the same layout the track builds (src/truck.ts reads it through
+   * trucks.ts#selectedEnginePlacement()); the turntable itself draws NO chassis — see the preview
+   * wheels block below — so there is no engine mesh in this module to swap.
+   */
+  enginePlacement?: 'mid' | 'front';
   /** Source livery id / .dds, provenance only. */
   skinId?: string;
   /** May already carry the catalog's `?v=<hash>` cache-bust stamp. */
@@ -359,6 +367,7 @@ const FALLBACK_TRUCKS: GarageTruckDef[] = [
     family: 'f250', familyName: 'Hot Wheels',
     body: 'assets/models/trucks/bodies/f250/body.glb',
     skinMapUrl: 'assets/tex/skins/hotwheels.jpg',
+    enginePlacement: 'front',
     lengthM: 5.18,
   },
   {
@@ -373,6 +382,7 @@ const FALLBACK_TRUCKS: GarageTruckDef[] = [
     family: 'silverado', familyName: 'Monster Patrol',
     body: 'assets/models/trucks/bodies/silverado/body.glb',
     skinMapUrl: 'assets/tex/skins/monsterpatrol.jpg',
+    enginePlacement: 'front',
     lengthM: 5.18,
   },
 ];
@@ -513,6 +523,10 @@ function finishDef(raw: any, id: string, name: string, driver: string, body: str
   if (raw.skinId != null) def.skinId = String(raw.skinId).trim();
   const rank = Number(raw.rank);
   if (Number.isFinite(rank) && rank > 0) def.rank = Math.round(rank);
+  // engine layout: whitelisted like the truck catalog's own toDef() — a row that predates the
+  // field, or anything that is not exactly 'front', is the mid-engine truck.
+  const placement = String(raw.enginePlacement ?? raw.engine ?? '').trim().toLowerCase();
+  if (placement === 'front' || placement === 'mid') def.enginePlacement = placement as 'mid' | 'front';
   if (raw.note != null) def.note = String(raw.note).trim();
   const year = Number(raw.year);
   if (Number.isFinite(year) && year > 0) def.year = year;

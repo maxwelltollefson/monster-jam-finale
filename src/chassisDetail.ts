@@ -64,6 +64,45 @@ export function chassisTubeRadial(): number {
   return tubeRadialDefault;
 }
 
+/**
+ * Engine layout. `'mid'` = the truck this kit has always built (blown big block at 68 % of the
+ * wheelbase: behind the cab, ahead of the rear axle, gearbox out of its FRONT face, radiator and
+ * fuel cell in the rear basket). `'front'` = the front-engine truck the Willman pack builds: the
+ * block over/just behind the front axle, bellhousing + Powerglide hanging BEHIND it and running
+ * back to the transfer case in the belly, and the radiator + fan + shroud in the nose.
+ *
+ * The two are the same parts in a different order, so everything that is not on the driveline
+ * path (frame, cage, cockpit, axles, shocks, links, fuel cell) is common to both.
+ */
+export type EnginePlacement = 'mid' | 'front';
+
+/** Engine centre (body z, m) of the mid-engine truck: 68.4 % of the 3.048 m wheelbase. */
+export const ENGINE_Z_MID = -0.56;
+/**
+ * Engine centre (body z, m) of the front-engine truck.
+ *
+ * The front axle line is z = +HALF_BASE = +1.524 m and the block is 0.66 m long, so +1.08 puts
+ * the block from +0.75 to +1.41 m: just BEHIND the front axle, its front face 0.11 m short of
+ * the axle line. That is the layout the pack builds (engine over/just behind the nose, the
+ * driver behind it) and it is also what makes the rest of the driveline fit:
+ *   bellhousing  EZ - 0.36 = +0.72   (its front face meets the block's rear face at +0.75)
+ *   Powerglide   EZ - 0.51 = +0.57   (0.39 .. 0.75)
+ *   tail housing EZ - 0.72 = +0.36   (0.28 .. 0.44) -> the transfer case at z +0.14 (fixed, in
+ *   the belly under the cab, 45 % of the wheelbase — identical in both layouts)
+ * so the whole driveline is one continuous chain from the nose to the transfer case, exactly as
+ * the mid-engine layout's chain runs forward from the block to the same transfer case.
+ */
+export const ENGINE_Z_FRONT = 1.08;
+/**
+ * The cooling pack's plane (body z, m): where the radiator core, shroud and fan hang. The mid
+ * engine's is in the elevated rear basket behind the rear shock mounts (-1.45, 97.6 % of the
+ * wheelbase); a front engine's is in the grille, ahead of the front axle (+1.78). Everything on
+ * the cooling path (radiator, core face, shroud, fan, supports, the cooler line) hangs off this
+ * one number and `DR` below, so there is exactly one place the pack lives.
+ */
+export const RADIATOR_Z_MID = -1.45;
+export const RADIATOR_Z_FRONT = 1.78;
+
 export interface ChassisOptions {
   /**
    * Suspension limits and axle geometry, normally handed over from TRUCK. `suspMin`/`suspMax` are
@@ -81,6 +120,22 @@ export interface ChassisOptions {
   wheelbase?: number;
   /** The suspension length the truck rests at, m (0.553 stock). */
   rideLen?: number;
+  /**
+   * WHERE THE ENGINE SITS — the one layout switch in the kit. `'mid'` (the default, and the
+   * authored geometry) is the mid-engine truck: the blown big block at 68 % of the wheelbase,
+   * behind the cab, gearbox out of its FRONT face, radiator + fuel cell in the rear basket.
+   * `'front'` is the front-engine truck the Willman pack builds: the same block in the nose just
+   * behind the front axle, bellhousing + Powerglide BEHIND it running back to the transfer case,
+   * and the cooling pack in the grille ahead of the front axle. Everything else in the detail
+   * (frame, cage, cockpit, axles, shocks) is identical — see ENGINE_Z_MID / ENGINE_Z_FRONT.
+   */
+  enginePlacement?: EnginePlacement;
+  /**
+   * Engine centre in body space (m, +Z = forward). Default: `ENGINE_Z_MID` / `ENGINE_Z_FRONT`
+   * for the placement above. Hoisted out of the builder so the layout can be measured, tuned and
+   * re-used without touching the geometry code; passing -0.56 is the authored mid-engine truck.
+   */
+  engineZ?: number;
   /**
    * Radial segments for the cage's TUBE RUNS — and, scaled by the same ratio, for the tube-like
    * bodies that ride on them (the shock bodies, the reservoir canisters, the link / driveshaft
@@ -122,6 +177,10 @@ export interface ChassisStats {
   triangles: number;
   /** Draw calls the detail adds: one per material, instanced parts included. */
   drawCalls: number;
+  /** Which engine layout this build drew, the engine centre it used and the cooling pack's plane. */
+  enginePlacement: EnginePlacement;
+  engineZ: number;
+  radiatorZ: number;
 }
 
 export interface ChassisDetail {
@@ -244,6 +303,20 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
   const HALF_BASE = wheelbase / 2;
   const Z_AXLE_F = HALF_BASE;
   const Z_AXLE_R = -HALF_BASE;
+
+  // ---- engine layout (see ChassisOptions.enginePlacement) ---------------------------------
+  // FRONT=false and DR=+1 and RZ=RADIATOR_Z_MID reproduce the authored mid-engine truck: every
+  // number below that uses EZ/DR/RZ evaluates to the literal it replaced, so a caller that does
+  // not ask for the front layout gets byte-identical geometry (checked against the pre-change
+  // build's vertex hash).
+  const PLACEMENT: EnginePlacement = opts.enginePlacement === 'front' ? 'front' : 'mid';
+  const FRONT = PLACEMENT === 'front';
+  /** Engine centre. */
+  const EZ = opts.engineZ ?? (FRONT ? ENGINE_Z_FRONT : ENGINE_Z_MID);
+  /** Driveline direction: +1 = the gearbox leaves the block's FRONT face (mid), -1 = its REAR. */
+  const DR = FRONT ? -1 : 1;
+  /** The cooling pack's plane: the rear basket (mid) or the grille (front). */
+  const RZ = FRONT ? RADIATOR_Z_FRONT : RADIATOR_Z_MID;
 
   // ---- the tube radial count for this build (see ChassisOptions.tubeRadial) -----------------
   // TR is the cage's own radial count; RS is that count over the authored 8, and `rad(base)`
@@ -502,25 +575,35 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
   // Transfer case cradle, engine mounts, radiator mounts, fuel cell cradle.
   binFrame.push(boxAt(0.30, 0.05, 0.42, 0, -0.14, 0.12));                    // skid plate under the transfer case
   for (const s of [1, -1]) {
-    binFrame.push(boxAt(0.07, 0.10, 0.09, s * 0.24, 0.06, -0.34));           // engine mount (mid-engine)
-    binFrame.push(boxAt(0.07, 0.10, 0.09, s * 0.24, 0.06, -0.80));
-    binFrame.push(boxAt(0.05, 0.42, 0.06, s * 0.30, 0.02, -1.45));           // radiator support (rear basket)
+    // engine mounts: two frame-side pads under the block's own rails, so they follow the engine
+    // (mid: z -0.34 and -0.80; front: +1.30 and +0.84)
+    binFrame.push(boxAt(0.07, 0.10, 0.09, s * 0.24, 0.06, EZ + 0.22));        // engine mount
+    binFrame.push(boxAt(0.07, 0.10, 0.09, s * 0.24, 0.06, EZ - 0.24));
+    // radiator support uprights, on the cooling pack's own plane (rear basket or grille)
+    binFrame.push(boxAt(0.05, 0.42, 0.06, s * 0.30, 0.02, RZ));               // radiator support
   }
-  binFrame.push(boxAt(0.92, 0.05, 0.06, 0, -0.10, -1.45));
+  binFrame.push(boxAt(0.92, 0.05, 0.06, 0, -0.10, RZ));                       // radiator cross member
   binFrame.push(boxAt(0.52, 0.32, 0.42, 0, 0.02, -1.16));                    // fuel cell cradle walls
   binFrame.push(boxAt(0.50, 0.06, 0.06, 0, 0.19, -1.16));
 
   // ============================================================ 2. engine bay ----
   //
-  // MID-ENGINED, like a real monster truck: the blown big block sits BEHIND the front axle, in the
-  // middle of the wheelbase, with the driver behind it — not over the front axle.
-  //   front axle at z = +HALF_BASE (+1.60), rear at -HALF_BASE (-1.60), wheelbase 3.20 m
-  //   EZ = -0.56  ->  (1.60 - (-0.56)) / 3.20 = 67.5 % of the wheelbase from the front axle
-  // (the reference layout for the kit: engine 60-75 %, transmission 50-60 %, transfer case ~45 %,
-  //  driver 35-45 %, fuel cell / radiator in the rear basket 85-95 %).
+  // TWO LAYOUTS, one set of parts. The mid-engine truck is the authored one (the blown big block
+  // at 68 % of the wheelbase, behind the cab, gearbox out of its FRONT face, radiator + fuel cell
+  // in the rear basket); the front-engine truck puts the same block in the nose just behind the
+  // front axle with the gearbox BEHIND it and the cooling pack in the grille. `EZ` is the engine
+  // centre, `DR` is the direction the driveline leaves the block (+1 forward = mid, -1 rearward =
+  // front) and `RZ` is the cooling pack's plane — so the offset that assumes the engine sat
+  // behind the cab is written `EZ + DR * 0.51`, never `EZ + 0.51`.
+  //   mid:   EZ = -0.56 -> (1.524 + 0.56) / 3.048 = 68.4 % of the wheelbase from the front axle
+  //   front: EZ = +1.08 -> (1.524 - 1.08) / 3.048 = 14.6 %   (block 0.75 .. 1.41 m, just behind
+  //          the front axle line at 1.524 m, radiator in the nose at 1.78 m)
+  // (the reference mid layout for the kit: engine 60-75 %, transmission 50-60 %, transfer case
+  //  ~45 %, driver 35-45 %, fuel cell / radiator in the rear basket 85-95 %; the front layout is
+  //  the Willman pack's: engine at the nose, transmission right behind it, transfer case still
+  //  under the cab, fuel cell still in the bed, cooling pack in the grille.)
   // Supercharged big block: block, heads, valve covers, ribbed blower, intake hat + scoop,
   // 4-into-1 headers per side, radiator and shroud, fuel cell, fire bottle, battery, lines.
-  const EZ = -0.56;  // engine centre: 67.5 % of the wheelbase
   binAlu.push(boxAt(0.36, 0.26, 0.66, 0, 0.02, EZ));                          // block
   binAlu.push(boxAt(0.30, 0.11, 0.58, 0, 0.17, EZ));                          // valley
   binFrame.push(boxAt(0.26, 0.15, 0.50, 0, -0.19, EZ));                       // oil pan
@@ -529,13 +612,14 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
     binAlu.push(boxAt(0.13, 0.08, 0.56, s * 0.20, 0.37, EZ));                 // valve cover
     binChrome.push(boxAt(0.135, 0.018, 0.57, s * 0.20, 0.415, EZ));           // cover rail
   }
-  // transmission: out of the FRONT of the block, forward to the transfer case (50-60 % of the
-  // wheelbase: z -0.32 .. 0). Casing, pan, tail housing, bellhousing.
-  binAlu.push(boxAt(0.24, 0.24, 0.36, 0, 0.00, EZ + 0.51));                   // transmission case
-  binAlu.push(boxAt(0.30, 0.10, 0.42, 0, 0.13, EZ + 0.51));                   // case top
-  binFrame.push(boxAt(0.20, 0.10, 0.30, 0, -0.16, EZ + 0.51));                // transmission pan
-  binAlu.push(boxAt(0.30, 0.30, 0.10, 0, 0.02, EZ + 0.36));                   // bellhousing
-  binAlu.push(boxAt(0.20, 0.20, 0.16, 0, 0.00, EZ + 0.72));                   // tail housing to t-case
+  // transmission, out of the block's driveline face: forward to the transfer case on the mid
+  // engine (50-60 % of the wheelbase: z -0.32 .. 0), rearward to the same transfer case on the
+  // front engine (z +0.28 .. +0.78). Casing, pan, tail housing, bellhousing.
+  binAlu.push(boxAt(0.24, 0.24, 0.36, 0, 0.00, EZ + DR * 0.51));              // transmission case
+  binAlu.push(boxAt(0.30, 0.10, 0.42, 0, 0.13, EZ + DR * 0.51));              // case top
+  binFrame.push(boxAt(0.20, 0.10, 0.30, 0, -0.16, EZ + DR * 0.51));           // transmission pan
+  binAlu.push(boxAt(0.30, 0.30, 0.10, 0, 0.02, EZ + DR * 0.36));              // bellhousing
+  binAlu.push(boxAt(0.20, 0.20, 0.16, 0, 0.00, EZ + DR * 0.72));              // tail housing to t-case
   // transfer case: low in the belly under the cab floor (~45 % of the wheelbase), with its two
   // output yokes forward to the front diff and back to the rear diff.
   binAlu.push(boxAt(0.30, 0.24, 0.30, 0, -0.02, 0.14));
@@ -572,19 +656,24 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
       new THREE.Vector3(s * 0.38, -0.34, EZ - 0.98), 0.045, 0.042, 10));
   }
 
-  // radiator + fan shroud + fan: in the elevated rear basket BEHIND the rear shock mounts (85-95 %)
-  binAlu.push(boxAt(0.46, 0.40, 0.07, 0, 0.06, -1.45));
-  binChrome.push(boxAt(0.44, 0.36, 0.02, 0, 0.06, -1.495));                   // core face
-  // shroud: a ring revolved about Z, parked behind the radiator
+  // radiator + fan shroud + fan. Mid engine: the elevated rear basket BEHIND the rear shock mounts
+  // (85-95 % of the wheelbase). Front engine: the grille, AHEAD of the front axle (z +1.78), with
+  // the fan between the radiator and the block's front face — which is what a front-engine truck
+  // is. The whole pack hangs off RZ, and DR decides which side of it the fan and core face sit on.
+  binAlu.push(boxAt(0.46, 0.40, 0.07, 0, 0.06, RZ));
+  binChrome.push(boxAt(0.44, 0.36, 0.02, 0, 0.06, RZ - DR * 0.045));            // core face
+  // shroud: a ring revolved about Z, parked on the engine side of the radiator
   const shroud = new THREE.CylinderGeometry(0.21, 0.21, 0.12, 16, 1, true);
   shroud.rotateX(Math.PI / 2);
-  binAlu.push(shroud.translate(0, 0.06, -1.36));
+  binAlu.push(shroud.translate(0, 0.06, RZ + DR * 0.09));
   // fan: hub + six blades
   binChrome.push(cylAt(
-    new THREE.Vector3(0, 0.06, -1.30), new THREE.Vector3(0, 0.06, -1.40), 0.055, 0.045, 10));
+    new THREE.Vector3(0, 0.06, RZ + DR * 0.15), new THREE.Vector3(0, 0.06, RZ + DR * 0.05),
+    0.055, 0.045, 10));
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
-    binFrame.push(boxAt(0.16, 0.055, 0.012, Math.cos(a) * 0.11, 0.06 + Math.sin(a) * 0.11, -1.35, 0, 0, a));
+    binFrame.push(boxAt(0.16, 0.055, 0.012, Math.cos(a) * 0.11, 0.06 + Math.sin(a) * 0.11,
+      RZ + DR * 0.10, 0, 0, a));
   }
 
   // fuel cell + straps + filler (rear basket, in front of the radiator)
@@ -628,13 +717,15 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
     new THREE.Vector3(0.16, 0.14, -1.02),
     new THREE.Vector3(0.30, 0.24, -0.90),
     new THREE.Vector3(0.34, 0.26, -0.70),
-    new THREE.Vector3(0.26, 0.16, EZ + 0.30),
+    new THREE.Vector3(0.26, 0.16, EZ + DR * 0.30),
   ], 0.011, 14, 6));
+  // cooler line: block -> radiator, so both ends move with the layout (RZ is the core, DR is
+  // which side of it the block is on)
   binRubber.push(bentTube([
-    new THREE.Vector3(-0.18, 0.10, -1.02),
-    new THREE.Vector3(-0.32, 0.22, -1.00),
-    new THREE.Vector3(-0.30, 0.24, -1.20),
-    new THREE.Vector3(-0.22, 0.14, -1.38),
+    new THREE.Vector3(-0.18, 0.10, RZ + DR * 0.43),
+    new THREE.Vector3(-0.32, 0.22, RZ + DR * 0.45),
+    new THREE.Vector3(-0.30, 0.24, RZ + DR * 0.25),
+    new THREE.Vector3(-0.22, 0.14, RZ + DR * 0.07),
   ], 0.009, 12, 6));
   binRubber.push(bentTube([
     new THREE.Vector3(0.10, 0.02, 1.72),
@@ -1235,7 +1326,10 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
   triangles += triCount(geoAxle, 2);
   drawCalls += instanced.length;
 
-  const stats: ChassisStats = { nodes: nodes.size, edges: edges.length + bentRuns.length, triangles, drawCalls };
+  const stats: ChassisStats = {
+    nodes: nodes.size, edges: edges.length + bentRuns.length, triangles, drawCalls,
+    enginePlacement: PLACEMENT, engineZ: EZ, radiatorZ: RZ,
+  };
   // handy for probes: the live object is reachable from the scene graph
   group.userData.chassis = { update, stats, shocks, links, group };
 

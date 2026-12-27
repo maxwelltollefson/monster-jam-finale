@@ -1,0 +1,206 @@
+{
+  "body": {
+    "family": "wreckdeck",
+    "label": "Wreck Deck",
+    "body": "assets/models/trucks/bodies/wreckdeck/body.glb",
+    "baseSkin": "BM_Skin_2025CustomSkateBoard_TechDeckWreckDeck_B.color.dds",
+    "skinMats": [
+      "BM_Body_2025CustomSkateBoard",
+      "BM_Body_2025CustomSkateBoard_Extras"
+    ],
+    "bodySource": "2025CustomSkateBoard/BM_Body_2025CustomSkateBoard.cached.dts",
+    "lengthM": 5.18,
+    "tris": 40672,
+    "bytes": 1466932,
+    "note": "The 2025 Custom Skateboard - the Tech Deck Wreck Deck body (40 888 triangles, two atlases: the deck and its Extras trim, so the row carries a skinsByMaterial pair). One paint. The pack names no driver and the skin id is TechDeckWreckDeck, so the truck is called Wreck Deck and claims no driver. Compiled Torque shape with a blank shared base map, so the base livery is pinned here."
+  },
+  "report": {
+    "family": "wreckdeck",
+    "materials": [
+      {
+        "mat": "BM_Body_2025CustomSkateBoard",
+        "mode": "skin",
+        "base": "BM_Skin_2025CustomSkateBoard_TechDeckWreckDeck_B.color.dds"
+      },
+      {
+        "mat": "BM_Body_2025CustomSkateBoard_Extras",
+        "mode": "skin",
+        "base": "BM_Skin_2025CustomSkateBoard_TechDeckWreckDeck_Extras_B.color.dds"
+      },
+      {
+        "mat": "BM_Fiberglass",
+        "base": null
+      },
+      {
+        "mat": "BM_Lexan",
+        "mode": "glass"
+      }
+    ],
+    "notes": [
+      "BM_Body_2025CustomSkateBoard_TrucksPanels dropped: not body shell"
+    ],
+    "dts": {
+      "file": "BM_Body_2025CustomSkateBoard.cached.dts",
+      "objects": 11,
+      "tris": 40888,
+      "materials": [
+        "BM_Lexan",
+        "BM_Body_2025CustomSkateBoard_Extras",
+        "BM_Fiberglass",
+        "BM_Body_2025CustomSkateBoard"
+      ],
+      "decoder": "tools/dts_to_glb.py"
+    },
+    "meshes": 10,
+    "tris_raw": 40672,
+    "size_raw": [
+      1.9523,
+      4.5874,
+      1.2887
+    ],
+    "size_scaled": [
+      2.2046,
+      5.18,
+      1.4552
+    ],
+    "scale": 1.129187,
+    "tris": 40672,
+    "shell_pairs": [
+      {
+        "mesh": "BM_Body_2025CustomSkateBoard_RoofPanel",
+        "outer": "BM_Body_2025CustomSkateBoard",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.593,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          1.0,
+          0.0
+        ]
+      },
+      {
+        "mesh": "BM_Body_2025CustomSkateBoard_CabsideNamePanel_R",
+        "outer": "BM_Body_2025CustomSkateBoard",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.183,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          1.0,
+          0.0
+        ]
+      },
+      {
+        "mesh": "BM_Body_2025CustomSkateBoard_CabsideNamePanel_L",
+        "outer": "BM_Body_2025CustomSkateBoard",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.183,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          1.0,
+          0.0
+        ]
+      }
+    ],
+    "shell_setback": [
+      "BM_Body_2025CustomSkateBoard_RoofPanel/BM_Fiberglass",
+      "BM_Body_2025CustomSkateBoard_CabsideNamePanel_R/BM_Fiberglass",
+      "BM_Body_2025CustomSkateBoard_CabsideNamePanel_L/BM_Fiberglass"
+    ],
+    "shell_culled": [
+      "BM_Body_2025CustomSkateBoard",
+      "BM_Fiberglass"
+    ],
+    "images": [
+      {
+        "name": "BM_Skin_2025CustomSkateBoard_TechDeckWreckDeck_B.color.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "BM_Skin_2025CustomSkateBoard_TechDeckWreckDeck_Extras_B.color.d",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      }
+    ],
+    "glb": {
+      "tris": 40672,
+      "verts": 28606,
+      "materials": [
+        {
+          "name": "BM_Lexan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2025CustomSkateBoard_Extras",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Fiberglass",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2025CustomSkateBoard",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": true,
+          "hasNormalTex": false
+        }
+      ],
+      "images": [
+        {
+          "name": "BM_Skin_2025CustomSkateBoard_TechDeckWreckDeck_Extras_B.color",
+          "mime": "image/jpeg",
+          "bytes": 70677
+        },
+        {
+          "name": "BM_Skin_2025CustomSkateBoard_TechDeckWreckDeck_B.color",
+          "mime": "image/jpeg",
+          "bytes": 215276
+        }
+      ],
+      "bbox": {
+        "min": [
+          -1.1023,
+          -0.0,
+          -2.59
+        ],
+        "max": [
+          1.1023,
+          1.4552,
+          2.59
+        ]
+      },
+      "bytes": 1466932,
+      "binBytes": 1445380
+    },
+    "bytes": 1466932,
+    "blend": [],
+    "over_budget": {
+      "bytes": false,
+      "tris": false
+    }
+  }
+}

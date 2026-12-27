@@ -1,0 +1,390 @@
+{
+  "body": {
+    "family": "thor",
+    "label": "Thor",
+    "body": "assets/models/trucks/bodies/thor/body.glb",
+    "baseSkin": "BM_Body_2023CustomThor_B.color.dds",
+    "skinMats": [
+      "BM_Body_2023CustomThor"
+    ],
+    "bodySource": "2023CustomThor/BM_Body_2023CustomThor.cached.dts",
+    "lengthM": 5.18,
+    "tris": 59983,
+    "bytes": 1996780,
+    "note": "The 2023 Custom Thor - the hammer-and-cape truck (268 068 triangles, 14 objects: cape panels, wing panels, the Mjolnir hammer on its own material). One paint: Thor2023. Compiled Torque shape; the cape and hammer keep the maps baked into the GLB, only the painted shell takes the livery."
+  },
+  "report": {
+    "family": "thor",
+    "materials": [
+      {
+        "mat": "BM_BlackPlastic",
+        "base": null
+      },
+      {
+        "mat": "BM_Body_2023CustomThor",
+        "mode": "skin",
+        "base": "BM_Body_2023CustomThor_B.color.dds",
+        "normal": "BM_Body_2023CustomThor_N.normal.dds"
+      },
+      {
+        "mat": "BM_Body_2023CustomThor_Emissive",
+        "base": null
+      },
+      {
+        "mat": "BM_Body_2023CustomThor_Mjolnir",
+        "mode": "json",
+        "base": "BM_Body_2023CustomThor_Mjolnir_b.color.dds",
+        "normal": "BM_Body_2023CustomThor_Mjolnir_n.normal.dds"
+      },
+      {
+        "mat": "BM_Chrome",
+        "base": null
+      },
+      {
+        "mat": "BM_Fiberglass",
+        "base": null
+      },
+      {
+        "mat": "BM_LEDTube",
+        "base": null
+      },
+      {
+        "mat": "BM_Lexan",
+        "mode": "glass"
+      }
+    ],
+    "notes": [],
+    "dts": {
+      "file": "BM_Body_2023CustomThor.cached.dts",
+      "objects": 14,
+      "tris": 268068,
+      "materials": [
+        "BM_Lexan",
+        "BM_LEDTube",
+        "BM_BlackPlastic",
+        "BM_Body_2023CustomThor",
+        "BM_Fiberglass",
+        "BM_Body_2023CustomThor_Emissive",
+        "BM_Body_2023CustomThor_Mjolnir",
+        "BM_Chrome"
+      ],
+      "decoder": "tools/dts_to_glb.py"
+    },
+    "meshes": 14,
+    "tris_raw": 268068,
+    "size_raw": [
+      1.9958,
+      5.0808,
+      1.6507
+    ],
+    "size_scaled": [
+      2.0348,
+      5.18,
+      1.6829
+    ],
+    "scale": 1.019515,
+    "tris": 59983,
+    "shell_pairs": [
+      {
+        "mesh": "BM_Body_2023CustomThor_WingPanel_R",
+        "outer": "BM_Body_2023CustomThor",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.009,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.788,
+          0.212
+        ]
+      },
+      {
+        "mesh": "BM_Body_2023CustomThor_WingPanel_L",
+        "outer": "BM_Body_2023CustomThor",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.009,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.788,
+          0.212
+        ]
+      },
+      {
+        "mesh": "BM_Body_2023CustomThor_RoofPanel",
+        "outer": "BM_Body_2023CustomThor",
+        "inner": "BM_Fiberglass",
+        "area_m2": 3.083,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.863,
+          0.137
+        ]
+      },
+      {
+        "mesh": "BM_Body_2023CustomThor_RearPanel",
+        "outer": "BM_Body_2023CustomThor",
+        "inner": "BM_Fiberglass",
+        "area_m2": 2.292,
+        "covered": 1.0,
+        "normal_dot": -0.997,
+        "outward": [
+          0.792,
+          0.205
+        ]
+      },
+      {
+        "mesh": "BM_Body_2023CustomThor_LightHousing",
+        "outer": "BM_Body_2023CustomThor",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.061,
+        "covered": 1.0,
+        "normal_dot": -0.999,
+        "outward": [
+          0.769,
+          0.231
+        ]
+      },
+      {
+        "mesh": "BM_Body_2023CustomThor_HoodPanel",
+        "outer": "BM_Body_2023CustomThor",
+        "inner": "BM_Fiberglass",
+        "area_m2": 2.278,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.969,
+          0.031
+        ]
+      },
+      {
+        "mesh": "BM_Body_2023CustomThor_HoodButtons",
+        "outer": "BM_Chrome",
+        "inner": "BM_Fiberglass",
+        "area_m2": 0.14,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.969,
+          0.031
+        ]
+      },
+      {
+        "mesh": "BM_Body_2023CustomThor_CapePanel_R",
+        "outer": "BM_Body_2023CustomThor",
+        "inner": "BM_Fiberglass",
+        "area_m2": 2.0,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.913,
+          0.087
+        ]
+      },
+      {
+        "mesh": "BM_Body_2023CustomThor_CapePanel_L",
+        "outer": "BM_Body_2023CustomThor",
+        "inner": "BM_Fiberglass",
+        "area_m2": 1.863,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.907,
+          0.087
+        ]
+      },
+      {
+        "mesh": "BM_Body_2023CustomThor_BodysidePanel_R",
+        "outer": "BM_Body_2023CustomThor",
+        "inner": "BM_Fiberglass",
+        "area_m2": 2.136,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.961,
+          0.039
+        ]
+      },
+      {
+        "mesh": "BM_Body_2023CustomThor_BodysidePanel_L",
+        "outer": "BM_Body_2023CustomThor",
+        "inner": "BM_Fiberglass",
+        "area_m2": 2.136,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.961,
+          0.039
+        ]
+      }
+    ],
+    "shell_setback": [
+      "BM_Body_2023CustomThor_WingPanel_R/BM_Fiberglass",
+      "BM_Body_2023CustomThor_WingPanel_L/BM_Fiberglass",
+      "BM_Body_2023CustomThor_RoofPanel/BM_Fiberglass",
+      "BM_Body_2023CustomThor_RearPanel/BM_Fiberglass",
+      "BM_Body_2023CustomThor_LightHousing/BM_Fiberglass",
+      "BM_Body_2023CustomThor_HoodPanel/BM_Fiberglass",
+      "BM_Body_2023CustomThor_HoodButtons/BM_Fiberglass",
+      "BM_Body_2023CustomThor_CapePanel_R/BM_Fiberglass",
+      "BM_Body_2023CustomThor_CapePanel_L/BM_Fiberglass",
+      "BM_Body_2023CustomThor_BodysidePanel_R/BM_Fiberglass",
+      "BM_Body_2023CustomThor_BodysidePanel_L/BM_Fiberglass"
+    ],
+    "shell_culled": [
+      "BM_Body_2023CustomThor",
+      "BM_Chrome",
+      "BM_Fiberglass"
+    ],
+    "images": [
+      {
+        "name": "BM_Body_2023CustomThor_B.color.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "BM_Body_2023CustomThor_Mjolnir_b.color.dds",
+        "src": [
+          2048,
+          2048
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "BM_Body_2023CustomThor_Mjolnir_n.normal.dds",
+        "src": [
+          2048,
+          2048
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "BM_Body_2023CustomThor_N.normal.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      }
+    ],
+    "glb": {
+      "tris": 59983,
+      "verts": 34682,
+      "materials": [
+        {
+          "name": "BM_Lexan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_LEDTube",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_BlackPlastic",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2023CustomThor",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Fiberglass",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2023CustomThor_Emissive",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2023CustomThor_Mjolnir",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Chrome",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        }
+      ],
+      "images": [
+        {
+          "name": "BM_Body_2023CustomThor_N.normal",
+          "mime": "image/jpeg",
+          "bytes": 35087
+        },
+        {
+          "name": "BM_Body_2023CustomThor_B.color",
+          "mime": "image/jpeg",
+          "bytes": 108730
+        },
+        {
+          "name": "BM_Body_2023CustomThor_Mjolnir_n.normal",
+          "mime": "image/jpeg",
+          "bytes": 182581
+        },
+        {
+          "name": "BM_Body_2023CustomThor_Mjolnir_b.color",
+          "mime": "image/jpeg",
+          "bytes": 174460
+        }
+      ],
+      "bbox": {
+        "min": [
+          -1.0177,
+          -0.001,
+          -2.59
+        ],
+        "max": [
+          1.0176,
+          1.6829,
+          2.59
+        ]
+      },
+      "bytes": 1996780,
+      "binBytes": 1970612
+    },
+    "bytes": 1996780,
+    "blend": [],
+    "over_budget": {
+      "bytes": false,
+      "tris": false
+    }
+  }
+}

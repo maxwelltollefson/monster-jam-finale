@@ -1,0 +1,277 @@
+{
+  "body": {
+    "family": "shellshocked",
+    "label": "Shell Shocked",
+    "body": "assets/models/trucks/bodies/shellshocked/body.glb",
+    "baseSkin": "BM_Skin_2025CustomTurtle_ShellShocked_B.color.dds",
+    "skinMats": [
+      "BM_Body_2025CustomTurtle"
+    ],
+    "bodySource": "2025CustomTurtle/BM_Body_2025CustomTurtle.cached.dts",
+    "lengthM": 5.18,
+    "tris": 59989,
+    "bytes": 2454136,
+    "note": "The 2025 Custom Turtle - Shell Shocked's armoured turtle (365 632 triangles over 11 objects: cab side panels, body side panels, hood, lenses, lights). One paint (ShellShockedDebut). Compiled Torque shape; the chassis support bar the shape carries is dropped in dropParts so it cannot move the body anchor."
+  },
+  "report": {
+    "family": "shellshocked",
+    "materials": [
+      {
+        "mat": "BM_Body_2025CustomTurtle",
+        "mode": "skin",
+        "normal_mode": "name",
+        "base": "BM_Skin_2025CustomTurtle_ShellShocked_B.color.dds",
+        "normal": "BM_Body_2025CustomTurtle_N.normal.dds"
+      },
+      {
+        "mat": "BM_Body_2025CustomTurtle_Lens_L",
+        "mode": "json",
+        "base": "BM_Skin_2025CustomTurtle_ShellShocked_B.color.dds"
+      },
+      {
+        "mat": "BM_Body_2025CustomTurtle_Lens_R",
+        "mode": "json",
+        "base": "BM_Skin_2025CustomTurtle_ShellShocked_B.color.dds"
+      },
+      {
+        "mat": "BM_Body_2025CustomTurtle_Light_L",
+        "mode": "json",
+        "base": "BM_Skin_2025CustomTurtle_ShellShocked_B.color.dds"
+      },
+      {
+        "mat": "BM_Body_2025CustomTurtle_Light_R",
+        "mode": "json",
+        "base": "BM_Skin_2025CustomTurtle_ShellShocked_B.color.dds"
+      },
+      {
+        "mat": "BM_Chassis_CRD3",
+        "base": null
+      },
+      {
+        "mat": "BM_Fiberglass",
+        "base": null
+      },
+      {
+        "mat": "BM_Lexan",
+        "mode": "glass"
+      }
+    ],
+    "notes": [
+      "CRD3_Chassis_2025CustomTurtleSupportBar dropped: not body shell"
+    ],
+    "dts": {
+      "file": "BM_Body_2025CustomTurtle.cached.dts",
+      "objects": 11,
+      "tris": 365632,
+      "materials": [
+        "BM_Chassis_CRD3",
+        "BM_Lexan",
+        "BM_Body_2025CustomTurtle",
+        "BM_Body_2025CustomTurtle_Light_R",
+        "BM_Body_2025CustomTurtle_Light_L",
+        "BM_Body_2025CustomTurtle_Lens_R",
+        "BM_Body_2025CustomTurtle_Lens_L",
+        "BM_Fiberglass"
+      ],
+      "decoder": "tools/dts_to_glb.py"
+    },
+    "meshes": 10,
+    "tris_raw": 365312,
+    "size_raw": [
+      2.1055,
+      4.6868,
+      1.8367
+    ],
+    "size_scaled": [
+      2.3271,
+      5.18,
+      2.03
+    ],
+    "scale": 1.105234,
+    "tris": 59989,
+    "shell_pairs": [
+      {
+        "mesh": "BM_Body_2025CustomTurtle_HoodPanel",
+        "outer": "BM_Body_2025CustomTurtle",
+        "inner": "BM_Fiberglass",
+        "area_m2": 3.279,
+        "covered": 1.0,
+        "normal_dot": -0.998,
+        "outward": [
+          0.885,
+          0.115
+        ]
+      },
+      {
+        "mesh": "BM_Body_2025CustomTurtle_CabsidePanel_R",
+        "outer": "BM_Body_2025CustomTurtle",
+        "inner": "BM_Fiberglass",
+        "area_m2": 3.122,
+        "covered": 1.0,
+        "normal_dot": -0.993,
+        "outward": [
+          0.93,
+          0.07
+        ]
+      },
+      {
+        "mesh": "BM_Body_2025CustomTurtle_CabsidePanel_L",
+        "outer": "BM_Body_2025CustomTurtle",
+        "inner": "BM_Fiberglass",
+        "area_m2": 3.122,
+        "covered": 1.0,
+        "normal_dot": -0.935,
+        "outward": [
+          0.93,
+          0.07
+        ]
+      },
+      {
+        "mesh": "BM_Body_2025CustomTurtle_BodysidePanel_R",
+        "outer": "BM_Body_2025CustomTurtle",
+        "inner": "BM_Fiberglass",
+        "area_m2": 7.058,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.958,
+          0.042
+        ]
+      },
+      {
+        "mesh": "BM_Body_2025CustomTurtle_BodysidePanel_L",
+        "outer": "BM_Body_2025CustomTurtle",
+        "inner": "BM_Fiberglass",
+        "area_m2": 7.058,
+        "covered": 1.0,
+        "normal_dot": -1.0,
+        "outward": [
+          0.958,
+          0.042
+        ]
+      }
+    ],
+    "shell_setback": [
+      "BM_Body_2025CustomTurtle_HoodPanel/BM_Fiberglass",
+      "BM_Body_2025CustomTurtle_CabsidePanel_R/BM_Fiberglass",
+      "BM_Body_2025CustomTurtle_CabsidePanel_L/BM_Fiberglass",
+      "BM_Body_2025CustomTurtle_BodysidePanel_R/BM_Fiberglass",
+      "BM_Body_2025CustomTurtle_BodysidePanel_L/BM_Fiberglass"
+    ],
+    "shell_culled": [
+      "BM_Body_2025CustomTurtle",
+      "BM_Fiberglass"
+    ],
+    "images": [
+      {
+        "name": "BM_Body_2025CustomTurtle_N.normal.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      },
+      {
+        "name": "BM_Skin_2025CustomTurtle_ShellShocked_B.color.dds",
+        "src": [
+          4096,
+          4096
+        ],
+        "out": [
+          1024,
+          1024
+        ]
+      }
+    ],
+    "glb": {
+      "tris": 59989,
+      "verts": 55801,
+      "materials": [
+        {
+          "name": "BM_Lexan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2025CustomTurtle",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": true,
+          "hasNormalTex": true
+        },
+        {
+          "name": "BM_Body_2025CustomTurtle_Light_R",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2025CustomTurtle_Light_L",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2025CustomTurtle_Lens_R",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Body_2025CustomTurtle_Lens_L",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": true,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Fiberglass",
+          "alphaMode": "OPAQUE",
+          "doubleSided": false,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        }
+      ],
+      "images": [
+        {
+          "name": "BM_Body_2025CustomTurtle_N.normal",
+          "mime": "image/jpeg",
+          "bytes": 79526
+        },
+        {
+          "name": "BM_Skin_2025CustomTurtle_ShellShocked_B.color",
+          "mime": "image/jpeg",
+          "bytes": 212872
+        }
+      ],
+      "bbox": {
+        "min": [
+          -1.1636,
+          -0.0,
+          -2.5899
+        ],
+        "max": [
+          1.1636,
+          2.0306,
+          2.5899
+        ]
+      },
+      "bytes": 2454136,
+      "binBytes": 2437972
+    },
+    "bytes": 2454136,
+    "blend": [],
+    "over_budget": {
+      "bytes": false,
+      "tris": false
+    }
+  }
+}

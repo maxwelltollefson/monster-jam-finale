@@ -4,7 +4,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { LAYER_MOVING, PhysicsCtx } from './physics';
 import { Materials } from './assets';
 import { tryHeroBody } from './heroModel';
-import { buildChassisDetail } from './chassisDetail';
+import { buildChassisDetail, type EnginePlacement } from './chassisDetail';
+import { selectedEnginePlacement } from './trucks';
 import type { TruckDamageHooks, DamageInput } from './damage';
 import { shiftAdoptGear, shiftGear, shiftIsManual, shiftNoteShifting, shiftNoteSpeed } from './shift';
 
@@ -762,6 +763,14 @@ export interface TruckTuning {
   finalDrive: number;
   cgOffset: number;
   /**
+   * LONGITUDINAL CG THE ENGINE LAYOUT ADDS, m — NOT a slider and not player-visible: it is written
+   * at build time from the truck's own `enginePlacement` (0 for a mid engine, +0.1731 for a
+   * front one, see the FRONT-ENGINE WEIGHT SPLIT block). Everything that splits the static weight
+   * reads `cgZ + cgBiasZ` through effectiveCgZ(), so the springs, the charges, the critical
+   * damping and the reported corner loads all follow the layout the way they follow the slider.
+   */
+  cgBiasZ?: number;
+  /**
    * LONGITUDINAL CG, m in body space (+ = forward, - = toward the tail). This is what splits the
    * static weight between the axles: front share = 0.5 + cgZ / wheelbase. It is the mid-engine
    * key — the blown 540 sits at 68 % of the wheelbase, so the stock truck is 47.7 / 52.3.
@@ -867,6 +876,7 @@ export const DEFAULT_TUNING: TruckTuning = {
   finalDrive: TRUCK.diffRatio,                   // 21.82
   cgOffset: -0.28,                               // 1.271 m CG height, 1.06 g static rollover threshold
   cgZ: -0.07,                                    // 47.7 % front / 52.3 % rear (inventory: -0.066)
+  cgBiasZ: 0,                                    // + 0.173 when the truck is a FRONT-engine one
   // 4-link bars: 0 deg = the 0 %-anti-squat model every air number in this repo was measured on.
   // The sim's own layout (axle centre 0.838 m up to the frame cradle at 1.393 m over the 1.524 m
   // half-wheelbase) implies 0.555 / 1.524 = 0.364 -> 20 deg, worth AS = tan(20) x L / h_cg = 87 %.
@@ -914,6 +924,10 @@ export interface TuningLimit {
 }
 
 const TUNING_LIMITS: Record<keyof TruckTuning, TuningLimit> = {
+  // Not a slider: the engine layout's CG bias (src/truck.ts FRONT-ENGINE WEIGHT SPLIT). It lives
+  // in this table so sanitizeTuning() clamps it like every other number, and it is kept OUT of
+  // tuning.ts's TUNING_GROUPS so no control is ever rendered for it.
+  cgBiasZ: { min: -0.5, max: 0.5, step: 0.01, unit: 'm', label: 'Engine layout CG bias' },
   springRateFront: { min: 5, max: 60, step: 0.1, unit: 'kN/m', label: 'Spring rate at ride — front' },
   springRateRear: { min: 5, max: 60, step: 0.1, unit: 'kN/m', label: 'Spring rate at ride — rear' },
   damping: { min: 0.15, max: 0.9, step: 0.01, unit: 'ratio', label: 'Damping (base)' },
@@ -1394,21 +1408,66 @@ const SUSP_RIDE_BOX_COM_Y = 0.1579;
 // two layouts straddle 50/50, which is what a 5.4 t truck with a 450 kg engine moves by.
 //
 // The CG HEIGHT does not move: every component that moved went horizontally, inside the same frame
-// band, so `cgOffset` stays -0.28 (CG 1.271 m above the dirt). What DOES move is the pitch/yaw
+// band, so `cgOffset` stays -0.28 (CG 1.271 m above the dirt). What does move is the pitch/yaw
 // inertia, because the reference point it is measured about moves (see referenceInverseInertia).
+//
+// ══════════════ THE FRONT-ENGINE WEIGHT SPLIT (chassisDetail's `enginePlacement: 'front'`) ══════
+//
+// The Willman pack builds TWO of the roster's trucks with the engine in the nose (Hot Wheels on
+// the 2002 F-250, Monster Patrol on the 1993 Silverado: "front engine in the pack"), and the kit
+// now draws that layout — a cosmetic move would be a lie, because the engine is 450 kg at the
+// wrong end of the truck. The SAME component inventory, re-run with every part where the front
+// layout actually puts it:
+//
+//   item                                   kg    mid z (m)   front z (m)
+//   blown 540 (blown big block, headers)   450     -0.56        +1.08     chassisDetail EZ
+//   Powerglide 2-speed + converter         95     -0.05        +0.57     EZ - 0.51 (behind it)
+//   transfer case + yokes                  60     +0.14        +0.14     unchanged: in the belly
+//   fuel cell + 50 L of methanol           80     -1.16        -1.16     unchanged: in the bed
+//   radiator + coolant + fan + shroud      45     -1.45        +1.78     RADIATOR_Z_FRONT
+//   battery + cables                       30     +0.56        +0.56     unchanged
+//   driver + seat + belts                 110     +0.30        +0.30     unchanged: behind the motor
+//   axles + 4 wheels                     1940     z = +-1.524, symmetric -> biases nothing
+//   tube frame + cage + shell + plumbing 2633     evenly at 50 % -> biases nothing
+//   -------------------------------------------------------------------------------------------------
+//   moment about mid-wheelbase  mid:   -252.0 - 4.75 + 8.40 - 92.80 - 65.25 + 16.80 + 33.00 = -356.60
+//                               front: +486.0 + 54.15 + 8.40 - 92.80 + 80.10 + 16.80 + 33.00 = +585.65
+//   CG  mid:   -356.60 / 5443 = -0.0655 m -> 47.85 % front / 52.15 % rear  (the slider's -0.07 = 47.70)
+//       front: +585.65 / 5443 = +0.1076 m -> 53.53 % front / 46.47 % rear
+//   THE MOVE IS +0.1731 m OF CG, i.e. +5.68 POINTS OF STATIC WEIGHT onto the front axle.
+//
+// So the front-engine truck is NOT the mid truck with its engine drawn somewhere else: its corner
+// loads, spring rates, gas charges and critical damping all follow the split, through the same
+// DERIVED path the mid engine's split uses (k_ride is linear in the corner load, the research's
+// own rule). With the slider at stock the front truck runs 53.4 % front (14.25 kN a front corner,
+// 12.45 kN a rear against 12.74 / 13.96) — and the player's `cgZ` slider still works on top of it,
+// as an offset, exactly as before.
 
 /**
  * FRONT AXLE'S SHARE of the static weight, from the longitudinal CG: take moments about the rear
  * contact patch, F_front x wheelbase = W x (halfBase + cgZ). Rearward CG (cgZ < 0) -> less front.
  */
+export const FRONT_ENGINE_CG_BIAS = 0.1731;
+
 export function axleShareFront(cgZ: number): number {
   const z = Number.isFinite(cgZ) ? Math.max(-0.9 * SUSP_HALF_BASE, Math.min(0.9 * SUSP_HALF_BASE, cgZ)) : 0;
   return 0.5 + z / (2 * SUSP_HALF_BASE);
 }
 
+/**
+ * THE LONGITUDINAL CG THAT ACTUALLY SPLITS THE TRUCK: the player's `cgZ` slider plus the bias the
+ * engine layout adds (0 for the mid engine, +0.1731 for the front one). One reader for the whole
+ * file, so the springs, the charges, the critical damping and the reported corner loads cannot
+ * disagree about where the weight is.
+ */
+export function effectiveCgZ(t: TruckTuning): number {
+  const bias = typeof t.cgBiasZ === 'number' && Number.isFinite(t.cgBiasZ) ? t.cgBiasZ : 0;
+  return (Number.isFinite(t.cgZ) ? t.cgZ : 0) + bias;
+}
+
 /** Static corner load (N) on ONE corner of an axle. `front` picks the axle, `t` the mass scale. */
 export function staticCornerLoad(front: boolean, t: TruckTuning): number {
-  const f = axleShareFront(t.cgZ);
+  const f = axleShareFront(effectiveCgZ(t));
   const scale = Number.isFinite(t.massScale) && t.massScale > 0 ? t.massScale : 1;
   return SUSP_TOTAL_LOAD * scale * (front ? f : 1 - f) * 0.5;
 }
@@ -2169,6 +2228,10 @@ export function suspensionModel(t?: TruckTuning): {
   // ---- the weight distribution the mid-engine layout puts on the springs ----
   /** Longitudinal CG, m in body space (+ forward) — the `cgZ` tuning key. */
   cgZ: number;
+  /** The engine layout's bias on that CG (0 mid, +0.1731 front) — see effectiveCgZ(). */
+  cgBiasZ: number;
+  /** `cgZ + cgBiasZ`: the number that actually splits the static weight. */
+  cgZEffective: number;
   /** CG height above the DIRT at the design ride height, m (body origin 1.39 m - cgOffset). */
   cgHeightM: number;
   /** Front / rear static weight share, 0..1 (0.477 / 0.523 stock). */
@@ -2263,7 +2326,7 @@ export function suspensionModel(t?: TruckTuning): {
   const fr = report(true);
   const rr = report(false);
   const track = TRUCK.track;
-  const splitFront = axleShareFront(tt.cgZ);
+  const splitFront = axleShareFront(effectiveCgZ(tt));
   return {
     tuning: tt,
     front: fr, rear: rr,
@@ -2277,6 +2340,8 @@ export function suspensionModel(t?: TruckTuning): {
     swayFrontNm: swayDiffFromKnmRad(tt.antiRollFront), swayRearNm: swayDiffFromKnmRad(tt.antiRollRear),
     swayFrontKnmRad: tt.antiRollFront, swayRearKnmRad: tt.antiRollRear,
     cgZ: tt.cgZ,
+    cgBiasZ: tt.cgBiasZ ?? 0,
+    cgZEffective: effectiveCgZ(tt),
     cgHeightM: TRUCK.originHeight + SUSP_RIDE_BOX_COM_Y + tt.cgOffset,   // 1.268 m designed
     splitFront, splitRear: 1 - splitFront,
     frontCornerLoadN: staticCornerLoad(true, tt), rearCornerLoadN: staticCornerLoad(false, tt),
@@ -2714,6 +2779,13 @@ export interface TruckBuildOptions {
    * first steps. Default: the flat top of the central platform.
    */
   spawn?: TruckSpawn;
+  /**
+   * Engine layout. Default: the SELECTED truck's own (src/trucks.ts `selectedEnginePlacement()`
+   * — the Willman-pack trucks are front-engined, everything else is the mid-engine kit), so the
+   * truck on the track is always the truck the garage is showing. Pass it explicitly only to
+   * override that (a probe, an A/B).
+   */
+  enginePlacement?: EnginePlacement;
 }
 
 /**
@@ -2736,6 +2808,16 @@ export function createTruck(
   // from TRUCK, so the truck always starts out running exactly what getTuning() reports and
   // DEFAULT_TUNING (or no 4th argument at all) reproduces the stock truck.
   let tuning: TruckTuning = sanitizeTuning(inputTuning ?? {});
+  // ---------- engine layout ----------
+  // The truck's own catalog row decides which layout is BUILT (chassisDetail) and it also carries
+  // its own weight with it (cgBiasZ — the FRONT_ENGINE_CG_BIAS block): the front-engine trucks are
+  // the Willman-pack ones, and a front engine that weighed what a mid engine weighs would be a
+  // paint job. `opts.enginePlacement` overrides the catalog (a probe or an A/B only).
+  const enginePlacement: EnginePlacement =
+    opts?.enginePlacement === 'front' || opts?.enginePlacement === 'mid'
+      ? opts.enginePlacement
+      : selectedEnginePlacement();
+  tuning = { ...tuning, cgBiasZ: enginePlacement === 'front' ? FRONT_ENGINE_CG_BIAS : 0 };
   const O = TRUCK.originHeight;
   const R = TRUCK.wheelRadius;
   const halfTrack = TRUCK.track / 2;
@@ -4561,6 +4643,9 @@ export function createTruck(
           if (typeof v === 'number' && Number.isFinite(v)) merged[key] = v;
         }
       }
+      // The engine layout's CG bias belongs to the truck, not to the caller: re-assert it after
+      // the merge so a tuning saved on a front-engine truck cannot put its CG onto a mid one.
+      merged.cgBiasZ = enginePlacement === 'front' ? FRONT_ENGINE_CG_BIAS : 0;
       const t = sanitizeTuning(merged);
       tuning = t;
 
@@ -5362,6 +5447,10 @@ export function createTruck(
     suspMinFront: axleFrontGeom.suspMin, suspMaxFront: axleFrontGeom.suspMax,
     suspMinRear: axleRearGeom.suspMin, suspMaxRear: axleRearGeom.suspMax,
     rideLen: TRUCK.suspRide,
+    // the layout the truck's catalog row asks for: the blown big block in the nose with the
+    // gearbox behind it and the cooling pack in the grille (front), or behind the cab with the
+    // gearbox in front of it and the radiator in the rear basket (mid, the authored default)
+    enginePlacement,
   });
   root.add(chassisDetail.group);
   /** Live suspension lengths handed to the detail each frame (reused, no allocation). */
