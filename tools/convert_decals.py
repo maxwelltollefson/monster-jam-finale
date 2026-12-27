@@ -118,9 +118,40 @@ MISSING_BASE_SUBSTITUTE = {
     "BaseDirt_MonsterJam_B_ColorC.jpg": "BaseDirt_MonsterJam_B_ColorA.jpg",
 }
 
-# Paint / chalk / branding / water are the "paint" family: they must read on top of the dirt
-# marks, so they land in atlas 0 and carry the higher render priorities.
-PAINT_MATS = ("BM_Paint_", "BM_Chalk_", "BM_MonsterJamLogo", "BM_Water_")
+# Paint / chalk / branding / water / star stamps are the "paint" family: they must read on top of
+# the dirt marks, so they land in atlas 0 (renderOrder 2) and draw after atlas 1.
+#
+# `BM_Star` was the known ordering bug: World Finals 25 names its star stamps `BM_StarPaint` and
+# Allegiant's is `BM_StarPaint` too, while World Finals 24 calls the same stamps `BM_Star_WF`.
+# None of them started with one of the four original prefixes, so every star stamp landed in the
+# under-layer and drew BENEATH the paint swaths it is supposed to sit on top of. `Paint_` /
+# `chaulk2` / `ChaulkLine` were wrong the same way on the legacy levels (a chalk line that draws
+# under the dirt marks), and Hampton's painted ramp decks (`HamptonRamp1..4`) too.
+PAINT_MATS = ("BM_Paint_", "BM_Chalk_", "BM_MonsterJamLogo", "BM_Water_", "BM_Star",
+              "Paint_", "Chalk", "Chaulk", "chalk", "chaulk", "HamptonRamp")
+# ...and the under-layer is the grunge family: tyre marks, dirt wear, dirt road beds, the
+# invisible road collider. Everything unmatched is treated as PAINT (the upper layer), because a
+# material this converter has never seen is far more likely to be a marking than a tyre mark,
+# and drawing a marking under the grunge is exactly the failure this ordering exists to avoid.
+DIRT_MATS = ("BM_Dirt", "BM_MTtreads", "BM_TireTreads", "BM_FaceWear", "BM_LinedRockyDirt",
+             "BM_DirtTop", "BM_DirtSideFade", "Utah_dirt", "dirtroad", "AsphaltRoad",
+             "road_invisible")
+
+# Base-game materials a level references that NO archive in the set defines (BeamNG ships the
+# material datablock, not the level). Verified by scanning every zip in Downloads for a
+# definition: ChaulkLine, Grid512_Green_Mat and DefaultDecalRoadMaterial appear only as the
+# `material` value of a DecalRoad and are defined in no `.materials.json` / `.cs` anywhere.
+# Where the ART for one of them does exist in the level's own tree it is borrowed instead of
+# dropping the spline: Royal Farms 2015 (49 splines) and World Finals 18 Racing (22, up to 82 m
+# long) both lose their chalk lines otherwise, and both levels ship `chalk_marking_d.dds` - the
+# very map the same levels' `chaulk2` uses at alpha 0.686.
+MISSING_MAT_SUBSTITUTE = {
+    "ChaulkLine": {
+        "base": "chalk_marking_d.dds", "factor": [1.0, 1.0, 1.0], "opacityFactor": 0.686,
+        "note": "ChaulkLine is a base-game material (no definition in any archive) -> "
+                "chalk_marking_d.dds from this level at alpha 0.686",
+    },
+}
 
 # Where a map's basename may live. The material json paths are authoritative; this is only the
 # fallback search for when the referenced file is missing and its sibling is shipped elsewhere.
@@ -413,12 +444,24 @@ def read_materials(z):
     for name, m in doc.items():
         st = (m.get("Stages") or [{}])[0]
         factor = st.get("baseColorFactor") or st.get("diffuseColor") or [1, 1, 1, 1]
+        # The 4th component of baseColorFactor/diffuseColor IS the material's opacity, exactly as
+        # it is in a legacy Torque script. Reading only the RGB left Hampton 2010's
+        # BM_Dirt_SplatterB (27 splines) and BM_Paint_Side_ColorC drawn at alpha 1.0 when the
+        # level asks for 0.0588 - a 17x-too-opaque dirt patch instead of a faint smudge. An
+        # explicit `opacityFactor` still wins; a 4th component ABOVE 1 (BM_MonsterJamLogo /
+        # BM_StarPaint ship 1.1765 = "more opaque than opaque") cannot make a ribbon opaque twice,
+        # so it is left alone.
+        op = st.get("opacityFactor")
+        fv = [float(x) for x in factor]
+        if op is None and len(fv) >= 4 and 0.0 <= fv[3] < 0.999:
+            op = fv[3]
         out[name] = {
             "base": st.get("baseColorMap") or st.get("colorMap") or None,
             "opacity": st.get("opacityMap") or None,
             "factor": [float(x) for x in factor[:3]],
-            "opacityFactor": float(st.get("opacityFactor") or 1.0),
+            "opacityFactor": float(1.0 if op is None else op),
             "alphaRef": m.get("alphaRef"),
+            "note": m.get("note"),
         }
     return out
 
@@ -478,8 +521,50 @@ def cs_materials(text):
     return out
 
 
+def borrow_mask(mask_basename):
+    """A mask no archive ships, borrowed from an already-imported track's tile.
+
+    `convert_decals` writes one reference PNG per tile to
+    `public/assets/tracks/<id>/tex/tiles/<tile>.png` with the material's opacity mask in the ALPHA
+    channel, and each track's decals.json names the mask file that tile was built from. So a
+    mask the current level's archive does not ship can be recovered from a track that does ship
+    it - the art is the same across Monster Jam levels: World Finals 24's `BM_Dirt_Red` points at
+    `DirtyDirt1_o.data.png`, which is in NO archive here, while the colour map it masks
+    (`BaseDirt_MonsterJam_B_Blue.png`) belongs to the BaseDirt family every Minneapolis /
+    Birmingham / Hampton tile masks with `BaseDirt_O.data.png`. Without this those 14 splines draw
+    as a hard-edged opaque slab.
+    Returns (png path, "<track id>:<tile>") or None.
+    """
+    base = mask_basename.lower()
+    for d in sorted(os.listdir(TRACKS_DIR)) if os.path.isdir(TRACKS_DIR) else []:
+        j = os.path.join(TRACKS_DIR, d, "decals.json")
+        if not os.path.isfile(j):
+            continue
+        try:
+            doc = json.load(open(j, "r", encoding="utf-8"))
+        except Exception:                                           # noqa: BLE001
+            continue
+        for t in doc.get("tiles", []):
+            if (t.get("mask") or "").lower() == base:
+                p = os.path.join(TRACKS_DIR, d, "tex", "tiles", str(t.get("name")) + ".png")
+                if os.path.isfile(p):
+                    return p, "%s:%s" % (d, t.get("name"))
+    return None
+
+
+#: Opacity maps the level asks for that no archive in the set ships, mapped to the mask FILE of the
+#: same art family that other levels do ship (see borrow_mask).
+MISSING_OPACITY_SUBSTITUTE = {
+    "DirtyDirt1_o.data.png": "BaseDirt_O.data.png",
+}
+
+
 def family_of(name):
-    return "paint" if name.startswith(PAINT_MATS) else "dirt"
+    if name.startswith(PAINT_MATS):
+        return "paint"
+    if name.startswith(DIRT_MATS):
+        return "dirt"
+    return "paint"                  # an unknown material draws on top of the grunge, never under it
 
 
 def read_roads(props):
@@ -545,13 +630,23 @@ def build_groups(roads, mats, lv):
         if m["opacity"]:
             opac = lv.find(os.path.basename(m["opacity"]))
             if opac is None:
-                note = note or f"{os.path.basename(m['opacity'])} is not in the archive -> opaque"
+                # the mask ships in no archive - borrow the same-family mask from an already
+                # imported track's tile (MISSING_OPACITY_SUBSTITUTE) rather than drawing opaque
+                sub_name = MISSING_OPACITY_SUBSTITUTE.get(os.path.basename(m["opacity"]))
+                hit = borrow_mask(sub_name) if sub_name else None
+                if hit:
+                    opac = "@tile:" + hit[0]
+                    note = (note + "; " if note else "") + \
+                           "%s is in no archive -> mask borrowed from %s (%s)" % (
+                               os.path.basename(m["opacity"]), hit[1], sub_name)
+                else:
+                    note = note or f"{os.path.basename(m['opacity'])} is not in the archive -> opaque"
             else:
                 opac = opac.lstrip("/")
         key = (base, opac, family_of(name))
-        g = groups.setdefault(key, {"mats": {}, "note": None})
+        g = groups.setdefault(key, {"mats": {}, "note": m.get("note")})
         if g["note"] is None:
-            g["note"] = note
+            g["note"] = note or m.get("note")
         g["mats"][name] = cnt
 
     def order(item):
@@ -562,10 +657,59 @@ def build_groups(roads, mats, lv):
     return sorted(groups.items(), key=order)
 
 
+#: A variant whose baseColorFactor needs a tint ratio further than this from the tile's baked
+#: default gets its OWN tile instead. The runtime tint is a single linear-light multiplier on an
+#: 8-bit tile, so it can only stretch so far: World Finals 24 bakes BM_Dirt_Face_alt (a red
+#: 0.59,0.009,0.009) and then tints BM_Dirt_Face (blue 0.030,0.248,0.495) by
+#: [0.012, 50.8, 64.0] - the blue channel blew through the 64x safety cap, so the blue dirt face
+#: painted ~8x too dark in sRGB, and the same for BM_Dirt_Face_Black and Paint_Dirt_Side. Baking
+#: that variant its own tile makes the colour exact at the cost of one more slot.
+TINT_SPLIT = 3.0
+
+
+def split_extreme_tints(groups, mats):
+    """Give every variant whose factor is >TINT_SPLIT away from its tile's default its own tile."""
+    out, moved = [], 0
+    for key, g in groups:
+        base, opac, fam = key
+        if base == "?" or len(g["mats"]) < 2:
+            out.append((key, g))
+            continue
+        default = max(g["mats"].items(), key=lambda kv: (kv[1], kv[0]))[0]
+        fd = mats[default]["factor"]
+        stay, extra = {}, []
+        for m, cnt in g["mats"].items():
+            fv = mats[m]["factor"]
+            ratio = 1.0
+            for c in range(3):
+                hi, lo = max(fv[c], fd[c]), min(fv[c], fd[c])
+                if hi > 1e-6:
+                    ratio = max(ratio, hi / max(lo, 1e-6) if lo > 0.002 else hi / 0.002)
+            if ratio > TINT_SPLIT:
+                extra.append((m, cnt))
+            else:
+                stay[m] = cnt
+        if not extra:                       # nothing to split: keep the group exactly as it was
+            out.append((key, g))
+            continue
+        if stay:                            # the mild variants keep sharing the baked tile
+            out.append((key, {"mats": stay, "note": g.get("note")}))
+        for m, cnt in extra:                # ...and each extreme one gets a tile of its own
+            out.append(((base, opac, fam) + (m,),
+                        {"mats": {m: cnt},
+                         "note": (g.get("note") or "") +
+                                 ("; " if g.get("note") else "") +
+                                 "own tile: tint ratio from %s exceeds %.0fx" % (default, TINT_SPLIT)}))
+            moved += 1
+    out.sort(key=lambda item: (0 if item[0][2] == "paint" else 1,
+                               max(item[1]["mats"].items(), key=lambda kv: (kv[1], kv[0]))[0]))
+    return out
+
+
 def compose_tile(lv, key, default_mat, factor, tile_px=None):
     """One RGBA tile: base * baseColorFactor (multiplied in gamma/sRGB space, see below)
     with the opacity mask as alpha. Returns (tile, mean_base_rgb)."""
-    base_path, opac_path, _fam = key
+    base_path, opac_path, _fam = key[:3]
     m = lv.mats[default_mat]
     tile_px = tile_px or ATLAS["tile"]
     content = tile_px - 2 * ATLAS["pad"]
@@ -578,7 +722,14 @@ def compose_tile(lv, key, default_mat, factor, tile_px=None):
         rgb = np.ones((content, content, 3), np.float32)
 
     if opac_path:
-        mask = resize(np.dstack([alpha_of(lv.load(opac_path))] * 3), content)[..., 0]
+        if opac_path.startswith("@tile:"):
+            # a mask borrowed from another track's reference tile: it lives in that PNG's alpha
+            tbl = Image.open(opac_path[len("@tile:"):])
+            tbl.load()
+            arr = np.asarray(tbl.convert("RGBA"), np.float32) / 255.0
+            mask = resize(np.dstack([arr[..., 3]] * 3), content)[..., 0]
+        else:
+            mask = resize(np.dstack([alpha_of(lv.load(opac_path))] * 3), content)[..., 0]
         alpha = np.clip(mask, 0.0, 1.0) * m["opacityFactor"]
     elif base is not None and float(base[..., 3].std()) > 0.01:
         # no opacityMap: the colour map's own alpha channel is the shape (BM_MonsterJamLogo)
@@ -692,6 +843,7 @@ def main():
     roads = read_roads(props)
     roads.sort(key=lambda r: (r["p"], r["m"]))         # draw order: dirt first, paint/chalk last
     groups = build_groups(roads, mats, lv)
+    groups = split_extreme_tints(groups, mats)
 
     t = ATLAS["tile"]
 
@@ -957,7 +1109,20 @@ def convert_track(track_id, out_dir=None, zip_path=None, level=None, props_json=
     if not mats_def:
         return {"ok": False, "error": "no decal materials in the level "
                                       "(no *.materials.json and no material script defines one)"}
-    dropped_mats, dropped_roads, kept_roads = set(), 0, 0
+    # Last resort for a base-game material the level references and nothing defines but whose ART
+    # this level does ship (MISSING_MAT_SUBSTITUTE). Without this Royal Farms 2015 loses 49 of its
+    # 65 splines and World Finals 18 Racing 22 of 2 859 - both are the level's CHALK LINES, and the
+    # chalk map is sitting right there in the same archive.
+    for m in sorted(m for m in used_mats if m and m not in mats_def):
+        sub = MISSING_MAT_SUBSTITUTE.get(m)
+        if not sub:
+            continue
+        mats_def[m] = {
+            "name": m, "mapTo": "unmapped_mat", "note": sub["note"],
+            "Stages": [{"colorMap": sub["base"], "baseColorFactor": list(sub["factor"]),
+                        "opacityFactor": float(sub.get("opacityFactor", 1.0))}],
+        }
+    dropped_mats, dropped_roads, kept_roads = {}, 0, 0
     for key in ("decals", "decalsOther"):
         kept = []
         for e in props_doc.get(key, []):
@@ -965,7 +1130,8 @@ def convert_track(track_id, out_dir=None, zip_path=None, level=None, props_json=
                 kept.append(e)
                 kept_roads += 1
             else:
-                dropped_mats.add(str(e.get("decal")))
+                dm = str(e.get("decal"))
+                dropped_mats[dm] = dropped_mats.get(dm, 0) + 1
                 dropped_roads += 1
         props_doc[key] = kept
     if not kept_roads:
@@ -1092,6 +1258,11 @@ def convert_track(track_id, out_dir=None, zip_path=None, level=None, props_json=
     for im in doc.get("atlas", {}).get("images", []):
         im["url"] = "./assets/tracks/%s/tex/%s" % (os.path.basename(out_dir),
                                                    os.path.basename(im["url"]))
+    # what the level references and this track does NOT draw, by material, so a missing material is
+    # readable from the data instead of needing a re-run of the converter (`dropped` was absent
+    # before, so 'the paint is not all the way there' had no answer in decals.json at all)
+    if dropped_mats:
+        doc["dropped"] = dict(sorted(dropped_mats.items()))
     os.makedirs(os.path.dirname(decals_json), exist_ok=True)
     with open(decals_json, "w", encoding="utf-8") as fh:
         json.dump(doc, fh, separators=(",", ":"))
