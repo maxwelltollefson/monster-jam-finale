@@ -40,6 +40,11 @@
 import * as THREE from 'three';
 import { TRUCK, type Truck } from './truck';
 import { createNetUi, NetUiApi, NetUiHooks } from './netplayUi';
+import {
+  PANEL_IDS, attachPeerShell, peerShellApply, peerDebrisApply, peerPanelByte,
+  peerShellState, peerShellDebrisState, shellSummary, shellDebrisState,
+} from './shellDamage';
+import { liveCrush } from './crush';
 
 // ------------------------------------------------------------------ code + consts ---
 
@@ -97,6 +102,31 @@ const DMG_QSCALE = 15;
 const LAND_QSCALE = 255;
 /** Newest a pose stream may be before the peer's engine counts as gone (ms). */
 const PEER_AUDIO_STALE_MS = 1200;
+// ---- WORLD SYNC: the arena the two players share (see NetSession.sendWorldState) ------------
+// Freestyle is turn-based: one device drives, the other WATCHES. Until this existed only poses,
+// moves and the score crossed the wire (the reference doc said so out loud: "not crushed cars, not
+// the ruts"), so the watcher saw an intact truck in an untouched arena and then had it parked and
+// hidden the moment it became the watcher's own turn — three separate ways of breaking "we are
+// playing in the same arena". Two ADDITIVE message types carry the missing state:
+//
+//   ws/snap  the runner's truck damage + the wrecks it moved. 8 panel bytes (stage * 16 + wear)
+//            plus, for each wreck that CHANGED, [index, crush, x, y, z, qx, qy, qz, qw]. Sent at
+//            most every WS_SEND_MS and only when something is different from the last send, so a
+//            clean run sends nothing at all and a wreck being flattened sends ~90 B at 5 Hz.
+//   ws/deb   one debris piece: the panel index, its world position + orientation and whether it
+//            has come to rest. DISCRETE (a piece appears, then it stops moving), ~85 B each, at
+//            most ~6 per torn-off panel.
+//
+// Both are stamped with the freestyle round `r` and go through fsRoundOk() like every other fs
+// message, so a snapshot from the run before a rematch is dropped instead of putting old damage
+// on a fresh turn. An older build ignores unknown types (the `default: break` in onText) and plays
+// exactly as it did — `PROTO_VER` stays 3 for that reason.
+const WS_SEND_MS = 180;          // look for a change at ~5.5 Hz
+const WS_WRECK_EPS_C = 0.02;     // crush delta that counts as a change
+const WS_WRECK_EPS_P = 0.03;     // metres: wreck pose delta that counts as a change
+const WS_WRECK_EPS_Q = 0.02;     // quaternion component delta
+const WS_DEB_EPS = 0.20;         // a debris piece that moved further than this is re-sent
+
 /** No pose for this long and the ghost is hidden (the peer's page was backgrounded or it is gone). */
 const GHOST_STALE_HIDE_MS = 1200;
 /** A counter delta bigger than this in one frame is a stall/reset, not a burst of events. */
@@ -763,7 +793,8 @@ export interface NetHooks {
   localRunAbort(): void;
   /** Park/hide the local truck and point the camera at the ghost (watching the peer). */
   watchBegin(peerName: string): void;
-  watchEnd(): void;
+  /** `hold` = leave the peer's truck standing in the arena (freestyle: his turn just ended). */
+  watchEnd(hold?: boolean): void;
   /** Start one race heat on lane 0, with the 3-2-1 held until `startAtLocal` (perf.now ms). */
   localRaceRound(round: number, startAtLocal: number, peerName: string): void;
   localRaceStop(): void;
@@ -818,6 +849,24 @@ export class NetSession {
   private protoWarned = false;
   /** True while `hintText` is the protocol warning, so it can be taken down again. */
   private protoHintShown = false;
+
+  // ---- WORLD SYNC: the shared arena (freestyle / skills; additive, `ws/snap` + `ws/deb`) ----
+  /** Counters for `__NET.stats()` and the headless checks. */
+  wsSnapSent = 0; wsSnapRecv = 0; wsDebSent = 0; wsDebRecv = 0;
+  wsPanelMoves = 0; wsWreckApplied = 0; wsDebrisPlaced = 0;
+  /** The last 8 panel bytes the peer reported (PANEL_IDS order) — what the peer shell was given. */
+  peerPanels: number[] = [0, 0, 0, 0, 0, 0, 0, 0];
+  /** How many wrecks the peer's snapshots have driven so far (reads liveCrush().list). */
+  wsWreckCount = 0;
+  private wsAt = 0;
+  private wsPanelsOut: number[] = [0, 0, 0, 0, 0, 0, 0, 0];
+  private wsPanelsSent: number[] = [-1, -1, -1, -1, -1, -1, -1, -1];
+  private wsDebSentRow: { [k: string]: number[] } = {};
+  private wsWrecks: number[] = [];        // 8 numbers per wreck, NaN until primed
+  private wsRead: number[] = [0, 0, 0, 0, 0, 0, 0, 0];
+  private wsWreckPrimed = false;
+  private wsShadowDirty = false;
+  private peerShellBody: any = null;
 
   // freestyle
   turn: NetRole | null = null;
@@ -1158,7 +1207,7 @@ export class NetSession {
     if (this.peerLost) { this.peerLost = false; this.hint(`reconnected`); dirty = true; }
     // pose + heartbeat arrive ~18 times a second and change nothing the lobby shows: re-rendering
     // the overlay (and building a whole NetView) for them was ~20 wasted view() allocations a second
-    const quiet = env.t === 'pose' || env.t === 'hb';
+    const quiet = env.t === 'pose' || env.t === 'hb' || env.t === 'ws/snap' || env.t === 'ws/deb';
 
     const role = env.f[0] === 'h' ? 'host' : 'guest';
     // Whoever we were paired with has gone quiet and a DIFFERENT device is talking in the room (the
@@ -1194,6 +1243,8 @@ export class NetSession {
       case 'fs/begin': this.onFsBegin(env, role); break;
       case 'fs/turn': this.onFsTurn(env, role); break;
       case 'fs/result': this.onFsResult(env, role); break;
+      case 'ws/snap': this.onWorldSnap(env); break;
+      case 'ws/deb':  this.onWorldDebris(env); break;
       case 'rc/round': this.onRaceRound(env, role); break;
       case 'rc/finish': this.onRaceFinish(env, role); break;
       case 'rc/result': this.onRaceResult(env, role); break;
@@ -1993,7 +2044,19 @@ export class NetSession {
       this.peerEnded = true;
       this.peerEndReason = String(peerRes?.reason || 'clock');
     }
-    this.h.watchEnd();
+    // ...and if the stale-stream rule hid it (his poses stopped a moment before his turn message
+    // arrived) bring it back: from here on it is a PARKED truck standing in the arena, not a ghost
+    // pretending to move, so hiding it would take the other player's truck off the track exactly
+    // when the player asked for it to still be there.
+    if (this.mode !== 'race' && this.ghostSampleAt > 0) {
+      const g = this.h.ghostTruck();
+      if (g && g.root && !g.root.visible) g.root.visible = true;
+    }
+    // The peer's truck STAYS in the arena when the watch ends (freestyle: his damage, his debris
+    // and the cars he flattened are still on the track when it becomes our turn — "his body still
+    // on the track"). Only a race releases the ghost, and a match exit does it through
+    // teardownMatch() → ghostHide().
+    this.h.watchEnd(this.mode !== 'race');
   }
 
   /** Clear the peer's audio state (a new watch / a new heat starts from silence, no stale hits). */
@@ -2057,7 +2120,7 @@ export class NetSession {
       // my turn: stop watching, run — and ARM the run for THIS round, so the clock is zeroed on
       // every rematch (the old one-way `turnStartedByMe` latch is what left the second player
       // staring at the previous run's clock after a rematch)
-      if (this.phase === 'fs-watch') { this.endWatch(); this.ghostHide(); }
+      if (this.phase === 'fs-watch') this.endWatch();
       this.phase = 'fs-run';
       this.armLocalRun();
     } else {
@@ -2121,13 +2184,183 @@ export class NetSession {
       this.endWatch();              // still fs-watch here, so the run-end reaction is marked
       this.phase = 'fs-done';
       this.turn = null;
-      this.ghostHide();
       this.open = true;              // the result card is the overlay: bring it up
       this.changed();
     }
   }
 
   private ghostHide(): void { try { this.h.onGhostHide(); } catch { /* cosmetic */ } }
+
+  // ------------------------------------------------------------- world sync (the shared arena) ---
+
+  /**
+   * Per frame (Netplay.tick): keep the ghost truck wearing a real shell and, while THIS device is
+   * the runner, stream the arena's state to the watcher.
+   */
+  worldTick(now: number): void {
+    this.syncPeerShell();
+    if (this.peerLost || this.state !== 'paired') return;
+    if (this.phase !== 'fs-run' || this.turn !== this.role) return;
+    if (now - this.wsAt < WS_SEND_MS) return;
+    this.wsAt = now;
+    this.sendWorldState();
+  }
+
+  /** Did a synced snapshot change what the shadow map has to draw (peer panels, debris, wrecks)? */
+  takeWorldDirty(): boolean {
+    const d = this.wsShadowDirty;
+    this.wsShadowDirty = false;
+    return d;
+  }
+
+  /**
+   * Give the ghost truck its OWN damageable shell (src/shellDamage.ts `attachPeerShell`).
+   *
+   * The ghost's body is swapped asynchronously to the truck the peer picked (applyGhostBody), so
+   * this runs once a frame and does nothing until that body is there. When it arrives, the last
+   * synced damage is re-applied — a body swap must not wipe the damage the watcher was told about.
+   */
+  private syncPeerShell(): void {
+    const ghost = this.h.ghostTruck();
+    if (!ghost || !ghost.root) return;
+    const kids: any[] = ghost.root.children as any[];
+    let body: any = null;
+    for (let i = 0; i < kids.length; i++) if (kids[i] && kids[i].name === 'heroBody') { body = kids[i]; break; }
+    if (!body || body === this.peerShellBody) return;
+    let ok = false;
+    try { ok = attachPeerShell(body, ghost.root); } catch (e) { return; }
+    if (!ok) return;
+    this.peerShellBody = body;
+    let any = false;
+    for (let i = 0; i < 8; i++) if (this.peerPanels[i] > 0) { any = true; break; }
+    if (any) { this.wsPanelMoves += peerShellApply(this.peerPanels); this.wsShadowDirty = true; }
+  }
+
+  /**
+   * The runner's side: send what changed in the arena (~5.5 Hz, delta-gated, nothing at all while
+   * the truck is intact and the wrecks are untouched).
+   */
+  private sendWorldState(): void {
+    // ---- the runner's own truck damage: 8 panel bytes ----
+    const sum = shellSummary();
+    const bytes = this.wsPanelsOut;
+    for (let i = 0; i < 8; i++) bytes[i] = 0;
+    if (sum && sum.panels) {
+      for (let k = 0; k < sum.panels.length; k++) {
+        const p = sum.panels[k];
+        const i = PANEL_IDS.indexOf(p.id as any);
+        if (i < 0) continue;
+        bytes[i] = peerPanelByte(p.stage, p.wear);
+      }
+    }
+    let dirty = false;
+    for (let i = 0; i < 8; i++) if (bytes[i] !== this.wsPanelsSent[i]) { dirty = true; break; }
+
+    // ---- the wrecks: only the ones whose crush or pose changed ----
+    const rows: number[][] = [];
+    const cars = liveCrush();
+    if (cars && cars.list && cars.list.length) {
+      const n = Math.min(64, cars.list.length);
+      if (this.wsWrecks.length < n * 8) this.wsWrecks.length = n * 8;
+      const out = this.wsRead;
+      for (let i = 0; i < n; i++) {
+        if (!cars.netRead(i, out)) continue;
+        const b = i * 8;
+        let moved = false;
+        if (!this.wsWreckPrimed) {
+          for (let k = 0; k < 8; k++) this.wsWrecks[b + k] = out[k];
+          continue;                            // both arenas start from the same track data
+        }
+        if (Math.abs(out[0] - this.wsWrecks[b]) > WS_WRECK_EPS_C) moved = true;
+        for (let k = 1; k <= 3 && !moved; k++) if (Math.abs(out[k] - this.wsWrecks[b + k]) > WS_WRECK_EPS_P) moved = true;
+        for (let k = 4; k <= 7 && !moved; k++) if (Math.abs(out[k] - this.wsWrecks[b + k]) > WS_WRECK_EPS_Q) moved = true;
+        if (!moved) continue;
+        for (let k = 0; k < 8; k++) this.wsWrecks[b + k] = out[k];
+        dirty = true;
+        rows.push([i, Math.round(out[0] * 100) / 100,
+          Math.round(out[1] * 100) / 100, Math.round(out[2] * 100) / 100, Math.round(out[3] * 100) / 100,
+          Math.round(out[4] * 1000) / 1000, Math.round(out[5] * 1000) / 1000,
+          Math.round(out[6] * 1000) / 1000, Math.round(out[7] * 1000) / 1000]);
+      }
+      this.wsWreckPrimed = true;
+      this.wsWreckCount = n;
+    }
+
+    // ---- the debris: a piece that appeared, moved, or came to rest (discrete) ----
+    const deb = shellDebrisState();
+    for (let i = 0; i < deb.length; i++) {
+      const d = deb[i];
+      const prev = this.wsDebSentRow[d.panel];
+      const settled = d.settled ? 1 : 0;
+      if (prev && Math.abs(d.x - prev[0]) <= WS_DEB_EPS && Math.abs(d.y - prev[1]) <= WS_DEB_EPS
+        && Math.abs(d.z - prev[2]) <= WS_DEB_EPS && settled === prev[7]) continue;
+      this.wsDebSentRow[d.panel] = [d.x, d.y, d.z, d.qx, d.qy, d.qz, d.qw, settled];
+      this.wsDebSent++;
+      const idx = PANEL_IDS.indexOf(d.panel as any);
+      this.send({
+        t: 'ws/deb', r: this.fsRound, p: idx < 0 ? 0 : idx,
+        x: Math.round(d.x * 100) / 100, y: Math.round(d.y * 100) / 100, z: Math.round(d.z * 100) / 100,
+        q: [d.qx, d.qy, d.qz, d.qw], s: settled,
+      });
+    }
+
+    if (!dirty) return;
+    for (let i = 0; i < 8; i++) this.wsPanelsSent[i] = bytes[i];
+    this.wsSnapSent++;
+    this.send({ t: 'ws/snap', r: this.fsRound, d: bytes.slice(), c: rows });
+  }
+
+  /** The watcher's side: the peer's truck damage + the wrecks he flattened. */
+  private onWorldSnap(env: Envelope): void {
+    if (!this.fsRoundOk(env)) return;         // a snapshot from the run before: drop it
+    this.wsSnapRecv++;
+    const d = env.d;
+    if (Array.isArray(d) && d.length >= 8) {
+      let changed = false;
+      for (let i = 0; i < 8; i++) {
+        const b = Math.max(0, Math.min(127, Number(d[i]) || 0));
+        if (b !== this.peerPanels[i]) { this.peerPanels[i] = b; changed = true; }
+      }
+      if (changed) {
+        const moved = peerShellApply(this.peerPanels);
+        this.wsPanelMoves += moved;
+        if (moved > 0) this.wsShadowDirty = true;
+      }
+    }
+    const c = env.c;
+    const cars = liveCrush();
+    if (cars && Array.isArray(c) && c.length) {
+      for (let i = 0; i < c.length; i++) {
+        const row = c[i];
+        if (!Array.isArray(row) || row.length < 9) continue;
+        const ok = cars.netApply(Number(row[0]) | 0, Number(row[1]) || 0,
+          Number(row[2]) || 0, Number(row[3]) || 0, Number(row[4]) || 0,
+          Number(row[5]) || 0, Number(row[6]) || 0, Number(row[7]) || 0, Number(row[8]) || 0);
+        if (ok) { this.wsWreckApplied++; this.wsShadowDirty = true; }
+      }
+    }
+  }
+
+  /** The watcher's side: a panel that tore off the peer's truck, at the pose HIS device has it. */
+  private onWorldDebris(env: Envelope): void {
+    if (!this.fsRoundOk(env)) return;
+    this.wsDebRecv++;
+    const q = Array.isArray(env.q) ? env.q : [0, 0, 0, 1];
+    const ok = peerDebrisApply(Number(env.p) | 0,
+      Number(env.x) || 0, Number(env.y) || 0, Number(env.z) || 0,
+      Number(q[0]) || 0, Number(q[1]) || 0, Number(q[2]) || 0, Number(q[3]) || 1, !!env.s);
+    if (ok) { this.wsDebrisPlaced++; this.wsShadowDirty = true; }
+  }
+
+  /** What the peer's shell looks like right now (probes / `__NET.stats()`). */
+  peerWorld(): any {
+    const st = peerShellState();
+    return {
+      shell: !!st, body: st ? st.body : '', panels: this.peerPanels.slice(),
+      stages: st ? st.panels.map((p) => p.stage) : [],
+      debris: peerShellDebrisState().map((d) => ({ panel: d.panel, x: d.x, y: d.y, z: d.z, settled: d.settled })),
+    };
+  }
 
   // ---------------------------------------------------------------- race ---
 
@@ -2475,12 +2708,16 @@ export function createNetplay(hooks: NetplayHooks): NetplayApi {
       // the peer's truck as sound: filled from the sample applyGhost just took, so the engine note
       // and the one-shot counters are on the same play-out clock as the ghost that is drawn
       session.updatePeerAudio(now);
+      // the shared arena: the peer's shell on the ghost, and (as the runner) the world snapshot
+      session.worldTick(now);
       ui.tick();
     },
     audio(): PeerAudioV {
       return session.peerAudio;
     },
     castsMoved(): boolean {
+      // a synced panel, a piece of debris or a wreck that moved: the depth map has to follow it
+      if (session.takeWorldDirty()) return true;
       const ghost = hooks.ghostTruck();
       if (!ghost || !ghost.root.visible || !session.ghostActive) return false;
       const p = ghost.root.position, q = ghost.root.quaternion;
@@ -2539,6 +2776,15 @@ export function createNetplay(hooks: NetplayHooks): NetplayApi {
         wins: { ...session.wins }, trackId: session.trackId, trackName: session.trackName,
         watch: session.watch.total, ghostActive: session.ghostActive, offsetMs: Math.round(session.hostToLocal(0)),
         proto: PROTO_VER, protoPeer: session.protoPeerVer, protoMismatch: session.protoMismatch,
+        // WORLD SYNC (additive): the shared arena — what crossed the wire and the peer's shell as
+        // the watcher is drawing it (0/0 with an old build: it neither sends nor understands it)
+        world: {
+          snapSent: session.wsSnapSent, snapRecv: session.wsSnapRecv,
+          debSent: session.wsDebSent, debRecv: session.wsDebRecv,
+          panelMoves: session.wsPanelMoves, wreckApplied: session.wsWreckApplied,
+          debrisPlaced: session.wsDebrisPlaced, wrecks: session.wsWreckCount,
+          peer: session.peerWorld(),
+        },
         myTruckId: session.localTruckId, peerTruckId: session.peerTruckId,
         posesWithoutWheels: session.posesWithoutWheels,
         posesWithoutEngine: session.posesWithoutEngine,

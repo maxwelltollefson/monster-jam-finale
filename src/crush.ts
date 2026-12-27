@@ -103,6 +103,20 @@ export interface Cars {
   /** Per-wreck damage / height / cost report (for the probes and the headless checks). */
   stats(): CrushStat[];
   /**
+   * NET WORLD SYNC — read one wreck's crush + world pose into `out` (reused, 8 numbers:
+   * `[crush, x, y, z, qx, qy, qz, qw]`). Cheap enough to poll for every wreck a few times a
+   * second: it reads the group, which `update()` already syncs from the body.
+   */
+  netRead(index: number, out: number[]): boolean;
+  /**
+   * NET WORLD SYNC — put one wreck where the OTHER device has it: the same crush (never less than
+   * the local value, so a reordered snapshot cannot un-flatten a car) and the same world pose.
+   * The damage goes through the same bake path setDamage() uses, so the vertices, the collider
+   * and the glass all follow; the pose is the wreck's own Jolt body, deactivated so it stays put.
+   */
+  netApply(index: number, crush: number, x: number, y: number, z: number,
+    qx: number, qy: number, qz: number, qw: number): boolean;
+  /**
    * The live impact/crush numbers (see CrushTuning). Read-only for the game; the probes nudge it
    * to sweep the model without a reload.
    */
@@ -1274,6 +1288,16 @@ function weldOne(inner: THREE.Object3D, inv: THREE.Matrix4, srcs: THREE.Mesh[],
   return srcs.length - 1;
 }
 
+/**
+ * THE ARENA'S LIVE WRECK SET (netplay's world sync reads and writes it).
+ *
+ * There is one arena per page and one buildCars() call for it, so a module-level handle is
+ * enough for src/netplay.ts to reach the wrecks without threading a new hook through main.ts.
+ */
+let liveCarsRef: Cars | null = null;
+/** The wreck set of the loaded arena, or null before it is built. */
+export function liveCrush(): Cars | null { return liveCarsRef; }
+
 export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
   layout: CarSpot[], models: CarModel[] = []): Cars {
   const { Jolt, bodyInterface: bi } = ctx;
@@ -1884,7 +1908,52 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
     };
   };
 
-  return { list, update, register, setGroundY, setDamage, stats, audit, tuning: TUNE };
+  // ---- NET WORLD SYNC (src/netplay.ts `ws/snap`) -----------------------------------------
+  const netRead: Cars['netRead'] = (index, out) => {
+    const car = list[index];
+    if (!car) return false;
+    out[0] = car.crush;
+    const g = car.group;
+    out[1] = g.position.x; out[2] = g.position.y; out[3] = g.position.z;
+    out[4] = g.quaternion.x; out[5] = g.quaternion.y; out[6] = g.quaternion.z; out[7] = g.quaternion.w;
+    return true;
+  };
+
+  const netApply: Cars['netApply'] = (index, crush, x, y, z, qx, qy, qz, qw) => {
+    const car = list[index];
+    if (!car) return false;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return false;
+    try {
+      const c = Math.max(car.crush, Math.max(0, Math.min(1, Number.isFinite(crush) ? crush : 0)));
+      if (c > car.crush + 1e-4) setDamage(index, c);
+      else if (c >= FLAT_AT) car.flat = true;
+      const id = car.body.GetID();
+      const hasQ = Number.isFinite(qx) && Number.isFinite(qy) && Number.isFinite(qz) && Number.isFinite(qw)
+        && (qx * qx + qy * qy + qz * qz + qw * qw) > 1e-6;
+      const pos = new Jolt.RVec3(x, y, z);
+      if (bi.SetPositionAndRotation) {
+        const rot = hasQ ? new Jolt.Quat(qx, qy, qz, qw) : (Jolt.Quat.prototype.sIdentity() as any);
+        bi.SetPositionAndRotation(id, pos, rot, Jolt.EActivation_Activate);
+      } else {
+        bi.SetPosition(id, pos, Jolt.EActivation_Activate);
+        if (hasQ) bi.SetRotation(id, new Jolt.Quat(qx, qy, qz, qw), Jolt.EActivation_Activate);
+      }
+      car.body.SetLinearVelocity(new Jolt.Vec3(0, 0, 0));
+      car.body.SetAngularVelocity(new Jolt.Vec3(0, 0, 0));
+      if (typeof bi.DeactivateBody === 'function') bi.DeactivateBody(id);
+      // the cache the idle skip and the contact test read — the wreck is now where the peer's is
+      car.group.position.set(x, y, z);
+      if (hasQ) car.group.quaternion.set(qx, qy, qz, qw);
+    } catch (e) {
+      noteError('netApply ' + index, e);
+      return false;
+    }
+    return true;
+  };
+
+  const built: Cars = { list, update, register, setGroundY, setDamage, stats, audit, netRead, netApply, tuning: TUNE };
+  liveCarsRef = built;
+  return built;
 }
 
 // ----------------------------------------------------------- converted crush-car pack ----

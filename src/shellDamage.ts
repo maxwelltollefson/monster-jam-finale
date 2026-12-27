@@ -401,6 +401,17 @@ interface Shell {
 // ------------------------------------------------------------------ state ----
 
 let cur: Shell | null = null;
+/**
+ * THE PEER'S SHELL (netplay: the other player's truck as the watcher sees it).
+ *
+ * `cur` was the only slot, so a second panelised truck could not exist at all: attaching a shell
+ * to the net ghost TORE THE PLAYER'S OWN SHELL DOWN (`attachShell` → `teardown(cur)`), which is
+ * why the ghost could only ever be shown with a merged, undamaged body. The peer gets its own
+ * slot, filled by attachPeerShell() and driven by the SYNCED world state (peerShellApply /
+ * peerDebrisApply, src/netplay.ts) — never by shellStep(): the watcher DRAWS the peer's damage,
+ * it does not simulate it.
+ */
+let peerCur: Shell | null = null;
 /** Why the last attachShell() bailed (diagnostics only — the probes read it). */
 let lastBail = '';
 function bail(why: string): false { lastBail = why; return false; }
@@ -2104,12 +2115,29 @@ function refreshSkinIndex(sh: Shell): void {
 }
 
 export function attachShell(body: THREE.Object3D, root?: THREE.Object3D | null): boolean {
+  return attachInto('local', body, root);
+}
+
+/**
+ * Give the PEER's truck its own damageable shell (the net ghost, src/netplay.ts).
+ *
+ * The same panelisation the player's truck gets, in the `peer` slot: attachShell() never touches
+ * it and it never touches `cur`, so BOTH trucks can be damaged at the same time — which is what
+ * "we are playing in the same arena" needs. Returns false (see `lastBail`) when the body has no
+ * usable outer shell mesh.
+ */
+export function attachPeerShell(body: THREE.Object3D, root?: THREE.Object3D | null): boolean {
+  return attachInto('peer', body, root);
+}
+
+function attachInto(slot: 'local' | 'peer', body: THREE.Object3D, root?: THREE.Object3D | null): boolean {
   if (!body) return false;
-  if (cur && cur.body === body) {
-    if (root) cur.root = root;
+  const have = slot === 'peer' ? peerCur : cur;
+  if (have && have.body === body) {
+    if (root) have.root = root;
     return true;
   }
-  if (cur) teardown(cur);
+  if (have) teardown(have);
 
   const { outer, inner } = findOuter(body);
   if (!outer || !outer.parent) return bail('no outer shell mesh on the body');
@@ -2239,7 +2267,7 @@ export function attachShell(body: THREE.Object3D, root?: THREE.Object3D | null):
   // so a teardown can put the body back exactly as it was.
   outer.removeFromParent();
 
-  cur = {
+  const shell: Shell = {
     body, root: root ?? null, parent, M, Minv: new THREE.Matrix4().copy(M).invert(), unit: 1 / sc.x,
     srcMesh: outer, srcParent: parent, srcLiner, srcLinerParent, linerMat, group,
     skin, skinMesh, skinLiner,
@@ -2258,7 +2286,8 @@ export function attachShell(body: THREE.Object3D, root?: THREE.Object3D | null):
     hidden: false,
     buildMs: t0 ? Math.round((performance.now() - t0) * 10) / 10 : 0,
   };
-  refreshSkinIndex(cur);
+  if (slot === 'peer') peerCur = shell; else cur = shell;
+  refreshSkinIndex(shell);
   return true;
 }
 
@@ -2298,11 +2327,22 @@ function teardown(sh: Shell): void {
   sh.srcMesh.matrix.identity();
   sh.srcMesh.visible = true;
   if (cur === sh) cur = null;
+  if (peerCur === sh) peerCur = null;
 }
 
 /** Called by src/heroModel.ts when a body is taken off the truck. */
 export function detachShell(body?: THREE.Object3D | null): void {
+  // the peer's shell goes with ITS body (a ghost body swap in heroModel, a re-arm, a teardown)
+  if (peerCur && (!body || peerCur.body === body)) teardown(peerCur);
   const sh = cur;
+  if (!sh) return;
+  if (body && sh.body !== body) return;
+  teardown(sh);
+}
+
+/** Drop the PEER's shell (netplay: a fresh ghost body, a new round, a match exit). */
+export function detachPeerShell(body?: THREE.Object3D | null): void {
+  const sh = peerCur;
   if (!sh) return;
   if (body && sh.body !== body) return;
   teardown(sh);
@@ -2509,8 +2549,15 @@ export function shellStep(s: ShellStepInput): void {
 // ------------------------------------------------------------------ readback ----
 
 /** The shell's state for the HUD / the damage readout / the probes. */
-export function shellState(): ShellState | null {
-  const sh = cur;
+/** The PEER's shell state (what the watcher is drawing for the other player's truck). */
+export function peerShellState(): ShellState | null { return stateOf(peerCur); }
+
+/** Is a peer shell mounted right now (netplay's attach check)? */
+export function peerShellAttached(): THREE.Object3D | null { return peerCur ? peerCur.body : null; }
+
+export function shellState(): ShellState | null { return stateOf(cur); }
+
+function stateOf(sh: Shell | null): ShellState | null {
   if (!sh) return null;
   const panels: ShellPanelState[] = [];
   let worst = 0, cracked = 0, holed = 0, hanging = 0, gone = 0, draws = 0, tris = 0;
@@ -2618,11 +2665,12 @@ export function settleShellDebris(): void {
 }
 
 /** The live debris list (probes: position / velocity / settle state). */
-export function shellDebrisState(): Array<{
-  panel: PanelId; x: number; y: number; z: number; restY: number; flat: number;
-  ground: number; above: number; settled: boolean; age: number;
-}> {
-  const sh = cur;
+/** The PEER's live debris list (the same readback, for the ghost's shell). */
+export function peerShellDebrisState(): DebrisStateV[] { return debrisOf(peerCur); }
+
+export function shellDebrisState(): DebrisStateV[] { return debrisOf(cur); }
+
+function debrisOf(sh: Shell | null): DebrisStateV[] {
   if (!sh) return [];
   return sh.debris.map((d) => {
     const gy = groundUnder(sh, d.group.position.x, d.group.position.z);
@@ -2638,8 +2686,83 @@ export function shellDebrisState(): Array<{
       above: Math.round((d.group.position.y - gy) * 1000) / 1000,
       settled: d.settled,
       age: Math.round(d.age * 100) / 100,
+      // the piece's own orientation: the world pose a watcher needs to draw the panel where the
+      // runner's device dropped it (src/netplay.ts `ws/deb`)
+      qx: Math.round(d.group.quaternion.x * 1000) / 1000,
+      qy: Math.round(d.group.quaternion.y * 1000) / 1000,
+      qz: Math.round(d.group.quaternion.z * 1000) / 1000,
+      qw: Math.round(d.group.quaternion.w * 1000) / 1000,
     };
   });
+}
+
+export interface DebrisStateV {
+  panel: PanelId; x: number; y: number; z: number; restY: number; flat: number;
+  ground: number; above: number; settled: boolean; age: number;
+  qx: number; qy: number; qz: number; qw: number;
+}
+
+// -------------------------------------------------------------- peer shell sync (netplay) ----
+
+/** One panel byte on the wire: stage (0..4) in the high nibble, wear in the low one. */
+export function peerPanelByte(stage: number, wear: number): number {
+  const st = Math.max(0, Math.min(4, Math.round(stage)));
+  const w = Math.max(0, Math.min(1, Number.isFinite(wear) ? wear : 0));
+  return st * 16 + Math.round(w * 15);
+}
+
+/**
+ * Apply the peer's SYNCED panel state to its shell (src/netplay.ts `ws/snap`).
+ *
+ * `bytes` = the 8 panel bytes in PANEL_IDS order. The sender's STAGE is authoritative and only
+ * ever moves forward (setStage is monotonic), so a dropped or reordered snapshot costs nothing
+ * and a stale one cannot put a panel back on the truck. The geometry work is the game's own
+ * setStage() path — crack, hole, hinge, tear off — i.e. exactly what the other device did.
+ * Returns the number of panels that moved a stage.
+ */
+export function peerShellApply(bytes: ArrayLike<number>): number {
+  const sh = peerCur;
+  if (!sh) return 0;
+  let moved = 0;
+  for (let i = 0; i < PANEL_IDS.length; i++) {
+    const b = Number(bytes[i]);
+    if (!Number.isFinite(b)) continue;
+    const p = panelById(sh, PANEL_IDS[i]);
+    if (!p) continue;
+    const stage = Math.max(0, Math.min(4, Math.floor(b / 16)));
+    const wear = Math.max(0, Math.min(1, (b % 16) / 15));
+    if (wear > p.wear) p.wear = wear;
+    if (stage > p.stage) { setStage(sh, p, stage); moved++; }
+  }
+  return moved;
+}
+
+/**
+ * Put a debris piece where the PEER's device has it (`ws/deb`): the panel has torn off there, so
+ * tear the same panel here (the same setStage path, the same mesh) and then place the piece at
+ * the synced WORLD pose, at rest. Returns false while there is no peer shell.
+ */
+export function peerDebrisApply(panel: PanelId | number, x: number, y: number, z: number,
+  qx: number, qy: number, qz: number, qw: number, settled: boolean): boolean {
+  const sh = peerCur;
+  if (!sh) return false;
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return false;
+  const id = typeof panel === 'number' ? PANEL_IDS[panel] : panel;
+  const p = panelById(sh, id);
+  if (!p) return false;
+  if (p.stage < 4) setStage(sh, p, 4);          // the piece IS the panel: it must be torn off
+  let d: Debris | null = null;
+  for (const k of sh.debris) if (k.panel === p) { d = k; break; }
+  if (!d) return false;
+  d.group.position.set(x, y, z);
+  if (Number.isFinite(qx) && Number.isFinite(qy) && Number.isFinite(qz) && Number.isFinite(qw)) {
+    d.group.quaternion.set(qx, qy, qz, qw);
+    if (d.group.quaternion.lengthSq() > 1e-6) d.group.quaternion.normalize();
+  }
+  d.vx = 0; d.vy = 0; d.vz = 0; d.wx = 0; d.wy = 0; d.wz = 0;
+  d.settleY = y;
+  d.settled = !!settled;
+  return true;
 }
 
 if (typeof window !== 'undefined') {
@@ -2664,6 +2787,13 @@ if (typeof window !== 'undefined') {
     setGround: (fn: ((x: number, z: number) => number) | null) => { setShellGround(fn); return true; },
     /** Dirt samples the shell has taken off the truck's own track. */
     groundSamples: () => (cur ? { n: cur.gsN, plane: Math.round(cur.groundY * 1000) / 1000 } : null),
+    /** THE PEER'S SHELL (netplay's watcher side): state, debris, and which body it is on. */
+    peer: () => ({
+      attached: !!peerCur,
+      body: peerCur ? String(((peerCur.body as any).userData ?? {}).truckId ?? '') : '',
+      state: peerShellState(),
+      debris: peerShellDebrisState(),
+    }),
     /** The tunables. */
     SHELL,
     /** Why the last attach bailed ('' = it did not). */

@@ -1994,10 +1994,14 @@ vec3 mjFinite3( vec3 c ) {
     console.info(`[net] watching ${peerName}`);
   }
 
-  function netWatchEnd(): void {
+  function netWatchEnd(hold = false): void {
     camFollow = null;
     hidePlayer(false);
-    race.releaseGhost();
+    // FREESTYLE: the other player's truck STAYS in the arena when his turn ends — his damage, the
+    // panels that came off it and the cars he flattened are all still there when it becomes our
+    // turn ("his body still on the track"). Only the END of a match parks it (teardownMatch ->
+    // onGhostHide, matchExit -> releaseGhost), and a race always releases.
+    if (!hold) race.releaseGhost();
   }
 
   /** Start one net race round on lane 0, lights held until `startAtLocal`. */
@@ -2110,7 +2114,7 @@ vec3 mjFinite3( vec3 c ) {
     localRunStart: (mode?: string) => { netRunStart(mode); },
     localRunAbort: () => { try { game.leaveSkills(); } catch { /* ignore */ } game.phase = 'menu'; resetTruck(); },
     watchBegin: (peerName: string) => { netWatchBegin(peerName); },
-    watchEnd: () => { netWatchEnd(); },
+    watchEnd: (hold?: boolean) => { netWatchEnd(hold === true); },
     localRaceRound: (round: number, startAt: number, peerName: string) => { void netRaceRound(round, startAt, peerName); },
     localRaceStop: () => {
       race.stopNetHeat();
