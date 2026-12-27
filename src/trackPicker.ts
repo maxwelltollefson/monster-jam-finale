@@ -51,6 +51,8 @@ import {
   switchToFreestyleLayout, venueDefaultLevel, venueForTrack, venueRaceLevel,
 } from './tracks';
 import type { TrackFailure } from './tracks';
+import { blurbFor, type TrackBlurb } from './trackBlurbs';
+import { trackPreview } from './trackPreview';
 
 const STYLE_ID = 'mj-track-picker-style';
 const BTN_ID = 'mj-track-btn';
@@ -237,12 +239,48 @@ const CSS = `
 /* the place the panel last showed: still marked in the list when you come BACK to it */
 #${OVERLAY_ID} .mj-tr-row.mj-tr-pick { border-color: rgba(255,255,255,.42);
   box-shadow: 0 0 0 1px rgba(255,255,255,.16) inset; }
+/* ---- THE PREVIEW THUMBNAIL -------------------------------------------------------------------
+   The picture is drawn by src/trackPreview.ts: ONE transparent WebGL canvas sits over this scroll
+   list (pointer-events none, so touch scrolling is untouched) and every visible card's slice of
+   it is rendered into the box below - the panel is the studio backdrop, the rounded frame stays
+   visible around the rotating track. Nothing is fetched until a card is actually on screen. */
+#${OVERLAY_ID} .mj-tr-thumb {
+  flex: 0 0 auto; display: block; width: 92px; height: 69px; border-radius: 11px; overflow: hidden;
+  border: 1px solid rgba(255,255,255,.10);
+  background: radial-gradient(120% 100% at 50% 16%, #2b3646 0%, #131924 58%, #0a0d13 100%);
+  box-shadow: inset 0 0 20px rgba(0,0,0,.55);
+  position: relative;
+}
+#${OVERLAY_ID} .mj-tr-thumb[data-prev="loading"]::after {
+  content: ''; position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px;
+  border-radius: 50%; border: 2px solid rgba(255,255,255,.16); border-top-color: rgba(255,212,0,.9);
+  animation: mjTrSpin .8s linear infinite;
+}
+#${OVERLAY_ID} .mj-tr-thumb[data-prev="error"]::after {
+  content: '—'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-size: 12px; opacity: .3;
+}
+@keyframes mjTrSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  #${OVERLAY_ID} .mj-tr-thumb[data-prev="loading"]::after { animation: none; }
+}
+#${OVERLAY_ID} .mj-tr-preview { pointer-events: none; }
 #${OVERLAY_ID} .mj-tr-main { min-width: 0; flex: 1 1 auto; }
 #${OVERLAY_ID} .mj-tr-name { display: block; font-size: 15px; font-weight: 800;
   letter-spacing: .3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* what the place offers: the mode chips, then the dirt footprint */
 #${OVERLAY_ID} .mj-tr-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 5px;
   margin-top: 5px; }
+/* WHERE THE PLACE IS: two or three short sentences from src/trackBlurbs.ts, clamped so a card can
+   never grow tall enough to push the list (or the DRIVE / RACE actions) around. The full text is
+   the node's title, so a desktop hover still reads all of it. */
+#${OVERLAY_ID} .mj-tr-blurb {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  margin-top: 5px; font-size: 10px; line-height: 1.5; letter-spacing: .1px;
+  color: rgba(255,255,255,.58);
+}
+#${OVERLAY_ID} .mj-tr-place .mj-tr-blurb { -webkit-line-clamp: 4; margin-top: 2px;
+  font-size: 11px; line-height: 1.55; color: rgba(255,255,255,.66); }
 #${OVERLAY_ID} .mj-tr-sep { font-size: 9px; opacity: .28; }
 #${OVERLAY_ID} .mj-tr-chip { display: inline-block; padding: 2px 7px; border-radius: 999px;
   border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.07); color: rgba(255,255,255,.82);
@@ -267,6 +305,7 @@ const CSS = `
 @media (max-width: 430px) {
   #${OVERLAY_ID} .mj-tr-card { padding: 14px 12px 10px; }
   #${OVERLAY_ID} .mj-tr-name { font-size: 14px; }
+  #${OVERLAY_ID} .mj-tr-thumb { width: 76px; height: 57px; border-radius: 9px; }
   #${OVERLAY_ID} .mj-tr-chip { font-size: 8px; letter-spacing: 1.2px; padding: 2px 6px; }
   #${OVERLAY_ID} .mj-tr-row { padding: 11px 12px; gap: 10px; }
   #${OVERLAY_ID} .mj-tr-back { padding: 8px 10px; gap: 5px; letter-spacing: 1.6px; }
@@ -282,6 +321,10 @@ const CSS = `
   #${OVERLAY_ID} h2 { font-size: 17px; }
   #${OVERLAY_ID} .mj-tr-foot { display: none; }
   #${OVERLAY_ID} .mj-tr-list { margin-top: 2px; }
+  #${OVERLAY_ID} .mj-tr-thumb { width: 80px; height: 60px; border-radius: 9px; }
+  #${OVERLAY_ID} .mj-tr-row { padding: 8px 12px; }
+  #${OVERLAY_ID} .mj-tr-blurb { -webkit-line-clamp: 1; margin-top: 3px; font-size: 9.5px; }
+  #${OVERLAY_ID} .mj-tr-place .mj-tr-blurb { -webkit-line-clamp: 2; }
   #${OVERLAY_ID} .mj-tr-place { margin-top: 2px; gap: 7px; }
   #${OVERLAY_ID} .mj-tr-pmode { padding: 6px 10px; }
   #${OVERLAY_ID} .mj-tr-act { min-height: 46px; padding: 7px 12px; }
@@ -483,6 +526,15 @@ function refreshPill(): void {
   btn.setAttribute('title', hit ? `Driving ${hit.name}` : 'Tracks');
 }
 
+/** The place's own line: where it is and what it is known for (src/trackBlurbs.ts). */
+function blurbNode(v: TrackVenue, cls = 'mj-tr-blurb'): HTMLElement {
+  const id = venueDefaultLevel(v) || v.levels[0]?.id || '';
+  const b = blurbFor(id, v.name, sizeText(v));
+  const node = el('span', cls, b.blurb);
+  node.setAttribute('title', b.title ? `${b.title} — ${b.blurb}` : b.blurb);
+  return node;
+}
+
 /** What the place offers, as the chips under its name: FREESTYLE · RACING · SKILLS. */
 function modeWords(v: TrackVenue): string[] {
   const w = ['Freestyle'];
@@ -632,6 +684,13 @@ function venueRow(v: TrackVenue, cur: TrackVenue | null, failed: TrackFailure | 
   row.setAttribute('data-modes', modeWords(v).join(',').toLowerCase());
   if (on) row.setAttribute('aria-current', 'true');
 
+  // The rotating preview panel: src/trackPreview.ts paints into this box (one shared canvas over
+  // the whole list). It stays a dead placeholder if WebGL or the track's data is unavailable.
+  const thumb = el('span', 'mj-tr-thumb');
+  thumb.setAttribute('data-prev', 'idle');
+  thumb.setAttribute('aria-hidden', 'true');
+  row.appendChild(thumb);
+
   const main = el('span', 'mj-tr-main');
   main.appendChild(el('span', 'mj-tr-name', v.name));
   const meta = el('span', 'mj-tr-meta');
@@ -666,6 +725,7 @@ function venueRow(v: TrackVenue, cur: TrackVenue | null, failed: TrackFailure | 
     meta.appendChild(node);
   });
   main.appendChild(meta);
+  main.appendChild(blurbNode(v));            // where this place is, and what it is known for
   row.appendChild(main);
 
   const go = el('span', 'mj-tr-go', on ? (otherBuild ? 'Freestyle' : 'Driving') : 'Drive');
@@ -729,6 +789,44 @@ function render(): void {
     group.appendChild(rowsEl);
     list.appendChild(group);
   }
+  syncPreviewSlots();                        // the rotating previews follow the cards that exist
+  syncPreviewActive();
+}
+
+// ---------------------------------------------------------------- the rotating previews
+
+/**
+ * Hand the freshly built rows to the preview stage. It owns everything else: which cards are on
+ * screen (IntersectionObserver), the fetch + decimation of their terrain, the meshes, the shared
+ * renderer and the throttled loop. Called after every `render()`.
+ */
+function syncPreviewSlots(): void {
+  if (!overlay) return;
+  const slots: Array<{ id: string; row: HTMLElement; thumb: HTMLElement }> = [];
+  const rowEls = overlay.querySelectorAll('.mj-tr-row');
+  for (let i = 0; i < rowEls.length; i++) {
+    const row = rowEls[i] as HTMLElement;
+    const id = row.getAttribute('data-track-id') || '';
+    const thumb = row.querySelector('.mj-tr-thumb') as HTMLElement | null;
+    if (id && thumb) slots.push({ id, row, thumb });
+  }
+  trackPreview.setSlots(slots);
+}
+
+/**
+ * The previews only run while the sheet is open AND showing the list step: this is the single
+ * switch that starts the loop on open and stops it on the place panel / on close (battery).
+ */
+function syncPreviewActive(): void {
+  const card = overlay?.querySelector('.mj-tr-card') as HTMLElement | null;
+  const list = overlay?.querySelector('.mj-tr-list') as HTMLElement | null;
+  if (!card || !list) return;
+  if (view === 'list' && sheetVisible()) {
+    trackPreview.mount(card, list);          // idempotent: builds nothing until the first open
+    trackPreview.setActive(true);
+    return;
+  }
+  trackPreview.setActive(false);
 }
 
 // ---------------------------------------------------------------- the two steps, the panel, HISTORY
@@ -750,6 +848,7 @@ function applyView(next: SheetView, key: string | null): void {
   if (list) list.hidden = view !== 'list';
   if (panel) panel.hidden = view !== 'place';
   if (back) back.hidden = view !== 'place';
+  syncPreviewActive();                       // the previews run on the list step only
   if (view === 'place' && placeVenue) {
     previewKey = placeVenue.key;
     if (h2) h2.textContent = placeVenue.name;
@@ -829,6 +928,7 @@ function renderPlace(v: TrackVenue): void {
   modes.appendChild(modeLine('race', 'Race', race, !race));
   if (v.skills) modes.appendChild(modeLine('skills', 'Skills', v.skills));
   panel.appendChild(modes);
+  panel.appendChild(blurbNode(v));           // the place's own line, above the actions
 
   // THE TWO REAL ACTIONS (44-50 px): DRIVE loads the freestyle build, RACE the racing one
   const acts = el('div', 'mj-tr-pacts');
@@ -894,6 +994,10 @@ function hardClose(): void {
   placeVenue = null;
   previewKey = '';                                       // the "selected" ring is for one open sheet only
   if (overlay) overlay.classList.add('mj-tr-hidden');
+  // The rotations stop here and every preview mesh, material and the shared renderer are disposed:
+  // a closed sheet must cost no frames and no GPU memory while the player is driving.
+  trackPreview.setActive(false);
+  trackPreview.release();
 }
 
 /** The player closed the sheet (X / Escape / backdrop): hide it and consume the history entry. */
@@ -1094,4 +1198,20 @@ export const TRACKS_HANDLE = {
   /** Which track the running arena actually built (set by main.ts). */
   active: null as string | null,
   defaultId: DEFAULT_TRACK_ID,
+  /**
+   * Live counters for the rotating track previews (src/trackPreview.ts): frames, passes, draw
+   * calls per pass, how many cards are on screen / ready / loading. All zero with the sheet shut.
+   */
+  previewState(): Record<string, unknown> {
+    return { ...trackPreview.stats(), glCostMs: trackPreview.glCost() };
+  },
+  /** The venue copy a card shows for a level (src/trackBlurbs.ts); the fallback for an unknown id. */
+  blurb(id: string): TrackBlurb {
+    const row = rows.find((r) => r.id === id);
+    const b = row?.bounds;
+    const size = b
+      ? `${Math.round(Number(b.maxX) - Number(b.minX))} × ${Math.round(Number(b.maxZ) - Number(b.minZ))} m`
+      : '';
+    return blurbFor(id, row?.name, size);
+  },
 };

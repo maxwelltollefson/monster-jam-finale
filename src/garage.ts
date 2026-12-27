@@ -1509,19 +1509,34 @@ class Garage {
     const groups: Array<{ key: string; label: string; rows: GarageTruckDef[] }> = [];
     const at = new Map<string, number>();
     for (const t of shown) {
-      const key = t.family || 'other';
+      const family = t.family || 'other';
+      const label = t.familyName || t.family || 'Trucks';
+      // A SECTION PER TRUCK, NOT PER BODY.  A second truck can ride a body family that already
+      // has its namesake in the roster (the career's plain shells: 1951 Ford ← Grave Digger the
+      // Legend, 1948 Willys ← Son-uva Digger, KnuckleHead, Lucas Oil Stabilizer), so keying the
+      // section by family alone filed the truck the player is DRIVING under the OTHER truck's
+      // header, one card apart and on the same body — the picker read as Grave Digger and the
+      // current truck sharing one Grave Digger slot (and the rank chips ran #8 → #26 → #9, out
+      // of order).  Keying by family AND truck name keeps a section for a family that really
+      // does carry variants of one truck, and leaves two different trucks as two cards in
+      // catalog (rank) order with no header borrowed from either one.
+      const key = `${family}|${label}`;
       let i = at.get(key);
       if (i === undefined) {
         i = groups.length;
         at.set(key, i);
-        groups.push({ key, label: t.familyName || t.family || 'Trucks', rows: [] });
+        groups.push({ key: family, label, rows: [] });
       }
       groups[i].rows.push(t);
     }
 
     const frag = document.createDocumentFragment();
     for (const g of groups) {
-      const solo = g.rows.length === 1 && g.rows[0].name === g.label;
+      // ONE CARD = NO HEADER. The header only earns its space when it groups real variants of one
+      // truck; a single card already says its own name, and for a row that is a different truck
+      // than its family's namesake (the plain career shells) a header just labelled one truck
+      // with the other truck's name.
+      const solo = g.rows.length === 1;
       if (!solo) {
         const head = document.createElement('div');
         head.className = 'gGroup';
