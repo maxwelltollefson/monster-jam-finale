@@ -3365,6 +3365,13 @@ export function createTruck(
     // along the frame, which is what splits the static load: with the springs carrying the split
     // that the same number derives, the truck still sits LEVEL at the design ride height (the two
     // front corners push 12.74 kN, the two rear 13.96 kN, and the moments about the CG balance).
+    //
+    // THE CALLER PASSES `effectiveCgZ(tuning)`, NOT `tuning.cgZ` — the engine layout's bias has to
+    // reach the COLLIDER, not just the spring maths. `axleShock()` derives the corner load from
+    // effectiveCgZ (cgZ + cgBiasZ), so a front-engine truck whose shape was built from the plain
+    // cgZ had its front corners charged ~1.5 kN too hard and its rear ~1.5 kN too soft against a
+    // body that still carried 47.7 / 52.3: the gas columns simply re-balanced to the COM's own
+    // split (measured 47.0 / 53.0, front sitting 0.04 m high) and the flag was a paint job.
     const offShapeSettings = new Jolt.OffsetCenterOfMassShapeSettings(
       new Jolt.Vec3(
         RIDE_COM.x - FULL_COM.x,
@@ -3375,7 +3382,7 @@ export function createTruck(
     );
     return offShapeSettings.Create();
   };
-  let shapeResult: any = makeChassisShape(tuning.cgOffset, tuning.cgZ);
+  let shapeResult: any = makeChassisShape(tuning.cgOffset, effectiveCgZ(tuning));
   const chassisShape = shapeResult.Get();
 
   /**
@@ -3441,7 +3448,7 @@ export function createTruck(
   // body back onto the ride-box tensor (same mass, same COM). Guarded — a binding that cannot do
   // this keeps the shape-derived inertia, and the truck still drives.
   try {
-    const ref = referenceInverseInertia(tuning.cgOffset, TRUCK.mass * tuning.massScale, tuning.cgZ);
+    const ref = referenceInverseInertia(tuning.cgOffset, TRUCK.mass * tuning.massScale, effectiveCgZ(tuning));
     const mp = body.GetMotionProperties();
     if (mp && ref) mp.SetInverseInertia(ref.invI, ref.rot);
   } catch (err) {
@@ -4486,7 +4493,7 @@ export function createTruck(
   // us swap that shape at all (see applyTuning). Both CG keys are tracked: they move the COM in
   // two axes and the shape is rebuilt (and the inertia re-pinned) when either one changes.
   let appliedCg = tuning.cgOffset;
-  let appliedCgZ = tuning.cgZ;
+  let appliedCgZ = effectiveCgZ(tuning);
   let cgLive = true;
 
   /**
@@ -4703,17 +4710,21 @@ export function createTruck(
 
       // --- centre of gravity -----------------------------------------------------------------
       // BOTH axes: cgOffset (height, the anti-flip key) and cgZ (fore/aft, the mid-engine key that
-      // splits the static load). The swap keeps mass and inertia untouched on its own, so the
-      // inertia is re-pinned straight after from the ride-box tensor about the NEW COM.
-      if (cgLive && (Math.abs(t.cgOffset - appliedCg) > 1.0e-4 || Math.abs(t.cgZ - appliedCgZ) > 1.0e-4)) {
+      // splits the static load), PLUS the engine layout's bias — effectiveCgZ(t) is the same
+      // number staticCornerLoad/axleShock derive the spring charge from, so the collider and the
+      // shocks always agree about where the weight is. The swap keeps mass and inertia untouched on
+      // its own, so the inertia is re-pinned straight after from the ride-box tensor about the NEW
+      // COM.
+      const cgZeff = effectiveCgZ(t);
+      if (cgLive && (Math.abs(t.cgOffset - appliedCg) > 1.0e-4 || Math.abs(cgZeff - appliedCgZ) > 1.0e-4)) {
         try {
-          const res = makeChassisShape(t.cgOffset, t.cgZ);
+          const res = makeChassisShape(t.cgOffset, cgZeff);
           bodyInterface.SetShape(body.GetID(), res.Get(), false, Jolt.EActivation_Activate);
           shapeResult = res;         // the body holds its own ref; this keeps ours alive too
           appliedCg = t.cgOffset;
-          appliedCgZ = t.cgZ;
+          appliedCgZ = cgZeff;
           try {
-            const ref = referenceInverseInertia(t.cgOffset, TRUCK.mass * t.massScale, t.cgZ);
+            const ref = referenceInverseInertia(t.cgOffset, TRUCK.mass * t.massScale, cgZeff);
             const mpi = body.GetMotionProperties();
             if (mpi && ref) mpi.SetInverseInertia(ref.invI, ref.rot);
           } catch (err) { /* the pinned tensor stays as it was — the COM still moved */ }
