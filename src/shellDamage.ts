@@ -470,6 +470,24 @@ function panelOf(cx: number, cy: number, cz: number, nx: number, ny: number, box
 
 interface Box6 { minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number; L: number; H: number; halfW: number; }
 
+/** One candidate slot of a mounted body, measured for the shell hunt below. */
+interface ShellSlot {
+  mesh: THREE.Mesh;
+  /** The converter's `mjTwoSidedShell` tag ('outer' | 'inner' | '' when the export is untagged). */
+  role: string;
+  name: string;
+  tris: number;
+  /** Length (m) of the slot's bounding box along the body's forward axis: the shell spans the hull. */
+  spanZ: number;
+}
+
+/** The liner slot: what the inside face of the shell is called in every pack. */
+const LINER_NAME = /fib(?:er|re)glass|liner/i;
+/** Slots that are never the painted shell: glazing, lamps, hardware, trim, decals. */
+const NOT_SHELL = /lexan|plex|glass|lens|light|lamp|bolt|chassis|mirror|emissive|windshield|decal|extras|misc/i;
+/** The packs spell the painted shell this way (`BM_Body_*`, `CRC_body_*`, `Willman_body_*`, …). */
+const PAINT_NAME = /body|shell|paint/i;
+
 /**
  * Find the painted outer skin mesh of a mounted body, and its inner liner.
  *
@@ -477,37 +495,86 @@ interface Box6 { minX: number; maxX: number; minY: number; maxY: number; minZ: n
  * face every panel draws (see the inside-face block in attachShell — without it a torn-off panel
  * is only a hole from outside).
  *
- * The converter tags every shell material slot through the glTF extras (`mjTwoSidedShell`:
- * 'outer' | 'inner', see the two-sided shell note in src/heroModel.ts) — that is the only thing
- * looked at when the tags are there, because the bodies' other slots are named `BM_Body_*` too
- * (lens, lamps) and picking one of those would panelise a headlight. Only an untagged export
- * falls through to the name scan, and that one accepts fibreglass names alone.
+ * THE BUG THIS FIXES — THE PACK BODIES WERE DAMAGING THE WRONG SURFACE. The 24 families the
+ * pack-aware converter path added (Willman / CRC / Meents `.dae` and `.dts` bodies) arrive
+ * WITHOUT the converter's `mjTwoSidedShell` tags (19 of the 49 bodies are untagged), so they fell
+ * through to the old fibreglass-name scan — and in these packs the fibreglass slot is the LINER,
+ * not the paint (measured on the mounted GLBs: `Meents8_fiberglass` 24 321 tris, outward-ness
+ * −0.20; the paint `Meents3_body_2000FuturisticSpikedSUV` +0.24). So the panelised mesh was the
+ * INWARD-facing sheet: it cracked, holed and tore off while the painted body the camera sees was
+ * left in the tree untouched — measured live on Max-D, Outlaw and TMNT (`paintMat:
+ * Meents8_fiberglass`, 0.003-0.02 m² cut out of a body that never changed). The shell has to be
+ * the slot that SPANS THE HULL and faces OUT, which is what the picks below measure.
+ *
+ * Three rules, all evidence-backed on all 49 conversions:
+ *   1. TAGGED slots win — but the LARGEST tagged one, not the first. A body can carry a second
+ *      tagged skin that is not the truck on the wheels: bigfoot ships `BM_Body_CustomSnake`
+ *      (5 045 tris, 2.05 m long) beside its real `BM_Body_2020FordRaptor` (22 536 tris, 5.16 m),
+ *      and thor tags its chrome trim (`BM_Chrome`, 1 814 tris) 'outer' too. Traversal order
+ *      decided before; hull-span + triangle count decides now.
+ *   2. Untagged: the painted slot is the one that spans the hull (>90 % of the body's length),
+ *      is not glass / a lamp / hardware / trim, and prefers the pack's `*body*` spelling. That is
+ *      the fibreglass liner's OPPOSITE number in every one of the 19 untagged bodies.
+ *   3. The liner is the biggest hull-spanning `*fiberglass*` slot — and it is the INNER face, so
+ *      a panel that tears off takes its inside face with it. Bodies that ship the two surfaces in
+ *      one slot (nea, whiplash, digatron, piratescurse, alieninvasion: `BM_Body_2014CustomHelmet`
+ *      … outward-ness 0.01 — the double shell is inside that one geometry) have no liner slot
+ *      and need none: cutting their triangles opens both faces.
  */
 function findOuter(body: THREE.Object3D): { outer: THREE.Mesh | null; inner: THREE.Mesh | null } {
-  let outer: THREE.Mesh | null = null;
-  let inner: THREE.Mesh | null = null;
-  let tagged = false;
-  let fbA: THREE.Mesh | null = null;
-  let fbB: THREE.Mesh | null = null;
-  let best = 0;
+  body.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(body.matrixWorld).invert();
+  const mi = new THREE.Matrix4();
+  const bb = new THREE.Box3();
+  const slots: ShellSlot[] = [];
+  let minZ = Infinity, maxZ = -Infinity;
   body.traverse((o: any) => {
     if (!o.isMesh || !o.material || Array.isArray(o.material)) return;
+    const g: any = o.geometry;
+    const posA = g?.attributes?.position;
+    if (!posA) return;
+    if (!g.boundingBox) g.computeBoundingBox();
+    mi.multiplyMatrices(inv, o.matrixWorld);
+    bb.copy(g.boundingBox).applyMatrix4(mi);
+    if (bb.min.z < minZ) minZ = bb.min.z;
+    if (bb.max.z > maxZ) maxZ = bb.max.z;
     const m: any = o.material;
-    const role = m.userData ? m.userData.mjTwoSidedShell : undefined;
-    if (role === 'outer') { tagged = true; if (!outer) outer = o as THREE.Mesh; return; }
-    if (role === 'inner') { tagged = true; if (!inner) inner = o as THREE.Mesh; return; }
-    if (FIBREGLASS_ONLY.test(String(m.name || ''))) {
-      const g: any = o.geometry;
-      const n = g?.index ? g.index.count : (g?.attributes?.position?.count ?? 0);
-      if (n > best) { best = n; fbB = fbA; fbA = o as THREE.Mesh; }
-    }
+    slots.push({
+      mesh: o as THREE.Mesh,
+      role: String((m.userData && m.userData.mjTwoSidedShell) || ''),
+      name: String(m.name || ''),
+      tris: Math.floor((g.index ? g.index.count : posA.count) / 3),
+      spanZ: bb.max.z - bb.min.z,
+    });
   });
-  if (tagged && outer) return { outer, inner };
-  return { outer: fbA, inner: fbB };
-}
+  const hullZ = maxZ - minZ;
+  const spans = (s: ShellSlot): boolean => hullZ > 0 && s.spanZ >= 0.9 * hullZ;
+  const biggest = (list: ShellSlot[]): ShellSlot | null => {
+    let best: ShellSlot | null = null;
+    for (const s of list) if (!best || s.tris > best.tris) best = s;
+    return best;
+  };
 
-/** Untagged fallback only: a fibreglass slot, never a lens / lamp / bolt cluster. */
-const FIBREGLASS_ONLY = /fib(?:er|re)glass/i;
+  // ---- 1. tagged slots (the converter's own answer) ----
+  const tOut = slots.filter((s) => s.role === 'outer');
+  if (tOut.length) {
+    const full = tOut.filter(spans);
+    const outer = biggest(full.length ? full : tOut);
+    const tIn = slots.filter((s) => s.role === 'inner');
+    const inner = biggest(tIn) ?? biggest(slots.filter((s) => spans(s) && LINER_NAME.test(s.name)));
+    return { outer: outer ? outer.mesh : null, inner: inner ? inner.mesh : null };
+  }
+
+  // ---- 2. untagged: the hull-spanning painted slot, and its liner ----
+  const liner = biggest(slots.filter((s) => spans(s) && LINER_NAME.test(s.name)));
+  const paintAll = slots.filter((s) => spans(s) && !LINER_NAME.test(s.name) && !NOT_SHELL.test(s.name));
+  const paintNamed = paintAll.filter((s) => PAINT_NAME.test(s.name));
+  const paint = biggest(paintNamed.length ? paintNamed : paintAll);
+  // Nothing that looks like a painted shell (an old export whose outer slot IS the fibreglass
+  // one): keep the previous behaviour rather than dropping the shell off the truck.
+  if (!paint) return { outer: liner ? liner.mesh : null, inner: null };
+  return { outer: paint.mesh, inner: liner && liner.mesh !== paint.mesh ? liner.mesh : null };
+}
 
 /**
  * Cut one merged shell geometry into the named panels.
