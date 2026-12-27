@@ -65,7 +65,7 @@ import {
   ROLLOVER_UP_Y, ROLLOVER_SPEED, ROLLOVER_SPIN, ROLLOVER_HOLD,
   HANG_UP_UP_Y, HANG_UP_SPEED, HANG_UP_SPIN, HANG_UP_HOLD,
   // ---- 2-WHEEL SKILLS (src/skills.ts + `scoreSkills` in src/judging.ts) ----
-  SKILL_TIME, SKILL_ATTEMPTS, SKILL_MANEUVERS, scoreSkills, skillsRule, SK,
+  SKILL_TIME, SKILL_ATTEMPTS, SKILL_MANEUVERS, maneuverName, scoreSkills, skillsRule, SK,
   skillHudView, mountSkillHud, showSkillHud, setSkillHud,
 } from './game';
 import { Ui } from './ui';
@@ -1741,11 +1741,15 @@ vec3 mjFinite3( vec3 c ) {
       // either — NEXT / MENU would be the way out of career mode. The career engine settles the
       // run and its own screens report it.
       if (careerPending) return;
-      // MULTIPLAYER freestyle: the run belongs to the net match — no local scorecard, the score
+      // MULTIPLAYER: the run belongs to the net match — no local scorecard, the score
       // goes to the other device and the turn swaps (see src/netplay.ts). A 2-WHEEL SKILLS run is
-      // never a net run: it always renders its own card.
+      // a net run TOO while the room is on the skills event: `onLocalRunEnd` returns false when
+      // this device is not the one running (a single-player section, a career section, a race), so
+      // those still render their own card exactly as before.
       const skillsRun = game.lastResult.mode === 'skills';
-      if (skillsRun || !netplay.onLocalRunEnd({
+      const skMeta = skillsRun ? game.lastResult.skills : undefined;
+      const skCrit = (game.lastResult.judgement.criteria || {}) as unknown as Record<string, number>;
+      if (!netplay.onLocalRunEnd({
         total: game.lastResult.judgement.total,
         cards: (game.lastResult.judgement.cards || []).map((c) => ({ name: c.persona, score: c.score })),
         driver: game.lastResult.driver,
@@ -1755,6 +1759,13 @@ vec3 mjFinite3( vec3 c ) {
         qualified: game.lastResult.judgement.qualified,
         noScore: game.lastResult.judgement.noScore || '',
         moves: game.lastResult.judgement.moves.map((m) => ({ n: m.name, p: m.pts, f: m.family, i: m.id, tr: m.tier })),
+        // 2-WHEEL SKILLS (additive — freestyle sends none of these): the three criteria the skills
+        // judges read, the two attempts the tracker named, and how many of them landed
+        cr: skillsRun ? { creativity: skCrit.creativity || 0, skill: skCrit.skill || 0, execution: skCrit.execution || 0 } : undefined,
+        at: skillsRun && skMeta
+          ? skMeta.attempts.map((a) => ({ n: a.n, kind: a.kind, pts: a.pts, landed: a.landed, detail: a.detail }))
+          : undefined,
+        hits: skillsRun && skMeta ? skMeta.hits : undefined,
       })) ui.showScorecard(game.lastResult, game.currentIdx >= game.drivers.length - 1, game.practice);
     }
   };
@@ -1925,8 +1936,15 @@ vec3 mjFinite3( vec3 c ) {
     }
   }
 
-  /** Start this device's own judged 2:00 freestyle run (the net freestyle turn). */
-  function netRunStart(): void {
+  /**
+   * Start this device's own judged run for a net turn: the 2:00 FREESTYLE run, or — when the room
+   * is on the 2-WHEEL SKILLS event (`mode === 'skills'`) — the 60 s SKILLS section, which is the
+   * game's OWN skills machine (`game.startSkills`, the path single-player and the career use: two
+   * attempts, the tracker naming each move, the completion hold, the roll-out beat). One turn,
+   * one run: the clock starts at 0 in both cases (`runArmedRound` is what makes that true on every
+   * rematch — see src/netplay.ts).
+   */
+  function netRunStart(mode?: string): void {
     audio.start();
     audio.resume();
     ui.showMenu(false);
@@ -1935,13 +1953,21 @@ vec3 mjFinite3( vec3 c ) {
     hidePlayer(false);
     camFollow = null;
     resetTruck();
-    game.beginEvent([playerName()], false);
+    if (mode === 'skills') {
+      try { ui.hideScorecard(); } catch { /* ignore */ }
+      game.startSkills(playerName(), false);
+    } else {
+      game.beginEvent([playerName()], false);
+    }
   }
 
   /** Watch the other device drive: park our truck, follow the ghost with the camera. */
   function netWatchBegin(peerName: string): void {
     ui.showMenu(false);
     netplay.close();
+    // my own 2-WHEEL SKILLS section is over — the watcher's truck is parked, so its skills HUD
+    // has nothing to meter (the watch strip is the only HUD while watching)
+    try { if (game.skillsMode) game.leaveSkills(); } catch { /* cosmetic */ }
     hidePlayer(true);
     const ghost = race.claimGhost();          // netplay owns the second truck's transform now
     camFollow = ghost ? ghost.root : null;
@@ -2003,6 +2029,27 @@ vec3 mjFinite3( vec3 c ) {
       const s = game.stats;
       // f / i / tr ride along so the watcher's crowd can react to the move the way the judges did
       const moves: { n: string; p: number; f?: string; i?: string; tr?: number }[] = [];
+      if (game.skillsMode) {
+        // 2-WHEEL SKILLS (the net skills turn): the watch feed is the ATTEMPTS the tracker named,
+        // the clock is the skills clock, and the live /30 is the skills judges' own card — the
+        // same call `endRun` makes at the flag, so the watcher's number is the number on the card
+        const sk = game.skills.snapshot();
+        for (const a of sk.attempts) {
+          moves.push({
+            n: `Attempt ${a.n} · ${maneuverName(a.kind)}${a.landed ? '' : a.fell ? ' (over)' : ' (cut off)'}`,
+            p: a.pts,
+            f: a.kind === 'donut' ? 'donut' : 'wheelie',
+            i: `skill_${a.kind}`,
+            tr: a.kind === 'sky' ? 1.5 : 1.2,
+          });
+        }
+        const qualified = game.phase !== 'menu' && sk.attemptsUsed >= 1;
+        let total = 0;
+        if (qualified) {
+          try { total = scoreSkills(playerName(), game.skills, { eventTime: SKILL_TIME, reason: 'clock' }).total; } catch { total = 0; }
+        }
+        return { phase: game.phase, clockUsed: game.skills.clockUsed, total, qualified, moves, speedMph: truck.telemetry().speedMph };
+      }
       for (const m of s.moves) moves.push({ n: m.name, p: m.pts, f: m.family, i: m.id, tr: m.tier });
       const qualified = game.phase !== 'menu' && s.clockUsed >= QUALIFY_TIME;
       let total = 0;
@@ -2011,7 +2058,11 @@ vec3 mjFinite3( vec3 c ) {
       }
       return { phase: game.phase, clockUsed: s.clockUsed, total, qualified, moves, speedMph: truck.telemetry().speedMph };
     },
-    runClock: () => (game.phase === 'running' ? game.stats.clockUsed : 0),
+    // the run clock the OTHER device sees on the watch strip: the skills clock in a skills
+    // section, the judged run's clock in freestyle (both 0 outside a run)
+    runClock: () => (game.phase === 'running'
+      ? (game.skillsMode ? game.skills.clockUsed : game.stats.clockUsed)
+      : 0),
     poseOut: (out) => {
       const p = truck.currPos, q = truck.currQuat;
       out.x = p.x; out.y = p.y; out.z = p.z;
@@ -2037,8 +2088,8 @@ vec3 mjFinite3( vec3 c ) {
     },
     truckId: () => getSelectedTruckId(),
     ghostBody: (id: string) => { void race.applyGhostBody(id); },
-    localRunStart: () => { netRunStart(); },
-    localRunAbort: () => { game.phase = 'menu'; resetTruck(); },
+    localRunStart: (mode?: string) => { netRunStart(mode); },
+    localRunAbort: () => { try { game.leaveSkills(); } catch { /* ignore */ } game.phase = 'menu'; resetTruck(); },
     watchBegin: (peerName: string) => { netWatchBegin(peerName); },
     watchEnd: () => { netWatchEnd(); },
     localRaceRound: (round: number, startAt: number, peerName: string) => { void netRaceRound(round, startAt, peerName); },
@@ -2058,6 +2109,7 @@ vec3 mjFinite3( vec3 c ) {
       camFollow = null;
       hidePlayer(false);
       try { ui.hideScorecard(); } catch { /* ignore */ }
+      try { game.leaveSkills(); } catch { /* a net skills turn must not survive the match */ }
       game.raceMode = false;
       game.phase = 'menu';
       resetTruck();
@@ -6179,7 +6231,7 @@ vec3 mjFinite3( vec3 c ) {
     close() { netplay.close(); return netplay.view(); },
     host(code?: string) { netplay.session.host(code); netplay.open(); return netplay.view(); },
     join(code: string) { const ok = netplay.session.join(code); netplay.open(); return { ok, view: netplay.view() }; },
-    setMode(m: 'freestyle' | 'race') { netplay.session.setMode(m); return netplay.view(); },
+    setMode(m: 'freestyle' | 'race' | 'skills') { netplay.session.setMode(m); return netplay.view(); },
     start() { netplay.session.startMatch(); return netplay.view(); },
     next() { const ok = netplay.session.nextRound(); return { ok, view: netplay.view() }; },
     rematch() { netplay.session.rematch(); return netplay.view(); },
@@ -6188,10 +6240,14 @@ vec3 mjFinite3( vec3 c ) {
     stats() { return netplay.stats(); },
     tick() { netplay.tick(performance.now()); return netplay.stats(); },
     resume() { const ok = netplay.resume(); return { ok, view: netplay.view() }; },
-    /** End the local run right now (scripted freestyle tests: a full 2:00 run is not needed). */
+    /** End the local run right now (scripted freestyle/skills tests: a full run is not needed). */
     endRun(seconds = 0) {
       const g: any = game;
-      if (seconds > 0) g.stats.clockUsed = seconds;
+      // a 2-WHEEL SKILLS section's clock is the skills clock (src/skills.ts), not the run tracker's
+      if (seconds > 0) {
+        if (g.skillsMode) g.skills.clockUsed = seconds;
+        else g.stats.clockUsed = seconds;
+      }
       g.endRun('clock', 'time up');
       return netplay.view();
     },

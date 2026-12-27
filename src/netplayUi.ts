@@ -18,6 +18,9 @@
  */
 import type { NetSession, NetView, FsResultV, RoundWinner } from './netplay';
 import { displayCode, CODE_LEN } from './netplay';
+// the 2-WHEEL SKILLS move names, so the result card names the attempt the way the HUD ladder does
+// (src/skills.ts imports nothing — no cycle)
+import { SKILL_MANEUVERS } from './skills';
 
 const STYLE_ID = 'mjNetCss';
 const OVERLAY_ID = 'mjNet';
@@ -88,6 +91,11 @@ function css(): string {
 #${OVERLAY_ID} .nSide .pts { font-size: 34px; font-weight: 900; font-variant-numeric: tabular-nums; }
 #${OVERLAY_ID} .nSide .pts span { font-size: 12px; opacity: .6; }
 #${OVERLAY_ID} .nSide .judges { font-size: 11px; opacity: .7; font-variant-numeric: tabular-nums; }
+#${OVERLAY_ID} .nSide .crit { font-size: 10px; letter-spacing: 1px; opacity: .8; margin-top: 3px;
+  font-variant-numeric: tabular-nums; color: #9be8ff; }
+#${OVERLAY_ID} .nSide .atts { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
+#${OVERLAY_ID} .nSide .att { font-size: 10px; letter-spacing: .5px; opacity: .85; }
+#${OVERLAY_ID} .nSide .att.miss { opacity: .5; }
 #${OVERLAY_ID} .nSide .meta { font-size: 10px; opacity: .55; margin-top: 2px; }
 #${OVERLAY_ID} .nBig { text-align: center; font-size: clamp(20px, 6vw, 28px); font-weight: 900; letter-spacing: 1px; }
 #${OVERLAY_ID} .nMeta { font-size: 12px; opacity: .7; text-align: center; letter-spacing: .5px; }
@@ -106,9 +114,16 @@ function css(): string {
 /* the watcher's own truck is parked: nothing of the driving HUD applies to it */
 body.mj-net-watch #title, body.mj-net-watch #clock, body.mj-net-watch #scoreBadge,
 body.mj-net-watch #drive, body.mj-net-watch #chassis, body.mj-net-watch #hint,
-body.mj-net-watch #dmg, body.mj-net-watch #mj-track-btn, body.mj-net-watch #touch { display: none !important; }
+body.mj-net-watch #dmg, body.mj-net-watch #mj-track-btn, body.mj-net-watch #touch,
+body.mj-net-watch #mjSkillHud, body.mj-net-watch #mjSkillCss { display: none !important; }
 @media (orientation: landscape) and (max-height: 560px) {
   #${WATCH_ID} { padding-top: calc(64px + var(--safe-t)); }
+  /* THREE modes (freestyle / skills / race) fit one line here: a second row cost 56 px and pushed
+     the LEAVE ROOM button below the fold at 844x390 (measured: y 367..407 in a 390 px viewport,
+     not hit-tested). Equal thirds, 44 px tall, 11 px labels — landscape only. */
+  #${OVERLAY_ID} .nModes { flex-wrap: nowrap; }
+  #${OVERLAY_ID} .nModes .nBtn { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 8px 6px;
+    font-size: 11px; letter-spacing: .5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 #${WATCH_ID} .wTop { display: flex; align-items: center; gap: 10px; padding: 6px 14px; border-radius: 999px;
   background: rgba(6,8,13,.72); border: 1px solid rgba(0,194,255,.45); }
@@ -271,6 +286,7 @@ export function createNetUi(session: NetSession, hooks: NetUiHooks): NetUiApi {
         break;
       }
       case 'modeFree': session.setMode('freestyle'); break;
+      case 'modeSkills': session.setMode('skills'); break;
       case 'modeRace': session.setMode('race'); break;
       case 'start': session.startMatch(); break;
       case 'next': session.nextRound(); break;
@@ -378,18 +394,21 @@ export function createNetUi(session: NetSession, hooks: NetUiHooks): NetUiApi {
   function pairedPanel(v: NetView): string {
     const iAmHost = v.role === 'host';
     const modeLocked = !iAmHost;
+    const modeHint = v.mode === 'race'
+      ? 'RACE: both trucks drive at once on the same course, 3-2-1 together. First to 2 rounds wins.'
+      : v.mode === 'skills'
+        ? 'SKILLS: TWO-WHEEL SKILLS — 1:00 and TWO attempts each (wheelie, sky wheelie, stoppie, bicycle or donut); one device runs while the other WATCHES live, then you swap. Highest /30 wins.'
+        : 'FREESTYLE: one truck runs 2:00 while the other WATCHES live, then you swap. Best /30 wins.';
     return `
       <div class="nTrack"><span class="nPill">${esc(v.role || '')}</span> &nbsp; vs <b>${esc(v.peerName || 'PEER')}</b>
         &nbsp;<span class="nPill">${esc(displayCode(v.code))}</span></div>
       <div class="nTrack">Track: <b>${esc(v.trackName || '—')}</b>${iAmHost ? '' : ' (host\'s track)'}</div>
-      <div class="nRow">
+      <div class="nRow nModes">
         <button class="nBtn ${v.mode === 'freestyle' ? 'on' : ''}" data-act="modeFree" type="button" ${modeLocked ? 'disabled' : ''}>FREESTYLE</button>
+        <button class="nBtn ${v.mode === 'skills' ? 'on' : ''}" data-act="modeSkills" type="button" ${modeLocked ? 'disabled' : ''} title="two-wheel skills: two attempts each, one device at a time">SKILLS · 2-WHEEL</button>
         <button class="nBtn ${v.mode === 'race' ? 'on' : ''}" data-act="modeRace" type="button" ${(modeLocked || v.raceOk === false) ? 'disabled' : ''} title="${v.raceOk === false ? 'no race course on this track' : ''}">RACE · BEST OF 3</button>
       </div>
-      <div class="nHint">${v.mode === 'freestyle'
-        ? 'FREESTYLE: one truck runs 2:00 while the other WATCHES live, then you swap. Best /30 wins.'
-        : 'RACE: both trucks drive at once on the same course, 3-2-1 together. First to 2 rounds wins.'}
-        ${modeLocked ? ' The host picks the mode.' : ''}</div>
+      <div class="nHint">${modeHint}${modeLocked ? ' The host picks the mode.' : ''}</div>
       <div class="nRow">
         ${iAmHost
           ? `<button class="nBtn gold" data-act="start" type="button" ${v.canStart ? '' : 'disabled'}>START MATCH</button>`
@@ -406,11 +425,25 @@ export function createNetUi(session: NetSession, hooks: NetUiHooks): NetUiApi {
     const meta = r.qualified
       ? `${r.clockUsed.toFixed(0)} s run${r.reason === 'rollover' ? ' · rolled over' : ''}${r.clockOk === false ? ' · ⚠ clock' : ''}`
       : (r.noScore || 'no score');
+    // 2-WHEEL SKILLS (additive): the three criteria the skills judges read, and the two attempts
+    // the tracker named — so the card says WHAT each driver did, not only the /30
+    const pc = (v: number) => `${Math.round(Math.max(0, Math.min(1, Number(v) || 0)) * 100)}%`;
+    const crit = r.cr
+      ? `<div class="crit">C ${pc(r.cr.creativity)} · S ${pc(r.cr.skill)} · E ${pc(r.cr.execution)}</div>`
+      : '';
+    const atts = (r.at && r.at.length)
+      ? `<div class="atts">${r.at.map((a) => {
+        const nm = SKILL_MANEUVERS.find((m) => m.kind === a.kind)?.short || (a.kind || '').toUpperCase() || 'MOVE';
+        return `<div class="att ${a.landed ? 'ok' : 'miss'}">${a.landed ? '✓' : '✕'} ${a.n} · ${esc(nm)} <b>+${a.pts}</b></div>`;
+      }).join('')}</div>`
+      : '';
     return `
       <div class="nSide ${win ? 'win' : ''}">
         <div class="who">${esc(label)}</div>
         <div class="pts">${r.qualified ? r.total.toFixed(1) : '0.0'}<span>/30</span></div>
         <div class="judges">${judges || '—'}</div>
+        ${crit}
+        ${atts}
         <div class="meta">${esc(meta)}</div>
       </div>`;
   }
@@ -489,7 +522,8 @@ export function createNetUi(session: NetSession, hooks: NetUiHooks): NetUiApi {
       if (v.phase === 'lobby') return pairedPanel(v);
       // mid-match: a slim status card with a LEAVE escape
       return `
-        <div class="nMeta">${v.phase === 'fs-run' ? (v.turn === v.role ? 'YOUR RUN — go!' : `WATCHING ${esc(v.peerName || 'PEER')}`)
+        <div class="nMeta">${v.phase === 'fs-run'
+          ? (v.turn === v.role ? (v.mode === 'skills' ? 'YOUR SKILLS RUN — go!' : 'YOUR RUN — go!') : `WATCHING ${esc(v.peerName || 'PEER')}`)
           : v.phase === 'fs-watch' ? `WATCHING ${esc(v.peerName || 'PEER')}` : 'RACING'}</div>
         <div class="nRow"><button class="nBtn ghost" data-act="leave" type="button">LEAVE MATCH</button></div>`;
     }
@@ -507,7 +541,7 @@ export function createNetUi(session: NetSession, hooks: NetUiHooks): NetUiApi {
     const title = $('nTitle');
     if (title) {
       title.textContent = v.state === 'paired'
-        ? (v.phase === 'fs-done' ? 'FREESTYLE RESULT' : v.phase === 'race-over' ? 'MATCH RESULT'
+        ? (v.phase === 'fs-done' ? (v.mode === 'skills' ? 'SKILLS RESULT' : 'FREESTYLE RESULT') : v.phase === 'race-over' ? 'MATCH RESULT'
           : v.phase === 'race-round' ? `ROUND ${v.round}` : 'MULTIPLAYER')
         : v.state === 'hosting' ? 'HOSTING' : v.state === 'joining' ? 'JOINING' : 'MULTIPLAYER';
     }
@@ -565,7 +599,8 @@ export function createNetUi(session: NetSession, hooks: NetUiHooks): NetUiApi {
         if (sc.dataset.v !== txt) { sc.dataset.v = txt; sc.innerHTML = `${txt}<span>/30 LIVE</span>`; }
       }
       if (cl) {
-        const t = fmtClock(Math.max(0, 120 - v.watch.clock));
+        // the turn's clock: 2:00 in freestyle, 1:00 in the 2-WHEEL SKILLS section (watch.clockMax)
+        const t = fmtClock(Math.max(0, (v.watch.clockMax || 120) - v.watch.clock));
         if (cl.dataset.v !== t) { cl.dataset.v = t; cl.textContent = t; }
       }
       if (sp) {

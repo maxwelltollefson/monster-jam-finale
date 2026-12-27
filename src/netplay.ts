@@ -571,7 +571,39 @@ function copyEngine(s: PoseSample, out: PoseOut): void {
 // ============================================================ session types ===
 
 export type NetRole = 'host' | 'guest';
-export type NetMode = 'freestyle' | 'race';
+/**
+ * The three modes the room can play:
+ *   'freestyle' — one 2:00 judged run each, one device at a time (host first), the other WATCHES.
+ *   'race'      — best of 3, both trucks driving at once on the track's authored course.
+ *   'skills'    — the 2-WHEEL SKILLS event (src/skills.ts): a 60 s section of TWO attempts each,
+ *                 one device at a time with the other watching — the same turn/watch shape as
+ *                 freestyle, so it reuses the `fs-*` phases, messages, round id and arming (see
+ *                 the SKILLS section below). `mode` is the only thing that says which run it is.
+ */
+export type NetMode = 'freestyle' | 'race' | 'skills';
+
+/** Seconds of the turn's run: the freestyle clock (EVENT_TIME) or the skills safety cap. */
+const FREE_TURN_SEC = 120;
+const SKILL_TURN_SEC = 60;
+
+/**
+ * The mode a handshake message is asking for, or null when it says nothing.
+ *
+ * ADDITIVE ON PURPOSE: `mode` on the wire stays 'freestyle' | 'race' so an older build reads the
+ * message exactly as it always did, and skills rides as its own flag `sk: 1`. A new build reads
+ * either (a peer that sends `mode: 'skills'` is understood too).
+ */
+function modeOf(env: any): NetMode | null {
+  if (Number(env.sk) === 1 || env.mode === 'skills') return 'skills';
+  if (env.mode === 'race') return 'race';
+  if (env.mode === 'freestyle') return 'freestyle';
+  return null;
+}
+/** What `mode` goes on the wire for this mode: skills rides as `sk`, never as a new `mode` word. */
+function wireMode(m: NetMode): 'freestyle' | 'race' { return m === 'race' ? 'race' : 'freestyle'; }
+function skillFlag(m: NetMode): number { return m === 'skills' ? 1 : 0; }
+/** Is this a turn-based mode (one device runs, the other watches)? */
+function isTurnMode(m: NetMode): boolean { return m === 'freestyle' || m === 'skills'; }
 export type NetState = 'closed' | 'hosting' | 'joining' | 'paired';
 export type MatchPhase = 'lobby' | 'fs-run' | 'fs-watch' | 'fs-done' | 'race' | 'race-round' | 'race-over';
 export type RoundWinner = 'host' | 'guest' | 'draw';
@@ -639,6 +671,26 @@ export interface FsResultV {
   moves: MoveV[];
   /** Did the other device's own wall clock agree with the reported run time? */
   clockOk: boolean;
+  /**
+   * 2-WHEEL SKILLS only (ADDITIVE — a freestyle card has none and an older build ignores them):
+   * the three skills judges' criteria in 0..1 (CREATIVITY / SKILL / EXECUTION), the two attempts
+   * the tracker named, and how many of them landed. The result card reads these to show what
+   * each driver actually did on the way to their /30.
+   */
+  cr?: { creativity: number; skill: number; execution: number };
+  at?: { n: number; kind: string; pts: number; landed: boolean; detail: string }[];
+  hits?: number;
+}
+
+/**
+ * What main.ts hands to `onLocalRunEnd` when a local judged run ends — freestyle's /30 scorecard,
+ * or the 2-WHEEL SKILLS section's card plus the three criteria and the two attempts it named.
+ */
+export interface FsRunEndV {
+  total: number; cards: { name: string; score: number }[]; driver: string;
+  reason: string; detail: string; clockUsed: number; qualified: boolean;
+  noScore: string; moves: MoveV[];
+  cr?: FsResultV['cr']; at?: FsResultV['at']; hits?: number;
 }
 
 export interface RaceRoundV {
@@ -706,8 +758,8 @@ export interface NetHooks {
   ghostBody(id: string): void;
   /** Seconds on the local run clock (0 outside a run). Cheap: read at 15 Hz. */
   runClock(): number;
-  /** Start the local 2:00 judged freestyle run now. */
-  localRunStart(): void;
+  /** Start the local judged run now: the 2:00 freestyle run, or the 60 s 2-WHEEL SKILLS section. */
+  localRunStart(mode?: NetMode): void;
   localRunAbort(): void;
   /** Park/hide the local truck and point the camera at the ghost (watching the peer). */
   watchBegin(peerName: string): void;
@@ -1202,7 +1254,7 @@ export class NetSession {
   private sendWelcome(): void {
     const t = this.h.track();
     this.trackId = t.id; this.trackName = t.name;
-    this.send({ t: 'welcome', name: this.myName, mode: this.mode, trackId: this.trackId, trackName: this.trackName, ...this.hs() }, 2);
+    this.send({ t: 'welcome', name: this.myName, mode: wireMode(this.mode), sk: skillFlag(this.mode), trackId: this.trackId, trackName: this.trackName, ...this.hs() }, 2);
   }
 
   private onWelcome(env: Envelope, role: NetRole): void {
@@ -1211,7 +1263,7 @@ export class NetSession {
     this.peerId = env.f;
     this.peerIdSeenAt = performance.now();
     this.peerName = String(env.name || 'HOST').slice(0, 14).toUpperCase();
-    this.mode = env.mode === 'race' ? 'race' : 'freestyle';
+    this.mode = modeOf(env) ?? 'freestyle';
     this.trackId = String(env.trackId || '');
     this.trackName = String(env.trackName || '');
     if (this.state !== 'paired') {
@@ -1230,12 +1282,12 @@ export class NetSession {
     if (!this.peerId) this.peerId = env.f;
     if (this.peerId !== env.f) return;
     this.peerName = String(env.name || this.peerName || 'BROTHER').slice(0, 14).toUpperCase();
-    this.send({ t: 'ready', mode: this.mode, trackId: this.trackId, trackName: this.trackName, ...this.hs() }, 1);
+    this.send({ t: 'ready', mode: wireMode(this.mode), sk: skillFlag(this.mode), trackId: this.trackId, trackName: this.trackName, ...this.hs() }, 1);
   }
 
   private onReady(env: Envelope, role: NetRole): void {
     if (this.role !== 'guest' || role !== 'host') return;
-    this.mode = env.mode === 'race' ? 'race' : 'freestyle';
+    this.mode = modeOf(env) ?? this.mode;
     this.trackId = String(env.trackId || this.trackId);
     this.trackName = String(env.trackName || this.trackName);
   }
@@ -1803,9 +1855,10 @@ export class NetSession {
   /** HOST: choose the mode (and re-announce it so the guest switches with us). */
   setMode(mode: NetMode): void {
     if (this.role !== 'host') return;
+    if (mode !== 'freestyle' && mode !== 'race' && mode !== 'skills') return;
     if (mode === 'race' && this.h.raceOk && !this.h.raceOk()) return;   // no authored course here
     this.mode = mode;
-    if (this.state === 'paired') this.send({ t: 'ready', mode: this.mode, trackId: this.trackId, trackName: this.trackName, ...this.hs() }, 2);
+    if (this.state === 'paired') this.send({ t: 'ready', mode: wireMode(this.mode), sk: skillFlag(this.mode), trackId: this.trackId, trackName: this.trackName, ...this.hs() }, 2);
     this.changed();
   }
 
@@ -1816,14 +1869,17 @@ export class NetSession {
     if (this.role !== 'host' || this.state !== 'paired' || this.peerLost || !this.linkUp) return false;
     if (this.phase !== 'lobby' && this.phase !== 'fs-done' && this.phase !== 'race-over' && this.phase !== 'race-round') return false;
     this.resetMatch();
-    if (this.mode === 'freestyle') {
+    if (isTurnMode(this.mode)) {
       // A REMATCH IS A NEW ROUND: bump the shared id first, so every message the previous run
       // still has in flight is stale by the time it lands (see fsRoundOk) and the guest's clock is
       // reset by this round's fs/turn rather than by anything the previous run left behind.
+      // SKILLS IS THE SAME SHAPE as freestyle (one device runs, the other watches, host first):
+      // the same round id, the same arming, the same messages — `sk` is what tells the other
+      // device it is the 2-WHEEL SKILLS event and not a freestyle run.
       this.fsRound++;
       this.phase = 'fs-run';
       this.turn = 'host';
-      this.send({ t: 'fs/begin', turn: 'host', mode: 'freestyle', r: this.fsRound }, 3);
+      this.send({ t: 'fs/begin', turn: 'host', mode: wireMode(this.mode), sk: skillFlag(this.mode), r: this.fsRound }, 3);
       this.armLocalRun();
     } else {
       this.startRaceRound(1);
@@ -1834,7 +1890,7 @@ export class NetSession {
 
   private resetMatch(): void {
     this.fsHost = null; this.fsGuest = null; this.fsWinner = null;
-    this.watch = { peer: '', total: 0, qualified: false, clock: 0, speedMph: 0, moves: [], clockMax: 120, lastMoveAt: 0 };
+    this.watch = { peer: '', total: 0, qualified: false, clock: 0, speedMph: 0, moves: [], clockMax: this.turnSec(), lastMoveAt: 0 };
     this.round = 0; this.wins = { host: 0, guest: 0 };
     this.raceRound = null; this.raceOver = null;
     this.myFinish = undefined; this.peerFinish = undefined;
@@ -1879,7 +1935,9 @@ export class NetSession {
     this.runDoneRound = 0;
     this.turnStartLocal = performance.now();
     this.lastMovesN = 0;
-    try { this.h.localRunStart(); } catch (e) { console.warn('[net] could not start the local run', e); }
+    // the MODE decides which run the hook starts: the 2:00 freestyle run or the 60 s 2-WHEEL
+    // SKILLS section (main.ts's netRunStart branches on it — game.startSkills vs game.beginEvent)
+    try { this.h.localRunStart(this.mode); } catch (e) { console.warn('[net] could not start the local run', e); }
     return true;
   }
 
@@ -1894,6 +1952,10 @@ export class NetSession {
     // a round already in flight here is not re-opened by a second fs/begin for the same id
     if (r > 0 && r <= this.fsRound && (this.phase === 'fs-run' || this.phase === 'fs-watch')) return;
     this.fsRound = r > 0 ? r : this.fsRound + 1;
+    // the host is authoritative for WHICH event this is: a 2-WHEEL SKILLS begin says so (`sk: 1`,
+    // additive — an older host sends `mode: 'freestyle'` and this stays a freestyle match)
+    const m = modeOf(env);
+    if (m) this.mode = m;
     this.resetMatch();
     this.phase = 'fs-run';
     this.turn = env.turn === 'guest' ? 'guest' : 'host';
@@ -1912,10 +1974,14 @@ export class NetSession {
     this.watch.peer = this.peerName || 'PEER';
     this.watch.total = 0; this.watch.qualified = false; this.watch.clock = 0; this.watch.speedMph = 0;
     this.watch.moves = [];
+    this.watch.clockMax = this.turnSec();     // 60 s for the skills section, 2:00 freestyle
     this.watch.lastMoveAt = 0;
     this.turnStartLocal = this.turnStartLocal || performance.now();
     this.h.watchBegin(this.peerName || 'PEER');
   }
+
+  /** The length of the turn's run on this device (the watch strip's clock, and nothing else). */
+  private turnSec(): number { return this.mode === 'skills' ? SKILL_TURN_SEC : FREE_TURN_SEC; }
 
   private endWatch(): void {
     // the watched run is over: the crowd gets its end-of-run reaction (the runner's own result is
@@ -1947,11 +2013,7 @@ export class NetSession {
   }
 
   /** The local run finished (main.ts calls this from its run-end hook). */
-  onLocalRunEnd(result: {
-    total: number; cards: { name: string; score: number }[]; driver: string;
-    reason: string; detail: string; clockUsed: number; qualified: boolean;
-    noScore: string; moves: MoveV[];
-  }): boolean {
+  onLocalRunEnd(result: FsRunEndV): boolean {
     if (this.phase !== 'fs-run' || this.turn !== this.role) return false;
     const rec: FsResultV = { ...result, clockOk: true };
     this.storeResult(this.role as NetRole, rec);
@@ -2021,6 +2083,25 @@ export class NetSession {
       // fs/turn for the peer, +3 s countdown, so a run may not report more time than elapsed)
       clockOk: true,
     };
+    // 2-WHEEL SKILLS (additive): the criteria and the two attempts, when the peer sent them
+    if (env.cr && typeof env.cr === 'object') {
+      const cr = env.cr;
+      rec.cr = {
+        creativity: Number(cr.creativity) || 0,
+        skill: Number(cr.skill) || 0,
+        execution: Number(cr.execution) || 0,
+      };
+    }
+    if (Array.isArray(env.at)) {
+      rec.at = env.at.slice(0, 4).map((a: any) => ({
+        n: Number(a?.n) || 0,
+        kind: String(a?.kind || ''),
+        pts: Number(a?.pts) || 0,
+        landed: !!a?.landed,
+        detail: String(a?.detail || '').slice(0, 120),
+      }));
+    }
+    if (env.hits != null) rec.hits = Number(env.hits) || 0;
     const wall = (performance.now() - this.turnStartLocal) / 1000 - 3.0;
     rec.clockOk = rec.clockUsed <= Math.max(1.5, wall + 2.0);
     this.storeResult(role, rec);
@@ -2236,9 +2317,13 @@ export class NetSession {
       raceOk: this.h.raceOk ? !!this.h.raceOk() : true,
       peerTruckId: this.peerTruckId,
       myTruckId: this.localTruckId,
-      canStart: this.role === 'host' && this.state === 'paired' && !this.peerLost
+      // `linkUp` IS part of both guards below (startMatch/rematch refuse without it): a button that
+      // is enabled while the tunnel is still dialling is a silent no-op — measured: START pressed
+      // 0.5 s after pairing did nothing, no toast, no phase change (the third skills mode made
+      // this visible because the host could pick a mode before the link came up).
+      canStart: this.role === 'host' && this.state === 'paired' && !this.peerLost && this.linkUp
         && (this.phase === 'lobby' || this.phase === 'fs-done' || this.phase === 'race-over' || this.phase === 'race-round'),
-      canRematch: this.state === 'paired' && !this.peerLost && (this.phase === 'fs-done' || this.phase === 'race-over'),
+      canRematch: this.state === 'paired' && !this.peerLost && this.linkUp && (this.phase === 'fs-done' || this.phase === 'race-over'),
       phase: this.phase,
       turn: this.turn,
       round: this.round,
@@ -2285,7 +2370,7 @@ function loadSession(): SavedSession | null {
     if (!raw) return null;
     const o = JSON.parse(raw) as SavedSession;
     if (!o || (o.role !== 'host' && o.role !== 'guest') || !o.code) return null;
-    return { role: o.role, code: normCode(o.code), mode: o.mode === 'race' ? 'race' : 'freestyle', id: String(o.id || '') };
+    return { role: o.role, code: normCode(o.code), mode: modeOf(o) ?? 'freestyle', id: String(o.id || '') };
   } catch { return null; }
 }
 
@@ -2319,11 +2404,7 @@ export interface NetplayApi {
   /** True while a net run / net race is live (main must not show the normal scorecard). */
   isRunning(): boolean;
   /** main.ts's run-end hook: returns true when netplay consumed the result. */
-  onLocalRunEnd(result: {
-    total: number; cards: { name: string; score: number }[]; driver: string;
-    reason: string; detail: string; clockUsed: number; qualified: boolean;
-    noScore: string; moves: MoveV[];
-  }): boolean;
+  onLocalRunEnd(result: FsRunEndV): boolean;
   /** main.ts's race finish hook. */
   onLocalRaceFinish(time: number | null): void;
   /** Rejoin the room saved in sessionStorage (a reload / a track switch). */
@@ -2450,6 +2531,11 @@ export function createNetplay(hooks: NetplayHooks): NetplayApi {
         // freestyle round state (the rematch clock reset): the shared round id, the round this
         // device armed its own run for, and the round whose run already ended
         fsRound: session.fsRound, runArmedRound: session.runArmedRound, runDoneRound: session.runDoneRound,
+        // the turn's run length (60 s for the 2-WHEEL SKILLS section, 2:00 freestyle) and whether
+        // the room is on the skills event (the mode is the only thing that tells them apart)
+        turnSec: session.mode === 'skills' ? SKILL_TURN_SEC : FREE_TURN_SEC,
+        skills: session.mode === 'skills' ? 1 : 0,
+        watchClockMax: session.watch.clockMax,
         wins: { ...session.wins }, trackId: session.trackId, trackName: session.trackName,
         watch: session.watch.total, ghostActive: session.ghostActive, offsetMs: Math.round(session.hostToLocal(0)),
         proto: PROTO_VER, protoPeer: session.protoPeerVer, protoMismatch: session.protoMismatch,
