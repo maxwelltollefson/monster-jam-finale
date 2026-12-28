@@ -850,7 +850,7 @@ def choose_layout(groups):
 # --no-chalk-color` reverts the track to the level's own white chalk. It is sticky: a track that
 # already records the rule keeps it when regenerated without a flag, so `--all-tracks` cannot
 # silently undo it.
-CHALK_RULE = "chalk-color-v1"
+CHALK_RULE = "chalk-color-v2"
 CHALK_MAX_W = 1.2               # m - a paint line, not a swath
 CHALK_MIN_LEN = 6.0             # m - a stroke, not a dab
 CHALK_LEN_FRAC = 0.15           # ...and at least 15 % of the venue's longest floor line
@@ -859,6 +859,28 @@ CHALK_FLOOR_BAND = 2.0          # m above the venue's floor level that still cou
 CHALK_SIDE_FRAC = 0.10          # lateral offset that counts as "off the centre line"
 CHALK_SIDE_MIN = 4.0            # m - floor on that threshold
 CHALK_MAX_MARKS = 48            # cap on recoloured splines per venue
+
+#: DASH CHAINS (rule v2 - the v1 length test alone cannot see a dashed lane). royal-farms-arena-2015
+#: is 49 ChaulkLine splines and almost all of them are SHORT DASHES (1.08 m x 0.5 m strokes 0.5 m
+#: apart, plus a few 2.3-3.4 m ones), so the v1 length test caught 6 of the 49 and the arena floor
+#: read white. A run of collinear dashes IS a lane, so the dashes are chained into RUNS first and
+#: the run - not the dash - carries the colour: one lane, one colour, dashes and gaps alike.
+CHALK_CHAIN_MAX_DASH = 3.5       # m - longer than this is a lane, not a dash (the per-spline rule
+                                 # takes over at CHALK_MIN_LEN = 6 m, so the two never overlap)
+CHALK_CHAIN_MIN_STRAIGHT = 0.9   # a dash is a straight stroke
+CHALK_CHAIN_ANGLE = 6.0          # deg - neighbouring dashes agree on heading this closely (over a
+                                 # 1-3 m stroke the heading is noisy; the lateral test below is
+                                 # what actually keeps a run straight)
+CHALK_CHAIN_LAT = 1.0            # m - every endpoint of one dash lies within this of the other's
+                                 # axis line, and the two midpoints within this of each other
+CHALK_CHAIN_GAP = 1.25           # m - widest gap between two consecutive dashes
+CHALK_CHAIN_OVERLAP = 0.6        # m - adjacent dashes may overlap by this much
+CHALK_CHAIN_MIN_DASHES = 2       # a run is at least this many dashes (royal-farms' side lanes are
+                                 # two 2.3-3.4 m strokes laid end to end)
+CHALK_CHAIN_MIN_LEN = 3.0        # m - end to end, the gaps included
+CHALK_CHAIN_BAND = 3.0           # m above the floor: royal-farms' sculpted track rises 2.5 m, so the
+                                 # +2 m floor band of the per-spline test is too tight for its dashes
+CHALK_CHAIN_SIDE_MIN = 1.0       # m - the run-relative floor on the centre band (see chain_runs)
 
 #: swatch key -> (donor track id, donor material). The colour is MEASURED at convert time from the
 #: donor track's shipped atlas (the median paint colour it draws, tint included) - the donors are
@@ -890,6 +912,152 @@ def _road_geometry(r):
             "cx": sum(p[0] for p in pts) / len(pts), "cz": sum(p[1] for p in pts) / len(pts)}
 
 
+def _axis(pts):
+    """(ux, uz) unit heading of a polyline from end to end (a line's direction and its reverse count
+    the same, so callers compare headings through abs(dot))."""
+    dx, dz = pts[-1][0] - pts[0][0], pts[-1][1] - pts[0][1]
+    d = math.hypot(dx, dz)
+    return (dx / d, dz / d) if d > 1e-9 else (0.0, 0.0)
+
+
+def _base_material(name):
+    """'ChaulkLine@ColorA' -> 'ChaulkLine': a dash chains only to its own material's dashes."""
+    return str(name or "").split("@")[0]
+
+
+def chain_runs(gs, floor_y):
+    """(runs, pool size). Group the venue's thin straight DASHES into collinear RUNS.
+
+    A dash is a thin (<= CHALK_MAX_W) straight (>= CHALK_CHAIN_MIN_STRAIGHT) stroke no longer than
+    CHALK_CHAIN_MAX_DASH, within CHALK_CHAIN_BAND of the venue's floor. Two dashes are joined when
+    they carry the same material, their headings agree within CHALK_CHAIN_ANGLE, each one's midpoint
+    lies within CHALK_CHAIN_LAT of the other's axis line, and the gap along that axis is between
+    -CHALK_CHAIN_OVERLAP and CHALK_CHAIN_GAP (so a run is monotonic: dashes in a row, end to end,
+    not a fork or a hatch). Runs of >= CHALK_CHAIN_MIN_DASHES dashes whose end-to-end extent
+    (the gaps included - that is the lane's length) is >= CHALK_CHAIN_MIN_LEN are returned with
+    their own axis, centroid, extent, ink and member roads. Pure function of the spline data."""
+    pool = []
+    for r, g in gs:
+        if (g["w"] > CHALK_MAX_W or g["straight"] < CHALK_CHAIN_MIN_STRAIGHT
+                or g["L"] <= 1e-3 or g["L"] > CHALK_CHAIN_MAX_DASH
+                or g["y"] > floor_y + CHALK_CHAIN_BAND):
+            continue
+        u = _axis(g["pts"])
+        if u == (0.0, 0.0):
+            continue
+        a = g["pts"][0][0] * u[0] + g["pts"][0][1] * u[1]
+        b = g["pts"][-1][0] * u[0] + g["pts"][-1][1] * u[1]
+        pool.append({"r": r, "g": g, "u": u, "fam": _base_material(r.get("m")),
+                     "lo": min(a, b), "hi": max(a, b),
+                     "mid": ((g["pts"][0][0] + g["pts"][-1][0]) * 0.5,
+                             (g["pts"][0][1] + g["pts"][-1][1]) * 0.5)})
+    parent = list(range(len(pool)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    cosang = math.cos(math.radians(CHALK_CHAIN_ANGLE))
+    for i in range(len(pool)):
+        p = pool[i]
+        for j in range(i + 1, len(pool)):
+            q = pool[j]
+            if p["fam"] != q["fam"]:
+                continue
+            if abs(p["u"][0] * q["u"][0] + p["u"][1] * q["u"][1]) < cosang:
+                continue
+            ok = True
+            for x, y in ((p, q), (q, p)):
+                for pt in (y["mid"], y["g"]["pts"][0], y["g"]["pts"][-1]):
+                    dv = (pt[0] - x["mid"][0], pt[1] - x["mid"][1])
+                    if abs(-x["u"][1] * dv[0] + x["u"][0] * dv[1]) > CHALK_CHAIN_LAT:
+                        ok = False
+                        break
+                if not ok:
+                    break
+            if not ok:
+                continue
+            # gap between the two spans along p's axis (negative when they overlap)
+            qp = [pt[0] * p["u"][0] + pt[1] * p["u"][1]
+                  for pt in (q["g"]["pts"][0], q["g"]["pts"][-1])]
+            gap = max(min(qp) - p["hi"], p["lo"] - max(qp))
+            if gap > CHALK_CHAIN_GAP or gap < -CHALK_CHAIN_OVERLAP:
+                continue
+            ra, rb = find(i), find(j)
+            if ra != rb:
+                parent[max(ra, rb)] = min(ra, rb)
+
+    groups = {}
+    for i, p in enumerate(pool):
+        groups.setdefault(find(i), []).append(p)
+    runs = []
+    for mem in groups.values():
+        if len(mem) < CHALK_CHAIN_MIN_DASHES:
+            continue
+        # the run's own axis: length-weighted doubled-angle average of its dashes' headings
+        sc = ss = 0.0
+        for p in mem:
+            d = p["g"]["L"]
+            sc += d * (p["u"][0] ** 2 - p["u"][1] ** 2)
+            ss += d * (2.0 * p["u"][0] * p["u"][1])
+        th = 0.5 * math.atan2(ss, sc)
+        u = (math.cos(th), math.sin(th))
+        # monotonic order along the run axis, ties broken on the centroid
+        mem.sort(key=lambda p: (round(p["mid"][0] * u[0] + p["mid"][1] * u[1], 3),
+                                round(p["mid"][0], 3), round(p["mid"][1], 3)))
+        proj = [pt[0] * u[0] + pt[1] * u[1] for p in mem
+                for pt in (p["g"]["pts"][0], p["g"]["pts"][-1])]
+        extent = max(proj) - min(proj)
+        if extent < CHALK_CHAIN_MIN_LEN:
+            continue
+        ink = sum(p["g"]["L"] for p in mem)
+        runs.append({"u": u, "L": extent, "ink": ink, "dashes": len(mem),
+                     "cx": sum(p["mid"][0] * p["g"]["L"] for p in mem) / ink,
+                     "cz": sum(p["mid"][1] * p["g"]["L"] for p in mem) / ink,
+                     "pts": [pt for p in mem for pt in p["g"]["pts"]],
+                     "roads": [p["r"] for p in mem],
+                     "mat": _base_material(mem[0]["r"].get("m"))})
+    # longest first, ties broken on the centroid: the cap never depends on list order
+    runs.sort(key=lambda t: (-round(t["L"], 6), round(t["cx"], 3), round(t["cz"], 3)))
+    return runs[:CHALK_MAX_MARKS], len(pool)
+
+
+def _lane_frame(items, weight):
+    """(centre x, centre z, lateral axis) of a set of lane markings: length-weighted centroid plus
+    the doubled-angle lane direction of their segments, so the axis cannot flip."""
+    tot = sum(weight(g) for g in items)
+    cx = sum(g["cx"] * weight(g) for g in items) / tot
+    cz = sum(g["cz"] * weight(g) for g in items) / tot
+    sc = ss = 0.0
+    for g in items:
+        pts = g["pts"]
+        for i in range(len(pts) - 1):
+            dx = pts[i + 1][0] - pts[i][0]
+            dz = pts[i + 1][1] - pts[i][1]
+            d = math.hypot(dx, dz)
+            if d < 1e-9:
+                continue
+            a = math.atan2(dz, dx)
+            sc += d * math.cos(2 * a)
+            ss += d * math.sin(2 * a)
+    th = 0.5 * math.atan2(ss, sc)               # lane direction (mod pi)
+    return cx, cz, (-math.sin(th), math.cos(th)), th
+
+
+def _bucket(g, o, S, lat, ctr_lat):
+    """ColorC / ColorA / ColorB / white for one lane marking at lateral offset o."""
+    proj = [p[0] * lat[0] + p[1] * lat[1] for p in g["pts"]]
+    if min(proj) < ctr_lat - S and max(proj) > ctr_lat + S:
+        return "ColorC"             # a run that crosses the centre line = third colour
+    if o <= -S:
+        return "ColorA"             # the lane on one side
+    if o >= S:
+        return "ColorB"             # the lane on the other side
+    return "white"                  # centre / boundary run - left chalk white
+
+
 def chalk_marks(roads):
     """(assignment by id(road) -> swatch key, meta). Which splines are lane markings and which
     swatch each one gets - see the chalk-colour notes above for the rule and why it is a pure
@@ -904,58 +1072,72 @@ def chalk_marks(roads):
     thin = [(r, g) for r, g in gs
             if g["w"] <= CHALK_MAX_W and g["straight"] >= CHALK_MIN_STRAIGHT
             and g["y"] <= floor_y + CHALK_FLOOR_BAND and g["L"] > 1e-3]
-    if not thin:
-        return {}, {"rule": CHALK_RULE, "scalars": scal, "splines": 0, "recoloured": 0,
-                    "note": "no thin straight spline on this venue's floor - nothing to recolour"}
-    lmax = max(g["L"] for _r, g in thin)
+    lmax = max((g["L"] for _r, g in thin), default=0.0)
     lmin = max(CHALK_MIN_LEN, CHALK_LEN_FRAC * lmax)
     marks = [(r, g) for r, g in thin if g["L"] >= lmin]
     # longest first, ties broken on the rounded centroid so the order never depends on list order
     marks.sort(key=lambda t: (-round(t[1]["L"], 6), round(t[1]["cx"], 3), round(t[1]["cz"], 3)))
     marks = marks[:CHALK_MAX_MARKS]
+    runs, dash_pool = chain_runs(gs, floor_y)
     scal.update({"floorLines": len(thin), "longestFloorLine": round(lmax, 3),
-                 "lenThreshold": round(lmin, 3)})
-    if not marks:
-        return {}, {"rule": CHALK_RULE, "scalars": scal, "splines": 0, "recoloured": 0}
+                 "lenThreshold": round(lmin, 3), "chainedDashes": dash_pool,
+                 "chainMaxDash": CHALK_CHAIN_MAX_DASH, "chainAngleDeg": CHALK_CHAIN_ANGLE,
+                 "chainLat": CHALK_CHAIN_LAT, "chainGap": CHALK_CHAIN_GAP,
+                 "chainMinDashes": CHALK_CHAIN_MIN_DASHES, "chainMinLen": CHALK_CHAIN_MIN_LEN,
+                 "chainSideMin": CHALK_CHAIN_SIDE_MIN, "runs": len(runs)})
+    if not marks and not runs:
+        return {}, {"rule": CHALK_RULE, "scalars": scal, "splines": 0, "recoloured": 0,
+                    "note": "no lane marking on this venue's floor - nothing to recolour"}
 
-    tot = sum(g["L"] for _r, g in marks)
-    cx = sum(g["cx"] * g["L"] for _r, g in marks) / tot
-    cz = sum(g["cz"] * g["L"] for _r, g in marks) / tot
-    sc = ss = 0.0
-    for _r, g in marks:
-        for i in range(len(g["pts"]) - 1):
-            dx = g["pts"][i + 1][0] - g["pts"][i][0]
-            dz = g["pts"][i + 1][1] - g["pts"][i][1]
-            d = math.hypot(dx, dz)
-            if d < 1e-9:
-                continue
-            a = math.atan2(dz, dx)
-            sc += d * math.cos(2 * a)
-            ss += d * math.sin(2 * a)
-    th = 0.5 * math.atan2(ss, sc)               # lane direction (mod pi)
-    lat = (-math.sin(th), math.cos(th))         # lateral axis
-    offs = [((g["cx"] - cx) * lat[0] + (g["cz"] - cz) * lat[1]) for _r, g in marks]
-    half = max(abs(o) for o in offs) or 1.0
-    S = max(CHALK_SIDE_MIN, CHALK_SIDE_FRAC * half)
+    # The venue frame comes from the long lines when the venue has them (exactly as rule v1), and
+    # from the dash runs only when a venue's floor art is nothing but dashes.
+    if marks:
+        cx, cz, lat, th = _lane_frame([g for _r, g in marks], lambda g: g["L"])
+    else:
+        cx, cz, lat, th = _lane_frame(runs, lambda g: g["L"])
     ctr_lat = cx * lat[0] + cz * lat[1]
-    scal.update({"centre": [round(cx, 2), round(cz, 2)], "laneAngleDeg": round(math.degrees(th), 2),
-                 "sideThreshold": round(S, 2)})
-    assign, buckets = {}, {}
-    for (r, g), o in zip(marks, offs):
-        proj = [p[0] * lat[0] + p[1] * lat[1] for p in g["pts"]]
-        if min(proj) < ctr_lat - S and max(proj) > ctr_lat + S:
-            k = "ColorC"                # a run that crosses the centre line = third colour
-        elif o <= -S:
-            k = "ColorA"                # the lane on one side
-        elif o >= S:
-            k = "ColorB"                # the lane on the other side
-        else:
-            k = "white"                 # centre / boundary run - left chalk white
-        buckets[k] = buckets.get(k, 0) + 1
-        if k != "white":
-            assign[id(r)] = k
-    return assign, {"rule": CHALK_RULE, "scalars": scal, "splines": len(marks),
-                    "recoloured": len(assign), "buckets": dict(sorted(buckets.items()))}
+    scal.update({"centre": [round(cx, 2), round(cz, 2)], "laneAngleDeg": round(math.degrees(th), 2)})
+
+    assign, buckets, run_recs = {}, {}, []
+    if marks:
+        offs = [((g["cx"] - cx) * lat[0] + (g["cz"] - cz) * lat[1]) for _r, g in marks]
+        half = max(abs(o) for o in offs) or 1.0
+        S = max(CHALK_SIDE_MIN, CHALK_SIDE_FRAC * half)
+        scal["sideThreshold"] = round(S, 2)
+        for (r, g), o in zip(marks, offs):
+            k = _bucket(g, o, S, lat, ctr_lat)
+            buckets[k] = buckets.get(k, 0) + 1
+            if k != "white":
+                assign[id(r)] = k
+    if runs:
+        # A run is classified in the same frame by the same rule; only the centre band is measured
+        # against the runs themselves (a venue whose whole chalk pattern is 5 m wide cannot be
+        # judged against a 4 m band - every dash would land on the centre line and stay white).
+        offs = [((g["cx"] - cx) * lat[0] + (g["cz"] - cz) * lat[1]) for g in runs]
+        half = max(abs(o) for o in offs) or 1.0
+        Sr = max(CHALK_CHAIN_SIDE_MIN, CHALK_SIDE_FRAC * half)
+        scal["runSideThreshold"] = round(Sr, 2)
+        for g, o in zip(runs, offs):
+            k = _bucket(g, o, Sr, lat, ctr_lat)
+            for r in g["roads"]:
+                buckets[k] = buckets.get(k, 0) + 1
+                if k != "white":
+                    assign[id(r)] = k
+            run_recs.append({"bucket": k, "dashes": g["dashes"], "len": round(g["L"], 2),
+                             "ink": round(g["ink"], 2), "lateral": round(o, 2),
+                             "centre": [round(g["cx"], 2), round(g["cz"], 2)],
+                             "headingDeg": round(math.degrees(math.atan2(g["u"][1], g["u"][0])), 1),
+                             "material": g["mat"]})
+        scal["runSplines"] = sum(g["dashes"] for g in runs)
+    meta = {"rule": CHALK_RULE, "scalars": scal, "splines": len(marks), "recoloured": len(assign),
+            "buckets": dict(sorted(buckets.items()))}
+    if run_recs:
+        meta["runs"] = sorted(run_recs, key=lambda d: (d["bucket"], -d["len"],
+                                                       d["centre"][0], d["centre"][1]))
+        meta["runBuckets"] = dict(sorted(
+            {k: sum(1 for d in run_recs if d["bucket"] == k) for k in {d["bucket"] for d in run_recs}
+             }.items()))
+    return assign, meta
 
 
 def _chalk_swatch(material, donor_id):
@@ -1100,8 +1282,11 @@ def main():
                              rep["source"]))
                     cc = rep.get("chalkColor")
                     if cc:
-                        print("%-30s chalk %s: %d of %d lane markings recoloured %s"
-                              % ("", cc.get("rule"), cc.get("recoloured"), cc.get("splines"),
+                        sc = cc.get("scalars") or {}
+                        print("%-30s chalk %s: %d lane markings + %d dash runs (%d dashes) "
+                              "recoloured -> %d splines %s"
+                              % ("", cc.get("rule"), cc.get("splines") or 0, sc.get("runs") or 0,
+                                 sc.get("runSplines") or 0, cc.get("recoloured"),
                                  json.dumps(cc.get("buckets") or {})))
                 else:
                     print("%-30s FAILED: %s" % (tid, rep.get("error")))
