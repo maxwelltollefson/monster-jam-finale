@@ -59,10 +59,24 @@ Usage:
   python tools/convert_decals.py                 # write atlases + decals.json (legacy Allegiant)
   python tools/convert_decals.py --json          # machine-readable report on stdout
   MJ_ZIP=<path> python tools/convert_decals.py   # override the source archive
+
+LANE-MARKING COLOUR (`--chalk-color` / `--no-chalk-color`, recorded in decals.json -> chalkColor):
+
+  Royal Farms 2015, World Finals 18, World Finals 20 and Birmingham 2027 paint their lane markings
+  with a PURE WHITE texture (`chalk_marking_d.dds` is 247/251/247; WF20 has no chalk material at
+  all, only a 0.63-grey dirt trail) and their levels ship no colour decal material whatsoever,
+  unlike Allegiant 2026 / World Finals 25 / US Bank Minneapolis whose tables carry
+  BM_Paint_*_ColorA/B/C/Purple. `--chalk-color` recolours just those venues' lane markings - the
+  thin, straight, long splines on the arena floor - using colours MEASURED off the paint art the
+  game already ships and draws, so the floor reads as coloured lanes instead of a wall of white.
+  The rule, its thresholds, the measured palette and every synthetic material's tint are written
+  into decals.json so the stylisation is auditable; `--no-chalk-color` reverts it. See the
+  "chalk colour" section below for the rule itself.
 """
 import argparse
 import io
 import json
+import math
 import os
 import re
 import struct
@@ -786,6 +800,254 @@ def choose_layout(groups):
     return plan
 
 
+# -------------------------------------------------------------- chalk colour ----
+# WHY THIS EXISTS. Four imported venues draw their lane markings with a material whose texture is
+# *pure white*, and their level ships no colour decal material at all (measured, not assumed):
+#
+#   royal-farms-arena-2015   ChaulkLine  = art/road/chalk_marking_d.dds, 247/251/247 RGB
+#   world-finals-18-*        chaulk2 / ChaulkLine = the same white chalk_marking_d.dds
+#   world-finals-20-*        Utah_dirt_trail, drawn [0.626 0.622 0.626] - its only thin line
+#                            material; the level has no chalk material whatsoever
+#   birmingham-2027-*        BM_Chalk_Real, drawn [0.715 0.715 0.715] over BM_Paint_Side2_D.jpg
+#
+# The modern venues read as coloured because their material tables ALSO carry
+# BM_Paint_*_ColorA / _ColorB / _ColorC / _ColorPurple swaths (Allegiant 2026, World Finals 25,
+# US Bank Minneapolis). These four have none, so a floor full of white chalk is all they can draw.
+#
+# So this is a DELIBERATE, DOCUMENTED STYLISATION: recolour the venue's lane markings - the thin,
+# straight, long runs on the arena floor - with colours MEASURED off paint art the game already
+# ships and already draws (the donor swatches below; nothing here is a hand-typed colour or a new
+# texture), and leave every other spline - dirt swaths, tread marks, asphalt road surfaces, the
+# short chalk dabs of the floor art, everything painted on a ramp - exactly as the level asks.
+#
+# THE RULE (chalk_marks(); a pure function of the spline data - no randomness, no per-frame or
+# per-run state, so re-running the converter reproduces the same file byte for byte):
+#   1 MARKING = mean width <= 1.2 m (a paint LINE: every swath and road surface in these levels is
+#               2-15 m wide), straightness (end to end / arc length) >= 0.75 (a run, not the curls
+#               of the floor logo art), mean height <= the venue's own floor + 2 m (the floor is
+#               the 10th percentile of all its spline heights - the ramps and berms are above it),
+#               and length >= max(6 m, 15 % of the venue's longest such floor line) - the 15 %
+#               is what makes the rule size-relative: World Finals 18's floor lines are 160 m and
+#               its threshold lands at 24 m, Royal Farms' longest is 10 m and its threshold at 6 m.
+#               At most CHALK_MAX_MARKS of them (longest first, ties broken on the centroid).
+#   2 FRAME   = the markings' length-weighted centre, and the lane direction from a doubled-angle
+#               average of their segment headings (so a line's direction and its reverse count the
+#               same and the axis never flips between runs); the lateral axis is the perpendicular.
+#   3 COLOUR  = a marking that crosses the venue's centre line (spans it by more than S on BOTH
+#               sides) is a cross-floor run -> ColorC (yellow). Otherwise its centroid's lateral
+#               offset from the centre decides: beyond -S -> ColorA (red), beyond +S -> ColorB
+#               (blue), inside S -> left WHITE (that is the centre/boundary run). S is 10 % of the
+#               markings' lateral half-span, never less than 4 m.
+#
+# The recolour costs no atlas pixels: the road's `m` is repointed at a synthetic material
+# ("BM_Chalk_Real@ColorA") that shares the SAME atlas tile and only carries a different linear-light
+# tint, which is exactly how the modern venues tint their ColorA/B/C variants of one tile. The
+# src/trackDecals.ts + src/trackPreviewPaint.ts look both up by name through
+# `doc.materials[road.m]`, so nothing in the renderer changes.
+#
+# It is recorded in decals.json -> "chalkColor" (rule, scalars, buckets, the measured palette and
+# every synthetic material's tint), which makes it auditable, and `convert_decals.py --track <id>
+# --no-chalk-color` reverts the track to the level's own white chalk. It is sticky: a track that
+# already records the rule keeps it when regenerated without a flag, so `--all-tracks` cannot
+# silently undo it.
+CHALK_RULE = "chalk-color-v1"
+CHALK_MAX_W = 1.2               # m - a paint line, not a swath
+CHALK_MIN_LEN = 6.0             # m - a stroke, not a dab
+CHALK_LEN_FRAC = 0.15           # ...and at least 15 % of the venue's longest floor line
+CHALK_MIN_STRAIGHT = 0.75       # end-to-end / arc length
+CHALK_FLOOR_BAND = 2.0          # m above the venue's floor level that still counts as the floor
+CHALK_SIDE_FRAC = 0.10          # lateral offset that counts as "off the centre line"
+CHALK_SIDE_MIN = 4.0            # m - floor on that threshold
+CHALK_MAX_MARKS = 48            # cap on recoloured splines per venue
+
+#: swatch key -> (donor track id, donor material). The colour is MEASURED at convert time from the
+#: donor track's shipped atlas (the median paint colour it draws, tint included) - the donors are
+#: already-converted venues, so this borrows the game's own ColorA/B/C/Purple paint art.
+CHALK_SWATCHES = [
+    ("ColorA", "world-finals-25-freestyle", "BM_Paint_Side2_ColorA"),
+    ("ColorB", "allegiant2026", "BM_Paint_Side2_ColorB"),
+    ("ColorC", "world-finals-25-freestyle", "BM_Paint_Side2_ColorC"),
+    ("ColorPurple", "us-bank-minneapolis-2026-freestyle", "BM_Paint_Side2_ColorPurple"),
+]
+
+CHALK_COLOR = None              # None = inherit from the track's existing decals.json (sticky)
+_SWATCH_CACHE = {}
+
+
+def _road_geometry(r):
+    """Length / width / height / straightness / centroid of one road's spline."""
+    n = r["n"]
+    pts = [(n[i], n[i + 2]) for i in range(0, len(n), 3)]
+    if len(pts) < 2:
+        return None
+    L = sum(math.dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1))
+    if L <= 1e-6:
+        return None
+    ys = [n[i + 1] for i in range(0, len(n), 3)]
+    w = r.get("w") or []
+    return {"pts": pts, "L": L, "w": (sum(w) / len(w)) if w else 0.0,
+            "y": sum(ys) / len(ys), "straight": math.dist(pts[0], pts[-1]) / L,
+            "cx": sum(p[0] for p in pts) / len(pts), "cz": sum(p[1] for p in pts) / len(pts)}
+
+
+def chalk_marks(roads):
+    """(assignment by id(road) -> swatch key, meta). Which splines are lane markings and which
+    swatch each one gets - see the chalk-colour notes above for the rule and why it is a pure
+    function of the spline data."""
+    gs = [(r, _road_geometry(r)) for r in roads]
+    gs = [(r, g) for r, g in gs if g]
+    ys = sorted(g["y"] for _r, g in gs)
+    floor_y = ys[int(0.10 * (len(ys) - 1))] if ys else 0.0
+    scal = {"floorY": round(floor_y, 3), "maxWidth": CHALK_MAX_W, "minStraight": CHALK_MIN_STRAIGHT,
+            "floorBand": CHALK_FLOOR_BAND, "lenFrac": CHALK_LEN_FRAC, "minLen": CHALK_MIN_LEN,
+            "sideFrac": CHALK_SIDE_FRAC, "sideMin": CHALK_SIDE_MIN, "maxMarks": CHALK_MAX_MARKS}
+    thin = [(r, g) for r, g in gs
+            if g["w"] <= CHALK_MAX_W and g["straight"] >= CHALK_MIN_STRAIGHT
+            and g["y"] <= floor_y + CHALK_FLOOR_BAND and g["L"] > 1e-3]
+    if not thin:
+        return {}, {"rule": CHALK_RULE, "scalars": scal, "splines": 0, "recoloured": 0,
+                    "note": "no thin straight spline on this venue's floor - nothing to recolour"}
+    lmax = max(g["L"] for _r, g in thin)
+    lmin = max(CHALK_MIN_LEN, CHALK_LEN_FRAC * lmax)
+    marks = [(r, g) for r, g in thin if g["L"] >= lmin]
+    # longest first, ties broken on the rounded centroid so the order never depends on list order
+    marks.sort(key=lambda t: (-round(t[1]["L"], 6), round(t[1]["cx"], 3), round(t[1]["cz"], 3)))
+    marks = marks[:CHALK_MAX_MARKS]
+    scal.update({"floorLines": len(thin), "longestFloorLine": round(lmax, 3),
+                 "lenThreshold": round(lmin, 3)})
+    if not marks:
+        return {}, {"rule": CHALK_RULE, "scalars": scal, "splines": 0, "recoloured": 0}
+
+    tot = sum(g["L"] for _r, g in marks)
+    cx = sum(g["cx"] * g["L"] for _r, g in marks) / tot
+    cz = sum(g["cz"] * g["L"] for _r, g in marks) / tot
+    sc = ss = 0.0
+    for _r, g in marks:
+        for i in range(len(g["pts"]) - 1):
+            dx = g["pts"][i + 1][0] - g["pts"][i][0]
+            dz = g["pts"][i + 1][1] - g["pts"][i][1]
+            d = math.hypot(dx, dz)
+            if d < 1e-9:
+                continue
+            a = math.atan2(dz, dx)
+            sc += d * math.cos(2 * a)
+            ss += d * math.sin(2 * a)
+    th = 0.5 * math.atan2(ss, sc)               # lane direction (mod pi)
+    lat = (-math.sin(th), math.cos(th))         # lateral axis
+    offs = [((g["cx"] - cx) * lat[0] + (g["cz"] - cz) * lat[1]) for _r, g in marks]
+    half = max(abs(o) for o in offs) or 1.0
+    S = max(CHALK_SIDE_MIN, CHALK_SIDE_FRAC * half)
+    ctr_lat = cx * lat[0] + cz * lat[1]
+    scal.update({"centre": [round(cx, 2), round(cz, 2)], "laneAngleDeg": round(math.degrees(th), 2),
+                 "sideThreshold": round(S, 2)})
+    assign, buckets = {}, {}
+    for (r, g), o in zip(marks, offs):
+        proj = [p[0] * lat[0] + p[1] * lat[1] for p in g["pts"]]
+        if min(proj) < ctr_lat - S and max(proj) > ctr_lat + S:
+            k = "ColorC"                # a run that crosses the centre line = third colour
+        elif o <= -S:
+            k = "ColorA"                # the lane on one side
+        elif o >= S:
+            k = "ColorB"                # the lane on the other side
+        else:
+            k = "white"                 # centre / boundary run - left chalk white
+        buckets[k] = buckets.get(k, 0) + 1
+        if k != "white":
+            assign[id(r)] = k
+    return assign, {"rule": CHALK_RULE, "scalars": scal, "splines": len(marks),
+                    "recoloured": len(assign), "buckets": dict(sorted(buckets.items()))}
+
+
+def _chalk_swatch(material, donor_id):
+    """(srgb [r,g,b], note) - the colour the donor track actually DRAWS for `material`, measured
+    off its shipped atlas (paint-mean of the tile, then the material's linear-light tint)."""
+    key = (donor_id, material)
+    if key in _SWATCH_CACHE:
+        return _SWATCH_CACHE[key]
+    out = (None, "donor %s has no decals.json" % donor_id)
+    d = os.path.join(TRACKS_DIR, donor_id)
+    j = os.path.join(d, "decals.json")
+    if os.path.isfile(j):
+        try:
+            doc = json.load(open(j, "r", encoding="utf-8"))
+            mt = doc["materials"].get(material)
+            if mt is None:
+                out = (None, "%s has no material %s" % (donor_id, material))
+            else:
+                tl = doc["tiles"][mt["tile"]]
+                im = doc["atlas"]["images"][tl["atlas"]]
+                arr = np.asarray(Image.open(os.path.join(d, "tex", os.path.basename(im["url"])))
+                                 .convert("RGBA"), np.float32) / 255.0
+                px = tl.get("px") or doc["atlas"]["tile"]
+                pad = doc["atlas"]["pad"]
+                crop = arr[tl["row"] * px + pad:(tl["row"] + 1) * px - pad,
+                           tl["col"] * px + pad:(tl["col"] + 1) * px - pad]
+                w = crop[..., 3]
+                rgb = crop[..., :3]
+                if w.sum() <= 1e-6:
+                    out = (None, "%s:%s tile %s is blank" % (donor_id, material, tl["name"]))
+                else:
+                    mean = (rgb * w[..., None]).reshape(-1, 3).sum(axis=0) / w.sum()
+                    tint = np.array(mt["tint"], np.float64)
+                    srgb = lin_to_srgb(srgb_to_lin(mean) * tint)
+                    out = ({"srgb": [round(float(x), 4) for x in np.clip(srgb, 0.0, 1.0)],
+                            "tile": tl["name"], "donor": "%s:%s" % (donor_id, material)}, None)
+        except Exception as exc:                                    # noqa: BLE001
+            out = (None, "%s: %s" % (type(exc).__name__, exc))
+    _SWATCH_CACHE[key] = out
+    return out
+
+
+def apply_chalk_color(roads, mat_table, tile_lin):
+    """Recolour the venue's lane markings in place (roads[i]["m"], mat_table) and return the
+    `chalkColor` record for decals.json. No atlas tile is added or changed."""
+    assign, meta = chalk_marks(roads)
+    if not assign:
+        return meta
+    by_key = {}
+    for key, donor, mat in CHALK_SWATCHES:
+        by_key[key] = (donor, mat)
+    swatches, swatch_mat, missing = {}, {}, []
+    for road in roads:
+        k = assign.get(id(road))
+        if not k:
+            continue
+        if k not in swatches:
+            donor, mat = by_key.get(k, (None, None))
+            hit, note = _chalk_swatch(mat, donor) if donor else (None, "no donor for %s" % k)
+            if hit is None:
+                missing.append("%s (%s)" % (k, note))
+                continue
+            swatches[k] = hit
+        sw = swatches[k]
+        orig = road["m"]
+        name = "%s@%s" % (orig, k)
+        if name not in swatch_mat:
+            mt = mat_table.get(orig)
+            if mt is None:
+                missing.append("%s has no tile" % orig)
+                continue
+            have = tile_lin.get(mt["tile"]) or [1.0, 1.0, 1.0]
+            target = srgb_to_lin(np.array(sw["srgb"], np.float32))
+            tint = [(min(64.0, float(target[c]) / have[c]) if have[c] > 1e-5 else 1.0)
+                    for c in range(3)]
+            mat_table[name] = {"tile": mt["tile"], "tint": [round(x, 4) for x in tint]}
+            swatch_mat[name] = {"of": orig, "tile": mt["tile"], "tint": [round(x, 4) for x in tint],
+                                "srgb": sw["srgb"], "donor": sw["donor"]}
+        road["m"] = name
+    used = {}
+    for road in roads:
+        if "@" in str(road["m"]):
+            used[road["m"]] = used.get(road["m"], 0) + 1
+    meta["recoloured"] = sum(used.values())
+    meta["palette"] = {k: {"srgb": v["srgb"], "donor": v["donor"], "tile": v["tile"]}
+                       for k, v in sorted(swatches.items())}
+    meta["swatch"] = dict(sorted(swatch_mat.items()))
+    if missing:
+        meta["skipped"] = sorted(set(missing))
+    return meta
+
+
 # ------------------------------------------------------------------------ main ----
 
 def level_of(member):
@@ -812,6 +1074,11 @@ def main():
                     help="regenerate every track under public/assets/tracks/")
     ap.add_argument("--zip", help="source archive (default: the one props.json names)")
     ap.add_argument("--level", help="BeamNG level inside the archive (default: props.json's)")
+    ap.add_argument("--chalk-color", action="store_true",
+                    help="tint this track's lane markings with the shipped ColorA/B/C paint art "
+                         "(see the chalk-colour notes; recorded in decals.json -> chalkColor)")
+    ap.add_argument("--no-chalk-color", action="store_true",
+                    help="revert to the level's own white chalk and drop the chalkColor record")
     args = ap.parse_args()
 
     if args.track or args.all_tracks:
@@ -822,13 +1089,20 @@ def main():
         reports = []
         for tid in ids:
             rep = convert_track(tid, zip_path=args.zip, level=args.level,
-                                quiet=args.json)
+                                quiet=args.json,
+                                chalk_color=True if args.chalk_color
+                                else (False if args.no_chalk_color else None))
             reports.append(rep)
             if not args.json:
                 if rep.get("ok"):
                     print("%-30s %4d splines, %2d tiles, %d atlases  <- %s"
                           % (tid, rep["roads"], rep["tiles"], len(rep["images"]),
                              rep["source"]))
+                    cc = rep.get("chalkColor")
+                    if cc:
+                        print("%-30s chalk %s: %d of %d lane markings recoloured %s"
+                              % ("", cc.get("rule"), cc.get("recoloured"), cc.get("splines"),
+                                 json.dumps(cc.get("buckets") or {})))
                 else:
                     print("%-30s FAILED: %s" % (tid, rep.get("error")))
         if args.json:
@@ -872,12 +1146,15 @@ def main():
     nominal_tile = max(tp for tp, _c, _r in atlas_plan)   # what atlas.tile will say
 
     tiles, mat_table, report_tiles = [], {}, []
+    tile_lin = {}                       # tile index -> the linear-light mean the tile is drawn at
     for i, (key, g) in enumerate(groups):
         default = max(g["mats"].items(), key=lambda kv: (kv[1], kv[0]))[0]
         factor = mats[default]["factor"]
         a, col, row = placements[i]
         tp = atlas_plan[a][0]
         tile, base_mean = compose_tile(lv, key, default, factor, tile_px=tp)
+        tile_lin[i] = [float(srgb_to_lin(np.clip(base_mean[c] * factor[c], 0.0, 1.0)))
+                       for c in range(3)]
 
         sheets[a][row * tp:(row + 1) * tp, col * tp:(col + 1) * tp] = tile
 
@@ -935,6 +1212,18 @@ def main():
             os.path.join(tile_dir, f"{tname}.png"), optimize=True)
         tile_files.append(f"tiles/{tname}.png")
 
+    # The lane-marking recolour (see the chalk-colour notes above). Sticky: with no explicit flag a
+    # track that already records the rule keeps it, so `--all-tracks` cannot silently undo it.
+    chalk_meta = None
+    want_chalk = CHALK_COLOR
+    if want_chalk is None and os.path.isfile(OUT_JSON):
+        try:
+            want_chalk = "chalkColor" in json.load(open(OUT_JSON, "r", encoding="utf-8"))
+        except Exception:                                           # noqa: BLE001
+            want_chalk = False
+    if want_chalk:
+        chalk_meta = apply_chalk_color(roads, mat_table, tile_lin)
+
     # `tile`/`cols`/`rows` describe the biggest atlas, and every tile also carries its own `px`
     # (a family with few tiles gets 1024 px art where another gets 512). The renderer reads
     # `px` with `atlas.tile` as the fallback, so an older decals.json still loads unchanged.
@@ -951,6 +1240,8 @@ def main():
         "roadCount": len(roads),
         "roads": roads,
     }
+    if chalk_meta:
+        doc["chalkColor"] = chalk_meta
     os.makedirs(os.path.dirname(OUT_JSON), exist_ok=True)
     with open(OUT_JSON, "w", encoding="utf-8") as fh:
         json.dump(doc, fh, separators=(",", ":"))
@@ -1010,7 +1301,7 @@ def _find_zip(zip_name):
 
 
 def convert_track(track_id, out_dir=None, zip_path=None, level=None, props_json=None,
-                  quiet=False):
+                  quiet=False, chalk_color=None):
     """Regenerate public/assets/tracks/<track_id>/{decals.json,tex/} from its OWN source level.
 
     Reads the track's props.json (its DecalRoad splines, already normalised by the importer), the
@@ -1156,7 +1447,7 @@ def convert_track(track_id, out_dir=None, zip_path=None, level=None, props_json=
     old = {k: globals()[k] for k in
            ("ZIP_PATH", "PROPS_JSON", "OUT_TEX", "OUT_JSON", "MATERIALS_JSON",
             "MAP_SEARCH_DIRS", "MISSING_BASE_SUBSTITUTE", "ATLAS",
-            "SOURCE_ZIP", "SOURCE_LEVEL", "MATERIALS_TABLE")}
+            "SOURCE_ZIP", "SOURCE_LEVEL", "MATERIALS_TABLE", "CHALK_COLOR")}
 
     # The sheet geometry is chosen inside main() from the tiles the level's DecalRoads actually
     # use (convert_decals.choose_layout): sizing `rows` from the level's whole material table -
@@ -1219,6 +1510,7 @@ def convert_track(track_id, out_dir=None, zip_path=None, level=None, props_json=
         globals().__setitem__("MATERIALS_TABLE", mats_def)
         globals().__setitem__("SOURCE_ZIP", zip_path)
         globals().__setitem__("SOURCE_LEVEL", level)
+        globals().__setitem__("CHALK_COLOR", chalk_color)
         globals().__setitem__("ATLAS", dict(old["ATLAS"]))
         # every level in the archive can hold the art: World Finals 25 keeps the Freestyle
         # level's decal maps under WorldFinals25Racing/, so the search spans them all
@@ -1272,6 +1564,7 @@ def convert_track(track_id, out_dir=None, zip_path=None, level=None, props_json=
     return {"ok": True, "roads": doc.get("roadCount"), "tiles": len(doc.get("tiles", [])),
             "droppedMaterials": sorted(dropped_mats), "droppedRoads": dropped_roads,
             "keptRoads": kept_roads, "source": doc.get("source"),
+            "chalkColor": doc.get("chalkColor"),
             "images": [im["url"] for im in doc.get("atlas", {}).get("images", [])]}
 
 

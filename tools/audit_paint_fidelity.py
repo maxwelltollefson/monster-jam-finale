@@ -85,9 +85,11 @@ for tid in IDS:
                         np.float32) / 255.0 for im in dec["atlas"]["images"]]
     pad = dec["atlas"]["pad"]
     rows = []
+    swatches = (dec.get("chalkColor") or {}).get("swatch") or {}
     for m, mt in dec["materials"].items():
         t = tab.get(m)
-        if not t:
+        sw = swatches.get(m)
+        if not t and not sw:
             continue
         tl = tiles[mt["tile"]]
         px = tl.get("px") or dec["atlas"]["tile"]
@@ -97,13 +99,23 @@ for tid in IDS:
         tile_mean = crop[..., :3].reshape(-1, 3).mean(axis=0)
         tint = np.array(mt["tint"], np.float32)
         runtime = CD.lin_to_srgb(CD.srgb_to_lin(tile_mean) * tint)
-        base_mean = mean_of(t["base"]) if t["base"] else np.ones(3, np.float32)
-        if base_mean is None:
-            base_mean = np.ones(3, np.float32)
-        target = np.clip(base_mean * np.array(t["factor"], np.float32), 0, 1)
-        lin_bug = CD.lin_to_srgb(CD.srgb_to_lin(base_mean) * CD.srgb_to_lin(np.array(t["factor"], np.float32)))
+        if t:
+            base_mean = mean_of(t["base"]) if t["base"] else np.ones(3, np.float32)
+            if base_mean is None:
+                base_mean = np.ones(3, np.float32)
+            target = np.clip(base_mean * np.array(t["factor"], np.float32), 0, 1)
+            lin_bug = CD.lin_to_srgb(CD.srgb_to_lin(base_mean)
+                                     * CD.srgb_to_lin(np.array(t["factor"], np.float32)))
+            opf = t["opacityFactor"]
+        else:
+            # A chalk-colour variant ("<material>@ColorA"): the level has no such material, so the
+            # target is the palette colour the converter MEASURED off the donor track's art and
+            # recorded in decals.json -> chalkColor.swatch. Same check, different oracle.
+            target = np.array(sw["srgb"], np.float32)
+            lin_bug = target
+            opf = 1.0
         err = float(np.abs(runtime - target).max())
-        rows.append((err, m, target, runtime, lin_bug, float(crop[..., 3].mean()), t["opacityFactor"]))
+        rows.append((err, m, target, runtime, lin_bug, float(crop[..., 3].mean()), opf))
     rows.sort(reverse=True)
     print("=" * 100)
     print("%s   materials=%d  worst sRGB error=%.3f" % (tid, len(rows), rows[0][0]))

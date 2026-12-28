@@ -99,6 +99,15 @@ def render(tid, px=900):
     dec = json.load(open(os.path.join(d, "decals.json"), encoding="utf-8"))
     ter = json.load(open(os.path.join(d, "terrain.json"), encoding="utf-8"))
     cols = mat_colors(tid, props, dec)
+    # A track converted with the chalk-colour rule draws its lane markings in the palette colour
+    # recorded in decals.json (the source level's own chalk is pure white) - draw those ribbons in
+    # that colour here too, so this render still shows WHERE the markings are.
+    sw = (dec.get("chalkColor") or {}).get("swatch") or {}
+    if sw:
+        for name, v in sw.items():
+            cols[name] = (v["srgb"][0], v["srgb"][1], v["srgb"][2], 1.0)
+        print("   chalk-color: %d materials recoloured %s"
+              % (len(sw), json.dumps(dec["chalkColor"].get("buckets") or {})))
     roads = []
     for k in ("decals", "decalsOther"):
         roads += props.get(k, [])
