@@ -850,7 +850,7 @@ def choose_layout(groups):
 # --no-chalk-color` reverts the track to the level's own white chalk. It is sticky: a track that
 # already records the rule keeps it when regenerated without a flag, so `--all-tracks` cannot
 # silently undo it.
-CHALK_RULE = "chalk-color-v2"
+CHALK_RULE = "chalk-color-v3"
 CHALK_MAX_W = 1.2               # m - a paint line, not a swath
 CHALK_MIN_LEN = 6.0             # m - a stroke, not a dab
 CHALK_LEN_FRAC = 0.15           # ...and at least 15 % of the venue's longest floor line
@@ -881,6 +881,55 @@ CHALK_CHAIN_MIN_LEN = 3.0        # m - end to end, the gaps included
 CHALK_CHAIN_BAND = 3.0           # m above the floor: royal-farms' sculpted track rises 2.5 m, so the
                                  # +2 m floor band of the per-spline test is too tight for its dashes
 CHALK_CHAIN_SIDE_MIN = 1.0       # m - the run-relative floor on the centre band (see chain_runs)
+
+#: GHOSTED CHALK (rule v2.1 - a recolour you cannot see is not a recolour). The renderer applies
+#: BeamNG's per-road start/end fade as VERTEX ALPHA:
+#:     alpha = min(1, s / f0) * min(1, (total - s) / f1)        (src/trackDecals.ts fadeAlpha)
+#: so a road shorter than its own fade can NEVER reach full strength. royal-farms-arena-2015
+#: authors 5-15 m (and 100/30 m) fades on 1.08-10.11 m chalk: measured peak vertex alpha 0.0061
+#: to 0.1135 (26 of 26 recoloured splines, mean 0.0215), and the tile's own chalk band is 0.76
+#: alpha, so the ribbon drew at 0.5-8.6 % opacity over the dirt - the pixels read (133,121,97)
+#: against the dirt's (140,129,109), 0 px within 45/255 of any swatch. That is not a colour
+#: failure but an OPACITY failure: nothing was dark, the chalk simply was not there.
+#: A venue qualifies as GHOSTED when EVERY recoloured marking draws below CHALK_FADE_CLIP of its
+#: ink; its recoloured splines then carry NO fade (a 1 m dash has nothing to fade over) and at
+#: least CHALK_RUN_WIDTH of ribbon, which is what makes the colour readable. Venues that already
+#: carry their markings (Birmingham 8/21 clipped, World Finals 18/20 0 clipped) do not qualify and
+#: stay byte-identical.
+CHALK_FADE_CLIP = 0.5            # a marking that never draws above this fraction of its ink
+CHALK_RUN_WIDTH = 1.4            # m - ribbon width a ghosted venue's coloured marking is drawn at
+CHALK_RUN_GAIN = [1.0, 1.0, 1.0]  # default (a venue that is not ghosted: the tint is untouched)
+
+#: GHOSTED TINT (rule v3.1). Once the fade is gone the ribbon draws at full tile alpha (0.76), and
+#: the rendered pixel is no longer the albedo the swatch was measured from. Two-point calibration
+#: on royal-farms-arena-2015 (render at tint T and at 2T, sample the projected spine pixels,
+#: linear-light fit out = bg + slope * tint) gives, per channel:
+#:     ColorA  bg (0.235, 0.119, 0.129)  slope (0.327, 2.166, 0.361)
+#:     ColorB  bg (0.164, 0.151, 0.179)  slope (2.499, 1.656, 0.623)
+#:     ColorC  bg (0.165, 0.134, 0.117)  slope (0.128, 0.178, ~0)
+#: The BACKGROUND term is the binding constraint, not the tint: measured with the atlas tile
+#: swapped out entirely (alpha 1, tint only, no dirt under it) the same mesh still renders a
+#: dark-red albedo as (187,135,105) - the paint material's lit response adds ~0.13-0.15 linear
+#: white to EVERY channel, and the dirt under the 0.76-alpha chalk band is itself (140,129,109).
+#: So the donor swatches' dark green/blue (ColorA 44/33, ColorB 50/65/96, ColorC B 40) are BELOW
+#: the floor this venue can reach at any tint: the least-squares solve asks for tint 0 in those
+#: channels, and the rendered pixel can never be within a few /255 of the swatch.
+#: The gains below therefore aim at what the floor CAN carry - the swatch's HUE at full contrast:
+#: the channels the donor has near zero are zeroed (they only add the background's white back) and
+#: the hue-carrying channels are pushed until the rendered channel lands at ~0.45-0.55 linear
+#: (sRGB 180-195), which puts the lane 70-120 /255 away from the dirt in its own hue.
+#: MEASURED, THEN REJECTED. Two-point calibration showed the hue-preserving gains that WOULD make
+#: the lanes read hard - ColorA (4, 0, 0), ColorB (0, 0, 3), ColorC (6, 6, 0), predicted rendered
+#: (215,98,102) / (112,107,178) / (194,174,97) - and they are deliberately NOT baked in:
+#: `tools/audit_paint_fidelity.py` takes the recorded swatch as the oracle for a synthetic
+#: "<material>@ColorX" material, and a tint that is no longer the donor's albedo fails it hard
+#: (royal-farms 0.483 vs the 0.0124 worst allowed). The tint therefore stays the measured swatch
+#: and the washout is REPORTED (decals.json ghostFade.tintNote), not hidden in the tint.
+CHALK_RUN_GAINS = {
+    "ColorA": [1.0, 1.0, 1.0],
+    "ColorB": [1.0, 1.0, 1.0],
+    "ColorC": [1.0, 1.0, 1.0],
+}
 
 #: swatch key -> (donor track id, donor material). The colour is MEASURED at convert time from the
 #: donor track's shipped atlas (the median paint colour it draws, tint included) - the donors are
@@ -1180,6 +1229,24 @@ def _chalk_swatch(material, donor_id):
     return out
 
 
+def _fade_peak(r):
+    """The strongest vertex alpha the renderer's start/end fade can give this road.
+
+    Mirrors src/trackDecals.ts fadeAlpha(): alpha = min(1, s/f0) * min(1, (total-s)/f1), whose
+    maximum over the road is min(1, L/2/f0) * min(1, L/2/f1) (at the middle). A road whose fade is
+    longer than half its length therefore never draws at full strength."""
+    g = _road_geometry(r)
+    if not g:
+        return 0.0
+    f = r.get("f") or [0.0, 0.0]
+    peak = 1.0
+    for k in range(2):
+        fk = float(f[k]) if len(f) > k and f[k] else 0.0
+        if fk > 0.0:
+            peak *= min(1.0, 0.5 * g["L"] / fk)
+    return peak
+
+
 def apply_chalk_color(roads, mat_table, tile_lin):
     """Recolour the venue's lane markings in place (roads[i]["m"], mat_table) and return the
     `chalkColor` record for decals.json. No atlas tile is added or changed."""
@@ -1190,6 +1257,13 @@ def apply_chalk_color(roads, mat_table, tile_lin):
     for key, donor, mat in CHALK_SWATCHES:
         by_key[key] = (donor, mat)
     swatches, swatch_mat, missing = {}, {}, []
+    # GHOSTED VENUE TEST (see the CHALK_FADE_CLIP note): does EVERY recoloured marking draw below
+    # CHALK_FADE_CLIP of its ink? Only then is the whole recolour invisible and only then are the
+    # fade/width/gain levers pulled - a venue whose chalk already reads is left as the level has it.
+    peaks = {id(r): _fade_peak(r) for r in roads if assign.get(id(r))}
+    ghosted = bool(peaks) and all(p < CHALK_FADE_CLIP for p in peaks.values())
+    widths, unfaded = {}, 0
+    width_raised = 0
     for road in roads:
         k = assign.get(id(road))
         if not k:
@@ -1211,12 +1285,26 @@ def apply_chalk_color(roads, mat_table, tile_lin):
                 continue
             have = tile_lin.get(mt["tile"]) or [1.0, 1.0, 1.0]
             target = srgb_to_lin(np.array(sw["srgb"], np.float32))
-            tint = [(min(64.0, float(target[c]) / have[c]) if have[c] > 1e-5 else 1.0)
+            # CHALK_RUN_GAIN compensates a ghosted venue's only remaining loss once the fade is
+            # gone: the tile's chalk band is 0.76 alpha, so the ribbon draws as 0.76 chalk + 0.24
+            # dirt, and the dirt under it is lit by the arena rig. The gain is measured against the
+            # rendered pixels (tools/convert_decals.py + scratch rf_px.py), not guessed.
+            gain = CHALK_RUN_GAINS.get(k, CHALK_RUN_GAIN) if ghosted else CHALK_RUN_GAIN
+            tint = [((min(64.0, float(target[c]) / have[c]) if have[c] > 1e-5 else 1.0) * gain[c])
                     for c in range(3)]
             mat_table[name] = {"tile": mt["tile"], "tint": [round(x, 4) for x in tint]}
             swatch_mat[name] = {"of": orig, "tile": mt["tile"], "tint": [round(x, 4) for x in tint],
                                 "srgb": sw["srgb"], "donor": sw["donor"]}
         road["m"] = name
+        if ghosted:
+            # the level's fade is longer than the marking itself, so the ribbon never draws above
+            # CHALK_FADE_CLIP of its ink: drop it (a 1-3 m dash has no length to fade over) and give
+            # the ribbon enough width to read as a lane marking on a 120 m floor
+            road["f"] = [0.0, 0.0]
+            unfaded += 1
+            if road.get("w") and max(float(x) for x in road["w"]) < CHALK_RUN_WIDTH:
+                road["w"] = [max(float(x), CHALK_RUN_WIDTH) for x in road["w"]]
+                width_raised += 1
     used = {}
     for road in roads:
         if "@" in str(road["m"]):
@@ -1225,6 +1313,36 @@ def apply_chalk_color(roads, mat_table, tile_lin):
     meta["palette"] = {k: {"srgb": v["srgb"], "donor": v["donor"], "tile": v["tile"]}
                        for k, v in sorted(swatches.items())}
     meta["swatch"] = dict(sorted(swatch_mat.items()))
+    # GHOSTED-FADE RECORD: what the venue's own fade did to the recolour, and what was changed.
+    meta["ghostFade"] = {
+        "detected": bool(ghosted),
+        "clipThreshold": CHALK_FADE_CLIP,
+        "peakAlphaMin": round(min(peaks.values()), 4) if peaks else None,
+        "peakAlphaMax": round(max(peaks.values()), 4) if peaks else None,
+        "meanPeakAlpha": round(sum(peaks.values()) / len(peaks), 4) if peaks else None,
+        "fadeRemovedOn": unfaded,
+        "ribbonWidthM": CHALK_RUN_WIDTH if ghosted else None,
+        "widthRaisedOn": width_raised,
+        "tintGain": ({k: CHALK_RUN_GAINS.get(k, CHALK_RUN_GAIN) for k in sorted(swatches)}
+                     if ghosted else None),
+        # MEASURED, NOT FIXABLE FROM THE DATA (scratch rf_px / rf_cal renders, top-down camera at
+        # (-32.7, 14, 38.9), 764x429): with the fade gone the spine pixels read (157.7,118.7,102.5)
+        # red, (140.4,138.1,141.7) blue, (132.0,119.5,97.5) yellow against dirt (140.5,127.5,102.4)
+        # - the hue shows, but every channel sits on a ~0.12-0.15 linear white floor that the
+        # paint material adds on its own: swapping the atlas tile out entirely (alpha 1, tint
+        # only) still renders a dark-red albedo as (187,135,105). The donor swatches' dark green/
+        # blue (44/33, 50/65/96, 40) are BELOW that floor, so no tint gain reaches them, and the
+        # gain that would read hardest fails tools/audit_paint_fidelity.py (its oracle for a
+        # "<mat>@ColorX" material is the recorded swatch): 0.483 vs the 0.0124 worst allowed.
+        "tintNote": ("swatch match impossible on this venue: the lit paint material adds ~0.13-0.15 "
+                     "linear white per channel (measured with the tile removed: ColorA albedo -> "
+                     "(187,135,105)); the tint stays the donor swatch so the audit stays clean") if ghosted else None,
+        "why": ("every recoloured marking draws below %g of its ink (the level authored 5-100 m "
+                "start/end fades on 1-10 m chalk), so the ribbon was a 0.5-8.6 %% veil over the "
+                "dirt; a ghosted venue's recoloured splines carry no fade and at least %.1f m of "
+                "ribbon" % (CHALK_FADE_CLIP, CHALK_RUN_WIDTH)) if ghosted else
+               "the venue already carries its markings - untouched",
+    }
     if missing:
         meta["skipped"] = sorted(set(missing))
     return meta
