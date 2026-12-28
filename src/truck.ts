@@ -1874,6 +1874,60 @@ const PIVOT_SWAY_FADE = 0.40;         // ... and the sway bars'
 // changes behaviour (a brake pedal on its own is still the 9000 N·m brake it always was).
 const BRAKE_TORQUE_WHEEL = 9000;       // N m — normal braking (unchanged)
 const BRAKE_TORQUE_LOCK = 20000;       // N m — lock-up (wheels slide)
+
+// ═══════════════════ THE POWER-BRAKE (converter preload) — docs/CONVERTER-PRELOAD.md ═══════════════
+// The player: "if you hold the brake and the gas at the same time it should preload the converter
+// for racing so you can get a good launch. Just like in real monster jam."
+//
+// WHAT THE MODEL ALREADY HAS, and why this is only a BRAKE raise: at the stall the converter's
+// turbine torque is TR0 x T_p = 2.0 x 1600 = 3200 N·m, and 1st gear's 1.82 x 21.82 = 39.71:1 turns
+// that into 127 kN·m at the wheels = 151.6 kN of thrust. The 9000 N·m brake (4 x = 36 kN·m) is 3.5x
+// short of holding it, so today the truck simply drives through the brakes (measured: 18.2 mph and
+// 5.9 m in 1.5 s of brake + throttle). Raising the per-wheel brake torque to 36000 while — and ONLY
+// while — the truck is stationary on both pedals in a forward gear holds the wheels locked, so the
+// crank settles on the converter's own stall equilibrium at 3400 rpm with the pump absorbing the
+// engine's whole 1600 N·m. That is the whole mechanic: no stored-energy term, no torque multiplier
+// (both measured as losers or unphysical — §4 of the doc), and the release is ONE step.
+//
+// 36000 N·m/wheel is 3.1x the grip lock threshold (11.75 kN·m), which is why it must be STATE gated
+// and never a brake-pedal value: a rolling truck with this brake is a four-wheel lock-up with no
+// steering. Every exit path (brake < 0.5, pedal < 0.5, speed > 1.5 mph, gear <= 0, stall, RII cut,
+// reset) must drop it in the SAME step.
+const PRELOAD_MAX_MPH = 1.5;          // mph — a rolling power-brake is a 22 mph cruise, not a hold
+const PRELOAD_MAX_MPS = PRELOAD_MAX_MPH * 0.44704;
+/**
+ * Hysteresis EXIT speed: an ENGAGED hold survives this (entry stays at PRELOAD_MAX_MPH). Measured
+ * through the real input path — the pedal filters let `w`+`s` from a stand reach 2.3 mph before
+ * the brake has built, so the 1.5 mph entry gate alone dropped the state in its own first 0.2 s and
+ * the hold never armed on keyboard or touch. src/inputs.ts carries the same pair of gates.
+ */
+const PRELOAD_EXIT_MPH = 3.0;
+const PRELOAD_EXIT_MPS = PRELOAD_EXIT_MPH * 0.44704;
+const PRELOAD_DWELL = 0.15;           // s of continuous hold before the brake raise engages
+const PRELOAD_BUILD_TIME = 0.40;      // s to the full stall (measured: 3398 rpm at 0.4 s)
+const PRELOAD_BRAKE_TORQUE = 90000;   // N m per wheel — MEASURED (see the note below); the doc's 36000 creeps
+const PRELOAD_MAX_HOLD = 1.2;         // s of full effect before the fluid starts to fade
+const PRELOAD_FADE_TIME = 1.5;        // s over which the capacity falls PRELOAD_FADE_MAX of the way
+const PRELOAD_FADE_MAX = 0.35;        // 570 kW into 12 L of fluid = 23.7 K/s: +28 K by 1.2 s, +95 K by 4 s
+const PRELOAD_ECHO_TIME = 0.6;        // s the `preload` signal survives a release (presentation only)
+const PRELOAD_WEAR_TRANS = 0.006;     // wear/s into `trans` while held (one launch = 0.0107, so 1.2 s = one launch)
+const PRELOAD_WEAR_ENGINE = 0.002;    // wear/s into `engine` while held
+// WHY 90000 AND NOT THE DOC'S 36000 — measured on the flat lane, x -34 / heading +Z, 120 Hz,
+// `__MJ.stepSim(1, {forward:1, brake:1})` from a dead stop (mid-engine truck):
+//   36000/wheel  wheels turn at 1.5 rad/s under the hold, the truck rolls 0.176 m in 1.2 s and its
+//                speed crosses the 1.5 mph gate at ~1.0 s — the state then DROPS and the truck
+//                launches, which is the one failure mode this feature must never have. The doc's
+//                arithmetic ("36000 is 1.13x the 31.8 kN·m stall turbine torque per wheel") does
+//                not hold in Jolt's wheel solve: the brake has to absorb more than the turbine
+//                torque to keep the wheel actually stopped.
+//   90000/wheel  wheels locked (hub omega exactly 0 from 0.2 s), slip 0.042 falling to 0.005,
+//                crank 3400 flat, roll 0.064 m over 1.2 s (the 0.15 s dwell rolls 0.026 m of that
+//                before the brake raises — see the PRELOAD_DWELL note), and the state never drops.
+//   150000/wheel identical to 90000 (roll 0.063 m), so the brake is no longer the limit there.
+// The doc's requirement is ">= 31.8 kN·m/wheel"; 90000 is that number corrected by measurement.
+// It is safe to be this big ONLY because the state is stationary-by-construction (see powerBrake in
+// drive()): 90000 is 7.7x the grip lock threshold (11.75 kN·m/wheel), which while rolling would be
+// a four-wheel lock-up with no steering.
 /**
  * The length of ONE fixed physics step — `drive()` is called once per step, and the frame loop
  * steps at 1/120 s everywhere except the Low preset, which steps at 1/60 s (see
@@ -2500,6 +2554,39 @@ export interface TruckTelemetry {
    * unlike the per-wheel arrays it adds no garbage per frame. Audio only.
    */
   slipMax: number;
+  /**
+   * THE POWER-BRAKE (docs/CONVERTER-PRELOAD.md): the 0..1 converter-preload presentation signal —
+   * the build toward the 3400 rpm stall, surviving a release for 0.6 s so audio can hear it.
+   * Presentation ONLY: it never touches the physics.
+   */
+  preload: number;
+  /** True while the 36000 N·m/wheel hold brake is ENGAGED (both pedals, forward gear, stationary). */
+  preloadHold: boolean;
+}
+
+/**
+ * What `engineLayout()` reports: the layout the truck is running, the numbers the layout owns and
+ * what is actually DRAWN (`drawn` vs `placement` must agree — a mismatch is the bug this exists
+ * to catch), plus the cost of the last swap (a probe measures the rebuild, not an inference).
+ */
+export interface EngineLayout {
+  /** The layout flag the physics is running ('front' = blown big block in the nose). */
+  placement: EnginePlacement;
+  /** The layout the mounted chassis detail group was built for. */
+  drawn: EnginePlacement;
+  /** `tuning.cgBiasZ`: 0 mid, FRONT_ENGINE_CG_BIAS front — the number the weight split reads. */
+  cgBiasZ: number;
+  /** Engine centre and cooling-pack plane of the drawn kit, metres in body space. */
+  engineZ: number;
+  radiatorZ: number;
+  /** The front-engine axle LENGTH trim axleShock() applies (0 on a mid-engine truck). */
+  trimFront: number;
+  trimRear: number;
+  triangles: number;
+  /** How many times the chassis detail has been rebuilt by a layout change this session. */
+  rebuilds: number;
+  /** Wall time of the last swap: dispose + rebuild + re-tune, ms. */
+  lastRebuildMs: number;
 }
 
 export interface Truck {
@@ -2564,6 +2651,20 @@ export interface Truck {
   applyTuning(tuning: TruckTuning): void;
   /** The tuning the truck is running right now — a copy, so mutating it changes nothing. */
   getTuning(): TruckTuning;
+  /**
+   * THE ENGINE LAYOUT FOLLOWS A GARAGE / CAREER PICK (docs/ENGINE-LAYOUT-STALE.md): rebuild the
+   * chassis detail group for `placement` and re-apply the physics the layout carries (cgBiasZ and
+   * the front-engine axle trim). Idempotent; no leak, no texture re-upload.
+   */
+  applyEnginePlacement(placement: EnginePlacement): void;
+  /** The layout the truck is running right now (flag, CG bias, trim, what is drawn, swap cost). */
+  engineLayout(): EngineLayout;
+  /**
+   * Drop the POWER-BRAKE state (docs/CONVERTER-PRELOAD.md §6): zero the dwell, the preload signal
+   * and put the normal brake torque back. A reset / teleport must never leave a 36000 N·m
+   * per-wheel parking brake behind.
+   */
+  resetPowerBrake(): void;
   /**
    * The mechanical-damage levers (src/damage.ts). The model owns these numbers; drive() applies
    * them to the live Jolt vehicle every step (torque, clutch, diff splits, per-wheel radius and
@@ -2886,7 +2987,11 @@ export function createTruck(
   // its own weight with it (cgBiasZ — the FRONT_ENGINE_CG_BIAS block): the front-engine trucks are
   // the Willman-pack ones, and a front engine that weighed what a mid engine weighs would be a
   // paint job. `opts.enginePlacement` overrides the catalog (a probe or an A/B only).
-  const enginePlacement: EnginePlacement =
+  // `let`: the layout FOLLOWS a garage / career pick at runtime — see applyEnginePlacement()
+  // (docs/ENGINE-LAYOUT-STALE.md). Everything the layout decides (the chassis detail group, the
+  // CG bias and the front-engine axle trim that axleShock() derives from cgBiasZ) is re-applied
+  // there, so nothing stays baked to whatever was selected when the page booted.
+  let enginePlacement: EnginePlacement =
     opts?.enginePlacement === 'front' || opts?.enginePlacement === 'mid'
       ? opts.enginePlacement
       : selectedEnginePlacement();
@@ -3706,6 +3811,17 @@ export function createTruck(
   let limiterCut = 0;
   /** Whether the wheel brake torque is currently at the lock-up value (see BRAKE_TORQUE_*). */
   let brakesLocked = false;
+  // ---- the power-brake / converter preload state (docs/CONVERTER-PRELOAD.md) ----
+  /** Seconds the power-brake state has been held continuously (0 the step it lets go). */
+  let preloadT = 0;
+  /** 0..1 build toward the stall: clamp(preloadT / PRELOAD_BUILD_TIME). Presentation signal. */
+  let preloadFrac = 0;
+  /** True while the 36000 N·m/wheel brake is ENGAGED (past the dwell, wheels held locked). */
+  let preloadHold = false;
+  /** 0..1 the `preloadFrac` that survives a release for PRELOAD_ECHO_TIME — audio/HUD only. */
+  let preloadEcho = 0;
+  /** Which brake torque the four wheels are carrying: 0 = normal, 1 = preload, 2 = lock-up. */
+  let brakeTorqueState = 0;
 
   // ---------- mechanical damage: the levers (src/damage.ts) ----------
   // The damage model owns a wear value per subsystem and turns it into the numbers below. Every
@@ -4633,6 +4749,9 @@ export function createTruck(
   let appliedCg = tuning.cgOffset;
   let appliedCgZ = effectiveCgZ(tuning);
   let cgLive = true;
+  /** Engine-layout swaps since boot, and the wall time of the last one (see applyEnginePlacement). */
+  let layoutRebuilds = 0;
+  let layoutLastMs = 0;
 
   /**
    * What a contacting wheel is standing on (see `TruckTelemetry.surfaceMask`): the terrain height
@@ -4723,6 +4842,8 @@ export function createTruck(
         s.steerMode = (Math.abs(fr) > 0.02 && Math.sign(fr) === Math.sign(rearSteerOverride)) ? 2 : 1;
       }
       s.clutch = transmission ? transmission.GetClutchFriction() : 1;
+      // the power-brake hold: src/damage.ts wears the box and the engine while it is engaged
+      s.preloadHold = preloadHold;
       for (let i = 0; i < 4; i++) {
         const w = constraint.GetWheel(i);
         s.suspLen[i] = suspDiag.len[i];
@@ -4878,6 +4999,75 @@ export function createTruck(
       return { ...tuning };
     },
 
+    /**
+     * ENGINE LAYOUT, LIVE — the chassis follows the garage / career pick (docs/ENGINE-LAYOUT-STALE.md).
+     *
+     * The physics truck is built ONCE at boot (`createTruck`), so a layout chosen there is frozen:
+     * the front-engine trucks drove around with the mid-engine chassis (and the wrong weight
+     * split, and the wrong front-end trim) whenever the pick changed after the page loaded. This
+     * re-lays the two things the layout actually decides:
+     *
+     *   1. the CHASSIS DETAIL group — tube frame, blown big block, gearbox, cooling pack and the
+     *      driveline direction. Disposed (geometry + its own materials, never the truck's shared
+     *      `mats.frame` / `mats.rubber`) and rebuilt, so nothing leaks and no texture re-uploads.
+     *      Nothing else on the truck is touched: the wheels, the shell, the colliders and the
+     *      body are layout-independent.
+     *   2. the two PHYSICS consequences that used to be baked with it — `cgBiasZ` (which moves the
+     *      COM, re-pins the inertia about it and re-derives every shock's charge) and the
+     *      front-engine axle LENGTH trim (`FRONT_ENGINE_TRIM_FRONT` +0.085 / `..._REAR` -0.100,
+     *      which `axleShock()` gates on `cgBiasZ`). Both ride on one applyTuning().
+     *
+     * Idempotent: asking for the layout already built is a no-op (no rebuild, no re-tune).
+     */
+    applyEnginePlacement(next: EnginePlacement): void {
+      const want: EnginePlacement = next === 'front' ? 'front' : 'mid';
+      if (want === enginePlacement) return;
+      const t0 = (typeof performance !== 'undefined' ? performance.now() : 0);
+      enginePlacement = want;
+      // --- 1. the visual kit ---------------------------------------------------------------
+      const old = chassisDetail;
+      const oldIdx = root.children.indexOf(old.group);
+      const fresh = buildChassisDetail(mats, { ...detailOpts, enginePlacement: want });
+      old.dispose();                                    // geometry + its own materials, no leak
+      root.add(fresh.group);
+      if (oldIdx >= 0) {
+        // keep the cage in the slot the old one held (same child order, same draw order)
+        const at = root.children.indexOf(fresh.group);
+        if (at !== oldIdx) {
+          root.children.splice(at, 1);
+          root.children.splice(Math.min(oldIdx, root.children.length), 0, fresh.group);
+        }
+      }
+      chassisDetail = fresh;
+      // pose the new axles/shocks from the LAST telemetry the wheels reported instead of the
+      // authored rest pose, so the swap does not pop for a frame
+      try { chassisDetail.update(chassisTel, 0, chassisTel.steer[WHEEL_FL]); } catch { /* rest pose */ }
+      // --- 2. the physics it carried -------------------------------------------------------
+      truck.applyTuning(tuning);                        // re-asserts cgBiasZ from the new layout
+      layoutRebuilds++;
+      layoutLastMs = (typeof performance !== 'undefined' ? performance.now() : 0) - t0;
+    },
+
+    /**
+     * What the truck's engine layout is RIGHT NOW — the layout flag, the CG bias and trim it
+     * carries, which kit is drawn, and the cost of the last swap. `__MJ` probes read this.
+     */
+    engineLayout(): EngineLayout {
+      const front = enginePlacement === 'front';
+      return {
+        placement: enginePlacement,
+        drawn: chassisDetail.stats.enginePlacement,
+        cgBiasZ: tuning.cgBiasZ ?? 0,
+        engineZ: chassisDetail.stats.engineZ,
+        radiatorZ: chassisDetail.stats.radiatorZ,
+        trimFront: Math.abs(tuning.cgBiasZ || 0) > 1e-6 && front ? FRONT_ENGINE_TRIM_FRONT : 0,
+        trimRear: Math.abs(tuning.cgBiasZ || 0) > 1e-6 && front ? FRONT_ENGINE_TRIM_REAR : 0,
+        triangles: chassisDetail.stats.triangles,
+        rebuilds: layoutRebuilds,
+        lastRebuildMs: layoutLastMs,
+      };
+    },
+
     drive(forward, right, brake, handbrake) {
       // ============================================================================================
       // MANUAL TRANSMISSION (src/shift.ts owns the setting, the gear gate and the shifter UI)
@@ -5012,6 +5202,44 @@ export function createTruck(
       // speed, so the un-normalised form handed the Low preset a 0.38 lead against the authored
       // 0.19 — a harder pedal than the tuning, measured as a 13 % quicker 0-28 launch.
       const pedal = forward;
+      // ============================================================================================
+      // THE POWER-BRAKE STATE (docs/CONVERTER-PRELOAD.md §5.1) — the predicate the whole mechanic
+      // hangs on. It is a STATE, not a brake value: the 36000 N·m/wheel raise below is 3.1x the
+      // grip lock threshold, so every term here is a hard gate:
+      //   brake >= 0.5, pedal >= 0.5   both pedals really down (inputs.ts only reports both on
+      //                                keyboard, touch and pad since this pass — see inputs.ts)
+      //   GetCurrentGear() > 0         a FORWARD gear. Never `|ratio| > 0.02`: reverse is -1.82 and
+      //                                would pass that, locking all four wheels at 36000 in R
+      //   |v| < PRELOAD_MAX_MPH        stationary. A rolling power-brake is a measured ~22 mph
+      //                                cruise, not a hold — free torque there would be a cheat
+      //   !stalled && power > 0.2      a dead engine (the RII's ignition kill lands here too, via
+      //                                damageModel.killed -> effects.stalled) cannot preload, and the
+      //                                re-fire must not be a launch trigger
+      //   truck === playerTruck        the AI's brake branch does produce brake + throttle; a 36000
+      //                                N·m brake on the AI at 0.9 mph would lock it mid-race
+      const pv = body.GetLinearVelocity();
+      const pvMps = Math.hypot(pv.GetX(), pv.GetZ());
+      const pGear = transmission ? transmission.GetCurrentGear() : 0;
+      // HYSTERESIS, and it is measured, not a comfort margin: through the REAL input path the
+      // pedals arrive through filters (THROTTLE_RATE 12/s, brakeVal 8/s), so `w`+`s` from a stand
+      // reaches 2.3 mph before the brake has built — 1.5 mph entry would drop the state in its own
+      // first 0.2 s and the hold would never arm on keyboard or touch. ENTER under
+      // PRELOAD_MAX_MPH, STAY while the truck is still under PRELOAD_EXIT_MPH.
+      const pvLimit = preloadT > 0 ? PRELOAD_EXIT_MPS : PRELOAD_MAX_MPS;
+      const powerBrake = brake >= 0.5 && pedal >= 0.5 && pGear > 0
+        && pvMps < pvLimit
+        && !damage.stalled && damage.power > 0.2
+        && truck === playerTruck;
+      if (powerBrake) preloadT += SUSP_STEP_DT; else preloadT = 0;
+      preloadFrac = Math.max(0, Math.min(1, preloadT / PRELOAD_BUILD_TIME));
+      // the presentation signal `preload` (0..1) outlives the hold for PRELOAD_ECHO_TIME, and it
+      // fades once the fluid is past its heat budget so a long hold buys nothing extra
+      if (preloadT > 0) {
+        const fade = Math.max(0, Math.min(1, (preloadT - PRELOAD_MAX_HOLD) / PRELOAD_FADE_TIME));
+        preloadEcho = preloadFrac * (1 - 0.45 * fade);
+      } else if (preloadEcho > 0) {
+        preloadEcho = Math.max(0, preloadEcho - SUSP_STEP_DT / PRELOAD_ECHO_TIME);
+      }
       const risePerSec = (pedal - prevPedal) / SUSP_STEP_DT;
       let cmd = pedal;
       if (pedal > prevPedal) cmd = Math.min(1, pedal + (THROTTLE_LEAD / 120) * risePerSec);
@@ -5169,8 +5397,15 @@ export function createTruck(
           // 3.53-3.54 with 5 s at 57.2 mph, i.e. the converter itself is FASTER than the clutch and
           // the whole delta is the limiter's 0.10 s fuel cut during the wheelspin.
           const capG = sr <= 1 ? 1 - sr2 * sr2 : Math.max(-1, -4 * (sr - 1));
+          // HEAT FADE past the hold budget (docs/CONVERTER-PRELOAD.md §5.4): the pump is absorbing
+          // the engine's whole 1600 N·m at 3400 rpm = 570 kW into ~12 L of fluid (23.7 K/s: +28 K
+          // by 1.2 s, +95 K by 4 s). A thinner fluid has LESS capacity, so the stall speed rises —
+          // the crank climbs past 3400 and a long hold buys no extra launch. It is a multiplier on
+          // C0 here and nowhere else, so nothing else in the model moves.
+          const capFade = 1 - PRELOAD_FADE_MAX
+            * Math.max(0, Math.min(1, (preloadT - PRELOAD_MAX_HOLD) / PRELOAD_FADE_TIME));
           // N m the pump takes out of the crank at this speed and slip (negative = it drives it).
-          const pumpTorque = CONVERTER_CAPACITY * wp * wp * capG;
+          const pumpTorque = CONVERTER_CAPACITY * capFade * wp * wp * capG;
           // Torque ratio: TR0 at stall, 1.0 from the coupling point up.
           const u = sr < CONVERTER_COUPLE ? 1 - sr / CONVERTER_COUPLE : 0;
           const tr = 1 + (CONVERTER_TR0 - 1) * (u > 0 ? Math.pow(u, CONVERTER_TR_EXP) : 0);
@@ -5206,8 +5441,8 @@ export function createTruck(
           // Jolt's: the static torque it would subtract is T_t (up to 2x too much at stall), which
           // is why the crank is written above instead of being left to the clutch.
           const strength = sr <= 1
-            ? tr * CONVERTER_CAPACITY * wp * (1 + sr2) * (1 + sr)
-            : tr * 4 * CONVERTER_CAPACITY * wp;
+            ? tr * CONVERTER_CAPACITY * capFade * wp * (1 + sr2) * (1 + sr)
+            : tr * 4 * CONVERTER_CAPACITY * capFade * wp;
           converterClutch = Number.isFinite(strength)
             ? Math.min(CONVERTER_CLUTCH_MAX, Math.max(0, strength))
             : CLUTCH_STRENGTH;
@@ -5402,13 +5637,22 @@ export function createTruck(
         minRpmSet = minRpmTarget;
       }
 
-      // ---- lock-up (see BRAKE_TORQUE_* above) ----
+      // ---- lock-up + THE POWER-BRAKE HOLD (see BRAKE_TORQUE_* and the PRELOAD block above) ----
       // Brake AND handbrake together is the "lock the wheels" request: that pair is exactly what
       // inputs.ts sends for the reverse throw, so nothing else in the game changes behaviour.
+      // THREE states now, and the per-wheel limit is rewritten the SAME step the state changes —
+      // before Jolt's solve below — so the release is ONE STEP (every metered ramp measured worse:
+      // a 0.8 s cap on the delivered torque cost 0.06-0.17 s on 0-8 m). `preloadHold` needs the
+      // dwell in force, so a brush of both pedals never raises the brake.
       const lockBrakes = brake > 0.5 && handbrake > 0.5;
-      if (lockBrakes !== brakesLocked) {
-        brakesLocked = lockBrakes;
-        const brakeTorque = lockBrakes ? BRAKE_TORQUE_LOCK : BRAKE_TORQUE_WHEEL;
+      preloadHold = !lockBrakes && powerBrake && preloadT >= PRELOAD_DWELL;
+      const brakeState = lockBrakes ? 2 : preloadHold ? 1 : 0;
+      brakesLocked = lockBrakes;
+      if (brakeState !== brakeTorqueState) {
+        brakeTorqueState = brakeState;
+        const brakeTorque = brakeState === 2 ? BRAKE_TORQUE_LOCK
+          : brakeState === 1 ? PRELOAD_BRAKE_TORQUE
+          : BRAKE_TORQUE_WHEEL;
         for (let i = 0; i < 4; i++) wheelSettings[i].mMaxBrakeTorque = brakeTorque;
       }
 
@@ -5441,6 +5685,21 @@ export function createTruck(
           }
         }
       }
+    },
+
+    /**
+     * Drop the POWER-BRAKE state (docs/CONVERTER-PRELOAD.md §6). Called by every reset / teleport
+     * path (main.ts resetTruckTo): a stale 36000 N·m in `mMaxBrakeTorque` would be a locked parking
+     * brake for the rest of the session, because `place()` does not touch the wheel settings.
+     */
+    resetPowerBrake(): void {
+      preloadT = 0;
+      preloadFrac = 0;
+      preloadHold = false;
+      preloadEcho = 0;
+      brakeTorqueState = 0;
+      brakesLocked = false;
+      for (let i = 0; i < 4; i++) wheelSettings[i].mMaxBrakeTorque = BRAKE_TORQUE_WHEEL;
     },
 
     updateWheels() {
@@ -5540,6 +5799,11 @@ export function createTruck(
         rpm: impellerRpm,
         gear: trans.GetCurrentGear(),
         suspIn, contact, airTime: 0, wheelSlip: slip, surfaceMask, slipMax,
+        // THE POWER-BRAKE (docs/CONVERTER-PRELOAD.md §5.3): `preload` is the 0..1 presentation
+        // signal (it outlives the hold for 0.6 s so audio can hear the release), `preloadHold` is
+        // the physics state — true only while the 36000 N·m/wheel brake is actually engaged.
+        preload: preloadEcho,
+        preloadHold,
       };
     },
   };
@@ -5590,12 +5854,19 @@ export function createTruck(
   // the cockpit. It replaces the primitive rails, hoops, coil springs and chrome links this file
   // used to draw, so those legacy meshes are hidden rather than deleted: updateWheels still
   // drives them (a dozen matrix writes) and nothing else in the file has to change.
-  const chassisDetail = buildChassisDetail(mats, {
+  // The chassis detail is the ONLY thing a layout change rebuilds (applyEnginePlacement): the
+  // physics truck, its wheels, the shell and the materials all survive. Rebuilding it costs one
+  // merge + one GL buffer per material (~34 k triangles, measured 6-9 ms) and re-uses
+  // `mats.frame` / `mats.rubber`, so no texture is re-uploaded.
+  const detailOpts = {
     suspMin: TRUCK.suspMin, suspMax: TRUCK.suspMax, track: TRUCK.track, wheelbase: TRUCK.wheelbase,
     // ... and the per-axle limits the model actually runs (25 in front / 30 in rear).
     suspMinFront: axleFrontGeom.suspMin, suspMaxFront: axleFrontGeom.suspMax,
     suspMinRear: axleRearGeom.suspMin, suspMaxRear: axleRearGeom.suspMax,
     rideLen: TRUCK.suspRide,
+  };
+  let chassisDetail = buildChassisDetail(mats, {
+    ...detailOpts,
     // the layout the truck's catalog row asks for: the blown big block in the nose with the
     // gearbox behind it and the cooling pack in the grille (front), or behind the cab with the
     // gearbox in front of it and the radiator in the rear basket (mid, the authored default)

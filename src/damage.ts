@@ -116,6 +116,8 @@ export const DAMAGE = {
                           // (measured 0.0465 per launch; was 0.1165 = 9 launches before)
     slipRpm: 2000,        // engine rpm above what the road speed allows = the plates are slipping
     slipRate: 0.012,      // wear per second of that slip (a launch spends ~0.3 s there; was 0.030)
+    preloadRate: 0.006,   // wear per second of the POWER-BRAKE hold (docs/CONVERTER-PRELOAD.md §5.4:
+                          // one shipped launch is ~0.0107, so a 1.2 s hold ~= one launch, 10 s = 0.06)
     fxLo: 0.34,
     clutchFloor: 0.20,    // mClutchStrength multiplier at failure (55 -> 11 N·m per rad/s)
     shiftMax: 4.0,        // gear-switch / clutch-release dead time multiplier at failure
@@ -146,6 +148,7 @@ export const DAMAGE = {
                           // 7600 = 7000 — so the wear model did not move, only the rpm it names)
     loadThr: 0.90,        // ...at this pedal (only a genuinely pinned throttle cooks it)
     overrevRate: 0.0022,  // wear per second of sustained over-rev (was 0.0043)
+    preloadRate: 0.002,   // wear per second of the POWER-BRAKE hold (docs/CONVERTER-PRELOAD.md §5.4)
     fxLo: 0.34,           // wear where the misfire starts
     powerCut: 0.22,       // fraction of mMaxTorque lost at failure (0.78 left)
     skipMax: 0.30,        // fraction of firing events skipped at failure (72 % of those fire weakly,
@@ -388,6 +391,12 @@ export interface DamageInput {
   steer: number[];
   /** Clutch engagement, 0..1 (Jolt's GetClutchFriction; 0 = released for a shift). */
   clutch: number;
+  /**
+   * True while the POWER-BRAKE holds the truck (truck.ts: both pedals, forward gear, stationary,
+   * 36000 N·m/wheel — docs/CONVERTER-PRELOAD.md). The pump is absorbing the engine's whole
+   * 1600 N·m at 3400 rpm = 570 kW into ~12 L of fluid, so the box and the engine both take wear.
+   */
+  preloadHold: boolean;
 }
 
 export function newDamageInput(): DamageInput {
@@ -396,7 +405,7 @@ export function newDamageInput(): DamageInput {
     fwdMps: 0, latMps: 0, speedMps: 0, vy: 0, fwdY: 0, upY: 1, rollSin: 0, yawRate: 0, quickTurn: false,
     limiterCut: false, steerMode: 0,
     suspLen: [0, 0, 0, 0], shaftVel: [0, 0, 0, 0], loaded: [0, 0, 0, 0],
-    slip: [0, 0, 0, 0], steer: [0, 0, 0, 0], clutch: 1,
+    slip: [0, 0, 0, 0], steer: [0, 0, 0, 0], clutch: 1, preloadHold: false,
   };
 }
 
@@ -771,10 +780,18 @@ export class DamageModel {
     } else if (slipRpm < T.trans.slipRpm * 0.5) {
       this.launching = false;
     }
+    // THE POWER-BRAKE (docs/CONVERTER-PRELOAD.md §5.4): holding brake + throttle at a standstill
+    // slips the converter at 3400 rpm with the pump taking the engine's whole 1600 N·m — 570 kW of
+    // heat into ~12 L of fluid. The budget is 0.006/s into `trans` (one launch of the shipped model
+    // is ~0.0107, so a 1.2 s hold costs about one launch) and 0.002/s into `engine`. A 10 s
+    // continuous power-brake is therefore ~0.06 trans = 6 % of the box: visible, not a failure.
+    if (s.preloadHold) transAdd += T.trans.preloadRate * dt;
     if (transAdd > 0) this.wTrans = Math.min(1.2, this.wTrans + transAdd);
 
     // ================================================================ 3. ENGINE ====
     let engAdd = 0;
+    // the power-brake's other half: the crank is held at the 3400 rpm stall against the fluid
+    if (driving && settled && s.preloadHold) engAdd += T.engine.preloadRate * dt;
     if (driving && settled) {
       if (s.limiterCut && !this.prevLimiter) {
         engAdd += T.engine.hitWear;

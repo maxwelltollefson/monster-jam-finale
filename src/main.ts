@@ -31,7 +31,7 @@ import type { TrackIndexRow } from './tracks';
 import * as career from './career';
 import { initTrackPicker, TRACKS_HANDLE } from './trackPicker';
 import { createNetplay } from './netplay';
-import { getSelectedTruckId, onTruckChange, selectedTruckName, setSelectedTruckOverride } from './trucks';
+import { getSelectedTruckId, onTruckChange, selectedEnginePlacement, selectedTruckName, setSelectedTruckOverride } from './trucks';
 import { loadCarModels, setWreckMerge, wrecksMerged } from './crush';
 import {
   createTruck, TRUCK, Truck, TruckTelemetry, SteerMode, readBodyTransform, applyInterpolatedTransform, latchPrevTransform,
@@ -302,6 +302,12 @@ const ROCK_THROTTLE_MIN = 0.5;       // |forward| that counts as the driver aski
 const ROCK_SLIP_MIN = 0.35;          // wheelSlip above which a grounded tire is spinning, not gripping
 const ROCK_CREEP_SPEED = 0.8;        // m/s — throttle held this slow for ROCK_CREEP_TIME also means stuck
 const ROCK_CREEP_TIME = 1.2;         // s of held throttle at creep speed before the rock starts
+/**
+ * mph under which brake + throttle is the CONVERTER PRELOAD (docs/CONVERTER-PRELOAD.md), not a
+ * stuck truck: the rock assist stands down so it cannot kick the truck out of a held power-brake.
+ * Same 1.5 mph the hold itself uses (src/truck.ts PRELOAD_MAX_MPH).
+ */
+const POWER_BRAKE_ROCK_SPEED = 1.6 * 0.44704;
 const ROCK_PROBE_TIME = 0.6;         // s between progress checks
 const ROCK_PROBE_MIN_DIST = 0.6;     // m the truck must cover in that window to count as moving
 const ROCK_PROBE_GRACE = 1.2;        // s of held throttle before the progress check may call it stuck
@@ -1085,6 +1091,29 @@ vec3 mjFinite3( vec3 c ) {
   setChassisTubeRadial(quality.detailLod >= 2 ? 5 : null);   // null = the authored 8
   const truck = createTruck(scene, ctx, mats, undefined, { spawn: arena.spawn });
   setPlayerTruck(truck);        // the manual gearbox is the PLAYER's: the AI keeps the automatic box
+
+  /**
+   * THE CHASSIS FOLLOWS THE PICK (docs/ENGINE-LAYOUT-STALE.md). The physics truck is built ONCE,
+   * here, so the engine layout used to be frozen at whatever the garage was showing when the page
+   * loaded: boot with a mid truck, pick Max-D and you got Max-D's body on a mid-engine chassis and
+   * a 47.6 % front weight split; the career / per-event override (`setSelectedTruckOverride`)
+   * changed the selection but not the chassis, which is why the player read the layout as "track
+   * dependent". `applyEnginePlacement()` rebuilds ONLY the chassis detail group (disposed first —
+   * no leak, no texture re-upload) and re-applies cgBiasZ plus the front-engine axle trim.
+   * Idempotent, so it is safe on every selection event (the career override notifies through the
+   * same listener path a garage pick takes).
+   */
+  function applyEngineLayout(why: string): void {
+    try {
+      const want = selectedEnginePlacement();
+      if (truck.engineLayout().placement === want) return;
+      truck.applyEnginePlacement(want);
+      const L = truck.engineLayout();
+      console.info(`[truck] engine layout -> ${L.placement} (${L.drawn}) via ${why}: ` +
+        `cgBiasZ ${L.cgBiasZ.toFixed(4)}, trim ${L.trimFront.toFixed(3)}/${L.trimRear.toFixed(3)}, ` +
+        `${L.lastRebuildMs.toFixed(1)} ms`);
+    } catch (e) { console.warn('[truck] could not apply the engine layout', e); }
+  }
 
   // ---------- mechanical wear & failure (src/damage.ts) ----------
   // One model, one reused snapshot struct, stepped once per fixed physics step from afterStep()
@@ -2188,6 +2217,10 @@ vec3 mjFinite3( vec3 c ) {
   onTruckChange((id) => { try { netplay.truckChanged(id); } catch { /* never break a pick */ } });
   // a garage pick (or a career override) repaints the HUD title's truck name immediately
   onTruckChange(() => { applyTruckText(); });
+  // ... and re-lays the CHASSIS: the physics truck is built once at boot, so the engine layout has
+  // to follow the pick here or a mid-engine chassis drives around under Max-D's body
+  // (docs/ENGINE-LAYOUT-STALE.md).
+  onTruckChange(() => { applyEngineLayout('garage pick'); });
   { // the menu's MULTIPLAYER button opens the lobby
     const b = document.getElementById('multiBtn');
     if (b) b.addEventListener('click', () => { netplay.open(); });
@@ -2354,6 +2387,10 @@ vec3 mjFinite3( vec3 c ) {
     // a placement hands the rear axle back to the R-selected steer mode (no held rear command
     // survives a respot: the driver is not holding the key after a teleport)
     try { rearSteerQuick = false; truck.setRearSteer(null); } catch { /* truck not built yet */ }
+    // ...and the POWER-BRAKE state goes with it: `place()` does not touch the wheel settings, so a
+    // held preload's 36000 N·m per-wheel brake would survive the teleport as a locked parking brake
+    // (docs/CONVERTER-PRELOAD.md §6).
+    try { truck.resetPowerBrake(); } catch { /* truck not built yet */ }
     // Boot-time call happens before `assist` exists (it is declared below): the flag, not a
     // try/catch, keeps that first reset from being a TDZ throw.
     if (assistReady) resetAssist();
@@ -2994,13 +3031,30 @@ vec3 mjFinite3( vec3 c ) {
     // (b) throttle held at walking pace for a while without wheelspin: hung up on the belly
     // (c) no ground covered: a truck bouncing on its springs against a car still reports a
     //     metre per second or two, so judge progress by displacement instead of speed
+    //
+    // THE POWER-BRAKE IS NOT A STUCK TRUCK. Brake AND throttle at a standstill is the deliberate
+    // converter preload (docs/CONVERTER-PRELOAD.md): holding it for PRELOAD_MAX_HOLD (1.2 s) would
+    // otherwise cross ROCK_CREEP_TIME (1.2 s) / ROCK_PROBE_GRACE and the rock assist would start
+    // driving the truck forwards and backwards — destroying the very hold the driver asked for.
+    // `asking` is the "the driver wants to move" test, and it is false while both pedals are down.
+    const powerBrake = inp.brake >= 0.5 && throttleMag >= ROCK_THROTTLE_MIN
+      && speedMps < POWER_BRAKE_ROCK_SPEED;
+    const asking = throttleMag > ROCK_THROTTLE_MIN && !powerBrake;
+    if (powerBrake && assist.rocking) {
+      assist.rocking = false;
+      assist.leg = 1;
+      assist.creepT = 0;
+      assist.askingT = 0;
+      assist.freeT = 0;
+      setRockCue(false);
+    }
     const slipping = grounded && slipMax > ROCK_SLIP_MIN;
-    const stalled = throttleMag > ROCK_THROTTLE_MIN && speedMps < ROCK_STUCK_SPEED && slipping;
-    const crawling = throttleMag > ROCK_THROTTLE_MIN && speedMps < ROCK_CREEP_SPEED;
+    const stalled = asking && speedMps < ROCK_STUCK_SPEED && slipping;
+    const crawling = asking && speedMps < ROCK_CREEP_SPEED;
     assist.creepT = crawling ? assist.creepT + dt : 0;
 
     const bp = truck.body.GetPosition();
-    if (throttleMag > ROCK_THROTTLE_MIN) {
+    if (asking) {
       assist.askingT += dt;
       assist.probeT += dt;
       if (assist.probeT >= ROCK_PROBE_TIME) {
@@ -3033,7 +3087,7 @@ vec3 mjFinite3( vec3 c ) {
       const freed = assist.freeT > ROCK_FREE_TIME || progress > ROCK_FREE_DIST;
       // the sampled throttle trails the pedal by the input smoothing, so treat "lifted" and
       // "now asking for the other direction" as the driver taking over again
-      const released = throttleMag <= ROCK_THROTTLE_MIN || throttle * assist.dir < 0;
+      const released = !asking || throttle * assist.dir < 0;
       if (freed || released) {
         // done: the truck is rolling again, or the driver took the throttle back
         assist.rocking = false;
@@ -4897,6 +4951,10 @@ vec3 mjFinite3( vec3 c ) {
     let id: string | null = null;
     try { id = String(career.playerView().truckId || '') || null; } catch { /* no career loaded */ }
     setSelectedTruckOverride(id);
+    // the override notifies through the same listener path a garage pick takes, so the onTruckChange
+    // handler above has already re-laid it; asking again here is a no-op when it agrees and covers
+    // the case where the override did not change the resolved id (docs/ENGINE-LAYOUT-STALE.md).
+    applyEngineLayout('career override');
   }
 
   /** The career's name for the player — his TEAM NAME — on the scorecard and the race HUD. */

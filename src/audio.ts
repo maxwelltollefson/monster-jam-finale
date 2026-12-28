@@ -126,6 +126,12 @@ export interface EngineExtra {
    * have made a sound in the game. `wheelSlip` is still read as a fallback.
    */
   slipMax?: number;
+  /**
+   * THE POWER-BRAKE (docs/CONVERTER-PRELOAD.md §5.5): the 0..1 converter-preload signal
+   * (TruckTelemetry.preload) — the build toward the 3400 rpm stall, surviving a release for 0.6 s.
+   * It only shapes the noise/rasp layer: the pedal is already at 1, so the engine is loaded.
+   */
+  preload?: number;
 }
 
 /**
@@ -2241,6 +2247,12 @@ export class EngineAudio {
     }
     const sp = speedMps > 0 ? speedMps : 0;
     const rn = clamp01(r / REDLINE_RPM);
+    // THE POWER-BRAKE (docs/CONVERTER-PRELOAD.md §5.5): holding brake + throttle pins the crank on
+    // the converter's 3400 rpm stall with the pump taking the engine's whole 1600 N·m, so the fluid
+    // is churning. With the pedal at 1 the engine ALREADY reads fully loaded here (load = 0.34 +
+    // 0.66 x 1), so no new asset or voice is needed — the churn is carried on the existing rasp
+    // layer, which is the one the conversion noise lives on.
+    const preload = running ? clamp01(extra?.preload ?? 0) : 0;
     const load = running ? 0.34 + 0.66 * thr : 0.25;
     this.lastRpm = r;
 
@@ -2302,7 +2314,7 @@ export class EngineAudio {
       const stem = this.raspSuppressed ? 0 : 1;
       this.intakeGain.gain.setTargetAtTime(stem * (0.03 + 0.11 * thr * (0.3 + 0.7 * rn)), t, 0.07);
       this.intakeBp.frequency.setTargetAtTime(240 + 900 * rn, t, 0.08);
-      this.raspGain.gain.setTargetAtTime(stem * (0.02 + 0.11 * load * rn), t, 0.07);
+      this.raspGain.gain.setTargetAtTime(stem * (0.02 + 0.11 * load * rn) * (1 + 0.5 * preload * (1 - 0.35 * rn)), t, 0.07);
       this.raspBp.frequency.setTargetAtTime(clamp((r / 15) * 3.4, 180, 6200), t, 0.06);
       // supercharger: rpm-locked gear-mesh whine (rpm/60*BLOWER_ORDER) + 2nd partial. No spool:
       // a belt-driven blower is a function of rpm, so the pitch moves with the engine with no

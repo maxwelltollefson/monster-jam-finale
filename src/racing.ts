@@ -42,7 +42,7 @@ import { netRaceLane } from './netplay';
 import { createRaceGuidance, RaceGuidanceApi, GuidancePlane } from './raceGuidance';
 import {
   TruckDef, loadTruckCatalog, FALLBACK_TRUCKS, getSelectedTruckId, skinTargets,
-  applyTruckSkin, loadTruckBodyInstance, disposeTruckBody,
+  applyTruckSkin, loadTruckBodyInstance, disposeTruckBody, enginePlacementOf,
 } from './trucks';
 import { tryHeroBody, applyTruckBodyTo } from './heroModel';
 
@@ -1697,6 +1697,8 @@ export class Race {
   private aiRollLog: any[] = [];
   private aiMark = { x: NaN, y: NaN, z: NaN, qx: NaN, qy: NaN, qz: NaN, qw: NaN };
   private aiLiveryId: string | null = null;
+  /** The catalog row the AI / ghost truck is wearing — its own engine layout comes from it. */
+  private aiDefId: string | null = null;
   /** The truck id the net ghost was last asked to wear (one body swap per change). */
   private ghostBodyId = '';
   /** What the ghost's last body swap actually did — see applyGhostBody(). */
@@ -2195,6 +2197,10 @@ export class Race {
     const list = this.catalog && this.catalog.length ? this.catalog : FALLBACK_TRUCKS;
     const want = list.find((d) => d.id === def.id) ?? null;
     if (!want) return;
+    // the truck that rows on lane 1 wears ITS OWN engine layout — the AI is a full createTruck()
+    // instance and would otherwise run the player's garage pick (docs/ENGINE-LAYOUT-STALE.md)
+    this.aiDefId = want.id;
+    try { ai.applyEnginePlacement(enginePlacementOf(want)); } catch (e) { console.warn('[race] opponent layout', e); }
     try {
       const mounted = root.children.find((c) => c.name === 'heroBody') ?? null;
       if (mounted && skinFits(mounted, want)) {
@@ -2939,6 +2945,9 @@ export class Race {
     } catch (e) {
       console.warn('[race] could not put the peer truck on the ghost', e);
     }
+    // the ghost is the OTHER device's truck, so it runs the OTHER device's engine layout
+    this.aiDefId = def.id;
+    try { ai.applyEnginePlacement(enginePlacementOf(def)); } catch (e) { console.warn('[race] ghost layout', e); }
     // heroModel keeps ONE truck's state: hand it straight back to the player's truck, or a garage
     // pick would repaint the ghost instead of the truck being driven (same hand-back ensureAi does).
     try {
@@ -3058,6 +3067,17 @@ export class Race {
     return list.find((d) => d.id === id) ?? list[0] ?? null;
   }
 
+  /**
+   * The engine layout the AI / ghost truck should run: ITS OWN catalog row's, never the player's
+   * garage pick (docs/ENGINE-LAYOUT-STALE.md). `'mid'` (the authored default) until the row it
+   * wears is known — `mountOpponent()` / `applyGhostBody()` call `applyEnginePlacement()` on it.
+   */
+  private aiEnginePlacement(): 'front' | 'mid' {
+    const list = this.catalog && this.catalog.length ? this.catalog : FALLBACK_TRUCKS;
+    const row = this.aiDefId ? list.find((d) => d.id === this.aiDefId) ?? null : null;
+    return enginePlacementOf(row);
+  }
+
   private async loadCatalog(): Promise<TruckDef[]> {
     try {
       const list = await loadTruckCatalog();
@@ -3075,7 +3095,15 @@ export class Race {
       ? { x: lane.start.x, y: this.h.groundY(lane.start.x, lane.start.z), z: lane.start.z }
       : undefined;
     try {
-      this.ai = createTruck(this.h.scene, this.h.ctx, this.h.mats, undefined, spawn ? { spawn } : undefined);
+      // THE AI TRUCK WEARS ITS OWN LAYOUT: `createTruck()` defaults to the PLAYER's
+      // `selectedEnginePlacement()`, which built the opponent a chassis that belonged to whatever
+      // the garage was showing (an AI Max-D on a mid-engine chassis and a 47.6 % front split).
+      // The row it wears is set by mountOpponent()/applyGhostBody(), so pass 'mid' here and let
+      // them re-lay it the moment the truck's own def is known.
+      this.ai = createTruck(
+        this.h.scene, this.h.ctx, this.h.mats, undefined,
+        { ...(spawn ? { spawn } : {}), enginePlacement: this.aiEnginePlacement() },
+      );
     } catch (e) {
       console.warn('[race] could not build the AI truck — the heat will be a solo run', e);
       return;

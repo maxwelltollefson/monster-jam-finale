@@ -188,6 +188,13 @@ export interface ChassisDetail {
   /** Drive the moving hardware from live telemetry. No allocation, no geometry rebuild. */
   update(telemetry: ChassisTelemetry, dt?: number, steer?: number): void;
   stats: ChassisStats;
+  /**
+   * Give the GPU memory back: every geometry the detail owns (the merged static meshes and the
+   * five instanced ones) plus the materials it created itself. The two it BORROWS from the truck
+   * (`mats.frame`, `mats.rubber` — they carry the truck's own maps) are left alone, so a rebuild
+   * re-uses them and no texture is re-uploaded. Call this before dropping the group.
+   */
+  dispose(): void;
 }
 
 // ------------------------------------------------------------------ helpers ----
@@ -1333,5 +1340,24 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
   // handy for probes: the live object is reachable from the scene graph
   group.userData.chassis = { update, stats, shocks, links, group };
 
-  return { group, update, stats };
+  /**
+   * Release everything this build owns. Geometries are deduped (a geometry shared between a
+   * static mesh and an instanced one is disposed once) and only the materials created HERE are
+   * disposed — `mats.frame` / `mats.rubber` belong to the truck and carry its maps.
+   */
+  const ownedMats: THREE.Material[] = [matChrome, matShaft, matShock, matAlu, matRed, matAnod, matAxle];
+  const dispose = (): void => {
+    const geos = new Set<THREE.BufferGeometry>();
+    group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && m.geometry) geos.add(m.geometry);
+    });
+    for (const g of geos) g.dispose();
+    for (const m of ownedMats) m.dispose();
+    group.removeFromParent();
+    group.clear();
+    group.userData.chassis = null;
+  };
+
+  return { group, update, stats, dispose };
 }

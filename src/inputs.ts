@@ -104,6 +104,25 @@ const REVERSE_LOCK_TIME = 1.10;   // user: the throw into reverse should take ~1
  *  same order and the reverse numbers are unchanged). */
 const REVERSE_ENGAGE_RATE = 9.0;
 
+// ---------------------------------------------------------------- the power-brake ----
+// "If you hold the brake and the gas at the same time it should preload the converter for racing
+// so you can get a good launch. Just like in real monster jam." (the player)
+//
+// This file's job is the INPUT CHANNEL ONLY (docs/CONVERTER-PRELOAD.md §7): both pedals have to be
+// reportable at once — keyboard `w`+`s`, touch GAS+BRAKE, the pad's two triggers — and only while
+// the truck is stationary, so a rolling power-brake never becomes free torque. The hold brake, the
+// 3400 rpm stall and the one-step release all live in src/truck.ts (PRELOAD_* there).
+/** Rolling speed (mph) under which both pedals are a power-brake. MUST match truck.ts's gate. */
+const PRELOAD_MAX_MPH = 1.5;
+/**
+ * Hysteresis EXIT speed (mph). The pedal filters (THROTTLE_RATE 12/s, brakeVal 8/s) let the truck
+ * twitch past 1.5 mph in the first 0.2 s of a live power-brake — measured through the real input
+ * path, the keyboard `w`+`s` reached 2.3 mph before the brake filter had built and the state then
+ * dropped. So the ENTRY gate stays at PRELOAD_MAX_MPH and an engaged hold survives up to this;
+ * far below the ~20 mph rolling power-brake the gate exists to exclude.
+ */
+const PRELOAD_EXIT_MPH = 3.0;
+
 export class Inputs {
   keys = new Set<string>();
   steerPad = 0;      // -1..1 from touch pad
@@ -111,6 +130,16 @@ export class Inputs {
   touchBrake = 0;
   touchSteerActive = false;
   touch = false;
+  /**
+   * THE PAD'S TWO PEDALS, READ SEPARATELY (see the note in readGamepad): `padGas` is the throttle
+   * binding's own value and `padBrakeReverse` the brake/reverse one, so holding BOTH triggers can
+   * be told apart from holding neither — which the signed `forward` axis cannot do. Written every
+   * pad read, zeroed when no pad is connected.
+   */
+  padGas = 0;
+  padBrakeReverse = 0;
+  /** True while an engaged POWER-BRAKE hold is still in force (the hysteresis flag, see sample()). */
+  pbHold = false;
 
   /**
    * ---- VR CONTROLLERS (src/xr.ts) ------------------------------------------------------------
@@ -265,6 +294,12 @@ export class Inputs {
       // binding's own deadzone gates each side, which is the old `(rt > 0.02 ? rt : 0) - (lt > 0.02
       // ? lt : 0)`.
       const fwd = readBindingValue(p, b.throttle) - readBindingValue(p, b.brakeReverse);
+      // ...BUT THE TWO PEDALS HAVE TO BE READABLE SEPARATELY TOO. That one signed axis is why a
+      // power-brake (brake + throttle at once) was impossible on a pad: a pad that holds RT and LT
+      // together reads `fwd` 0. `bothPedals` below needs each side on its own, so they are latched
+      // here (same binding values, same deadzones — nothing about `fwd` changes).
+      this.padGas = readBindingValue(p, b.throttle);
+      this.padBrakeReverse = readBindingValue(p, b.brakeReverse);
       // RIGHT STICK = the REAR axle's own steer, independent of the left stick: push it right and
       // the rear wheels point right while the fronts stay where the left stick has them (rear-only
       // steering, or a crab walk when the two sticks disagree). Standard XInput mapping: axes[0/1]
@@ -279,6 +314,8 @@ export class Inputs {
       return { forward: fwd, right: steer, brake, handbrake, rearSteer: rear };
     }
     // No pad at all: keep the presence flag honest (a pad unplugged between frames flips here too).
+    this.padGas = 0;
+    this.padBrakeReverse = 0;
     notePad(null);
     return null;
   }
@@ -307,16 +344,46 @@ export class Inputs {
     if (this.touchSteerActive) steerTarget = this.steerPad;
 
     // ---- target throttle / brake ----
+    // The pad is read FIRST: it latches its two pedals separately (`padGas` / `padBrakeReverse`),
+    // and the both-pedals test below needs them on the same step. Nothing between here and the old
+    // call site reads `gp`, so the order of the other logic is unchanged.
+    const gp = this.readGamepad();
     let fwdTarget = 0;
     let brakeTarget = 0;
-    if (k.has('w') || k.has('arrowup')) fwdTarget += 1;
-    if (k.has('s') || k.has('arrowdown')) fwdTarget -= 1;
+    const keyGas = k.has('w') || k.has('arrowup');
+    const keyBrake = k.has('s') || k.has('arrowdown');
+    if (keyGas) fwdTarget += 1;
+    if (keyBrake) fwdTarget -= 1;
     if (this.touchGas) fwdTarget = 1;
     if (this.touchBrake) { fwdTarget = -1; }
     let hb = k.has(' ') ? 1 : 0;
     if (this.touchBrake) hb = 1;
 
-    const gp = this.readGamepad();
+    // ============================================================================================
+    // BOTH PEDALS = THE POWER-BRAKE (docs/CONVERTER-PRELOAD.md §7, the player's "hold the brake and
+    // the gas at the same time and it preloads the converter for a good launch").
+    // ============================================================================================
+    // BEFORE THIS PASS NO INPUT PATH COULD PRODUCE A THROTTLE AND A BRAKE AT ONCE: `w` + `s`
+    // cancelled to 0, the touch BRAKE button forced the pedal to -1 (and set the handbrake), and the
+    // pad subtracted its two triggers into ONE signed axis with `brake = 0`. So the pedals are read
+    // independently on all three devices here, and only when BOTH are held AND the truck is
+    // stationary (< PRELOAD_MAX_MPH — a rolling power-brake must not become free torque) does the
+    // state become "gas + brake": `forward = +1` through the existing rising filter, `brake = 1`
+    // through the 8/s brakeVal filter, and NO reverse-lock window (today `s` alone turns into
+    // REVERSE the moment the truck is under 0.8 m/s). Everything else — reverse from a standstill
+    // with `s` alone, brake-only stops, the handbrake, the touch BRAKE button — is untouched.
+    const bothPedals = (keyGas && keyBrake)
+      || (this.touchGas > 0.5 && this.touchBrake > 0.5)
+      || (this.padGas > 0.5 && this.padBrakeReverse > 0.5);
+    const stationary = Math.abs(this.lastSpeed) < PRELOAD_MAX_MPH * 0.447;
+    // hysteresis: ENTER under PRELOAD_MAX_MPH, STAY engaged up to PRELOAD_EXIT_MPH (see the note on
+    // the constant — the pedal filters otherwise drop the state in its first 0.2 s)
+    if (bothPedals && stationary) this.pbHold = true;
+    else if (!bothPedals || Math.abs(this.lastSpeed) >= PRELOAD_EXIT_MPH * 0.447) this.pbHold = false;
+    const powerBrakeIn = bothPedals && (stationary || this.pbHold);
+    // (applied AFTER the pad / VR override below, which would otherwise overwrite the pedal:
+    //  `fwdTarget = gp.forward` is 0 when a pad holds both triggers)
+
     // ---- WHICH PAD IS DRIVING? (see the VR block at the top of this file) --------------------------
     // A real gamepad outranks the headset's controllers while it is actually in use — the existing
     // `padActiveState` rule from the PAD PRESENCE block at the bottom of this file: connected AND it
@@ -345,6 +412,16 @@ export class Inputs {
     const speed = this.lastSpeed;
     let forward = fwdTarget;
     let brake = brakeTarget;
+    // THE POWER-BRAKE PAIR: both pedals down and the truck stationary -> full throttle through the
+    // rising filter AND full brake through the 8/s filter, with the handbrake released (brake +
+    // handbrake together is truck.ts's 20000 N·m LOCK-UP state, which would pre-empt the 36000 N·m
+    // preload brake). `fwdTarget` is +1 here, so the reverse-lock branch below cannot fire either.
+    if (powerBrakeIn) {
+      fwdTarget = 1;
+      forward = 1;
+      brake = 1;
+      hb = 0;
+    }
     let lockNow = false;        // wheels locked, waiting out REVERSE_LOCK_TIME
     let throwReverse = false;   // reverse commanded while the truck is still rolling forward
     if (fwdTarget < 0 && speed > REVERSE_ENGAGE_SPEED) {
