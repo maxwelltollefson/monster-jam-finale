@@ -3307,6 +3307,92 @@ export class EngineAudio {
     );
   }
 
+  /**
+   * THE OFFICIAL'S RII (src/rii.ts): the three sounds of the kill switch, all synthesised on the
+   * engine bus so they sit inside the same mix and the same stadium reverb as everything else.
+   *
+   *  - 'warn'    the radio call: two short 780 Hz bursts, the PA beep that precedes the cut. Once
+   *              per warning, not per step, and a beat under the engine so it reads as a radio and
+   *              not as a warning buzzer.
+   *  - 'kill'    the ignition cut itself: a low 210 -> 55 Hz drop with a click on the front. The
+   *              engine's own fall to zero rpm follows from the truck's own stall path.
+   *  - 'starter' the starter cranking it back up: a 150 -> 265 Hz grind for the crank window
+   *              (`RII.CRANK` 0.42 s), a band of noise for the teeth, and a short catch as the
+   *              engine fires.
+   */
+  riiCue(kind: 'warn' | 'kill' | 'starter'): void {
+    if (!this.allowOneShot()) return;
+    const ctx = this.unlock.ctx!;
+    if (!ctx) return;
+    const t = ctx.currentTime + 0.005;
+    if (kind === 'warn') {
+      for (let i = 0; i < 2; i++) {
+        const at = t + i * 0.16;
+        const o = ctx.createOscillator();
+        o.type = 'square';
+        o.frequency.setValueAtTime(784, at);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.linearRampToValueAtTime(0.10, at + 0.012);
+        g.gain.setValueAtTime(0.10, at + 0.085);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + 0.115);
+        const f = ctx.createBiquadFilter();
+        f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 2.2;
+        o.connect(f); f.connect(g); g.connect(this.master);
+        o.start(at); o.stop(at + 0.13);
+        this.dispose(o, f, g);
+      }
+      return;
+    }
+    if (kind === 'kill') {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(210, t);
+      o.frequency.exponentialRampToValueAtTime(55, t + 0.26);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.20, t);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.32);
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass'; f.frequency.value = 700;
+      o.connect(f); f.connect(g); g.connect(this.master);
+      o.start(t); o.stop(t + 0.34);
+      this.dispose(o, f, g);
+      // the relay click on the front of the cut
+      this.worldVoice('knock', 0.10, 0, 1.1);
+      return;
+    }
+    // 'starter'
+    const dur = 0.42;                 // RII.CRANK (src/rii.ts): the window the starter cranks
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(150, t);
+    o.frequency.linearRampToValueAtTime(262, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.13, t + 0.05);
+    g.gain.setValueAtTime(0.13, t + dur - 0.06);
+    g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass'; f.frequency.value = 620; f.Q.value = 0.9;
+    o.connect(f); f.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t + dur + 0.02);
+    this.dispose(o, f, g);
+    // the teeth of the starter, then the catch as the engine lights
+    const grind = ctx.createBufferSource();
+    grind.buffer = this.noiseBuf;
+    grind.playbackRate.value = 1.1;
+    const gf = ctx.createBiquadFilter();
+    gf.type = 'bandpass'; gf.frequency.value = 1500; gf.Q.value = 1.1;
+    const gg = ctx.createGain();
+    gg.gain.setValueAtTime(0.0001, t);
+    gg.gain.linearRampToValueAtTime(0.055, t + 0.05);
+    gg.gain.exponentialRampToValueAtTime(0.0006, t + dur);
+    grind.connect(gf); gf.connect(gg); gg.connect(this.master);
+    grind.start(t, 0, dur + 0.02);
+    grind.stop(t + dur + 0.04);
+    this.dispose(grind, gf, gg);
+  }
+
   /** Harsh compression that does not reach the stop: a softer, duller knock. */
   knock(strength = 0.5): void {
     if (!this.allowWorldShot()) return;

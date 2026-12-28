@@ -4,6 +4,9 @@ import {
   loadMaterials, Materials, awaitMaterialTextures, materialTextureList, materialTextureProgress,
 } from './assets';
 import { createArena } from './arena';
+import {
+  Rii, RII, RII_BINDS, buildZone, boundsFromLimit, mountRiiHud, paintRiiHud, padRefire, riiHoldPointer,
+} from './rii';
 import { preloadTrackDecals } from './trackDecals';
 import { awaitTrackMaps, trackMapList, trackMapProgress } from './trackTerrain';
 import type { Arena } from './arena';
@@ -1092,6 +1095,38 @@ vec3 mjFinite3( vec3 c ) {
   const damageModel = new DamageModel(loadDamageEnabled());
   const damageSnap = newDamageInput();
   truck.attachDamage(damageModel.effects);
+  /**
+   * THE RII (src/rii.ts): the official's remote ignition interrupt. The keep-out is built from the
+   * track's OWN data — `meta.json["bounds"]` (the dirt footprint) and the `stadium` superellipse
+   * the arena's bowl is built from; a venue without the block falls back to the bowl `stadiumFit`
+   * derives from its bounds. Nothing per-track is hardcoded here. See src/rii.ts for the margins.
+   */
+  const rii = new Rii();
+  try {
+    mountRiiHud();
+    const rb = track.bounds ?? boundsFromLimit(arena.boundary.limit);
+    rii.setZone(buildZone(rb, track.stadium ?? null));
+  } catch (err) {
+    console.warn('[rii] could not build the keep-out zone', err);
+  }
+
+  /**
+   * THE RE-FIRE BIND, read every fixed step: F on the keyboard, BACK (pad button 8) on a gamepad,
+   * or a press-and-hold on the notice itself (a phone has neither). R = steer mode, T = reset the
+   * truck, C = camera, SPACE = handbrake, Q/E = shift, W/S/arrows = pedals — F and pad 8 are the
+   * two that were free, and both have to be held 0.6 s (`RII.FIRE_HOLD`) so neither can be brushed
+   * by accident. The pad is polled every 4th step: a 120 Hz getGamepads() would be the most
+   * expensive thing in the step for a button that must be held for six tenths of a second.
+   */
+  let riiPadDown = false;
+  let riiPadTick = 0;
+  function riiHoldNow(): boolean {
+    if (inputs.keys.has('f')) return true;
+    if (riiHoldPointer()) return true;
+    riiPadTick = (riiPadTick + 1) & 3;
+    if (riiPadTick === 1) riiPadDown = padRefire();
+    return riiPadDown;
+  }
   /** Flip the damage switch (SETTINGS): persists and zeroes the model when turned off. */
   function setDamageEnabled(on: boolean): boolean {
     damageModel.setEnabled(!!on);
@@ -1659,7 +1694,7 @@ vec3 mjFinite3( vec3 c ) {
   });
   const game = new Game();
   // a new run starts with a fresh truck: the damage model resets on every countdown
-  game.onRunStart = () => { damageModel.reset(); };
+  game.onRunStart = () => { damageModel.reset(); rii.reset(); };
   const ui = new Ui({
     // Start goes through the garage so the player can pick a truck; without the garage
     // module this is the old start-immediately path, unchanged.
@@ -2260,6 +2295,7 @@ vec3 mjFinite3( vec3 c ) {
     // respawn inside a run, which passes keepLink: a bent 4-link is a permanent pull for the rest
     // of the run and only the countdown (Game.onRunStart) straightens it again.
     damageModel.reset(keepLink === true);
+    rii.reset();                       // a respotted truck is back inside the line, engine running
   }
 
   /**
@@ -3146,8 +3182,12 @@ vec3 mjFinite3( vec3 c ) {
     const raceLights = game.raceMode && game.phase === 'countdown';
     const pedalsLive = game.phase === 'running' || (raceLights && inp.forward > 0.05);
     if (pedalsLive) {
+      // THE RII (src/rii.ts): with the ignition cut the driver's throttle is IGNORED — the truck
+      // coasts, and he keeps the steering wheel and the brakes, exactly as the RII does in a real
+      // truck ("it attempts to shut off the engine but it doesn't stop or 'brake the truck'").
+      const riiCut = rii.cutsThrottle;
       // the assist only reshapes the drive values; inputs stays untouched for HUD and audio
-      truck.drive(assistedForward(dt, inp, tel, speedMps), inp.right, inp.brake, inp.handbrake);
+      truck.drive(riiCut ? 0 : assistedForward(dt, inp, tel, speedMps), inp.right, inp.brake, inp.handbrake);
       applyAirPitch(dt, inp, tel);
       // A truck that ends up on its roof rolls off onto one side, chosen by the roll momentum it
       // arrived with. Nothing is applied while the truck is upright (src/rolloverAssist.ts).
@@ -3406,6 +3446,33 @@ vec3 mjFinite3( vec3 c ) {
         audio.setDamage(dmg.grind, dmg.sputter);
       }
     }
+    // ---- THE RII (src/rii.ts): the official's remote ignition interrupt ----
+    // One keep-out test per fixed step, on the truck's own chassis origin: two Math.pow and a
+    // hypot, no allocation, no raycast. Only a LIVE RUN counts — never the menu, the garage, the
+    // countdown, a replay, a net watcher's parked truck or the boot — and only a truck on the
+    // ground, so a truck flying over the corner line is never called while one that lands there is.
+    {
+      rii.step({
+        x: _bp.x, y: _bp.y, z: _bp.z,
+        groundY: terrainYAt(_bp.x, _bp.z),
+        contact: !!(tel.contact[0] || tel.contact[1] || tel.contact[2] || tel.contact[3]),
+        active: game.phase === 'running' && !replay.playing && !playerHidden && !netplay.isWatching(),
+        hold: riiHoldNow(),
+        dt,
+      });
+      // The kill rides the damage model's OWN stall lever (`DamageModel.killed` -> `effects.stalled`),
+      // which is what src/truck.ts already turns into "no fuel, crank wound down, idle floor 0" — so
+      // the engine dies through the real engine-off path and the audio falls with it. The starter is
+      // pinned off inside the model, so it does NOT auto-recover the way a stall does.
+      damageModel.killed = rii.killed;
+      const ev = rii.takeEvents();
+      if (ev & 1) audio.riiCue('warn');                       // the official's radio call
+      if (ev & 2) audio.riiCue('kill');                       // the ignition cut
+      if (ev & 4) {                                           // the driver's own hand on the starter
+        audio.riiCue('starter');
+        damageModel.riiRelease(RII.CRANK);
+      }
+    }
     const prevPhase = game.phase;
     game.update(dt, snap, resetTruck);
     // THE UPRIGHT INVARIANT at the flag: the truck is standing on its wheels when the clock starts.
@@ -3439,6 +3506,10 @@ vec3 mjFinite3( vec3 c ) {
   }
 
   function updateHud(tel: any, inp: any) {
+    // THE RII NOTICE (src/rii.ts): the official's warning / ENGINE OFF / STARTER box. Painted on the
+    // HUD tick (10 Hz) — text is written only when it changes and the bar is the one thing that
+    // moves, so a 120 Hz step never touches the DOM. `__MJ.hudTick()` paints it headless too.
+    paintRiiHud(rii.view());
     let el: HTMLElement | null;
     let v: string;
     v = tel.speedMph.toFixed(0);
@@ -5832,6 +5903,8 @@ vec3 mjFinite3( vec3 c ) {
         fov: camera.fov, dust: dust.alive,
         phase: game.phase, stats: game.stats, lastResult: game.lastResult,
         rollover: { ...game.rollover },
+        // THE RII (src/rii.ts): the official's kill switch, so a probe sees it on every state()
+        rii: rii.snapshot(),
         // 2-WHEEL SKILLS: the mode flag and (only in a skills run) the measured snapshot
         skillsMode: game.skillsMode,
         skills: game.skillsMode ? game.skills.snapshot() : null,
@@ -5839,6 +5912,38 @@ vec3 mjFinite3( vec3 c ) {
         rocking: assist.rocking, rockLeg: assist.leg, airPitching: assist.airPitching,
         airPitchRate: assist.airPitchRate,
       };
+    },
+    /**
+     * THE RII (src/rii.ts): the official's remote ignition interrupt — live state, the keep-out
+     * lines this track produced, the rule's numbers and the two binds, for the headless checks.
+     */
+    rii: {
+      /** state, killed, d / stands / oob (metres inside the line), warnT, holdT, warns/kills/refires. */
+      state() { return rii.snapshot(); },
+      /** The keep-out this track produced: the bowl it came from and both inset lines. */
+      zone() { return rii.zone; },
+      /** The rule's own numbers: margins, grace, hold, crank, air gate. */
+      rule: RII,
+      /** Build a keep-out from raw data (probe: a bounds-only zone proves the no-stadium fallback). */
+      build(bounds: any, stadium?: any) { return buildZone(bounds, stadium ?? null); },
+      /** The re-fire binds, exactly as the notice names them. */
+      binds: RII_BINDS,
+      /** Clear the RII and its kill without waiting for a new run. */
+      reset() { rii.reset(); damageModel.killed = false; return rii.snapshot(); },
+      /** What the notice is showing right now (a probe that cannot read the DOM). */
+      notice() {
+        const v = rii.view();
+        const el = document.getElementById('rii');
+        return {
+          state: v.state, rule: v.rule,
+          graceLeft: +v.graceLeft.toFixed(2), holdT: +v.holdT.toFixed(2),
+          cls: el ? el.className : '',
+          text: ((document.getElementById('riiTitle')?.textContent) || '')
+            + ' | ' + ((document.getElementById('riiSub')?.textContent) || ''),
+        };
+      },
+      /** True while the driver's throttle is ignored (dead or cranking). */
+      cutsThrottle() { return rii.cutsThrottle; },
     },
     /** The truck's mechanical wear & failure model (src/damage.ts): the seven subsystems. */
     damage: {

@@ -533,6 +533,15 @@ export class DamageModel {
   private settleT = 0;
   private stallT = 0;
   private crankT = 0;
+  /**
+   * THE RII (src/rii.ts): an EXTERNAL, LATCHED ignition cut — the official's kill switch, not a
+   * breakdown. While this is true the engine gets no fuel and the crank is wound down through the
+   * SAME levers a stall uses (`effects.stalled`, which src/truck.ts turns into "cmd 0, spin the
+   * crank down, drop the idle floor to 0"), but the automatic starter below is pinned off, so
+   * nothing in this model can ever re-fire the truck. The driver does that: `riiRelease()` puts
+   * the starter back on the crank for `crank` seconds and the engine catches.
+   */
+  killed = false;
   private bangT = 0;
   private flopT = 0;
   private hopT = 0;
@@ -581,6 +590,7 @@ export class DamageModel {
     this.vyMin = 0; this.vyT = 0;
     this.nosePeak = 0; this.noseT = 0;
     this.settleT = 0; this.stallT = 0; this.crankT = 0; this.bangT = 0; this.flopT = 0; this.hopT = 0;
+    this.killed = false;                 // a fresh truck is never still shut down by the RII
     this.rng = 0x9e3779b9;
     this.steps = 0;
     this.clearEffects();
@@ -589,6 +599,18 @@ export class DamageModel {
     // rolled over stays rolled over for the rest of the run. The garage's REPAIR SHELL
     // (src/garage.ts → src/shellDamage.ts repairShell) is the one that puts panels back mid-run.
     if (!keepLink) repairShell();
+  }
+
+  /**
+   * THE RII RELEASED, AND THE DRIVER IS CRANKING IT: `src/rii.ts` calls this the moment the re-fire
+   * hold completes. Exactly the branch the automatic stall recovery takes (`stalled` down, the
+   * starter on the crank for `crank` seconds) — the engine catches and the run carries on.
+   */
+  riiRelease(crank = 0.42): void {
+    this.killed = false;
+    this.effects.stalled = false;
+    this.stallT = 0;
+    this.crankT = crank;
   }
 
   /** Back to a stock, undamaged truck (the toggle was switched OFF). */
@@ -950,7 +972,17 @@ export class DamageModel {
       }
     }
     // Stall: only near/failed, only slow, only off the pedal. The starter cranks it back.
-    if (e.stalled) {
+    if (this.killed) {
+      // THE RII. The ignition is dead and the truck is the official's until the driver re-fires it:
+      // no fuel, and `stallT` pinned at 0 so the starter in the branch below can never run on its
+      // own. `e.stalled` is what truck.ts reads (`cmd = 0`, the crank wound down, the idle floor
+      // at 0) — the SAME path a stall takes, which is why an RII kill sounds and feels like the
+      // engine dying and not like a brake.
+      e.stalled = true;
+      this.stallT = 0;
+      this.crankT = 0;
+      gate = 0;
+    } else if (e.stalled) {
       this.stallT += dt;
       gate = 0;
       if (this.stallT >= T.engine.stallMin) {

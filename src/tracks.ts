@@ -86,6 +86,12 @@ export interface TrackDef {
   source?: { zip?: string; level?: string };
   /** The generated stadium's fit (importer-written; the arena falls back to `bounds` alone). */
   stadium?: TrackStadium;
+  /**
+   * THE DIRT FOOTPRINT as the importer wrote it (`meta.json["bounds"]`). Absent only when a
+   * track's meta.json carried none at all — the RII (src/rii.ts) then rebuilds the rectangle from
+   * the arena's own soft-boundary limit.
+   */
+  bounds?: TrackBounds;
 }
 
 /** The shape the game shipped with; also the fallback when a track's meta.json cannot be read. */
@@ -756,6 +762,10 @@ export function loadTrackDef(id: string): Promise<TrackDef | null> {
       cols, rows,
       cellX: cell, cellZ: Number(meta.cellZ) > 0 ? Number(meta.cellZ) : cell,
       originX, originZ, spawn, stadium,
+      // THE DIRT FOOTPRINT. It was already readable from every field of this def by arithmetic
+      // (originX/originZ + cols/cellX), but the RII (src/rii.ts) needs the rectangle the importer
+      // wrote, not one rebuilt from the grid, so it rides along here.
+      bounds: b,
       floorElevation: Number.isFinite(Number(meta.floorElevation)) ? Number(meta.floorElevation) : undefined,
       counts: meta.counts,
       source: { zip: meta.sourceZip, level: meta.sourceLevel },
