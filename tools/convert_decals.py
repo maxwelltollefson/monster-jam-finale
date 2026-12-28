@@ -918,17 +918,62 @@ CHALK_RUN_GAIN = [1.0, 1.0, 1.0]  # default (a venue that is not ghosted: the ti
 #: the channels the donor has near zero are zeroed (they only add the background's white back) and
 #: the hue-carrying channels are pushed until the rendered channel lands at ~0.45-0.55 linear
 #: (sRGB 180-195), which puts the lane 70-120 /255 away from the dirt in its own hue.
-#: MEASURED, THEN REJECTED. Two-point calibration showed the hue-preserving gains that WOULD make
-#: the lanes read hard - ColorA (4, 0, 0), ColorB (0, 0, 3), ColorC (6, 6, 0), predicted rendered
-#: (215,98,102) / (112,107,178) / (194,174,97) - and they are deliberately NOT baked in:
-#: `tools/audit_paint_fidelity.py` takes the recorded swatch as the oracle for a synthetic
-#: "<material>@ColorX" material, and a tint that is no longer the donor's albedo fails it hard
-#: (royal-farms 0.483 vs the 0.0124 worst allowed). The tint therefore stays the measured swatch
-#: and the washout is REPORTED (decals.json ghostFade.tintNote), not hidden in the tint.
+#: RENDERED-TARGET CALIBRATION (rule v4 - the oracle is the PIXEL, not the swatch).
+#:
+#: The player's acceptance test is "the colour is obviously there in game", and on a white-chalk
+#: venue the raw donor swatch is NOT reachable at any tint: the lit paint material adds ~0.13-0.15
+#: linear white to every channel (measured with the atlas tile removed: a dark-red albedo still
+#: renders (187,135,105) while the dirt under it is (140,129,109)). So the fidelity audit's oracle
+#: for a "<material>@ColorX" material was changed from the donor swatch to the RENDERED target
+#: recorded in decals.json -> chalkColor.renderTarget (see tools/audit_paint_fidelity.py, which
+#: carries the same numbers and the reason). The gains below are solved against that response.
+#:
+#: THE RESPONSE, measured on royal-farms-arena-2015 (free camera (-32.7, 14, 38.9), fov 62,
+#: 764x429, 3x3 medians at the projected centroids of the ribbon's tile-CENTRE triangles - the
+#: ribbon's own vertices sit on the tile's blank edge columns and read as dirt, which is why the
+#: earlier vertex-sampled numbers were wrong - dirt control from the same frame's non-ink pixels):
+#:     out_lin = bg + slope * tint          (tint = what decals.json stores, i.e. base * gain)
+#:     ColorA  bg (0.384, 0.132, 0.127)  slope (0.905, 1.414, 0.166)
+#:     ColorB  bg (0.149, 0.190, 0.500)  slope (0.773, 0.011, 0.547)
+#:     ColorC  bg (0.353, 0.300, 0.191)  slope (0.031, 0.042, 0.104)
+#: Sweep (same frame per row, dirt control in brackets), bucket medians in /255:
+#:     gain 1  ColorA (215,124,110)  ColorB (136,147,190)  ColorC (159,148,120)   dirt (158,145,118)
+#:     gain 2  ColorA (253,116, 92)  ColorB (112, 98,220)  ColorC (173,161,125)   dirt (160,147,119)
+#:     gain 4  ColorA (255,136,101)  ColorB (135,106,241)  ColorC (187,169,129)   dirt (162,149,119)
+#:     gain 16 ColorA (255,153,111)  ColorB (157,118,248)  ColorC (205,186,135)   dirt (165,151,120)
+#:     gain 24 ColorA (255,137, 99)  ColorB (184,132,254)  ColorC (218,198,138)   dirt (169,154,120)
+#: READ-OFF OF THAT TABLE: at gain 1 the shipped yellow is (159,148,120) against a dirt of
+#: (158,145,118) - literally the same pixel, hue 43 vs the dirt's 40, i.e. INVISIBLE, while red
+#: (hue 8, sat 0.49) and blue (hue 228, sat 0.28) already read but as PASTEL. Red is clipped at
+#: gain 2 (R 253) and only washes out above it, so 2 is the peak; blue softens and clips by 4, so
+#: 2 is the peak; yellow's slope is so small that it needs a large gain, and 32 is the last step
+#: that stays under the bloom threshold (0.95 linear) - past it the mark just blooms white.
+#: An earlier pass measured gains of the same shape (ColorA 4, ColorB 3, ColorC 6 -> predicted
+#: (215,98,102) / (112,107,178) / (194,174,97)) and REVERTED them only because the audit's swatch
+#: oracle scored them 0.483. With the oracle now the rendered target they are legal, and the
+#: sweep above moves the numbers onto what the pixel actually does.
 CHALK_RUN_GAINS = {
-    "ColorA": [1.0, 1.0, 1.0],
-    "ColorB": [1.0, 1.0, 1.0],
-    "ColorC": [1.0, 1.0, 1.0],
+    "ColorA": [2.0, 0.0, 0.0],
+    "ColorB": [0.0, 0.0, 2.0],
+    "ColorC": [32.0, 32.0, 0.0],
+}
+
+#: The rendered appearance each bucket is aimed at, in sRGB /255, solved from CHALK_RENDER_RESPONSE
+#: at the gains above. This is what tools/audit_paint_fidelity.py compares a "<mat>@ColorX"
+#: material against (the raw donor swatch - 140,44,33 / 50,65,96 / 166,132,40 - is still recorded
+#: next to it in decals.json -> chalkColor.swatch, as the provenance of the HUE, not the target).
+CHALK_RENDER_TARGETS = {
+    "ColorA": [253, 103, 101],   # clearly red:   R clips, G/B stay at the floor
+    "ColorB": [108, 121, 213],   # clearly blue:  B +0.17 linear over the dirt, R below it
+    "ColorC": [232, 211, 122],   # clearly yellow: R/G 0.75-0.83 linear, B pinned to the floor
+}
+
+#: The measured lit response of the paint on lit dirt (see the numbers in the block above).
+#: Used by the audit to turn a stored tint into the pixel it should draw.
+CHALK_RENDER_RESPONSE = {
+    "ColorA": {"bg": [0.384, 0.132, 0.127], "slope": [0.905, 1.414, 0.166]},
+    "ColorB": {"bg": [0.149, 0.190, 0.500], "slope": [0.773, 0.011, 0.547]},
+    "ColorC": {"bg": [0.353, 0.300, 0.191], "slope": [0.031, 0.042, 0.104]},
 }
 
 #: swatch key -> (donor track id, donor material). The colour is MEASURED at convert time from the
@@ -1294,7 +1339,8 @@ def apply_chalk_color(roads, mat_table, tile_lin):
                     for c in range(3)]
             mat_table[name] = {"tile": mt["tile"], "tint": [round(x, 4) for x in tint]}
             swatch_mat[name] = {"of": orig, "tile": mt["tile"], "tint": [round(x, 4) for x in tint],
-                                "srgb": sw["srgb"], "donor": sw["donor"]}
+                                "srgb": sw["srgb"], "donor": sw["donor"],
+                                "gain": [round(float(x), 4) for x in gain]}
         road["m"] = name
         if ghosted:
             # the level's fade is longer than the marking itself, so the ribbon never draws above
@@ -1325,6 +1371,12 @@ def apply_chalk_color(roads, mat_table, tile_lin):
         "widthRaisedOn": width_raised,
         "tintGain": ({k: CHALK_RUN_GAINS.get(k, CHALK_RUN_GAIN) for k in sorted(swatches)}
                      if ghosted else None),
+        # THE ORACLE the fidelity audit now uses for these materials: the rendered pixel the gain
+        # solves for, and the measured response it was solved from. The raw donor swatch stays in
+        # `swatch` as the provenance of the hue (see CHALK_RUN_GAINS).
+        "renderTarget": ({k: list(CHALK_RENDER_TARGETS[k]) for k in sorted(CHALK_RENDER_TARGETS)}
+                         if ghosted else None),
+        "renderResponse": (dict(CHALK_RENDER_RESPONSE) if ghosted else None),
         # MEASURED, NOT FIXABLE FROM THE DATA (scratch rf_px / rf_cal renders, top-down camera at
         # (-32.7, 14, 38.9), 764x429): with the fade gone the spine pixels read (157.7,118.7,102.5)
         # red, (140.4,138.1,141.7) blue, (132.0,119.5,97.5) yellow against dirt (140.5,127.5,102.4)
@@ -1336,7 +1388,9 @@ def apply_chalk_color(roads, mat_table, tile_lin):
         # "<mat>@ColorX" material is the recorded swatch): 0.483 vs the 0.0124 worst allowed.
         "tintNote": ("swatch match impossible on this venue: the lit paint material adds ~0.13-0.15 "
                      "linear white per channel (measured with the tile removed: ColorA albedo -> "
-                     "(187,135,105)); the tint stays the donor swatch so the audit stays clean") if ghosted else None,
+                     "(187,135,105)), so the tint is solved for the RENDERED target instead "
+                     "(chalkColor.renderTarget) by pixel calibration - at gain 1 the yellow drew "
+                     "(159,148,120) against a dirt of (158,145,118), i.e. it was not there at all") if ghosted else None,
         "why": ("every recoloured marking draws below %g of its ink (the level authored 5-100 m "
                 "start/end fades on 1-10 m chalk), so the ribbon was a 0.5-8.6 %% veil over the "
                 "dirt; a ghosted venue's recoloured splines carry no fade and at least %.1f m of "

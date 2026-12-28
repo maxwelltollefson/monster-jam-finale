@@ -103,9 +103,17 @@ def render(tid, px=900):
     # recorded in decals.json (the source level's own chalk is pure white) - draw those ribbons in
     # that colour here too, so this render still shows WHERE the markings are.
     sw = (dec.get("chalkColor") or {}).get("swatch") or {}
+    _cc = dec.get("chalkColor") or {}
+    rt = _cc.get("renderTarget") or (_cc.get("ghostFade") or {}).get("renderTarget") or {}
     if sw:
         for name, v in sw.items():
-            cols[name] = (v["srgb"][0], v["srgb"][1], v["srgb"][2], 1.0)
+            # THE RENDERED TARGET, not the donor swatch: on a white-chalk venue the swatch is the
+            # hue's provenance and unreachable on this floor (see the header of
+            # tools/audit_paint_fidelity.py and CHALK_RUN_GAINS in tools/convert_decals.py).
+            c = rt.get(str(name).split("@")[-1], v["srgb"])
+            if max(c) > 1.0:                    # renderTarget is recorded in sRGB /255
+                c = [x / 255.0 for x in c]
+            cols[name] = (c[0], c[1], c[2], 1.0)
         print("   chalk-color: %d materials recoloured %s"
               % (len(sw), json.dumps(dec["chalkColor"].get("buckets") or {})))
     roads = []

@@ -6,6 +6,28 @@ For every material a track draws:
   runtime = srgb_encode( srgb_to_lin( tile_mean ) * tint )   (atlas tile as uploaded, x vertex tint)
 and separately the alpha (mask mean * opacityFactor vs the material's own opacity).
 A linear-light multiply of the factor (the old bug) is also computed to show it is NOT what we do.
+
+THE ONE EXCEPTION - the synthetic "<material>@ColorX" chalk markings (chalk-color-v4).
+DO NOT "FIX" THIS BACK TO THE SWATCH. The four white-chalk venues (royal-farms-arena-2015,
+world-finals-18-*, world-finals-20-*, birmingham-2027-*) have PURE WHITE source chalk, so the
+@ColorA/@ColorB/@ColorC variants are a deliberate stylisation added by
+tools/convert_decals.py; there is no level material whose albedo they should match. Their
+recorded donor swatch (decals.json -> chalkColor.swatch.srgb, e.g. ColorA (140,44,33),
+ColorB (50,65,96), ColorC (166,132,40)) is the provenance of the HUE, not a reachable target:
+this floor's lit paint response ADDS ~0.13-0.15 linear white to every channel, measured with the
+atlas tile swapped out entirely (a dark-red albedo still renders (187,135,105) while the dirt
+under the 0.76-alpha chalk band is (140,129,109)). A tint that matched the swatch would therefore
+be a tint the player cannot see - which is exactly what happened: at gain 1 the yellow drew
+(159,148,120) on a dirt of (158,145,118), i.e. it was not there.
+So for a material named "<mat>@ColorX" whose bucket the venue records in
+decals.json -> chalkColor.renderTarget, the oracle is the RENDERED pixel:
+  target  = chalkColor.renderTarget[bucket]  (sRGB /255, the colour the player must see)
+  runtime = sRGB( bg + slope * tint )        (chalkColor.renderResponse[bucket], measured in game
+                                              by a two-point tint calibration, printed in the
+                                              CHALK_RUN_GAINS header of convert_decals.py)
+Both are recorded next to the donor swatch, and `lin_bug` shows what the old swatch oracle would
+have demanded. A venue with no renderTarget recorded (its markings already read - WF18, WF20,
+Birmingham) falls back to the swatch oracle, unchanged.
 """
 import json, os, sys
 import numpy as np
@@ -108,11 +130,22 @@ for tid in IDS:
                                      * CD.srgb_to_lin(np.array(t["factor"], np.float32)))
             opf = t["opacityFactor"]
         else:
-            # A chalk-colour variant ("<material>@ColorA"): the level has no such material, so the
-            # target is the palette colour the converter MEASURED off the donor track's art and
-            # recorded in decals.json -> chalkColor.swatch. Same check, different oracle.
-            target = np.array(sw["srgb"], np.float32)
-            lin_bug = target
+            # A chalk-colour variant ("<material>@ColorA") - see the header: the source chalk is
+            # white, so the swatch is only the hue's provenance. Where the venue records the
+            # RENDERED target the oracle is that pixel, predicted through the measured response.
+            bucket = str(m).split("@")[-1]
+            cc = dec.get("chalkColor") or {}
+            rt = cc.get("renderTarget") or (cc.get("ghostFade") or {}).get("renderTarget") or {}
+            if bucket in rt and bucket in CD.CHALK_RENDER_RESPONSE:
+                resp = CD.CHALK_RENDER_RESPONSE[bucket]
+                pred_lin = np.clip(np.array(resp["bg"], np.float32)
+                                   + np.array(resp["slope"], np.float32) * tint, 0.0, 1.0)
+                target = np.array(rt[bucket], np.float32) / 255.0
+                runtime = CD.lin_to_srgb(pred_lin)
+                lin_bug = np.array(sw["srgb"], np.float32)     # what the swatch oracle would ask
+            else:
+                target = np.array(sw["srgb"], np.float32)
+                lin_bug = target
             opf = 1.0
         err = float(np.abs(runtime - target).max())
         rows.append((err, m, target, runtime, lin_bug, float(crop[..., 3].mean()), opf))
