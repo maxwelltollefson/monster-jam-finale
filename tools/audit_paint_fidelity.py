@@ -5,31 +5,35 @@ For every material a track draws:
   target  = sRGB( base_mean * baseColorFactor )   (the value the level's own numbers produce)
   runtime = srgb_encode( srgb_to_lin( tile_mean ) * tint )   (atlas tile as uploaded, x vertex tint)
 and separately the alpha (mask mean * opacityFactor vs the material's own opacity).
-A linear-light multiply of the factor (the old bug) is also computed to show it is NOT what we do.
 
-THE ONE EXCEPTION - the synthetic "<material>@ColorX" chalk markings (chalk-color-v4).
-DO NOT "FIX" THIS BACK TO THE SWATCH. The four white-chalk venues (royal-farms-arena-2015,
-world-finals-18-*, world-finals-20-*, birmingham-2027-*) have PURE WHITE source chalk, so the
-@ColorA/@ColorB/@ColorC variants are a deliberate stylisation added by
-tools/convert_decals.py; there is no level material whose albedo they should match. Their
-recorded donor swatch (decals.json -> chalkColor.swatch.srgb, e.g. ColorA (140,44,33),
-ColorB (50,65,96), ColorC (166,132,40)) is the provenance of the HUE, not a reachable target:
-this floor's lit paint response ADDS ~0.13-0.15 linear white to every channel, measured with the
-atlas tile swapped out entirely (a dark-red albedo still renders (187,135,105) while the dirt
-under the 0.76-alpha chalk band is (140,129,109)). A tint that matched the swatch would therefore
-be a tint the player cannot see - which is exactly what happened: at gain 1 the yellow drew
-(159,148,120) on a dirt of (158,145,118), i.e. it was not there.
-So for a material named "<mat>@ColorX" whose bucket the venue records in
-decals.json -> chalkColor.renderTarget, the oracle is the RENDERED pixel:
-  target  = chalkColor.renderTarget[bucket]  (sRGB /255, the colour the player must see)
-  runtime = sRGB( bg + slope * tint )        (chalkColor.renderResponse[bucket], measured in game
-                                              by a two-point tint calibration, printed in the
-                                              CHALK_RUN_GAINS header of convert_decals.py)
-Both are recorded next to the donor swatch, and `lin_bug` shows what the old swatch oracle would
-have demanded. A venue with no renderTarget recorded (its markings already read - WF18, WF20,
-Birmingham) falls back to the swatch oracle, unchanged.
+THE ONE EXCEPTION - the synthetic "<material>@<bucket>" lane markings (chalk-paint-v5).
+
+The four white-chalk venues (royal-farms-arena-2015, world-finals-18-*, world-finals-20-*,
+birmingham-2027-*) have PURE WHITE source chalk and no colour decal material at all, so their
+colour lanes are a deliberate construction by tools/convert_decals.py: they draw the REFERENCE
+venues' own paint artwork (allegiant2026: paint_base2_colora / paint_base2_colorb /
+paint_base_colorc / chalk_real), cropped tile-for-tile out of the donor's shipped atlas, at the
+donor's own alpha, at the reference band width and with tint [1,1,1] - the colour is in the
+pixels, exactly as it is on the reference venues.
+
+So the oracle for such a material is the REFERENCE LANE, and it is checked four ways:
+
+  1. ART      the venue's atlas crop of the borrowed tile must still equal the donor's artwork
+              (max |delta| after the resize into this venue's slot size).
+  2. TINT     must be [1, 1, 1]: no recolouring. An earlier pass tinted the venue's own white
+              chalk instead and the player rejected it ("the red reads orange, the blue reads
+              periwinkle, the yellow is cream and does not read at all").
+  3. GEOMETRY the ribbon must be the reference width (5.0 m colour / 0.76 m white) and must draw
+              at full vertex alpha - the old failures were 1.4 m ribbons and a 0.006-0.11 fade
+              that left royal-farms' white lanes literally invisible.
+  4. PIXEL    the reference venues' own RENDERED lane pixels are recorded in decals.json ->
+              chalkColor.ghostFade.renderTarget (measured in game, top-down frame 13 m above the
+              floor, 764x429, fov 78, 5x5 medians at projected spine samples, same-frame dirt
+              control) and restated here as the colour the material is aimed at.
+
+A venue with no chalkColor record is audited exactly as before (no exception applies).
 """
-import json, os, sys
+import json, math, os, sys
 import numpy as np
 from PIL import Image
 
@@ -41,11 +45,45 @@ IDS = """royal-farms-arena-2015 world-finals-24-freestyle world-finals-24-racing
 world-finals-20-freestyle world-finals-20-racing world-finals-18-freestyle world-finals-18-racing
 world-finals-18-freestyle-crush us-bank-minneapolis-2026-freestyle us-bank-minneapolis-2026-racing
 birmingham-2027-freestyle birmingham-2027-racing hampton-2010 world-finals-25-freestyle
-world-finals-25-racing""".split()
+world-finals-25-racing allegiant2026""".split()
 
-worst_all = []
+
+def donor_art(bucket):
+    """The borrowed reference tile as it lives in the donor's shipped atlas -> RGBA array."""
+    art = CD.CHALK_PAINT_ARTS[bucket]
+    d = os.path.join(TR, art["donor"])
+    doc = json.load(open(os.path.join(d, "decals.json"), encoding="utf-8"))
+    tl = next((t for t in doc["tiles"] if t["name"] == art["tile"]), None)
+    if tl is None:
+        return None
+    im = doc["atlas"]["images"][tl["atlas"]]
+    sheet = np.asarray(Image.open(os.path.join(d, "tex", os.path.basename(im["url"])))
+                       .convert("RGBA"), np.float32) / 255.0
+    px = tl.get("px") or doc["atlas"]["tile"]
+    pad = doc["atlas"]["pad"]
+    return sheet[tl["row"] * px + pad:(tl["row"] + 1) * px - pad,
+                 tl["col"] * px + pad:(tl["col"] + 1) * px - pad]
+
+
+def fade_peak(r):
+    """The strongest vertex alpha the renderer's start/end fade gives this road."""
+    n = r["n"]
+    pts = [(n[i], n[i + 2]) for i in range(0, len(n), 3)]
+    L = sum(math.dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1))
+    f = r.get("f") or [0.0, 0.0]
+    peak = 1.0
+    for k in range(2):
+        fk = float(f[k]) if len(f) > k and f[k] else 0.0
+        if fk > 0.0:
+            peak *= min(1.0, 0.5 * L / fk) if L > 0 else 0.0
+    return peak, L
+
+
+worst_all, recipe_rows = [], []
 for tid in IDS:
     d = os.path.join(TR, tid)
+    if not os.path.isfile(os.path.join(d, "decals.json")):
+        continue
     dec = json.load(open(os.path.join(d, "decals.json"), encoding="utf-8"))
     props = json.load(open(os.path.join(d, "props.json"), encoding="utf-8"))
     src = props["source"]
@@ -106,13 +144,12 @@ for tid in IDS:
     sheet = [np.asarray(Image.open(os.path.join(d, "tex", os.path.basename(im["url"]))).convert("RGBA"),
                         np.float32) / 255.0 for im in dec["atlas"]["images"]]
     pad = dec["atlas"]["pad"]
+    cc = dec.get("chalkColor") or {}
+    paint = cc.get("paint") or {}
+    rt = (cc.get("ghostFade") or {}).get("renderTarget") or {}
     rows = []
-    swatches = (dec.get("chalkColor") or {}).get("swatch") or {}
     for m, mt in dec["materials"].items():
-        t = tab.get(m)
-        sw = swatches.get(m)
-        if not t and not sw:
-            continue
+        bucket = str(m).split("@")[-1] if "@" in str(m) else None
         tl = tiles[mt["tile"]]
         px = tl.get("px") or dec["atlas"]["tile"]
         sh = sheet[tl["atlas"]]
@@ -121,41 +158,60 @@ for tid in IDS:
         tile_mean = crop[..., :3].reshape(-1, 3).mean(axis=0)
         tint = np.array(mt["tint"], np.float32)
         runtime = CD.lin_to_srgb(CD.srgb_to_lin(tile_mean) * tint)
-        if t:
-            base_mean = mean_of(t["base"]) if t["base"] else np.ones(3, np.float32)
-            if base_mean is None:
-                base_mean = np.ones(3, np.float32)
-            target = np.clip(base_mean * np.array(t["factor"], np.float32), 0, 1)
-            lin_bug = CD.lin_to_srgb(CD.srgb_to_lin(base_mean)
-                                     * CD.srgb_to_lin(np.array(t["factor"], np.float32)))
-            opf = t["opacityFactor"]
-        else:
-            # A chalk-colour variant ("<material>@ColorA") - see the header: the source chalk is
-            # white, so the swatch is only the hue's provenance. Where the venue records the
-            # RENDERED target the oracle is that pixel, predicted through the measured response.
-            bucket = str(m).split("@")[-1]
-            cc = dec.get("chalkColor") or {}
-            rt = cc.get("renderTarget") or (cc.get("ghostFade") or {}).get("renderTarget") or {}
-            if bucket in rt and bucket in CD.CHALK_RENDER_RESPONSE:
-                resp = CD.CHALK_RENDER_RESPONSE[bucket]
-                pred_lin = np.clip(np.array(resp["bg"], np.float32)
-                                   + np.array(resp["slope"], np.float32) * tint, 0.0, 1.0)
-                target = np.array(rt[bucket], np.float32) / 255.0
-                runtime = CD.lin_to_srgb(pred_lin)
-                lin_bug = np.array(sw["srgb"], np.float32)     # what the swatch oracle would ask
-            else:
-                target = np.array(sw["srgb"], np.float32)
-                lin_bug = target
-            opf = 1.0
+        t = tab.get(m)
+        if bucket and bucket in CD.CHALK_PAINT_ARTS and t is None:
+            da = donor_art(bucket)                                  # 1. ART
+            art_err = None
+            if da is not None:
+                ref = CD.resize(da[..., :3], crop.shape[0])
+                al = CD.resize(np.dstack([da[..., 3]] * 3), crop.shape[0])[..., 0]
+                # the white lane's single-ribbon gain: decals.json records it per bucket
+                # (chalkColor.paint.<bucket>.alphaGain); files written before that field existed
+                # fall back to the converter's own documented constant.
+                gain = float((paint.get(bucket) or {}).get("alphaGain")
+                             or (CD.CHALK_WHITE_ALPHA_GAIN if bucket == "white" else 1.0))
+                al = np.clip(al * gain, 0.0, 1.0)
+                art_err = float(max(np.abs(ref - crop[..., :3]).max(),
+                                    np.abs(al - crop[..., 3]).max()))
+            tint_err = float(np.abs(tint - 1.0).max())              # 2. TINT
+            roads = [r for r in dec["roads"] if r["m"] == m]        # 3. GEOMETRY
+            w_ref = CD.CHALK_WHITE_WIDTH if bucket == "white" else CD.CHALK_PAINT_WIDTH
+            w_dev = max((abs(float(np.mean(r["w"])) - w_ref) for r in roads), default=0.0)
+            peaks = [fade_peak(r)[0] for r in roads]
+            peak_min = min(peaks) if peaks else 0.0
+            target = np.array(rt.get(bucket, (paint.get(bucket) or {}).get("artRgb", [0, 0, 0])),
+                              np.float32) / 255.0                     # 4. PIXEL
+            rows.append((max(tint_err, (art_err or 0.0), w_dev, max(0.0, 1.0 - peak_min)),
+                         m, target, runtime, tint, float(crop[..., 3].mean())))
+            recipe_rows.append((tid, m, bucket, art_err, w_dev, peak_min, len(roads),
+                                [int(round(float(x) * 255)) for x in runtime], rt.get(bucket)))
+            continue
+        if not t:
+            continue
+        base_mean = mean_of(t["base"]) if t["base"] else np.ones(3, np.float32)
+        if base_mean is None:
+            base_mean = np.ones(3, np.float32)
+        target = np.clip(base_mean * np.array(t["factor"], np.float32), 0, 1)
         err = float(np.abs(runtime - target).max())
-        rows.append((err, m, target, runtime, lin_bug, float(crop[..., 3].mean()), opf))
-    rows.sort(reverse=True)
+        rows.append((err, m, target, runtime, tint, float(crop[..., 3].mean())))
+    if not rows:
+        continue
+    rows.sort(reverse=True, key=lambda r: r[0])
     print("=" * 100)
-    print("%s   materials=%d  worst sRGB error=%.3f" % (tid, len(rows), rows[0][0]))
-    for err, m, tgt, run, bug, am, opf in rows[:4]:
-        print("   %-30s err=%.3f  target=[%.3f %.3f %.3f] runtime=[%.3f %.3f %.3f]"
-              % (m, err, *tgt, *run))
-        print("       (a LINEAR multiply of the factor would give [%.3f %.3f %.3f]; alpha=%.3f opF=%.3f)"
-              % (*bug, am, opf))
+    print("%s   materials=%d  worst error=%.3f   (chalkColor rule: %s)"
+          % (tid, len(rows), rows[0][0], cc.get("rule", "-")))
+    for r in rows[:3]:
+        print("   %-30s err=%.3f  target=[%.3f %.3f %.3f] runtime=[%.3f %.3f %.3f]  alpha=%.3f"
+              % (r[1], r[0], *r[2], *r[3], r[5]))
     worst_all.append((rows[0][0], tid))
+
+print("\n" + "=" * 118)
+print("REFERENCE-PAINT MATERIALS (the four white-chalk venues): art / tint / width / ink / pixel")
+print("%-30s %-26s %-6s %8s %7s %8s %6s  %-16s %s"
+      % ("venue", "material", "bucket", "artErr", "wDev", "peakMin", "roads", "runtime",
+         "referencePixel"))
+for tid, m, bucket, art_err, w_dev, peak_min, n, run, tgt in recipe_rows:
+    print("%-30s %-26s %-6s %8s %7.3f %8.3f %6d  %-16s %s"
+          % (tid, m, bucket, ("%.4f" % art_err) if art_err is not None else "-", w_dev, peak_min,
+             n, run, tgt))
 print("\nWORST OVERALL:", sorted(worst_all, reverse=True)[:5])

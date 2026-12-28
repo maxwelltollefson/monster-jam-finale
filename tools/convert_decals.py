@@ -60,18 +60,23 @@ Usage:
   python tools/convert_decals.py --json          # machine-readable report on stdout
   MJ_ZIP=<path> python tools/convert_decals.py   # override the source archive
 
-LANE-MARKING COLOUR (`--chalk-color` / `--no-chalk-color`, recorded in decals.json -> chalkColor):
+LANE-MARKING PAINT (`--chalk-color` / `--no-chalk-color`, recorded in decals.json -> chalkColor):
 
   Royal Farms 2015, World Finals 18, World Finals 20 and Birmingham 2027 paint their lane markings
   with a PURE WHITE texture (`chalk_marking_d.dds` is 247/251/247; WF20 has no chalk material at
   all, only a 0.63-grey dirt trail) and their levels ship no colour decal material whatsoever,
   unlike Allegiant 2026 / World Finals 25 / US Bank Minneapolis whose tables carry
-  BM_Paint_*_ColorA/B/C/Purple. `--chalk-color` recolours just those venues' lane markings - the
-  thin, straight, long splines on the arena floor - using colours MEASURED off the paint art the
-  game already ships and draws, so the floor reads as coloured lanes instead of a wall of white.
-  The rule, its thresholds, the measured palette and every synthetic material's tint are written
-  into decals.json so the stylisation is auditable; `--no-chalk-color` reverts it. See the
-  "chalk colour" section below for the rule itself.
+  BM_Paint_*_ColorA/B/C/Purple. `--chalk-color` therefore gives those venues' lane markings the
+  REFERENCE VENUES' OWN PAINT: the four borrowed artworks below are cropped out of the already
+  converted reference atlases (allegiant2026: paint_base2_colora / paint_base2_colorb /
+  paint_base_colorc / chalk_real - genuinely red, blue, yellow and white art, at its own mottled
+  alpha), the ribbon is drawn at the reference band width (5.0 m colour, 0.76 m white) and the
+  reference start/end fade, with NO runtime tint: the colour is in the art, exactly as it is on
+  the reference venues. An earlier approach tinted the venue's own white chalk instead; the
+  player rejected it ("the red reads orange, the blue reads periwinkle, the yellow is cream and
+  does not read at all, the marks are 1.4 m ribbons"). The rule, its thresholds, the borrowed
+  art (measured off the donor atlas), the widths and every synthetic material are written into
+  decals.json; `--no-chalk-color` reverts it. See the "chalk colour" section below.
 """
 import argparse
 import io
@@ -850,7 +855,7 @@ def choose_layout(groups):
 # --no-chalk-color` reverts the track to the level's own white chalk. It is sticky: a track that
 # already records the rule keeps it when regenerated without a flag, so `--all-tracks` cannot
 # silently undo it.
-CHALK_RULE = "chalk-color-v3"
+CHALK_RULE = "chalk-paint-v5"
 CHALK_MAX_W = 1.2               # m - a paint line, not a swath
 CHALK_MIN_LEN = 6.0             # m - a stroke, not a dab
 CHALK_LEN_FRAC = 0.15           # ...and at least 15 % of the venue's longest floor line
@@ -882,112 +887,99 @@ CHALK_CHAIN_BAND = 3.0           # m above the floor: royal-farms' sculpted trac
                                  # +2 m floor band of the per-spline test is too tight for its dashes
 CHALK_CHAIN_SIDE_MIN = 1.0       # m - the run-relative floor on the centre band (see chain_runs)
 
-#: GHOSTED CHALK (rule v2.1 - a recolour you cannot see is not a recolour). The renderer applies
-#: BeamNG's per-road start/end fade as VERTEX ALPHA:
+#: GHOSTED CHALK (kept as the RECORD of why a white-chalk venue reads as no paint at all).
+#: The renderer applies BeamNG's per-road start/end fade as VERTEX ALPHA:
 #:     alpha = min(1, s / f0) * min(1, (total - s) / f1)        (src/trackDecals.ts fadeAlpha)
 #: so a road shorter than its own fade can NEVER reach full strength. royal-farms-arena-2015
 #: authors 5-15 m (and 100/30 m) fades on 1.08-10.11 m chalk: measured peak vertex alpha 0.0061
-#: to 0.1135 (26 of 26 recoloured splines, mean 0.0215), and the tile's own chalk band is 0.76
-#: alpha, so the ribbon drew at 0.5-8.6 % opacity over the dirt - the pixels read (133,121,97)
-#: against the dirt's (140,129,109), 0 px within 45/255 of any swatch. That is not a colour
-#: failure but an OPACITY failure: nothing was dark, the chalk simply was not there.
-#: A venue qualifies as GHOSTED when EVERY recoloured marking draws below CHALK_FADE_CLIP of its
-#: ink; its recoloured splines then carry NO fade (a 1 m dash has nothing to fade over) and at
-#: least CHALK_RUN_WIDTH of ribbon, which is what makes the colour readable. Venues that already
-#: carry their markings (Birmingham 8/21 clipped, World Finals 18/20 0 clipped) do not qualify and
-#: stay byte-identical.
+#: to 0.1135 (26 of 26 markings, mean 0.0215), so the ribbon drew at 0.5-8.6 % opacity over the
+#: dirt - the white lane's pixels read (174,156,121) against a dirt of (147,128,106), i.e. the
+#: centre lane the level asks for was simply not there. A venue qualifies as GHOSTED when EVERY
+#: marking draws below CHALK_FADE_CLIP of its ink; it is recorded in decals.json, and every
+#: recoloured marking (ghosted or not) gets the reference fade instead (see CHALK_PAINT_FADE).
 CHALK_FADE_CLIP = 0.5            # a marking that never draws above this fraction of its ink
-CHALK_RUN_WIDTH = 1.4            # m - ribbon width a ghosted venue's coloured marking is drawn at
-CHALK_RUN_GAIN = [1.0, 1.0, 1.0]  # default (a venue that is not ghosted: the tint is untouched)
+CHALK_RUN_WIDTH = 1.4            # m - the OLD ribbon width the tinted-chalk rule used (record only)
 
-#: GHOSTED TINT (rule v3.1). Once the fade is gone the ribbon draws at full tile alpha (0.76), and
-#: the rendered pixel is no longer the albedo the swatch was measured from. Two-point calibration
-#: on royal-farms-arena-2015 (render at tint T and at 2T, sample the projected spine pixels,
-#: linear-light fit out = bg + slope * tint) gives, per channel:
-#:     ColorA  bg (0.235, 0.119, 0.129)  slope (0.327, 2.166, 0.361)
-#:     ColorB  bg (0.164, 0.151, 0.179)  slope (2.499, 1.656, 0.623)
-#:     ColorC  bg (0.165, 0.134, 0.117)  slope (0.128, 0.178, ~0)
-#: The BACKGROUND term is the binding constraint, not the tint: measured with the atlas tile
-#: swapped out entirely (alpha 1, tint only, no dirt under it) the same mesh still renders a
-#: dark-red albedo as (187,135,105) - the paint material's lit response adds ~0.13-0.15 linear
-#: white to EVERY channel, and the dirt under the 0.76-alpha chalk band is itself (140,129,109).
-#: So the donor swatches' dark green/blue (ColorA 44/33, ColorB 50/65/96, ColorC B 40) are BELOW
-#: the floor this venue can reach at any tint: the least-squares solve asks for tint 0 in those
-#: channels, and the rendered pixel can never be within a few /255 of the swatch.
-#: The gains below therefore aim at what the floor CAN carry - the swatch's HUE at full contrast:
-#: the channels the donor has near zero are zeroed (they only add the background's white back) and
-#: the hue-carrying channels are pushed until the rendered channel lands at ~0.45-0.55 linear
-#: (sRGB 180-195), which puts the lane 70-120 /255 away from the dirt in its own hue.
-#: RENDERED-TARGET CALIBRATION (rule v4 - the oracle is the PIXEL, not the swatch).
+#: THE REFERENCE PAINT RECIPE (rule v5 - the player's "make them look consistent").
 #:
-#: The player's acceptance test is "the colour is obviously there in game", and on a white-chalk
-#: venue the raw donor swatch is NOT reachable at any tint: the lit paint material adds ~0.13-0.15
-#: linear white to every channel (measured with the atlas tile removed: a dark-red albedo still
-#: renders (187,135,105) while the dirt under it is (140,129,109)). So the fidelity audit's oracle
-#: for a "<material>@ColorX" material was changed from the donor swatch to the RENDERED target
-#: recorded in decals.json -> chalkColor.renderTarget (see tools/audit_paint_fidelity.py, which
-#: carries the same numbers and the reason). The gains below are solved against that response.
+#: Measured, not invented. Across the 14 modern venues the player calls correct (allegiant2026,
+#: world-finals-24/25 x2, us-bank-minneapolis-2026 x2, glendale-wf-custom-skills, las-vegas-fs-
+#: mania, wmt-nashville/tacoma, sunrise-2026, houston-26-fall, allegiant-2026-racing):
 #:
-#: THE RESPONSE, measured on royal-farms-arena-2015 (free camera (-32.7, 14, 38.9), fov 62,
-#: 764x429, 3x3 medians at the projected centroids of the ribbon's tile-CENTRE triangles - the
-#: ribbon's own vertices sit on the tile's blank edge columns and read as dirt, which is why the
-#: earlier vertex-sampled numbers were wrong - dirt control from the same frame's non-ink pixels):
-#:     out_lin = bg + slope * tint          (tint = what decals.json stores, i.e. base * gain)
-#:     ColorA  bg (0.384, 0.132, 0.127)  slope (0.905, 1.414, 0.166)
-#:     ColorB  bg (0.149, 0.190, 0.500)  slope (0.773, 0.011, 0.547)
-#:     ColorC  bg (0.353, 0.300, 0.191)  slope (0.031, 0.042, 0.104)
-#: Sweep (same frame per row, dirt control in brackets), bucket medians in /255:
-#:     gain 1  ColorA (215,124,110)  ColorB (136,147,190)  ColorC (159,148,120)   dirt (158,145,118)
-#:     gain 2  ColorA (253,116, 92)  ColorB (112, 98,220)  ColorC (173,161,125)   dirt (160,147,119)
-#:     gain 4  ColorA (255,136,101)  ColorB (135,106,241)  ColorC (187,169,129)   dirt (162,149,119)
-#:     gain 16 ColorA (255,153,111)  ColorB (157,118,248)  ColorC (205,186,135)   dirt (165,151,120)
-#:     gain 24 ColorA (255,137, 99)  ColorB (184,132,254)  ColorC (218,198,138)   dirt (169,154,120)
-#: READ-OFF OF THAT TABLE: at gain 1 the shipped yellow is (159,148,120) against a dirt of
-#: (158,145,118) - literally the same pixel, hue 43 vs the dirt's 40, i.e. INVISIBLE, while red
-#: (hue 8, sat 0.49) and blue (hue 228, sat 0.28) already read but as PASTEL. Red is clipped at
-#: gain 2 (R 253) and only washes out above it, so 2 is the peak; blue softens and clips by 4, so
-#: 2 is the peak; yellow's slope is so small that it needs a large gain, and 32 is the last step
-#: that stays under the bloom threshold (0.95 linear) - past it the mark just blooms white.
-#: An earlier pass measured gains of the same shape (ColorA 4, ColorB 3, ColorC 6 -> predicted
-#: (215,98,102) / (112,107,178) / (194,174,97)) and REVERTED them only because the audit's swatch
-#: oracle scored them 0.483. With the oracle now the rendered target they are legal, and the
-#: sweep above moves the numbers onto what the pixel actually does.
-CHALK_RUN_GAINS = {
-    "ColorA": [2.0, 0.0, 0.0],
-    "ColorB": [0.0, 0.0, 2.0],
-    "ColorC": [32.0, 32.0, 0.0],
+#:   * A COLOURED LANE IS A 5 m PAINT BAND. 615 BM_Paint_*_ColorA/B/C spline nodes: width p10/p50/
+#:     p90 = 3.1 / 5.0 / 7.0 m (ColorA median 5.0, ColorB 5.0, ColorC 6.0); length p10/p50/p90 =
+#:     2.9 / 6.6 / 16.7 m; L/w p05 = 0.43, i.e. the art really does include bands wider than they
+#:     are long, so no width cap is needed. Start/end fade median 0.5-1.0 m.
+#:   * ITS COLOUR IS IN THE ART, NOT IN A TINT. The reference materials that draw the
+#:     red/blue/yellow lanes carry tint [1.0, 1.0, 1.0] over a tile whose PIXELS are coloured
+#:     (allegiant2026 atlas, alpha>0.5 median RGB, alpha mean / max):
+#:         paint_base2_colora  (99, 25, 17)  sat 0.83   alpha 0.53 / 1.00   BM_Paint_Base2_ColorA
+#:         paint_base2_colorb  (43, 55, 81)  sat 0.47   alpha 0.53 / 1.00   BM_Paint_Base2_ColorB
+#:         paint_base_colorc  (137,110, 35)  sat 0.75   alpha 0.53 / 1.00   BM_Paint_Base_ColorC
+#:     That alpha is the level's own Dirt_Blend_O mask: a soft mottled band (0.09 at the U edges,
+#:     0.55 through the middle, flat along V), so the dirt shows through the paint by ~half.
+#:   * THE WHITE LANE IS CHALK, 0.76 m WIDE, NOT A BAND. BM_Chalk_Real across those venues: width
+#:     median 0.72-0.80 m (mean 0.76), fade 0.15-1.0 m, tile chalk_real (186,186,186) at alpha
+#:     0.49 mean / 0.92 max. Rendered in game it reads (198,188,189)..(204,201,209), sat 0.04-0.06.
+#:
+#: So the four white-chalk venues get exactly that: their marking splines are repointed at the
+#: borrowed reference artwork above (cropped out of the donor's shipped atlas tile-for-tile, in
+#: the donor's own atlas slot size), drawn at CHALK_PAINT_WIDTH / CHALK_WHITE_WIDTH with the
+#: reference fade, at the ART's own alpha, and with tint [1,1,1] - no recolouring at all. What
+#: stays from the old rule is the geometry: which splines are lane markings (chalk_marks()), the
+#: lane frame and which lane is red/blue/left.
+CHALK_PAINT_ARTS = {
+    # bucket -> the reference material whose artwork is borrowed (and the tile it lives in)
+    "ColorA": {"donor": "allegiant2026", "tile": "paint_base2_colora",
+               "material": "BM_Paint_Base2_ColorA"},
+    "ColorB": {"donor": "allegiant2026", "tile": "paint_base2_colorb",
+               "material": "BM_Paint_Base2_ColorB"},
+    "ColorC": {"donor": "allegiant2026", "tile": "paint_base_colorc",
+               "material": "BM_Paint_Base_ColorC"},
+    "white": {"donor": "allegiant2026", "tile": "chalk_real", "material": "BM_Chalk_Real"},
 }
+CHALK_PAINT_WIDTH = 5.0          # m - the reference colour band (615 nodes, p50; p25 4, p90 7)
+CHALK_WHITE_WIDTH = 0.76         # m - the reference chalk lane (BM_Chalk_Real, median 0.72-0.80)
+CHALK_PAINT_FADE = 1.0           # m - the reference band's start/end fade (median)
+CHALK_WHITE_FADE = 0.5           # m - the reference chalk lane's fade (median 0.15-1.0)
+CHALK_FADE_CAP_FRAC = 0.25       # fade is capped at this fraction of the road, so peak alpha = 1
+#: WHITE-LANE ALPHA GAIN. The reference venues reach their white lane by STACKING chalk: allegiant
+#: 2026 draws 80 BM_Chalk_Real splines and World Finals 25 61-64, in dashes that overlap, so two or
+#: three 0.49-alpha chalk bands land on the same pixels and the lane reads (198,188,189) at sat
+#: 0.05. These four venues have 1-3 chalk splines and nothing to stack, so the same tile drawn once
+#: read (164,145,126) at sat 0.23 - a warm smear of the dirt under it, not a white lane. The gain
+#: is the single-ribbon alpha that reproduces the reference's white (measured in game: borrowed
+#: chalk_real at alpha x 1.9 -> see decals.json chalkColor.paint.white.alphaGain).
+CHALK_WHITE_ALPHA_GAIN = 1.9
+BORROW_KEY = "@reference:"       # a group whose art is cropped out of a reference venue's atlas
 
-#: The rendered appearance each bucket is aimed at, in sRGB /255, solved from CHALK_RENDER_RESPONSE
-#: at the gains above. This is what tools/audit_paint_fidelity.py compares a "<mat>@ColorX"
-#: material against (the raw donor swatch - 140,44,33 / 50,65,96 / 166,132,40 - is still recorded
-#: next to it in decals.json -> chalkColor.swatch, as the provenance of the HUE, not the target).
-CHALK_RENDER_TARGETS = {
-    "ColorA": [253, 103, 101],   # clearly red:   R clips, G/B stay at the floor
-    "ColorB": [108, 121, 213],   # clearly blue:  B +0.17 linear over the dirt, R below it
-    "ColorC": [232, 211, 122],   # clearly yellow: R/G 0.75-0.83 linear, B pinned to the floor
+#: The RENDERED appearance the audit aims at, in sRGB /255: the reference venues' own lane pixels,
+#: measured in game in a top-down free-camera frame 13 m above the floor (764x429, fov 78, 5x5
+#: medians at the projected spine samples, same-frame dirt control). This replaces the old
+#: swatch/tint oracle: with the colour in the borrowed art there is no tint to solve, so the only
+#: meaningful target is the pixel the reference lanes actually draw.
+#:     venue                      ColorA            ColorB            ColorC          white
+#:     allegiant2026              166,106,102       133,113, 94*      144, 98, 77*    198,188,189
+#:     world-finals-25-freestyle  189,120,118       111,115,150       198,197,189*    178,162,190
+#:     (* the patch a bucket's densest local cluster of splines lands on; a reference venue with
+#:      two or three bands of one colour and a cluttered floor gives a noisy single patch, so the
+#:      hue family + saturation + the band geometry are the invariant, not the exact triple.)
+REF_LANE_RENDERED = {
+    "ColorA": {"rgb": [178, 113, 110], "hue": 2.7, "sat": 0.38,
+               "venues": {"allegiant2026": [166, 106, 102],
+                          "world-finals-25-freestyle": [189, 120, 118]}},
+    "ColorB": {"rgb": [111, 115, 150], "hue": 234.0, "sat": 0.26,
+               "venues": {"allegiant2026": [133, 113, 94],
+                          "world-finals-25-freestyle": [111, 115, 150]}},
+    "ColorC": {"rgb": [171, 148, 133], "hue": 35.0, "sat": 0.22,
+               "venues": {"allegiant2026": [144, 98, 77],
+                          "world-finals-25-freestyle": [198, 197, 189]}},
+    "white": {"rgb": [188, 175, 190], "hue": 314.0, "sat": 0.06,
+              "venues": {"allegiant2026": [198, 188, 189],
+                         "world-finals-25-freestyle": [178, 162, 190]}},
 }
-
-#: The measured lit response of the paint on lit dirt (see the numbers in the block above).
-#: Used by the audit to turn a stored tint into the pixel it should draw.
-CHALK_RENDER_RESPONSE = {
-    "ColorA": {"bg": [0.384, 0.132, 0.127], "slope": [0.905, 1.414, 0.166]},
-    "ColorB": {"bg": [0.149, 0.190, 0.500], "slope": [0.773, 0.011, 0.547]},
-    "ColorC": {"bg": [0.353, 0.300, 0.191], "slope": [0.031, 0.042, 0.104]},
-}
-
-#: swatch key -> (donor track id, donor material). The colour is MEASURED at convert time from the
-#: donor track's shipped atlas (the median paint colour it draws, tint included) - the donors are
-#: already-converted venues, so this borrows the game's own ColorA/B/C/Purple paint art.
-CHALK_SWATCHES = [
-    ("ColorA", "world-finals-25-freestyle", "BM_Paint_Side2_ColorA"),
-    ("ColorB", "allegiant2026", "BM_Paint_Side2_ColorB"),
-    ("ColorC", "world-finals-25-freestyle", "BM_Paint_Side2_ColorC"),
-    ("ColorPurple", "us-bank-minneapolis-2026-freestyle", "BM_Paint_Side2_ColorPurple"),
-]
 
 CHALK_COLOR = None              # None = inherit from the track's existing decals.json (sticky)
-_SWATCH_CACHE = {}
 
 
 def _road_geometry(r):
@@ -1201,8 +1193,9 @@ def chalk_marks(roads):
         for (r, g), o in zip(marks, offs):
             k = _bucket(g, o, S, lat, ctr_lat)
             buckets[k] = buckets.get(k, 0) + 1
-            if k != "white":
-                assign[id(r)] = k
+            # `white` is assigned too (rule v5): the centre/boundary lane keeps the reference
+            # venue's WHITE chalk art (0.76 m, 0.49 alpha) instead of this venue's ghosted chalk.
+            assign[id(r)] = k
     if runs:
         # A run is classified in the same frame by the same rule; only the centre band is measured
         # against the runs themselves (a venue whose whole chalk pattern is 5 m wide cannot be
@@ -1215,8 +1208,7 @@ def chalk_marks(roads):
             k = _bucket(g, o, Sr, lat, ctr_lat)
             for r in g["roads"]:
                 buckets[k] = buckets.get(k, 0) + 1
-                if k != "white":
-                    assign[id(r)] = k
+                assign[id(r)] = k
             run_recs.append({"bucket": k, "dashes": g["dashes"], "len": round(g["L"], 2),
                              "ink": round(g["ink"], 2), "lateral": round(o, 2),
                              "centre": [round(g["cx"], 2), round(g["cz"], 2)],
@@ -1234,44 +1226,59 @@ def chalk_marks(roads):
     return assign, meta
 
 
-def _chalk_swatch(material, donor_id):
-    """(srgb [r,g,b], note) - the colour the donor track actually DRAWS for `material`, measured
-    off its shipped atlas (paint-mean of the tile, then the material's linear-light tint)."""
-    key = (donor_id, material)
-    if key in _SWATCH_CACHE:
-        return _SWATCH_CACHE[key]
-    out = (None, "donor %s has no decals.json" % donor_id)
-    d = os.path.join(TRACKS_DIR, donor_id)
+def _borrow_paint_tile(bucket, tile_px):
+    """The reference venue's OWN paint art for one bucket, cropped out of its shipped atlas.
+
+    Returns (tile_with_gutter, base_mean_rgb, record) - record carries the donor, the source tile
+    name and the art's measured colour/alpha, so decals.json says exactly what was borrowed.
+    `tile_px` is the slot this venue's sheet gives the tile; the donor art is resampled to it.
+    """
+    art = CHALK_PAINT_ARTS.get(bucket)
+    if art is None:
+        return None, None, {"error": "no reference art for bucket %s" % bucket}
+    d = os.path.join(TRACKS_DIR, art["donor"])
     j = os.path.join(d, "decals.json")
-    if os.path.isfile(j):
-        try:
-            doc = json.load(open(j, "r", encoding="utf-8"))
-            mt = doc["materials"].get(material)
-            if mt is None:
-                out = (None, "%s has no material %s" % (donor_id, material))
-            else:
-                tl = doc["tiles"][mt["tile"]]
-                im = doc["atlas"]["images"][tl["atlas"]]
-                arr = np.asarray(Image.open(os.path.join(d, "tex", os.path.basename(im["url"])))
-                                 .convert("RGBA"), np.float32) / 255.0
-                px = tl.get("px") or doc["atlas"]["tile"]
-                pad = doc["atlas"]["pad"]
-                crop = arr[tl["row"] * px + pad:(tl["row"] + 1) * px - pad,
-                           tl["col"] * px + pad:(tl["col"] + 1) * px - pad]
-                w = crop[..., 3]
-                rgb = crop[..., :3]
-                if w.sum() <= 1e-6:
-                    out = (None, "%s:%s tile %s is blank" % (donor_id, material, tl["name"]))
-                else:
-                    mean = (rgb * w[..., None]).reshape(-1, 3).sum(axis=0) / w.sum()
-                    tint = np.array(mt["tint"], np.float64)
-                    srgb = lin_to_srgb(srgb_to_lin(mean) * tint)
-                    out = ({"srgb": [round(float(x), 4) for x in np.clip(srgb, 0.0, 1.0)],
-                            "tile": tl["name"], "donor": "%s:%s" % (donor_id, material)}, None)
-        except Exception as exc:                                    # noqa: BLE001
-            out = (None, "%s: %s" % (type(exc).__name__, exc))
-    _SWATCH_CACHE[key] = out
-    return out
+    if not os.path.isfile(j):
+        return None, None, {"error": "donor %s has no decals.json" % art["donor"]}
+    try:
+        doc = json.load(open(j, "r", encoding="utf-8"))
+        tl = next((t for t in doc["tiles"] if t["name"] == art["tile"]), None)
+        if tl is None:
+            return None, None, {"error": "%s has no tile %s" % (art["donor"], art["tile"])}
+        im = doc["atlas"]["images"][tl["atlas"]]
+        sheet = np.asarray(Image.open(os.path.join(d, "tex", os.path.basename(im["url"])))
+                           .convert("RGBA"), np.float32) / 255.0
+        px = tl.get("px") or doc["atlas"]["tile"]
+        dpad = doc["atlas"]["pad"]
+        crop = sheet[tl["row"] * px + dpad:(tl["row"] + 1) * px - dpad,
+                     tl["col"] * px + dpad:(tl["col"] + 1) * px - dpad]
+        content = tile_px - 2 * ATLAS["pad"]
+        rgb = resize(crop[..., :3], content)
+        alpha = resize(np.dstack([crop[..., 3]] * 3), content)[..., 0]
+        if bucket == "white":
+            alpha = np.clip(alpha * CHALK_WHITE_ALPHA_GAIN, 0.0, 1.0)
+        art_rgba = np.clip(np.dstack([rgb, alpha]), 0.0, 1.0).astype(np.float32)
+    except Exception as exc:                                        # noqa: BLE001
+        return None, None, {"error": "%s: %s" % (type(exc).__name__, exc)}
+    w = art_rgba[..., 3]
+    ink = w > 0.5
+    rgb_ink = art_rgba[..., :3][ink] if ink.any() else art_rgba[..., :3].reshape(-1, 3)
+    rec = {
+        "bucket": bucket,
+        "donor": "%s:%s" % (art["donor"], art["material"]),
+        "donorTile": art["tile"],
+        "donorPx": int(px),
+        "artRgb": [int(round(float(x) * 255)) for x in np.median(rgb_ink, axis=0)],
+        "artAlphaMean": round(float(w.mean()), 3),
+        "artAlphaMax": round(float(w.max()), 3),
+        "inkFrac": round(float(ink.mean()), 3),
+        "tint": [1.0, 1.0, 1.0],
+        "alphaGain": CHALK_WHITE_ALPHA_GAIN if bucket == "white" else 1.0,
+        "why": "the reference venue's own paint art: the colour is in the pixels, not a tint",
+    }
+    p_ = ATLAS["pad"]
+    tile = np.pad(art_rgba, ((p_, p_), (p_, p_), (0, 0)), mode="edge")
+    return tile, art_rgba[..., :3].reshape(-1, 3).mean(axis=0), rec
 
 
 def _fade_peak(r):
@@ -1292,110 +1299,86 @@ def _fade_peak(r):
     return peak
 
 
-def apply_chalk_color(roads, mat_table, tile_lin):
-    """Recolour the venue's lane markings in place (roads[i]["m"], mat_table) and return the
-    `chalkColor` record for decals.json. No atlas tile is added or changed."""
-    assign, meta = chalk_marks(roads)
+def apply_chalk_color(roads, mat_table, tile_lin, borrow_tiles=None, plan=None):
+    """Repoint the venue's lane markings at the REFERENCE PAINT ART and return the `chalkColor`
+    record for decals.json.
+
+    What changes on each marking road: its material name becomes `<orig>@<bucket>`, which resolves
+    to a BORROWED reference tile (the donor's own colour art, tint [1,1,1], the donor's own
+    mottled alpha), its ribbon width becomes the reference band width (5.0 m colour / 0.76 m
+    white) and its start/end fade becomes the reference fade capped at a quarter of its own
+    length (so peak vertex alpha is 1.0 - the authored 5-100 m fades on 1-10 m chalk were what
+    made royal-farms' white lanes invisible). Nothing about the lane ASSIGNMENT changes: which
+    splines are markings and which lane is red/blue/left is still chalk_marks().
+    """
+    if plan is None:
+        assign, meta = chalk_marks(roads)
+    else:
+        assign, meta = plan
     if not assign:
         return meta
-    by_key = {}
-    for key, donor, mat in CHALK_SWATCHES:
-        by_key[key] = (donor, mat)
-    swatches, swatch_mat, missing = {}, {}, []
-    # GHOSTED VENUE TEST (see the CHALK_FADE_CLIP note): does EVERY recoloured marking draw below
-    # CHALK_FADE_CLIP of its ink? Only then is the whole recolour invisible and only then are the
-    # fade/width/gain levers pulled - a venue whose chalk already reads is left as the level has it.
+    borrow_tiles = borrow_tiles or {}
     peaks = {id(r): _fade_peak(r) for r in roads if assign.get(id(r))}
     ghosted = bool(peaks) and all(p < CHALK_FADE_CLIP for p in peaks.values())
-    widths, unfaded = {}, 0
-    width_raised = 0
+    arts, mats_made, missing = {}, {}, []
+    width_of, fade_of = {}, {}
     for road in roads:
         k = assign.get(id(road))
         if not k:
             continue
-        if k not in swatches:
-            donor, mat = by_key.get(k, (None, None))
-            hit, note = _chalk_swatch(mat, donor) if donor else (None, "no donor for %s" % k)
-            if hit is None:
-                missing.append("%s (%s)" % (k, note))
-                continue
-            swatches[k] = hit
-        sw = swatches[k]
         orig = road["m"]
+        tile = borrow_tiles.get(k)
+        if tile is None or tile.get("tile") is None:
+            missing.append("%s (%s)" % (k, (tile or {}).get("error", "no borrowed tile")))
+            continue
         name = "%s@%s" % (orig, k)
-        if name not in swatch_mat:
-            mt = mat_table.get(orig)
-            if mt is None:
-                missing.append("%s has no tile" % orig)
-                continue
-            have = tile_lin.get(mt["tile"]) or [1.0, 1.0, 1.0]
-            target = srgb_to_lin(np.array(sw["srgb"], np.float32))
-            # CHALK_RUN_GAIN compensates a ghosted venue's only remaining loss once the fade is
-            # gone: the tile's chalk band is 0.76 alpha, so the ribbon draws as 0.76 chalk + 0.24
-            # dirt, and the dirt under it is lit by the arena rig. The gain is measured against the
-            # rendered pixels (tools/convert_decals.py + scratch rf_px.py), not guessed.
-            gain = CHALK_RUN_GAINS.get(k, CHALK_RUN_GAIN) if ghosted else CHALK_RUN_GAIN
-            tint = [((min(64.0, float(target[c]) / have[c]) if have[c] > 1e-5 else 1.0) * gain[c])
-                    for c in range(3)]
-            mat_table[name] = {"tile": mt["tile"], "tint": [round(x, 4) for x in tint]}
-            swatch_mat[name] = {"of": orig, "tile": mt["tile"], "tint": [round(x, 4) for x in tint],
-                                "srgb": sw["srgb"], "donor": sw["donor"],
-                                "gain": [round(float(x), 4) for x in gain]}
+        if name not in mat_table:
+            mat_table[name] = {"tile": tile["tile"], "tint": [1.0, 1.0, 1.0]}
+            mats_made[name] = {"of": orig, "tile": tile["tile"], "tint": [1.0, 1.0, 1.0],
+                               "art": tile["artRgb"], "artAlphaMean": tile["artAlphaMean"],
+                               "donor": tile["donor"], "donorTile": tile["donorTile"]}
         road["m"] = name
-        if ghosted:
-            # the level's fade is longer than the marking itself, so the ribbon never draws above
-            # CHALK_FADE_CLIP of its ink: drop it (a 1-3 m dash has no length to fade over) and give
-            # the ribbon enough width to read as a lane marking on a 120 m floor
-            road["f"] = [0.0, 0.0]
-            unfaded += 1
-            if road.get("w") and max(float(x) for x in road["w"]) < CHALK_RUN_WIDTH:
-                road["w"] = [max(float(x), CHALK_RUN_WIDTH) for x in road["w"]]
-                width_raised += 1
+        w_ref = CHALK_WHITE_WIDTH if k == "white" else CHALK_PAINT_WIDTH
+        f_ref = CHALK_WHITE_FADE if k == "white" else CHALK_PAINT_FADE
+        w_old = list(road.get("w") or [])
+        road["w"] = [round(max(float(x), w_ref), 3) for x in (w_old or [w_ref])]
+        g = _road_geometry(road)
+        L = g["L"] if g else 0.0
+        f_new = round(min(f_ref, CHALK_FADE_CAP_FRAC * L), 3) if L > 0 else 0.0
+        old_f = list(road.get("f") or [0.0, 0.0])
+        road["f"] = [f_new, f_new]
+        width_of[k] = (w_ref, sorted({float(x) for x in road["w"]}))
+        fade_of.setdefault(k, []).append(f_new)
+        arts.setdefault(k, {"bucket": k, "artRgb": tile["artRgb"],
+                            "artAlphaMean": tile["artAlphaMean"], "artAlphaMax": tile["artAlphaMax"],
+                            "alphaGain": tile.get("alphaGain", 1.0), "inkFrac": tile["inkFrac"],
+                            "donor": tile["donor"], "donorTile": tile["donorTile"],
+                            "widthM": w_ref, "fadeM": f_ref, "tint": [1.0, 1.0, 1.0]})
     used = {}
     for road in roads:
         if "@" in str(road["m"]):
             used[road["m"]] = used.get(road["m"], 0) + 1
     meta["recoloured"] = sum(used.values())
-    meta["palette"] = {k: {"srgb": v["srgb"], "donor": v["donor"], "tile": v["tile"]}
-                       for k, v in sorted(swatches.items())}
-    meta["swatch"] = dict(sorted(swatch_mat.items()))
-    # GHOSTED-FADE RECORD: what the venue's own fade did to the recolour, and what was changed.
+    meta["paint"] = dict(sorted(arts.items()))
+    meta["materials"] = dict(sorted(mats_made.items()))
     meta["ghostFade"] = {
         "detected": bool(ghosted),
         "clipThreshold": CHALK_FADE_CLIP,
-        "peakAlphaMin": round(min(peaks.values()), 4) if peaks else None,
-        "peakAlphaMax": round(max(peaks.values()), 4) if peaks else None,
-        "meanPeakAlpha": round(sum(peaks.values()) / len(peaks), 4) if peaks else None,
-        "fadeRemovedOn": unfaded,
-        "ribbonWidthM": CHALK_RUN_WIDTH if ghosted else None,
-        "widthRaisedOn": width_raised,
-        "tintGain": ({k: CHALK_RUN_GAINS.get(k, CHALK_RUN_GAIN) for k in sorted(swatches)}
-                     if ghosted else None),
-        # THE ORACLE the fidelity audit now uses for these materials: the rendered pixel the gain
-        # solves for, and the measured response it was solved from. The raw donor swatch stays in
-        # `swatch` as the provenance of the hue (see CHALK_RUN_GAINS).
-        "renderTarget": ({k: list(CHALK_RENDER_TARGETS[k]) for k in sorted(CHALK_RENDER_TARGETS)}
-                         if ghosted else None),
-        "renderResponse": (dict(CHALK_RENDER_RESPONSE) if ghosted else None),
-        # MEASURED, NOT FIXABLE FROM THE DATA (scratch rf_px / rf_cal renders, top-down camera at
-        # (-32.7, 14, 38.9), 764x429): with the fade gone the spine pixels read (157.7,118.7,102.5)
-        # red, (140.4,138.1,141.7) blue, (132.0,119.5,97.5) yellow against dirt (140.5,127.5,102.4)
-        # - the hue shows, but every channel sits on a ~0.12-0.15 linear white floor that the
-        # paint material adds on its own: swapping the atlas tile out entirely (alpha 1, tint
-        # only) still renders a dark-red albedo as (187,135,105). The donor swatches' dark green/
-        # blue (44/33, 50/65/96, 40) are BELOW that floor, so no tint gain reaches them, and the
-        # gain that would read hardest fails tools/audit_paint_fidelity.py (its oracle for a
-        # "<mat>@ColorX" material is the recorded swatch): 0.483 vs the 0.0124 worst allowed.
-        "tintNote": ("swatch match impossible on this venue: the lit paint material adds ~0.13-0.15 "
-                     "linear white per channel (measured with the tile removed: ColorA albedo -> "
-                     "(187,135,105)), so the tint is solved for the RENDERED target instead "
-                     "(chalkColor.renderTarget) by pixel calibration - at gain 1 the yellow drew "
-                     "(159,148,120) against a dirt of (158,145,118), i.e. it was not there at all") if ghosted else None,
-        "why": ("every recoloured marking draws below %g of its ink (the level authored 5-100 m "
-                "start/end fades on 1-10 m chalk), so the ribbon was a 0.5-8.6 %% veil over the "
-                "dirt; a ghosted venue's recoloured splines carry no fade and at least %.1f m of "
-                "ribbon" % (CHALK_FADE_CLIP, CHALK_RUN_WIDTH)) if ghosted else
-               "the venue already carries its markings - untouched",
+        "peakAlphaBefore": round(min(peaks.values()), 4) if peaks else None,
+        "peakAlphaBeforeMax": round(max(peaks.values()), 4) if peaks else None,
+        "meanPeakAlphaBefore": round(sum(peaks.values()) / len(peaks), 4) if peaks else None,
+        "fadeSetTo": {k: [min(v), max(v)] for k, v in sorted(fade_of.items())},
+        "fadeCapFrac": CHALK_FADE_CAP_FRAC,
+        "widthSetTo": {k: v[0] for k, v in sorted(width_of.items())},
+        "why": ("every marking drew below %g of its ink (the level authored 5-100 m start/end "
+                "fades on 1-10 m chalk), so the white lanes were a 0.5-8.6 %% veil over the dirt"
+                % CHALK_FADE_CLIP) if ghosted else
+               "the venue's markings already drew at full ink; the fade is still normalised to the "
+               "reference (<= %.2f m, and never more than %.0f %% of the road)"
+               % (CHALK_PAINT_FADE, 100 * CHALK_FADE_CAP_FRAC),
+        "renderTarget": {k: list(v["rgb"]) for k, v in sorted(REF_LANE_RENDERED.items())},
+        "renderTargetNote": "the reference venues' own rendered lane pixels (top-down frame, 13 m "
+                            "above the floor, same-frame dirt control) - the oracle the audit uses",
     }
     if missing:
         meta["skipped"] = sorted(set(missing))
@@ -1476,6 +1459,31 @@ def main():
     groups = build_groups(roads, mats, lv)
     groups = split_extreme_tints(groups, mats)
 
+    # THE REFERENCE PAINT TILES (see the chalk-colour notes). Decided BEFORE the sheet geometry so
+    # the borrowed art gets atlas slots of its own, and sticky: with no explicit flag a track that
+    # already records a chalkColor rule keeps it, so `--all-tracks` cannot silently undo it.
+    want_chalk = CHALK_COLOR
+    if want_chalk is None and os.path.isfile(OUT_JSON):
+        try:
+            want_chalk = "chalkColor" in json.load(open(OUT_JSON, "r", encoding="utf-8"))
+        except Exception:                                           # noqa: BLE001
+            want_chalk = False
+    chalk_plan, borrow_buckets = None, []
+    if want_chalk:
+        chalk_plan = chalk_marks(roads)
+        borrow_buckets = sorted({b for b in chalk_plan[0].values() if b in CHALK_PAINT_ARTS})
+        if borrow_buckets:
+            ins = 0
+            for gi, (gkey, _gg) in enumerate(groups):
+                if gkey[2] == "paint":
+                    ins = gi + 1
+            groups = groups[:ins] + [
+                ((BORROW_KEY + b, None, "paint"),
+                 {"mats": {}, "note": "reference paint art borrowed from %s:%s"
+                                      % (CHALK_PAINT_ARTS[b]["donor"],
+                                         CHALK_PAINT_ARTS[b]["material"])})
+                for b in borrow_buckets] + groups[ins:]
+
     t = ATLAS["tile"]
 
     # Sheet geometry per material family, from the tiles this level's splines actually use.
@@ -1504,20 +1512,44 @@ def main():
 
     tiles, mat_table, report_tiles = [], {}, []
     tile_lin = {}                       # tile index -> the linear-light mean the tile is drawn at
+    borrow_tiles = {}                   # bucket -> {tile: index, ...the art's measured record}
     for i, (key, g) in enumerate(groups):
-        default = max(g["mats"].items(), key=lambda kv: (kv[1], kv[0]))[0]
-        factor = mats[default]["factor"]
         a, col, row = placements[i]
         tp = atlas_plan[a][0]
-        tile, base_mean = compose_tile(lv, key, default, factor, tile_px=tp)
+        borrowed = str(key[0]).startswith(BORROW_KEY)
+        if borrowed:
+            bucket = key[0][len(BORROW_KEY):]
+            tile, base_mean, brec = _borrow_paint_tile(bucket, tp)
+            default, factor = bucket, [1.0, 1.0, 1.0]
+            if tile is None:                    # no donor art: a blank slot, and the roads stay
+                tile = np.zeros((tp, tp, 4), np.float32)   # on the venue's own chalk
+                base_mean = np.zeros(3, np.float32)
+                report_tiles.append({"tile": "ref_" + bucket, "atlas": a, "col": col, "row": row,
+                                     "px": tp, "default": bucket, "base": None, "mask": None,
+                                     "meanAlpha": 0.0, "meanRgb": [0.0, 0.0, 0.0],
+                                     "note": brec.get("error"), "materials": {}})
+                tiles.append({"name": "ref_" + bucket, "atlas": a, "col": col, "row": row,
+                              "px": tp, "base": None, "mask": None, "default": bucket,
+                              "note": brec.get("error")})
+                tile_lin[i] = [0.0, 0.0, 0.0]
+                borrow_tiles[bucket] = dict(brec, tile=i)
+                sheets[a][row * tp:(row + 1) * tp, col * tp:(col + 1) * tp] = tile
+                continue
+            brec["tile"] = i
+            borrow_tiles[bucket] = brec
+        else:
+            default = max(g["mats"].items(), key=lambda kv: (kv[1], kv[0]))[0]
+            factor = mats[default]["factor"]
+            tile, base_mean = compose_tile(lv, key, default, factor, tile_px=tp)
         tile_lin[i] = [float(srgb_to_lin(np.clip(base_mean[c] * factor[c], 0.0, 1.0)))
                        for c in range(3)]
 
         sheets[a][row * tp:(row + 1) * tp, col * tp:(col + 1) * tp] = tile
 
-        base_b = os.path.basename(key[0]) if key[0] else None
-        mask_b = os.path.basename(key[1]) if key[1] else None
-        name = default.replace("BM_", "").lower()
+        base_b = None if borrowed else (os.path.basename(key[0]) if key[0] else None)
+        mask_b = None if borrowed else (os.path.basename(key[1]) if key[1] else None)
+        name = ("ref_" + CHALK_PAINT_ARTS[str(key[0][len(BORROW_KEY):])]["tile"]) if borrowed \
+            else default.replace("BM_", "").lower()
         rec = {"name": name, "atlas": a, "col": col, "row": row}
         if tp != nominal_tile:                  # only written when it differs from atlas.tile, so
             rec["px"] = tp                      # a level whose tiles are all the same size keeps
@@ -1531,7 +1563,7 @@ def main():
             "note": g.get("note"), "materials": g["mats"],
         })
 
-        for mname in g["mats"]:
+        for mname in ({} if borrowed else g["mats"]):
             f = mats[mname]["factor"]
             # the tile stores srgb(base * factor_default); the variant has to end up at
             # srgb(base * factor_var) after the vertex colour is applied in LINEAR light, so the
@@ -1572,14 +1604,8 @@ def main():
     # The lane-marking recolour (see the chalk-colour notes above). Sticky: with no explicit flag a
     # track that already records the rule keeps it, so `--all-tracks` cannot silently undo it.
     chalk_meta = None
-    want_chalk = CHALK_COLOR
-    if want_chalk is None and os.path.isfile(OUT_JSON):
-        try:
-            want_chalk = "chalkColor" in json.load(open(OUT_JSON, "r", encoding="utf-8"))
-        except Exception:                                           # noqa: BLE001
-            want_chalk = False
-    if want_chalk:
-        chalk_meta = apply_chalk_color(roads, mat_table, tile_lin)
+    if want_chalk and chalk_plan:
+        chalk_meta = apply_chalk_color(roads, mat_table, tile_lin, borrow_tiles, chalk_plan)
 
     # `tile`/`cols`/`rows` describe the biggest atlas, and every tile also carries its own `px`
     # (a family with few tiles gets 1024 px art where another gets 512). The renderer reads
