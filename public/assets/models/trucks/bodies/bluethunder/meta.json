@@ -9,8 +9,8 @@
     ],
     "bodySource": "2008FordF150/BM_Body_2008FordF150.dae",
     "lengthM": 5.18,
-    "tris": 59987,
-    "bytes": 3332892,
+    "tris": 59993,
+    "bytes": 3312844,
     "note": "The 2008 Ford F-150 - Blue Thunder's body (172 284 triangles). The pack paints some 54 liveries onto this one shell (Blue Thunder 2014/2016/2017/2022, Madusa, Superman, Metal Mulisha, Monster Energy, Nitro Circus, the military ones); this is Blue Thunder 2014. New silhouette: the roster had no 2008 F-150."
   },
   "report": {
@@ -52,39 +52,55 @@
         "mode": "glass"
       }
     ],
-    "notes": [],
-    "meshes": 42,
-    "tris_raw": 172284,
+    "notes": [
+      "BM_Body_2008FordF150_GPanel_Bolts_R dropped: not body shell",
+      "BM_Body_2008FordF150_GPanel_Chassis_R dropped: not body shell",
+      "BM_Body_2008FordF150_GPanel_Mount_R dropped: not body shell",
+      "BM_Body_2008FordF150_GPanel_R dropped: not body shell",
+      "BM_Body_2008FordF150_GPanel_Bolts_L dropped: not body shell",
+      "BM_Body_2008FordF150_GPanel_Chassis_L dropped: not body shell",
+      "BM_Body_2008FordF150_GPanel_Mount_L dropped: not body shell",
+      "BM_Body_2008FordF150_GPanel_L dropped: not body shell",
+      "BM_Body_2008FordF150_BedCapPanel dropped: not body shell",
+      "BM_Body_2008FordF150_CapePanel_CabL dropped: not body shell",
+      "BM_Body_2008FordF150_CapePanel_CabR dropped: not body shell",
+      "BM_Body_2008FordF150_CapePanel_Hood dropped: not body shell",
+      "BM_Body_2008FordF150_CapePanel_L dropped: not body shell",
+      "BM_Body_2008FordF150_CapePanel_R dropped: not body shell"
+    ],
+    "uvRepaired": 0,
+    "meshes": 28,
+    "tris_raw": 162020,
     "size_raw": [
-      1.892,
-      5.5104,
-      1.478
+      1.8144,
+      5.4932,
+      1.4683
     ],
     "size_scaled": [
-      1.7785,
+      1.711,
       5.18,
-      1.3894
+      1.3846
     ],
-    "scale": 0.940042,
-    "tris": 59987,
+    "scale": 0.942991,
+    "tris": 59993,
     "shell_pairs": [
       {
         "mesh": "BM_Body_2008FordF150_WindshieldBasePanel",
         "outer": "BM_Body_2008FordF150",
         "inner": "BM_Fiberglass",
-        "area_m2": 0.28,
+        "area_m2": 0.281,
         "covered": 1.0,
-        "normal_dot": -0.999,
+        "normal_dot": -0.996,
         "outward": [
-          0.726,
-          0.274
+          0.729,
+          0.271
         ]
       },
       {
         "mesh": "BM_Body_2008FordF150_TailgatePanel",
         "outer": "BM_Body_2008FordF150",
         "inner": "BM_Fiberglass",
-        "area_m2": 0.948,
+        "area_m2": 0.954,
         "covered": 1.0,
         "normal_dot": -1.0,
         "outward": [
@@ -96,7 +112,7 @@
         "mesh": "BM_Body_2008FordF150_RoofPanel",
         "outer": "BM_Body_2008FordF150",
         "inner": "BM_Fiberglass",
-        "area_m2": 1.387,
+        "area_m2": 1.396,
         "covered": 1.0,
         "normal_dot": -1.0,
         "outward": [
@@ -108,11 +124,11 @@
         "mesh": "BM_Body_2008FordF150_HoodPanel",
         "outer": "BM_Body_2008FordF150",
         "inner": "BM_Fiberglass",
-        "area_m2": 3.253,
+        "area_m2": 3.273,
         "covered": 1.0,
         "normal_dot": -1.0,
         "outward": [
-          0.913,
+          0.914,
           0.086
         ]
       },
@@ -120,7 +136,7 @@
         "mesh": "BM_Body_2008FordF150_CabsidePanel_R",
         "outer": "BM_Body_2008FordF150",
         "inner": "BM_Fiberglass",
-        "area_m2": 1.735,
+        "area_m2": 1.746,
         "covered": 1.0,
         "normal_dot": -1.0,
         "outward": [
@@ -132,9 +148,9 @@
         "mesh": "BM_Body_2008FordF150_CabsidePanel_L",
         "outer": "BM_Body_2008FordF150",
         "inner": "BM_Fiberglass",
-        "area_m2": 1.735,
+        "area_m2": 1.746,
         "covered": 1.0,
-        "normal_dot": -1.0,
+        "normal_dot": -0.999,
         "outward": [
           0.938,
           0.062
@@ -144,24 +160,24 @@
         "mesh": "BM_Body_2008FordF150_BedsidePanel_R",
         "outer": "BM_Body_2008FordF150",
         "inner": "BM_Fiberglass",
-        "area_m2": 1.425,
+        "area_m2": 1.434,
         "covered": 1.0,
         "normal_dot": -1.0,
         "outward": [
-          0.985,
-          0.015
+          0.984,
+          0.016
         ]
       },
       {
         "mesh": "BM_Body_2008FordF150_BedsidePanel_L",
         "outer": "BM_Body_2008FordF150",
         "inner": "BM_Fiberglass",
-        "area_m2": 1.425,
+        "area_m2": 1.434,
         "covered": 1.0,
         "normal_dot": -1.0,
         "outward": [
-          0.985,
-          0.015
+          0.984,
+          0.016
         ]
       }
     ],
@@ -204,11 +220,18 @@
       }
     ],
     "glb": {
-      "tris": 59987,
-      "verts": 66953,
+      "tris": 59993,
+      "verts": 66447,
       "materials": [
         {
-          "name": "BM_Bolts",
+          "name": "BM_Lexan",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_lexanBlack",
           "alphaMode": "OPAQUE",
           "doubleSided": true,
           "hasBaseTex": false,
@@ -229,28 +252,14 @@
           "hasNormalTex": false
         },
         {
-          "name": "BM_Body_2008FordF150_Cape",
-          "alphaMode": "OPAQUE",
-          "doubleSided": true,
-          "hasBaseTex": false,
-          "hasNormalTex": false
-        },
-        {
-          "name": "BM_Lexan",
-          "alphaMode": "OPAQUE",
-          "doubleSided": true,
-          "hasBaseTex": false,
-          "hasNormalTex": false
-        },
-        {
-          "name": "BM_lexanBlack",
-          "alphaMode": "OPAQUE",
-          "doubleSided": true,
-          "hasBaseTex": false,
-          "hasNormalTex": false
-        },
-        {
           "name": "BM_BodyMountBolt",
+          "alphaMode": "OPAQUE",
+          "doubleSided": true,
+          "hasBaseTex": false,
+          "hasNormalTex": false
+        },
+        {
+          "name": "BM_Bolts",
           "alphaMode": "OPAQUE",
           "doubleSided": true,
           "hasBaseTex": false,
@@ -278,20 +287,20 @@
       ],
       "bbox": {
         "min": [
-          -0.8895,
-          0,
+          -0.8555,
+          -0.0,
           -2.5901
         ],
         "max": [
-          0.8895,
-          1.3893,
+          0.8555,
+          1.3845,
           2.5899
         ]
       },
-      "bytes": 3332892,
-      "binBytes": 3281148
+      "bytes": 3312844,
+      "binBytes": 3275276
     },
-    "bytes": 3332892,
+    "bytes": 3312844,
     "blend": [],
     "over_budget": {
       "bytes": false,

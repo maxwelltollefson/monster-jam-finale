@@ -721,6 +721,13 @@ FAMILIES = [
         # grey sheet - so the baked base livery is pinned to the pack's Bigfoot art instead: a
         # body GLB that ships blank reads in the garage as a broken truck.
         "skin": "2020FordRaptor/BM_skin_Bigfoot19_RS.color.dds",
+        # The DAE ships BOTH hoods. Bigfoot 19 (Racing Stripe).pc sets
+        # BM_Body_2020FordRaptor_HoodPanel = BM_Body_2020FordRaptor_HoodPanel (the stock
+        # hood). Snake Bite (Green).pc / Snake Bite (Red).pc are the configs that set
+        # that same slot to BM_Body_CustomSnake_HoodPanel — the fang hood (jbeam
+        # BM_Body_CustomSnake_HoodPanel.jbeam; DAE node of that name, eye material
+        # BM_Body_CustomSnake_Eye on the same mesh). Left in, Bigfoot wears the fangs.
+        "dropParts": ["BM_Body_CustomSnake"],
         "note": ("The 2020 Ford Raptor - Bigfoot 19 (the monster truck that started the whole "
                  "sport, on a modern Raptor shell). The pack paints it Bigfoot 19 RS, Gunkster, "
                  "RaceAce and four SnakeBite liveries; this is Bigfoot 19 RS. The body is a "
@@ -809,6 +816,20 @@ FAMILIES = [
         "skinMats": ["BM_Body_2008FordF150"],
         "label": "Blue Thunder",
         "skin": "2008FordF150/BM_skin_2008FordF150_BlueThunder2014.color.dds",
+        # The F-150 DAE bakes every optional part. Blue Thunder (2014).pc does not set
+        # BM_Body_2008FordF150_Superman2017_CapePanel (that slot is added by the Superman
+        # skin block and turned ON in Superman (2005/2013/2017).pc). The five cape meshes
+        # are BM_Body_2008FordF150_CapePanel_{Hood,CabL,CabR,L,R}. The same config sets
+        # GPanel_L and GPanel_R to "" — only Grinder (2009).pc and Grinder (2013).pc turn
+        # those on (panels, bolts, mounts, chassis). Ears/tongue/tail are not in this DAE.
+        # BedCapPanel is an untextured orphan in the same DAE (no jbeam flexbody; the
+        # BedAccessories slot is "" in Blue Thunder (2014).pc). Left in, it exports with
+        # no material and reads as a white slab over the bed.
+        "dropParts": [
+            "BM_Body_2008FordF150_CapePanel",
+            "BM_Body_2008FordF150_GPanel",
+            "BM_Body_2008FordF150_BedCapPanel",
+        ],
         "note": ("The 2008 Ford F-150 - Blue Thunder's body (172 284 triangles). The pack paints "
                  "some 54 liveries onto this one shell (Blue Thunder 2014/2016/2017/2022, Madusa, "
                  "Superman, Metal Mulisha, Monster Energy, Nitro Circus, the military ones); this "
