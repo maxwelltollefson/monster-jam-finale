@@ -70,7 +70,7 @@ import {
   HANG_UP_UP_Y, HANG_UP_SPEED, HANG_UP_SPIN, HANG_UP_HOLD,
   // ---- 2-WHEEL SKILLS (src/skills.ts + `scoreSkills` in src/judging.ts) ----
   SKILL_TIME, SKILL_ATTEMPTS, SKILL_MANEUVERS, maneuverName, scoreSkills, skillsRule, SK,
-  skillHudView, mountSkillHud, showSkillHud, setSkillHud,
+  skillHudView, mountSkillHud, showSkillHud, setSkillHud, noteVenueBest,
 } from './game';
 import { Ui, CHASSIS_TRAVEL_MAX_IN } from './ui';
 import { audio } from './audio';
@@ -5007,6 +5007,9 @@ vec3 mjFinite3( vec3 c ) {
     const total = j ? Number(j.total) : NaN;
     const scored = !!j && j.qualified === true && Number.isFinite(total);
     const score = scored ? Math.round(total * 10) / 10 : null;
+    if (p.kind === 'freestyle' && score != null) {
+      try { noteVenueBest(loadedTrackId(), score); } catch { /* the best is a courtesy, not the score */ }
+    }
     settleCareerRun({
       score,
       damage: careerRunDamage(p.damageBase),

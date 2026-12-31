@@ -80,6 +80,7 @@
  */
 import * as C from './career';
 import * as SY from './careerSync';
+import { venueBest } from './game';
 import type {
   BracketView, CalendarEvent, CareerTier, CompetitionKind, CompetitionResult, CompetitionRow,
   CompetitionView, EventSummary, Offer, Reveal, SeasonView, StandingRow, TitleRecord,
@@ -1519,8 +1520,14 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
     }).join('');
   }
 
+  function venueLine(trackId: string | null | undefined): string {
+    const best = trackId ? venueBest(trackId) : 0;
+    if (!(best > 0)) return '';
+    return `<div class="cNote">Venue best ${one(best)} — beat it.</div>`;
+  }
+
   /** The best score the player has to beat, from `beforeYou()`. */
-  function scoreToBeat(before: Reveal[]): string {
+  function scoreToBeat(before: Reveal[], trackId?: string | null): string {
     let best: Reveal | null = null;
     for (const r of before) {
       if (r.score == null) continue;
@@ -1528,14 +1535,14 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
     }
     if (!best) {
       return `<div class="cBeat"><span class="k">YOU RUN FIRST</span>
-        <span class="d">Nothing on the board — set the score to beat.</span></div>`;
+        <span class="d">Nothing on the board — set the score to beat.</span></div>${venueLine(trackId)}`;
     }
     return `
       <div class="cBeat">
         <span class="k">THE SCORE TO BEAT</span>
         <span class="n">${one(best.score)}</span>
         <span class="d">${esc(whoText(best.driver, best.truckName, false, ''))}</span>
-      </div>`;
+      </div>${venueLine(trackId)}`;
   }
 
   function compScreen(): ScreenOut {
@@ -1544,7 +1551,9 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
     const ev = safe(() => C.eventView(), null);
     const head = `
       <div class="cBig">DAY ${cv.day} · ${esc(KIND_LABEL[cv.kind])}</div>
-      <div class="cSub">${esc(ev?.name || '')}</div>`;
+      <div class="cSub">${esc(ev?.name || '')}</div>
+      ${cv.rival ? `<div class="cBanner">${esc(cv.rival)}</div>` : ''}
+      ${cv.theme ? `<div class="cNote">${esc(cv.theme)}</div>` : ''}`;
 
     if (cv.blocked) {
       return {
@@ -1607,7 +1616,7 @@ export function createCareerUi(hooks: CareerHooks): CareerUiApi & {
       ${head}
       <div class="cLabel">RUNNING ORDER — ${cv.runners.length} TRUCKS</div>
       <ol class="cOrder">${rows}</ol>
-      ${scoreToBeat(cv.before)}
+      ${scoreToBeat(cv.before, cv.track)}
       <div class="cHint">Your slot is highlighted. The trucks after you only run once your score is
         in — you wait for theirs.</div>
       ${banner ? `<div class="cBanner ${banner.kind === 'info' ? 'info' : ''}">${esc(banner.text)}</div>` : ''}`,

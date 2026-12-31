@@ -1498,6 +1498,10 @@ export interface CompetitionView {
   playerDns: string;
   /** How many of the trucks AFTER the player have already been revealed (for a mid-reveal resume). */
   revealed: number;
+  /** The driver the night is about — closest in the standings, or the one who already posted the number to beat. */
+  rival: string;
+  /** One line on what tonight's freestyle is asking for. Same competitions, same points. */
+  theme: string;
 }
 
 function competitionView(ev: ActiveEvent, comp: ActiveCompetition, blocked = false, reason = ''): CompetitionView {
@@ -1523,6 +1527,8 @@ function competitionView(ev: ActiveEvent, comp: ActiveCompetition, blocked = fal
     playerScore: comp.playerScore,
     playerDns: comp.playerDns,
     revealed: comp.revealed,
+    rival: rivalLine(ev, comp),
+    theme: nightTheme(ev),
   };
 }
 
@@ -1570,12 +1576,65 @@ export function beginCompetition(kind?: CompetitionKind): CompetitionView {
       order: [], runners: [], playerSlot: -1, before: [], afterCount: 0, bracket: null,
       track: null, blocked: true, reason: blocked,
       playerSubmitted: false, playerScore: null, playerDns: '', revealed: 0,
+      rival: '', theme: '',
     };
   }
   const comp = makeCompetition(ev, s, scheduled);
   ev.comp = comp;
   save();
   return competitionView(ev, comp);
+}
+
+const NIGHT_THEMES = [
+  'Tonight the judges want air.',
+  'Crush cars count for the crowd tonight.',
+  'Keep a beat — a hit, a breath, a hit, all the way to the flag.',
+  'Save it when it goes wrong. That is what they came to see.',
+  'Use the whole floor. A lap that stays in one corner is a short night.',
+];
+
+/** One line for the day, drawn from the event so it cannot change between competitions. */
+function nightTheme(ev: ActiveEvent): string {
+  const n = ((ev.day - 1) * 3 + (ev.index || 0)) % NIGHT_THEMES.length;
+  return NIGHT_THEMES[n];
+}
+
+/**
+ * The driver the night is about. Closest in the standings when anyone has points; otherwise
+ * the highest score already on the board. Empty on event 1 before anyone has run.
+ */
+function rivalLine(ev: ActiveEvent, comp: ActiveCompetition): string {
+  const s = S;
+  if (!s) return '';
+  const rows = standingsRows(s);
+  const me = rows.find((r) => r.isPlayer);
+  let rival = rows.find((r) => !r.isPlayer && r.points > 0);
+  if (me && me.points > 0) {
+    let best: StandingRow | null = null;
+    let gap = 1e9;
+    for (const r of rows) {
+      if (r.isPlayer) continue;
+      const d = Math.abs(r.points - me.points);
+      if (d < gap) { gap = d; best = r; }
+    }
+    rival = best;
+  }
+  if (rival && me) {
+    const d = rival.points - me.points;
+    const pts = d === 0 ? 'level with you' : d > 0 ? `${d} up` : `${-d} back`;
+    return `${rival.driver} is ${pts}.`;
+  }
+  if (comp.kind !== 'racing' && comp.playerSlot > 0) {
+    let best: { name: string; score: number } | null = null;
+    for (let i = 0; i < comp.playerSlot; i++) {
+      const id = comp.order[i];
+      const sc = comp.scores[id];
+      if (sc == null) continue;
+      if (!best || sc > best.score) best = { name: slotFor(id).driver, score: sc };
+    }
+    if (best) return `${best.name} already ran a ${best.score.toFixed(1)}.`;
+  }
+  return '';
 }
 
 /** Who runs BEFORE the player in the running competition (their scores are already known). */

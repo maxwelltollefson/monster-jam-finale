@@ -1200,7 +1200,7 @@ export class RunTracker {
 
 // ------------------------------------------------------------------ criteria ---
 
-export type CriterionKey = 'air' | 'variety' | 'difficulty' | 'track' | 'saves' | 'finish';
+export type CriterionKey = 'air' | 'variety' | 'difficulty' | 'track' | 'saves' | 'finish' | 'rhythm';
 
 export const CRITERIA: { key: CriterionKey; label: string; blurb: string }[] = [
   { key: 'air',        label: 'Air',          blurb: 'height, hang time and length of the jumps' },
@@ -1209,6 +1209,7 @@ export const CRITERIA: { key: CriterionKey; label: string; blurb: string }[] = [
   { key: 'track',      label: 'Use of Track', blurb: 'every quadrant, every obstacle, speed carried' },
   { key: 'saves',      label: 'Saves',        blurb: 'catching it when it went wrong' },
   { key: 'finish',     label: 'Finish',       blurb: 'the last ten seconds and the full clock' },
+  { key: 'rhythm',     label: 'Rhythm',       blurb: 'a hit on a beat, not a pile of tricks and a wait' },
 ];
 
 export interface JudgeProfile {
@@ -1250,8 +1251,8 @@ export const JUDGES: JudgeProfile[] = [
     persona: 'THE PURIST',
     blurb: 'harsh on sloppy time, wants hard tricks',
     strict: 0.965,
-    weights: { air: 2.3, variety: 1.5, difficulty: 2.6, track: 1.0, saves: 1.1, finish: 1.5 },
-    taste: { air: 0.98, variety: 1.0, difficulty: 1.06, track: 0.98, saves: 1.0, finish: 0.96 },
+    weights: { air: 2.2, variety: 1.3, difficulty: 2.5, track: 1.0, saves: 1.0, finish: 1.3, rhythm: 0.7 },
+    taste: { air: 0.98, variety: 1.0, difficulty: 1.06, track: 0.98, saves: 1.0, finish: 0.96, rhythm: 0.96 },
     slop: 1.25,
   },
   {
@@ -1259,8 +1260,8 @@ export const JUDGES: JudgeProfile[] = [
     persona: 'THE BALANCED',
     blurb: 'straight down the guidelines',
     strict: 1.0,
-    weights: { air: 2.1, variety: 1.7, difficulty: 2.1, track: 1.2, saves: 1.0, finish: 1.9 },
-    taste: { air: 1.0, variety: 1.0, difficulty: 1.0, track: 1.0, saves: 1.0, finish: 1.0 },
+    weights: { air: 2.0, variety: 1.5, difficulty: 1.9, track: 1.1, saves: 0.9, finish: 1.6, rhythm: 1.0 },
+    taste: { air: 1.0, variety: 1.0, difficulty: 1.0, track: 1.0, saves: 1.0, finish: 1.0, rhythm: 1.0 },
     slop: 1.0,
   },
   {
@@ -1268,8 +1269,8 @@ export const JUDGES: JudgeProfile[] = [
     persona: 'THE SHOWMAN',
     blurb: 'scores the crowd, loves the finish',
     strict: 1.03,
-    weights: { air: 1.8, variety: 1.9, difficulty: 1.5, track: 1.3, saves: 1.3, finish: 2.2 },
-    taste: { air: 1.05, variety: 1.04, difficulty: 0.96, track: 1.02, saves: 1.04, finish: 1.08 },
+    weights: { air: 1.6, variety: 1.6, difficulty: 1.3, track: 1.2, saves: 1.1, finish: 1.8, rhythm: 1.4 },
+    taste: { air: 1.05, variety: 1.04, difficulty: 0.96, track: 1.02, saves: 1.04, finish: 1.08, rhythm: 1.08 },
     slop: 0.8,
   },
 ];
@@ -1280,8 +1281,8 @@ const FAN_CARD: JudgeProfile = {
   persona: 'THE FANS',
   blurb: 'the crowd vote',
   strict: 1.04,
-  weights: { air: 2.3, variety: 1.6, difficulty: 1.7, track: 1.1, saves: 1.2, finish: 2.1 },
-  taste: { air: 1.03, variety: 0.98, difficulty: 0.97, track: 0.99, saves: 1.02, finish: 1.06 },
+  weights: { air: 2.0, variety: 1.4, difficulty: 1.5, track: 1.0, saves: 1.0, finish: 1.7, rhythm: 1.4 },
+  taste: { air: 1.03, variety: 0.98, difficulty: 0.97, track: 0.99, saves: 1.02, finish: 1.06, rhythm: 1.06 },
   slop: 0.85,
 };
 
@@ -1405,6 +1406,13 @@ export function scoreCriteria(s: RunStats, eventTime = EVENT_TIME): {
   const deadFrac = clamp01(s.deadTime / clock);
   const clean = clamp01(1 - 0.35 * deadFrac - 0.05 * clamp01(s.flipTime / 8) - (s.endUpright ? 0 : 0.08));
 
+  // ---- RHYTHM: a hit on a beat, not a pile of tricks and a wait ----
+  // Measured off the move log only (no new per-step state). A freestyle that lands a trick
+  // every few seconds all the way to the flag scores; one that dumps everything in 20 s and
+  // parks, or one long hold, does not. Gaps outside 2.5..9 s of the driver's own median are
+  // off the beat. Needs 8 scoring moves before it can read as a run.
+  const rh = scoreRhythm(moves, s.clockUsed);
+
   const pct = (v: number) => `${Math.round(v * 100)}%`;
   const detail: Record<CriterionKey, string> = {
     air: `best air ${s.maxRise.toFixed(1)} m · ${s.maxAir.toFixed(1)} s hang · ${s.airTotal.toFixed(1)} s total · ${airMoves} air moves → ${pct(air)}`,
@@ -1413,9 +1421,56 @@ export function scoreCriteria(s: RunStats, eventTime = EVENT_TIME): {
     track: `${quads}/4 quadrants · ${cells}/9 floor cells · ${kinds}/5 obstacle types · ${Math.round(s.distance)} m · ${meanAirSpeed.toFixed(0)} mph in the air → ${pct(track)}`,
     saves: `${s.saves} save${s.saves === 1 ? '' : 's'} (${s.bigSaves} past 90 deg) · ${s.twoWheelTime.toFixed(1)} s on two tyres · ${meanHitSpeed.toFixed(0)} mph through the obstacles → ${pct(saves)}`,
     finish: `${Math.round(s.finishPts)} pts in the last ${FINISH_WINDOW} s · ${s.clockUsed.toFixed(0)} s of ${eventTime} used · ${s.endUpright ? 'upright at the flag' : 'ended off its wheels'} → ${pct(finish)}`,
+    rhythm: rh.line,
   };
 
-  return { raw: { air, variety, difficulty, track, saves, finish }, clean, detail };
+  return { raw: { air, variety, difficulty, track, saves, finish, rhythm: rh.score }, clean, detail };
+}
+
+/**
+ * Rhythm of a freestyle, from the move log alone.
+ *
+ * A real freestyle has a beat: a hit, a breath, a hit, all the way to the flag. The driver's
+ * own median gap is the beat (so a slower, cleaner run is not punished for being slower). A
+ * gap inside 2.5..9 s of that median is on the beat. The run also has to FILL the clock —
+ * eight hits in the first 15 seconds and then nothing is not a rhythm, it is a burst.
+ *
+ * Below 8 scoring moves the criterion is 0. One long hold cannot manufacture a beat.
+ */
+export function scoreRhythm(
+  moves: MoveRecord[],
+  clockUsed: number,
+): { score: number; onBeat: number; gaps: number; median: number; coverage: number; line: string } {
+  const times = moves.map((m) => m.t).filter((t) => t >= 0 && t <= clockUsed + 0.05).sort((a, b) => a - b);
+  const uniq: number[] = [];
+  for (const t of times) {
+    if (!uniq.length || t - uniq[uniq.length - 1] > 0.35) uniq.push(t);
+  }
+  const n = uniq.length;
+  if (n < 8 || clockUsed < 20) {
+    return {
+      score: 0, onBeat: 0, gaps: Math.max(0, n - 1), median: 0, coverage: 0,
+      line: `${n} hit${n === 1 ? '' : 's'} — not enough of a run to have a beat → 0%`,
+    };
+  }
+  const gaps: number[] = [];
+  for (let i = 1; i < n; i++) gaps.push(uniq[i] - uniq[i - 1]);
+  const sorted = gaps.slice().sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  const median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  const beat = Math.min(9, Math.max(2.5, median));
+  let on = 0;
+  for (const g of gaps) {
+    const ratio = g / beat;
+    if (ratio >= 0.45 && ratio <= 1.8) on++;
+  }
+  const onFrac = on / gaps.length;
+  const span = uniq[n - 1] - uniq[0];
+  const coverage = clamp01(span / Math.max(30, clockUsed * 0.72));
+  const fill = clamp01(n / 16);
+  const score = clamp01(0.62 * onFrac + 0.28 * coverage + 0.10 * fill);
+  const line = `beat ${beat.toFixed(1)} s · ${on}/${gaps.length} gaps on it · hits across ${span.toFixed(0)} s of ${clockUsed.toFixed(0)} → ${Math.round(score * 100)}%`;
+  return { score, onBeat: on, gaps: gaps.length, median: beat, coverage, line };
 }
 
 // --------------------------------------------------------------- judge cards ---
@@ -1509,9 +1564,12 @@ function buildCard(
     track: 0.6 + 0.4 * cleanF,
     saves: 0.7 + 0.3 * cleanF,
     finish: cleanF,
+    rhythm: 0.85 + 0.15 * cleanF,
   };
 
-  let tenths: Record<CriterionKey, number> = { air: 0, variety: 0, difficulty: 0, track: 0, saves: 0, finish: 0 };
+  let tenths: Record<CriterionKey, number> = {
+    air: 0, variety: 0, difficulty: 0, track: 0, saves: 0, finish: 0, rhythm: 0,
+  };
   let sumT = 0;
   for (const c of CRITERIA) {
     const v = clamp01(raw[c.key] * apply[c.key]) * profile.weights[c.key] * profile.strict * profile.taste[c.key] * mood;

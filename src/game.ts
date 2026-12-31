@@ -652,4 +652,28 @@ export function saveLeaderboard(entry: LeaderEntry) {
   } catch { /* private mode */ }
 }
 
+const VENUE_BEST_KEY = 'mj-venue-best-v1';
+
+/** Best freestyle this device has posted at a track. Career and free play both write it. */
+export function venueBest(trackId: string): number {
+  try {
+    const raw = localStorage.getItem(VENUE_BEST_KEY);
+    if (!raw || !trackId) return 0;
+    const n = Number((JSON.parse(raw) as Record<string, number>)[trackId]);
+    return Number.isFinite(n) ? n : 0;
+  } catch { return 0; }
+}
+
+export function noteVenueBest(trackId: string, total: number): void {
+  if (!trackId || !(total > 0)) return;
+  try {
+    const raw = localStorage.getItem(VENUE_BEST_KEY);
+    const map = raw ? JSON.parse(raw) as Record<string, number> : {};
+    if (total > (Number(map[trackId]) || 0)) {
+      map[trackId] = Math.round(total * 10) / 10;
+      localStorage.setItem(VENUE_BEST_KEY, JSON.stringify(map));
+    }
+  } catch { /* private mode */ }
+}
+
 export const EVENT = { EVENT_TIME, QUALIFY_TIME };
