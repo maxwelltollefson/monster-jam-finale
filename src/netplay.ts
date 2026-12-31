@@ -45,6 +45,13 @@ import {
   peerShellState, peerShellDebrisState, shellSummary, shellDebrisState,
 } from './shellDamage';
 import { liveCrush } from './crush';
+import {
+  LOBBY_CAP, LOBBY_MAX, LobbyModel, randomSeed, shuffleSeeded, seedFromText,
+  type MemberV, type ScoreRowV,
+} from './lobby';
+// the pure lobby helpers are re-exported so a headless check (and `__NET`) can reach them without
+// a second import path; src/lobby.ts owns them
+export { LOBBY_CAP, LOBBY_MAX, shuffleSeeded, mulberry32, seedFromText } from './lobby';
 
 // ------------------------------------------------------------------ code + consts ---
 
@@ -834,6 +841,27 @@ export interface RaceRoundV {
   guestTime: number | null;
 }
 
+/** One member of the room, as the lobby shows it. */
+export interface LobbyMemberV {
+  id: string; name: string; truckId: string; ready: boolean; seat: number;
+  overflow: boolean; you: boolean; host: boolean; runner: boolean; score: number;
+}
+
+/**
+ * THE N-PLAYER ROOM as the UI and `__NET.view()` see it. `isLobby` is the gate the whole feature
+ * hangs on: FALSE for every 2-device match (today's behaviour, untouched), TRUE from three seats.
+ */
+export interface LobbyViewV {
+  cap: number; max: number; seats: number; full: boolean; isLobby: boolean;
+  members: LobbyMemberV[];
+  queue: string[]; runnerId: string; runnerName: string;
+  scores: ScoreRowV[];
+  seed: number; order: string[]; bracket: any;
+  heat: any; heatResult: any;
+  spectating: boolean;
+  over: boolean;
+}
+
 export interface NetView {
   open: boolean;
   state: NetState;
@@ -870,7 +898,12 @@ export interface NetView {
   } | null;
   fs: { host: FsResultV | null; guest: FsResultV | null; winner: RoundWinner | null } | null;
   raceRound: RaceRoundV | null;
-  raceOver: { winner: RoundWinner; wins: { host: number; guest: number } } | null;
+  raceOver: { winner: RoundWinner; wins: { host: number; guest: number }; champ?: string; champName?: string } | null;
+  /** THE N-PLAYER ROOM (additive): roster, freestyle queue, /30 leaderboard, race bracket. */
+  lobby: LobbyViewV;
+  /** The race HEAT in flight in an N-member room (null in a 2-device race). */
+  heat: { i: number; a: string; b: string; laneA: 0 | 1; ta: number | null | undefined; tb: number | null | undefined; } | null;
+  heatResult: { round: number; a: string; b: string; ta: number | null; tb: number | null; aw: string } | null;
 }
 
 /** What the net layer needs from the game (implemented in main.ts). */
@@ -941,6 +974,37 @@ export class NetSession {
   rttMs = 0;
   open = false;                 // lobby overlay visible (UI owns the actual element)
 
+  // ---- THE N-PLAYER ROOM (additive — PROTO_VER stays 3, the roster/protocol lives in src/lobby.ts) --
+  /** Host-authoritative roster + freestyle queue + /30 leaderboard + race bracket. */
+  lobby = new LobbyModel();
+  /**
+   * Member id of the freestyle RUNNER in an N-member room ('' = a 2-device match, where the runner
+   * is whichever ROLE the turn names — exactly as before). Every "am I the one driving?" test goes
+   * through `amRunner()`, so the pairwise rule is untouched when this is ''.
+   */
+  runnerId = '';
+  /**
+   * Member id whose POSES this device accepts ('' = the pairwise rule: the other ROLE). ONE pose
+   * stream is drawn at a time — the runner's while watching, the opponent's in a race heat — so a
+   * 4-member room costs the same single ghost a 2-member room does.
+   */
+  poseFromId = '';
+  /** The race HEAT in flight in an N-member room (null in a 2-device race). */
+  heat: { i: number; a: string; b: string; laneA: 0 | 1 } | null = null;
+  /** The two racers' finish times for the heat (undefined = not reported yet, null = DNF). */
+  heatTime: { a: number | null | undefined; b: number | null | undefined } = { a: undefined, b: undefined };
+  /** The heat's decided result (what the round card shows). */
+  heatResult: { round: number; a: string; b: string; ta: number | null; tb: number | null; aw: string } | null = null;
+  /** True once the host's roster contains this device (a guest's knock is over). */
+  inRoster = false;
+  /** performance.now() of the last message from the room's HOST device (dead-room detection). */
+  hostSeenAt = 0;
+  /** Counters for `__NET.stats()` / the headless checks. */
+  lobbyJoinSent = 0; lobbyRosterSent = 0; lobbyRosterRecv = 0; lobbyTurnSent = 0; lobbyHeatSent = 0;
+  private rosterAt = 0;
+  /** Members that have already left (so a `lobby/leave` followed by its `bye` is ONE event). */
+  private goneIds: string[] = [];
+
   // ---- protocol version + the two trucks (PROTO_VER 2) ----
   /** My own truck id (the garage pick): streamed with every handshake so the ghost wears it. */
   localTruckId = '';
@@ -1008,7 +1072,7 @@ export class NetSession {
   round = 0;
   wins = { host: 0, guest: 0 };
   raceRound: RaceRoundV | null = null;
-  raceOver: { winner: RoundWinner; wins: { host: number; guest: number } } | null = null;
+  raceOver: { winner: RoundWinner; wins: { host: number; guest: number }; champ?: string; champName?: string } | null = null;
   startAtLocal = 0;
   myFinish: number | null | undefined = undefined;      // undefined = not reported yet
   peerFinish: number | null | undefined = undefined;
@@ -1086,6 +1150,8 @@ export class NetSession {
     this.openLink();
     this.state = 'hosting';
     this.beaconAt = 0;
+    // THE ROOM'S FIRST MEMBER IS THE HOST: seat 0, always ready, never pruned (close() emptied it)
+    this.lobby.addMember(this.myId, this.myName, this.localTruckId, performance.now());
     // the room outlives this document: a reload mid-match (or a track switch) resumes it
     saveSession({ role: 'host', code: this.code, mode: this.mode, id: this.myId });
     this.changed();
@@ -1122,8 +1188,10 @@ export class NetSession {
     // still open, then stop that link 0.5 s later.
     const link = this.link;
     if (this.state !== 'closed' && link) {
+      // `lobby/leave` is the roster half of the bye: an N-member room's host drops this member and
+      // plays on, where a 2-device peer's `bye` ends the match (an older build ignores both)
       for (let i = 0; i < 3; i++) {
-        const text = JSON.stringify({ f: this.myId, q: ++this.seq, t: 'bye', name: this.myName });
+        const text = JSON.stringify({ f: this.myId, q: ++this.seq, t: i === 0 ? 'lobby/leave' : 'bye', name: this.myName });
         if (i === 0) link.publish(text);
         else setTimeout(() => { try { link.publish(text); } catch { /* gone */ } }, 170 * i);
       }
@@ -1154,10 +1222,23 @@ export class NetSession {
     this.ghostHide();
     this.phase = 'lobby';
     this.turn = null;
+    // the MATCH is gone, the ROOM is not: the roster (and the /30 leaderboard) survive a match
+    // ending — a queue that finishes, a bracket that ends or a peer that left mid-run all come
+    // back to the same people in the same lobby
+    this.runnerId = ''; this.poseFromId = '';
+    this.heat = null; this.heatTime = { a: undefined, b: undefined }; this.heatResult = null;
+    pairedLane = null;
     for (let k = 0; k < 4; k++) this.peerCnt[k] = -1;
   }
   private close(silent = false): void {
     pairedRole = null;                    // no role, no lane: racing.ts falls back to lane 0
+    pairedLane = null;
+    // a NEW transport session is a new ROOM: the roster, the queue, the board and the bracket all
+    // start empty (teardownMatch() — a match ending — keeps the people, see there)
+    this.lobby.reset();
+    this.runnerId = ''; this.poseFromId = '';
+    this.heat = null; this.heatTime = { a: undefined, b: undefined }; this.heatResult = null;
+    this.inRoster = false; this.hostSeenAt = 0; this.rosterAt = 0;
     if (this.phase !== 'lobby' || this.turn !== null) this.teardownMatch();
     for (const tm of this.timers) clearTimeout(tm);
     this.timers = [];
@@ -1306,8 +1387,23 @@ export class NetSession {
     if (this.seenOrder.length > 400) { this.seen.delete(this.seenOrder.shift() as string); }
     this.got++;
     const nowP = performance.now();
-    this.peerLastSeen = nowP;
+    // a message from a HOST-prefixed device is the room's host (only a host has an `h` id): the
+    // guest's dead-room test watches this, not the single peer's lastSeen
+    if (env.f[0] === 'h') this.hostSeenAt = nowP;
+    // THE HOST'S ROSTER: any message from a member refreshes it (hb is every 400 ms), and a
+    // handshake message carries its name + truck id, so a garage pick shows up in the lobby at once
+    const hsMsg = HANDSHAKE_TYPES.indexOf(env.t) >= 0;
+    const isMember = this.role === 'host' && this.lobby.has(env.f);
     let dirty = false;
+    if (isMember) {
+      const m0 = this.lobby.get(env.f) as MemberV;
+      const n0 = m0.name, t0 = m0.truckId;
+      this.lobby.touch(env.f, nowP, hsMsg ? String(env.name || '') : '', hsMsg ? String(env.tid || '') : '');
+      if (m0.name !== n0 || m0.truckId !== t0) { dirty = true; this.publishRoster(true); }
+    }
+    // the paired peer's own clock — the 2-device match's dead-peer timer reads THIS, so a second
+    // member's heartbeat must not keep a dead peer alive
+    if (!isMember || env.f === this.peerId) this.peerLastSeen = nowP;
     if (this.peerLost) { this.peerLost = false; this.hint(`reconnected`); dirty = true; }
     // pose + heartbeat arrive ~18 times a second and change nothing the lobby shows: re-rendering
     // the overlay (and building a whole NetView) for them was ~20 wasted view() allocations a second
@@ -1318,7 +1414,7 @@ export class NetSession {
     // host re-hosted on the same code, or a new guest turned up after the old one left): the old
     // pair is dead, so drop it and let the handshake pick up the new device. Before this the guest
     // kept its stale host id and ignored the new host for ever — the room looked occupied and dead.
-    if (this.peerId && env.f !== this.peerId && nowP - this.peerIdSeenAt > 1200) {
+    if (this.peerId && env.f !== this.peerId && nowP - this.peerIdSeenAt > 1200 && !this.lobby.has(env.f)) {
       this.peerId = '';
       this.peerName = '';
       this.peerLost = false;
@@ -1328,8 +1424,12 @@ export class NetSession {
       dirty = true;
     }
     else if (this.peerId && env.f === this.peerId) this.peerIdSeenAt = nowP;
-    // protocol version + the peer's truck id ride on every handshake message (PROTO_VER 2)
-    if (HANDSHAKE_TYPES.indexOf(env.t) >= 0) this.notePeer(env, role);
+    // protocol version + the peer's truck id ride on every handshake message (PROTO_VER 2).
+    // In an N-member room only the PAIRED peer speaks for the version and for the ghost's body:
+    // every other member's truck id belongs in the ROSTER (the ghost wears the RUNNER's truck).
+    if (hsMsg) {
+      if (!this.peerId || env.f === this.peerId) this.notePeer(env, role);
+    }
     switch (env.t) {
       case 'host':    this.onHostBeacon(env, role); break;
       case 'join':    this.onJoin(env, role); break;
@@ -1340,7 +1440,17 @@ export class NetSession {
       case 'hb':      break;
       case 'ping':    this.send({ t: 'pong', t0: env.t0, t1: Date.now() }); break;
       case 'pong':    this.onPong(env); break;
-      case 'bye':     this.onBye(role); break;
+      case 'bye':     this.onBye(role, env.f); break;
+      // ---- THE N-PLAYER ROOM (additive: an older build hits `default: break` and plays the
+      //      2-device match it always played; PROTO_VER stays 3) ----
+      case 'lobby/join':   this.onLobbyJoin(env); break;
+      case 'lobby/roster': this.onLobbyRoster(env); break;
+      case 'lobby/ready':  this.onLobbyReady(env); break;
+      case 'lobby/leave':  this.onLobbyLeave(env, role); break;
+      case 'lobby/turn':   this.onLobbyTurn(env, role); break;
+      case 'lobby/score':  this.onLobbyScore(env, role); break;
+      case 'lobby/seed':   this.onLobbySeed(env, role); break;
+      case 'lobby/heat':   this.onLobbyHeat(env, role); break;
       case 'pose':    this.onPose(env); break;
       case 'fs/score': this.onScore(env); break;
       case 'fs/ev':   this.onMove(env); break;
@@ -1371,36 +1481,63 @@ export class NetSession {
     this.joinsSeen++;
   }
 
+  /**
+   * SEAT A DEVICE IN THE ROOM (host). Returns false when the room is past LOBBY_MAX, which is now
+   * the ONLY thing `busy` means: a second device asking for the code used to be refused outright
+   * (that WAS the two-player cap), and it is now seated — up to LOBBY_CAP seats, then as a
+   * spectator. Idempotent: a member that knocks again only refreshes its lastSeen / name / truck.
+   */
+  private seatMember(env: Envelope, name: string, truckId: string, now: number): boolean {
+    const gi = this.goneIds.indexOf(env.f);
+    if (gi >= 0) this.goneIds.splice(gi, 1);          // it came back: forget the old bye
+    const had = this.lobby.get(env.f);
+    if (had) {
+      const n0 = had.name, t0 = had.truckId;
+      this.lobby.touch(env.f, now, name, truckId);
+      if (had.name !== n0 || had.truckId !== t0) this.publishRoster(true);
+      return true;
+    }
+    const added = this.lobby.addMember(env.f, name, truckId, now);
+    if (!added) return false;
+    this.h.toast?.(`${added.name} joined${added.overflow ? ` · spectating (${LOBBY_CAP} seats taken)` : ''}`, 'info');
+    this.publishRoster(true);
+    return true;
+  }
+
   private onJoin(env: Envelope, role: NetRole): void {
     if (this.role !== 'host' || role !== 'guest') return;
     this.joinsSeen++;
-    if (this.peerId && this.peerId !== env.f && !this.peerLost
-      && performance.now() - this.peerLastSeen < PEER_TIMEOUT_MS) {
-      // a second device trying the same code: tell it the room is taken — but only while the guest
-      // we already have is really there. A guest that RELOADS comes back with a new id within a
-      // second or two, and refusing it locked it out of its own room for good while the host sat
-      // on the dead one.
-      this.send({ t: 'busy' }, 1);
+    const nowJ = performance.now();
+    const nm = String(env.name || 'BROTHER').slice(0, 14).toUpperCase();
+    const tid = String(env.tid || '').trim().toLowerCase().slice(0, 32);
+    // the ROOM'S CAP lives in the roster now (`busy` = past LOBBY_MAX, seats + spectators)
+    if (!this.seatMember(env, nm, tid, nowJ)) {
+      this.send({ t: 'busy', full: 1, cap: LOBBY_CAP }, 1);
       return;
     }
-    // a `join` from the peer we are ALREADY paired with means it restarted (a reload): the match
-    // it was in is gone, so void it here too instead of racing against a ghost that cannot answer
-    const reHandshake = this.state === 'paired' && this.peerId === env.f && this.phase !== 'lobby';
-    const freshPeer = this.state !== 'paired' || this.peerId !== env.f || reHandshake;
-    this.peerId = env.f;
-    this.peerIdSeenAt = performance.now();
-    this.peerName = String(env.name || 'BROTHER').slice(0, 14).toUpperCase();
-    if (freshPeer && this.phase !== 'lobby') {
+    // THE PAIRED PEER is the FIRST seated guest. Every pairwise flow (a 2-device match, the
+    // rematch handshake, an older build that only knows `join`) still runs through it, untouched.
+    const first = !this.peerId || this.peerId === env.f || !this.lobby.has(this.peerId);
+    if (first) {
+      // a `join` from the peer we are ALREADY paired with means it restarted (a reload): the match
+      // it was in is gone, so void it here too instead of racing against a ghost that cannot answer
+      const reHandshake = this.state === 'paired' && this.peerId === env.f && this.phase !== 'lobby';
+      const freshPeer = this.state !== 'paired' || this.peerId !== env.f || reHandshake;
+      this.peerId = env.f;
+      this.peerIdSeenAt = nowJ;
+      this.peerName = nm;
+      if (freshPeer && this.phase !== 'lobby') {
       // a room that is mid-match (or showing a result card from the last one) starts clean:
       // the new peer has never seen this match, so the host voids it and says so
-      this.teardownMatch();
-      this.send({ t: 'reset', reason: 'new peer' }, 2);
-      this.hint(reHandshake ? `${this.peerName} reconnected — the match was reset` : '');
-    }
-    if (this.state !== 'paired') {
-      this.state = 'paired';
-      this.peerLost = false;
-      this.h.toast?.(`${this.peerName} joined`, 'info');
+        this.teardownMatch();
+        this.send({ t: 'reset', reason: 'new peer' }, 2);
+        this.hint(reHandshake ? `${this.peerName} reconnected — the match was reset` : '');
+      }
+      if (this.state !== 'paired') {
+        this.state = 'paired';
+        this.peerLost = false;
+        this.h.toast?.(`${this.peerName} joined`, 'info');
+      }
     }
     this.sendWelcome();
     this.changed();
@@ -1481,8 +1618,21 @@ export class NetSession {
     this.hint(reason);
     this.changed();
   }
-  private onBye(role: NetRole): void {
+  private onBye(role: NetRole, id = ''): void {
     if (role === this.role) return;
+    // a member that ALREADY left with `lobby/leave` (the same leave publishes both, 170 ms apart):
+    // nothing more to do — without this the trailing bye tore down a match that had just lost one
+    // of four drivers
+    if (id && this.goneIds.indexOf(id) >= 0) return;
+    // IN AN N-MEMBER ROOM a bye is ONE member gone, not the room: it leaves the roster and the
+    // others play on (a 2-device room keeps the behaviour it always had — the peer is gone)
+    if (this.role === 'host' && id && (this.lobby.isLobby() || this.lobby.has(id))) {
+      const nm = this.memberName(id);
+      if (this.lobby.has(id)) { this.lobby.remove(id); this.noteGone(id); this.afterMemberGone(id); }
+      this.hint(`${nm} left the room`);
+      this.changed();
+      return;
+    }
     this.peerLost = true;
     this.peerName = this.peerName || 'PEER';
     this.abandon(`${this.peerName} left the match`);
@@ -1500,6 +1650,451 @@ export class NetSession {
   private joinHinted = false;
   /** Consecutive `busy` answers for this room (see onBusy). */
   private busyN = 0;
+
+  // ============================================================ THE N-PLAYER ROOM ===
+  //
+  // Everything below is ADDITIVE: a 2-device room (roster of two, or a peer that never sent a
+  // `lobby/*` message at all) takes exactly the code paths it took before, and an OLDER build
+  // breaks on the unknown message TYPES in onText's `default:` — `PROTO_VER` stays 3.
+  //
+  //   lobby/join    guest -> room    "seat me" (repeated every beacon until it is in a roster)
+  //   lobby/roster  host -> all      the WHOLE roster on any change + a 1.5 s slow tick
+  //   lobby/ready   member -> host   READY to be scheduled (the host is always ready)
+  //   lobby/leave   member -> host   leave the room (the roster shrinks, no orphan ghost)
+  //   lobby/turn    host -> all      the FREESTYLE queue: who runs now, and the rest of the queue
+  //   lobby/score   host -> all      the /30 leaderboard for the session, best first
+  //   lobby/seed    host -> all      racing: the random seed, the pool and the shuffled order
+  //   lobby/heat    host -> all      racing: which two drivers race, on which lane, and the GO time
+  //
+  // HOST-AUTHORITATIVE: only the host mutates the roster, the queue, the board or the bracket.
+  // Every other device replaces its copy from those messages, so two devices can never disagree.
+
+  /** Is this device driving? The runner's id in an N-room, the ROLE in a 2-device match. */
+  private amRunner(): boolean {
+    return this.runnerId ? this.runnerId === this.myId : this.turn === this.role;
+  }
+  /** Public for the controller's run-end guard (main.ts's hook). */
+  isLocalRunner(): boolean { return this.amRunner(); }
+
+  memberName(id: string): string {
+    const m = this.lobby.get(id);
+    return m ? m.name : (id ? id.slice(0, 6).toUpperCase() : 'PEER');
+  }
+  private runnerName(): string {
+    if (!this.runnerId) return '';
+    const m = this.lobby.get(this.runnerId);
+    return m ? m.name : '';
+  }
+  /** Am I one of the two drivers in the race heat in flight? */
+  private heatRacer(): boolean {
+    const h = this.heat;
+    return !!h && (this.myId === h.a || this.myId === h.b);
+  }
+  /** Am I WATCHING a race heat (the 3rd and 4th member of a 4-player room)? */
+  heatWatch(): boolean { return !!this.heat && !this.heatRacer(); }
+
+  /** HOST: publish the whole roster (on any change, and every 1.5 s so a dropped one heals). */
+  private publishRoster(force = false): void {
+    if (this.role !== 'host' || this.state === 'closed') return;
+    const now = performance.now();
+    if (!force && now - this.rosterAt < 1500) return;
+    this.rosterAt = now;
+    this.lobbyRosterSent++;
+    this.send({
+      t: 'lobby/roster',
+      m: this.lobby.wireMembers(),
+      cap: LOBBY_CAP, max: LOBBY_MAX,
+      qu: this.lobby.queue.slice(), rn: this.lobby.runner,
+    });
+  }
+
+  /** HOST: a guest knocking for a seat (its `join` beacon may be lost; this one is cheaper). */
+  private onLobbyJoin(env: Envelope): void {
+    if (this.role !== 'host') return;
+    const now = performance.now();
+    const nm = String(env.name || 'DRIVER').slice(0, 14).toUpperCase();
+    const tid = String(env.tid || '').trim().toLowerCase().slice(0, 32);
+    if (!this.seatMember(env, nm, tid, now)) { this.send({ t: 'busy', full: 1, cap: LOBBY_CAP }, 1); return; }
+    // the FIRST seated device is the PAIRED peer, and a room with a guest in it is PAIRED (a
+    // guest that only ever knocks with `lobby/join` must still be able to start a match)
+    if (!this.peerId || !this.lobby.has(this.peerId)) {
+      this.peerId = env.f;
+      this.peerIdSeenAt = now;
+      this.peerName = this.memberName(env.f);
+    }
+    if (this.state !== 'paired') {
+      this.state = 'paired';
+      this.peerLost = false;
+      this.sendWelcome();
+    }
+    this.changed();
+  }
+
+  /** GUEST: the host's roster is the truth — replace ours with it. */
+  private onLobbyRoster(env: Envelope): void {
+    if (this.role === 'host') return;             // the host owns the roster
+    if (env.f[0] !== 'h') return;                 // only the room's host speaks for it
+    const now = performance.now();
+    this.lobbyRosterRecv++;
+    this.lobby.fromWire(env.m, now);
+    if (Array.isArray(env.qu)) this.lobby.queue = env.qu.map((x: any) => String(x));
+    this.lobby.runner = String(env.rn || '');
+    if (this.lobby.has(this.myId)) {
+      if (!this.inRoster) { this.inRoster = true; this.hint(''); }
+      if (this.state !== 'paired') { this.state = 'paired'; this.peerLost = false; }
+    }
+    const hid = this.lobby.hostId();
+    if (hid && !this.peerId) { this.peerId = hid; this.peerIdSeenAt = now; this.peerName = this.memberName(hid); }
+    this.changed();
+  }
+
+  private onLobbyReady(env: Envelope): void {
+    if (this.role !== 'host') return;
+    if (!this.lobby.has(env.f)) return;
+    if (this.lobby.setReady(env.f, !!env.rd)) this.publishRoster(true);
+  }
+
+  private onLobbyLeave(env: Envelope, _role: NetRole): void {
+    if (this.role !== 'host') return;
+    const id = env.f;
+    const nm = this.memberName(id);
+    if (!this.lobby.remove(id)) { if (this.lobby.isLobby()) this.noteGone(id); return; }
+    this.noteGone(id);
+    this.afterMemberGone(id);
+    this.hint(`${nm} left the room`);
+    this.publishRoster(true);
+    this.changed();
+  }
+
+  /** Remember an id that has left, so its trailing `bye` is not read as a second departure. */
+  private noteGone(id: string): void {
+    if (!id || this.goneIds.indexOf(id) >= 0) return;
+    this.goneIds.push(id);
+    if (this.goneIds.length > 12) this.goneIds.shift();
+  }
+
+  /**
+   * HOST: one member is gone (a `bye`, a `lobby/leave`, or it went silent past the heartbeat).
+   * The room carries on: the roster shrinks, the paired peer moves to another seated member, a run
+   * or a heat it was in the middle of is VOIDED (a DNF for a racer — never an orphan ghost: the
+   * ghost is hidden by teardownMatch()/endWatch()).
+   */
+  private afterMemberGone(id: string): void {
+    const now = performance.now();
+    if (this.peerId === id) {
+      const next = this.lobby.seated().find((m) => m.id !== this.myId);
+      this.peerId = next ? next.id : '';
+      this.peerName = next ? next.name : '';
+      this.peerIdSeenAt = now;
+      this.peerLastSeen = now;
+    }
+    if (this.runnerId === id && (this.phase === 'fs-run' || this.phase === 'fs-watch' || this.phase === 'fs-done')) {
+      // THE RUNNER LEFT: the run is void — the host goes back to the lobby with the queue intact
+      this.teardownMatch();
+      this.lobby.runner = '';
+      this.lobby.queue = this.lobby.queue.filter((q) => q !== id);
+      this.open = true;
+      this.publishRoster(true);
+      this.publishScores();
+      return;
+    }
+    if (this.heat && (this.heat.a === id || this.heat.b === id)) {
+      // A RACER LEFT MID-HEAT: it is a DNF and the heat is decided on the other driver's time
+      if (this.heat.a === id) this.heatTime.a = null; else this.heatTime.b = null;
+      this.decideHeatIfHost();
+      return;
+    }
+    this.publishRoster(true);
+  }
+
+  /** HOST: drop the members that have gone quiet (a closed tab, a lost phone, a plane). */
+  private pruneLobby(now: number): void {
+    if (this.role !== 'host') return;
+    const gone = this.lobby.prune(now, PEER_TIMEOUT_MS);
+    if (!gone.length) return;
+    for (const id of gone) { this.noteGone(id); this.afterMemberGone(id); }
+    this.publishRoster(true);
+    this.changed();
+  }
+
+  /** Point the pose filter AND the ghost's body at the runner (once per turn, never per packet). */
+  private syncRunnerPose(): void {
+    if (!this.runnerId) { this.poseFromId = ''; return; }
+    this.poseFromId = this.runnerId;
+    const m = this.lobby.get(this.runnerId);
+    // THE GHOST WEARS THE RUNNER'S TRUCK: the same one-shot body swap a 2-device match uses
+    // (race.applyGhostBody through the ghostBody hook) — the roster is where the id comes from
+    if (m && m.truckId) this.setPeerTruck(m.truckId);
+  }
+
+  /** GUEST: the host handed the freestyle queue on (or ended it). */
+  private onLobbyTurn(env: Envelope, role: NetRole): void {
+    if (role !== 'host' || this.role === 'host') return;
+    const r = Math.round(Number(env.r) || 0);
+    const rid = String(env.rid || '');
+    if (Array.isArray(env.qu)) this.lobby.queue = env.qu.map((x: any) => String(x));
+    this.lobby.runner = rid;
+    this.lobbyTurnSent++;
+    if (env.done) {
+      // THE QUEUE IS FINISHED: the leaderboard is the result card
+      this.runnerId = ''; this.turn = null;
+      if (this.phase === 'fs-watch') this.endWatch();
+      this.phase = 'fs-done';
+      this.open = true;
+      this.changed();
+      return;
+    }
+    if (r > 0) this.fsRound = Math.max(this.fsRound, r);
+    this.resetMatch();
+    this.runnerId = rid;
+    this.turn = rid[0] === 'h' ? 'host' : 'guest';
+    this.phase = 'fs-run';
+    this.turnStartLocal = performance.now();
+    if (this.amRunner()) this.armLocalRun();
+    else this.beginWatching();
+    this.changed();
+  }
+
+  private onLobbyScore(env: Envelope, role: NetRole): void {
+    if (role !== 'host' || this.role === 'host') return;
+    this.lobby.fromWireScores(env.rows);
+    this.changed();
+  }
+
+  /** GUEST: the race seeding. The bracket is REBUILT from (pool, seed), never trusted off the wire. */
+  private onLobbySeed(env: Envelope, role: NetRole): void {
+    if (role !== 'host' || this.role === 'host') return;
+    const seed = Number(env.seed) >>> 0;
+    const pool = Array.isArray(env.ids) ? env.ids.map((x: any) => String(x)) : [];
+    const order = Array.isArray(env.order) ? env.order.map((x: any) => String(x)) : [];
+    // the shuffle is a pure function of the pool and the seed (src/lobby.ts), so a client can
+    // CHECK the seeding instead of believing it — same seed, same bracket, on every device
+    const want = shuffleSeeded(pool, seed);
+    const ok = want.length === order.length && want.every((v, i) => v === order[i]);
+    this.lobby.installBracket(ok ? order : want, seed);
+    this.changed();
+  }
+
+  /** GUEST: the host announced a race HEAT (two drivers, a lane each, and the GO wall clock). */
+  private onLobbyHeat(env: Envelope, role: NetRole): void {
+    if (role !== 'host' || this.role === 'host') return;
+    const a = String(env.a || ''), b = String(env.b || '');
+    if (!a || !b) return;
+    const laneA = Number(env.laneA) === 1 ? 1 : 0;
+    this.resetMatchKeepMode();
+    this.heat = { i: Number(env.i) | 0, a, b, laneA };
+    this.heatTime = { a: undefined, b: undefined };
+    this.heatResult = null;
+    this.round = Math.max(1, Math.round(Number(env.hn) || 1));
+    this.lobby.heatI = this.heat.i;
+    this.raceRound = null; this.raceOver = null;
+    this.myFinish = undefined; this.peerFinish = undefined;
+    this.poses.clear();
+    this.resetGhostWheels();
+    this.resetPeerAudio();
+    this.phase = 'race';
+    this.open = false;
+    const hostMs = Number(env.startAt) || (Date.now() + RACE_LEAD_MS);
+    const local = this.hostToLocal(hostMs);
+    this.startAtLocal = performance.now() + (local - Date.now());
+    this.enterHeat();
+    this.changed();
+  }
+
+  /**
+   * Put THIS device into the heat: the two racers start their own heat on the lane the host gave
+   * them (lane 0 is the player's grid slot, lane 1 the one the AI starts from — netRaceLane() now
+   * honours the assignment, so two GUESTS can be paired); everybody else WATCHES the first
+   * racer's ghost from the side of the arena.
+   */
+  private enterHeat(): void {
+    const h = this.heat;
+    if (!h) return;
+    if (this.heatRacer()) {
+      const mineA = this.myId === h.a;
+      pairedLane = (mineA ? h.laneA : (1 - h.laneA)) as 0 | 1;
+      this.poseFromId = mineA ? h.b : h.a;
+      const other = this.lobby.get(this.poseFromId);
+      if (other && other.truckId) this.setPeerTruck(other.truckId);
+      this.h.localRaceRound(this.round, this.startAtLocal, this.memberName(this.poseFromId));
+    } else {
+      // A WATCHER: no heat of its own — its truck is parked and it follows the FIRST racer's
+      // ghost, at that truck's real pose on its own lane (the ghost is NOT lane-projected here)
+      pairedLane = 0;
+      this.poseFromId = h.a;
+      const ga = this.lobby.get(h.a);
+      if (ga && ga.truckId) this.setPeerTruck(ga.truckId);
+      this.h.watchBegin(this.memberName(h.a));
+      // the overlay STAYS UP for a heat watcher: there is no /30 watch strip in a race, so this
+      // slim card ("HEAT n — A vs B — you are watching" + LEAVE) is the only thing on screen
+      this.open = true;
+    }
+  }
+
+  /** HOST: start the freestyle QUEUE (the ready seated members, host first, then seat order). */
+  private startLobbyFreestyle(): void {
+    const q = this.lobby.buildQueue();
+    this.lobby.queue = q.slice();
+    const rid = q[0] || this.myId;
+    this.lobby.runner = rid;
+    this.runnerId = rid;
+    this.fsRound++;
+    this.phase = 'fs-run';
+    this.turn = rid[0] === 'h' ? 'host' : 'guest';
+    this.turnStartLocal = performance.now();
+    this.lobbyTurnSent++;
+    this.send({ t: 'lobby/turn', rid, r: this.fsRound, qu: q.slice() }, 3);
+    if (this.amRunner()) this.armLocalRun();
+    else this.beginWatching();
+    this.changed();
+  }
+
+  /** HOST: the run is over — the board takes the score and the queue moves on by itself. */
+  private lobbyAfterRun(): void {
+    if (this.role !== 'host') return;
+    this.runnerId = '';
+    this.turn = null;
+    const next = this.lobby.shiftRunner();
+    if (next) {
+      this.resetMatch();
+      this.runnerId = next;
+      this.lobby.runner = next;
+      this.fsRound++;
+      this.phase = 'fs-run';
+      this.turn = next[0] === 'h' ? 'host' : 'guest';
+      this.turnStartLocal = performance.now();
+      this.lobbyTurnSent++;
+      this.send({ t: 'lobby/turn', rid: next, r: this.fsRound, qu: this.lobby.queue.slice() }, 3);
+      if (this.amRunner()) this.armLocalRun();
+      else this.beginWatching();
+    } else {
+      // THE QUEUE IS DONE: the /30 leaderboard is the result card
+      this.phase = 'fs-done';
+      this.turn = null;
+      this.open = true;
+      this.send({ t: 'lobby/turn', rid: '', done: 1, r: this.fsRound }, 2);
+    }
+    this.changed();
+  }
+
+  private publishScores(): void {
+    if (this.role !== 'host') return;
+    this.send({ t: 'lobby/score', rows: this.lobby.wireScores() }, 2);
+  }
+
+  /** HOST: seed a BRACKET (a 4-player race is two 2-lane heats, then a final). */
+  private startLobbyBracket(): void {
+    const ids = this.lobby.buildQueue();
+    if (ids.length < 2) { this.hint('two ready drivers are needed to seed a bracket'); this.changed(); return; }
+    const seed = randomSeed();
+    this.lobby.seedBracket(ids, seed);
+    this.send({ t: 'lobby/seed', seed, ids: ids.slice(), order: this.lobby.order.slice() }, 3);
+    this.startLobbyHeat();
+  }
+
+  /** HOST: run the bracket's next heat, or crown the champion when there is none left. */
+  private startLobbyHeat(): void {
+    const h = this.lobby.currentHeat();
+    if (!h || this.lobby.over) { this.lobbyRaceOver(); return; }
+    const hn = this.lobby.nextHeatNo();
+    this.resetMatchKeepMode();
+    this.heat = { i: h.i, a: h.a, b: h.b, laneA: h.laneA };
+    this.heatTime = { a: undefined, b: undefined };
+    this.heatResult = null;
+    this.round = hn;
+    this.raceRound = null; this.raceOver = null;
+    this.myFinish = undefined; this.peerFinish = undefined;
+    this.poses.clear();
+    this.resetGhostWheels();
+    this.resetPeerAudio();
+    this.phase = 'race';
+    this.open = false;
+    const startAt = Date.now() + RACE_LEAD_MS;
+    this.startAtLocal = performance.now() + RACE_LEAD_MS;
+    this.lobbyHeatSent++;
+    heatLabelText = h.round <= 1 ? `SEMIFINAL ${h.i + 1} · HEAT ${hn}` : `FINAL · HEAT ${hn}`;
+    this.send({ t: 'lobby/heat', i: h.i, rnd: h.round, hn, a: h.a, b: h.b, laneA: h.laneA, startAt }, 3);
+    this.enterHeat();
+    this.changed();
+  }
+
+  /** HOST: both racers have reported (or went quiet) — decide the heat. A dead heat is replayed. */
+  private decideHeatIfHost(): void {
+    if (this.role !== 'host' || !this.heat || this.phase !== 'race') return;
+    const ta = this.heatTime.a, tb = this.heatTime.b;
+    if (ta === undefined || tb === undefined) {
+      // one has not reported: the same 22 s grace window a 2-device round uses, then a DNF
+      if (!this.graceTimer) {
+        this.graceTimer = setTimeout(() => {
+          this.graceTimer = null;
+          if (this.heatTime.a === undefined) this.heatTime.a = null;
+          if (this.heatTime.b === undefined) this.heatTime.b = null;
+          this.decideHeatIfHost();
+          this.changed();
+        }, 22000);
+      }
+      return;
+    }
+    if (this.graceTimer) { clearTimeout(this.graceTimer); this.graceTimer = null; }
+    const h = this.heat;
+    let win = '';
+    if (ta !== null && tb !== null) win = ta === tb ? '' : (ta < tb ? h.a : h.b);   // a TIE is replayed
+    else if (ta !== null) win = h.a;
+    else if (tb !== null) win = h.b;
+    const rec = {
+      round: this.round, a: h.a, b: h.b, ta, tb, aw: win,
+      winner: (win ? (win[0] === 'h' ? 'host' : 'guest') : 'draw') as RoundWinner,
+    };
+    this.heatResult = { round: this.round, a: h.a, b: h.b, ta, tb, aw: win };
+    this.phase = 'race-round';
+    this.open = true;
+    this.lobby.recordHeat(win, ta, tb);
+    try { this.h.localRaceStop(); } catch { /* cosmetic */ }
+    this.send({ t: 'rc/result', ...rec }, 3);
+    this.changed();
+  }
+
+  /** HOST: the bracket is decided — crown the champion and show the bracket. */
+  private lobbyRaceOver(): void {
+    const champ = this.lobby.champ();
+    const wins = { host: 0, guest: 0 };
+    if (champ) { if (champ[0] === 'h') wins.host = 1; else wins.guest = 1; }
+    this.raceOver = {
+      winner: champ ? ((champ[0] === 'h' ? 'host' : 'guest') as RoundWinner) : 'draw',
+      wins, champ, champName: this.memberName(champ),
+    };
+    this.phase = 'race-over';
+    this.open = true;
+    try { this.h.localRaceStop(); } catch { /* cosmetic */ }
+    this.send({ t: 'rc/over', winner: this.raceOver.winner, wins, champ }, 3);
+    this.changed();
+  }
+
+  /** The lobby's state, for the UI and for `__NET.view()` / `__NET.stats()`. */
+  lobbyView(): LobbyViewV {
+    const host = this.lobby.hostId();
+    const members: LobbyMemberV[] = this.lobby.members.map((m) => ({
+      id: m.id, name: m.name, truckId: m.truckId, ready: m.ready, seat: m.seat,
+      overflow: m.overflow, you: m.id === this.myId, host: m.id === host,
+      runner: m.id === this.runnerId, score: this.lobby.scoreOf(m.id),
+    }));
+    const me = this.lobby.get(this.myId);
+    return {
+      cap: LOBBY_CAP, max: LOBBY_MAX, seats: this.lobby.seatsUsed(), full: this.lobby.isFull(),
+      isLobby: this.lobby.isLobby(),
+      members,
+      queue: this.lobby.queue.slice(),
+      runnerId: this.runnerId || this.lobby.runner,
+      runnerName: this.runnerName(),
+      scores: this.lobby.scores.map((s) => ({ ...s })),
+      seed: this.lobby.seed, order: this.lobby.order.slice(),
+      bracket: this.lobby.wireBracket(),
+      heat: this.heat ? { ...this.heat, ta: this.heatTime.a, tb: this.heatTime.b } : null,
+      heatResult: this.heatResult ? { ...this.heatResult } : null,
+      spectating: !!me && me.overflow,
+      over: this.lobby.over,
+    };
+  }
 
   // ---------------------------------------------------------------- clock sync ---
 
@@ -1556,6 +2151,15 @@ export class NetSession {
         // keep the host's view of us fresh (and recover from a lost ack)
         this.send({ t: 'ack', name: this.myName, ...this.hs() });
       }
+      // ---- THE N-PLAYER ROOM, per beacon ----
+      // a guest knocks for a seat until the host's roster contains it (an unknown message TYPE to
+      // an older host, which simply never answers — the 2-device match still works)
+      if (this.role === 'guest' && !this.inRoster) {
+        this.lobbyJoinSent++;
+        this.send({ t: 'lobby/join', name: this.myName, ...this.hs() });
+      }
+      // the host republishes the roster on change and, here, whenever 1.5 s have gone by
+      if (this.role === 'host' && this.lobby.members.length > 1) this.publishRoster(false);
     }
 
     // ---- a code nobody is hosting: say so instead of "looking for MJ-XXXX…" for ever ----
@@ -1570,7 +2174,15 @@ export class NetSession {
     if (now >= this.hbAt) {
       this.hbAt = now + HB_MS;
       this.send({ t: 'hb', ...this.hs() });
-      if (this.peerLastSeen && now - this.peerLastSeen > PEER_TIMEOUT_MS && !this.peerLost) {
+      if (this.lobby.isLobby()) {
+        // AN N-MEMBER ROOM: silence is per MEMBER. The host prunes the silent ones and voids only
+        // what they were in the middle of; a guest watches the HOST (the room is gone without it).
+        if (this.role === 'host') this.pruneLobby(now);
+        else if (this.hostSeenAt && now - this.hostSeenAt > PEER_TIMEOUT_MS && !this.peerLost) {
+          this.peerLost = true;
+          this.abandon('the host disconnected');
+        }
+      } else if (this.peerLastSeen && now - this.peerLastSeen > PEER_TIMEOUT_MS && !this.peerLost) {
         this.peerLost = true;
         this.abandon(`${this.peerName || 'PEER'} disconnected`);
       }
@@ -1600,7 +2212,7 @@ export class NetSession {
     // lost or reordered, this device would sit in fs-run with the PREVIOUS run's clock and no way
     // to drive — the "the clock will not reset so the other player cannot run" report. Arming is
     // cheap and per round, so check a few times a second and re-arm if the round was not armed.
-    if (this.phase === 'fs-run' && this.turn === this.role && !this.peerLost
+    if (this.phase === 'fs-run' && this.amRunner() && !this.peerLost
       && this.runArmedRound !== this.fsRound && this.runDoneRound !== this.fsRound
       && now - this.fsArmCheckAt >= 250) {
       this.fsArmCheckAt = now;
@@ -1614,13 +2226,16 @@ export class NetSession {
   /** Am I the runner (freestyle) / a racer right now — i.e. should I stream my pose? */
   private amDriving(): boolean {
     if (this.peerLost) return false;
-    if (this.phase === 'fs-run') return this.turn === this.role;
-    if (this.phase === 'race') return true;
+    if (this.phase === 'fs-run') return this.amRunner();
+    // A RACE HEAT: only the two drivers stream. In a 2-device race `heat` is null (both drive);
+    // in an N-member bracket the two watching members stream NOTHING, so a 4-member room sends
+    // the same ONE pose stream a 2-member room does.
+    if (this.phase === 'race') return this.heat ? this.heatRacer() : true;
     return false;
   }
 
   private amRunningFreestyle(): boolean {
-    if (this.phase !== 'fs-run' || this.turn !== this.role || this.peerLost) return false;
+    if (this.phase !== 'fs-run' || !this.amRunner() || this.peerLost) return false;
     return this.h.liveRun().phase === 'running';
   }
 
@@ -1723,8 +2338,12 @@ export class NetSession {
     const p = env.p;
     if (!Array.isArray(p) || p.length < 7) return;
     if (this.phase !== 'fs-watch' && this.phase !== 'race' && this.phase !== 'race-round') return;
-    // the pose belongs to whoever is driving: in freestyle that is the OTHER role, in a race the peer
-    if (this.phase === 'fs-watch' && (env.f[0] === 'h' ? 'host' : 'guest') === this.role) return;
+    // WHO MAY POSE US: in an N-member room exactly ONE member — the runner while watching, the
+    // opponent in a heat, the first racer for a watcher (poseFromId). A 2-device match leaves
+    // poseFromId empty and keeps the rule it always had: the pose belongs to the other ROLE.
+    if (this.poseFromId) {
+      if (env.f !== this.poseFromId) return;
+    } else if (this.phase === 'fs-watch' && (env.f[0] === 'h' ? 'host' : 'guest') === this.role) return;
     if (this.phase === 'fs-watch' && !this.fsRoundOk(env)) return;   // a pose from the run before: drop it
     this.posesIn++;
     const now = performance.now();
@@ -1782,6 +2401,7 @@ export class NetSession {
 
   private onScore(env: Envelope): void {
     if (this.phase !== 'fs-watch') return;
+    if (this.poseFromId && env.f !== this.poseFromId) return;   // only the runner I am watching
     if (!this.fsRoundOk(env)) return;         // the previous run's score: drop it (never re-write the clock)
     this.watch.total = Number(env.sc) || 0;
     this.watch.qualified = !!env.q;
@@ -1790,6 +2410,7 @@ export class NetSession {
 
   private onMove(env: Envelope): void {
     if (this.phase !== 'fs-watch') return;
+    if (this.poseFromId && env.f !== this.poseFromId) return;   // only the runner I am watching
     if (!this.fsRoundOk(env)) return;
     const n = String(env.n || '').slice(0, 28);
     const p = Number(env.p) || 0;
@@ -1843,7 +2464,9 @@ export class NetSession {
     const ok = this.poses.sample(now, this.poses.delay, out);
     if (!ok) return false;
     let gx = out.x, gz = out.z;
-    if (this.phase !== 'fs-watch') {
+    // a 2-device race projects the peer onto the OTHER LANE; a member WATCHING a heat does not
+    // project at all (there is no heat of its own, and the racer is drawn where it really is)
+    if (this.phase !== 'fs-watch' && !this.heatWatch()) {
       const mapped = this.h.ghostMap(gx, gz);
       if (mapped) { gx = mapped.x; gz = mapped.z; }
     }
@@ -2007,6 +2630,19 @@ export class NetSession {
 
   // ---------------------------------------------------------------- mode / start ---
 
+  /**
+   * READY: put this device in (or out of) the freestyle queue and the race seeding. The HOST is
+   * always ready; a guest's READY is a request the host records in the roster and re-publishes.
+   */
+  setReady(on: boolean): void {
+    if (this.role === 'host') return;
+    if (this.state === 'closed') return;
+    this.send({ t: 'lobby/ready', rd: on ? 1 : 0 }, 2);
+    const m = this.lobby.get(this.myId);
+    if (m) { m.ready = !!on; }        // an optimistic local echo; the roster corrects it
+    this.changed();
+  }
+
   /** HOST: choose the mode (and re-announce it so the guest switches with us). */
   setMode(mode: NetMode): void {
     if (this.role !== 'host') return;
@@ -2034,8 +2670,18 @@ export class NetSession {
       this.fsRound++;
       this.phase = 'fs-run';
       this.turn = 'host';
+      if (this.lobby.isLobby()) {
+        // THE N-PLAYER QUEUE replaces the "host runs, then the guest runs" turn swap — the host
+        // publishes `lobby/turn` instead of `fs/begin` (2-device matches never reach this line)
+        this.startLobbyFreestyle();
+        return true;
+      }
       this.send({ t: 'fs/begin', turn: 'host', mode: wireMode(this.mode), sk: skillFlag(this.mode), r: this.fsRound }, 3);
       this.armLocalRun();
+    } else if (this.lobby.isLobby()) {
+      // RACING WITH N PLAYERS: a BRACKET of 2-lane heats (a 2-device race keeps best-of-3)
+      this.startLobbyBracket();
+      return true;
     } else {
       this.startRaceRound(1);
     }
@@ -2113,20 +2759,26 @@ export class NetSession {
     if (m) this.mode = m;
     this.resetMatch();
     this.phase = 'fs-run';
+    // `rid` (N-player rooms, additive): the member id of the runner. Without it this is the
+    // 2-device rule — whoever the `turn` names runs.
+    this.runnerId = String(env.rid || '');
     this.turn = env.turn === 'guest' ? 'guest' : 'host';
     this.turnStartLocal = performance.now();
-    if (this.turn === this.role) this.armLocalRun();   // I run first: zero the clock and drive
+    if (this.amRunner()) this.armLocalRun();   // I run first: zero the clock and drive
     else this.beginWatching();          // the host runs first: the guest watches
     this.changed();
   }
 
   private beginWatching(): void {
-    if (this.turn === this.role) return;
+    if (this.amRunner()) return;
     this.phase = 'fs-watch';
     this.poses.clear();
     this.resetGhostWheels();
     this.resetPeerAudio();
-    this.watch.peer = this.peerName || 'PEER';
+    // IN AN N-MEMBER ROOM the name on the watch strip is the RUNNER's, and the one pose stream we
+    // take is theirs (and their truck is what the ghost is dressed as) — see syncRunnerPose()
+    this.syncRunnerPose();
+    this.watch.peer = this.runnerName() || this.peerName || 'PEER';
     this.watch.total = 0; this.watch.qualified = false; this.watch.clock = 0; this.watch.speedMph = 0;
     this.watch.moves = [];
     this.watch.clockMax = this.turnSec();     // 60 s for the skills section, 2:00 freestyle
@@ -2181,7 +2833,7 @@ export class NetSession {
 
   /** The local run finished (main.ts calls this from its run-end hook). */
   onLocalRunEnd(result: FsRunEndV): boolean {
-    if (this.phase !== 'fs-run' || this.turn !== this.role) return false;
+    if (this.phase !== 'fs-run' || !this.amRunner()) return false;
     const rec: FsResultV = { ...result, clockOk: true };
     this.storeResult(this.role as NetRole, rec);
     this.runDoneRound = this.fsRound;       // this round's run is over: the safety net must not re-arm it
@@ -2192,6 +2844,26 @@ export class NetSession {
       this.turn = null;
       this.phase = 'fs-done';
       this.open = true;
+      this.changed();
+      return true;
+    }
+    // THE N-PLAYER QUEUE: the card goes on the host's /30 board and the queue advances by itself
+    // when the host sees it (`lobby/turn` for the next runner, or `done` when the queue is out).
+    // A 2-device match has `lobby.isLobby` false and takes the turn swap below, exactly as before.
+    if (this.lobby.isLobby()) {
+      if (this.role === 'host') {
+        this.lobby.addScore({
+          id: this.myId, name: this.myName, truckId: this.localTruckId,
+          total: rec.total, qualified: rec.qualified, reason: rec.reason,
+          clockUsed: rec.clockUsed, round: this.fsRound,
+        });
+        this.publishScores();
+        this.lobbyAfterRun();
+      } else {
+        // a guest runner: the host's `lobby/turn` (or `done`) is what moves the room on
+        this.runnerId = '';
+        this.turn = null;
+      }
       this.changed();
       return true;
     }
@@ -2219,8 +2891,9 @@ export class NetSession {
     if (!this.fsRoundOk(env)) return;                  // a leftover from the previous run: drop it
     if (!adopted && (this.phase === 'fs-done' || (this.fsHost && this.fsGuest))) return;   // the match is decided
     const next: NetRole = env.turn === 'guest' ? 'guest' : 'host';
+    this.runnerId = String(env.rid || '');
     this.turn = next;
-    if (next === this.role) {
+    if (this.amRunner()) {
       // my turn: stop watching, run — and ARM the run for THIS round, so the clock is zeroed on
       // every rematch (the old one-way `turnStartedByMe` latch is what left the second player
       // staring at the previous run's clock after a rematch)
@@ -2272,6 +2945,19 @@ export class NetSession {
     const wall = (performance.now() - this.turnStartLocal) / 1000 - 3.0;
     rec.clockOk = rec.clockUsed <= Math.max(1.5, wall + 2.0);
     this.storeResult(role, rec);
+    // THE N-PLAYER BOARD (host): a member's card lands here — record the /30 and hand the queue on
+    if (this.role === 'host' && this.lobby.isLobby()) {
+      const m = this.lobby.get(env.f);
+      this.lobby.addScore({
+        id: env.f, name: m ? m.name : rec.driver, truckId: m ? m.truckId : '',
+        total: rec.total, qualified: rec.qualified, reason: rec.reason,
+        clockUsed: rec.clockUsed, round: this.fsRound,
+      });
+      this.publishScores();
+      this.lobbyAfterRun();
+      this.changed();
+      return;
+    }
     this.maybeFinishFs();
     this.changed();
   }
@@ -2281,6 +2967,7 @@ export class NetSession {
   }
 
   private maybeFinishFs(): void {
+    if (this.lobby.isLobby()) return;      // an N-member room ends a round on the QUEUE, not on 2 cards
     if (!this.fsHost || !this.fsGuest) return;
     this.fsWinner = this.fsHost.total === this.fsGuest.total ? 'draw'
       : this.fsHost.total > this.fsGuest.total ? 'host' : 'guest';
@@ -2469,6 +3156,7 @@ export class NetSession {
   // ---------------------------------------------------------------- race ---
 
   private startRaceRound(round: number): void {
+    heatLabelText = '';                 // a 2-device duel: racing.ts's own "ROUND n · BEST OF 3"
     this.round = round;
     this.raceRound = null;
     this.myFinish = undefined;
@@ -2523,7 +3211,13 @@ export class NetSession {
     if (this.myFinish !== undefined) return;
     this.myFinish = time;
     this.send({ t: 'rc/finish', round: this.round, time }, 3);
-    this.decideRoundIfHost();
+    // AN N-MEMBER HEAT: the host may not be one of the two drivers, so the times are kept per
+    // DRIVER (a/b) rather than "mine" and "the peer's"
+    if (this.heat) {
+      if (this.myId === this.heat.a) this.heatTime.a = time;
+      else if (this.myId === this.heat.b) this.heatTime.b = time;
+    }
+    if (this.heat) this.decideHeatIfHost(); else this.decideRoundIfHost();
     this.changed();
   }
 
@@ -2532,7 +3226,13 @@ export class NetSession {
     if (Math.round(Number(env.round) || 0) !== this.round) return;
     this.peerFinish = env.time === null || env.time === undefined ? null : Number(env.time);
     try { this.h.peerRaceTime?.(this.peerFinish as number | null); } catch { /* cosmetic */ }
-    if (this.role === 'host') this.decideRoundIfHost();
+    if (this.heat) {
+      // attribute by SENDER: in a bracket the two racers may both be guests
+      const t = env.time === null || env.time === undefined ? null : Number(env.time);
+      if (env.f === this.heat.a) this.heatTime.a = t;
+      else if (env.f === this.heat.b) this.heatTime.b = t;
+    }
+    if (this.role === 'host') { if (this.heat) this.decideHeatIfHost(); else this.decideRoundIfHost(); }
   }
 
   private decideRoundIfHost(): void {
@@ -2567,6 +3267,23 @@ export class NetSession {
 
   private onRaceResult(env: Envelope, role: NetRole): void {
     if (role !== 'host' || this.role !== 'guest') return;
+    // AN N-MEMBER HEAT's result (`aw` = the winner's member id, '' for a dead heat): the bracket
+    // is rebuilt from the same data the host recorded, so both devices show the same tree
+    if (env.aw !== undefined && Array.isArray([env.a, env.b])) {
+      const ta = env.ta === null || env.ta === undefined ? null : Number(env.ta);
+      const tb = env.tb === null || env.tb === undefined ? null : Number(env.tb);
+      const aw = String(env.aw || '');
+      this.heatResult = {
+        round: Math.round(Number(env.round) || this.round),
+        a: String(env.a || ''), b: String(env.b || ''), ta, tb, aw,
+      };
+      this.lobby.recordHeat(aw, ta, tb);
+      this.phase = 'race-round';
+      this.open = true;
+      try { this.h.localRaceStop(); } catch { /* cosmetic */ }
+      this.changed();
+      return;
+    }
     const rec: RaceRoundV = {
       round: Math.round(Number(env.round) || this.round),
       winner: (env.winner === 'host' || env.winner === 'guest') ? env.winner : 'draw',
@@ -2610,6 +3327,8 @@ export class NetSession {
   /** Host: run the next round (called by the round-result card's NEXT ROUND button). */
   nextRound(): boolean {
     if (this.role !== 'host' || this.phase !== 'race-round' || this.raceOver) return false;
+    // AN N-MEMBER BRACKET: the next heat of this round, the next round, or the champion
+    if (this.heat && this.lobby.isLobby()) { this.startLobbyHeat(); return true; }
     const w = this.raceRound;
     // a draw replays the same round number
     const next = w && w.winner === 'draw' ? this.round : this.round + 1;
@@ -2673,6 +3392,11 @@ export class NetSession {
       fs: (this.fsHost || this.fsGuest) ? { host: this.fsHost, guest: this.fsGuest, winner: this.fsWinner } : null,
       raceRound: this.raceRound,
       raceOver: this.raceOver,
+      // THE N-PLAYER ROOM (additive): empty-but-present in a 2-device match, where `lobby.isLobby`
+      // is false and the UI shows exactly the panels it showed before
+      lobby: this.lobbyView(),
+      heat: this.heat ? { ...this.heat, ta: this.heatTime.a, tb: this.heatTime.b } : null,
+      heatResult: this.heatResult ? { ...this.heatResult } : null,
     };
   }
 
@@ -2770,8 +3494,29 @@ export interface NetplayApi {
  */
 let pairedRole: NetRole | null = null;
 
+/**
+ * THE LANE A BRACKET HEAT ASSIGNED TO THIS DEVICE (N-player racing only — see lobby/heat).
+ *
+ * A 2-device race derives the lane from the ROLE (host 0, guest 1) and needs no negotiation. In a
+ * 4-player bracket two GUESTS can be paired, and they cannot both be lane 1: the host of the room
+ * publishes `laneA` with the heat (the first-listed driver takes lane 0 on even heats and lane 1 on
+ * odd ones, so the two unequal lanes are shared out across the session) and each racer writes its
+ * own lane here. `null` — every pairwise match, single-player, the bracket, the career — falls back
+ * to the role rule, so nothing else changes.
+ */
+let pairedLane: 0 | 1 | null = null;
+
+/**
+ * THE RACING HUD's label for the heat in flight, when it is a BRACKET heat rather than a
+ * best-of-3 duel ("ROUND 2 · BEST OF 3" on a 4-player bracket heat is simply wrong). '' — every
+ * 2-device race — leaves racing.ts's own label alone.
+ */
+let heatLabelText = '';
+export function netHeatLabel(): string { return heatLabelText; }
+
 /** 0 for the host (the player's own grid slot), 1 for the guest (the AI's grid slot). */
 export function netRaceLane(): 0 | 1 {
+  if (pairedLane === 0 || pairedLane === 1) return pairedLane;
   return pairedRole === 'guest' ? 1 : 0;
 }
 
@@ -2841,7 +3586,9 @@ export function createNetplay(hooks: NetplayHooks): NetplayApi {
       return session.phase === 'fs-run' || session.phase === 'race' || session.phase === 'fs-watch';
     },
     onLocalRunEnd(result): boolean {
-      if (session.phase !== 'fs-run' || session.turn !== session.role) return false;
+      // the RUNNER is the one who may report a run: the `turn` role in a 2-device match, the
+      // runner member id in an N-member queue (see NetSession.amRunner)
+      if (session.phase !== 'fs-run' || !session.isLocalRunner()) return false;
       return session.onLocalRunEnd(result);
     },
     onLocalRaceFinish(time: number | null): void {
@@ -2904,6 +3651,25 @@ export function createNetplay(hooks: NetplayHooks): NetplayApi {
           totals: { ...pa.totals },
         },
         ghostWheels: session.ghostWheelStats(),
+        // THE N-PLAYER ROOM (additive): the roster, the queue, the board and the bracket. In a
+        // 2-device match `isLobby` is false, `members` is the two devices and everything else is
+        // empty — the 2-device numbers above are unchanged.
+        lobby: {
+          cap: LOBBY_CAP, max: LOBBY_MAX, seats: session.lobby.seatsUsed(),
+          isLobby: session.lobby.isLobby(), full: session.lobby.isFull(),
+          members: session.lobby.members.map((m) => `${m.name}:${m.id}:${m.truckId}:${m.ready ? 'R' : '-'}:s${m.seat}${m.overflow ? ':spectator' : ''}`),
+          names: session.lobby.members.map((m) => m.name),
+          trucks: session.lobby.members.map((m) => m.truckId),
+          seatOrder: session.lobby.seated().map((m) => m.seat),
+          queue: session.lobby.queue.slice(),
+          runnerId: session.runnerId, poseFrom: session.poseFromId, inRoster: session.inRoster,
+          scores: session.lobby.scores.map((s) => `${s.name} ${s.total.toFixed(1)}${s.qualified ? '' : '*'}`),
+          seed: session.lobby.seed, order: session.lobby.order.slice(),
+          bracket: session.lobby.wireBracket(),
+          heat: session.heat, heatTime: { ...session.heatTime }, heatResult: session.heatResult,
+          sent: { join: session.lobbyJoinSent, roster: session.lobbyRosterSent, turn: session.lobbyTurnSent, heat: session.lobbyHeatSent },
+          recv: { roster: session.lobbyRosterRecv },
+        },
       };
     },
   };

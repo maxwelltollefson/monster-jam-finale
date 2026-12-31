@@ -93,6 +93,19 @@ export interface OpenGarageOpts {
    * and start a race then click the back button it doesn't work."
    */
   onClose?: (id: string, reason: GarageCloseReason) => void;
+  /**
+   * HOT SEAT (the 4-driver event, src/main.ts `nextTurnFlow`): whose pick this is. The header
+   * prints `Driver 2 of 4 · Sam` where the brand line sits, so a seat swap can never lock in a
+   * truck for the wrong driver — the picker is the same overlay, it just says whose turn it is.
+   * Absent = the plain menu GARAGE picker, exactly as before.
+   */
+  turn?: { name: string; index: number; total: number } | null;
+  /**
+   * Open the picker ON this truck instead of the one in the game right now. Used to hand a
+   * returning driver their own last truck. An id this build does not ship is IGNORED (the picker
+   * falls back to the normal selection), so a stale stored entry can never break an open.
+   */
+  initialId?: string;
 }
 
 interface TruckBodyInstance {
@@ -696,6 +709,18 @@ function compositeThumb(buf: Uint8Array, w: number, h: number): string | null {
  * the classes it shares with them — the garage owns its own look without editing index.html.
  */
 const GARAGE_CSS = `
+  /* HOT SEAT turn line (main.ts nextTurnFlow passes OpenGarageOpts.turn): it replaces the brand
+     line in the header and stays visible in BOTH orientations, because the landscape breakpoint
+     hides .gBrand — the one place a "whose pick is this" line must not disappear. 12 px / 800
+     weight, ellipsised, so a 14-character driver name cannot push the header around. */
+  #garage .gTurn { display: none; margin: 3px 0 0; max-width: 100%; font-size: 12px; font-weight: 800;
+    line-height: 1.15; letter-spacing: 1.3px; text-transform: uppercase; color: #ffd400;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #garage.mj-turn .gTurn { display: block; }
+  #garage.mj-turn .gBrand { display: none; }
+  @media (orientation: landscape) and (max-height: 560px) {
+    #garage .gTurn { margin: 2px 0 0; font-size: 11px; letter-spacing: 1px; max-width: 46vw; }
+  }
   /* REPAIR SHELL (src/shellDamage.ts): a repair the MECHANICAL damage model never needs — the
      fibreglass is a separate model and the garage is where it is mended. Accent when there is
      something to fix, dimmed when the shell is already whole. */
@@ -1341,6 +1366,9 @@ class Garage {
   private lockedId = '';
   private pendingId = '';
   private onCloseCb: ((id: string, reason: GarageCloseReason) => void) | null = null;
+  /** HOT SEAT: the "Driver 2 of 4 · Sam" line shown in the header ('' = the plain GARAGE). */
+  private turnEl: HTMLElement | null = null;
+  private turnLabel = '';
   private loadToken = 0;
   private subscribed = false;
   private toastTimer = 0;
@@ -1386,6 +1414,7 @@ class Garage {
 
     byId('garageBtn')?.addEventListener('click', () => { void openGarage(); });
     this.mountRepairButton();
+    this.mountTurnLabel();
     byId('garageBack')?.addEventListener('click', () => this.back());
     byId('garageSelect')?.addEventListener('click', () => this.commit());
     byId('garageTune')?.addEventListener('click', () => { void this.openTune(); });
@@ -1395,6 +1424,49 @@ class Garage {
     // reach the sim underneath. keyup is deliberately NOT swallowed — a key held
     // when the garage opened still gets released in inputs.ts.
     window.addEventListener('keydown', this.onKeyDown, true);
+  }
+
+  /**
+   * HOT SEAT turn line: `Driver 2 of 4 · Sam`, mounted as `#garageTurn` beside the GARAGE title.
+   * Created here (not in index.html) for the same reason as REPAIR SHELL — the garage owns its own
+   * chrome. Hidden until `open({ turn })` sets it; `close()` drops it again so a later plain
+   * GARAGE pick can never show a stale seat.
+   */
+  private mountTurnLabel(): void {
+    if (this.turnEl) return;
+    const title = this.overlay?.querySelector('.gTitle');
+    const holder = title?.parentElement;
+    if (!holder) return;
+    const el = document.createElement('div');
+    el.id = 'garageTurn';
+    el.className = 'gTurn';
+    el.setAttribute('aria-live', 'polite');
+    holder.appendChild(el);
+    this.turnEl = el;
+  }
+
+  /** Write (or clear) the turn line and the `mj-turn` class the CSS keys on. */
+  private setTurn(turn: OpenGarageOpts['turn']): void {
+    this.mountTurnLabel();
+    const name = String(turn?.name ?? '').trim();
+    const index = Number(turn?.index ?? 0);
+    const total = Number(turn?.total ?? 0);
+    let label = '';
+    if (name || index > 0) {
+      const seat = (index > 0 && total > 0)
+        ? `Driver ${index + 1} of ${total}`
+        : `Driver ${index + 1}`;
+      label = name ? `${seat} · ${name} — pick your truck` : `${seat} — pick your truck`;
+    }
+    this.turnLabel = label;
+    if (this.turnEl) {
+      this.turnEl.textContent = label;
+      this.turnEl.classList.toggle('on', !!label);
+    }
+    this.overlay?.classList.toggle('mj-turn', !!label);
+    // Back/Close semantics stay the picker's own; the label is the only thing that changes.
+    const back = byId('garageBack');
+    if (back) back.title = label ? 'Back to the scorecard — this driver keeps their seat' : '';
   }
 
   // ---------------------------------------------------------------- REPAIR SHELL
@@ -1834,6 +1906,9 @@ class Garage {
     this.onCloseCb = typeof opts.onClose === 'function' ? opts.onClose : null;
     const overlay = this.overlay;
     if (!overlay) { console.warn('[garage] #garage overlay is missing from the document'); return; }
+    // The turn line is set BEFORE the early return below: a second open on an already-open garage
+    // (a probe, a re-entered picker) still has to show whose pick it is.
+    this.setTurn(opts.turn ?? null);
     if (this.isOpen) { this.syncUi(); return; }
 
     this.isOpen = true;
@@ -1841,6 +1916,12 @@ class Garage {
     this.setOverlayOpen(true);
 
     await this.ensureCatalog();
+
+    // HOT SEAT: open the picker ON a named truck (the driver's own last pick). The id has to be in
+    // THIS build's catalog — a stale entry from an older roster is ignored, so it falls back to
+    // the selection the menu would have shown instead of leaving the picker on a missing truck.
+    const want = String(opts.initialId ?? '').trim().toLowerCase();
+    if (want && want !== this.pendingId && this.defOf(want)) this.previewById(want, false);
 
     if (this.buildScene()) {
       this.hookSize();
@@ -1874,6 +1955,8 @@ class Garage {
     this.spinEl?.classList.remove('on');
     this.overlay?.classList.add('hidden');
     this.setOverlayOpen(false);
+    // The seat line belongs to THAT open: a later plain GARAGE pick must never inherit it.
+    this.setTurn(null);
     if (!this.isOpen) return;
     this.isOpen = false;
     const cb = this.onCloseCb;
@@ -1923,6 +2006,9 @@ class Garage {
     }
     return {
       open: this.isOpen,
+      /** HOT SEAT: the seat line shown in the header ('' = the plain menu GARAGE picker). The
+       *  probes assert on this to prove the picker opened FOR a driver. */
+      turn: this.turnLabel,
       selected: this.pendingId,
       locked: this.lockedId,
       truckOnTurntable: this.modelId,

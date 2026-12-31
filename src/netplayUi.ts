@@ -104,6 +104,43 @@ function css(): string {
   background: rgba(0,194,255,.16); border: 1px solid rgba(0,194,255,.4); color: #9be8ff; text-transform: uppercase; }
 #${OVERLAY_ID} .nWarn { font-size: 12px; color: #ffd400; text-align: center; }
 
+/* ---- THE N-PLAYER ROOM: roster, queue, /30 board, bracket ---- */
+#${OVERLAY_ID} .nRoster { display: flex; flex-direction: column; gap: 4px; }
+#${OVERLAY_ID} .nMem { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 10px;
+  background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.10); font-size: 12px; }
+#${OVERLAY_ID} .nMem.you { border-color: rgba(0,194,255,.45); background: rgba(0,194,255,.08); }
+#${OVERLAY_ID} .nMem.run { border-color: rgba(255,212,0,.6); background: rgba(255,212,0,.10); }
+#${OVERLAY_ID} .nMem.spect { opacity: .62; }
+#${OVERLAY_ID} .nMem .nSeat { font-size: 10px; opacity: .5; font-variant-numeric: tabular-nums; width: 14px; }
+#${OVERLAY_ID} .nMem .nWho { font-weight: 800; letter-spacing: .5px; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; max-width: 34%; }
+#${OVERLAY_ID} .nMem .nTrk { font-size: 10px; opacity: .55; letter-spacing: .5px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto; }
+#${OVERLAY_ID} .nMem .nChip { font-size: 9px; letter-spacing: 1.5px; padding: 2px 7px; border-radius: 999px;
+  border: 1px solid rgba(255,255,255,.2); white-space: nowrap; }
+#${OVERLAY_ID} .nMem .nChip.on { color: #7ef0a2; border-color: rgba(126,240,162,.45); background: rgba(126,240,162,.10); }
+#${OVERLAY_ID} .nMem .nChip.run { color: #ffe680; border-color: rgba(255,212,0,.5); background: rgba(255,212,0,.12); }
+#${OVERLAY_ID} .nMem .nChip.you { color: #9be8ff; border-color: rgba(0,194,255,.4); }
+#${OVERLAY_ID} .nBoard { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border-radius: 10px;
+  background: rgba(0,194,255,.06); border: 1px solid rgba(0,194,255,.25); }
+#${OVERLAY_ID} .nBoard .nBt { font-size: 10px; letter-spacing: 2px; opacity: .6; text-transform: uppercase; margin-bottom: 2px; }
+#${OVERLAY_ID} .nBoard .nBr { display: flex; align-items: baseline; gap: 8px; font-size: 13px; }
+#${OVERLAY_ID} .nBoard .nBr .nPos { font-size: 10px; opacity: .5; width: 14px; font-variant-numeric: tabular-nums; }
+#${OVERLAY_ID} .nBoard .nBr .nNm { flex: 1 1 auto; font-weight: 800; letter-spacing: .5px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; }
+#${OVERLAY_ID} .nBoard .nBr .nSc { font-weight: 900; font-variant-numeric: tabular-nums; }
+#${OVERLAY_ID} .nBoard .nBr .nSc span { font-size: 9px; opacity: .55; font-weight: 700; }
+#${OVERLAY_ID} .nBoard .nBr.none .nSc { opacity: .45; }
+#${OVERLAY_ID} .nQ { font-size: 11px; letter-spacing: 1px; opacity: .8; text-align: center; }
+#${OVERLAY_ID} .nBrk { display: flex; flex-direction: column; gap: 4px; }
+#${OVERLAY_ID} .nBrk .nRh { font-size: 10px; letter-spacing: 2px; opacity: .55; text-transform: uppercase; }
+#${OVERLAY_ID} .nBrk .nHeat { display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 5px 8px;
+  border-radius: 8px; background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.08); }
+#${OVERLAY_ID} .nBrk .nHeat.now { border-color: rgba(255,212,0,.5); background: rgba(255,212,0,.08); }
+#${OVERLAY_ID} .nBrk .nHeat .nHn { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#${OVERLAY_ID} .nBrk .nHeat .nHn.win { color: #7ef0a2; font-weight: 800; }
+#${OVERLAY_ID} .nBrk .nHeat .nHt { font-size: 10px; opacity: .6; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
 /* the strip spans the screen and hangs its two groups off the top and bottom edges, so it never
    sits on the truck the way a centred panel would */
 #${WATCH_ID} { position: fixed; inset: 0; z-index: 24; pointer-events: none;
@@ -285,6 +322,12 @@ export function createNetUi(session: NetSession, hooks: NetUiHooks): NetUiApi {
         toast('code copied');
         break;
       }
+      // READY: the queue / seeding toggle (the host is always ready and never sees this button)
+      case 'ready': {
+        const meL = session.view().lobby.members.find((m) => m.you);
+        session.setReady(!(meL && meL.ready));
+        break;
+      }
       case 'modeFree': session.setMode('freestyle'); break;
       case 'modeSkills': session.setMode('skills'); break;
       case 'modeRace': session.setMode('race'); break;
@@ -353,10 +396,28 @@ export function createNetUi(session: NetSession, hooks: NetUiHooks): NetUiApi {
     return '';
   }
 
+  /**
+   * The N-player digest: everything a player can SEE in the room (the roster, its trucks, who is
+   * ready, the queue, the runner, the /30 board, the seed and the bracket). It rides the rebuild
+   * key, so the lobby re-renders when the room changes and not on every pose packet.
+   */
+  function lobbyKey(v: NetView): string {
+    const L = v.lobby;
+    if (!L) return '';
+    const mem = L.members.map((m) => `${m.id.slice(0, 6)}~${m.name}~${m.truckId}~${m.ready ? 1 : 0}~${m.seat}${m.overflow ? 'S' : ''}${m.runner ? 'R' : ''}`).join(',');
+    const brd = L.scores.map((s) => `${s.id.slice(0, 6)}=${s.total.toFixed(1)}`).join(',');
+    const brk = L.bracket && Array.isArray(L.bracket.rounds)
+      ? `${L.bracket.roundI}.${L.bracket.heatI}.${L.bracket.over ? 1 : 0}.` + L.bracket.rounds.map((r: any) => r.heats.map((h: any) => h.w || '-').join('')).join('|')
+      : '';
+    const heat = v.heatResult ? `${v.heatResult.a.slice(0, 6)}${v.heatResult.b.slice(0, 6)}${v.heatResult.aw.slice(0, 6)}${v.heatResult.ta}~${v.heatResult.tb}` : '';
+    return `${L.seats}/${L.cap}:${mem}:q${L.queue.join(',')}:rn${L.runnerId.slice(0, 6)}:sd${L.seed}:${brk}:${brd}:${heat}`;
+  }
+
   /** The lobby body key: a change rebuilds the panels, a status-only change does not. */
   function bodyKey(v: NetView): string {
     return [v.state, v.phase, v.role, v.peerName, v.mode, v.trackId, v.peerLost ? 1 : 0, v.open ? 1 : 0,
-      v.state === 'paired' ? `p${v.round}:${v.wins.host}:${v.wins.guest}:${v.canStart ? 1 : 0}` : ''].join('|');
+      v.state === 'paired' ? `p${v.round}:${v.wins.host}:${v.wins.guest}:${v.canStart ? 1 : 0}` : '',
+      lobbyKey(v)].join('|');
   }
 
   function lobbyChoice(v: NetView): string {
@@ -388,7 +449,9 @@ export function createNetUi(session: NetSession, hooks: NetUiHooks): NetUiApi {
         <button class="nBtn" data-act="codeCopy" type="button">COPY CODE</button>
         <button class="nBtn ghost" data-act="leave" type="button">CANCEL</button>
       </div>
-      <div class="nHint">Tell your brother the four characters (MJ-${esc(v.code)}). Waiting for him to join…</div>`;
+      <div class="nHint">Tell your brother the four characters (MJ-${esc(v.code)}). Waiting for him to join…
+        <br />Up to ${v.lobby.cap} trucks can share one code — the seats fill in order, then the room
+        switches to a ${v.lobby.cap}-player lobby (freestyle queue + /30 board, or a seeded race bracket).</div>`;
   }
 
   function pairedPanel(v: NetView): string {
@@ -508,6 +571,174 @@ export function createNetUi(session: NetSession, hooks: NetUiHooks): NetUiApi {
       ${v.peerLost ? '<div class="nWarn">peer disconnected</div>' : ''}`;
   }
 
+  // ---------------------------------------------------------------- the N-player room ---
+
+  /** A truck id is a slug ('sonuvadigger') — print it the way the garage would. */
+  function truckLabel(id: string): string {
+    return String(id || '').replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
+  }
+  function nameOf(v: NetView, id: string): string {
+    const m = v.lobby.members.find((x) => x.id === id);
+    return m ? m.name : (id ? id.slice(0, 6).toUpperCase() : '—');
+  }
+  const isLobby = (v: NetView): boolean => !!v.lobby && v.lobby.isLobby;
+
+  /** The roster: one row per device, seat order, with its own truck and its READY chip. */
+  function rosterPanel(v: NetView): string {
+    const rows = v.lobby.members.slice().sort((a, b) => (a.overflow ? 1 : 0) - (b.overflow ? 1 : 0) || a.seat - b.seat).map((m) => {
+      const cls = 'nMem' + (m.you ? ' you' : '') + (m.runner ? ' run' : '') + (m.overflow ? ' spect' : '');
+      const chips = (m.runner ? '<span class="nChip run">RUNNING</span>' : '')
+        + (m.overflow ? '<span class="nChip">SPECTATOR</span>' : (m.ready ? '<span class="nChip on">READY</span>' : '<span class="nChip">NOT READY</span>'))
+        + (m.you ? '<span class="nChip you">YOU</span>' : '');
+      return `<div class="${cls}">
+        <div class="nSeat">${m.overflow ? '–' : (m.seat + 1)}</div>
+        <div class="nWho">${esc(m.name)}${m.host ? ' <span class="nChip you">HOST</span>' : ''}</div>
+        <div class="nTrk">${esc(truckLabel(m.truckId) || 'no truck pick')}</div>
+        ${chips}
+      </div>`;
+    }).join('');
+    return `<div class="nRoster">${rows}</div>`;
+  }
+
+  /** The host's /30 leaderboard for the session, best first. */
+  function boardPanel(v: NetView, title = 'SESSION LEADERBOARD'): string {
+    const rows = v.lobby.scores.length
+      ? v.lobby.scores.map((s, i) => `<div class="nBr">
+          <div class="nPos">${i + 1}</div>
+          <div class="nNm">${esc(s.name)}${s.truckId ? ` <span style="opacity:.45;font-weight:600">· ${esc(truckLabel(s.truckId))}</span>` : ''}</div>
+          <div class="nSc">${s.qualified ? s.total.toFixed(1) : '—'}<span>/30</span></div>
+        </div>`).join('')
+      : '<div class="nHint">no runs scored yet — the /30 for every driver lands here</div>';
+    return `<div class="nBoard"><div class="nBt">${esc(title)}</div>${rows}</div>`;
+  }
+
+  function queueLine(v: NetView): string {
+    const q = v.lobby.queue;
+    if (!q.length) return '';
+    const names = q.map((id) => nameOf(v, id)).join(' → ');
+    return `<div class="nQ">QUEUE: ${esc(names)}</div>`;
+  }
+
+  /** The bracket: every heat, who won it, and the times. */
+  function bracketPanel(v: NetView): string {
+    const b = v.lobby.bracket;
+    if (!b || !Array.isArray(b.rounds) || !b.rounds.length) return '';
+    const labels: { [k: number]: string } = { 1: 'SEMIFINALS', 2: 'FINAL', 3: 'FINAL' };
+    const rounds = b.rounds.map((r: any) => {
+      const heats = (r.heats || []).map((h: any) => {
+        const now = b.roundI === b.rounds.indexOf(r) && b.heatI === h.i && !b.over;
+        const aWon = h.w && h.w === h.a, bWon = h.w && h.w === h.b;
+        const t = (x: number | null) => (x == null ? '—' : `${Number(x).toFixed(2)}`);
+        return `<div class="nHeat${now ? ' now' : ''}">
+          <div class="nHn${aWon ? ' win' : ''}">${esc(nameOf(v, h.a))} <span class="nHt">${t(h.ta)} s · lane ${h.l === 1 ? 2 : 1}</span></div>
+          <div style="opacity:.4">vs</div>
+          <div class="nHn${bWon ? ' win' : ''}" style="text-align:right">${esc(nameOf(v, h.b))} <span class="nHt">${t(h.tb)} s · lane ${h.l === 1 ? 1 : 2}</span></div>
+        </div>`;
+      }).join('');
+      const byes = (r.byes || []).length ? `<div class="nHeat"><div class="nHn">${esc(nameOf(v, r.byes[0]))} — BYE</div></div>` : '';
+      return `<div class="nRh">${esc(labels[r.round] || `ROUND ${r.round}`)}</div>${heats}${byes}`;
+    }).join('');
+    return `<div class="nBrk">${rounds}</div>
+      <div class="nHint">Seeded from <b>${v.lobby.seed}</b> — same seed, same bracket. The two lanes are not
+        always the same length, so the first-listed driver swaps lane heat by heat.</div>`;
+  }
+
+  /** THE N-PLAYER LOBBY (3+ seated): roster, queue, board, mode, START. */
+  function lobbyPanel(v: NetView): string {
+    const iAmHost = v.role === 'host';
+    const me = v.lobby.members.find((m) => m.you);
+    const modeHint = v.mode === 'race'
+      ? 'RACE · 2 AT A TIME: the host seeds a random bracket, two trucks race a heat on the two lanes while everyone else watches, and the winners go through.'
+      : v.mode === 'skills'
+        ? 'SKILLS: a 1:00 two-attempt section each, one driver at a time — the rest of the room watches live.'
+        : 'FREESTYLE QUEUE: one truck runs 2:00 while the rest of the room watches live, then the host moves the queue on. Every /30 goes on the session board.';
+    const play = v.lobby.spectating
+      ? `<div class="nWarn">SPECTATING — the ${v.lobby.cap} seats are taken. You can watch every run and race; you join the queue when a seat frees up.</div>`
+      : '';
+    const readyRow = iAmHost
+      ? `<button class="nBtn gold" data-act="start" type="button" ${v.canStart ? '' : 'disabled'}>${v.mode === 'race' ? 'SEED & START' : 'START QUEUE'}</button>`
+      : `<button class="nBtn ${me && me.ready ? 'on' : ''}" data-act="ready" type="button" ${v.lobby.spectating ? 'disabled' : ''}>${me && me.ready ? 'READY ✓' : 'PRESS READY'}</button>`;
+    return `
+      <div class="nTrack"><span class="nPill">${esc(v.role || '')}</span> ROOM
+        <span class="nPill">${esc(displayCode(v.code))}</span>
+        &nbsp;${v.lobby.seats}/${v.lobby.cap} seats${v.lobby.members.length > v.lobby.seats ? ` · ${v.lobby.members.length - v.lobby.seats} watching` : ''}</div>
+      <div class="nTrack">Track: <b>${esc(v.trackName || '—')}</b>${iAmHost ? '' : ' (host\'s track)'}</div>
+      ${rosterPanel(v)}
+      ${play}
+      <div class="nRow nModes">
+        <button class="nBtn ${v.mode === 'freestyle' ? 'on' : ''}" data-act="modeFree" type="button" ${iAmHost ? '' : 'disabled'}>FREESTYLE</button>
+        <button class="nBtn ${v.mode === 'skills' ? 'on' : ''}" data-act="modeSkills" type="button" ${iAmHost ? '' : 'disabled'}>SKILLS · 2-WHEEL</button>
+        <button class="nBtn ${v.mode === 'race' ? 'on' : ''}" data-act="modeRace" type="button" ${(iAmHost && v.raceOk !== false) ? '' : 'disabled'}>RACE · BRACKET</button>
+      </div>
+      <div class="nHint">${modeHint}${iAmHost ? '' : ' The host picks the mode and starts.'}</div>
+      <div class="nRow">
+        ${readyRow}
+        ${iAmHost ? `<button class="nBtn ghost" data-act="leave" type="button">LEAVE</button>`
+          : `<button class="nBtn ghost" data-act="leave" type="button">LEAVE</button>`}
+      </div>
+      ${queueLine(v)}
+      ${boardPanel(v)}
+      <div class="nHint">Each member's truck rides in the roster — the ghost you watch IS their garage pick.
+        Tuning is per device; only poses, scores and times cross the wire. ${v.rttMs ? `RTT ${v.rttMs} ms` : ''}</div>`;
+  }
+
+  /** The N-player FREESTYLE RESULT: the session /30 board (there is no 2-card head-to-head). */
+  function lobbyResultPanel(v: NetView): string {
+    const top = v.lobby.scores[0];
+    const me = v.lobby.members.find((m) => m.you);
+    const mine = me ? v.lobby.scores.find((s) => s.id === me.id) : null;
+    const head = !top ? 'RUNS COMPLETE'
+      : (mine && top.id === mine.id ? 'YOU TOP THE BOARD' : `${top.name} TOPS THE BOARD`);
+    return `
+      <div class="nBig">${esc(head)}</div>
+      ${boardPanel(v, `SESSION LEADERBOARD · ${v.lobby.scores.length} CARD${v.lobby.scores.length === 1 ? '' : 'S'}`)}
+      <div class="nRow">
+        <button class="nBtn gold" data-act="rematch" type="button" ${v.peerLost ? 'disabled' : ''}>REMATCH</button>
+        <button class="nBtn ghost" data-act="leave" type="button">LEAVE</button>
+      </div>
+      ${v.lobby.scores.length ? '' : '<div class="nHint">nobody posted a scored run — a run under the 30 s minimum has no card</div>'}
+      ${v.peerLost ? '<div class="nWarn">the host/peer connection dropped — the rematch needs the room</div>' : ''}`;
+  }
+
+  /** The N-player HEAT result: the two times, who goes through, and the bracket. */
+  function lobbyHeatPanel(v: NetView): string {
+    const r = v.heatResult;
+    const me = v.lobby.members.find((m) => m.you);
+    const mineWon = !!r && !!me && r.aw === me.id;
+    const fmt = (t: number | null) => (t == null ? 'DNF' : `${Number(t).toFixed(2)} s`);
+    const head = !r ? 'HEAT' : r.aw === '' ? 'DEAD HEAT — REPLAYED' : mineWon ? 'YOU GO THROUGH' : `${nameOf(v, r.aw)} GOES THROUGH`;
+    const iAmHost = v.role === 'host';
+    const more = iAmHost && !v.lobby.over;
+    return `
+      <div class="nBig">${esc(head)}</div>
+      ${r ? `<div class="nCard2">
+        <div class="nSide ${r.aw === r.a ? 'win' : ''}"><div class="who">${esc(nameOf(v, r.a))}</div><div class="pts" style="font-size:26px">${fmt(r.ta)}</div></div>
+        <div class="nSide ${r.aw === r.b ? 'win' : ''}"><div class="who">${esc(nameOf(v, r.b))}</div><div class="pts" style="font-size:26px">${fmt(r.tb)}</div></div>
+      </div>` : ''}
+      ${bracketPanel(v)}
+      <div class="nRow">
+        ${iAmHost
+          ? `<button class="nBtn gold" data-act="next" type="button" ${v.peerLost ? 'disabled' : ''}>${more ? 'NEXT HEAT' : 'CROWN THE CHAMPION'}</button>`
+          : `<button class="nBtn" type="button" disabled>WAITING FOR THE HOST…</button>`}
+        <button class="nBtn ghost" data-act="leave" type="button">LEAVE</button>
+      </div>`;
+  }
+
+  /** The N-player CHAMPION screen. */
+  function lobbyChampionPanel(v: NetView): string {
+    const o = v.raceOver;
+    if (!o) return '';
+    const me = v.lobby.members.find((m) => m.you);
+    const won = !!me && o.champ === me.id;
+    return `
+      <div class="nBig">${won ? 'YOU WIN THE BRACKET' : `${esc(o.champName || nameOf(v, o.champ || ''))} WINS THE BRACKET`}</div>
+      ${bracketPanel(v)}
+      <div class="nRow">
+        <button class="nBtn gold" data-act="rematch" type="button" ${v.peerLost ? 'disabled' : ''}>REMATCH</button>
+        <button class="nBtn ghost" data-act="leave" type="button">LEAVE</button>
+      </div>`;
+  }
+
   function bodyHtml(v: NetView): string {
     // the flat "you are driving" states show no overlay at all — handled in render()
     if (v.state === 'closed') return lobbyChoice(v);
@@ -516,15 +747,26 @@ export function createNetUi(session: NetSession, hooks: NetUiHooks): NetUiApi {
       <div class="nRow"><button class="nBtn ghost" data-act="leave" type="button">CANCEL</button></div>
       <div class="nHint">Make sure the host device is on the HOST screen with the same code.</div>`;
     if (v.state === 'paired') {
-      if (v.phase === 'fs-done') return fsResultPanel(v);
-      if (v.phase === 'race-round') return raceRoundPanel(v);
-      if (v.phase === 'race-over') return raceOverPanel(v);
-      if (v.phase === 'lobby') return pairedPanel(v);
+      // THE N-PLAYER ROOM IS GATED ON `lobby.isLobby` (>2 seated): a 2-device match never takes
+      // any of these branches, so its cards are exactly the cards it always showed
+      const L = isLobby(v);
+      if (v.phase === 'fs-done') return L ? lobbyResultPanel(v) : fsResultPanel(v);
+      if (v.phase === 'race-round') return L ? lobbyHeatPanel(v) : raceRoundPanel(v);
+      if (v.phase === 'race-over') {
+        return (L && v.raceOver && v.raceOver.champ !== undefined) ? lobbyChampionPanel(v) : raceOverPanel(v);
+      }
+      if (v.phase === 'lobby') return L ? lobbyPanel(v) : pairedPanel(v);
       // mid-match: a slim status card with a LEAVE escape
+      const runner = L ? (v.lobby.runnerName || nameOf(v, v.lobby.runnerId)) : (v.peerName || 'PEER');
+      const mineTurn = L ? (v.lobby.runnerId === (v.lobby.members.find((m) => m.you) || { id: '' }).id) : v.turn === v.role;
+      const heatLine = v.heat && v.phase === 'race'
+        ? `HEAT ${v.round} — ${esc(nameOf(v, v.heat.a))} vs ${esc(nameOf(v, v.heat.b))} — YOU ARE WATCHING`
+        : 'RACING';
       return `
         <div class="nMeta">${v.phase === 'fs-run'
-          ? (v.turn === v.role ? (v.mode === 'skills' ? 'YOUR SKILLS RUN — go!' : 'YOUR RUN — go!') : `WATCHING ${esc(v.peerName || 'PEER')}`)
-          : v.phase === 'fs-watch' ? `WATCHING ${esc(v.peerName || 'PEER')}` : 'RACING'}</div>
+          ? (mineTurn ? (v.mode === 'skills' ? 'YOUR SKILLS RUN — go!' : 'YOUR RUN — go!') : `WATCHING ${esc(runner)}`)
+          : v.phase === 'fs-watch' ? `WATCHING ${esc(runner)}` : heatLine}</div>
+        ${L ? queueLine(v) : ''}
         <div class="nRow"><button class="nBtn ghost" data-act="leave" type="button">LEAVE MATCH</button></div>`;
     }
     return '';
@@ -533,16 +775,21 @@ export function createNetUi(session: NetSession, hooks: NetUiHooks): NetUiApi {
   function render(): void {
     const v = session.view();
     // overlay visibility: open in the lobby / results, NEVER while you are driving or watching
-    const driving = v.state === 'paired' && (v.phase === 'fs-run' || v.phase === 'race');
+    const meId = (v.lobby.members.find((m) => m.you) || { id: '' }).id;
+    const heatWatcher = v.phase === 'race' && !!v.heat && meId !== '' && meId !== v.heat.a && meId !== v.heat.b;
+    const driving = v.state === 'paired' && (v.phase === 'fs-run' || v.phase === 'race') && !heatWatcher;
     const showOverlay = v.open && (!driving || forceLobby);
     overlay.classList.toggle('hidden', !showOverlay);
     if (showOverlay && v.open) hooks.closeOtherOverlays();
 
     const title = $('nTitle');
     if (title) {
+      const L = isLobby(v);
       title.textContent = v.state === 'paired'
-        ? (v.phase === 'fs-done' ? (v.mode === 'skills' ? 'SKILLS RESULT' : 'FREESTYLE RESULT') : v.phase === 'race-over' ? 'MATCH RESULT'
-          : v.phase === 'race-round' ? `ROUND ${v.round}` : 'MULTIPLAYER')
+        ? (v.phase === 'fs-done' ? (L ? 'LEADERBOARD' : (v.mode === 'skills' ? 'SKILLS RESULT' : 'FREESTYLE RESULT'))
+          : v.phase === 'race-over' ? (L ? 'BRACKET RESULT' : 'MATCH RESULT')
+          : v.phase === 'race-round' ? (L ? `HEAT ${v.round}` : `ROUND ${v.round}`)
+          : L ? 'MULTIPLAYER ROOM' : 'MULTIPLAYER')
         : v.state === 'hosting' ? 'HOSTING' : v.state === 'joining' ? 'JOINING' : 'MULTIPLAYER';
     }
     setStatus(v.status + (v.hint ? ` · ${v.hint}` : ''), statusKind(v));
@@ -616,7 +863,14 @@ export function createNetUi(session: NetSession, hooks: NetUiHooks): NetUiApi {
         }
       }
       if (nx) {
-        const t = v.peerLost ? 'PEER DISCONNECTED' : 'YOUR TURN NEXT';
+        let t = v.peerLost ? 'PEER DISCONNECTED' : 'YOUR TURN NEXT';
+        if (isLobby(v)) {
+          // THE QUEUE: a watcher is told who is next, not "your turn next" (four drivers wait)
+          const q = v.lobby.queue;
+          const i = q.indexOf(v.lobby.runnerId);
+          const nid = i >= 0 ? q[i + 1] : q[0];
+          t = v.lobby.spectating ? 'SPECTATING · ROOM FULL' : (nid ? `NEXT: ${nameOf(v, nid)}` : 'LAST RUN OF THE QUEUE');
+        }
         if (nx.dataset.v !== t) { nx.dataset.v = t; nx.textContent = t; }
       }
     }

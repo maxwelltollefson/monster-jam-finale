@@ -38,7 +38,7 @@ import { Game } from './game';
 import { createRolloverAssist, RolloverAssistInstance, RolloverAssistState } from './rolloverAssist';
 import { AiDriver, AiTuning, AI_TUNING, Path2, buildPath, unrollPath, pointAt, projectOnPath, wrapPi, ratingPace } from './aiDriver';
 import { createRaceHud, RaceHudApi, BracketView, RaceHudView, BracketTruckView } from './raceHud';
-import { netRaceLane } from './netplay';
+import { netRaceLane, netHeatLabel } from './netplay';
 import { createRaceGuidance, RaceGuidanceApi, GuidancePlane } from './raceGuidance';
 import {
   TruckDef, loadTruckCatalog, FALLBACK_TRUCKS, getSelectedTruckId, skinTargets,
@@ -2803,7 +2803,8 @@ export class Race {
     this.netReported = false;
     this.netStartAt = opts.startAt ?? 0;
     this.roundName = 'NET RACE';
-    this.heatLabel = `ROUND ${this.netRound} · BEST OF 3`;
+    // an N-player BRACKET heat says which heat it is; a 2-device duel keeps its best-of-3 label
+    this.heatLabel = netHeatLabel() || `ROUND ${this.netRound} · BEST OF 3`;
     this.playerTime = null;
     this.aiTime = null;
     this.winner = null;

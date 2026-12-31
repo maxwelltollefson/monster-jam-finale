@@ -1731,7 +1731,10 @@ vec3 mjFinite3( vec3 c ) {
     // The touch CAM button routes through the same action the keyboard 'C' emits, so the chase /
     // onboard toggle has exactly one implementation (the inputs.onAction handler below).
     onCamera: () => { (inputs as any)['emit']?.('camera'); },
-    onNext: () => { requestViewportSync('overlay-close'); resetTruck(); if (!game.nextDriver()) { ui.showMenu(true); } },
+    // HOT SEAT: the scorecard's NEXT DRIVER — a later seat in a multi-driver event picks its own
+    // truck in the garage first (nextTurnFlow); everything else takes the same `game.nextDriver()`
+    // path it always took. See nextTurnFlow below.
+    onNext: () => { void nextTurnFlow(); },
     onMenu: () => { requestViewportSync('overlay-close'); resetTruck(); game.phase = 'menu'; game.stats = game.stats; ui.showMenu(true); },
   });
 
@@ -2597,6 +2600,143 @@ vec3 mjFinite3( vec3 c ) {
       onStart: (truckId?: string) => { run(truckId); },
     });
     if (!opened) run(); // no garage module: keep the old behaviour
+  }
+
+  // ---- HOT SEAT: each driver picks their own truck ----------------------------------------------
+
+  /**
+   * PER-DRIVER TRUCK MEMORY (localStorage `mj-hotseat-trucks-v1`, a `{ driverName: truckId }` map).
+   *
+   * The user's ask is a 4-driver hot seat where each driver picks their own truck. Remembering the
+   * pick BY DRIVER NAME means the same four people do not re-pick from scratch at every event.
+   * It is only a SEED, never a source of truth: the id is handed to the picker as `initialId` and
+   * src/garage.ts ignores any id that is not in the catalog it actually loaded (`defOf`), so a
+   * truck dropped from the roster — or a hand-edited / half-written entry — can never wedge a
+   * picker; the picker just opens on the game's own selection instead. The game's selection stays
+   * `mj-truck`, which is the key that decides what the truck IS.
+   */
+  const HOTSEAT_TRUCKS_KEY = 'mj-hotseat-trucks-v1';
+  function hotSeatNameKey(name: string): string { return String(name || '').trim().toLowerCase(); }
+  function hotSeatTruckFor(name: string): string {
+    try {
+      const raw = localStorage.getItem(HOTSEAT_TRUCKS_KEY);
+      if (!raw) return '';
+      const map = JSON.parse(raw);
+      if (!map || typeof map !== 'object' || Array.isArray(map)) return '';
+      const id = (map as Record<string, unknown>)[hotSeatNameKey(name)];
+      return typeof id === 'string' ? id.trim().toLowerCase() : '';
+    } catch { return ''; }
+  }
+  function rememberHotSeatTruck(name: string, id: string): void {
+    const key = hotSeatNameKey(name);
+    const val = String(id || '').trim().toLowerCase();
+    if (!key || !val) return;
+    try {
+      const raw = localStorage.getItem(HOTSEAT_TRUCKS_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      const map: Record<string, string> = (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
+        ? parsed as Record<string, string> : {};
+      if (map[key] === val) return;
+      map[key] = val;
+      localStorage.setItem(HOTSEAT_TRUCKS_KEY, JSON.stringify(map));
+    } catch { /* private mode / bad JSON: the memory is a nicety, the pick still happens */ }
+  }
+
+  /**
+   * Wait (bounded) for the picked truck's BODY to be the one on the hero truck.
+   *
+   * `setSelectedTruckId` hot-swaps the body ASYNCHRONOUSLY (src/heroModel.ts `runApply`: a new body
+   * family is a GLB load, a same-family pick is a livery swap), and the chassis layout
+   * (`applyEngineLayout`) runs synchronously on the same event. A seat's run must start on the
+   * truck that was picked, so the countdown waits for the body to land instead of the new body
+   * arriving a beat into the run. Bounded: a body that will not load must not swallow the turn.
+   */
+  async function waitForHeroBody(id: string, ms = 3000): Promise<boolean> {
+    const want = String(id || '').trim().toLowerCase();
+    if (!want) return false;
+    const t0 = performance.now();
+    for (;;) {
+      const st: any = (window as any).__HERO?.state?.();
+      if (st && !st.pending && (String(st.id ?? '').toLowerCase() === want || String(st.attemptId ?? '') === want)) {
+        return true;
+      }
+      if (performance.now() - t0 > ms) return false;
+      await new Promise((r) => setTimeout(r, 30));
+    }
+  }
+
+  /**
+   * THE SCORECARD'S NEXT DRIVER (the old `onNext`: `resetTruck(); if (!game.nextDriver()) …`).
+   *
+   * HOT SEAT: in a MULTI-DRIVER event every seat after the first picks its OWN truck here, in the
+   * same garage overlay the menu's START uses, BEFORE that driver's countdown. Driver 1 is
+   * untouched (menu START → picker → run), and so is everything that is not a multi-driver
+   * freestyle/practice event:
+   *   - LOCK IN (`reason === 'commit'`) → the truck is stored (src/garage.ts commit →
+   *     writeStoredId + setSelectedTruckId, so the hero body hot-swaps and the chassis layout
+   *     follows), we wait for the new body to be mounted, then the seat advances and the run
+   *     starts on the new truck;
+   *   - BACK / Escape (`reason === 'cancel'`) → NOTHING advances: the scorecard comes back for the
+   *     driver whose run just ended, so the event resumes exactly where it stopped;
+   *   - a single-driver event, 2-WHEEL SKILLS, a career competition and the RACE bracket take the
+   *     plain `game.nextDriver()` path they have always taken (the bracket picks its own field).
+   */
+  async function nextTurnFlow(): Promise<void> {
+    requestViewportSync('overlay-close');
+    resetTruck();
+    const nextIdx = game.currentIdx + 1;
+    const hotSeat = !game.raceMode && !game.skillsMode && !game.careerMode
+      && game.drivers.length > 1 && nextIdx >= 1 && nextIdx < game.drivers.length;
+    if (!hotSeat) {
+      if (!game.nextDriver()) ui.showMenu(true);
+      return;
+    }
+    const driver = game.drivers[nextIdx] || `Driver ${nextIdx + 1}`;
+    const seat = { name: driver, index: nextIdx, total: game.drivers.length };
+
+    // The garage reports the close ONCE, through onClose; this promise turns it into a decision.
+    let settle: ((r: { id: string; reason: string }) => void) | null = null;
+    const choice = new Promise<{ id: string; reason: string }>((res) => { settle = res; });
+    const decide = (id: string | undefined, reason: string) => {
+      const fn = settle;
+      settle = null;
+      if (fn) fn({ id: String(id || ''), reason });
+    };
+    const opened = await openGarageOverlay({
+      drivers: game.drivers,
+      practice: game.practice,
+      turn: seat,
+      initialId: hotSeatTruckFor(driver) || undefined,
+      onClose: (truckId?: string, reason?: string) => {
+        garageOpen = false;
+        decide(truckId, reason || 'commit');
+      },
+      onStart: (truckId?: string) => { garageOpen = false; decide(truckId, 'commit'); },
+    });
+    if (!opened) {                        // no garage module: never lose the turn over it
+      decide('', 'cancel');
+      if (!game.nextDriver()) ui.showMenu(true);
+      return;
+    }
+    const pick = await choice;
+    if (pick.reason !== 'commit' || !pick.id) {
+      console.info(`[hotseat] picker cancelled for driver ${nextIdx + 1} (${driver}) — seat kept, scorecard back`);
+      if (game.lastResult) {
+        ui.showScorecard(game.lastResult, game.currentIdx >= game.drivers.length - 1, game.practice);
+      } else {
+        ui.showMenu(true);
+      }
+      return;
+    }
+    // The truck for this seat is committed: wait for its body, put it back on the start line, and
+    // only then hand the seat over (which starts the countdown — on the NEW truck, not mid-swap).
+    rememberHotSeatTruck(driver, pick.id);
+    const mounted = await waitForHeroBody(pick.id);
+    if (!mounted) console.warn(`[hotseat] body ${pick.id} not mounted within 3 s — starting driver ${nextIdx + 1} anyway`);
+    console.info(`[hotseat] driver ${nextIdx + 1}/${game.drivers.length} (${driver}) picked ${pick.id}` +
+      (mounted ? ' — body on the truck' : ''));
+    resetTruck();
+    if (!game.nextDriver()) ui.showMenu(true);
   }
 
   let siblingsWired = false;
@@ -6480,6 +6620,13 @@ vec3 mjFinite3( vec3 c ) {
     stats() { return netplay.stats(); },
     tick() { netplay.tick(performance.now()); return netplay.stats(); },
     resume() { const ok = netplay.resume(); return { ok, view: netplay.view() }; },
+    // ---- THE N-PLAYER ROOM (additive; the 2-device calls above are unchanged) ----------------
+    /** READY: join / leave the freestyle queue and the race seeding (the host is always ready). */
+    ready(on = true) { netplay.session.setReady(on); return netplay.view().lobby; },
+    /** The room as `__NET.view().lobby` shows it — roster, queue, /30 board, seed, bracket. */
+    lobby() { return netplay.view().lobby; },
+    /** Feed a message straight into the session, as the broker would (synthetic peers in tests). */
+    inject(text: string) { (netplay.session as any).onText(text); return netplay.view().lobby; },
     /** End the local run right now (scripted freestyle/skills tests: a full run is not needed). */
     endRun(seconds = 0) {
       const g: any = game;
