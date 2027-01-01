@@ -310,6 +310,27 @@
   body.mj-paused #mj-ctl-tab, body.mj-paused #mj-tune-tab { display: none; }
   body.mj-paused #audioTapHint { display: none !important; }
 
+  /* ---------- THE REPLAY CONTROL BAR (src/replayUi.ts owns the DOM + its own sheet) ----------
+     Two rules live HERE because they are about the rest of the chrome, not about the bar itself:
+       1. whoever OWNS the screen (the menu, the scorecard, the garage, the career sheet, the pause
+          sheet, a net match being watched) takes the bar's chip away with it — the full-screen
+          overlays are z 40-100 and the bar is z 24, but the chip must not show THROUGH a
+          translucent panel either;
+       2. while a replay plays (`body.mj-replay`, kept in step by main.ts) the DRIVING controls
+          stand down: a replay freezes the live simulation, so a thumb on GAS or the steering pad
+          would only fight the transport that has taken the layer over, and the speed panel gives
+          its bottom-left corner to the transport bar. The touch CAM button STAYS — during a replay
+          it cuts to the next replay camera shot (the same action as 'C'). */
+  body.mj-menu-open #mjReplayBar, body.mj-scorecard #mjReplayBar,
+  body.mj-garage-open #mjReplayBar, body.mj-career-open #mjReplayBar,
+  body.mj-paused #mjReplayBar, body.mj-net-watch #mjReplayBar { display: none !important; }
+  body.mj-replay #steerPad, body.mj-replay #gas, body.mj-replay #brake,
+  body.mj-replay #steerMode, body.mj-replay #drive { display: none !important; }
+  /* ...and so does the desktop keyboard reminder line: it sits bottom-centre exactly where the
+     transport bar unfolds (measured overlap on a 1280x720 desktop), and the bar's own buttons are
+     the reminder while a replay plays. */
+  body.mj-replay #hint { display: none !important; }
+
   /* ---------- loading ---------- */
   #boot { position: fixed; inset: 0; z-index: 70; background: #05060a; display: flex; flex-direction: column;
     align-items: center; justify-content: center; gap: 16px; transition: opacity .5s; }
@@ -1262,7 +1283,7 @@
       <span class="chFlags"><span id="chStuck">STUCK</span><span id="chBottom">BOTTOM</span></span>
     </div>
   </div>
-  <div id="hint">W/S throttle · ←/→ steer · A/D hold = 4WS quick turn · R steer mode · C camera · V replay · Space handbrake</div>
+  <div id="hint">W/S throttle · ←/→ steer · A/D hold = 4WS quick turn · R steer mode · C camera · V replay (K pause · , . step · M slow-mo) · Space handbrake</div>
   <div id="msg"></div>
 </div>
 
@@ -1476,6 +1497,12 @@
     <div id="scTotal" class="total">—</div>
     <div id="scFan" class="fan"></div>
     <button id="scNext" class="cta">NEXT DRIVER</button>
+    <!-- WATCH REPLAY (the end-of-run doorway into the replay): the SECOND action on the card, a
+         neutral pill under the gold CTA so it is obvious without stealing focus from the score.
+         It plays back THIS run from the recorded footage (main.ts watchRunReplay), and leaving the
+         replay (END on the bar, V / K, or gamepad Back) returns to this same card. ui.ts owns the
+         wiring; the styles live in its SCORECARD_CSS. -->
+    <div class="row"><button id="scReplay" class="pill scReplay" type="button">&#9654; WATCH REPLAY</button></div>
     <div class="row"><button id="scMenu" class="pill">MENU</button></div>
   </div>
 </div>

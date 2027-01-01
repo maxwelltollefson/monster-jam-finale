@@ -54,7 +54,8 @@ export type ControlId =
   | 'throttle' | 'brakeReverse'
   | 'steerLeft' | 'steerRight' | 'rearSteerLeft' | 'rearSteerRight'
   | 'handbrake' | 'camera' | 'reset' | 'steerMode' | 'start'
-  | 'shiftUp' | 'shiftDown';
+  | 'shiftUp' | 'shiftDown'
+  | 'replay' | 'replayPlayPause' | 'replayBack' | 'replayForward' | 'replaySlow';
 
 export interface Binding {
   kind: BindingKind;
@@ -130,7 +131,9 @@ export const CONTROLS: ControlDef[] = [
   {
     id: 'camera', label: 'Camera', group: 'buttons', keys: 'C',
     use: 'action', analog: false, action: 'camera', def: btn(3, 0.5),
-    hint: 'Chase / onboard toggle.',
+    hint: 'Chase / onboard toggle. While a REPLAY is playing the same button cuts to the next ' +
+      'replay camera shot (orbit → trackside → …), which is why the replay transport has no ' +
+      'separate "next shot" row.',
   },
   {
     id: 'reset', label: 'Reset truck', group: 'buttons', keys: 'T',
@@ -158,6 +161,51 @@ export const CONTROLS: ControlDef[] = [
     use: 'digital', analog: false, def: btn(4, 0.5),
     hint: 'Left bumper (LB). One gear DOWN the gate. In AUTOMATIC the first press switches the ' +
       'gearbox to MANUAL and takes that shift.',
+  },
+  // ---- THE REPLAY TRANSPORT (src/replayUi.ts is the ONLY consumer) ------------------------------
+  // Same shape as the two shift rows: ordinary DIGITAL rows, never read by `src/inputs.ts`, so the
+  // per-step drive input is untouched and no driving binding can be disturbed. The one reader is
+  // src/replayUi.ts, which polls them ITSELF because a replay freezes the live sim — `inputs.sample()`
+  // (and with it the pad read) does not run while footage is playing, so a binding read only there
+  // would never fire during a replay. They list, capture, rebind and swap like every other row
+  // (group 'buttons' = the mapping screen's "Buttons & actions" section, which is the only group
+  // list src/controlSettings.ts carries).
+  //
+  // WHY THESE BUTTONS: 8 (Back / View) is the one free face-ish button left on a standard Xbox pad
+  // — 0 is handbrake+start, 1/2/3 are steer mode / reset / camera, 4/5 are the shifters, 6/7 the
+  // pedals and 9 is the pause sheet (PAD_PAUSE_BUTTON in main.ts) — and "View" is the button that
+  // means "look at something" on a console. The four D-pad directions (12-15) are entirely unused
+  // by the game and read like a media player: left/right scrub, up = slow motion, down = play/pause.
+  // NEXT SHOT is not a new row: the CAMERA binding (Y, button 3) already cuts to the next replay
+  // camera while a replay is playing (main.ts's onAction handler), which is the same meaning the
+  // keyboard's 'C' has there — and binding it twice would trip setBinding's swap and unseat it.
+  {
+    id: 'replay', label: 'Replay start / stop', group: 'buttons', keys: 'V',
+    use: 'digital', analog: false, def: btn(8, 0.5),
+    hint: 'Back / View button (8). Starts a replay of your run; press it again to end it. Works ' +
+      'during a run and on the scorecard (the WATCH REPLAY doorway).',
+  },
+  {
+    id: 'replayPlayPause', label: 'Replay play / pause', group: 'buttons', keys: 'K',
+    use: 'digital', analog: false, def: btn(13, 0.5),
+    hint: 'D-pad down (13). PAUSES the replay with the world still frozen, and plays it again from ' +
+      'the same frame.',
+  },
+  {
+    id: 'replayBack', label: 'Replay step back', group: 'buttons', keys: ',',
+    use: 'digital', analog: false, def: btn(14, 0.5),
+    hint: 'D-pad left (14). Steps the playhead back through the footage (hold to rewind).',
+  },
+  {
+    id: 'replayForward', label: 'Replay step forward', group: 'buttons', keys: '.',
+    use: 'digital', analog: false, def: btn(15, 0.5),
+    hint: 'D-pad right (15). Steps the playhead forward through the footage (hold to fast-forward).',
+  },
+  {
+    id: 'replaySlow', label: 'Replay slow motion', group: 'buttons', keys: 'M',
+    use: 'digital', analog: false, def: btn(12, 0.5),
+    hint: 'D-pad up (12). Cycles the replay speed 1x → 0.5x → 0.25x. The replay clock only — the ' +
+      'live simulation is never slowed.',
   },
 ];
 

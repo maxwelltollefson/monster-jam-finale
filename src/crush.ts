@@ -203,6 +203,11 @@ const CAR_LEN = 4.55, CAR_WID = 1.86, CAR_H = 1.24;
 // every HIT_COOLDOWN topped the wreck back up to the full share over and over: 4.8-5.3 m of slide
 // on that hit against 2.0 m with the repeat switched off. Both are gone with the reaction (numbers
 // in the block inside impact()).
+//
+// RETUNED: the truck paid the WHOLE plastic reaction (30.6 % of its speed per 2.4 t sedan, measured
+// at every arrival speed from 10 to 47 mph) and the owner asked for the cars to cost him less. It
+// now pays TUNE.hitReact (0.45) of it, scaled back up by the wreck's own mass so the heavy stuff is
+// unchanged — see HIT_REACT / HIT_REACT_LIGHT / HIT_REACT_HEAVY.
 const COL_HEIGHT_FRAC = 0.62;   // collider height = this fraction of the model height
 const COL_HEIGHT_MAX = 0.40;    // ...capped BELOW the tyre's widest point and the 1.00 m belly (see above)
 const CONVEX_RADIUS = 0.14;     // rounded edges -> the tyre rolls up the shoulder instead of biting in
@@ -249,6 +254,33 @@ const HIT_SPIN_MAX = 3.2;       // rad/s
 // of the horizontal share.
 const HIT_LIFT = 0.22;          // vertical share of the impulse
 const HIT_LIFT_MAX = 3.0;       // m/s of upward velocity at most
+// HOW MUCH OF THE PLASTIC REACTION THE TRUCK ACTUALLY PAYS (TUNE.hitReact). The WRECK's share stays
+// the exact two-body result — mTruck/(mTruck+mWreck) v = 0.694 v on a 2.4 t sedan, plus the lift and
+// the roll — because that is what makes it POP and fly. The equal-and-opposite reaction on the truck
+// is the MOST a collision can cost it, and it is more than a monster truck really loses: measured at
+// hitReact 1, plowing ONE parked 2.4 t sedan took the truck from 32.3 to 22.5 mph (-30.6 % of its
+// speed) at every arrival speed from 10 to 47 mph — the owner's "the cars slow you down too much".
+// A monster truck pays less for three real reasons: it is 5.4 t and ON THE THROTTLE (a full-throttle
+// pull puts 30-40 kN into the dirt at the contact patch = 5-7 kN*s inside the 0.18 s HIT_COOLDOWN
+// window, 1.0-1.3 m/s of speed handed straight back), the ruined car is crushed DOWN under the
+// truck's weight instead of being shoved sideways clear of it, and the tyres ride its flank rather
+// than meeting it as a wall. So the truck pays `hitReact` of the plastic reaction and the wreck
+// still takes all of it:
+//   hitReact 1.00 -> the truck keeps 69.4 % of its speed per 2.4 t sedan (the old behaviour)
+//   hitReact 0.45 -> 86.2 % per sedan; a 0.4 t plate of debris effectively nothing
+// ...and the base reaction is then scaled back up by the WRECK'S OWN WEIGHT, so the heaviest
+// obstacles are deliberately untouched: an 11 t school bus still costs 0.67 v (measured 33.7 ->
+// 11.1 mph before, and the same after), a 12 t truck the same, the 3.8 t limo pays ~57 % of full.
+// MOMENTUM, stated honestly: at hitReact 1 the pair conserves momentum (measured 65.6 -> 65.9 t*m/s,
+// +0.6 %); at 0.45 the wreck leaves at the same 0.694 v while the truck keeps 0.306 v x 0.55 more,
+// i.e. the PAIR carries +17 % momentum (measured below in the doc) — bounded, and of the same order
+// as the drive impulse the throttle puts back during the blow, which is the external force the
+// original one-sided model did not have. It also means the truck still arrives at the wreck faster
+// than the wreck leaves, so the closing speed does not vanish: re-shoves stay possible, which is why
+// the bulldozing loop has to be re-measured after any change here (HIT_COOLDOWN / HIT_DEFICIT_MIN).
+const HIT_REACT = 0.45;         // share of the plastic reaction the truck pays for a light wreck
+const HIT_REACT_LIGHT = 2400;   // kg: at or below this mass the base reaction applies in full
+const HIT_REACT_HEAVY = 9000;   // kg: at or above this the truck pays the whole plastic reaction
 // Measured, hold-released flank hits into a 2.4 t sedan (wreck 7, +X, 160 steps):
 //   5 mph  -> crush 0.00, wreck 0.00 m
 //   8 mph  -> crush 0.16, wreck 0.7 m
@@ -317,7 +349,7 @@ export interface CrushTuning {
 const TUNE: CrushTuning = {
   hitMin: HIT_MIN, hitDeficitMin: HIT_DEFICIT_MIN, hitCooldown: HIT_COOLDOWN,
   hitSpin: HIT_SPIN, hitSpinMax: HIT_SPIN_MAX, hitLift: HIT_LIFT, hitLiftMax: HIT_LIFT_MAX,
-  hitReact: 1,
+  hitReact: HIT_REACT,
   dentK: DENT_K, dentMax: DENT_MAX, foldAt: FOLD_AT, foldRate: FOLD_RATE,
   landDv: LAND_DV, landK: LAND_K, landMax: LAND_MAX,
   sitSpeed: SIT_SPEED, sitHeight: SIT_HEIGHT, sitRate: SIT_RATE,
@@ -1430,7 +1462,13 @@ export function buildCars(scene: THREE.Scene, ctx: PhysicsCtx, mats: Materials,
       // 1.5 s of that, and in 1 run of 2 the truck rolled itself onto its side. The WRECK is still
       // shoved exactly as before; only the truck's share is withheld while it is standing on it.
       const tb = playerTruckBody();
-      const react = Number.isFinite(TUNE.hitReact) ? Math.max(0, Math.min(1, TUNE.hitReact)) : 1;
+      const base = Number.isFinite(TUNE.hitReact) ? Math.max(0, Math.min(1, TUNE.hitReact)) : 1;
+      // ...scaled back up by the wreck's OWN weight: a 2.4 t sedan or a plate of debris costs the
+      // truck `hitReact` of the plastic reaction, a school bus / fire truck / loaded trailer costs
+      // the whole thing (see HIT_REACT_LIGHT / HIT_REACT_HEAVY). The wreck's own share is untouched.
+      const heavy = Math.max(0, Math.min(1,
+        (Math.max(1, car.mass) - HIT_REACT_LIGHT) / (HIT_REACT_HEAVY - HIT_REACT_LIGHT)));
+      const react = base + (1 - base) * heavy;
       if (!onTop && tb && react > 0 && typeof tb.AddImpulse === 'function') {
         bi.ActivateBody(tb.GetID());
         tb.AddImpulse(new Jolt.Vec3(-nx * deficit * car.mass * react, 0, -nz * deficit * car.mass * react));

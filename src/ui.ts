@@ -55,6 +55,13 @@ export interface UiHooks {
   onMenu: () => void;
   /** Touch camera-angle button: the same action the keyboard 'C' emits (chase <-> onboard). */
   onCamera?: () => void;
+  /**
+   * The scorecard's WATCH REPLAY: play THIS run back from the recorded footage (main.ts's
+   * `watchRunReplay`). The card is NOT hidden here — the hook hides it once the replay has
+   * actually started, so a run with no footage leaves the player on the card instead of on a
+   * black screen. Leaving the replay returns to the same card (main.ts re-shows it).
+   */
+  onWatchReplay?: () => void;
 }
 
 /** Per-frame chassis/suspension telemetry fed to the HUD by main.ts. */
@@ -142,6 +149,14 @@ const SCORECARD_CSS = `
 #scorecard .mjEmpty { font-size: 12px; opacity: .55; padding: 8px 2px; line-height: 1.4; }
 #scorecard .mjNote { font-size: 10.5px; opacity: .46; line-height: 1.45; margin-top: 10px; }
 #scorecard .cta { margin-top: 14px; }
+/* WATCH REPLAY: obvious, but it is NOT the card's accent button. A neutral pill with a thin gold
+   hairline so the eye lands on the score first and the gold CTA second, and a 48 px target
+   (>= the 44 px floor) on both phone orientations. */
+#scorecard #scReplay { min-height: 48px; padding: 12px 22px; font-size: 13px; font-weight: 900;
+  letter-spacing: 1.2px; border-color: rgba(255,212,0,.5); color: #ffe680; background: rgba(255,212,0,.07); }
+#scorecard #scReplay:hover { background: rgba(255,212,0,.13); border-color: rgba(255,212,0,.75); }
+#scorecard #scReplay:focus-visible { outline: 2px solid #ffd400; outline-offset: 2px; }
+#scorecard #scReplay.off { opacity: .4; pointer-events: none; }
 @media (min-width: 560px) {
   #scorecard #scJudges { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   #scorecard #scMoves { max-height: 30vh; }
@@ -245,6 +260,10 @@ export class Ui {
     $('startBtn')?.addEventListener('click', () => this.start());
     $('scNext')?.addEventListener('click', () => { this.hideScorecard(); this.hooks.onNext(); });
     $('scMenu')?.addEventListener('click', () => { this.hideScorecard(); this.hooks.onMenu(); });
+    // WATCH REPLAY: the card stays up until the replay really starts (see UiHooks.onWatchReplay).
+    $('scReplay')?.addEventListener('click', () => {
+      try { this.hooks.onWatchReplay?.(); } catch { /* never let a replay button break the card */ }
+    });
     this.bindCamButton();
     this.restoreNames();
     this.setMode(false);
@@ -645,6 +664,9 @@ export class Ui {
     if (!sc) return;
     ensureScorecardCss();
     sc.classList.remove('hidden');
+    // the card OWNS the screen while it is up: `body.mj-scorecard` hides the replay bar's chip
+    // (index.html's CSS keeps it out of the card's way; the card's own WATCH REPLAY replaces it)
+    document.body.classList.add('mj-scorecard');
     const card = (sc.querySelector('.card') as HTMLElement | null) || sc;
     this.buildScorecardShell(card);
 
@@ -780,6 +802,7 @@ export class Ui {
 
   hideScorecard() {
     $('scorecard')?.classList.add('hidden');
+    document.body.classList.remove('mj-scorecard');
   }
 
   setCountdown(v: number) {

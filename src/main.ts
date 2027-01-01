@@ -74,9 +74,11 @@ import {
 } from './game';
 import { Ui, CHASSIS_TRAVEL_MAX_IN } from './ui';
 import { audio } from './audio';
-import { Fireworks, Replay } from './fx';
-import { DroneCam, ReplayCam, REPLAY_CAM_LABEL } from './replayCam';
+import { Fireworks, Replay, REPLAY_FOOTAGE_SEC, REPLAY_REC_HZ } from './fx';
+import type { ReplayFrame, ReplayWheelInput } from './fx';
+import { DroneCam, ReplayCam, REPLAY_CAM_LABEL, REPLAY_CAM_MODES } from './replayCam';
 import type { CamPose, ReplayCamMode } from './replayCam';
+import { installReplayBar } from './replayUi';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -1695,29 +1697,272 @@ vec3 mjFinite3( vec3 c ) {
   applyTerrainLod(quality.terrainLod);
   const wheelGuard = createWheelGuard(truck, arena.dirt);
   const fireworks = new Fireworks(scene);
-  const replay = new Replay(16, 120);
+  // THE WHOLE RUN, not the last 16 s: 180 s at 120 Hz = 0.58 MiB in ONE Float32Array allocated
+  // once here (the sizing is argued in src/fx.ts next to REPLAY_FOOTAGE_SEC). A 2:00 freestyle run
+  // plus its countdown and roll-out fits with room to spare, and being a ring the memory is
+  // bounded however long a practice session runs. The footage is wiped at the start of every run
+  // (see the push site in afterStep), so "watch your run" plays THAT run and nothing else.
+  const replay = new Replay(REPLAY_FOOTAGE_SEC, REPLAY_REC_HZ);
   // ---- REPLAY + SPECTATOR CAMERAS (src/replayCam.ts, see the __MJ contract at the bottom) -----
-  // `replayCam` is the replay's own lens (orbit / trackside / the original chase shot) and
-  // `droneCam` is the live spectator camera. Both are pure pose generators: `applyCameraPose()`
-  // below is the ONLY place they reach the camera, so nothing fights the VR rig's parent transform.
+  // `replayCam` is the replay's own lens — eight shots (orbit / low hero / trackside / crane /
+  // wide arena / wheel / follow / the original chase) chosen by the DIRECTOR or by hand with the
+  // CAMERA key — and `droneCam` is the live spectator camera. Both are pure pose generators:
+  // `applyCameraPose()` below is the ONLY place they reach the camera, so nothing fights the VR
+  // rig's parent transform. The lens gets the dirt height as a function so no replay shot can
+  // ever end up inside the ground.
   const replayCam = new ReplayCam();
+  replayCam.groundProbe = (x, z) => terrainYAt(x, z);
   const droneCam = new DroneCam();
   let prevAirborne = false;
   let prevYVel = 0;
+  /** The game phase the footage buffer was last cleared for (see the push site in afterStep). */
+  let replayPhase = '';
+  /**
+   * THE RUNNING GEAR THE FOOTAGE CARRIES (the player's report: "the wheels and suspension did not
+   * work" — the frame used to be body-only, so a replay slid the truck around with four frozen
+   * wheels and rigid legs). All three objects are allocated ONCE here and refilled in place:
+   *   replayNet    what `truck.netWheelOut()` fills (the netplay ghost's own source struct)
+   *   replayWheelIn what `Replay.push()` records: netWheelOut + the spin ANGLE integrated per step
+   *   replayWheelPose what playback hands to `truck.ghostWheels()` (the netplay ghost's own path)
+   */
+  const replayNet = { suspM: [0, 0, 0, 0], steer: [0, 0, 0, 0], omega: [0, 0, 0, 0], handbrake: 0, wheelLost: 0 };
+  const replayWheelIn: ReplayWheelInput = { suspM: replayNet.suspM, steer: replayNet.steer, spin: [0, 0, 0, 0], wheelLost: 0 };
+  const replayWheelPose: ReplayWheelInput = { suspM: [0, 0, 0, 0], steer: [0, 0, 0, 0], spin: [0, 0, 0, 0], wheelLost: 0 };
+  /**
+   * Footage-step road speed (m/s) for the replay's audio, read out of the recorded body
+   * displacement — see playReplayFrame. (Named `replayRoadSpeed` because the transport UI owns
+   * `replaySpeed`: the slow-motion step remembered across a pause.)
+   */
+  let replayPrevX = 0, replayPrevY = 0, replayPrevZ = 0, replayPrevT = -1, replayRoadSpeed = 0;
+  /**
+   * The telemetry object the REPLAY's audio reads — its own object (allocated once), refilled from
+   * the FOOTAGE every replay frame: the crank speed, the road speed and the per-wheel suspension
+   * (the netplay ghost converts the peer's suspM to inches exactly this way, and its tyre layers
+   * are driven from it). `contact` is inferred from the leg being short of full droop. The fields
+   * the footage cannot know (surfaceMask, slipMax, preload) keep the live values — they only tint
+   * the tyre layers.
+   */
+  const replayTel = truck.telemetry();
+  /** Fully-hung suspension (m): a leg longer than this is hanging, i.e. that tyre is off the dirt. */
+  const REPLAY_DROOP_M = 0.80;
+
+  // ============================================================================
+  // THE REPLAY TRANSPORT + THE END-OF-RUN DOORWAY
+  // (the bar that draws these controls is src/replayUi.ts; every button, every pad edge and
+  //  every key in main.ts's keydown block lands in one of the functions below)
+  // ============================================================================
+  // Footage seconds one STEP press moves the playhead.
+  const REPLAY_STEP_SEC = 2;
+  /** The slow-motion step the transport RESUMES at (a PAUSE parks `replay.slowmo` at 0). */
+  let replaySpeed = 1;
+  /** The replay was opened from the scorecard → leaving it puts the same card back. */
+  let replayFromCard = false;
+  /** `body.mj-replay` as last written (the class hides the driving controls, see index.html). */
+  let replayChromeOn = false;
+
+  /**
+   * A PAUSED replay is `replay.playing` with `slowmo` parked at 0. That is the one place in
+   * src/fx.ts's Replay that scales the playhead (`playTime += dt * slowmo`), AND the same factor
+   * scales the replay camera's own step in playReplayFrame (`rdt = dt * slowmo`), so zero holds
+   * the picture completely still — the truck pose, the shot's drift and the fireworks — while
+   * `playing` stays true, which is what keeps the frame loop in its replay branch and the LIVE
+   * SIMULATION frozen. Setting `playing = false` instead would hand the world straight back to
+   * the live truck, so PAUSE must not do that.
+   */
+  function replayPaused(): boolean { return replay.playing && replay.slowmo === 0; }
+
+  /** Is the transport the speed it will resume at (never 0)? */
+  function replaySpeedNow(): number { return replay.slowmo === 0 ? replaySpeed : replay.slowmo; }
+
+  /**
+   * May a replay START right now? False while the player is somewhere else: the pause sheet, the
+   * garage, the menu, a net match being watched, the race bracket. The SCORECARD is deliberately
+   * allowed — it is the doorway.
+   */
+  function replayAllowed(): boolean {
+    try {
+      if (paused || garageOpen) return false;
+      if (document.body.classList.contains('mj-menu-open')) return false;
+      if (netMatchLive() || raceBracketUp()) return false;
+      return game.phase === 'running' || game.phase === 'ended' || game.phase === 'countdown';
+    } catch { return false; }
+  }
+
+  /** What src/replayUi.ts paints the bar from (called on its 80 ms tick). */
+  function replayBarState() {
+    const dur = replay.playing ? replay.duration : 0;
+    return {
+      active: replay.playing,
+      paused: replayPaused(),
+      t: replay.playing ? Math.min(replay.t, dur || replay.t) : 0,
+      duration: dur,
+      slowmo: replaySpeedNow(),
+      shot: REPLAY_CAM_LABEL[replayCam.mode] || '',
+      canReplay: replay.hasFootage,
+    };
+  }
+
+  /**
+   * THE END-OF-RUN DOORWAY (and the in-run one — it is the same call): watch THIS RUN back.
+   * `startReplay(0)` plays the WHOLE recorded run (src/fx.ts's Replay.start: `seconds <= 0` = all
+   * the footage the ring holds, which the recording wipes at the start of every run). The card is
+   * only hidden once the replay has really started, so a run with no footage leaves the player on
+   * the scorecard instead of on a black screen.
+   */
+  function watchRunReplay(): boolean {
+    if (replay.playing) return true;
+    if (!replayAllowed()) return false;
+    const fromCard = document.body.classList.contains('mj-scorecard');
+    if (!startReplay(0)) return false;
+    replayFromCard = fromCard;
+    if (fromCard) { try { ui.hideScorecard(); } catch { /* ignore */ } }
+    if (replay.slowmo === 0) replay.slowmo = replaySpeed;   // never start on a parked playhead
+    replaySpeed = replay.slowmo;
+    syncReplayChrome();
+    replayBar.sync();
+    return true;
+  }
+
+  /** End the replay now: the live camera and the live world come straight back. */
+  function endReplay(): boolean {
+    if (!replay.playing) return false;
+    replay.playing = false;
+    if (replay.slowmo === 0) replay.slowmo = replaySpeed;   // never leave the transport at 0x
+    setReplayBanner('');
+    syncReplayChrome();
+    replayBar.sync();
+    return true;
+  }
+
+  /** The START/STOP chip: start a replay, or end the one that is playing. */
+  function replayToggle(): void {
+    if (replay.playing) { endReplay(); return; }
+    watchRunReplay();
+  }
+
+  /** PLAY / PAUSE: the playhead stops, the world stays frozen (see replayPaused). */
+  function replayTogglePlay(): boolean {
+    if (!replay.playing) { watchRunReplay(); return false; }
+    if (replayPaused()) replay.slowmo = replaySpeed;        // resume from the same frame
+    else { replaySpeed = replay.slowmo; replay.slowmo = 0; } // park the playhead
+    replayBar.sync();
+    return replayPaused();
+  }
+
+  /**
+   * Move the playhead to `seconds` of footage. `Replay` keeps its playhead private and has no
+   * seek(), so this writes it (a `seek()` is honoured first if the class ever grows one). The
+   * camera follows on the next replay frame — playReplayFrame poses the truck and the lens from
+   * whatever `replay.sample()` reads, which is the same path a scrubbed playhead takes.
+   */
+  function replaySeek(seconds: number): number {
+    if (!replay.playing) return 0;
+    const dur = replay.duration;
+    const lim = dur > 0.1 ? dur - 0.05 : 0;     // the last frame is the end of the replay
+    let t = Number(seconds);
+    if (!Number.isFinite(t)) t = 0;
+    t = Math.max(0, Math.min(lim, t));
+    const r: any = replay;
+    try {
+      if (typeof r.seek === 'function') r.seek(t);
+      else if (typeof r.playTime === 'number') r.playTime = t;
+    } catch { /* a read-only playhead: the replay simply keeps playing */ }
+    replayBar.sync();
+    return t;
+  }
+
+  /** STEP / SCRUB: −1 = back, +1 = forward, by REPLAY_STEP_SEC of footage. */
+  function replayStep(dir: number): number {
+    if (!replay.playing) return 0;
+    return replaySeek(replay.t + (dir < 0 ? -1 : 1) * REPLAY_STEP_SEC);
+  }
+
+  /** The position track: an absolute scrub, 0..1 of the footage. */
+  function replayScrub(frac: number): number {
+    if (!replay.playing) return 0;
+    return replaySeek(Math.max(0, Math.min(1, frac)) * replay.duration);
+  }
+
+  /** Slow motion 1x → 0.5x → 0.25x. While PAUSED it only moves the RESUME speed. */
+  function replaySlowmoStep(): number {
+    let s: number;
+    if (replayPaused()) {
+      const cur = replaySpeed;
+      replaySpeed = cur === 1 ? 0.5 : cur === 0.5 ? 0.25 : 1;
+      s = replaySpeed;
+    } else {
+      s = cycleReplaySlowmo();            // the sibling's: sets the playhead's scale + the banner
+      replaySpeed = s;
+    }
+    replayBar.sync();
+    return s;
+  }
+
+  /** NEXT SHOT: the replays's own camera cut — the same call the CAMERA key makes mid-replay. */
+  function replayNextShot(): void {
+    if (replay.playing) cycleReplayCam();
+    replayBar.sync();
+  }
+
+  /**
+   * `body.mj-replay` in step with the replay, and the way BACK to the scorecard. Called from the
+   * bar's tick (80 ms) and from every transport function above, so a replay that ends on its own
+   * (the footage runs out inside playReplayFrame) still restores the card within a tick.
+   */
+  function syncReplayChrome(): void {
+    const on = replay.playing;
+    if (!on && replay.slowmo === 0) replay.slowmo = replaySpeed;
+    if (on === replayChromeOn) return;
+    replayChromeOn = on;
+    try { document.body.classList.toggle('mj-replay', on); } catch { /* no body: nothing to mark */ }
+    if (!on && replayFromCard) {
+      replayFromCard = false;
+      // back to the SAME card, exactly as the run left it (the ending flow — NEXT DRIVER /
+      // FINISH EVENT / MENU — is untouched: the card was never destroyed, only hidden)
+      try {
+        if (game.lastResult && game.phase === 'ended') {
+          ui.showScorecard(game.lastResult, game.currentIdx >= game.drivers.length - 1, game.practice);
+        }
+      } catch { /* a card that cannot be re-shown must never trap the player */ }
+    }
+  }
+
+  /** The bar itself: own DOM, own CSS, its own pad poll (src/replayUi.ts). */
+  const replayBar = installReplayBar({
+    state: replayBarState,
+    toggle: replayToggle,
+    playPause: () => { replayTogglePlay(); },
+    step: (dir: number) => { replayStep(dir); },
+    seek: (frac: number) => { replayScrub(frac); },
+    slowmo: () => { replaySlowmoStep(); },
+    nextShot: replayNextShot,
+    tick: syncReplayChrome,
+  });
 
   const inputs = new Inputs(document.body);
   window.addEventListener('keydown', (e) => {
     const key = (e.key || '').toLowerCase();
-    // V = replay, M = replay slow-motion 1x/0.5x/0.25x, B = the drone (spectator) camera.
-    // None of the three touches the live simulation: the replay owns the frame loop's early
-    // return while it plays, the slow-mo is a property of the Replay playhead, and the drone is
-    // a camera mode (the truck is still driven by the player's own inputs).
-    if (key === 'v' && !isTypingTarget(e.target)) startReplay(10);
-    if (key === 'm' && !e.ctrlKey && !e.metaKey && !e.altKey && !isTypingTarget(e.target)) cycleReplaySlowmo();
-    if (key === 'b' && !e.ctrlKey && !e.metaKey && !e.altKey && !isTypingTarget(e.target)) toggleDroneCam();
+    // ---- THE REPLAY KEYS (all of them land in the transport above; the same actions are the
+    // bar's buttons and the pad's Back / D-pad rows — see src/replayUi.ts + src/controlMap.ts).
+    // V = start / end the replay (the scorecard's WATCH REPLAY is the same call: the WHOLE run),
+    // K = play / pause the playhead, ',' / '.' = step back / forward, M = slow motion 1x → 0.5x →
+    // 0.25x, C = next replay camera shot (the 'camera' action, replay branch), B = the live drone.
+    // None of them touches the live simulation: the replay owns the frame loop's early return
+    // while it plays, the slow-mo is a property of the Replay playhead, and the drone is a camera
+    // mode (the truck is still driven by the player's own inputs).
+    const plain = !e.ctrlKey && !e.metaKey && !e.altKey && !isTypingTarget(e.target);
+    if (key === 'v' && plain) replayToggle();
+    if (key === 'k' && plain) replayTogglePlay();
+    if (key === ',' && plain) replayStep(-1);
+    if (key === '.' && plain) replayStep(1);
+    if (key === 'm' && plain) replaySlowmoStep();
+    if (key === 'b' && plain) toggleDroneCam();
+    // Escape leaves a replay too — the pause sheet can never open while one is playing (see
+    // canPause), so this is the keyboard's way out of the footage, exactly like END on the bar.
+    if ((key === 'escape' || key === 'esc') && replay.playing) endReplay();
     // 'T' toggles the tuning overlay in the menu and mid-run. Panel only: no physics change,
     // and never while the player is typing a driver name.
-    if (key === 't' && !e.ctrlKey && !e.metaKey && !e.altKey && !isTypingTarget(e.target)) {
+    if (key === 't' && plain) {
       void toggleTuningPanel();
     }
   });
@@ -1735,6 +1980,11 @@ vec3 mjFinite3( vec3 c ) {
     // truck in the garage first (nextTurnFlow); everything else takes the same `game.nextDriver()`
     // path it always took. See nextTurnFlow below.
     onNext: () => { void nextTurnFlow(); },
+    // THE END-OF-RUN DOORWAY: the scorecard's WATCH REPLAY plays THIS run back (the whole
+    // recorded run — see watchRunReplay above). It never blocks the ending flow: leaving the
+    // replay puts the SAME card back, so NEXT DRIVER / FINISH EVENT / MENU are exactly where
+    // they were.
+    onWatchReplay: () => { watchRunReplay(); },
     onMenu: () => { requestViewportSync('overlay-close'); resetTruck(); game.phase = 'menu'; game.stats = game.stats; ui.showMenu(true); },
   });
 
@@ -3612,7 +3862,29 @@ vec3 mjFinite3( vec3 c ) {
     prevAirborne = !snap.grounded;
     prevYVel = snap.yVel;
 
-    replay.push(_bp.x, _bp.y, _bp.z, _q.x, _q.y, _q.z, _q.w);
+    // ---- FOOTAGE: one push per fixed step, and a run boundary wipes the buffer -----------------
+    // A new run starts at the countdown (Game.beginEvent sets `phase = 'countdown'`), so watching
+    // the phase is all it takes to make the buffer hold exactly ONE run: "watch your run" plays
+    // that run from its own start, and the menu / a previous run's test drive can never eat into
+    // the 180 s the ring is sized for. One string compare and one Float32Array write per step.
+    if (game.phase !== replayPhase) {
+      if (game.phase === 'countdown') {
+        replay.clear();
+        // the spin integrator restarts with the footage, so a new run's wheel phase starts at 0
+        replayWheelIn.spin[0] = replayWheelIn.spin[1] = replayWheelIn.spin[2] = replayWheelIn.spin[3] = 0;
+      }
+      replayPhase = game.phase;
+    }
+    // THE RUNNING GEAR + THE SOUND ride the same push: `netWheelOut` is the twelve Jolt getters
+    // netplay already calls, the spin is INTEGRATED HERE on the fixed step (so the buffer holds an
+    // absolute angle — see REPLAY_FRAME_FLOATS) and the rpm/throttle are the converters's own state.
+    truck.netWheelOut(replayNet);
+    replayWheelIn.wheelLost = replayNet.wheelLost;
+    {
+      const rs = replayWheelIn.spin, ro = replayNet.omega;
+      rs[0] += ro[0] * dt; rs[1] += ro[1] * dt; rs[2] += ro[2] * dt; rs[3] += ro[3] * dt;
+    }
+    replay.push(_bp.x, _bp.y, _bp.z, _q.x, _q.y, _q.z, _q.w, replayWheelIn, tel.rpm, truck.lastInput.forward);
     const tProbe = perf.sectionsOn ? performance.now() : 0;
     const ps = probe.sample(dt, snap, tel);
     if (tProbe > 0) perf.mark('probe', performance.now() - tProbe);
@@ -3994,6 +4266,8 @@ vec3 mjFinite3( vec3 c ) {
    * engine code): the replay path itself allocates nothing.
    */
   let replayBannerShown = '';
+  /** The replay shot the banner was last built for — the DIRECTOR can change it behind our back. */
+  let replayShotShown = '';
   /** The banner text the current replay wants (built ONCE per state change, never per frame). */
   let replayBannerWant = '';
   /** The one element the replay banner writes to (cached: no getElementById per frame). */
@@ -4037,8 +4311,8 @@ vec3 mjFinite3( vec3 c ) {
   }
 
   /** Scratch frame for the trackside anchor (the middle of the shot) — allocated once. */
-  const replayMid: { x: number; y: number; z: number; qx: number; qy: number; qz: number; qw: number } =
-    { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 };
+  const replayMid: ReplayFrame =
+    { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, susp: [0, 0, 0, 0], steer: [0, 0, 0, 0], spin: [0, 0, 0, 0], lost: 0, rpm: 0, throttle: 0 };
 
   /**
    * Start a replay (the 'V' key, `__MJ.startReplay(seconds)`). `replay.start()` decides whether
@@ -4046,9 +4320,13 @@ vec3 mjFinite3( vec3 c ) {
    * TRACKSIDE vantage is anchored beside the MIDDLE of the footage, so the fence camera stands
    * where the action is (the jump) rather than where the truck happened to start.
    */
-  function startReplay(seconds = 10): boolean {
+  function startReplay(seconds = 0): boolean {
+    // `seconds <= 0` plays THE WHOLE RECORDED RUN (that is what the end-of-run WATCH REPLAY
+    // wants); a positive number is an instant replay of the last N seconds (the 'V' key).
     if (!replay.start(seconds)) return false;
-    replayCam.begin();
+    // the cue sheet the director cuts on, read out of the footage by Replay.start()
+    replayCam.begin(replay.events, replay.eventCount, replay.duration);
+    replayShotShown = replayCam.mode;
     const mid = replay.sampleAt(replay.duration * 0.5, 120);
     if (mid) {
       replayMid.x = mid.x; replayMid.y = mid.y; replayMid.z = mid.z;
@@ -4132,9 +4410,28 @@ vec3 mjFinite3( vec3 c ) {
       setReplayBanner('');
       return;
     }
+    // The DIRECTOR cuts on its own, so the banner has to follow a shot change it made — compare
+    // the shot (a string identity test, no allocation) rather than rebuilding the text per frame.
+    if (replayCam.mode !== replayShotShown) {
+      replayShotShown = replayCam.mode;
+      replayBannerWant = replayBannerFor();
+    }
     setReplayBanner(replayBannerWant);   // a comparison, not a DOM write, when nothing changed
     truck.root.position.set(fr.x, fr.y, fr.z);
     truck.root.quaternion.set(fr.qx, fr.qy, fr.qz, fr.qw);
+    // ---- THE RUNNING GEAR (the player: "the wheels and suspension did not work") --------------
+    // The SAME call the netplay ghost uses (src/netplay.ts applyGhost -> ghost.ghostWheels): the
+    // four Jolt wheels get their recorded steer angle and spin angle, each drawn hub goes to its
+    // recorded suspension length, and poseChassisFromHubs() then drives the axle rig, shock
+    // shafts, bypasses, 4-links and steering rams off those hubs — so the legs and the wheels
+    // replay exactly as they ran. Non-finite channels are ignored by ghostWheels, which is the
+    // "leave that wheel alone" path for footage recorded without wheel data.
+    {
+      const pw = replayWheelPose, fs = fr.susp, ft = fr.steer, fn = fr.spin;
+      for (let i = 0; i < 4; i++) { pw.suspM[i] = fs[i]; pw.steer[i] = ft[i]; pw.spin[i] = fn[i]; }
+      pw.wheelLost = fr.lost;
+      truck.ghostWheels(pw);
+    }
     // the shot's own time step: a 0.25x replay drifts and pans in slow motion with the truck
     const rdt = dt * replay.slowmo;
     replayCam.sample(fr, rdt);
@@ -4142,6 +4439,35 @@ vec3 mjFinite3( vec3 c ) {
     const floor = standsFloorY(replayCam.pose.pos.x, replayCam.pose.pos.z);
     if (replayCam.pose.pos.y < floor) replayCam.pose.pos.y = floor;
     applyCameraPose(replayCam.pose, dt);
+    // ---- THE SOUND OF THE FOOTAGE, NOT OF THE FROZEN LIVE STATE ------------------------------
+    // The frame loop returns long before the live audio block while a replay plays, so without
+    // this the engine note just hangs on whatever the run ended on. Everything audio.update() is
+    // handed here comes from the FOOTAGE: the recorded crank speed and pedal, and a road speed
+    // measured from the recorded body displacement over the footage step (rdt) — so it follows the
+    // picture at 1x, at 0.25x, and at a scrubbed playhead, and it stops dead on a paused one.
+    if (rdt > 1e-6 && replayPrevT >= 0) {
+      const dx = fr.x - replayPrevX, dy = fr.y - replayPrevY, dz = fr.z - replayPrevZ;
+      const v = Math.sqrt(dx * dx + dy * dy + dz * dz) / rdt;
+      // a seek jumps the playhead: a > 60 m/s "speed" is a scrub, not a truck — hold the last one
+      if (v < 60) replayRoadSpeed = replayRoadSpeed + (v - replayRoadSpeed) * 0.35;
+    }
+    replayPrevX = fr.x; replayPrevY = fr.y; replayPrevZ = fr.z; replayPrevT = 1;
+    {
+      const rpm = Number.isFinite(fr.rpm) ? fr.rpm : replayTel.rpm;
+      const throttle = Number.isFinite(fr.throttle) ? fr.throttle : 0;
+      const susp = fr.susp;
+      for (let i = 0; i < 4; i++) {
+        const m = susp[i];
+        if (Number.isFinite(m)) {
+          replayTel.suspIn[i] = m / 0.0254;
+          replayTel.contact[i] = m < REPLAY_DROOP_M;
+        }
+      }
+      replayTel.rpm = rpm;
+      replayTel.fwdMps = replayRoadSpeed;
+      replayTel.speedMph = replayRoadSpeed * 2.2369362920544;
+      audio.update(rpm, throttle, replayRoadSpeed, true, replayTel);
+    }
     fireworks.update(rdt);
     dust.update(rdt, camera); // let the roost die off in the replay's own slow-motion time
     sanitizeCamera();
@@ -6486,6 +6812,9 @@ vec3 mjFinite3( vec3 c ) {
         slowmo: replay.slowmo,
         t: +Math.min(replay.t, replay.duration || replay.t).toFixed(4),
         duration: +replay.duration.toFixed(4),
+        /** the shot on screen right now, and whether the DIRECTOR is cutting (false = manual) */
+        shot: replayCam.mode,
+        auto: replayCam.auto,
       };
     },
     replayTruck() {
@@ -6514,7 +6843,27 @@ vec3 mjFinite3( vec3 c ) {
         fov: q.fov,
       };
     },
-    startReplay(seconds = 8) { return startReplay(seconds); },
+    startReplay(seconds = 0) { return startReplay(seconds); },
+    /**
+     * THE FOOTAGE the ring buffer is holding right now (probe/UI): recorded frames, the seconds
+     * they cover, the ring's capacity, the buffer's size in bytes and the cue sheet the director
+     * cuts on. `events` are the detected air / land / fast / stop / reset cues, footage seconds
+     * from the start of the run.
+     */
+    footage() {
+      const ev: { t: number; kind: string; mag: number }[] = [];
+      for (let i = 0; i < replay.eventCount; i++) {
+        const e = replay.events[i];
+        ev.push({ t: +e.t.toFixed(2), kind: e.kind, mag: +e.mag.toFixed(2) });
+      }
+      return {
+        frames: replay.frames,
+        seconds: +(replay.frames / 120).toFixed(2),
+        capacitySec: replay.capacitySec,
+        bytes: replay.bytes,
+        events: ev,
+      };
+    },
     /**
      * Advance the replay by `dt` seconds on the REAL replay path (headless: requestAnimationFrame
      * does not tick, so nothing would move the playhead otherwise). Renders one frame, exactly
@@ -6536,10 +6885,13 @@ vec3 mjFinite3( vec3 c ) {
     /** Replay slow motion: 1 / 0.5 / 0.25 (the REPLAY's clock only — the sim is never slowed). */
     setSlowmo(v: number) { const s = replay.setSlowmo(v); replayBannerWant = replayBannerFor(); if (replay.playing) setReplayBanner(replayBannerWant); return s; },
     cycleSlowmo() { return cycleReplaySlowmo(); },
-    /** The replay camera: which shot, and the two ways to change it (cycle() = the CAMERA key). */
+    /** The replay camera: which shot, the DIRECTOR switch, and the two ways to change it. */
     replayCam: {
       get mode() { return replayCam.mode; },
-      modes: ['orbit', 'trackside', 'chase'],
+      modes: REPLAY_CAM_MODES.slice() as ReplayCamMode[],
+      /** The DIRECTOR (auto cuts). false the moment the player picks a shot by hand. */
+      get auto() { return replayCam.auto; },
+      setAuto(on: boolean) { const r = replayCam.setAuto(on); if (replay.playing) { replayShotShown = replayCam.mode; replayBannerWant = replayBannerFor(); setReplayBanner(replayBannerWant); } return r; },
       set(m: ReplayCamMode) { const r = replayCam.set(m); replayBannerWant = replayBannerFor(); if (replay.playing) setReplayBanner(replayBannerWant); return r; },
       cycle() { return cycleReplayCam(); },
     },
@@ -6557,6 +6909,29 @@ vec3 mjFinite3( vec3 c ) {
       },
     },
     replay, fireworks,
+    /**
+     * THE REPLAY TRANSPORT (the bar's buttons, the pad's Back / D-pad rows and the V/K/,/./M keys
+     * all call the same functions — this is the probe handle for them, and the safe way to drive
+     * a replay headlessly). `state()` is what src/replayUi.ts paints from.
+     */
+    replayTransport: {
+      state: () => replayBarState(),
+      /** START / STOP (V, the bar's chip, the scorecard's WATCH REPLAY). */
+      toggle: () => { replayToggle(); return replay.playing; },
+      /** WATCH THIS RUN (the end-of-run doorway) — whole run, never opens over an overlay. */
+      watchRun: () => watchRunReplay(),
+      end: () => endReplay(),
+      /** PLAY / PAUSE — a paused replay keeps the world frozen (see replayPaused). */
+      playPause: () => replayTogglePlay(),
+      paused: () => replayPaused(),
+      step: (dir: number) => replayStep(dir),
+      seek: (seconds: number) => replaySeek(seconds),
+      scrub: (frac: number) => replayScrub(frac),
+      slowmo: () => replaySlowmoStep(),
+      nextShot: () => { replayNextShot(); return replayCam.mode; },
+      /** Every tappable control's box right now (id → [l,t,r,b]) — the layout probes read this. */
+      boxes: () => replayBar.boxes(),
+    },
     keyAction(a: 'steerMode' | 'camera' | 'reset') { inputs['emit'](a); },
 
     // ---- optional sibling systems: tuning store / panel, garage (headless hooks) ----
