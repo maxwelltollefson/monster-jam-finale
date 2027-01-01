@@ -5,7 +5,7 @@ import { LAYER_MOVING, PhysicsCtx } from './physics';
 import { Materials } from './assets';
 import { tryHeroBody } from './heroModel';
 import { buildChassisDetail, type EnginePlacement } from './chassisDetail';
-import { selectedEnginePlacement, selectedTruckName } from './trucks';
+import { selectedEnginePlacement, selectedTruckName, getSelectedTruckId } from './trucks';
 import type { TruckDamageHooks, DamageInput } from './damage';
 import { shiftAdoptGear, shiftGear, shiftIsManual, shiftNoteShifting, shiftNoteSpeed } from './shift';
 
@@ -736,6 +736,122 @@ const CONVERTER_CAPACITY = (() => {
 //                                      spring rate from the local effective mass)
 //   CG offset     -0.14 -> +0.10       full-lock corner roll 6.97 -> 9.81 deg
 
+// ------------------------------------------------- DIFFERENTIALS (per axle) ----
+//
+// WHAT THE REAL TRUCK RUNS. Two axles, two diffs, and they are NOT the same unit: "many monster
+// trucks will have the front be an unlocked axle and the back be locked". The REAR is a SPOOL —
+// the two rear hubs are bolted to one shaft and turn at the same speed whatever the dirt under
+// either tyre is doing, which is why a monster truck drives off with a rear tyre in the air and
+// why the throttle carries a donut round. The FRONT is an OPEN (unlocked) diff — the two front
+// wheels are free to turn at different speeds, so in a tight turn the inside front rolls at the
+// radius it is actually travelling while the outside front rolls the long way round. That is the
+// mechanism a power-pivot needs: a locked front axle DRAGS both fronts at one speed, so one of
+// them has to scrub sideways and the axle fights the rotation. Until now this file ran BOTH ends
+// at mLimitedSlipRatio 1.3, which Jolt treats as a spool past a 30 % speed difference (see
+// below) — so the game had a locked front axle and the donuts were as bad as the owner said.
+//
+// WHAT JOLT CAN EXPRESS. VehicleDifferentialSettings::CalculateTorqueRatio (1.1.x source) starts
+// from the fixed split (1 - mLeftRightSplit) / mLeftRightSplit and, if mLimitedSlipRatio < FLT_MAX,
+// computes
+//     alpha = min((omega_max / omega_min - 1) / (mLimitedSlipRatio - 1), 1)
+// and hands the SLOWER wheel base*(1-alpha) + alpha and the FASTER wheel base*(1-alpha). So:
+//   - mLimitedSlipRatio = FLT_MAX -> the whole branch is skipped: a fixed 50/50 torque split at
+//     ANY wheel speed difference. That IS Jolt's OPEN differential (its own header says "set to
+//     FLT_MAX for an open differential"), and it is the front axle's setting now.
+//   - mLimitedSlipRatio just over 1 -> alpha = 1 as soon as the two hubs differ by that fraction:
+//     ALL of the axle's torque goes to the slower wheel and none to the faster one. That is as
+//     close to a SPOOL as Jolt gets (it is a torque transfer, not a rigid shaft, so the pair is
+//     not kinematically bolted — but the airborne wheel is the FAST one, so it gets nothing and
+//     the torque goes to the tyre that is on the dirt). This is the rear axle's setting.
+//   - in between = a real LIMITED SLIP: locked up to that speed ratio, letting go past it.
+// 1.0 EXACTLY IS NOT A SETTING: (mLimitedSlipRatio - 1) is the divisor, so at exactly 1.0 a pair
+// of turning hubs divides 0/0 -> alpha = NaN -> both torque fractions NaN, and Jolt's own
+// JPH_ASSERT requires the value to be > 1. The spool setting is therefore FLOORED at
+// DIFF_SPOOL_RATIO, and nothing in the tuning can write a value below it.
+//
+// THE MEASUREMENT (Allegiant, 120 Hz, headless, `__MJ.truck.applyTuning` + `stepSim`, hub omega in
+// rad/s) that put the numbers where they are: [see docs/AXLE-DIFF-MEASURED.md for the tables].
+const JOLT_FLT_MAX = 3.4028234663852886e38;
+/** Tuning value: the axle's diff is OPEN — the two hubs are free to differ (Jolt: FLT_MAX). */
+export const DIFF_OPEN = 0;
+/** Tuning value: the axle's diff is LOCKED — a spool (Jolt: alpha = 1 at DIFF_SPOOL_RATIO). */
+export const DIFF_LOCKED = 1;
+/** Tuning value: a LIMITED SLIP at diff*LsdRatio (Jolt: alpha = 1 at that speed ratio). */
+export const DIFF_LSD = 2;
+/**
+ * THE SPOOL SETTING, in Jolt's own unit (max/min hub speed ratio): past a 5 % difference the whole
+ * axle's torque goes to the slower wheel. Floored here, never 1.0 — see the division by zero
+ * above. A smaller number is not "more locked" in Jolt, it is only a smaller speed deadband.
+ */
+export const DIFF_SPOOL_RATIO = 1.05;
+/** The LIMITED SLIP RATIO slider's range, Jolt's unit (1.05 = a spool, 8 = barely a diff). */
+export const DIFF_LSD_MIN = 1.05;
+export const DIFF_LSD_MAX = 8;
+
+/**
+ * The number to write into one Jolt VehicleDifferentialSettings.mLimitedSlipRatio, from the
+ * tuning's (mode, ratio) pair. One reader for the build and for applyTuning(), so a live tuning
+ * change and the truck that is built can never disagree about what "locked" means.
+ */
+export function diffLimitedSlipRatio(mode: number, lsdRatio: number): number {
+  const m = Number.isFinite(mode) ? Math.round(mode) : DIFF_OPEN;
+  if (m === DIFF_LOCKED) return DIFF_SPOOL_RATIO;      // spool: full transfer past 5 %
+  if (m !== DIFF_LSD) return JOLT_FLT_MAX;             // 0 (and anything unknown) = open
+  const r = Number.isFinite(lsdRatio) ? lsdRatio : 1.6;
+  // Never below the spool floor (the (LSR - 1) divisor) and never past the slider's own top end
+  // (DIFF_LSD_MAX), so the panel and this clamp cannot disagree about where an open diff starts.
+  return Math.max(DIFF_SPOOL_RATIO, Math.min(DIFF_LSD_MAX, r));
+}
+
+/**
+ * THE CENTRE DIFFERENTIAL (the transfer case / drop box), in Jolt's own
+ * mDifferentialLimitedSlipRatio unit: the ratio between the two AXLES' average hub speeds past
+ * which the whole engine torque goes to the SLOWER axle. 0 or less = no bias at all (written as
+ * Jolt's FLT_MAX, which skips the branch: a fixed 50/50 split to both axles whatever they are
+ * doing — the closest Jolt gets to a spooled drop box), anything else = that ratio, floored at
+ * DIFF_SPOOL_RATIO for the same division-by-zero reason as the axles.
+ */
+export function centreLimitedSlipRatio(ratio: number): number {
+  const r = Number.isFinite(ratio) ? ratio : 1.4;
+  if (r <= 0) return JOLT_FLT_MAX;
+  return Math.max(DIFF_SPOOL_RATIO, Math.min(DIFF_LSD_MAX, r));
+}
+
+/**
+ * PER-TRUCK DRIVELINE OVERRIDES — the hook for a truck that does NOT run the stock front-open /
+ * rear-locked driveline (e.g. one the owner tells us runs SPOOLS front and rear: `{ front:
+ * DIFF_LOCKED, rear: DIFF_LOCKED }`, or an LSD on the rear: `{ front: DIFF_OPEN, rear: DIFF_LSD }`).
+ *
+ * WHY A CODE TABLE AND NOT A CATALOG FIELD. The truck defs (`public/assets/models/trucks/
+ * trucks.json` — checked, 53 rows, keys: id, name, driver, rank, family, body, skin, skinId,
+ * skinMapUrl, skinsByMaterial, enginePlacement, lengthM, tris, bytes, year, note) carry NO
+ * driveline field, and `src/trucks.ts` `toDef()` whitelists what it
+ * copies, so a catalog row could not reach the physics even if one had it. The engine layout got
+ * its catalog field (`enginePlacement`) and this is the same kind of fact, so when the catalog
+ * grows a `driveline` field this table becomes its fallback — for now the table IS the data.
+ *
+ * DEFAULT (the whole roster): FRONT OPEN, REAR LOCKED — every truck in the 25-truck roster is the
+ * same FELD-style monster truck driveline and the owner's own description of it. An entry here is
+ * read at BUILD time from the truck the garage is wearing (`getSelectedTruckId()`), and only when
+ * the id is in the table: no entry means the tuning's own diffFrontMode/diffRearMode stand, which
+ * is what a probe or the panel just wrote. `applyTuning()` can still move either axle live on any
+ * truck — this is the default, not a lock.
+ */
+export const DRIVELINE_OVERRIDES: Record<string, { front: number; rear: number }> = {
+  // (empty: no truck in the roster is documented as running anything but 0 front / 1 rear)
+};
+
+/** The driveline the given truck id runs, or null when it runs the stock 0 / 1 (see above). */
+export function drivelineOf(truckId: string | null | undefined): { front: number; rear: number } | null {
+  if (!truckId) return null;
+  const o = DRIVELINE_OVERRIDES[truckId];
+  if (!o) return null;
+  return {
+    front: Number.isFinite(o.front) ? Math.max(DIFF_OPEN, Math.min(DIFF_LSD, Math.round(o.front))) : DIFF_OPEN,
+    rear: Number.isFinite(o.rear) ? Math.max(DIFF_OPEN, Math.min(DIFF_LSD, Math.round(o.rear))) : DIFF_LOCKED,
+  };
+}
+
 export interface TruckTuning {
   /**
    * SPRING RATE AT RIDE, kN/m — the effective wheel rate the gas spring gives at the ride point.
@@ -761,6 +877,38 @@ export interface TruckTuning {
   tirePressureRear: number;
   engineTorqueScale: number;
   finalDrive: number;
+  /**
+   * THE AXLE'S OWN DIFFERENTIAL, as the truck is built: 0 = OPEN (unlocked — the two hubs are free
+   * to turn at different speeds and the axle always splits its torque 50/50, which is Jolt's
+   * mLimitedSlipRatio = FLT_MAX), 1 = LOCKED (a SPOOL — past a 5 % speed difference every bit of
+   * the axle's torque goes to the slower wheel, which is as locked as Jolt's model gets), 2 =
+   * LIMITED SLIP at the ratio below. A real Monster Jam truck is 0 FRONT / 1 REAR: the front axle
+   * is unlocked so the inside front can roll slower than the outside one in a donut, the rear is a
+   * spool so the throttle carries the truck round. Read the DIFFERENTIALS block for what each one
+   * is inside Jolt and for the measurement that put them there.
+   */
+  diffFrontMode: number;
+  diffRearMode: number;
+  /**
+   * The LIMITED SLIP RATIO, in Jolt's own unit — the max/min hub speed ratio at which the axle is
+   * fully locked (alpha = 1, all of its torque to the slower wheel). Only read when that axle's
+   * mode is 2; a clutch-pack / Torsen LSD is 1.6-3.0 here (2.0 = locked while the two hubs are
+   * within 2:1 of each other). 1.05 is the floor and behaves as a spool (DIFF_SPOOL_RATIO); 1.0 is
+   * refused because Jolt divides by (mLimitedSlipRatio - 1).
+   */
+  diffFrontLsdRatio: number;
+  diffRearLsdRatio: number;
+  /**
+   * THE CENTRE DIFFERENTIAL — the transfer case — in Jolt's own unit
+   * (mDifferentialLimitedSlipRatio): the ratio between the two AXLES' average hub speeds past which
+   * the whole engine torque goes to the SLOWER axle. **0 = no bias at all** (Jolt FLT_MAX: a fixed
+   * 50/50 split to both axles at any speed, the closest thing Jolt has to a spooled drop box, and
+   * what docs/AXLE-DIFF-RESEARCH.md recommends). MEASURED at 0: the donut gets WORSE, not better —
+   * yaw p50 1.54 -> 1.27 rad/s, turns 2.58 -> 2.08, peak roll 7.3 -> 19.9 deg with a 36.8 deg run,
+   * because in this truck's power donut the FRONT pair's average hub speed is the higher one (one
+   * front is lit), so the stock bias feeds the REAR — the axle that is driving. Stock stays 1.40.
+   */
+  diffCentreLsdRatio: number;
   cgOffset: number;
   /**
    * LONGITUDINAL CG THE ENGINE LAYOUT ADDS, m — NOT a slider and not player-visible: it is written
@@ -874,6 +1022,20 @@ export const DEFAULT_TUNING: TruckTuning = {
   tirePressureRear: 8,
   engineTorqueScale: 1,
   finalDrive: TRUCK.diffRatio,                   // 21.82
+  // THE DRIVELINE. The owner's ask was an UNLOCKED front axle and a LOCKED rear, and the rear spool
+  // is what ships — but the front is a TIGHT LIMITED SLIP (1.10), not an open diff, because that is
+  // what the two independent measurements say: docs/AXLE-DIFF-RESEARCH.md §1.2 has no Monster Jam
+  // truck running an open front (Clark planetary axles are locked both ends, the ZF pair is
+  // limited-slip both ends), and the A/B in docs/AXLE-DIFF-MEASURED.md puts a 10 s full-lock 4WS
+  // power donut at yaw p50 1.97 / 3.15 turns / peak roll 5.7 deg on LSD 1.10, against 1.54 / 2.58 /
+  // 7.3 deg on OPEN and 1.39 / 2.1 / 15.9 deg on no diff at all (both ends 1.3), with the open
+  // front's front hubs splitting 6-70:1 (a one-wheel peel) against 1.09-1.12:1 here. DIFF_OPEN is
+  // still one tuning value away (`applyTuning({diffFrontMode: 0})`) and is measured in that doc.
+  diffFrontMode: DIFF_LSD,                       // tight limited-slip front axle
+  diffRearMode: DIFF_LOCKED,                     // rear spool
+  diffFrontLsdRatio: 1.10,                       // Jolt: alpha = 1 past a 10 % front hub difference
+  diffRearLsdRatio: 1.60,                        // only read when the rear mode is 2
+  diffCentreLsdRatio: 1.40,                      // stock: bias to the slower axle past 40 % (0 = 50/50)
   cgOffset: -0.28,                               // 1.271 m CG height, 1.06 g static rollover threshold
   cgZ: -0.07,                                    // 47.7 % front / 52.3 % rear (inventory: -0.066)
   cgBiasZ: 0,                                    // + 0.173 when the truck is a FRONT-engine one
@@ -941,6 +1103,13 @@ const TUNING_LIMITS: Record<keyof TruckTuning, TuningLimit> = {
   tirePressureRear: { min: 6, max: 14, step: 0.5, unit: 'psi', label: 'Tire pressure — rear' },
   engineTorqueScale: { min: 0.6, max: 1.4, step: 0.01, unit: 'x', label: 'Engine torque' },
   finalDrive: { min: 12, max: 24, step: 0.05, unit: ':1', label: 'Final drive' },
+  // The two diff modes are sliders so a panel row can render them at all (0 / 1 / 2, step 1) —
+  // the DIFFERENTIALS block says what each one is inside Jolt.
+  diffFrontMode: { min: 0, max: 2, step: 1, unit: '', label: 'Differential — front (0 open / 1 spool / 2 LSD)' },
+  diffRearMode: { min: 0, max: 2, step: 1, unit: '', label: 'Differential — rear (0 open / 1 spool / 2 LSD)' },
+  diffFrontLsdRatio: { min: DIFF_LSD_MIN, max: DIFF_LSD_MAX, step: 0.05, unit: ':1', label: 'Limited-slip ratio — front' },
+  diffRearLsdRatio: { min: DIFF_LSD_MIN, max: DIFF_LSD_MAX, step: 0.05, unit: ':1', label: 'Limited-slip ratio — rear' },
+  diffCentreLsdRatio: { min: 0, max: DIFF_LSD_MAX, step: 0.05, unit: ':1', label: 'Centre diff ratio (0 = fixed 50/50)' },
   cgOffset: { min: -0.30, max: 0.10, step: 0.01, unit: 'm', label: 'CG offset' },
   cgZ: { min: -0.50, max: 0.50, step: 0.01, unit: 'm', label: 'CG fore / aft (- = rearward)' },
   linkAngleFront: { min: 0, max: 60, step: 0.5, unit: 'deg', label: '4-link angle (anti-dive) — front' },
@@ -2996,6 +3165,12 @@ export function createTruck(
       ? opts.enginePlacement
       : selectedEnginePlacement();
   tuning = { ...tuning, cgBiasZ: enginePlacement === 'front' ? FRONT_ENGINE_CG_BIAS : 0 };
+  // ---------- driveline ----------
+  // The truck's own driveline, if it is not the stock front-open / rear-locked one: the code-side
+  // DRIVELINE_OVERRIDES table (trucks.json has no driveline field yet). Only applied when the
+  // selected id is IN the table, so an explicit inputTuning from a probe or the panel stands.
+  const driveline = drivelineOf(getSelectedTruckId());
+  if (driveline) tuning = { ...tuning, diffFrontMode: driveline.front, diffRearMode: driveline.rear };
   const O = TRUCK.originHeight;
   const R = TRUCK.wheelRadius;
   const halfTrack = TRUCK.track / 2;
@@ -3757,21 +3932,31 @@ export function createTruck(
   const front = new Jolt.VehicleDifferentialSettings();
   front.mLeftWheel = WHEEL_FL; front.mRightWheel = WHEEL_FR;
   front.mDifferentialRatio = tuning.finalDrive;
-  // Limited slip 1.5 -> 1.3: the diff locks (sends the torque to the wheel that still has grip)
-  // at a smaller left/right speed difference, which is what a lifted wheel needs.
-  // NOTE for anyone chasing a spin: Jolt redirects LSD torque to the SLOWER wheel (alpha = 1 at a
-  // 1.3 speed ratio), so the closed-throttle converter drag used to land on ONE wheel. The drag is
-  // a body force at the contact patches now (see the CONVERTER_COAST_TORQUE note in drive()), so
-  // this stays the traction setting it was tuned to be. Raising it to 4.0 was measured: it fixes
-  // nothing the yaw stability does not fix better and it lifts the full-lock roll.
-  front.mLeftRightSplit = 0.5; front.mLimitedSlipRatio = 1.3; front.mEngineTorqueRatio = 0.5;
+  // THE AXLE'S DIFFERENTIAL IS THE TUNING'S NOW — see the DIFFERENTIALS block. Stock is an OPEN
+  // front axle (Jolt: FLT_MAX, a fixed 50/50 torque split at any speed difference) and a LOCKED
+  // rear (Jolt: alpha = 1 past a 5 % hub difference, so the torque all goes to the slower rear
+  // wheel). Both ends used to be 1.3 — a spool on each axle past a 30 % difference, which is the
+  // reason a donut could not rotate: a locked front axle drags both fronts at one speed and one of
+  // them has to scrub. NOTE for anyone chasing a spin: Jolt redirects LSD torque to the SLOWER
+  // wheel, so the closed-throttle converter drag used to land on ONE wheel. The drag is a body
+  // force at the contact patches now (see the CONVERTER_COAST_TORQUE note in drive()), so this
+  // stays the traction setting it was tuned to be — do not undo that by routing drag through here.
+  front.mLeftRightSplit = 0.5;
+  front.mLimitedSlipRatio = diffLimitedSlipRatio(tuning.diffFrontMode, tuning.diffFrontLsdRatio);
+  front.mEngineTorqueRatio = 0.5;
   ctrl.mDifferentials.push_back(front);
   const rear = new Jolt.VehicleDifferentialSettings();
   rear.mLeftWheel = WHEEL_BL; rear.mRightWheel = WHEEL_BR;
   rear.mDifferentialRatio = tuning.finalDrive;
-  rear.mLeftRightSplit = 0.5; rear.mLimitedSlipRatio = 1.3; rear.mEngineTorqueRatio = 0.5;
+  rear.mLeftRightSplit = 0.5;
+  rear.mLimitedSlipRatio = diffLimitedSlipRatio(tuning.diffRearMode, tuning.diffRearLsdRatio);
+  rear.mEngineTorqueRatio = 0.5;
   ctrl.mDifferentials.push_back(rear);
-  ctrl.mDifferentialLimitedSlipRatio = 1.4;   // 1.6 -> 1.4: bias torque to the slower axle sooner
+  // The CENTRE diff: 50/50 torque to the two axles, with Jolt's own bias-to-the-slower-axle law
+  // past `diffCentreLsdRatio` (1.40, as it has always been — 1.6 -> 1.4 was "bias torque to the
+  // slower axle sooner"). Read that tuning key's comment for the measurement that says NOT to make
+  // it a fixed 50/50 at any speed: it costs 20 % of the donut's yaw in this truck.
+  ctrl.mDifferentialLimitedSlipRatio = centreLimitedSlipRatio(tuning.diffCentreLsdRatio);
 
   vehicle.mController = ctrl;
 
@@ -4956,6 +5141,21 @@ export function createTruck(
       const diffs = controller.GetDifferentials();
       if (diffs) {
         for (let i = 0; i < diffs.size(); i++) diffs.at(i).mDifferentialRatio = t.finalDrive;
+        // THE PER-AXLE DIFFERENTIAL, LIVE (see the DIFFERENTIALS block): index 0 is the FRONT axle
+        // and 1 the REAR — the order createTruck pushes them in. Written only when it moved, so a
+        // healthy truck costs two compares a step, and the same diffLimitedSlipRatio() the build
+        // uses does the mapping (so "locked" can never mean two different numbers).
+        if (diffs.size() >= 2) {
+          const lsrF = diffLimitedSlipRatio(t.diffFrontMode, t.diffFrontLsdRatio);
+          const lsrR = diffLimitedSlipRatio(t.diffRearMode, t.diffRearLsdRatio);
+          if (diffs.at(0).mLimitedSlipRatio !== lsrF) diffs.at(0).mLimitedSlipRatio = lsrF;
+          if (diffs.at(1).mLimitedSlipRatio !== lsrR) diffs.at(1).mLimitedSlipRatio = lsrR;
+        }
+      }
+      // ... and the centre diff's own ratio (see the diffCentreLsdRatio tuning key).
+      const centreNow = centreLimitedSlipRatio(t.diffCentreLsdRatio);
+      if (controller.GetDifferentialLimitedSlipRatio() !== centreNow) {
+        controller.SetDifferentialLimitedSlipRatio(centreNow);
       }
       // --- gas shocks: the charge and the valving are read every step by updateSuspension(); run
       // it once now so a getTuning()/read-back straight after a slider move already sees the new

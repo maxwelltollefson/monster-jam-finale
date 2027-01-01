@@ -800,6 +800,34 @@ function refreshShocks(): void {
     + `1.05 / 0.90. The pressure sliders scale it too, by the square root of their curve factor `
     + `(6 psi ≈ +2 %, 13 psi ≈ −5 %).`;
 
+  // DIFFERENTIALS — what each axle's diff is, in Jolt's own unit (see the DIFFERENTIALS block in
+  // src/truck.ts). The values come from the panel's own store, and `src/tuning.ts` does NOT carry
+  // the diff keys yet (its TruckTuning mirror and TUNING_GROUPS are its own file), so the readout
+  // must not pretend to read them: when the keys are absent it prints the SHIPPED driveline and
+  // says where the live switch is. The tuning keys themselves are live through
+  // `__MJ.truck.applyTuning({diffFrontMode, diffRearMode, diffFrontLsdRatio, diffRearLsdRatio})`.
+  const dq: any = m.tuning;
+  const hasDiff = typeof dq.diffFrontMode === 'number' && typeof dq.diffRearMode === 'number';
+  const diffName = (v: number) => (Math.round(v) === 1 ? 'LOCKED (spool)' : Math.round(v) === 2 ? 'LIMITED SLIP' : 'OPEN (unlocked)');
+  const diffLsr = (v: number, rr: number) => (Math.round(v) === 1 ? 'Jolt α=1 past a 5 % hub difference'
+    : Math.round(v) === 2 ? `Jolt α=1 past ${fmt(rr, 2)}:1` : 'Jolt FLT_MAX (always a 50/50 split)');
+  const diffs = hasDiff
+    ? `Driveline: front axle ${diffName(dq.diffFrontMode)} — ${diffLsr(dq.diffFrontMode, dq.diffFrontLsdRatio)}; `
+      + `rear axle ${diffName(dq.diffRearMode)} — ${diffLsr(dq.diffRearMode, dq.diffRearLsdRatio)}. `
+      + `Real truck: a locked (spool) rear, and up front either a spool or a tight limited slip — no `
+      + `Monster Jam truck is documented running a fully open front, and the measurement agrees. The `
+      + `front diff's own job is to let the inside front roll at the radius it is travelling, so the `
+      + `axle does not scrub; both axles are driven and the centre diff is 50/50.`
+    : `Driveline (shipped): front axle LIMITED SLIP at 1.10:1 — Jolt α=1 past a 10 % hub difference; `
+      + `rear axle LOCKED (spool) — Jolt α=1 past a 5 % difference, so the torque goes to the slower rear `
+      + `wheel; both axles driven, centre diff 50/50. `
+      + `(This panel's store does not carry the diff keys yet — move them with `
+      + `__MJ.truck.applyTuning({diffFrontMode, diffRearMode}).)`;
+  const centreTxt = typeof dq.diffCentreLsdRatio === 'number'
+    ? (dq.diffCentreLsdRatio <= 0 ? 'a fixed 50/50 split to both axles at any speed (Jolt FLT_MAX)'
+      : `bias to the slower axle past ${fmt(dq.diffCentreLsdRatio, 2)}:1`)
+    : 'bias to the slower axle past 1.40:1 (stock — a fixed 50/50 was measured WORSE in a donut)';
+
   let html = '<div class="mj-susp-head">SHOCKS — what these sliders add up to</div>';
   html += `<div class="mj-susp-ref">${REAL_TRUCK_LINE}</div>`;
   html += '<table class="mj-susp-table">';
@@ -814,6 +842,8 @@ function refreshShocks(): void {
   html += `<div class="mj-susp-line">${cg}</div>`;
   html += `<div class="mj-susp-line">${links}</div>`;
   html += `<div class="mj-susp-line">${tyres}</div>`;
+  html += `<div class="mj-susp-line">${diffs}</div>`;
+  html += `<div class="mj-susp-line">Centre diff: ${centreTxt}.</div>`;
   const wheelless = Math.sqrt(f.sprungKg / f.cornerMassKg);
   html += `<div class="mj-susp-line mj-susp-note">A real shock's adjusters are the nitrogen charge, the gas `
     + `volume (oil level — that is what sets the rate), the four bypass tubes and the two piston clickers; `
