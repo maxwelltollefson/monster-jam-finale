@@ -2074,6 +2074,31 @@ const TILT_GUARD_HI = 22;             // ... and where it is at full strength
 const TILT_GUARD_RATE_LO = 0.30;      // rad/s of tilt rate the guard leaves alone (17 deg/s)
 const TILT_GUARD_K = 80000;           // N m per rad/s of tilt rate above the deadzone
 const TILT_GUARD_MAX = 150000;        // N m — against a measured 66 kN m net nose-up torque
+// --- ... AND IT IS GATED ON THE SPIN (docs/TILT-GUARD-BACKFLIP.md) -------------------------
+// The tilt guard damps about the HORIZONTAL axis of the body's angular velocity with the yaw
+// component removed — that axis is PITCH as much as roll — and `tilt` (acos(upY)) is pitch as
+// much as roll too, so as shipped it was at FULL strength on any truck past 12 deg of tilt with
+// its wheels loaded. A truck climbing a backflip kicker is exactly that truck: measured on
+// Allegiant's miniflip kicker (20.07, 29.32, 1.80 m crest, full throttle, live path, 120 Hz,
+// n = 5 each way, interleaved on one page): the guard's own gate read 1.0 and it asked for
+// 157-220 kN m (the 150 kN m cap, 7x the 22 kN m air-pitch assist of src/main.ts) through the
+// whole launch, and the truck left the lip at **-152 deg/s of pitch rate and 25.1 deg of pitch
+// against -214 deg/s and 34.5 deg with the guard held at K = 0**. It can only engage while the
+// wheels are loaded, which is where the rotation has to be BUILT — by the time the truck is
+// airborne the guard is off by design, so it silently deleted the backflip.
+// The wheelie it exists to kill is a DONUT event, and the donut is SPINNING: yaw 1.6-2.5 rad/s,
+// over-yaw 1.6-2.5x, the driver at lock, `want` (the escalation's own demand) 0.4-0.9. The
+// backflip approach is a straight ramp climb: |yaw| 0.02-0.53 rad/s through the lip window and
+// `want` exactly 0. So the guard's gate is multiplied by a spin blend — |yawSigned| OR `want` OR
+// the driver's steering input (a donut is a full-lock pivot, so the guard is at exactly the
+// strength caee020 shipped in every donut run) — and it is off for a truck driving straight at a
+// ramp, at full strength for the spin.
+const TILT_GUARD_SPIN_LO = 0.60;      // rad/s of yaw rate where the guard starts to engage
+const TILT_GUARD_SPIN_HI = 1.40;      // ... and where it is at full strength
+const TILT_GUARD_PIVOT_LO = 0.03;     // pivot demand that also arms it (the donut's own signal)
+const TILT_GUARD_PIVOT_HI = 0.25;
+const TILT_GUARD_LOCK_LO = 0.40;      // |steer input| that arms it: a donut is a full-lock pivot
+const TILT_GUARD_LOCK_HI = 0.70;
 // ------------------------------------------------------------- wheel brakes ----
 //
 // 9000 N·m a wheel is 10.7 kN at the 0.8382 m tire radius — right ON the grip limit, so the wheels
@@ -4570,6 +4595,7 @@ export function createTruck(
     // ---- DONUT -> CYCLONE: the sustained-pivot escalation (see the PIVOT block) ----
     let pivot = 0;
     let tiltLean = 0;
+    let tiltSpin = 0;
     {
       const pfX = 2 * (qx * qz + qw * qy), pfY = 2 * (qy * qz - qw * qx), pfZ = 1 - 2 * (qx * qx + qy * qy);
       const plX = upY * pfZ - upZw * pfY, plY = upZw * pfX - upXw * pfZ, plZ = upXw * pfY - upY * pfX;
@@ -4606,6 +4632,12 @@ export function createTruck(
       // it may not keep winding one that is already carrying the CG outboard.
       const tiltDeg = Math.acos(Math.max(-1, Math.min(1, upY))) * (180 / Math.PI);
       tiltLean = smoothBlend(tiltDeg, TILT_GUARD_LO, TILT_GUARD_HI);
+      // ... and the guard only arms for a truck that is being PIVOTED — the donut's own three
+      // signals: it is spinning, the escalation has recognised it (`want`), or the driver is at
+      // lock. A straight ramp climb has none of them (steer 0 -> `want` exactly 0, |yaw| 0.4).
+      tiltSpin = Math.max(smoothBlend(Math.abs(yawSigned), TILT_GUARD_SPIN_LO, TILT_GUARD_SPIN_HI),
+        smoothBlend(want, TILT_GUARD_PIVOT_LO, TILT_GUARD_PIVOT_HI),
+        smoothBlend(Math.abs(truck.lastInput.right), TILT_GUARD_LOCK_LO, TILT_GUARD_LOCK_HI));
       pivotS = want > 0.08
         ? Math.min(1, pivotS + SUSP_STEP_DT / PIVOT_SUSTAIN)
         : Math.max(0, pivotS - SUSP_STEP_DT * PIVOT_RELEASE);
@@ -4793,11 +4825,12 @@ export function createTruck(
     // ---- THE TILT GUARD (see the TILT GUARD block): a damper on the TILT rate ----
     // Torque = -K x (how far the body has leaned) x (tilt rate ABOVE the deadzone), about the
     // horizontal axis of the body's angular velocity — the YAW component is removed, so the spin
-    // itself is untouched. Gated like the roll damper (upright blend x loaded wheels), so a truck
-    // in the air, on its flank or parked is bit-identical to what it was; the deadzone is what
+    // itself is untouched. Gated like the roll damper (upright blend x loaded wheels) AND on the
+    // SPIN (|yaw| / pivot demand, see the TILT GUARD block): a truck in the air, on its flank,
+    // parked, or driving STRAIGHT AT A RAMP is bit-identical to what it was; the deadzone is what
     // leaves a built-up cyclone lean alone and only kills the runaway.
     if (tiltLean > 0.001) {
-      const tGate = (ROLL_DAMP_FLANK + (1 - ROLL_DAMP_FLANK) * side) * smoothBlend(loaded, 1, 2);
+      const tGate = (ROLL_DAMP_FLANK + (1 - ROLL_DAMP_FLANK) * side) * smoothBlend(loaded, 1, 2) * tiltSpin;
       if (tGate > 0.001 && typeof body.AddTorque === 'function') {
         const av = body.GetAngularVelocity();
         const wx = av.GetX(), wy = av.GetY(), wz = av.GetZ();

@@ -184,3 +184,11 @@ needs the launch itself to stop, not a torque.
   confidence interval, and the 1-of-6 after must be read the same way.
 - **No tuning-panel slider was added** for the guard, and none was changed. The five constants
   are package-level, not `TruckTuning` keys.
+- **FOLLOW-UP (`docs/TILT-GUARD-BACKFLIP.md`): the guard as shipped here also damped a BACKFLIP.**
+  `tilt` (acos(upY)) is pitch as much as roll and `tGate` was 1.0 for any upright truck with wheels
+  down, so a truck climbing a kicker at 20-40 deg of pitch got the full 150 kN m cap (7x the 22 kN m
+  air-pitch assist) exactly while the rotation was being built: measured on Allegiant's miniflip
+  kicker, lip pitch rate **-152 deg/s and 25.1 deg of launch pitch against -214 deg/s and 34.5 deg
+  with the guard held at K = 0**. The guard is now multiplied by a spin blend (`|yawSigned|`, `want`
+  or the driver at lock) — off for a straight ramp climb, unchanged in a donut (the lock term is 1.0
+  for the whole of a pinned donut, so this document's donut numbers stand).
