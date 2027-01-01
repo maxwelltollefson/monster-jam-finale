@@ -210,6 +210,30 @@ export const REPLAY_FRAME_FLOATS = 22;
  * Record cost per step: 9 byte writes, no allocation, no Jolt call.
  */
 export const REPLAY_SHELL_BYTES = 9;
+/**
+ * BYTES PER RECORDED FRAME OF THE FOOTAGE CLOCK — a THIRD ring next to the float one and the body
+ * bytes, indexed by the same slot: 4 B/frame, one float = the CUMULATIVE FOOTAGE SECONDS that
+ * frame was recorded at (the sum of every step length up to it).
+ *
+ * THE BUG THIS EXISTS FOR (the owner: "It seems like the replay is at 2x speed for some reason
+ * when it says 1x. I only checked iPhone"): one frame is recorded per fixed physics STEP, but
+ * playback assumed one frame was 1/120 s of footage (`playTime * hz` with hz = 120). The step rate
+ * is NOT always 120 Hz — the Low/`performance` preset steps 1/60 s (`QualityPreset.stepHz`) and
+ * the sim governor (src/simBudget.ts) drops a phone that cannot keep real time to 60 Hz MID-RUN
+ * and climbs back when it can — so at 60 Hz every recorded frame is 1/60 s of sim played as
+ * 1/120 s: measured 3.0001 s of footage replayed in 1.5000 s of wall clock (ratio 2.0000) with the
+ * UI reading 1x. A single per-run rate would not be enough either, because of the mid-run change.
+ *
+ * So the playhead is in FOOTAGE SECONDS and the timeline maps time -> frame (binary search; dt is
+ * piecewise constant, so the array is strictly increasing and the search is exact), with the
+ * interpolation weight as the TIME fraction between the two neighbouring frames — not the index
+ * fraction. `duration` is then the sim time that was actually stepped, at any rate and across a
+ * rate change.
+ *
+ * 4 B/frame × 21 600 frames = 86 400 B = 84 KiB: the ring goes 2 100 768 B -> 2 187 168 B
+ * (2.00 -> 2.09 MiB). Record cost per step: one float write and one add.
+ */
+export const REPLAY_TIME_BYTES = 4;
 /** Loose debris pieces the log can hold: one per panel — a panel tears off at most once a run. */
 export const REPLAY_DEBRIS_SLOTS = 8;
 /**
@@ -255,7 +279,13 @@ export const REPLAY_SPEEDS = [1, 0.5, 0.25] as const;
  * multiply-adds for the spin integration and 20 Float32Array writes. Measured in the report.
  */
 export const REPLAY_FOOTAGE_SEC = 180;
-/** Frames per second the footage is recorded at (one push per fixed physics step). */
+/**
+ * NOMINAL frames per second of the footage — the ring's SIZE (180 s x 120 = 21 600 slots), NOT the
+ * rate playback assumes any more: one frame is recorded per fixed physics STEP, and the step length
+ * is 1/120 s or 1/60 s (`fixedDt`, the Low preset and the sim governor) and can change mid-run. The
+ * footage's own clock is the per-frame timeline (REPLAY_TIME_BYTES), so `hz` is only used to size
+ * the ring and to default a `push()` that is handed no step length.
+ */
 export const REPLAY_REC_HZ = 120;
 
 /**
@@ -278,6 +308,13 @@ export class Replay {
   private buf: Float32Array;
   /** THE BODY'S DAMAGE, a byte ring indexed by the SAME slot as `buf` (REPLAY_SHELL_BYTES/frame). */
   private sbuf: Uint8Array;
+  /**
+   * THE FOOTAGE CLOCK: one float per frame (REPLAY_TIME_BYTES), indexed by the SAME slot as `buf` —
+   * the cumulative footage seconds that frame was recorded at. `frameTime()` / `indexAt()` read it.
+   */
+  private tbuf: Float32Array;
+  /** Footage seconds recorded since `clear()` — the time AFTER the newest frame's own step. */
+  private recT = 0;
   /**
    * THE TORN-OFF PIECES: a per-PIECE log, not a per-frame one, because a piece is born once, tumbles
    * for ~1.5 s and then rests. Each block is
@@ -329,16 +366,26 @@ export class Replay {
     this.cap = Math.max(2, Math.round(seconds * hz));
     this.buf = new Float32Array(this.cap * REPLAY_FRAME_FLOATS);
     this.sbuf = new Uint8Array(this.cap * REPLAY_SHELL_BYTES);
+    this.tbuf = new Float32Array(this.cap);
     this.dbg = new Float32Array(REPLAY_DEBRIS_SLOTS * (DBG_HEAD + REPLAY_DEBRIS_SAMPLES * 7));
     for (let i = 0; i < REPLAY_EVENT_MAX; i++) this.events.push({ t: 0, kind: 'air', mag: 0 });
   }
 
-  /** Footage the ring can hold, in seconds. */
+  /** Footage the ring can hold, in seconds. Frames is what is bounded: at 60 Hz it holds 2x the TIME. */
   get capacitySec(): number { return this.cap / this.hz; }
-  /** Bytes the footage buffer occupies (the whole cost of the recording, body damage included). */
-  get bytes(): number { return this.buf.byteLength + this.sbuf.byteLength + this.dbg.byteLength; }
+  /**
+   * Bytes the footage buffer occupies (the whole cost of the recording: body damage + footage clock
+   * included). 180 s x 120 Hz: 1 900 800 + 194 400 + 86 400 + 5 568 = 2 187 168 B = 2.09 MiB.
+   */
+  get bytes(): number { return this.buf.byteLength + this.sbuf.byteLength + this.tbuf.byteLength + this.dbg.byteLength; }
   /** Frames recorded right now (0 after `clear()`). */
   get frames(): number { return this.len; }
+  /**
+   * FOOTAGE SECONDS the ring is holding right now — the whole recording whether or not a replay is
+   * queued (frames x the step length they were actually recorded at, so it is the same number at
+   * 120 Hz, at 60 Hz and across a mid-run rate change).
+   */
+  get footageSec(): number { return this.len > 1 ? Math.max(0, this.recT - this.frameTime(0)) : 0; }
 
   /**
    * Throw the footage away. Called at the start of every run (main.ts's push site watches
@@ -356,6 +403,10 @@ export class Replay {
     this.playTime = 0;
     this.eventCount = 0;
     this.playing = false;
+    this.recT = 0;
+    this.playDur = 0;
+    this.playT0 = 0;
+    this.playFrames = 0;
   }
 
   /**
@@ -421,12 +472,33 @@ export class Replay {
    * length, steer angle, spin angle, wheel-lost mask — see ReplayWheelInput). `w` omitted writes
    * NaN into the wheel channels, which playback treats as "leave the wheels where they are", so a
    * caller that has no wheel data cannot glue them to zero droop.
+   *
+   * `stepDt` is the length of the fixed step this frame was recorded on (main.ts passes `fixedDt`):
+   * the frame is stamped with the footage seconds the run had reached and the footage clock then
+   * advances by it, so the timeline is right at 120 Hz, at 60 Hz and across a mid-run rate change.
+   * Omitted (or non-positive) = one nominal `1 / hz` frame.
    */
-  push(x: number, y: number, z: number, qx: number, qy: number, qz: number, qw: number, w?: ReplayWheelInput | null, rpm = NaN, throttle = NaN) {
+  push(x: number, y: number, z: number, qx: number, qy: number, qz: number, qw: number, w?: ReplayWheelInput | null, rpm = NaN, throttle = NaN, stepDt = 0) {
     if (this.playing) return;
     const buf = this.buf, o = this.head * REPLAY_FRAME_FLOATS;
     this.lastSlot = this.head;
     this.seq++;
+    // ---- THE FOOTAGE CLOCK (see REPLAY_TIME_BYTES): stamp this frame, then advance the clock ----
+    // The last frame's stamp + its own step IS the end of the footage, so `duration` comes out as
+    // exactly the sim time that was stepped, whatever the rate was and however it changed.
+    if (this.len >= this.cap && this.recT > 64) {
+      // The ring is full and the clock is growing: a Float32 has 4 ms resolution at 36 000 s and a
+      // practice session never clears, so rebase the whole clock on the oldest frame the ring still
+      // holds. Once per lap (~180 s), 21 600 float writes: nothing.
+      const base = this.tbuf[this.head];
+      if (base > 0) {
+        const tb = this.tbuf;
+        for (let i = 0; i < this.cap; i++) tb[i] -= base;
+        this.recT -= base;
+      }
+    }
+    this.tbuf[this.head] = this.recT;
+    this.recT += Number.isFinite(stepDt) && stepDt > 0 ? stepDt : 1 / this.hz;
     buf[o] = x; buf[o + 1] = y; buf[o + 2] = z;
     buf[o + 3] = qx; buf[o + 4] = qy; buf[o + 5] = qz; buf[o + 6] = qw;
     if (w) {
@@ -446,9 +518,50 @@ export class Replay {
   get hasFootage() { return this.len > 60; }
 
   /** Footage seconds this replay plays for (wall-clock seconds at 1x). 0 when nothing is queued. */
-  get duration() { return this.playFrames / this.hz; }
+  get duration() { return this.playDur; }
   /** Footage seconds the playhead has reached (0 before start()). */
   get t() { return this.playTime; }
+
+  // ---------------------------------------------------------------------------------------------
+  // THE TIMELINE: footage seconds <-> ring frame (see REPLAY_TIME_BYTES). Every frame carries the
+  // cumulative footage seconds it was recorded at, so the playhead — which is in SECONDS, like
+  // `duration`, the scrub bar and the director's cues — maps to a frame through this array instead
+  // of through a guessed 120 frames per second.
+  // ---------------------------------------------------------------------------------------------
+
+  /** Ring slot of the oldest frame the ring holds (footage frame 0). */
+  private slot0(): number { return (this.head - this.len + this.cap) % this.cap; }
+
+  /**
+   * THE FOOTAGE TIME of ring frame `fi` (0 = the oldest frame the ring holds), in footage seconds
+   * since `clear()`. `fi >= len` (one past the newest frame) is the END of the footage: the newest
+   * frame's stamp plus its own step.
+   */
+  private frameTime(fi: number): number {
+    if (fi >= this.len) return this.recT;
+    return this.tbuf[(this.slot0() + fi) % this.cap];
+  }
+
+  /**
+   * THE FRAME AT A FOOTAGE TIME: the fractional ring frame index whose time is `t` (binary search —
+   * dt is piecewise constant, so the timeline is strictly increasing and the search is exact). The
+   * fractional part is the TIME fraction between the two neighbouring frames, which is what `read()`
+   * interpolates with.
+   */
+  private indexAt(t: number): number {
+    const n = this.len;
+    if (n <= 1) return 0;
+    const last = n - 1;
+    if (!(t > this.frameTime(0))) return 0;
+    if (t >= this.frameTime(last)) return last;
+    let lo = 0, hi = last;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (this.frameTime(mid) <= t) lo = mid; else hi = mid;
+    }
+    const ta = this.frameTime(lo), tb = this.frameTime(hi);
+    return lo + (tb > ta ? (t - ta) / (tb - ta) : 0);
+  }
 
   /**
    * Set the playback speed: 1 / 0.5 / 0.25, or 0 = PAUSED (the transport's pause — the playhead
@@ -476,13 +589,27 @@ export class Replay {
     this.playing = true;
     this.playPtr = 0;
     this.playTime = 0;
-    const have = this.len - 1;
-    this.playFrames = seconds > 0 ? Math.min(have, Math.round(seconds * this.hz)) : have;
+    const have = this.len - 1;                    // frames the ring can interpolate between
+    this.playT0 = this.frameTime(0);              // footage time of the first frame played
+    const end = this.recT;                        // the end of the footage (newest frame + its step)
+    if (seconds > 0) {
+      const tEnd = Math.min(end, this.playT0 + seconds);
+      this.playDur = Math.max(0, tEnd - this.playT0);
+      this.playFrames = Math.min(have, this.indexAt(tEnd) | 0);
+    } else {
+      this.playDur = Math.max(0, end - this.playT0);
+      this.playFrames = have;
+    }
     this.scanEvents();
     return true;
   }
 
+  /** Ring frames this replay's window covers (0..playFrames is the footage it plays). */
   private playFrames = 0;
+  /** Footage SECONDS this replay plays for — the playhead's own unit, and what `duration` reports. */
+  private playDur = 0;
+  /** Footage time of the window's first frame (the playhead is measured from it). */
+  private playT0 = 0;
 
   /**
    * Walk the footage ONCE per replay start and pull the events the director cuts on out of it.
@@ -500,15 +627,19 @@ export class Replay {
    *   reset  a >25 m jump between two frames — the R-key respawn (the shots have to re-anchor).
    */
   private scanEvents(): void {
-    const buf = this.buf, cap = this.cap, hz = this.hz, ev = this.events;
+    const buf = this.buf, cap = this.cap, ev = this.events;
     this.eventCount = 0;
     const total = this.playFrames;
     if (total < 24) return;
-    const first = (this.head - this.len + cap) % cap;   // ring slot of footage frame 0
+    const first = this.slot0();                         // ring slot of footage frame 0
+    const t0 = this.frameTime(0);
 
-    const arm = Math.max(1, Math.round(hz * 0.06));     // ±0.06 s finite difference → velocity
-    const wArm = Math.max(2, Math.round(hz * 0.12));    // ±0.12 s second difference → accel
-    const stride = 2;                                   // scan at 60 Hz
+    // Every window below is a TIME, counted in the frames this footage actually has: at 120 Hz
+    // arm 7 / wArm 14 / stride 2 — the numbers the old fixed-rate scan used — and at 60 Hz 4 / 7 / 1,
+    // so a rate change mid-run does not stretch or squash the detectors.
+    const ARM_S = 0.06;    // ±0.06 s finite difference → velocity
+    const WARM_S = 0.12;   // ±0.12 s second difference → accel
+    const STRIDE_S = 1 / 60;
     const AIR_A = -5.5;    // m/s²: free fall is −9.8, a ramp crest never holds it
     const AIR_MIN = 0.35;  // s of free fall before it counts as air
     const FAST = 16;       // m/s
@@ -516,8 +647,8 @@ export class Replay {
     const JUMP = 25;       // m
 
     let count = 0;
-    let airSlot = -1, airFrom = 0, airPeak = 0, airLow = 0;
-    let slowFrom = -1, lastFast = -9, lastReset = -9;
+    let airSlot = -1, airFromT = 0, airPeak = 0, airLow = 0;
+    let slowFromT = -1, lastFast = -9, lastReset = -9;
 
     const put = (t: number, kind: ReplayEventKind, mag: number): number => {
       if (count >= REPLAY_EVENT_MAX) return -1;
@@ -526,21 +657,26 @@ export class Replay {
       return count++;
     };
 
-    for (let i = 0; i <= total; i += stride) {
+    let i = 0;
+    while (i <= total) {
+      // THIS frame's own step length: it sizes the finite-difference arms and the scan stride
+      const dtI = Math.max(1e-4, this.frameTime(i + 1) - this.frameTime(i));
+      const arm = Math.max(1, Math.round(ARM_S / dtI));
+      const wArm = Math.max(2, Math.round(WARM_S / dtI));
       const o = ((first + i) % cap) * REPLAY_FRAME_FLOATS;
       const x = buf[o], y = buf[o + 1], z = buf[o + 2];
-      const t = i / hz;
+      const t = this.frameTime(i) - t0;
 
       // velocity over ±0.06 s
       const lo = i > arm ? i - arm : 0, hi = i + arm < total ? i + arm : total;
       const oa = ((first + lo) % cap) * REPLAY_FRAME_FLOATS, ob = ((first + hi) % cap) * REPLAY_FRAME_FLOATS;
-      const dtA = (hi - lo) / hz;
+      const dtA = this.frameTime(hi) - this.frameTime(lo);
       const sp = dtA > 0 ? Math.hypot(buf[ob] - buf[oa], buf[ob + 2] - buf[oa + 2]) / dtA : 0;
       const jump = dtA > 0 ? Math.hypot(buf[ob] - buf[oa], buf[ob + 1] - buf[oa + 1], buf[ob + 2] - buf[oa + 2]) / dtA : 0;
 
       // vertical acceleration over ±0.12 s
       const wlo = i > wArm ? i - wArm : 0, whi = i + wArm < total ? i + wArm : total;
-      const hSpan = (whi - wlo) / hz;
+      const hSpan = this.frameTime(whi) - this.frameTime(wlo);
       const o1 = ((first + wlo) % cap) * REPLAY_FRAME_FLOATS, o2 = ((first + whi) % cap) * REPLAY_FRAME_FLOATS;
       const aV = hSpan > 0 ? 4 * (buf[o1 + 1] + buf[o2 + 1] - 2 * y) / (hSpan * hSpan) : 0;
 
@@ -548,15 +684,15 @@ export class Replay {
       if (aV < AIR_A) {
         if (airSlot < 0) {
           // stamp the LAUNCH (the free fall reads ~0.12 s after the wheels left)
-          airFrom = Math.max(0, i - wArm);
+          airFromT = this.frameTime(Math.max(0, i - wArm)) - t0;
           airPeak = y; airLow = y;
-          airSlot = put(airFrom / hz, 'air', 0);
+          airSlot = put(airFromT, 'air', 0);
         }
         if (y > airPeak) airPeak = y;
         if (y < airLow) airLow = y;
         if (airSlot >= 0) ev[airSlot].mag = airPeak - airLow;   // rise, or drop height for a fall
       } else if (airSlot >= 0) {
-        const dur = t - airFrom / hz;
+        const dur = t - airFromT;
         // a crest reads the free-fall acceleration for a tenth of a second only: not a jump
         if (airSlot >= 0) ev[airSlot].mag = dur < AIR_MIN ? 0 : airPeak - airLow;
         if (dur >= AIR_MIN) {
@@ -570,12 +706,14 @@ export class Replay {
       // ---- fast / stop -------------------------------------------------------------
       if (sp > FAST && t - lastFast > 1.5) { put(t, 'fast', sp); lastFast = t; }
       if (sp < SLOW) {
-        if (slowFrom < 0) slowFrom = i;
-        else if (t - slowFrom / hz > 1.2) { put(slowFrom / hz + 0.6, 'stop', sp); slowFrom = -2; }
-      } else slowFrom = -1;
+        if (slowFromT < 0) slowFromT = t;
+        else if (t - slowFromT > 1.2) { put(slowFromT + 0.6, 'stop', sp); slowFromT = -2; }
+      } else slowFromT = -1;
 
       // ---- respawn (a teleport in the footage) -------------------------------------
       if (jump > JUMP && t - lastReset > 1.0) { put(t, 'reset', jump); lastReset = t; }
+
+      i += Math.max(1, Math.round(STRIDE_S / dtI));
     }
 
     // in-place insertion sort by time (≤96 entries, once per replay — no allocation)
@@ -665,14 +803,14 @@ export class Replay {
 
   /**
    * Advance playback and hand back the interpolated frame (the SAME object every call — read it,
-   * don't keep it). The playhead moves at `dt * slowmo`.
+   * don't keep it). The playhead moves at `dt * slowmo` FOOTAGE SECONDS (so one wall second at 1x is
+   * one footage second of run, whatever rate the sim was stepping at when it was recorded).
    */
-  sample(dt: number, hz = 120): ReplayFrame | null {
+  sample(dt: number): ReplayFrame | null {
     if (!this.playing) return null;
     this.playTime += dt * this.slowmo;
-    const fIdx = this.playTime * hz;
-    if (Math.floor(fIdx) >= this.playFrames) { this.playing = false; return null; }
-    return this.read(fIdx);
+    if (this.playTime >= this.playDur) { this.playing = false; return null; }
+    return this.read(this.indexAt(this.playT0 + this.playTime));
   }
 
   /**
@@ -680,10 +818,12 @@ export class Replay {
    * moving the playhead. The replay camera anchors its fixed shots to a frame of the footage with
    * this. Returns the same shared frame object; null when there is no footage.
    */
-  sampleAt(seconds: number, hz = 120): ReplayFrame | null {
-    const total = this.playFrames > 0 ? this.playFrames : this.len - 1;
-    if (total <= 0) return null;
-    const fIdx = Math.max(0, Math.min(total, seconds * hz));
-    return this.read(fIdx);
+  sampleAt(seconds: number): ReplayFrame | null {
+    const queued = this.playDur > 0;
+    const dur = queued ? this.playDur : this.footageSec;   // no replay queued: the whole recording
+    if (!(dur > 0)) return null;
+    const base = queued ? this.playT0 : this.frameTime(0);
+    const s = Number.isFinite(seconds) ? Math.max(0, Math.min(dur, seconds)) : 0;
+    return this.read(this.indexAt(base + s));
   }
 }

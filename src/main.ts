@@ -74,7 +74,7 @@ import {
 } from './game';
 import { Ui, CHASSIS_TRAVEL_MAX_IN } from './ui';
 import { audio } from './audio';
-import { Fireworks, Replay, REPLAY_FOOTAGE_SEC, REPLAY_REC_HZ, REPLAY_FRAME_FLOATS, REPLAY_SHELL_BYTES } from './fx';
+import { Fireworks, Replay, REPLAY_FOOTAGE_SEC, REPLAY_REC_HZ, REPLAY_FRAME_FLOATS, REPLAY_SHELL_BYTES, REPLAY_TIME_BYTES } from './fx';
 import type { ReplayFrame, ReplayWheelInput } from './fx';
 import { DroneCam, ReplayCam, REPLAY_CAM_LABEL, REPLAY_CAM_MODES } from './replayCam';
 import type { CamPose, ReplayCamMode } from './replayCam';
@@ -3895,6 +3895,10 @@ vec3 mjFinite3( vec3 c ) {
     // the phase is all it takes to make the buffer hold exactly ONE run: "watch your run" plays
     // that run from its own start, and the menu / a previous run's test drive can never eat into
     // the 180 s the ring is sized for. One string compare and one Float32Array write per step.
+    // THE STEP LENGTH RIDES THE PUSH (`dt`): one frame per STEP is 1/120 s or 1/60 s depending on
+    // the preset, and the sim governor can change it MID-RUN — the footage's own clock is stamped
+    // from it (src/fx.ts REPLAY_TIME_BYTES), so playback is 1x at any rate (it played at 2x at
+    // 60 Hz before, which is the "the replay is at 2x speed when it says 1x" report).
     if (game.phase !== replayPhase) {
       if (game.phase === 'countdown') {
         replay.clear();
@@ -3912,7 +3916,7 @@ vec3 mjFinite3( vec3 c ) {
       const rs = replayWheelIn.spin, ro = replayNet.omega;
       rs[0] += ro[0] * dt; rs[1] += ro[1] * dt; rs[2] += ro[2] * dt; rs[3] += ro[3] * dt;
     }
-    replay.push(_bp.x, _bp.y, _bp.z, _q.x, _q.y, _q.z, _q.w, replayWheelIn, tel.rpm, truck.lastInput.forward);
+    replay.push(_bp.x, _bp.y, _bp.z, _q.x, _q.y, _q.z, _q.w, replayWheelIn, tel.rpm, truck.lastInput.forward, dt);
     // ---- THE BODY'S DAMAGE RIDES THE SAME FRAME (the owner: "the state of the body is the same
     // throughout the run") ------------------------------------------------------------------------
     // The fibreglass shell's per-panel stage and wear goes in as ONE BYTE per panel (stage*16 +
@@ -4386,7 +4390,7 @@ vec3 mjFinite3( vec3 c ) {
     // the cue sheet the director cuts on, read out of the footage by Replay.start()
     replayCam.begin(replay.events, replay.eventCount, replay.duration);
     replayShotShown = replayCam.mode;
-    const mid = replay.sampleAt(replay.duration * 0.5, 120);
+    const mid = replay.sampleAt(replay.duration * 0.5);
     if (mid) {
       replayMid.x = mid.x; replayMid.y = mid.y; replayMid.z = mid.z;
       replayMid.qx = mid.qx; replayMid.qy = mid.qy; replayMid.qz = mid.qz; replayMid.qw = mid.qw;
@@ -4395,7 +4399,7 @@ vec3 mjFinite3( vec3 c ) {
     // Put the pose on the FIRST frame right now (dt 0 advances the shot's clocks by nothing), so
     // `__MJ.replayPose()` is already the real shot the instant a replay starts — not the values
     // left over from the last one.
-    const f0 = replay.sampleAt(0, 120);
+    const f0 = replay.sampleAt(0);
     if (f0) {
       replayMid.x = f0.x; replayMid.y = f0.y; replayMid.z = f0.z;
       replayMid.qx = f0.qx; replayMid.qy = f0.qy; replayMid.qz = f0.qz; replayMid.qw = f0.qw;
@@ -4552,7 +4556,10 @@ vec3 mjFinite3( vec3 c ) {
    * player's camera comes back exactly as it was.
    */
   function playReplayFrame(dt: number) {
-    const fr = replay.sample(dt, 120);
+    // the playhead is FOOTAGE SECONDS and `sample()` maps it to a frame through the footage's own
+    // timeline (src/fx.ts indexAt): no rate is passed, because the recording knows what rate it was
+    // recorded at — 120 Hz, 60 Hz, or both within one run.
+    const fr = replay.sample(dt);
     if (!fr) {
       setReplayBanner('');
       // THE FOOTAGE RAN OUT: the mix goes back to the live one HERE too. A replay that ends by
@@ -7038,7 +7045,7 @@ vec3 mjFinite3( vec3 c ) {
     replayWheels() {
       if (!replay.playing) return null;
       const out: Array<{ y: number; q: number[]; susM: number; spin: number; steer: number }> = [];
-      const rec = replay.sampleAt(replay.t, 120);
+      const rec = replay.sampleAt(replay.t);
       const groups: any[] = [];
       try {
         truck.root.traverse((o: any) => {
@@ -7074,7 +7081,7 @@ vec3 mjFinite3( vec3 c ) {
      */
     replayBody() {
       const st = shellState();
-      const rec = replay.sampleAt(replay.t, 120);
+      const rec = replay.sampleAt(replay.t);
       const dSt = shellDebrisState();
       return {
         playing: replay.playing,
@@ -7088,7 +7095,7 @@ vec3 mjFinite3( vec3 c ) {
         recDebris: rec ? Array.from({ length: 8 }, (_, i) => (rec.debris[i * 8] > 0.5
           ? { slot: i, x: +rec.debris[i * 8 + 1].toFixed(2), y: +rec.debris[i * 8 + 2].toFixed(2), z: +rec.debris[i * 8 + 3].toFixed(2) }
           : null)).filter((v) => v !== null) : [],
-        footage: { frames: replay.frames, bytes: replay.bytes, bytesPerFrame: REPLAY_FRAME_FLOATS * 4 + REPLAY_SHELL_BYTES },
+        footage: { frames: replay.frames, seconds: +replay.footageSec.toFixed(4), bytes: replay.bytes, bytesPerFrame: REPLAY_FRAME_FLOATS * 4 + REPLAY_SHELL_BYTES + REPLAY_TIME_BYTES },
       };
     },
     /**
@@ -7105,7 +7112,9 @@ vec3 mjFinite3( vec3 c ) {
       }
       return {
         frames: replay.frames,
-        seconds: +(replay.frames / 120).toFixed(2),
+        // FOOTAGE seconds the ring holds: the sum of the step lengths it was recorded at, NOT
+        // frames / 120 (that read 1.50 s for a 3.00 s run at 60 Hz — the same 2x the playback had)
+        seconds: +replay.footageSec.toFixed(2),
         capacitySec: replay.capacitySec,
         bytes: replay.bytes,
         events: ev,
