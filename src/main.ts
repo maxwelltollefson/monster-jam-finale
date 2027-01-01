@@ -4484,6 +4484,23 @@ vec3 mjFinite3( vec3 c ) {
       for (let i = 0; i < 4; i++) { pw.suspM[i] = fs[i]; pw.steer[i] = ft[i]; pw.spin[i] = fn[i]; }
       pw.wheelLost = fr.lost;
       truck.ghostWheels(pw);
+      // ---- ...AND THE DRAWN TYRES, WHICH ARE NOT THE HUB GROUPS -------------------------------
+      // ghostWheels() writes the four hub GROUPS; since the wheel batching pass (src/truckMerge.ts
+      // batchWheels) those groups carry NO drawn mesh — the tyre, rim and spindle are 4 Instanced-
+      // Meshes parented to the truck root whose instanceMatrix is written ONLY by
+      // syncWheelBatch() from the hub transforms. The live frame body calls it (see
+      // `syncWheelBatch(); // hub instance matrices ...`), and the replay frame RETURNS from
+      // stepFrame() long before that line, so the drawn tyres stayed at whatever pose the last
+      // live frame left them in: measured over a 6.2 s replay, the hub group accumulated 9,578 deg
+      // of the recorded spin while the DRAWN tyre accumulated 0.00 deg and sat up to 0.764 m off
+      // its own hub — the reported "the tires do not turn in the replay and they disconnect from
+      // the axle". The axle rig, shocks, 4-links and rams were never affected: those are drawn by
+      // chassisDetail.update() inside poseChassisFromHubs(), which the ghost path does run.
+      // Nothing else is needed and nothing else must be added here: this is the SAME call the live
+      // frame makes, on the same (already-built) batch — it cannot touch the live truck, the AI or
+      // the netplay ghost, because it only rewrites the four instance matrices from the hub
+      // transforms that were just posed from the footage.
+      syncWheelBatch();
     }
     // the shot's own time step: a 0.25x replay drifts and pans in slow motion with the truck
     const rdt = dt * replay.slowmo;
