@@ -2031,6 +2031,49 @@ const PIVOT_RELEASE = 2.0;            // 1/s — how fast it lets go when the pi
 const PIVOT_MU = 0.75;                // lateral mu multiplier at full pivot: 0.90 -> 1.58 g
 const PIVOT_ROLL_DAMP_FADE = 0.85;    // the roll damper's share that goes away at full pivot
 const PIVOT_SWAY_FADE = 0.40;         // ... and the sway bars'
+// ---------------------------------------------- the TILT GUARD (donut -> not over) ----
+//
+// MEASURED, ON THE OWNER'S OWN INPUT PATH (`press('w')+press('a')` + stepAssisted, 120 Hz,
+// Allegiant x -30 / z -40, damage off + reset per run, 10 s pinned full-lock power donut):
+// a pinned donut rolls the truck over in 4 of 5 runs — and the escalation above is NOT what
+// does it. Forcing `pivot` to exactly 0 for the whole run (a probe gate, removed) still rolled
+// 5 of 6; the corner load at the bottom-out is 62-68 kN with the escalation ON and 63-65 kN with
+// it OFF, because the truck is SLIDING (beta 30-60 deg) and the lateral force is set by the
+// sliding friction, not by the boost. So no lateral-mu number can be the fix.
+//
+// WHAT THE ROLLOVER ACTUALLY IS (traced at 40 Hz: tilt, pitch, roll, roll rate, pitch rate, per
+// corner spring/bump force, suspension length, contact flags): it is a NOSE-UP WHEELIE, not a
+// lateral roll. In all 4 rolled runs the body's ROLL never passes 7 deg while the roll rate
+// peaks, and the tilt is 85-90 % PITCH — 20 deg of tilt is 19 of pitch, 45 deg is 43 of pitch.
+// The chain, and the numbers, from one traced run (t in s):
+//   3.85  tilt 8.9 / pitch 8.8, 4 wheels down, yaw 2.16, 16.2 mph, corner spring load 19 kN
+//   3.92  the load piles onto ONE corner: 32 kN, travel 0.237 m (bump stop engaged)
+//   3.97  travel 0.177 m, 34 kN + 5 kN of bump stop, pitch rate -97 deg/s and climbing
+//   4.00  travel 0.135 m (97 % of the stroke), 57 kN + 21 kN of bump stop -> pitch 18.9, vy 2.16
+//   4.10  front pair off the dirt, vy 2.77, pitch 28.0, pitch rate -108 deg/s
+//   4.25  vy 4.55, tilt 34.8, y 2.56 m -> airborne, and it lands on its side at 97-155 deg.
+// The corner that bottoms out is a REAR one, 1.59 m behind the CG, so its 80 kN is ~125 kN m of
+// nose-up torque about a 6 305 kg m2 pitch inertia: the bottom-out IS the catapult. Nothing in
+// the truck resists it — the roll damper only acts about the FORWARD axis (it saturates at its
+// 18 kN m cap and never touches pitch) and there is no pitch damper at all. Sizing checks: the
+// measured net nose-up torque at the critical step is 66 kN m and the roll damper's 18 kN m cap
+// is 4 % of the 450 kN m a bottomed-out corner can make.
+//
+// THE FIX, in two halves, both gated on how far the body has ALREADY leaned:
+//   1. the escalation recedes as the truck leans (`pivot` x (1 - tiltLean)) — the rut wall is
+//      there to START a lean, never to keep winding one that is already past the point where the
+//      CG is walking outboard (the static tip threshold falls from 1.069 g to ~0.98 g at 5 deg
+//      of body roll, and 1.58 g of lateral mu past that is not a cornering force any more);
+//   2. a TILT GUARD damper: a torque about the horizontal axis of the body's angular velocity
+//      (yaw removed, so the spin is untouched) that grows with the lean and with the rate ABOVE
+//      a deadzone. A deadzone is what makes it selective: the runaway is 1.9 rad/s while a
+//      cyclone lean builds at 0.3-0.5 rad/s, so a sustained lean keeps working while the flip
+//      is killed outright.
+const TILT_GUARD_LO = 12;             // deg of body tilt where the guard starts
+const TILT_GUARD_HI = 22;             // ... and where it is at full strength
+const TILT_GUARD_RATE_LO = 0.30;      // rad/s of tilt rate the guard leaves alone (17 deg/s)
+const TILT_GUARD_K = 80000;           // N m per rad/s of tilt rate above the deadzone
+const TILT_GUARD_MAX = 150000;        // N m — against a measured 66 kN m net nose-up torque
 // ------------------------------------------------------------- wheel brakes ----
 //
 // 9000 N·m a wheel is 10.7 kN at the 0.8382 m tire radius — right ON the grip limit, so the wheels
@@ -4526,6 +4569,7 @@ export function createTruck(
     // fade with the same blend instead of being switched off and on.
     // ---- DONUT -> CYCLONE: the sustained-pivot escalation (see the PIVOT block) ----
     let pivot = 0;
+    let tiltLean = 0;
     {
       const pfX = 2 * (qx * qz + qw * qy), pfY = 2 * (qy * qz - qw * qx), pfZ = 1 - 2 * (qx * qx + qy * qy);
       const plX = upY * pfZ - upZw * pfY, plY = upZw * pfX - upXw * pfZ, plZ = upXw * pfY - upY * pfX;
@@ -4558,10 +4602,14 @@ export function createTruck(
         * Math.max(smoothBlend(slip, PIVOT_SLIP_LO, PIVOT_SLIP_HI), smoothBlend(betaDeg, PIVOT_BETA_LO, PIVOT_BETA_HI))
         * smoothBlend(Math.abs(truck.lastInput.right), PIVOT_STEER_LO, PIVOT_STEER_HI)
         * smoothBlend(upY, PIVOT_UP_LO, PIVOT_UP_HI) * smoothBlend(down, 2, 3);
+      // ... and it recedes as the body leans (THE TILT GUARD): the escalation may start a lean,
+      // it may not keep winding one that is already carrying the CG outboard.
+      const tiltDeg = Math.acos(Math.max(-1, Math.min(1, upY))) * (180 / Math.PI);
+      tiltLean = smoothBlend(tiltDeg, TILT_GUARD_LO, TILT_GUARD_HI);
       pivotS = want > 0.08
         ? Math.min(1, pivotS + SUSP_STEP_DT / PIVOT_SUSTAIN)
         : Math.max(0, pivotS - SUSP_STEP_DT * PIVOT_RELEASE);
-      pivot = want * pivotS;
+      pivot = want * pivotS * (1 - tiltLean);
       pivotNow = pivot;
       suspDiag.pivot = pivot;
       // The rut wall: the lateral mu the tyres hold goes up while the pivot is held. Written on the
@@ -4739,6 +4787,34 @@ export function createTruck(
       if (torque !== 0 && typeof body.AddTorque === 'function') {
         rollTorqueVec.Set(fx * torque, fy * torque, fz * torque);
         body.AddTorque(rollTorqueVec);
+      }
+    }
+
+    // ---- THE TILT GUARD (see the TILT GUARD block): a damper on the TILT rate ----
+    // Torque = -K x (how far the body has leaned) x (tilt rate ABOVE the deadzone), about the
+    // horizontal axis of the body's angular velocity — the YAW component is removed, so the spin
+    // itself is untouched. Gated like the roll damper (upright blend x loaded wheels), so a truck
+    // in the air, on its flank or parked is bit-identical to what it was; the deadzone is what
+    // leaves a built-up cyclone lean alone and only kills the runaway.
+    if (tiltLean > 0.001) {
+      const tGate = (ROLL_DAMP_FLANK + (1 - ROLL_DAMP_FLANK) * side) * smoothBlend(loaded, 1, 2);
+      if (tGate > 0.001 && typeof body.AddTorque === 'function') {
+        const av = body.GetAngularVelocity();
+        const wx = av.GetX(), wy = av.GetY(), wz = av.GetZ();
+        const wu = wx * upXw + wy * upY + wz * upZw;          // the spin about the body's up axis
+        const hx = wx - wu * upXw, hy = wy - wu * upY, hz = wz - wu * upZw;
+        const wm = Math.hypot(hx, hy, hz);
+        const over = wm - TILT_GUARD_RATE_LO;
+        if (wm > 1e-6 && over > 0) {
+          let mag = TILT_GUARD_K * tiltLean * tGate * over;
+          if (!Number.isFinite(mag)) mag = 0;
+          if (mag > TILT_GUARD_MAX) mag = TILT_GUARD_MAX;
+          if (mag > 0) {
+            const s = -mag / wm;
+            rollTorqueVec.Set(hx * s, hy * s, hz * s);
+            body.AddTorque(rollTorqueVec);
+          }
+        }
       }
     }
 
