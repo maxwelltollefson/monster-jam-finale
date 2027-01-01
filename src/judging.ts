@@ -167,32 +167,52 @@ export const TH = {
   /** Total-speed ceiling (mph): above this it is a corner, not a spin. */
   DONUT_SPEED: 26,
   /** How far (m) the truck may stray from the centroid of its own spin before the run is dropped.
-   *  The truck SLIDES outward while it spins (measured: a 13 s donut drifts as it winds on), so
-   *  this is a guard against a runaway arc, not a tight leash. */
-  DONUT_BOX: 12,
+   *  The truck SLIDES outward while it spins, and on this driveline it slides a LOT: measured
+   *  through the REAL input path (press('w')+press('a'), 120 Hz, damage off) a plain 10 s power
+   *  donut walks ~50 m of path across a 21 x 23 m box. At 12 m the box was throwing the run away
+   *  mid-rotation — the same runs accumulated 1.9-2.4 TURNS of signed yaw while only ONE rotation
+   *  banked, which is exactly what kept double_/triple_ from ever firing. 20 m is still a leash
+   *  against a runaway arc, and it is not what excludes a corner: a 4WS full-lock corner nets
+   *  0.25-0.38 turns and the 5.6 m radius gate already keeps every cornering sample out. */
+  DONUT_BOX: 20,
   /**
-   * Mean speed INSIDE the spin that makes it a cyclone rather than a donut (mph). MEASURED, the
-   * real input path on Allegiant: a sustained opposite-lock spin (W+A held) banks its turns at a
-   * mean of 15-17 mph and 1.7-1.8 rad/s, so 13 mph put EVERY donut in the cyclone bucket and the
-   * plain donut was unreachable. 18 mph sits just above what the truck settles into on its own
-   * (the 10 s spin's own p90 was 17.8) and the fanned spin peaks 19-21, so the cyclone is the
-   * same move DRIVEN HARDER — which is exactly the sport's own definition.
+   * Mean speed INSIDE the rotation that makes it a cyclone rather than a donut (mph). MEASURED
+   * through the real input path on Allegiant (12 runs, 22 banked rotations): speed no longer
+   * SEPARATES the two. A plain held donut banks its rotations at 11.0-14.3 mph; the rotations in
+   * which the truck is up on its side (18-29 deg of tilt, the real cyclone) ran 12.0-13.0 mph —
+   * INSIDE the plain band — while the fastest rotation measured (16.3 mph, 2 s of entry speed
+   * then full lock) leaned only 14.1 deg and stayed a donut. The old 12.5 mph sat inside the
+   * plain band too: it credited a plain donut as a CYCLONE in 2 of 5 runs and refused a 29.2 deg
+   * rotation at 12.02 mph. So this constant is now only a FLOOR — the rotation was actually
+   * driven — and CYCLONE_LEAN is what decides. 12.0 is the slowest up-on-the-side rotation
+   * measured.
    */
-  CYCLONE_SPEED: 12.5,
+  CYCLONE_SPEED: 12.0,
   /**
-   * THE LEAN (deg of body tilt inside the banked rotation): a cyclone is the truck up on its
-   * side, which is what the player asked for and what a fanning donut actually does. MEASURED
-   * peak lean per turn: a plain donut 12.2-13.3 deg at 10.7-12.4 mph, a fanned spin 26.7 deg at
-   * 14.4 mph. 15 deg is above every plain donut and well under the fanned one.
+   * THE LEAN (deg of body tilt inside the banked rotation): THIS is the cyclone/donut split, and
+   * it is the sport's own picture — the truck up on the side. MEASURED peak tilt per rotation,
+   * real input path: a plain power donut (W+A held from a standstill) 11.0-15.8 deg over 14
+   * rotations; the rotations where the truck is genuinely up on the side 18.1-29.2 deg. The old
+   * 15 sat INSIDE the plain band (two plain rotations read 15.14 and 15.76 deg, and 15 deg is
+   * reachable without doing anything special). 17 is above every plain rotation measured and
+   * under the lowest real cyclone measured (18.12).
+   *
+   * WHY THE LEAN ROUTE IS NOT DEAD (the `pivot` escalation in src/truck.ts gives up 85 % of the
+   * roll damper and 40 % of the sway bars): measured, that cut is NOT what holds the truck at
+   * 12 deg. With the cut removed entirely the same donut leans 10.2-13.1 deg (LOWER, not
+   * higher); with the roll damper switched fully OFF at full pivot it leans 27-29 deg and rolls
+   * the truck over in 2 of 3 runs. So there is no rollover-safe roll-damper setting that
+   * separates a cyclone from a donut, and the gate has to be the thing that moves.
    */
-  CYCLONE_LEAN: 15,
+  CYCLONE_LEAN: 17,
   /**
-   * The other route, kept from the sport's "as quickly as possible" reading: a mean yaw rate of
-   * 2.0 rad/s or more inside the banked turn (a plain donut measures 1.81-1.98, so it can no
-   * longer reach this on its own). A cyclone needs CYCLONE_SPEED **and** one of these two — a
-   * speed constant on its own is not a cyclone.
+   * The other route, kept from the sport's "as quickly as possible" reading: the mean yaw rate
+   * inside the rotation. A plain donut measures 1.67-2.53 rad/s per rotation, so the old 2.0
+   * sat INSIDE that band and handed the cyclone to an ordinary donut on its own (measured: the
+   * 2.06 and 2.19 rad/s plain rotations). 2.6 is above every plain rotation measured. A cyclone
+   * still needs CYCLONE_SPEED **and** one of these two — a speed constant on its own is not one.
    */
-  CYCLONE_YAW: 2.0,
+  CYCLONE_YAW: 2.6,
   /** Seconds the spin may drop out (a bump, a bounce) and still be the same spin. */
   DONUT_GAP: 0.75,
   /** upY floor: a two-wheel wall ride or a rollover is not a donut. */
@@ -957,7 +977,10 @@ export class RunTracker {
           const meanYaw = run.turnT > 0 ? run.turnYawSum / run.turnT : 0;
           const meanR = meanYaw > 1e-3 ? (meanSpeed * 0.44704) / meanYaw : Infinity;
           // Monster Jam's own split: a CYCLONE is "similar to a Donut, but done at a higher
-          // speed" — a fanned spin, up on the side, held for the whole rotation.
+          // speed" — and MEASURED, speed is no longer what tells them apart on this truck (the
+          // up-on-the-side rotations run at the same 12-13 mph as a plain one). The LEAN is the
+          // split (TH.CYCLONE_LEAN), with the yaw rate as the second route (TH.CYCLONE_YAW);
+          // TH.CYCLONE_SPEED is only the floor that says the rotation was driven.
           const cyc = meanSpeed >= TH.CYCLONE_SPEED
             && (run.turnLeanPeak >= TH.CYCLONE_LEAN || meanYaw >= TH.CYCLONE_YAW);
           const n = run.rot;
