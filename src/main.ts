@@ -74,7 +74,7 @@ import {
 } from './game';
 import { Ui, CHASSIS_TRAVEL_MAX_IN } from './ui';
 import { audio } from './audio';
-import { Fireworks, Replay, REPLAY_FOOTAGE_SEC, REPLAY_REC_HZ } from './fx';
+import { Fireworks, Replay, REPLAY_FOOTAGE_SEC, REPLAY_REC_HZ, REPLAY_FRAME_FLOATS, REPLAY_SHELL_BYTES } from './fx';
 import type { ReplayFrame, ReplayWheelInput } from './fx';
 import { DroneCam, ReplayCam, REPLAY_CAM_LABEL, REPLAY_CAM_MODES } from './replayCam';
 import type { CamPose, ReplayCamMode } from './replayCam';
@@ -104,7 +104,9 @@ import {
 } from './bootProgress';
 import { DamageModel, newDamageInput, loadDamageEnabled, saveDamageEnabled, DAMAGE, onDamageEnabledChange,
   failedSubsystems } from './damage';
-import { shellImpact, shellStep, repairShell, shellSummary, settleShellDebris } from './shellDamage';
+import { shellImpact, shellStep, repairShell, shellSummary, settleShellDebris,
+  shellPanelBytes, shellDebrisSnapshot, replayShellApply, replayDebrisApply,
+  shellState, shellDebrisState } from './shellDamage';
 
 const FIXED_DT = 1 / 120;
 /**
@@ -1732,6 +1734,20 @@ vec3 mjFinite3( vec3 c ) {
   const replayWheelIn: ReplayWheelInput = { suspM: replayNet.suspM, steer: replayNet.steer, spin: [0, 0, 0, 0], wheelLost: 0 };
   const replayWheelPose: ReplayWheelInput = { suspM: [0, 0, 0, 0], steer: [0, 0, 0, 0], spin: [0, 0, 0, 0], wheelLost: 0 };
   /**
+   * THE BODY'S DAMAGE IN THE FOOTAGE — the scrapes the recorder fills and playback applies.
+   *
+   * `replayPanelBytes` (8 bytes: `stage * 16 + round(wear * 15)` per panel, `PANEL_IDS` order) and
+   * `replayDebris` (8 pieces × 9 floats: valid, x, y, z, qx, qy, qz, qw, settled) are RECORD scratch
+   * and are allocated once. `replayLiveBody` is the LIVE body damage captured the instant a replay
+   * starts, so ending one puts the truck back exactly as it was (an instant replay of the last 10 s
+   * ends well before the end of the run, so the live state is not the footage's end state).
+   */
+  const replayPanelBytes = new Uint8Array(8);
+  const replayDebris = new Float32Array(8 * 9);
+  const replayLiveBody = {
+    panels: new Uint8Array(8), linkSteer: 0, debris: new Float32Array(8 * 9), ok: false,
+  };
+  /**
    * Footage-step road speed (m/s) for the replay's audio, read out of the recorded body
    * displacement — see playReplayFrame. (Named `replayRoadSpeed` because the transport UI owns
    * `replaySpeed`: the slow-motion step remembered across a pause.)
@@ -1837,6 +1853,10 @@ vec3 mjFinite3( vec3 c ) {
     // path's biquads, the tyre trim + shelf, the crowd trim + delays, the outside stage) and the
     // audio listener goes straight back to `__MJ.camera`. Nothing is left stuck.
     audio.setReplayShot(null);
+    // THE TRUCK'S BODY COMES BACK TOO — the panels the replay rewound are put back to the live
+    // state captured in startReplay(), so ending on a scrubbed playhead never hands the player a
+    // truck with its roof re-attached.
+    restoreReplayBody();
     syncReplayChrome();
     replayBar.sync();
     return true;
@@ -3893,6 +3913,26 @@ vec3 mjFinite3( vec3 c ) {
       rs[0] += ro[0] * dt; rs[1] += ro[1] * dt; rs[2] += ro[2] * dt; rs[3] += ro[3] * dt;
     }
     replay.push(_bp.x, _bp.y, _bp.z, _q.x, _q.y, _q.z, _q.w, replayWheelIn, tel.rpm, truck.lastInput.forward);
+    // ---- THE BODY'S DAMAGE RIDES THE SAME FRAME (the owner: "the state of the body is the same
+    // throughout the run") ------------------------------------------------------------------------
+    // The fibreglass shell's per-panel stage and wear goes in as ONE BYTE per panel (stage*16 +
+    // wear*15 — the netplay wire's own packing, `peerPanelByte`), plus the 4-link's pull lever in
+    // rad, plus a pose sample for every torn-off piece (15 Hz, and one at rest, then nothing).
+    // 9 byte writes and no allocation per step; the pieces only cost anything while one is falling.
+    // Read straight off the live shell, BEFORE this step's `damageModel.step()` advances it, so the
+    // footage holds the state at the end of the previous step (1/120 s behind the pose — below one
+    // recorded frame, and the same lag the pose itself has).
+    shellPanelBytes(replayPanelBytes);
+    replay.pushShell(replayPanelBytes, damageModel.effects.linkSteer);
+    if (shellDebrisSnapshot(replayDebris) > 0) {
+      for (let i = 0; i < 8; i++) {
+        const o = i * 9;
+        if (replayDebris[o] < 0.5) continue;
+        replay.pushDebris(i, replayDebris[o + 1], replayDebris[o + 2], replayDebris[o + 3],
+          replayDebris[o + 4], replayDebris[o + 5], replayDebris[o + 6], replayDebris[o + 7],
+          replayDebris[o + 8] > 0.5);
+      }
+    }
     const tProbe = perf.sectionsOn ? performance.now() : 0;
     const ps = probe.sample(dt, snap, tel);
     if (tProbe > 0) perf.mark('probe', performance.now() - tProbe);
@@ -4320,7 +4360,9 @@ vec3 mjFinite3( vec3 c ) {
 
   /** Scratch frame for the trackside anchor (the middle of the shot) — allocated once. */
   const replayMid: ReplayFrame =
-    { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, susp: [0, 0, 0, 0], steer: [0, 0, 0, 0], spin: [0, 0, 0, 0], lost: 0, rpm: 0, throttle: 0 };
+    { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1,
+      panels: [0, 0, 0, 0, 0, 0, 0, 0], linkSteer: 0, debris: new Float32Array(64),
+      susp: [0, 0, 0, 0], steer: [0, 0, 0, 0], spin: [0, 0, 0, 0], lost: 0, rpm: 0, throttle: 0 };
 
   /**
    * Start a replay (the 'V' key, `__MJ.startReplay(seconds)`). `replay.start()` decides whether
@@ -4332,6 +4374,15 @@ vec3 mjFinite3( vec3 c ) {
     // `seconds <= 0` plays THE WHOLE RECORDED RUN (that is what the end-of-run WATCH REPLAY
     // wants); a positive number is an instant replay of the last N seconds (the 'V' key).
     if (!replay.start(seconds)) return false;
+    // THE LIVE BODY, PUT BY BEFORE THE FOOTAGE REWINDS IT. The replay drives the ONE shell the
+    // replayed truck has (src/shellDamage.ts `cur`), so the state it had at this instant is
+    // captured here and handed back by restoreReplayBody() when the replay ends — the live state,
+    // not the footage's end: an instant replay of the last 10 s ('V') ends long before the run does.
+    replayLiveBody.ok = shellPanelBytes(replayLiveBody.panels);
+    if (replayLiveBody.ok) {
+      replayLiveBody.linkSteer = damageModel.effects.linkSteer;
+      shellDebrisSnapshot(replayLiveBody.debris);
+    }
     // the cue sheet the director cuts on, read out of the footage by Replay.start()
     replayCam.begin(replay.events, replay.eventCount, replay.duration);
     replayShotShown = replayCam.mode;
@@ -4440,6 +4491,58 @@ vec3 mjFinite3( vec3 c ) {
   }
 
   /**
+   * PUT THE TRUCK'S BODY INTO THE STATE THE FOOTAGE HAS AT THIS INSTANT.
+   *
+   * The replayed truck IS the hero truck, so it has ONE fibreglass shell (src/shellDamage.ts `cur`)
+   * and this drives it. Three things:
+   *
+   *  1. `replayShellApply(fr.panels)` — per-panel stage and wear, EXACT and in BOTH directions. It
+   *     only touches a panel whose state differs from the recording, so playing forward is the
+   *     live path (setStage) at the moments the run crossed a stage, and a scrub BACK rebuilds the
+   *     earlier panels through `restorePanel` (the shell can only move forward on its own).
+   *  2. the torn-off pieces, at their recorded world poses (`replayDebrisApply`) — placed, never
+   *     simulated, so a pause, a 0.25x replay or a scrub all show the piece where it was.
+   *  3. the 4-link's pull lever — the one mechanical damage lever the replay DRAWING path reads
+   *     (truck.ts poseChassisFromHubs skews the rear housing by `damage.linkSteer`, which is the
+   *     live model's end-of-run value unless the replay writes it). Wheel loss already rides the
+   *     recorded bitmask through ghostWheels().
+   *
+   * The shaft of the shell's own step is never run: the live sim is frozen while a replay plays,
+   * so nothing advances the panels behind this.
+   */
+  function applyReplayBody(fr: ReplayFrame) {
+    replayShellApply(fr.panels);
+    const db = fr.debris;
+    for (let i = 0; i < 8; i++) {
+      const o = i * 8;
+      if (db[o] < 0.5) continue;      // 1 = moving, 2 = at rest: 0 means the panel is still on
+      replayDebrisApply(i, db[o + 1], db[o + 2], db[o + 3], db[o + 4], db[o + 5], db[o + 6], db[o + 7],
+        db[o] > 1.5);
+    }
+    damageModel.effects.linkSteer = fr.linkSteer;
+  }
+
+  /**
+   * HAND THE BODY BACK TO THE LIVE STATE — the one captured the instant the replay started.
+   * Called from BOTH ways a replay ends (`endReplay()` and the footage running out inside
+   * playReplayFrame), because a replay that ends by itself never reaches endReplay(): without this
+   * the player is left with whatever panel state the last replayed frame had.
+   */
+  function restoreReplayBody(): void {
+    if (!replayLiveBody.ok) return;
+    replayLiveBody.ok = false;
+    replayShellApply(replayLiveBody.panels);
+    const db = replayLiveBody.debris;
+    for (let i = 0; i < 8; i++) {
+      const o = i * 9;
+      if (db[o] < 0.5) continue;
+      replayDebrisApply(i, db[o + 1], db[o + 2], db[o + 3], db[o + 4], db[o + 5], db[o + 6], db[o + 7],
+        db[o + 8] > 0.5);
+    }
+    damageModel.effects.linkSteer = replayLiveBody.linkSteer;
+  }
+
+  /**
    * One frame of the REPLAY: pose the truck from the recorded footage, compute the replay camera's
    * pose for it and put the flat camera there.
    *
@@ -4456,6 +4559,9 @@ vec3 mjFinite3( vec3 c ) {
       // itself never reaches endReplay(), so this is the only place that can unstick a shot
       // profile — leaving it on would keep the last shot's mix and listener forever.
       audio.setReplayShot(null);
+      // ...and the BODY goes back to the live state for the same reason: the last replayed frame's
+      // panels are not the truck's.
+      restoreReplayBody();
       return;
     }
     // The DIRECTOR cuts on its own, so the banner has to follow a shot change it made — compare
@@ -4502,6 +4608,11 @@ vec3 mjFinite3( vec3 c ) {
       // transforms that were just posed from the footage.
       syncWheelBatch();
     }
+    // ---- ...AND THE BODY ITSELF: the shell's panels, the torn-off pieces and the 4-link skew ----
+    // The truck you watch at time t is the truck that WAS there: fresh at the start, cracked and
+    // holed where it was cracked and holed, a panel lying on the dirt from the moment it tore off.
+    // Exact in both directions, so the transport's scrub and step work; see applyReplayBody().
+    applyReplayBody(fr);
     // the shot's own time step: a 0.25x replay drifts and pans in slow motion with the truck
     const rdt = dt * replay.slowmo;
     replayCam.sample(fr, rdt);
@@ -6951,6 +7062,34 @@ vec3 mjFinite3( vec3 c ) {
         });
       }
       return out;
+    },
+    /**
+     * THE REPLAYED TRUCK'S BODY AS IT IS DRAWN, against the footage it is drawn from — the probe
+     * handle for the shell. `panels` is what the shell is showing right now (stage, wear, webs,
+     * cut, cutArea per panel), `rec` is the SAME panel set read back out of the ring at the
+     * playhead, and `debris` are the loose pieces the shell has with the recorded pose for each.
+     * A probe differences the two: `panels[i].stage == rec[i].stage` and `|wear - wear| <= 1/15`
+     * at every sampled playhead is what "the body at time t is the body that was there at t" means.
+     * Also reports the ring's own size (bytes, bytes/frame) so a report can quote them.
+     */
+    replayBody() {
+      const st = shellState();
+      const rec = replay.sampleAt(replay.t, 120);
+      const dSt = shellDebrisState();
+      return {
+        playing: replay.playing,
+        t: +replay.t.toFixed(4),
+        duration: +replay.duration.toFixed(4),
+        panels: st ? st.panels.map((p) => ({ id: p.id, stage: p.stage, wear: p.wear, webs: p.webs, cut: p.cut, cutArea: p.cutArea })) : [],
+        rec: rec ? Array.from(rec.panels).map((b) => ({ stage: Math.floor(b / 16), wear: +(((b % 16) / 15).toFixed(4)) })) : [],
+        recLinkSteer: rec ? +rec.linkSteer.toFixed(4) : 0,
+        linkSteer: +damageModel.effects.linkSteer.toFixed(4),
+        debris: dSt.map((d) => ({ panel: d.panel, x: d.x, y: d.y, z: d.z, settled: d.settled })),
+        recDebris: rec ? Array.from({ length: 8 }, (_, i) => (rec.debris[i * 8] > 0.5
+          ? { slot: i, x: +rec.debris[i * 8 + 1].toFixed(2), y: +rec.debris[i * 8 + 2].toFixed(2), z: +rec.debris[i * 8 + 3].toFixed(2) }
+          : null)).filter((v) => v !== null) : [],
+        footage: { frames: replay.frames, bytes: replay.bytes, bytesPerFrame: REPLAY_FRAME_FLOATS * 4 + REPLAY_SHELL_BYTES },
+      };
     },
     /**
      * THE FOOTAGE the ring buffer is holding right now (probe/UI): recorded frames, the seconds

@@ -124,6 +124,25 @@ export class Fireworks {
 export interface ReplayFrame {
   x: number; y: number; z: number; qx: number; qy: number; qz: number; qw: number;
   /**
+   * THE BODY AT THIS INSTANT — the fibreglass shell's damage, so the replay shows the truck
+   * cracking, holing and tearing off as it happened instead of standing there in its end-of-run
+   * state for the whole replay (the owner: "the state of the body is the same throughout the run").
+   *
+   *   panels    — 8 bytes, one per panel in `PANEL_IDS` order, in the netplay wire's own packing:
+   *               `stage * 16 + round(wear * 15)` (stage 0 intact · 1 cracked · 2 holed · 3 hanging
+   *               · 4 gone; wear 0..1 in 1/15 steps). STAGE is a discrete event, so the bytes SNAP
+   *               to the earlier frame exactly like `lost` — a stage is never half-interpolated.
+   *   linkSteer — the 4-link's pull lever (rad) the chassis drawing reads: the rear housing's
+   *               dog-track skew. The one mechanical damage lever the replay path actually draws.
+   *   debris    — the torn-off pieces, 8 slots × 8 floats: [valid, x, y, z, qx, qy, qz, qw] in
+   *               `PANEL_IDS` order. Sampled at `REPLAY_DEBRIS_HZ` and interpolated to this
+   *               instant; `valid` is 1 only while that panel IS a loose piece at this instant, so
+   *               a scrub back before the tear carries no piece at all.
+   */
+  panels: number[];
+  linkSteer: number;
+  debris: Float32Array;
+  /**
    * THE RUNNING GEAR, per wheel in Jolt's order (0 FL, 1 FR, 2 RL, 3 RR):
    *   susp — suspension length (m, `Wheel.GetSuspensionLength`) → the drawn hub's local y is -susp
    *   steer — the live steer angle (rad, `Wheel.GetSteerAngle`) → all four wheels, so 4WS replays
@@ -178,6 +197,36 @@ export interface ReplayWheelInput {
  */
 export const REPLAY_FRAME_FLOATS = 22;
 
+/**
+ * BYTES PER RECORDED FRAME OF THE BODY'S DAMAGE STATE — a SECOND ring next to the float one,
+ * indexed by the same slot, so the frame layout above is untouched.
+ *
+ *   0..7  one byte per panel (`stage * 16 + round(wear * 15)`, `PANEL_IDS` order) — the netplay
+ *         wire's own packing (`peerPanelByte`), so the two paths agree by construction
+ *   8     the 4-link's pull lever in rad, 1 mm-rad steps around 0 (its range is ±0.055 rad)
+ *
+ * 9 bytes/frame × 21 600 frames (180 s at 120 Hz) = 194 400 B = 0.19 MiB. The debris log below
+ * adds 5.5 kB TOTAL (it is a per-piece log, not a per-frame one — see REPLAY_DEBRIS_SAMPLES).
+ * Record cost per step: 9 byte writes, no allocation, no Jolt call.
+ */
+export const REPLAY_SHELL_BYTES = 9;
+/** Loose debris pieces the log can hold: one per panel — a panel tears off at most once a run. */
+export const REPLAY_DEBRIS_SLOTS = 8;
+/**
+ * Pose samples stored per torn-off piece, at `REPLAY_DEBRIS_HZ`.
+ *
+ * A piece is born at the truck, tumbles for ~1-2 s and then STOPS DEAD on the dirt — so it does
+ * not need a per-frame pose forever, it needs a dense one while it moves and one at rest. 24
+ * samples at 15 Hz = 1.6 s of tumble, then the last sample is held for good: 24 × 7 floats per
+ * piece = 672 B, 5.4 kB for all eight.
+ */
+export const REPLAY_DEBRIS_SAMPLES = 24;
+/** Sample rate of the debris log (Hz). The body's own ring stays at REPLAY_REC_HZ. */
+export const REPLAY_DEBRIS_HZ = 15;
+/** Header floats of one debris block: panel, key0, n, lastKey, settled, spare. */
+const DBG_HEAD = 6;
+const DBG_STRIDE = DBG_HEAD + REPLAY_DEBRIS_SAMPLES * 7;
+
 /** The replay's slow-motion steps, cycled by the SLOW-MO key (1x → 0.5x → 0.25x → 1x). */
 export const REPLAY_SPEEDS = [1, 0.5, 0.25] as const;
 
@@ -227,6 +276,20 @@ const REPLAY_EVENT_MAX = 96;
 
 export class Replay {
   private buf: Float32Array;
+  /** THE BODY'S DAMAGE, a byte ring indexed by the SAME slot as `buf` (REPLAY_SHELL_BYTES/frame). */
+  private sbuf: Uint8Array;
+  /**
+   * THE TORN-OFF PIECES: a per-PIECE log, not a per-frame one, because a piece is born once, tumbles
+   * for ~1.5 s and then rests. Each block is
+   *   [panel(0..7), key0, n, lastKey, settled, closed,  then n × (x,y,z,qx,qy,qz,qw)]
+   * where `key` is `seq` of the frame the sample was taken on (see `frameKey`).
+   */
+  private dbg: Float32Array;
+  private dbgN = 0;
+  /** Frames pushed since `clear()`; the frame just pushed has key `seq - 1`. */
+  private seq = 0;
+  /** Ring slot `push()` just wrote, so `pushShell` / `pushDebris` land on the SAME frame. */
+  private lastSlot = 0;
   private cap: number;
   private hz: number;
   private head = 0;
@@ -248,6 +311,7 @@ export class Replay {
    */
   private readonly out: ReplayFrame = {
     x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1,
+    panels: [0, 0, 0, 0, 0, 0, 0, 0], linkSteer: 0, debris: new Float32Array(REPLAY_DEBRIS_SLOTS * 8),
     susp: [0, 0, 0, 0], steer: [0, 0, 0, 0], spin: [0, 0, 0, 0], lost: 0, rpm: 0, throttle: 0,
   };
 
@@ -264,13 +328,15 @@ export class Replay {
     this.hz = hz;
     this.cap = Math.max(2, Math.round(seconds * hz));
     this.buf = new Float32Array(this.cap * REPLAY_FRAME_FLOATS);
+    this.sbuf = new Uint8Array(this.cap * REPLAY_SHELL_BYTES);
+    this.dbg = new Float32Array(REPLAY_DEBRIS_SLOTS * (DBG_HEAD + REPLAY_DEBRIS_SAMPLES * 7));
     for (let i = 0; i < REPLAY_EVENT_MAX; i++) this.events.push({ t: 0, kind: 'air', mag: 0 });
   }
 
   /** Footage the ring can hold, in seconds. */
   get capacitySec(): number { return this.cap / this.hz; }
-  /** Bytes the footage buffer occupies (the whole cost of the recording). */
-  get bytes(): number { return this.buf.byteLength; }
+  /** Bytes the footage buffer occupies (the whole cost of the recording, body damage included). */
+  get bytes(): number { return this.buf.byteLength + this.sbuf.byteLength + this.dbg.byteLength; }
   /** Frames recorded right now (0 after `clear()`). */
   get frames(): number { return this.len; }
 
@@ -283,10 +349,71 @@ export class Replay {
   clear(): void {
     this.head = 0;
     this.len = 0;
+    this.seq = 0;
+    this.dbgN = 0;
+    this.lastSlot = 0;
     this.playPtr = 0;
     this.playTime = 0;
     this.eventCount = 0;
     this.playing = false;
+  }
+
+  /**
+   * RECORD THE BODY'S DAMAGE for the frame just pushed. Call it immediately after `push()` for the
+   * same fixed step: it writes into the slot `push()` just used (`lastSlot`), so the byte ring can
+   * never drift out of step with the float one.
+   *
+   * `panels` = 8 bytes, `PANEL_IDS` order (`src/shellDamage.ts shellPanelBytes()` fills it without
+   * allocating); `linkSteer` = the 4-link's pull lever in rad. Cost: 9 byte writes.
+   */
+  pushShell(panels: ArrayLike<number>, linkSteer: number): void {
+    if (this.playing) return;
+    const s = this.sbuf, o = this.lastSlot * REPLAY_SHELL_BYTES;
+    for (let i = 0; i < 8; i++) {
+      const b = Number(panels[i]);
+      s[o + i] = b > 0 && b < 256 ? b | 0 : 0;
+    }
+    const ls = Number.isFinite(linkSteer) ? linkSteer : 0;
+    s[o + 8] = Math.max(0, Math.min(255, Math.round(128 + ls * 1000)));
+  }
+
+  /**
+   * RECORD ONE LOOSE DEBRIS PIECE for the frame just pushed. `slot` is the piece's own panel index
+   * (0..7 — the piece IS its panel), `settled` says it has come to rest, which stops the sampling:
+   * a piece at rest is stored once and never again, so a run where the roof tears off costs 24
+   * pose writes and then nothing.
+   */
+  pushDebris(slot: number, x: number, y: number, z: number,
+    qx: number, qy: number, qz: number, qw: number, settled: boolean): void {
+    if (this.playing) return;
+    const si = slot | 0;
+    if (si < 0 || si >= REPLAY_DEBRIS_SLOTS) return;
+    const d = this.dbg;
+    let b = -1;
+    for (let i = 0; i < this.dbgN; i++) if (d[i * DBG_STRIDE] === si) { b = i * DBG_STRIDE; break; }
+    const key = this.seq - 1;
+    if (b < 0) {                                   // a piece's first sighting: open a block
+      if (this.dbgN >= REPLAY_DEBRIS_SLOTS) return;
+      b = this.dbgN * DBG_STRIDE;
+      d[b] = si; d[b + 1] = key; d[b + 2] = 0; d[b + 3] = -1e9; d[b + 4] = 0;
+      this.dbgN++;
+    }
+    if (d[b + 4] > 0) return;                      // already at rest: nothing left to record
+    const n = d[b + 2] | 0;
+    const step = Math.max(1, Math.round(this.hz / REPLAY_DEBRIS_HZ));
+    // sample on the cadence, plus the FIRST and the LAST pose (birth and rest) unconditionally
+    const due = n === 0 || settled || (key - d[b + 3]) >= step;
+    if (!due) return;
+    if (n >= REPLAY_DEBRIS_SAMPLES) { d[b + 5] = 1; return; }   // log full: hold the last pose
+    const o = b + DBG_HEAD + n * 7;
+    d[o] = x; d[o + 1] = y; d[o + 2] = z;
+    d[o + 3] = qx; d[o + 4] = qy; d[o + 5] = qz; d[o + 6] = qw;
+    d[b + 2] = n + 1;
+    d[b + 3] = key;
+    // `settled` is the piece's OWN state and is recorded as such — the log running out
+    // (REPLAY_DEBRIS_SAMPLES) is NOT the same thing and goes in the separate `closed` slot, or a
+    // piece that was still tumbling when the log filled would read as resting on the dirt.
+    if (settled) { d[b + 4] = 1; d[b + 5] = 1; }
   }
 
   /**
@@ -298,6 +425,8 @@ export class Replay {
   push(x: number, y: number, z: number, qx: number, qy: number, qz: number, qw: number, w?: ReplayWheelInput | null, rpm = NaN, throttle = NaN) {
     if (this.playing) return;
     const buf = this.buf, o = this.head * REPLAY_FRAME_FLOATS;
+    this.lastSlot = this.head;
+    this.seq++;
     buf[o] = x; buf[o + 1] = y; buf[o + 2] = z;
     buf[o + 3] = qx; buf[o + 4] = qy; buf[o + 5] = qz; buf[o + 6] = qw;
     if (w) {
@@ -487,6 +616,50 @@ export class Replay {
     o.lost = buf[oa + 19] | 0;
     o.rpm = buf[oa + 20] + (buf[ob + 20] - buf[oa + 20]) * f;
     o.throttle = buf[oa + 21] + (buf[ob + 21] - buf[oa + 21]) * f;
+    // ---- THE BODY: panel bytes + the 4-link lever, snapped to the earlier frame -------------
+    // A stage crossing is an EVENT (setStage), so it lands whole on the frame it happened: a
+    // panel is never half-cracked. Same rule as the wheel-lost mask.
+    const so = a * REPLAY_SHELL_BYTES, sb = this.sbuf;
+    for (let i = 0; i < 8; i++) o.panels[i] = sb[so + i];
+    o.linkSteer = (sb[so + 8] - 128) / 1000;
+    // ---- and the torn-off pieces, interpolated to this instant ------------------------------
+    const dr = o.debris;
+    for (let i = 0; i < REPLAY_DEBRIS_SLOTS; i++) dr[i * 8] = 0;
+    if (this.dbgN > 0) {
+      // the frame key of this instant: `seq` counts pushes, footage frame idx is `seq - len`
+      // behind the newest, and a sample is stored against the key it was taken on
+      const key = (this.seq - this.len) + idx;
+      const d = this.dbg;
+      const per = REPLAY_DEBRIS_HZ / this.hz;      // samples per recorded frame
+      for (let i = 0; i < this.dbgN; i++) {
+        const b = i * DBG_STRIDE;
+        const n = d[b + 2] | 0;
+        if (n <= 0) continue;
+        const slot = d[b] | 0;
+        // THE PIECE ONLY EXISTS ONCE THE PANEL HAS TORN OFF. The log holds every piece the run
+        // ever made, so without this gate a scrub back to before the tear would still be handed a
+        // pose — and the applier, whose job is to place the piece, would tear the panel off to get
+        // one (measured: roof and hood reading `gone` at t=1 s in a run where they were pristine).
+        // Stage 4 = gone is the recorded truth for "this panel IS a loose piece".
+        if (Math.floor(o.panels[slot] / 16) < 4) continue;
+        const si = Math.max(0, Math.min(n - 1, (key - d[b + 1]) * per));
+        const i0 = Math.floor(si), i1 = i0 + 1 < n ? i0 + 1 : n - 1, w = si - i0;
+        const p0 = b + DBG_HEAD + i0 * 7, p1 = b + DBG_HEAD + i1 * 7;
+        const q = slot * 8;
+        // "AT REST AT THIS INSTANT" is a per-INSTANT answer, not a per-piece one: the block's own
+        // `settled` flag only says the piece came to rest EVENTUALLY, and sampling STOPS when it
+        // does — so a piece is at rest exactly at its final sample. Reading the flag alone made a
+        // piece read as resting while it was still in the air at half its fall.
+        dr[q] = (d[b + 4] > 0 && si >= n - 1) ? 2 : 1;
+        dr[q + 1] = d[p0] + (d[p1] - d[p0]) * w;
+        dr[q + 2] = d[p0 + 1] + (d[p1 + 1] - d[p0 + 1]) * w;
+        dr[q + 3] = d[p0 + 2] + (d[p1 + 2] - d[p0 + 2]) * w;
+        dr[q + 4] = d[p0 + 3] + (d[p1 + 3] - d[p0 + 3]) * w;
+        dr[q + 5] = d[p0 + 4] + (d[p1 + 4] - d[p0 + 4]) * w;
+        dr[q + 6] = d[p0 + 5] + (d[p1 + 5] - d[p0 + 5]) * w;
+        dr[q + 7] = d[p0 + 6] + (d[p1 + 6] - d[p0 + 6]) * w;
+      }
+    }
     return o;
   }
 

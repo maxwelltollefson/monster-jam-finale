@@ -4918,6 +4918,16 @@ export function createTruck(
   const pAxleR = new THREE.Vector3();
   const pFrameA = new THREE.Vector3();
   const pFrameB = new THREE.Vector3();
+  // ---- the TYRES follow the solid AXLE's articulation (see poseChassisFromHubs) ----
+  /** Scratch for the housing frame: its +X (hub to hub), +Y (up) and the two quaternions. */
+  const hubFrameX = new THREE.Vector3();
+  const hubFrameY = new THREE.Vector3();
+  const hubFrameZ = new THREE.Vector3();
+  const hubFrameM = new THREE.Matrix4();
+  const hubFrameQ = [new THREE.Quaternion(), new THREE.Quaternion()];
+  /** The two hub attach points of one axle, after the fallen-wheel mirror (never the thrown hub). */
+  const hubPtA = new THREE.Vector3();
+  const hubPtB = new THREE.Vector3();
 
   // ---------------------------------------------------------------- hub poses ---
   // updateWheels() is TWO jobs: (1) ask Jolt where the four hubs are, (2) pose everything the hubs
@@ -4971,6 +4981,64 @@ export function createTruck(
 
     for (let i = 0; i < 4; i++) {
       wheelWorlds[i].copy(wheelGroups[i].position).applyQuaternion(root.quaternion).add(root.position);
+    }
+
+    // ---- THE TYRE'S ANGLE FOLLOWS THE AXLE HOUSING'S ANGLE --------------------------------
+    // Jolt's wheel local transform (readHubs) carries the STEER angle and the SPIN and nothing
+    // else: its UP is the BODY's up, because an independent-suspension wheel has no camber. The
+    // solid axle drawn by src/chassisDetail.ts is the opposite — its own +X IS the hub-to-hub
+    // line, so the housing ROLLS to follow the two hubs over a flex (measured on the live truck:
+    // 11.5 deg at a 0.56 m front split, 15.6 deg at a 0.76 m rear split) and every mount in axle
+    // space rolls with it. Left alone, each tyre keeps the body's up while the housing under it
+    // tilts: the tyre's spin axis stops matching the axle's own axis (the measured mismatch was
+    // the housing's roll angle EXACTLY — 11.54 deg / 15.64 deg on both wheels of the axle) and
+    // the rim and its planetary hub walk off the end of the tube. That is the owner's "the axle
+    // angle does not match the tire angle" at a flex.
+    //
+    // The fix is one composition: re-express the hub's rotation in the AXLE's frame instead of
+    // the body's —
+    //
+    //     qWheel = qHousing * qJolt        (qJolt = the steer and the spin, in body space)
+    //
+    // which is the same steer angle and the same spin phase, about the housing's OWN axes. Every
+    // property that matters is preserved by construction:
+    //   * SPIN — the spin axis becomes the housing's own axis (its +X), and the spin PHASE is
+    //     carried through untouched, because only the wheel's whole attitude is re-expressed;
+    //   * STEER — still the same angle about the same kingpin: the housing's +Y, which is the axis
+    //     the knuckle really pivots on (on a solid axle the kingpin leans with the tube). Nothing
+    //     reads the steer twice and the angle magnitude is untouched;
+    //   * PLACEMENT — not one hub POSITION changes, so the tube still ends dead centre in the
+    //     tyre, and on level ground the frame is the identity (qWheel = qJolt, bit for bit);
+    //   * NO PHYSICS — this writes the four hub GROUPS, which only the drawing reads.
+    // It lives here rather than in readHubs() because the hub positions are only final after the
+    // fallen-wheel handling above and (for the replay / ghost) after ghostWheels() has written the
+    // recorded suspension travel into them. Both paths come through this function, so the live
+    // truck, the replay and the netplay ghost get the same tyre angle from one place.
+    for (let end = 0; end < 2; end++) {
+      const gi = end * 2;                              // the +X (left) hub, then the -X (right) one
+      const ga = wheelGroups[gi].position, gb = wheelGroups[gi + 1].position;
+      // A wheel that has come off is THROWN OUTBOARD a metre and laid over: it is not the place
+      // the axle attaches (chassisDetail is handed `undefined` for it and rebuilds that end from
+      // the collapsed travel). Mirror its partner instead, so the frame stays level and the
+      // surviving wheel on that axle simply keeps the body's up.
+      if (((lostMask >> gi) & 1) === 1) hubPtA.set(-gb.x, gb.y, gb.z); else hubPtA.copy(ga);
+      if (((lostMask >> (gi + 1)) & 1) === 1) hubPtB.set(-ga.x, ga.y, ga.z); else hubPtB.copy(gb);
+      // chassisDetail's basis, exactly: +X down the hub-to-hub line (the same sign for BOTH ends —
+      // its rear instance is turned 180 deg, the wheel frame must not be), +Y as upright as the
+      // body allows, +Z = X x Y. On a level axle that is (1,0,0),(0,1,0),(0,0,1).
+      hubFrameX.subVectors(hubPtA, hubPtB);
+      const l = hubFrameX.length();
+      if (l < 1e-5) hubFrameX.set(1, 0, 0); else hubFrameX.multiplyScalar(1 / l);
+      hubFrameY.set(0, 1, 0).addScaledVector(hubFrameX, -hubFrameX.y);
+      if (hubFrameY.lengthSq() < 1e-8) hubFrameY.set(0, 0, 1);
+      hubFrameY.normalize();
+      hubFrameZ.crossVectors(hubFrameX, hubFrameY);
+      hubFrameQ[end].setFromRotationMatrix(hubFrameM.makeBasis(hubFrameX, hubFrameY, hubFrameZ));
+    }
+    for (let i = 0; i < 4; i++) {
+      // a fallen wheel keeps the laid-over pose poseChassisFromHubs gave it above
+      if ((lostMask >> i) & 1) continue;
+      wheelGroups[i].quaternion.premultiply(hubFrameQ[i < 2 ? 0 : 1]);
     }
 
     // axle tubes follow the average wheel position of each end (the legacy primitives: hidden

@@ -2348,6 +2348,65 @@ export function detachPeerShell(body?: THREE.Object3D | null): void {
   teardown(sh);
 }
 
+/**
+ * Put ONE panel back to the shape the GLB authored — the per-panel half of REPAIR SHELL.
+ *
+ * This is what lets a replay scrub BACKWARDS. `setStage()` only ever moves a panel FORWARD (it is
+ * the live damage path and it is monotonic by design, see peerShellApply), so rewinding a panel
+ * means restoring it to pristine and rebuilding the recorded stage from there. Everything the
+ * panel's construction touched is undone here and nothing else: its debris piece (if it had torn
+ * off) comes back into the shell group and is spliced out of `debris`, its own mesh goes away so
+ * the merged intact skin draws it again, the crack web geometry is disposed (a rebuilt panel
+ * builds its own), every buckle is undone from the panel's own undo list, and its triangle index
+ * is put back together from `full`. `sh.events` is untouched — the event counters describe the
+ * RUN, not the panel.
+ *
+ * The refined vertex arrays are kept (refinePanel is idempotent: a panel that is already below the
+ * target triangle area returns immediately), so a rebuild after a rewind is the same work the
+ * live run did once, not more.
+ */
+function restorePanel(sh: Shell, p: Panel): void {
+  for (let i = sh.debris.length - 1; i >= 0; i--) {
+    if (sh.debris[i].panel === p) returnMesh(sh, i);
+  }
+  p.wear = 0;
+  p.stage = 0;
+  p.webs = 0;
+  p.cut = 0;
+  p.cutArea = 0;
+  p.pendingT = 0;
+  p.flapT = 0;
+  if (p.crackMesh) { p.crackMesh.removeFromParent(); p.crackMesh = null; }
+  if (p.crackGeom) { p.crackGeom.dispose(); p.crackGeom = null; }
+  dropPanelMesh(sh, p);                   // intact again: the merged skin draws it
+  if (p.dentUndo.length) {
+    for (const u of p.dentUndo) {
+      const i = u.i * 3;
+      if (p.pos) { p.pos[i] = u.x; p.pos[i + 1] = u.y; p.pos[i + 2] = u.z; }
+      if (p.nor) { p.nor[i] = u.nx; p.nor[i + 1] = u.ny; p.nor[i + 2] = u.nz; }
+      if (p.hpos) { p.hpos[i] = u.hx; p.hpos[i + 1] = u.hy; p.hpos[i + 2] = u.hz; }
+    }
+    p.dentUndo.length = 0;
+    p.hver++;                             // the metric array moved back: re-quantise
+    if (p.geom) {
+      p.geom.getAttribute('position').needsUpdate = true;
+      p.geom.getAttribute('normal').needsUpdate = true;
+    }
+  }
+  if (p.geom && p.full) {
+    p.keep = new Uint32Array(p.full);
+    p.geom.setIndex(new THREE.BufferAttribute(new Uint32Array(p.full), 1));
+    p.geom.computeBoundingSphere();
+    p.geom.computeBoundingBox();
+  }
+  if (p.mesh) {
+    p.mesh.visible = true;
+    p.mesh.matrixAutoUpdate = false;
+    p.mesh.matrix.identity();
+    p.mesh.matrixWorldNeedsUpdate = true;
+  }
+}
+
 /** Put every panel back on the truck: the garage's REPAIR SHELL, and a fresh run / reset. */
 export function repairShell(): boolean {
   const sh = cur;
@@ -2355,44 +2414,7 @@ export function repairShell(): boolean {
   // every piece on the dirt comes back to the truck first (its mesh re-parents into the shell
   // group with its own triangle index restored below)
   for (let i = sh.debris.length - 1; i >= 0; i--) returnMesh(sh, i);
-  for (const p of sh.panels) {
-    p.wear = 0;
-    p.stage = 0;
-    p.webs = 0;
-    p.cut = 0;
-    p.cutArea = 0;
-    p.pendingT = 0;
-    p.flapT = 0;
-    if (p.crackGeom) { p.crackGeom.dispose(); p.crackGeom = null; }
-    dropPanelMesh(sh, p);                 // intact again: the merged skin draws it
-    // undo every buckle: the vertices the dents moved go back to the shape the GLB authored
-    if (p.dentUndo.length) {
-      for (const u of p.dentUndo) {
-        const i = u.i * 3;
-        if (p.pos) { p.pos[i] = u.x; p.pos[i + 1] = u.y; p.pos[i + 2] = u.z; }
-        if (p.nor) { p.nor[i] = u.nx; p.nor[i + 1] = u.ny; p.nor[i + 2] = u.nz; }
-        if (p.hpos) { p.hpos[i] = u.hx; p.hpos[i + 1] = u.hy; p.hpos[i + 2] = u.hz; }
-      }
-      p.dentUndo.length = 0;
-      p.hver++;                           // the metric array moved back: re-quantise
-      if (p.geom) {
-        p.geom.getAttribute('position').needsUpdate = true;
-        p.geom.getAttribute('normal').needsUpdate = true;
-      }
-    }
-    if (p.geom && p.full) {
-      p.keep = new Uint32Array(p.full);
-      p.geom.setIndex(new THREE.BufferAttribute(new Uint32Array(p.full), 1));
-      p.geom.computeBoundingSphere();
-      p.geom.computeBoundingBox();
-    }
-    if (p.mesh) {
-      p.mesh.visible = true;
-      p.mesh.matrixAutoUpdate = false;
-      p.mesh.matrix.identity();
-      p.mesh.matrixWorldNeedsUpdate = true;
-    }
-  }
+  for (const p of sh.panels) restorePanel(sh, p);
   sh.events.roofHits = 0;
   sh.events.sideHits = 0;
   sh.events.impacts = 0;
@@ -2751,6 +2773,165 @@ export function peerDebrisApply(panel: PanelId | number, x: number, y: number, z
   const p = panelById(sh, id);
   if (!p) return false;
   if (p.stage < 4) setStage(sh, p, 4);          // the piece IS the panel: it must be torn off
+  let d: Debris | null = null;
+  for (const k of sh.debris) if (k.panel === p) { d = k; break; }
+  if (!d) return false;
+  d.group.position.set(x, y, z);
+  if (Number.isFinite(qx) && Number.isFinite(qy) && Number.isFinite(qz) && Number.isFinite(qw)) {
+    d.group.quaternion.set(qx, qy, qz, qw);
+    if (d.group.quaternion.lengthSq() > 1e-6) d.group.quaternion.normalize();
+  }
+  d.vx = 0; d.vy = 0; d.vz = 0; d.wx = 0; d.wy = 0; d.wz = 0;
+  d.settleY = y;
+  d.settled = !!settled;
+  return true;
+}
+
+// -------------------------------------------------------------- replay (src/fx.ts) ----
+
+/**
+ * RECORD: the local shell's 8 panel bytes at this instant (`stage * 16 + round(wear * 15)`,
+ * `PANEL_IDS` order) — the same packing netplay streams to the peer. No allocation, eight integer
+ * writes: this is what src/main.ts calls once per fixed step next to `replay.push()`.
+ * Returns false when no panelised shell is mounted (nothing to record — the bytes stay 0).
+ */
+export function shellPanelBytes(out: { [i: number]: number }): boolean {
+  const sh = cur;
+  if (!sh) return false;
+  for (let i = 0; i < PANEL_IDS.length; i++) {
+    const p = panelById(sh, PANEL_IDS[i]);
+    out[i] = p ? peerPanelByte(p.stage, p.wear) : 0;
+  }
+  return true;
+}
+
+/**
+ * RECORD: one snapshot of the loose debris pieces, 8 slots × 9 floats in `PANEL_IDS` order:
+ *   [valid, x, y, z, qx, qy, qz, qw, settled]
+ * No allocation (the caller owns `out`); returns how many pieces are loose. `src/main.ts` hands
+ * each valid slot to `Replay.pushDebris()`, which decides whether this frame needs a sample.
+ */
+export function shellDebrisSnapshot(out: Float32Array): number {
+  const sh = cur;
+  if (!sh) return 0;
+  for (let i = 0; i < PANEL_IDS.length; i++) out[i * 9] = 0;
+  let n = 0;
+  for (const d of sh.debris) {
+    let slot = -1;
+    for (let i = 0; i < PANEL_IDS.length; i++) if (PANEL_IDS[i] === d.panel.id) { slot = i; break; }
+    if (slot < 0) continue;
+    const o = slot * 9;
+    out[o] = 1;
+    out[o + 1] = d.group.position.x;
+    out[o + 2] = d.group.position.y;
+    out[o + 3] = d.group.position.z;
+    out[o + 4] = d.group.quaternion.x;
+    out[o + 5] = d.group.quaternion.y;
+    out[o + 6] = d.group.quaternion.z;
+    out[o + 7] = d.group.quaternion.w;
+    out[o + 8] = d.settled ? 1 : 0;
+    n++;
+  }
+  return n;
+}
+
+/**
+ * A deterministic RNG seed for a REPLAYED stage crossing.
+ *
+ * The live run's tear geometry comes out of the shell's running `rng`, so re-staging the same panel
+ * later would give a different crack web, a different slit pattern and a different cut area — the
+ * replay would show a body that never existed. Reseeding per (panel, stage) means a panel at a
+ * given stage is built IDENTICALLY every time: playing forward, scrubbed back and re-entered, or
+ * rebuilt from pristine after a rewind all land on the same mesh.
+ *
+ * What it cannot do is reproduce the EXACT web the live run drew (that RNG state is not in the
+ * recording): the recorded STAGE and WEAR are exact, the crack pattern is the same seed every time
+ * but not the same one the live run happened to draw.
+ */
+function replaySeed(panelIdx: number, stage: number): number {
+  let h = (0x9e3779b1 ^ Math.imul(panelIdx + 1, 0x85ebca6b) ^ Math.imul(stage + 1, 0xc2b2ae35)) >>> 0;
+  h ^= h >>> 15; h = Math.imul(h, 0x2545f491) >>> 0; h ^= h >>> 13;
+  return h || 1;
+}
+
+/**
+ * APPLY THE REPLAYED BODY STATE TO THE LOCAL SHELL — EXACT, IN BOTH DIRECTIONS.
+ *
+ * The peer path (`peerShellApply`) is monotonic on purpose: a stale snapshot must never put a
+ * panel back on a truck. A REPLAY is the opposite problem — the playhead can jump anywhere, so the
+ * body has to be the body that was there at time t, backwards included. So this one:
+ *
+ *   stage > current   → `setStage()` (the live path: crack, hole, hinge, tear off)
+ *   stage < current   → restore the panel to pristine (`restorePanel`) and rebuild the recorded
+ *                        stage from there, which is the ONLY way back: setStage cannot undo a cut
+ *   stage == current  → no geometry work at all — just the recorded wear, exactly
+ *
+ * WEAR IS SET EXACTLY (not raised). STAGE is exact. The three things that are NOT identical to
+ * the live run: the crack/slit pattern comes from a deterministic per-(panel,stage) seed (same
+ * every time, not the live run's), the hanging panel (stage 3) is posed at its hinge's rest angle
+ * rather than mid-flap, and the cut AREA is whatever the seeded geometry produces (the recording
+ * carries stage + wear only).
+ *
+ * Cost: nothing at all while the state holds; the same geometry work the live run did when a stage
+ * is crossed forward; on a backward jump, one restore (index + dent undo, no geometry) plus the
+ * rebuild up to the recorded stage. Nothing is allocated per call except inside the geometry
+ * builders that only run on a change.
+ */
+export function replayShellApply(panels: ArrayLike<number>): number {
+  const sh = cur;
+  if (!sh) return 0;
+  let moved = 0;
+  let dirty = false;
+  for (let i = 0; i < PANEL_IDS.length; i++) {
+    const b = Number(panels[i]);
+    if (!Number.isFinite(b)) continue;
+    const id = PANEL_IDS[i];
+    const p = panelById(sh, id);
+    if (!p) continue;
+    const stage = Math.max(0, Math.min(4, Math.floor(b / 16)));
+    const wear = Math.max(0, Math.min(1, (b % 16) / 15));
+    if (stage < p.stage) {
+      restorePanel(sh, p);              // BACKWARD: back to pristine...
+      dirty = true;
+      moved++;
+    }
+    p.wear = wear;                      // EXACT, in both directions, gone panels included: the
+                                        // live shell's wear is NOT forced to 1 when a panel tears
+                                        // off (a hinged panel that lets go keeps its 0.90), and
+                                        // overwriting it would make the replayed body read a wear
+                                        // the run never had.
+    if (stage > p.stage) {
+      sh.rng = replaySeed(i, stage + 1); // ...or forward: the live path, seeded per (panel, stage)
+      setStage(sh, p, stage);
+      moved++;
+    }
+    // a panel that is hanging must stay frozen where the footage has it: neither the queued stage
+    // clock nor the flap clock may fire if the live sim resumes after the replay
+    p.pendingT = 0;
+    if (p.stage === 3) p.flapT = -1;
+  }
+  if (dirty) refreshSkinIndex(sh);
+  return moved;
+}
+
+/**
+ * APPLY ONE REPLAYED DEBRIS POSE (exact set, never a simulation).
+ *
+ * The panel has to be torn off already (`stage 4`, which the same frame's panel bytes ask for, so
+ * `replayShellApply` has just called setStage(4) → detachPanel); the piece is then placed at the
+ * recorded world pose. Nothing integrates: the replay is a pure function of footage time, so a
+ * scrub, a pause or a 0.25x replay all put the piece exactly where the recording has it.
+ */
+export function replayDebrisApply(slot: number, x: number, y: number, z: number,
+  qx: number, qy: number, qz: number, qw: number, settled = false): boolean {
+  const sh = cur;
+  if (!sh) return false;
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return false;
+  const id = PANEL_IDS[slot | 0];
+  if (!id) return false;
+  const p = panelById(sh, id);
+  if (!p) return false;
+  if (p.stage < 4) setStage(sh, p, 4);            // the piece IS the panel
   let d: Debris | null = null;
   for (const k of sh.debris) if (k.panel === p) { d = k; break; }
   if (!d) return false;
