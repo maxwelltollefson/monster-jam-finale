@@ -1907,3 +1907,59 @@ offset filter in `push()` steps the knot timeline when a lower-latency path is d
   from `spatial.update()`, which `audio.update()` calls — a peer-only render that never calls
   `audio.update()` measures a source sitting on the listener's own origin (0 dB ILD, 0 ITD) and
   looks exactly like "the panner is not working".
+
+# The replay's per-shot mix (the eight replay camera shots)
+
+"Each camera angle should have unique audio based on where they are located". A replay shot is a
+PLACE, so its sound is three things: **the listener is at the lens**, a **level balance**, and a
+**tone + time shape**. `REPLAY_SHOT_MIX` in `src/audioSpatial.ts` is the single table;
+`audio.setReplayShot(shot | null)` applies it ON A CUT and restores the live mix with `null`.
+
+## How it is wired
+
+* `main.ts` `pushReplayListener(mode)` runs every replayed frame: the 9 scalars of the shot's own
+  camera pose (`replayCam.pose` position + forward, world up) go to
+  `audio.setReplayListener(...)`. `SpatialMix.setListenerLock(true)` — set by
+  `audio.setReplayShot` — makes `readCamera()` keep that pose instead of `__MJ.camera`, so the
+  placement really is where the shot stands. Live, the listener goes straight back to the camera.
+* `playReplayFrame` calls `audio.setReplayShot(replayCam.mode)` inside its shot-change branch (once
+  per cut, never per frame), `startReplay` applies it at ramp 0 for the first frame, and BOTH
+  `endReplay()` and the `!fr` ("footage ran out") branch of `playReplayFrame` call
+  `audio.setReplayShot(null)` — a replay that ends on its own must not leave the profile stuck.
+* The per-shot camera insert chain is chosen by `REPLAY_SHOT_MIX[mode].cabin`
+  (`effectiveMix()`), so a shot can ask for the in-cab chain; VR still forces interior.
+
+## The measured table (offline render, `prepareOffline`, native engine, 3600 rpm / 80 % / 12 m/s)
+
+| shot | rms dBFS | engine branch | exhaust tap | wheel trim / shelf | crowd trim / delay | engine EQ lo/mid/hi dB | verb send | slap | outside |
+|---|---|---|---|---|---|---|---|---|---|
+| live (chase cam) | -16.26 | 0.764 | 0.140 | 1.00 / +5.0 | 0.700 / 0-17 ms | 3 / 4 / 4 | 0.460 | 37 ms / 0.26 | 1.00 / 0 dB |
+| orbit | -16.63 | 0.741 | 0.140 | 1.10 / +5.0 | 0.735 / 2-19 ms | 4 / 4 / 3 | 0.414 | 41 ms / 0.27 | 1.00 / -1.0 |
+| low | -14.07 | 0.596 | 0.087 | 2.80 / +10.0 | 0.385 / 12-29 ms | 9 / 3 / -11 | 0.345 | 52 ms / 0.31 | 1.05 / -1.5 |
+| trackside | -16.98 | 0.550 | 0.112 | 0.85 / +5.0 | 1.400 / 8-25 ms | 4 / 5 / 0 | 0.667 | 68 ms / 0.49 | 1.12 / -3.0 |
+| crane | -21.34 | 0.420 | 0.077 | 0.35 / +3.0 | 1.190 / 14-31 ms | 0 / 2 / -4 | 0.874 | 96 ms / 0.62 | 1.05 / -4.5 |
+| wide | -26.26 | 0.321 | 0.056 | 0.22 / +2.0 | 1.680 / 20-37 ms | -1 / 1 / -6 | 1.012 | 110 ms / 0.68 | 1.10 / -5.5 |
+| wheel | -14.46 | 0.474 | 0.063 | 3.60 / +12.0 | 0.245 / 16-33 ms | 11 / 2 / -16 | 0.276 | 58 ms / 0.34 | 1.05 / -2.5 |
+| follow | -13.22 | 0.917 | 0.238 | 1.25 / +6.0 | 0.154 / 5-22 ms | 6 / 6 / 5 | 0.138 | 35 ms / 0.21 | 0.95 / -1.5 |
+| chase | -12.85 | 1.009 | 0.294 | 1.15 / +6.0 | 0.070 / 6-23 ms | 7 / 6 / 5 | 0.064 | 30 ms / 0.14 | 0.90 / -2.0 |
+
+13.4 dB of level spread and 20 dB+ of tilt spread across the eight; peaks 0.30-0.82 (the master
+knee is 0.97), so nothing clips. The listener offsets that go with them (deliberate, documented in
+`REPLAY_SHOT_MIX`): chase -1.40 m up, follow -0.90, wheel -0.35, low -0.25, everything else exactly
+on the lens.
+
+## Traps
+
+* **Read a `DelayNode.delayTime` off a SILENT subgraph and the getter never refreshes.** In the
+  live graph the four crowd delays read 0/5/11/17 ms for every shot until the crowd beds are
+  actually running (`bedRun` 1, murmur/swell non-zero); with the chain carrying signal the same
+  read gives 12/17/23/29 (low) and 20/25/31/37 (wide). The writes were always right — the offline
+  render proved it — the READ is what lied. Force the beds up (`__AUDIO__.buildBeds()` +
+  `setRun('running', …)` + a few `update()` calls) before believing a crowd-delay number.
+* **A `setTargetAtTime` ramp is not visible in `.value` for ~2 time constants.** A per-shot table
+  read 20 frames after a cut shows half-converged numbers (verb 0.564 for a 0.414 target); wait
+  ~0.5 s of audio clock, or read the field (`wheelTrim`/`crowdTrim` are plain multipliers and are
+  instant).
+* **The replay's own audio needs BOTH the listener and a restore.** A profile left on is inaudible
+  in a probe but obvious in play, and a replay that ends on its own never reaches `endReplay` —
+  restore in `playReplayFrame`'s null branch too.

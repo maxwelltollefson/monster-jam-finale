@@ -96,8 +96,10 @@ import {
 } from './audioEngine';
 import { SampleBank, loadSampleBank, loadCrowdBank, CrowdBankLoad } from './audioSamples';
 import { WORLD_RECIPES, crowdRate, WorldBank } from './audioWorld';
-import { SpatialMix, SpatialDebug, SpatialModel, SPATIAL_CAL } from './audioSpatial';
+import { SpatialMix, SpatialDebug, SpatialModel, SPATIAL_CAL, REPLAY_SHOT_MIX } from './audioSpatial';
 import { TRUCK } from './truck';
+// type-only: the replay's shot names, owned by src/replayCam.ts
+import type { ReplayCamMode } from './replayCam';
 
 /** Flavour for impact(): loose dirt thud (default) or a metallic chassis clang. */
 export type ImpactKind = 'dirt' | 'metal';
@@ -284,6 +286,11 @@ export interface AudioDebug extends UnlockDebug {
   spatialState: SpatialDebug | null;
   /** Exhaust tap trim the positional engine path is running (1 when the layer is off). */
   exhaustTap: number;
+  /** The REPLAY shot profile now on the graph ('' = the live mix), and how many cuts landed. */
+  replayShot: string;
+  replayShotChanges: number;
+  /** True while the listener follows the REPLAY camera instead of `__MJ.camera`. */
+  replayListenerLocked: boolean;
 }
 
 const REDLINE_RPM = TRUCK.maxRPM;
@@ -758,6 +765,9 @@ export class EngineAudio {
   private camKind: CameraMixKind = 'exterior';
   private camModeSeen = 'chase';
   private camApplied = false;
+  /** THE REPLAY SHOT the mix is wearing right now (null = the live mix). See setReplayShot. */
+  private replayShot: ReplayCamMode | null = null;
+  private replayShotChanges = 0;
   private camPollAt = 0;
   /** App-level crackle trim (the debug API's popGain()); the camera mix multiplies into it. */
   private popUserTrim = 1;
@@ -1709,9 +1719,105 @@ export class EngineAudio {
    * The mix the player should be hearing right now. In VR the camera IS the driver's head, so the
    * interior mix is the honest one whatever the flat camera choice was — a headset session never
    * gets the trackside exterior chain. `__AUDIO__.camera()` reports this as `mix`.
+   *
+   * A REPLAY SHOT overrides the live camera choice: the shot profile says which insert chain it
+   * hears (see REPLAY_SHOT_MIX.cabin), because during a replay the lens is not the player's
+   * camera at all. VR still wins — in a headset the ear is the head.
    */
   private effectiveMix(): CameraMixKind {
-    return this.vrPresenting ? 'interior' : cameraMixOf(this.camModeSeen);
+    if (this.vrPresenting) return 'interior';
+    if (this.replayShot) return REPLAY_SHOT_MIX[this.replayShot].cabin ? 'interior' : 'exterior';
+    return cameraMixOf(this.camModeSeen);
+  }
+
+  /**
+   * THE REPLAY SHOT'S SOUND — "each camera angle should have unique audio based on where they
+   * are located". Call it ON A CUT (the DIRECTOR's cut or the CAMERA key), never per frame, and
+   * call it with `null` when the replay ends.
+   *
+   * What it does, in one place:
+   *   · LOCKS the listener to the replay camera (spatial.setListenerLock) so main.ts's per-frame
+   *     `setReplayListener(...)` pose IS the ear — not the live game camera, which during a
+   *     replay is sitting on the frozen chase rig 13 m behind a truck that is not moving;
+   *   · switches the camera insert chain if the shot asks for the in-cab one;
+   *   · applies the shot's level/tone/time deltas — the engine branch, the exhaust tap, the
+   *     stadium send, the arrival slap, and (through SpatialMix.setReplayShot) the engine path's
+   *     three biquads, the tyre trim + shelf, the crowd trim + the four crowd delays and the
+   *     outside stage.
+   *
+   * `null` restores the live mix exactly (the caller is endReplay), so nothing is ever stuck:
+   * every value is recomputed from CAM_MIX + SPATIAL_CAL by applyCamera.
+   */
+  setReplayShot(shot: ReplayCamMode | null, rampSec = 0.16): void {
+    const next = shot || null;
+    if (next === this.replayShot) return;
+    this.replayShot = next;
+    this.replayShotChanges++;
+    // the positional half of the profile FIRST (engine path biquads, tyre trim + shelf, crowd trim
+    // + the four crowd delays, the outside stage) — applyCamera below then applies the rest, and
+    // spatial.setEngineEq reads the shot this call just installed
+    if (this.spatial) {
+      this.spatial.setReplayShot(next, Math.max(0, rampSec));
+      this.spatial.setListenerLock(next !== null);
+    }
+    // the insert chain may change with the shot (cabin), so re-derive it and apply unconditionally
+    // — setCameraMode() filters no-ops and would skip the EQ/room half of the profile
+    this.camKind = this.effectiveMix();
+    const ctx = this.graphCtx;
+    if (!ctx || !this.built) return;
+    this.applyCamera(this.camKind, ctx.currentTime, Math.max(0, rampSec));
+  }
+
+  /**
+   * THE REPLAY LISTENER POSE (world space) — written every replayed frame by main.ts from the
+   * shot's own camera pose. 9 numbers, no allocation, no node work: `spatial.update()` pushes it
+   * into the Web Audio listener on the same frame.
+   */
+  setReplayListener(
+    px: number, py: number, pz: number,
+    fx: number, fy: number, fz: number,
+    ux: number, uy: number, uz: number,
+  ): void {
+    if (!this.spatial) return;
+    this.spatial.setListenerPose(px, py, pz, fx, fy, fz, ux, uy, uz);
+  }
+
+  /** The replay shot + listener state, read back off the live graph (see __AUDIO__.mix()). */
+  replayMix(): {
+    shot: string;
+    changes: number;
+    listenerLocked: boolean;
+    chain: CameraMixKind;
+    engineBranch: number;
+    engineTrim: number;
+    exhaustTap: number;
+    verbSend: number;
+    reflMs: number;
+    reflGain: number;
+    camShelfDb: number;
+    cabinLpHz: number;
+    mech: number;
+    spatial: SpatialDebug | null;
+  } {
+    return {
+      shot: this.replayShot || '',
+      changes: this.replayShotChanges,
+      listenerLocked: !!(this.spatial && this.spatial.listenerLocked),
+      chain: this.camKind,
+      // the two engine branches are a crossfade: the live one is the non-zero one
+      engineBranch: this.camKind === 'interior'
+        ? (this.camOnbIn ? this.camOnbIn.gain.value : 0)
+        : (this.camExtIn ? this.camExtIn.gain.value : 0),
+      engineTrim: this.spatial ? this.spatial.engineTrimFor(this.camKind) : 1,
+      exhaustTap: this.exhGain ? this.exhGain.gain.value : 0,
+      verbSend: this.verbIn ? this.verbIn.gain.value : 0,
+      reflMs: this.camRefl ? +(this.camRefl.delayTime.value * 1000).toFixed(1) : 0,
+      reflGain: this.camReflGain ? +this.camReflGain.gain.value.toFixed(4) : 0,
+      camShelfDb: this.camShelf ? +this.camShelf.gain.value.toFixed(2) : 0,
+      cabinLpHz: this.camCabinLp ? Math.round(this.camCabinLp.frequency.value) : 0,
+      mech: this.camMech ? +this.camMech.gain.value.toFixed(3) : 0,
+      spatial: this.spatial ? this.spatial.debug() : null,
+    };
   }
 
   /**
@@ -2147,6 +2253,9 @@ export class EngineAudio {
     const p = CAM_MIX[kind];
     const ext = kind === 'exterior';
     const dur = Math.max(0, ramp);
+    // THE REPLAY SHOT's own deltas on top of the measured camera mix (see REPLAY_SHOT_MIX). With
+    // no shot on, every multiplier is 1 and every number here is the live value bit-for-bit.
+    const shot = this.replayShot ? REPLAY_SHOT_MIX[this.replayShot] : null;
     // The engine's branches now end on an HRTF panner, which is not neutral: the kernel's own
     // response depends on where the engine sits relative to the head, so each mix carries the trim
     // and the EQ that put its engine back on the level and the octave-band balance its flat A/B
@@ -2155,13 +2264,16 @@ export class EngineAudio {
     const trim = this.spatial ? this.spatial.engineTrimFor(kind) : 1;
     if (this.spatial) this.spatial.setEngineEq(kind, dur);
     this.camApplied = true;
+    const engMul = shot ? shot.engineGain : 1;
     // the crossfade itself (linear: the two branches carry the same source, so an equal-power
     // fade would bump +3 dB through the middle)
-    this.rampTo(this.camExtIn.gain, ext ? p.engine * trim : 0, t, dur);
-    this.rampTo(this.camOnbIn.gain, ext ? 0 : p.engine * trim, t, dur);
+    this.rampTo(this.camExtIn.gain, ext ? p.engine * trim * engMul : 0, t, dur);
+    this.rampTo(this.camOnbIn.gain, ext ? 0 : p.engine * trim * engMul, t, dur);
     this.rampTo(this.camMech.gain, ext ? 0 : p.mech, t, dur);
-    this.rampTo(this.camReflGain.gain, ext ? p.reflGain : 0, t, dur);
-    this.rampTo(this.verbIn.gain, p.verbSend, t, dur);
+    this.rampTo(this.camReflGain.gain, ext ? p.reflGain * (shot ? shot.reflMul : 1) : 0, t, dur);
+    this.rampTo(this.verbIn.gain, p.verbSend * (shot ? shot.verb : 1), t, dur);
+    // the behind-the-cab exhaust tap: the in-truck shots want the pipes, the far ones do not
+    if (this.exhGain) this.rampTo(this.exhGain.gain, SPATIAL_CAL.exhaustGain * (shot ? shot.exhaust : 1), t, dur);
     // the per-mode EQ shapes
     const tc = dur > 0 ? Math.max(0.02, dur / 3) : 0;
     const shape = (param: AudioParam, v: number): void => {
@@ -2170,8 +2282,10 @@ export class EngineAudio {
       else param.setValueAtTime(v, t);
     };
     shape(this.camShelf.frequency, p.shelfHz);
-    shape(this.camShelf.gain, p.shelfDb);
-    shape(this.camRefl.delayTime, Math.max(0.001, p.reflMs / 1000));
+    // the shot's air absorption lives on the mix's own high shelf: a far lens hears the truck
+    // duller, which is the one thing distance does that a gain change cannot say
+    shape(this.camShelf.gain, p.shelfDb + (shot && ext ? shot.outsideDb * 0.5 : 0));
+    shape(this.camRefl.delayTime, Math.max(0.001, (shot && shot.reflMs > 0 ? shot.reflMs : p.reflMs) / 1000));
     shape(this.camCabinLp.frequency, p.cabinLpHz);
     shape(this.camCabinLp.Q, p.cabinLpQ);
     shape(this.camCabinRes.frequency, p.cabinResHz);
@@ -3762,6 +3876,9 @@ export class EngineAudio {
       vr: this.vrPresenting,
       spatialState: this.spatial ? this.spatial.debug() : null,
       exhaustTap: this.exhGain ? this.exhGain.gain.value : 0,
+      replayShot: this.replayShot || '',
+      replayShotChanges: this.replayShotChanges,
+      replayListenerLocked: !!(this.spatial && this.spatial.listenerLocked),
     };
   }
 
@@ -3829,6 +3946,19 @@ export class EngineAudio {
       spatial: (o?: { vr?: boolean | null; on?: boolean; model?: SpatialModel; pose?: number[] }) => this.spatialApi(o),
       /** Switch the camera mix by hand (the game's own mode is polled from __MJ.state().camMode). */
       setCameraMode: (m: string, ramp?: number) => this.setCameraMode(m, ramp === undefined ? CAM_XFADE : ramp),
+      /**
+       * THE REPLAY SHOT'S MIX — the shot name ('orbit' | 'low' | … , null to restore the live
+       * mix). Called on a CUT by main.ts's replay path; exposed here for probes.
+       */
+      setReplayShot: (m: ReplayCamMode | null, ramp?: number) => this.setReplayShot(m, ramp === undefined ? 0.16 : ramp),
+      /** The replay listener pose [x,y,z, fx,fy,fz, ux,uy,uz] (main.ts pushes it per frame). */
+      setReplayListener: (p: number[]) => {
+        if (!p || p.length < 9) return false;
+        this.setReplayListener(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8]);
+        return true;
+      },
+      /** Everything the replay mix is doing, read off the live graph (see replayMix()). */
+      mix: () => this.replayMix(),
       /** Verification only: build this graph on an OfflineAudioContext (see prepareOffline). */
       offline: (ctx: OfflineAudioContext, o?: { worklet?: boolean; samples?: boolean; workletUrl?: string }) =>
         this.prepareOffline(ctx, o),

@@ -78,6 +78,9 @@ import { Fireworks, Replay, REPLAY_FOOTAGE_SEC, REPLAY_REC_HZ } from './fx';
 import type { ReplayFrame, ReplayWheelInput } from './fx';
 import { DroneCam, ReplayCam, REPLAY_CAM_LABEL, REPLAY_CAM_MODES } from './replayCam';
 import type { CamPose, ReplayCamMode } from './replayCam';
+// THE REPLAY'S PER-SHOT MIX TABLE (src/audioSpatial.ts): the listener offsets and the shot's own
+// character, so the ear really is where the shot's lens stands.
+import { REPLAY_SHOT_MIX } from './audioSpatial';
 import { installReplayBar } from './replayUi';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -1829,6 +1832,11 @@ vec3 mjFinite3( vec3 c ) {
     replay.playing = false;
     if (replay.slowmo === 0) replay.slowmo = replaySpeed;   // never leave the transport at 0x
     setReplayBanner('');
+    // THE LIVE MIX COMES BACK: the shot's profile is dropped, every value is recomputed from
+    // CAM_MIX + SPATIAL_CAL (engine branch, exhaust tap, room send, arrival slap, the engine
+    // path's biquads, the tyre trim + shelf, the crowd trim + delays, the outside stage) and the
+    // audio listener goes straight back to `__MJ.camera`. Nothing is left stuck.
+    audio.setReplayShot(null);
     syncReplayChrome();
     replayBar.sync();
     return true;
@@ -4347,6 +4355,10 @@ vec3 mjFinite3( vec3 c ) {
     replayBannerWant = replayBannerFor();   // one string per replay, not one per frame
     replayBannerShown = '';                 // force the banner to repaint with this replay's shot
     setReplayBanner(replayBannerWant);
+    // THE SHOT'S MIX FROM THE FIRST FRAME (ramp 0: nothing to cross-fade from, the live mix it is
+    // replacing is already gone by the time the first replayed frame renders). This also locks the
+    // audio listener onto the replay camera, which pushReplayListener() then moves every frame.
+    audio.setReplayShot(replayCam.mode, 0);
     return true;
   }
 
@@ -4396,6 +4408,38 @@ vec3 mjFinite3( vec3 c ) {
   let renderMsLast = 0;
 
   /**
+   * PUT THE AUDIO LISTENER WHERE THE SHOT'S LENS STANDS.
+   *
+   * The owner's ask — "each camera angle should have unique audio based on where they are
+   * located" — starts with the ear being AT the shot: the listener is the lens's own world pose
+   * (position + forward), so the engine, the exhaust, the four tyre contacts and the crowd ring
+   * all land at their real azimuth / elevation / distance FROM THAT SPOT. A `chase` ear 13 m back
+   * and 2 m up hears the truck ahead of it at full level; a `wide` ear 50 m up in the stands gets
+   * the panner's own -13 dB and the crowd ring around it.
+   *
+   * The per-shot `listenUp` / `listenFwd` are the DELIBERATE deviations, and every one of them is
+   * documented in REPLAY_SHOT_MIX: the chase/follow lens floats 3.6 m / 2.9 m above the roof, so
+   * the ear drops to the truck's own height (a microphone beside the truck, not a drone 4 m up);
+   * the `low` / `wheel` ears drop to the dirt (a mic on the ground). Everything else sits exactly
+   * on the lens.
+   *
+   * 9 scalars, no allocation, no node work: `audio.update()` pushes them into the Web Audio
+   * listener on the same frame.
+   */
+  function pushReplayListener(mode: ReplayCamMode): void {
+    const q = replayCam.pose;
+    const px = q.pos.x, py = q.pos.y, pz = q.pos.z;
+    let fx = q.look.x - px, fy = q.look.y - py, fz = q.look.z - pz;
+    const fl = Math.sqrt(fx * fx + fy * fy + fz * fz) || 1;
+    fx /= fl; fy /= fl; fz /= fl;
+    const m = REPLAY_SHOT_MIX[mode];
+    const lx = px + fx * m.listenFwd;
+    const ly = py + m.listenUp + fy * m.listenFwd;
+    const lz = pz + fz * m.listenFwd;
+    audio.setReplayListener(lx, ly, lz, fx, fy, fz, 0, 1, 0);
+  }
+
+  /**
    * One frame of the REPLAY: pose the truck from the recorded footage, compute the replay camera's
    * pose for it and put the flat camera there.
    *
@@ -4408,6 +4452,10 @@ vec3 mjFinite3( vec3 c ) {
     const fr = replay.sample(dt, 120);
     if (!fr) {
       setReplayBanner('');
+      // THE FOOTAGE RAN OUT: the mix goes back to the live one HERE too. A replay that ends by
+      // itself never reaches endReplay(), so this is the only place that can unstick a shot
+      // profile — leaving it on would keep the last shot's mix and listener forever.
+      audio.setReplayShot(null);
       return;
     }
     // The DIRECTOR cuts on its own, so the banner has to follow a shot change it made — compare
@@ -4415,6 +4463,11 @@ vec3 mjFinite3( vec3 c ) {
     if (replayCam.mode !== replayShotShown) {
       replayShotShown = replayCam.mode;
       replayBannerWant = replayBannerFor();
+      // ...and the CUT is where the shot's own mix is applied: engine/tyre/crowd levels, the
+      // engine path's biquads, the crowd delays, the room and the behind-the-cab exhaust tap, plus
+      // the listener lock. Once per cut — never per frame (audio.setReplayShot is a no-op if the
+      // shot has not actually changed).
+      audio.setReplayShot(replayCam.mode);
     }
     setReplayBanner(replayBannerWant);   // a comparison, not a DOM write, when nothing changed
     truck.root.position.set(fr.x, fr.y, fr.z);
@@ -4439,6 +4492,10 @@ vec3 mjFinite3( vec3 c ) {
     const floor = standsFloorY(replayCam.pose.pos.x, replayCam.pose.pos.z);
     if (replayCam.pose.pos.y < floor) replayCam.pose.pos.y = floor;
     applyCameraPose(replayCam.pose, dt);
+    // THE EAR IS AT THE LENS. The listener follows the shot's own camera pose (not the frozen
+    // chase rig), with the shot's documented height/offset — so the mix is placed where the shot
+    // stands. audio.update() below pushes it into the Web Audio listener on this same frame.
+    pushReplayListener(replayCam.mode);
     // ---- THE SOUND OF THE FOOTAGE, NOT OF THE FROZEN LIVE STATE ------------------------------
     // The frame loop returns long before the live audio block while a replay plays, so without
     // this the engine note just hangs on whatever the run ended on. Everything audio.update() is
@@ -6845,6 +6902,40 @@ vec3 mjFinite3( vec3 c ) {
     },
     startReplay(seconds = 0) { return startReplay(seconds); },
     /**
+     * THE REPLAYED TRUCK'S RUNNING GEAR AS IT IS DRAWN — the four wheel groups' local pose in the
+     * truck's frame (the exact objects `ghostWheels()` writes: `position.y = -suspM` and the hub
+     * quaternion that carries the recorded spin), plus the recorded frame at the playhead so a
+     * probe can difference the two. Probe/consumer call (allocates a little), never per frame.
+     */
+    replayWheels() {
+      if (!replay.playing) return null;
+      const out: Array<{ y: number; q: number[]; susM: number; spin: number; steer: number }> = [];
+      const rec = replay.sampleAt(replay.t, 120);
+      const groups: any[] = [];
+      try {
+        truck.root.traverse((o: any) => {
+          const nm = String((o && o.name) || '');
+          if (nm !== 'wheel-glb' && nm !== 'wheel-procedural') return;
+          // the hub GROUP is the ancestor whose own parent is the truck root (ghostWheels writes
+          // its position.y and readHubs() writes its quaternion)
+          let g = o.parent;
+          while (g && g.parent && g.parent !== truck.root) g = g.parent;
+          if (g && groups.indexOf(g) < 0) groups.push(g);
+        });
+      } catch { /* not built yet */ }
+      for (let i = 0; i < 4; i++) {
+        const g = groups[i];
+        out.push({
+          y: g ? +g.position.y.toFixed(5) : NaN,
+          q: g ? [g.quaternion.x, g.quaternion.y, g.quaternion.z, g.quaternion.w] : [0, 0, 0, 1],
+          susM: rec ? rec.susp[i] : NaN,
+          spin: rec ? rec.spin[i] : NaN,
+          steer: rec ? rec.steer[i] : NaN,
+        });
+      }
+      return out;
+    },
+    /**
      * THE FOOTAGE the ring buffer is holding right now (probe/UI): recorded frames, the seconds
      * they cover, the ring's capacity, the buffer's size in bytes and the cue sheet the director
      * cuts on. `events` are the detected air / land / fast / stop / reset cues, footage seconds
@@ -6881,7 +6972,7 @@ vec3 mjFinite3( vec3 c ) {
       return { mode: camMode, fov: +camera.fov.toFixed(2), x: p.x, y: p.y, z: p.z };
     },
     /** End a running replay now (the banner clears and the live camera comes straight back). */
-    stopReplay() { if (replay.playing) { replay.playing = false; setReplayBanner(''); } return replay.playing; },
+    stopReplay() { if (replay.playing) endReplay(); return replay.playing; },
     /** Replay slow motion: 1 / 0.5 / 0.25 (the REPLAY's clock only — the sim is never slowed). */
     setSlowmo(v: number) { const s = replay.setSlowmo(v); replayBannerWant = replayBannerFor(); if (replay.playing) setReplayBanner(replayBannerWant); return s; },
     cycleSlowmo() { return cycleReplaySlowmo(); },

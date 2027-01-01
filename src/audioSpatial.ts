@@ -54,6 +54,9 @@
  */
 
 import { TRUCK } from './truck';
+// type-only: the replay's shot names (src/replayCam.ts owns them) — no runtime import, so this
+// file stays the pure audio module it was.
+import type { ReplayCamMode } from './replayCam';
 
 // ------------------------------------------------------------------ placement ---
 
@@ -172,6 +175,163 @@ export const VR_MIX = {
 /** Which panners get the HRTF kernel: 'hrtf' (default) | 'cab' (engine + exhaust only) | 'off'. */
 export type SpatialModel = 'hrtf' | 'cab' | 'off';
 
+// ------------------------------------------------------------------ the replay's per-shot mix ---
+
+/**
+ * ONE REPLAY SHOT'S SOUND — the mix applied when the DIRECTOR (or the player) CUTS to it.
+ *
+ * The owner's ask: "each camera angle should have unique audio based on where they are located".
+ * A shot is a PLACE, so its sound is three things, all of them reached through material this
+ * layer already owns:
+ *   1. the LISTENER is at the lens (main.ts pushes the shot's own pose every replayed frame), so
+ *      the engine / exhaust / tyres land at their real azimuth, elevation and distance from that
+ *      spot — the distance gain alone moves 0 dB (chase, 13 m) to -13 dB (wide, 60 m);
+ *   2. a LEVEL balance — engine branch, tyre scrub (wheel trim), crowd (crowd trim) and the
+ *      outside stage everything but the engine passes through;
+ *   3. a TONE + TIME shape — the engine path's three biquads (lowshelf 70 Hz / peak 1100 Hz /
+ *      highshelf 900 Hz), the tyre shelf, the outside air-absorption shelf, the exhaust tap
+ *      (behind the cab), the four crowd delays, and (in audio.ts) the stadium send + the engine's
+ *      arrival slap.
+ *
+ * Every number is a DELTA on what the live mix already does (SPATIAL_CAL.eq is the HRTF kernel's
+ * own correction, and the camera chains keep their measured balance), so `orbit` — the reference
+ * shot — sits within 1.5 dB of the live exterior mix and the other seven are the characters.
+ * Applied ON A CUT (a shot change), never per frame: 20 AudioParam ramps and no allocation.
+ */
+export interface ReplayShotMix {
+  /** Short label (the report reads it back). */
+  label: string;
+  /** Listener placement, metres, relative to the shot's LENS: up (+) / along the lens's forward
+   *  axis (+). 0 = the lens itself. The deliberate deviations are documented per shot. */
+  listenUp: number;
+  listenFwd: number;
+  /** dB added to the engine path: lowshelf 70 Hz / peak 1100 Hz / highshelf 900 Hz. */
+  eqLo: number; eqMid: number; eqHi: number;
+  /** Multiplier on the engine branch gain (the truck's own level at this mic). */
+  engineGain: number;
+  /** Multiplier on the behind-the-cab exhaust tap (the 420 Hz body). */
+  exhaust: number;
+  /** Tyre scrub: multiplier on the wheel trim, and dB on the shared wheel shelf. */
+  wheel: number; wheelDb: number;
+  /** Crowd: multiplier on the crowd trim, and ms added to the four crowd delays. */
+  crowd: number; crowdDelayMs: number;
+  /** The outside stage (crowd, PA, tyres, exhaust, wrecks): gain multiplier + shelf dB (the air
+   *  between the mic and the truck — a high shelf, which is what distance does to a source). */
+  outside: number; outsideDb: number;
+  /** The room, applied in audio.ts: multiplier on the stadium send, the engine's arrival slap
+   *  (ms, 0 = the mix's own) and a multiplier on that slap's gain. */
+  verb: number; reflMs: number; reflMul: number;
+  /** Which camera insert chain the shot hears: true = the in-cab interior chain. */
+  cabin: boolean;
+}
+
+/**
+ * THE EIGHT SHOTS. Read across a row: level (engineGain / wheel / crowd) → tone (eq / shelves) →
+ * time (crowdDelayMs / reflMs / verb). The measured table of the shipped graph is in the report
+ * and in public/audio/NOTES.md §"The replay's per-shot mix".
+ */
+export const REPLAY_SHOT_MIX: Record<ReplayCamMode, ReplayShotMix> = {
+  /** Reference: a 10.5 m mid-distance orbit. Neutral, a shade drier and airier than the live chase. */
+  orbit: {
+    label: 'balanced mid distance',
+    listenUp: 0, listenFwd: 0,
+    eqLo: 1, eqMid: 0, eqHi: -1,
+    engineGain: 0.97, exhaust: 1.0,
+    wheel: 1.10, wheelDb: 0,
+    crowd: 1.05, crowdDelayMs: 2,
+    outside: 1.0, outsideDb: -1.0,
+    verb: 0.90, reflMs: 41, reflMul: 1.05,
+    cabin: false,
+  },
+  /** Ground level beside the truck: tyres, roost and the ground rumble; engine low-passed. */
+  low: {
+    label: 'ground level, tyre-led',
+    // the lens is already floored 0.45 m off the dirt — the ear drops another 0.25 m to the dirt
+    listenUp: -0.25, listenFwd: 0,
+    eqLo: 6, eqMid: -1, eqHi: -15,
+    engineGain: 0.78, exhaust: 0.62,
+    wheel: 2.80, wheelDb: 5,
+    crowd: 0.55, crowdDelayMs: 12,
+    outside: 1.05, outsideDb: -1.5,
+    verb: 0.75, reflMs: 52, reflMul: 1.20,
+    cabin: false,
+  },
+  /** The fence microphone: crowd and PA forward, the truck further away and late. */
+  trackside: {
+    label: 'fence mic',
+    listenUp: 0, listenFwd: 0,
+    eqLo: 1, eqMid: 1, eqHi: -4,
+    engineGain: 0.72, exhaust: 0.80,
+    wheel: 0.85, wheelDb: 0,
+    crowd: 2.00, crowdDelayMs: 8,
+    outside: 1.12, outsideDb: -3.0,
+    verb: 1.45, reflMs: 68, reflMul: 1.90,
+    cabin: false,
+  },
+  /** High and far: diffuse, the bowl's tail does the work, little tyre, a thin engine. */
+  crane: {
+    label: 'high and far, diffuse',
+    listenUp: 0, listenFwd: 0,
+    eqLo: -3, eqMid: -2, eqHi: -8,
+    engineGain: 0.55, exhaust: 0.55,
+    wheel: 0.35, wheelDb: -2,
+    crowd: 1.70, crowdDelayMs: 14,
+    outside: 1.05, outsideDb: -4.5,
+    verb: 1.90, reflMs: 96, reflMul: 2.40,
+    cabin: false,
+  },
+  /** Stadium-wide establishing: the crowd leads, the truck is faint and arrives late. */
+  wide: {
+    label: 'stadium wide, crowd-led',
+    listenUp: 0, listenFwd: 0,
+    eqLo: -4, eqMid: -3, eqHi: -10,
+    engineGain: 0.42, exhaust: 0.40,
+    wheel: 0.22, wheelDb: -3,
+    crowd: 2.40, crowdDelayMs: 20,
+    outside: 1.10, outsideDb: -5.5,
+    verb: 2.20, reflMs: 110, reflMul: 2.60,
+    cabin: false,
+  },
+  /** On a wheel: the most tyre-dominated shot there is — the tread is the mix. */
+  wheel: {
+    label: 'on the wheel, tread-led',
+    listenUp: -0.35, listenFwd: 0,
+    eqLo: 8, eqMid: -2, eqHi: -20,
+    engineGain: 0.62, exhaust: 0.45,
+    wheel: 3.60, wheelDb: 7,
+    crowd: 0.35, crowdDelayMs: 16,
+    outside: 1.05, outsideDb: -2.5,
+    verb: 0.60, reflMs: 58, reflMul: 1.30,
+    cabin: false,
+  },
+  /** In-truck close: engine and exhaust forward and loud, almost no crowd, no room. */
+  chase: {
+    label: 'in-truck close',
+    // the chase lens floats 3.6 m above the roof: the ear drops 1.4 m to the truck's own height
+    listenUp: -1.40, listenFwd: 0,
+    eqLo: 4, eqMid: 2, eqHi: 1,
+    engineGain: 1.32, exhaust: 2.10,
+    wheel: 1.15, wheelDb: 1,
+    crowd: 0.10, crowdDelayMs: 6,
+    outside: 0.90, outsideDb: -2.0,
+    verb: 0.14, reflMs: 30, reflMul: 0.55,
+    cabin: false,
+  },
+  /** The closer follow: the same in-truck character, a little more truck, a little more room. */
+  follow: {
+    label: 'close follow',
+    listenUp: -0.90, listenFwd: 0,
+    eqLo: 3, eqMid: 2, eqHi: 1,
+    engineGain: 1.20, exhaust: 1.70,
+    wheel: 1.25, wheelDb: 1,
+    crowd: 0.22, crowdDelayMs: 5,
+    outside: 0.95, outsideDb: -1.5,
+    verb: 0.30, reflMs: 35, reflMul: 0.80,
+    cabin: false,
+  },
+};
+
+
 // ------------------------------------------------------------------ helpers ---
 
 /**
@@ -234,6 +394,20 @@ export interface SpatialDebug {
   /** The OTHER truck's pooled panner (net race) — see setPeerPose / ensurePeerPanner. */
   peer: { built: boolean; x: number; y: number; z: number; azDeg: number; elDeg: number; dist: number; gain: number; nodes: number };
   outside: { gain: number; shelfDb: number; shelfHz: number };
+  /** THE REPLAY'S SHOT MIX, read back off the live AudioParams (not the table). */
+  replay: {
+    shot: string;
+    listenerLocked: boolean;
+    changes: number;
+    /** engine path biquads, dB — the values actually on engineEqLo/Mid/Hi. */
+    engineEqDb: number[];
+    exhaustEqDb: number;
+    wheelShelfDb: number;
+    wheelTrim: number;
+    crowdTrim: number;
+    /** the four crowd delay times, ms. */
+    crowdDelayMs: number[];
+  };
   ticks: { frames: number; sources: number; listener: number };
 }
 
@@ -302,6 +476,21 @@ export class SpatialMix {
   private vr = false;
   private hrtfNear = false;
   private eqKind: 'exterior' | 'interior' = 'exterior';
+
+  // ---- the REPLAY's shot mix (see REPLAY_SHOT_MIX) ----
+  /** The shot profile now on the graph, or null for the live mix. */
+  private shot: ReplayShotMix | null = null;
+  /** The shot's name (debug / the report read-back). */
+  private shotName = '';
+  /** Multipliers the shot owns on top of the measured live trims. */
+  private wheelMul = 1;
+  private crowdMul = 1;
+  private wheelDbAdd = 0;
+  /** True while the listener is driven from the REPLAY camera (main.ts pushes the pose) instead
+   *  of read off `__MJ.camera` — so the placement is genuinely where the shot stands. */
+  private poseLocked = false;
+  /** The last shot settle the listener was locked/unlocked at (debug). */
+  private shotChanges = 0;
 
   // ---- listener pose (world) ----
   private lx = 0; private ly = 0; private lz = 0;
@@ -501,20 +690,92 @@ export class SpatialMix {
     const on2 = !!on;
     if (on2 === this.vr) return;
     this.vr = on2;
+    this.applyOutside(rampSec);
+  }
+
+  /**
+   * The outside stage's two params — the VR cabin AND the replay shot both write them, so they
+   * are composed here in ONE place (a shot never undoes the cabin, a cabin change never undoes
+   * the shot). Flat + no shot is unity and a 0 dB shelf: bit-exact transparent.
+   */
+  private applyOutside(rampSec: number): void {
+    const s = this.shot;
+    const g = (this.vr ? VR_MIX.outsideGain : VR_MIX.flatGain) * (s ? s.outside : 1);
+    const db = (this.vr ? VR_MIX.outsideShelfDb : VR_MIX.flatShelfDb) + (s ? s.outsideDb : 0);
     const t = this.ctx.currentTime;
-    const g = on2 ? VR_MIX.outsideGain : VR_MIX.flatGain;
-    const s = on2 ? VR_MIX.outsideShelfDb : VR_MIX.flatShelfDb;
     const tc = Math.max(0.005, rampSec / 3);
     try {
       this.outsideBus.gain.cancelScheduledValues(t);
       this.outsideBus.gain.setTargetAtTime(g, t, tc);
       this.outsideShelf.gain.cancelScheduledValues(t);
-      this.outsideShelf.gain.setTargetAtTime(s, t, tc);
+      this.outsideShelf.gain.setTargetAtTime(db, t, tc);
     } catch {
       this.outsideBus.gain.value = g;
-      this.outsideShelf.gain.value = s;
+      this.outsideShelf.gain.value = db;
     }
   }
+
+  /**
+   * Lock / unlock the listener to the pose `setListenerPose()` was handed.
+   *
+   * Live the listener IS the game camera (read from `__MJ.camera` every frame — see readCamera).
+   * During a REPLAY the lens is not the game camera at all: it is the shot's own lens, so main.ts
+   * pushes the shot's pose per frame and locks this. Unlocking puts the listener straight back on
+   * the game camera with nothing to unwind (the pose is read again on the very next frame).
+   */
+  setListenerLock(on: boolean): void {
+    this.poseLocked = !!on;
+    if (this.poseLocked) this.poseSource = 'replay';
+  }
+
+  /** True while the listener is following the replay camera. */
+  get listenerLocked(): boolean { return this.poseLocked; }
+
+  /**
+   * THE REPLAY SHOT'S MIX — called ON A CUT (a shot change), never per frame.
+   *
+   * `null` restores the live mix exactly: the shot's multipliers all return to 1, the engine
+   * path's biquads go back to the camera mix's own kernel correction, the outside stage goes
+   * back to the cabin/VR state, the crowd delays go back to 0/5/11/17 ms and the listener goes
+   * back to `__MJ.camera`. Every value is a ramp, so a cut never clicks.
+   */
+  setReplayShot(shot: ReplayCamMode | null, rampSec = 0.16): void {
+    const prof = shot ? REPLAY_SHOT_MIX[shot] : null;
+    if (prof === this.shot) return;
+    this.shot = prof;
+    this.shotName = shot || '';
+    this.shotChanges++;
+    this.wheelMul = prof ? prof.wheel : 1;
+    this.crowdMul = prof ? prof.crowd : 1;
+    this.wheelDbAdd = prof ? prof.wheelDb : 0;
+    const t = this.ctx.currentTime;
+    const tc = Math.max(0.005, rampSec / 3);
+    const set = (param: AudioParam, v: number): void => {
+      if (!Number.isFinite(v)) return;
+      try {
+        if (rampSec > 0) param.setTargetAtTime(v, t, tc);
+        else param.setValueAtTime(v, t);
+      } catch { param.value = v; }
+    };
+    // the tyre shelf (a shared highshelf on the wheel bus) and the crowd trim
+    set(this.wheelEq.gain, (this.hrtfNear ? SPATIAL_CAL.wheelShelfDb : 0) + this.wheelDbAdd);
+    this.crowdTrim = SPATIAL_CAL.crowdTrim * this.crowdMul;
+    set(this.crowdInGain.gain, this.crowdTrim);
+    // the four crowd copies: the shot's extra delay is the distance of the stands from this mic
+    const extraMs = prof ? prof.crowdDelayMs : 0;
+    for (let i = 0; i < this.crowdDelay.length; i++) {
+      set(this.crowdDelay[i].delayTime, SPATIAL_POS.crowdDelays[i] + extraMs / 1000);
+    }
+    // the engine path's three biquads + the exhaust sub shelf (the camera mix's correction PLUS
+    // this shot's deltas), and the outside stage
+    this.setEngineEq(this.eqKind, rampSec);
+    this.applyOutside(rampSec);
+    // the wheel gains are written on the 15 Hz source tick — nudge it so a cut lands immediately
+    this.nextSourceAt = 0;
+  }
+
+  /** Which shot profile is on the graph ('' = live). */
+  get replayShotName(): string { return this.shotName; }
 
   /** True while the VR cabin stage is engaged. */
   get cabin(): boolean { return this.vr; }
@@ -537,6 +798,10 @@ export class SpatialMix {
   setEngineEq(kind: 'exterior' | 'interior', rampSec = 0): void {
     const c = SPATIAL_CAL.eq[kind];
     const on = this.model !== 'off';
+    // the replay shot's own tone is a DELTA on the kernel correction (see REPLAY_SHOT_MIX): with
+    // no shot on, these are the measured live numbers exactly
+    const s = this.shot;
+    const dLo = s ? s.eqLo : 0, dMid = s ? s.eqMid : 0, dHi = s ? s.eqHi : 0;
     const t = this.ctx.currentTime;
     const tc = Math.max(0.005, rampSec / 3);
     const set = (param: AudioParam, v: number): void => {
@@ -546,10 +811,10 @@ export class SpatialMix {
         else param.setValueAtTime(v, t);
       } catch { param.value = v; }
     };
-    set(this.engineEqLo.gain, on ? c.lo : 0);
-    set(this.engineEqMid.gain, on ? c.mid : 0);
-    set(this.engineEqHi.gain, on ? c.hi : 0);
-    set(this.exhaustEqLo.gain, on ? c.lo : 0);
+    set(this.engineEqLo.gain, on ? c.lo + dLo : 0);
+    set(this.engineEqMid.gain, on ? c.mid + dMid : 0);
+    set(this.engineEqHi.gain, on ? c.hi + dHi : 0);
+    set(this.exhaustEqLo.gain, on ? c.lo + dLo : 0);
     this.eqKind = kind;
     // the peer's panner is an HRTF path too, so it carries the SAME per-mix correction block
     this.applyPeerEq(rampSec);
@@ -731,6 +996,26 @@ export class SpatialMix {
       },
       pool: { slots: this.pool.length, fired: this.poolFired, last: { x: +this.lastPoolX.toFixed(2), y: +this.lastPoolY.toFixed(2), z: +this.lastPoolZ.toFixed(2), azDeg: +lp.az.toFixed(2), elDeg: +lp.el.toFixed(2), dist: +lp.d.toFixed(2) } },
       outside: { gain: +this.outsideBus.gain.value.toFixed(4), shelfDb: +this.outsideShelf.gain.value.toFixed(2), shelfHz: this.outsideShelf.frequency.value },
+      replay: {
+        shot: this.shotName,
+        listenerLocked: this.poseLocked,
+        changes: this.shotChanges,
+        engineEqDb: [
+          +this.engineEqLo.gain.value.toFixed(2),
+          +this.engineEqMid.gain.value.toFixed(2),
+          +this.engineEqHi.gain.value.toFixed(2),
+        ],
+        exhaustEqDb: +this.exhaustEqLo.gain.value.toFixed(2),
+        wheelShelfDb: +this.wheelEq.gain.value.toFixed(2),
+        wheelTrim: +(SPATIAL_CAL.wheelTrim * this.wheelMul).toFixed(3),
+        crowdTrim: +this.crowdTrim.toFixed(3),
+        crowdDelayMs: [
+          +(this.crowdDelay[0].delayTime.value * 1000).toFixed(1),
+          +(this.crowdDelay[1].delayTime.value * 1000).toFixed(1),
+          +(this.crowdDelay[2].delayTime.value * 1000).toFixed(1),
+          +(this.crowdDelay[3].delayTime.value * 1000).toFixed(1),
+        ],
+      },
       ticks: { frames: this.frames, sources: this.sourceTicks, listener: this.listenerTicks },
     };
   }
@@ -788,6 +1073,11 @@ export class SpatialMix {
       this.cam = mj && mj.camera ? mj.camera : null;
       this.truck = mj && mj.truck ? mj.truck : null;
     }
+    // A REPLAY: the lens is the shot's own camera, not the game camera. main.ts pushes the shot's
+    // pose through setListenerPose() and locks it here, so the placement really is where the shot
+    // stands — the truck/source handles above are still refreshed (the sources still follow the
+    // replayed truck, which is a child of `__MJ.truck`).
+    if (this.poseLocked) { this.poseSource = 'replay'; return; }
     const cam = this.cam;
     if (!cam) return;                          // no game (offline harness): keep the explicit pose
     if (cam.parent === null || cam.parent === undefined) {
@@ -873,7 +1163,8 @@ export class SpatialMix {
       // the four gains normalise to 1 in total: the same energy the single scrub bus carried
       const wn = this.wheelW[i] / sum;
       this.wheelWLast[i] = wn;
-      const g = Math.max(0, wn) * SPATIAL_CAL.wheelTrim;
+      // ...x the replay shot's tyre trim (1 live)
+      const g = Math.max(0, wn) * SPATIAL_CAL.wheelTrim * this.wheelMul;
       this.wheelGain[i].gain.setTargetAtTime(g, t, tc);
     }
 
