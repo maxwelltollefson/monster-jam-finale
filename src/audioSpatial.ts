@@ -178,158 +178,268 @@ export type SpatialModel = 'hrtf' | 'cab' | 'off';
 // ------------------------------------------------------------------ the replay's per-shot mix ---
 
 /**
- * ONE REPLAY SHOT'S SOUND — the mix applied when the DIRECTOR (or the player) CUTS to it.
+ * THE REPLAY'S SHOT MIX, DERIVED FROM THE LENS'S DISTANCE — NOT FROM TASTE.
  *
- * The owner's ask: "each camera angle should have unique audio based on where they are located".
- * A shot is a PLACE, so its sound is three things, all of them reached through material this
- * layer already owns:
- *   1. the LISTENER is at the lens (main.ts pushes the shot's own pose every replayed frame), so
- *      the engine / exhaust / tyres land at their real azimuth, elevation and distance from that
- *      spot — the distance gain alone moves 0 dB (chase, 13 m) to -13 dB (wide, 60 m);
- *   2. a LEVEL balance — engine branch, tyre scrub (wheel trim), crowd (crowd trim) and the
- *      outside stage everything but the engine passes through;
- *   3. a TONE + TIME shape — the engine path's three biquads (lowshelf 70 Hz / peak 1100 Hz /
- *      highshelf 900 Hz), the tyre shelf, the outside air-absorption shelf, the exhaust tap
- *      (behind the cab), the four crowd delays, and (in audio.ts) the stadium send + the engine's
- *      arrival slap.
+ * The owner's complaint about the previous pass: "the audio remix doesn't make sense for each
+ * camera angle". It was right, and the reason was structural: every number in the table was a
+ * hand-picked character (a `wheel` trim of 3.6, a crowd trim of 2.4 for `wide`, delays of
+ * 30…110 ms) laid ON TOP of a graph that already attenuates by distance, so the `wheel` lens 4.2 m
+ * from the engine came out 7 dB QUIETER than the `chase` lens 15.8 m away, `wide` sat 13 dB under
+ * the live reference where 1/r allows 5 dB, the crowd tripled for the wide shot even though the
+ * stands are the same distance from every camera, and the delays were invented rather than d/c.
  *
- * Every number is a DELTA on what the live mix already does (SPATIAL_CAL.eq is the HRTF kernel's
- * own correction, and the camera chains keep their measured balance), so `orbit` — the reference
- * shot — sits within 1.5 dB of the live exterior mix and the other seven are the characters.
- * Applied ON A CUT (a shot change), never per frame: 20 AudioParam ramps and no allocation.
+ * WHAT THE GRAPH ALREADY DOES (measured off the code, not assumed)
+ *   Every near source (engine, exhaust, four tyre contact patches) hangs on a PannerNode with
+ *   `distanceModel: 'inverse'`, `SPATIAL_NEAR = { ref: 14, roll: 0.85, max: 200 }`. The Web Audio
+ *   spec's inverse model is
+ *        P(d) = ref / (ref + roll * (max(d, ref) - ref))          (= 1.000 for d <= 14 m)
+ *   so the panner is unity out to 14 m (the live chase camera's own distance, which is why the
+ *   live mix sounds unchanged) and then falls off like 1/d with an offset: 15.8 m 0.901,
+ *   26.5 m 0.569, 60 m 0.264 (-11.6 dB). The CROWD is four panners on a 26 m ring that is
+ *   re-centred on the listener every tick, so its gain is EXACTLY 1.000 in every shot: the crowd's
+ *   absolute level is constant in the shipped graph and must not be trimmed per shot.
+ *   That is the law the replay has to be consistent with, and it is why the old per-shot gains
+ *   double-counted the distance.
+ *
+ * WHAT A MIC AT THE LENS ACTUALLY HEARS — the five physical terms this block implements
+ *   1. SPREADING. A point source in a free field: p ~ 1/d, i.e. 20*log10(d) dB. The graph's own
+ *      panner gives P(d); the difference between the two is `spreadCorrection(d)`, so that
+ *      P(d) * spreadCorrection(d) == (REF_DIST / d) exactly, referenced at the panner's own
+ *      reference distance (14 m = the distance the live mix is calibrated at, so the live
+ *      reference level is preserved by construction). It is written PER FRAME from the measured
+ *      listener-to-source distance, because every shot moves: the crane rises 2 -> 8 m and pulls
+ *      out 9.6 -> 13 m (11.1 -> 15.1 m from the engine), the follow pushes in 7.6 -> 5.6 m, the
+ *      orbit drifts 8.6 -> 12.8 m, the wheel lens sweeps 1.8 -> 5.7 m.
+ *   2. HEAD-ROOM. The 1/r law at the nearest lens (the wheel shot, 2.4 m from the engine) asks for
+ *      +15 dB over the live reference; the master's soft knee (0.62 knee, 0.97 ceiling) is already
+ *      being worked by the live mix, so the boost is capped at SPREAD_CAP (+12 dB). Above the cap
+ *      the law is held rather than clipped; `measured` vs `law` in the report shows exactly where.
+ *   3. AIR ABSORPTION (ISO 9613-1). A highshelf that follows the distance: the engine path's own
+ *      900 Hz shelf takes -AIR_ABS_DB_PER_M * (d - 14 m) dB, the tyre bus's shelf the same at the
+ *      nearest contact patch. Over 4…27 m that is +0.4 dB (near) to -0.4 dB (far) — small, which
+ *      is the truth, and it is the ONLY tone change distance is allowed to make here: the
+ *      previous pass's -15 / -20 dB "air" shelves and +8 dB low shelves were taste, and are gone.
+ *   4. ARRIVAL TIME. c = 343 m/s: the sound from a lens d metres away arrives d/343 s late. That
+ *      is the mix's arrival slap (`reflMs`), 7 ms at the wheel lens and 72 ms at the wide, so the
+ *      delay comes out of the geometry rather than a list. (The DIRECT path stays in sync with the
+ *      picture — that is the standard film-mix compromise; only the slap tap carries the time.)
+ *   5. DIRECTIVITY. A monster truck's note leaves through the stacks, which fire UP AND BACK
+ *      (+0.35 y, -1 z in the truck frame), so a lens behind the truck hears +2.5 dB more engine
+ *      than one on the nose at the same distance: gain = 1 + STACK_BETA * cos(theta) with theta
+ *      measured from the stack axis, unity mean power. That is the fore/aft difference — and it is
+ *      the one term that reorders two adjacent pairs (see the report's monotonicity note).
+ *   DOPPLER is the sixth and it is not in this table: the moving shots' radial velocity is a
+ *   per-frame quantity (measured in updateSources from d(d)/dt) and shifts the engine's pitch via
+ *   `phys.doppler`, which audio.ts feeds to the voices. `SPEED_OF_SOUND` is the same 343 m/s.
+ *   The CROWD and the PA are fixed in the world: their absolute level and their delay are constant
+ *   in every shot (four panners at 26 m, gain 1.000, 26/343 = 76 ms of arrival that the bed's own
+ *   playback already carries). What changes across shots is the truck-to-crowd ratio, and it
+ *   changes because the TRUCK gets further away — that is the whole of the `wide` shot's "crowd
+ *   leads" character, with no crowd multiplier anywhere in this table.
+ *
+ * Applied ON A CUT (a shot change) for the static part (cabin chain, which sources are in play)
+ * and PER FRAME (15 Hz, AudioParam writes, no allocation) for everything that depends on d.
  */
 export interface ReplayShotMix {
   /** Short label (the report reads it back). */
   label: string;
-  /** Listener placement, metres, relative to the shot's LENS: up (+) / along the lens's forward
-   *  axis (+). 0 = the lens itself. The deliberate deviations are documented per shot. */
+  /** The shot's reference geometry, metres from the LENS to each source (its seed phase; the
+   *  per-frame physics uses the live distance, this is what the report's table is built from). */
+  dEngine: number; dExhaust: number; dTyre: number;
+  /** Listener placement relative to the shot's LENS: the mic IS at the lens (0 / 0). The previous
+   *  pass's -1.4 m "ear drop" under the chase lens was a fudge for the distance; the distance is
+   *  now measured, so there is nothing to fudge. */
   listenUp: number;
   listenFwd: number;
-  /** dB added to the engine path: lowshelf 70 Hz / peak 1100 Hz / highshelf 900 Hz. */
+  /** dB on the engine path's three biquads. lo/mid are 0: distance makes no tilt there. `eqHi` is
+   *  the ISO 9613-1 shelf at the engine's distance. */
   eqLo: number; eqMid: number; eqHi: number;
-  /** Multiplier on the engine branch gain (the truck's own level at this mic). */
+  /** The engine branch: P(d) is the panner's, this is the rest of 1/r x the stack directivity. */
   engineGain: number;
-  /** Multiplier on the behind-the-cab exhaust tap (the 420 Hz body). */
+  /** The behind-the-cab exhaust tap: the same two terms at the STACKS' own distance. */
   exhaust: number;
-  /** Tyre scrub: multiplier on the wheel trim, and dB on the shared wheel shelf. */
+  /** Tyre scrub: the 1/r correction at the nearest contact patch, and the absorption shelf there. */
   wheel: number; wheelDb: number;
-  /** Crowd: multiplier on the crowd trim, and ms added to the four crowd delays. */
+  /** Crowd: FIXED sources at a fixed distance — 1 and 0 ms in every shot, by construction. */
   crowd: number; crowdDelayMs: number;
-  /** The outside stage (crowd, PA, tyres, exhaust, wrecks): gain multiplier + shelf dB (the air
-   *  between the mic and the truck — a high shelf, which is what distance does to a source). */
+  /** The outside stage (crowd, PA, tyres, exhaust, wrecks): unity, no shelf. The stage's own
+   *  job is the VR cabin; distance does not tilt what is already outside the truck. */
   outside: number; outsideDb: number;
-  /** The room, applied in audio.ts: multiplier on the stadium send, the engine's arrival slap
-   *  (ms, 0 = the mix's own) and a multiplier on that slap's gain. */
+  /** The room (audio.ts): the stadium send is unchanged (see the report's note on the diffuse
+   *  field), the arrival slap's delay is d/343 and its gain ratio is unchanged. */
   verb: number; reflMs: number; reflMul: number;
-  /** Which camera insert chain the shot hears: true = the in-cab interior chain. */
+  /** The in-cab insert chain. FALSE for all eight: no replay lens is inside the fibreglass body
+   *  (the interior chain is a body-cavity filter — 6.6 kHz low-pass, a +5 dB 118 Hz standing wave,
+   *  the drivetrain mech layer — and belongs to the onboard camera, which sits at the driver's
+   *  eye). A chase lens 13.5 m behind or a follow lens 7.6 m behind is outside the truck. */
   cabin: boolean;
 }
 
+// ---- the physics the table is derived from -------------------------------------------------------
+
+/** Speed of sound, m/s (the round value; ISO 9613-1 itself uses 343.2 at 20 degC). */
+export const SPEED_OF_SOUND = 343;
+
 /**
- * THE EIGHT SHOTS. Read across a row: level (engineGain / wheel / crowd) → tone (eq / shelves) →
- * time (crowdDelayMs / reflMs / verb). The measured table of the shipped graph is in the report
- * and in public/audio/NOTES.md §"The replay's per-shot mix".
+ * ISO 9613-1:1993 atmospheric absorption at 20 degC / 70 % RH (its Table 1, pure-tone
+ * coefficients): 125 Hz 0.41, 250 Hz 1.04, 500 Hz 1.93, 1 kHz 3.66, 2 kHz 9.66, 4 kHz 32.8,
+ * 8 kHz 116 dB/km. The engine path's high shelf is a 900 Hz highshelf, so its asymptotic band is
+ * 2-8 kHz and the 4 kHz row is the documented coefficient to quote: 0.0328 dB/m.
+ * Over the 4…27 m the replay spans that is 0.3-0.4 dB — real, small, and the only tone change a
+ * distance is allowed to make.
+ */
+export const AIR_ABS_DB_PER_M = 0.0328;
+
+/** The stacks fire back and up: the radiation axis in the truck frame (+Z fwd, +Y up, +X left). */
+const STACK_AXIS_Y = 0.35;
+const STACK_AXIS_Z = -1;
+const STACK_LEN = Math.sqrt(STACK_AXIS_Y * STACK_AXIS_Y + STACK_AXIS_Z * STACK_AXIS_Z);
+
+/**
+ * Directivity depth: gain = 1 + STACK_BETA * cos(theta), theta from the stack axis. Mean power
+ * over the sphere is 1, so it redistributes rather than removes: +2.5 dB straight up the pipes
+ * (behind/above the truck) and -2.5 dB on the nose, which is what a stack-backed big block does.
+ */
+export const STACK_BETA = 0.20;
+
+/**
+ * Head-room cap on the 1/r law. The live reference (14 m) already uses the master's soft knee at
+ * the limiter, so a lens 2.4 m from the engine cannot have the +15 dB that 14/d asks for: the
+ * boost stops here and the report quotes the debt.
+ */
+export const SPREAD_CAP = 2.0;
+
+/** The 1/r law the replay follows, referenced at the panner's own reference distance (14 m). */
+export function spreadGain(d: number): number {
+  const dd = d < 0.5 ? 0.5 : d;
+  const g = SPATIAL_NEAR.ref / dd;
+  return g > SPREAD_CAP ? SPREAD_CAP : g;
+}
+
+/**
+ * What the mix has to add so that the panner's own inverse-distance law times this equals
+ * spreadGain(d) exactly. 1.000 at 14 m (where the panner is unity and the live mix is calibrated);
+ * >1 nearer, slightly <1 beyond 14 m (the panner's roll-off 0.85 is not quite 1/r).
+ */
+export function spreadCorrection(d: number): number {
+  const dd = d < 0.5 ? 0.5 : d;
+  return spreadGain(dd) / distanceGain(dd, SPATIAL_NEAR);
+}
+
+/** Air absorption relative to the same reference distance, dB (negative = duller, further away). */
+export function airAbsorptionDb(d: number): number {
+  return -AIR_ABS_DB_PER_M * (d - SPATIAL_NEAR.ref);
+}
+
+/** Propagation delay, ms: d / 343 m/s. */
+export function arrivalMs(d: number): number {
+  return 1000 * d / SPEED_OF_SOUND;
+}
+
+/** Stack directivity for a cos(theta) measured from the stack axis. */
+export function stackDirectivity(cosAxis: number): number {
+  return 1 + STACK_BETA * cosAxis;
+}
+
+/** Doppler factor for a radial speed (m/s, + = separating): c / (c + v). */
+export function dopplerFactor(vRadial: number): number {
+  const v = Math.max(-80, Math.min(80, vRadial));
+  const c = SPEED_OF_SOUND;
+  return c / (c + v);                 // separating (v > 0) -> lower; approaching -> higher
+}
+
+// ---- the shots' geometry, in the TRUCK's frame ---------------------------------------------------
+
+/**
+ * WHERE EACH SHOT'S LENS SITS, metres in the truck frame at that shot's own seed phase: +Z fwd,
+ * +Y up, +X left, the origin the truck root 1.39 m above the dirt. Read off src/replayCam.ts (the
+ * radii, heights and initial phases there are the shot definitions; that file is not ours).
+ *   orbit     r 10.5, +3.2 m, seed phase 0.85 rad off the nose
+ *   low       4.8 m beside the line, lens 0.62 m above the dirt (= -0.77 in the truck frame)
+ *   trackside 13 m beside the line, 2.4 m above the dirt (= +1.01)
+ *   crane     r 9.6, +2.0 m at rest (r 13, +8 at full air — the per-frame physics tracks it)
+ *   wide      24 m out, 13 m up, seed phase 0 (az 0 = on the anchor's forward axis)
+ *   wheel     3.6 m off, hub height -0.20 m, seed phase 0.6 rad
+ *   follow    7.6 m behind, +2.4 m (pushes to 5.6 m behind, +3.2 m in air)
+ *   chase     13.5 m behind, +3.6 m (the original replay shot; it orbits at 0.42 rad/s from 0)
+ */
+export const REPLAY_SHOT_GEO: Record<ReplayCamMode, { label: string; lens: LocalPos }> = {
+  orbit: { label: 'hero orbit 10.5 m, 3/4 front', lens: { x: Math.sin(0.85) * 10.5, y: 3.2, z: Math.cos(0.85) * 10.5 } },
+  low: { label: 'ground level beside the line', lens: { x: 4.8, y: 0.62 - 1.39, z: 0 } },
+  trackside: { label: 'fence mic 13 m out', lens: { x: 13.0, y: 2.4 - 1.39, z: 0 } },
+  crane: { label: 'jib at rest 9.6 m / +2 m', lens: { x: -Math.sin(0.9) * 9.6, y: 2.0, z: -Math.cos(0.9) * 9.6 } },
+  wide: { label: 'stadium wide 24 m / +13 m', lens: { x: 0, y: 13 - 1.39, z: 24 } },
+  wheel: { label: 'on the wheel, hub height', lens: { x: Math.sin(0.6) * 3.6, y: -0.20, z: Math.cos(0.6) * 3.6 } },
+  follow: { label: 'low chase 7.6 m behind', lens: { x: 0, y: 2.4, z: -7.6 } },
+  chase: { label: 'the original chase orbit, behind', lens: { x: 0, y: 3.6, z: -13.5 } },
+};
+
+/** The four tyre contact patches in the truck frame (hubs 0.55 m below the root -> the patch). */
+const TYRE_LOCAL: LocalPos[] = (() => {
+  const y = TRUCK.wheelRadius - TRUCK.originHeight - SPATIAL_POS.wheelDrop * TRUCK.wheelRadius;
+  const ht = TRUCK.track / 2, hb = TRUCK.wheelbase / 2;
+  return [
+    { x: ht, y, z: hb }, { x: -ht, y, z: hb }, { x: ht, y, z: -hb }, { x: -ht, y, z: -hb },
+  ];
+})();
+
+function dist(a: LocalPos, b: LocalPos): number {
+  const dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+  return Math.sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+/** cos(theta) between the source->listener direction and the stack axis, in the truck frame. */
+function cosStack(from: LocalPos, to: LocalPos, d: number): number {
+  const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+  return (dy * STACK_AXIS_Y + dz * STACK_AXIS_Z) / (d * STACK_LEN);
+}
+
+/** One row of the table, derived from a lens position — every number has the same provenance. */
+function deriveShot(lens: LocalPos): ReplayShotMix {
+  const dE = dist(lens, SPATIAL_POS.engine);
+  const dX = dist(lens, SPATIAL_POS.exhaust);
+  let dT = SPATIAL_NEAR.ref * 4;
+  for (let i = 0; i < TYRE_LOCAL.length; i++) {
+    const d = dist(lens, TYRE_LOCAL[i]);
+    if (d < dT) dT = d;
+  }
+  return {
+    label: '',
+    dEngine: +dE.toFixed(2), dExhaust: +dX.toFixed(2), dTyre: +dT.toFixed(2),
+    listenUp: 0, listenFwd: 0,
+    eqLo: 0, eqMid: 0, eqHi: +airAbsorptionDb(dE).toFixed(2),
+    engineGain: +((spreadCorrection(dE) * stackDirectivity(cosStack(SPATIAL_POS.engine, lens, dE))).toFixed(3)),
+    exhaust: +((spreadCorrection(dX) * stackDirectivity(cosStack(SPATIAL_POS.exhaust, lens, dX))).toFixed(3)),
+    wheel: +spreadCorrection(dT).toFixed(3),
+    wheelDb: +airAbsorptionDb(dT).toFixed(2),
+    crowd: 1, crowdDelayMs: 0,
+    outside: 1, outsideDb: 0,
+    verb: 1, reflMs: +arrivalMs(dE).toFixed(1), reflMul: 1,
+    cabin: false,
+  };
+}
+
+/**
+ * THE EIGHT SHOTS — every number derived from the lens's own distance (see deriveShot). Read
+ * across a row: distance -> spreading, distance -> absorption, distance -> arrival delay; the
+ * crowd column is 1.000 and 0 ms in all eight because the stands do not move.
  */
 export const REPLAY_SHOT_MIX: Record<ReplayCamMode, ReplayShotMix> = {
-  /** Reference: a 10.5 m mid-distance orbit. Neutral, a shade drier and airier than the live chase. */
-  orbit: {
-    label: 'balanced mid distance',
-    listenUp: 0, listenFwd: 0,
-    eqLo: 1, eqMid: 0, eqHi: -1,
-    engineGain: 0.97, exhaust: 1.0,
-    wheel: 1.10, wheelDb: 0,
-    crowd: 1.05, crowdDelayMs: 2,
-    outside: 1.0, outsideDb: -1.0,
-    verb: 0.90, reflMs: 41, reflMul: 1.05,
-    cabin: false,
-  },
-  /** Ground level beside the truck: tyres, roost and the ground rumble; engine low-passed. */
-  low: {
-    label: 'ground level, tyre-led',
-    // the lens is already floored 0.45 m off the dirt — the ear drops another 0.25 m to the dirt
-    listenUp: -0.25, listenFwd: 0,
-    eqLo: 6, eqMid: -1, eqHi: -15,
-    engineGain: 0.78, exhaust: 0.62,
-    wheel: 2.80, wheelDb: 5,
-    crowd: 0.55, crowdDelayMs: 12,
-    outside: 1.05, outsideDb: -1.5,
-    verb: 0.75, reflMs: 52, reflMul: 1.20,
-    cabin: false,
-  },
-  /** The fence microphone: crowd and PA forward, the truck further away and late. */
-  trackside: {
-    label: 'fence mic',
-    listenUp: 0, listenFwd: 0,
-    eqLo: 1, eqMid: 1, eqHi: -4,
-    engineGain: 0.72, exhaust: 0.80,
-    wheel: 0.85, wheelDb: 0,
-    crowd: 2.00, crowdDelayMs: 8,
-    outside: 1.12, outsideDb: -3.0,
-    verb: 1.45, reflMs: 68, reflMul: 1.90,
-    cabin: false,
-  },
-  /** High and far: diffuse, the bowl's tail does the work, little tyre, a thin engine. */
-  crane: {
-    label: 'high and far, diffuse',
-    listenUp: 0, listenFwd: 0,
-    eqLo: -3, eqMid: -2, eqHi: -8,
-    engineGain: 0.55, exhaust: 0.55,
-    wheel: 0.35, wheelDb: -2,
-    crowd: 1.70, crowdDelayMs: 14,
-    outside: 1.05, outsideDb: -4.5,
-    verb: 1.90, reflMs: 96, reflMul: 2.40,
-    cabin: false,
-  },
-  /** Stadium-wide establishing: the crowd leads, the truck is faint and arrives late. */
-  wide: {
-    label: 'stadium wide, crowd-led',
-    listenUp: 0, listenFwd: 0,
-    eqLo: -4, eqMid: -3, eqHi: -10,
-    engineGain: 0.42, exhaust: 0.40,
-    wheel: 0.22, wheelDb: -3,
-    crowd: 2.40, crowdDelayMs: 20,
-    outside: 1.10, outsideDb: -5.5,
-    verb: 2.20, reflMs: 110, reflMul: 2.60,
-    cabin: false,
-  },
-  /** On a wheel: the most tyre-dominated shot there is — the tread is the mix. */
-  wheel: {
-    label: 'on the wheel, tread-led',
-    listenUp: -0.35, listenFwd: 0,
-    eqLo: 8, eqMid: -2, eqHi: -20,
-    engineGain: 0.62, exhaust: 0.45,
-    wheel: 3.60, wheelDb: 7,
-    crowd: 0.35, crowdDelayMs: 16,
-    outside: 1.05, outsideDb: -2.5,
-    verb: 0.60, reflMs: 58, reflMul: 1.30,
-    cabin: false,
-  },
-  /** In-truck close: engine and exhaust forward and loud, almost no crowd, no room. */
-  chase: {
-    label: 'in-truck close',
-    // the chase lens floats 3.6 m above the roof: the ear drops 1.4 m to the truck's own height
-    listenUp: -1.40, listenFwd: 0,
-    eqLo: 4, eqMid: 2, eqHi: 1,
-    engineGain: 1.32, exhaust: 2.10,
-    wheel: 1.15, wheelDb: 1,
-    crowd: 0.10, crowdDelayMs: 6,
-    outside: 0.90, outsideDb: -2.0,
-    verb: 0.14, reflMs: 30, reflMul: 0.55,
-    cabin: false,
-  },
-  /** The closer follow: the same in-truck character, a little more truck, a little more room. */
-  follow: {
-    label: 'close follow',
-    listenUp: -0.90, listenFwd: 0,
-    eqLo: 3, eqMid: 2, eqHi: 1,
-    engineGain: 1.20, exhaust: 1.70,
-    wheel: 1.25, wheelDb: 1,
-    crowd: 0.22, crowdDelayMs: 5,
-    outside: 0.95, outsideDb: -1.5,
-    verb: 0.30, reflMs: 35, reflMul: 0.80,
-    cabin: false,
-  },
+  orbit: { ...deriveShot(REPLAY_SHOT_GEO.orbit.lens), label: REPLAY_SHOT_GEO.orbit.label },
+  low: { ...deriveShot(REPLAY_SHOT_GEO.low.lens), label: REPLAY_SHOT_GEO.low.label },
+  trackside: { ...deriveShot(REPLAY_SHOT_GEO.trackside.lens), label: REPLAY_SHOT_GEO.trackside.label },
+  crane: { ...deriveShot(REPLAY_SHOT_GEO.crane.lens), label: REPLAY_SHOT_GEO.crane.label },
+  wide: { ...deriveShot(REPLAY_SHOT_GEO.wide.lens), label: REPLAY_SHOT_GEO.wide.label },
+  wheel: { ...deriveShot(REPLAY_SHOT_GEO.wheel.lens), label: REPLAY_SHOT_GEO.wheel.label },
+  follow: { ...deriveShot(REPLAY_SHOT_GEO.follow.lens), label: REPLAY_SHOT_GEO.follow.label },
+  chase: { ...deriveShot(REPLAY_SHOT_GEO.chase.lens), label: REPLAY_SHOT_GEO.chase.label },
 };
+
+/** A shot row, or null for the live mix — also rejects a name that is not one of the eight. */
+export function replayShotMix(shot: ReplayCamMode | null | undefined): ReplayShotMix | null {
+  if (!shot) return null;
+  return Object.prototype.hasOwnProperty.call(REPLAY_SHOT_MIX, shot) ? REPLAY_SHOT_MIX[shot] : null;
+}
 
 
 // ------------------------------------------------------------------ helpers ---
@@ -407,6 +517,10 @@ export interface SpatialDebug {
     crowdTrim: number;
     /** the four crowd delay times, ms. */
     crowdDelayMs: number[];
+    /** the distance physics the shot is running on, read off the last 15 Hz tick. */
+    dEngine: number; dTyre: number; dExhaust: number;
+    enginePhysMul: number; exhaustPhysMul: number; wheelPhysMul: number;
+    airAbsDb: number; wheelAbsDb: number; arrivalMs: number; doppler: number;
   };
   ticks: { frames: number; sources: number; listener: number };
 }
@@ -482,8 +596,7 @@ export class SpatialMix {
   private shot: ReplayShotMix | null = null;
   /** The shot's name (debug / the report read-back). */
   private shotName = '';
-  /** Multipliers the shot owns on top of the measured live trims. */
-  private wheelMul = 1;
+  /** Multipliers the shot owns on top of the measured live trims (crowd is 1 in every shot). */
   private crowdMul = 1;
   private wheelDbAdd = 0;
   /** True while the listener is driven from the REPLAY camera (main.ts pushes the pose) instead
@@ -491,6 +604,30 @@ export class SpatialMix {
   private poseLocked = false;
   /** The last shot settle the listener was locked/unlocked at (debug). */
   private shotChanges = 0;
+
+  // ---- the replay's DISTANCE PHYSICS, written per frame (15 Hz) while a shot is on ----
+  /**
+   * READ BY audio.ts every frame: the four numbers the shot's distance produces. Plain scalars on
+   * a reused object, so the per-frame path allocates nothing. Neutral (1 / 0 ms) with no shot on.
+   *   engine   P(d) is the panner's; this is the rest of 1/r (spreadCorrection) x the stack
+   *            directivity, so the engine branch follows 14/d exactly.
+   *   exhaust  the same two terms at the stacks' own distance for the exhaust tap.
+   *   eqHiDb   ISO 9613-1 air absorption at the engine's distance, dB on the engine high shelf.
+   *   delayMs  d / 343 m/s — the arrival slap.
+   *   doppler  c / (c + d(d)/dt), the radial-velocity pitch shift (capped, smoothed).
+   */
+  readonly phys = {
+    tick: 0,
+    dEngine: 0, dExhaust: 0, dTyre: 0,
+    engine: 1, exhaust: 1, wheel: 1,
+    eqHiDb: 0, wheelDb: 0, delayMs: 0,
+    doppler: 1,
+  };
+  /** Per-wheel 1/r corrections (each contact patch has its own distance). */
+  private readonly wheelSpread: number[] = [1, 1, 1, 1];
+  private dopplerPrevD = -1;
+  private dopplerPrevT = -1;
+  private dopplerV = 0;
 
   // ---- listener pose (world) ----
   private lx = 0; private ly = 0; private lz = 0;
@@ -740,14 +877,24 @@ export class SpatialMix {
    * back to `__MJ.camera`. Every value is a ramp, so a cut never clicks.
    */
   setReplayShot(shot: ReplayCamMode | null, rampSec = 0.16): void {
-    const prof = shot ? REPLAY_SHOT_MIX[shot] : null;
+    const prof = replayShotMix(shot);
     if (prof === this.shot) return;
     this.shot = prof;
-    this.shotName = shot || '';
+    this.shotName = prof ? String(shot) : '';
     this.shotChanges++;
-    this.wheelMul = prof ? prof.wheel : 1;
+    // The static part of the profile — the shot's REFERENCE geometry. The per-frame physics
+    // (updateShotPhysics) then tracks the real distance from the 15 Hz source tick, and it is
+    // nudged below so the first tick lands in the same frame as the cut.
     this.crowdMul = prof ? prof.crowd : 1;
     this.wheelDbAdd = prof ? prof.wheelDb : 0;
+    for (let i = 0; i < this.wheelSpread.length; i++) this.wheelSpread[i] = prof ? prof.wheel : 1;
+    this.dopplerPrevD = -1; this.dopplerPrevT = -1; this.dopplerV = 0;
+    if (!prof) {
+      const ph = this.phys;
+      ph.tick = 0; ph.engine = 1; ph.exhaust = 1; ph.wheel = 1;
+      ph.eqHiDb = 0; ph.wheelDb = 0; ph.delayMs = 0; ph.doppler = 1; ph.dEngine = 0; ph.dTyre = 0;
+      ph.dExhaust = 0;
+    }
     const t = this.ctx.currentTime;
     const tc = Math.max(0.005, rampSec / 3);
     const set = (param: AudioParam, v: number): void => {
@@ -761,7 +908,9 @@ export class SpatialMix {
     set(this.wheelEq.gain, (this.hrtfNear ? SPATIAL_CAL.wheelShelfDb : 0) + this.wheelDbAdd);
     this.crowdTrim = SPATIAL_CAL.crowdTrim * this.crowdMul;
     set(this.crowdInGain.gain, this.crowdTrim);
-    // the four crowd copies: the shot's extra delay is the distance of the stands from this mic
+    // The four crowd copies keep their own decorrelation delays (0/5/11/17 ms): the stands are a
+    // FIXED 26 m from every lens, so no shot has a crowd arrival of its own to add. That is why
+    // crowdDelayMs is 0 in the row — the per-shot crowd delay the last pass invented is gone.
     const extraMs = prof ? prof.crowdDelayMs : 0;
     for (let i = 0; i < this.crowdDelay.length; i++) {
       set(this.crowdDelay[i].delayTime, SPATIAL_POS.crowdDelays[i] + extraMs / 1000);
@@ -1007,7 +1156,7 @@ export class SpatialMix {
         ],
         exhaustEqDb: +this.exhaustEqLo.gain.value.toFixed(2),
         wheelShelfDb: +this.wheelEq.gain.value.toFixed(2),
-        wheelTrim: +(SPATIAL_CAL.wheelTrim * this.wheelMul).toFixed(3),
+        wheelTrim: +(SPATIAL_CAL.wheelTrim * this.wheelSpread[0]).toFixed(3),
         crowdTrim: +this.crowdTrim.toFixed(3),
         crowdDelayMs: [
           +(this.crowdDelay[0].delayTime.value * 1000).toFixed(1),
@@ -1015,6 +1164,16 @@ export class SpatialMix {
           +(this.crowdDelay[2].delayTime.value * 1000).toFixed(1),
           +(this.crowdDelay[3].delayTime.value * 1000).toFixed(1),
         ],
+        dEngine: +this.phys.dEngine.toFixed(3),
+        dTyre: +this.phys.dTyre.toFixed(3),
+        dExhaust: +this.phys.dExhaust.toFixed(3),
+        enginePhysMul: +this.phys.engine.toFixed(4),
+        exhaustPhysMul: +this.phys.exhaust.toFixed(4),
+        wheelPhysMul: +this.phys.wheel.toFixed(4),
+        airAbsDb: +this.phys.eqHiDb.toFixed(3),
+        wheelAbsDb: +this.phys.wheelDb.toFixed(3),
+        arrivalMs: +this.phys.delayMs.toFixed(2),
+        doppler: +this.phys.doppler.toFixed(5),
       },
       ticks: { frames: this.frames, sources: this.sourceTicks, listener: this.listenerTicks },
     };
@@ -1151,7 +1310,6 @@ export class SpatialMix {
     let sum = 0;
     for (let i = 0; i < 4; i++) sum += this.wheelW[i];
     if (!(sum > 0)) sum = 1;
-    const tc = 0.05;
     for (let i = 0; i < 4; i++) {
       const w = worlds && worlds[i] ? worlds[i] : null;
       if (w) {
@@ -1161,12 +1319,11 @@ export class SpatialMix {
       }
       setPannerPos(this.wheelPan[i], this.wheelPos[i * 3], this.wheelPos[i * 3 + 1], this.wheelPos[i * 3 + 2], this.hasPannerParams);
       // the four gains normalise to 1 in total: the same energy the single scrub bus carried
-      const wn = this.wheelW[i] / sum;
-      this.wheelWLast[i] = wn;
-      // ...x the replay shot's tyre trim (1 live)
-      const g = Math.max(0, wn) * SPATIAL_CAL.wheelTrim * this.wheelMul;
-      this.wheelGain[i].gain.setTargetAtTime(g, t, tc);
+      this.wheelWLast[i] = this.wheelW[i] / sum;
     }
+
+    // ---- the replay shot's distance physics: also writes the four wheel gains (15 Hz, scalars) --
+    this.updateShotPhysics(t);
 
     // ---- the other truck (net race): the pooled panner, on the same 15 Hz tick ----
     if (this.peerPan && this.peerSeen) {
@@ -1174,6 +1331,88 @@ export class SpatialMix {
     }
 
     this.placeCrowdRing();
+  }
+
+  /**
+   * THE REPLAY SHOT'S DISTANCE PHYSICS — one 15 Hz pass, scalars only, no allocation.
+   *
+   * The panners already apply the graph's own inverse-distance law P(d) to the engine, the exhaust
+   * and each contact patch. What they cannot do is the REST of the physics, and this is it:
+   *   · the remainder of 1/r, so the total follows 14/d (spreadCorrection) — per source, because
+   *     each source has its own distance and the lens MOVES inside every shot;
+   *   · the stack directivity (the pipes fire back and up) for the engine and the exhaust tap;
+   *   · ISO 9613-1 air absorption for the engine shelf and the tyre shelf;
+   *   · the arrival delay d/343;
+   *   · the Doppler factor from the distance's own rate of change.
+   * It also writes the four tyre gains, because the tyre trim is now the 1/r correction of that
+   * wheel's own distance rather than one number for the whole truck.
+   * With no shot on (the live mix) every value here is its neutral: 1, 0 dB, 0 ms.
+   */
+  private updateShotPhysics(t: number): void {
+    const ph = this.phys;
+    const s = this.shot;
+    const tc = 0.05;
+    let dT = SPATIAL_NEAR.ref * 8;
+    if (s) {
+      const lx = this.lx, ly = this.ly, lz = this.lz;
+      // ---- engine: distance, stack directivity, absorption, arrival, doppler ----
+      let dx = this.engX - lx, dy = this.engY - ly, dz = this.engZ - lz;
+      let d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (!(d > 0.2)) d = 0.2;
+      ph.dEngine = d;
+      // cos(theta) from the stack axis: the listener direction is -(dx, dy, dz)/d
+      const cosE = (-dy * STACK_AXIS_Y - dz * STACK_AXIS_Z) / (d * STACK_LEN);
+      ph.engine = spreadCorrection(d) * stackDirectivity(cosE);
+      ph.eqHiDb = airAbsorptionDb(d);
+      ph.delayMs = arrivalMs(d);
+      // Doppler: the distance's own rate of change IS the radial relative speed. Exact for the
+      // fixed vantages (low, trackside, wide); for the orbiting shots the lens's own motion is
+      // tangential, so its radial part is ~0 and the truck's rate stands. Smoothed (tau 0.12 s,
+      // the engine's pitch must not step) and clamped inside dopplerFactor.
+      const dtS = this.dopplerPrevT < 0 ? 0 : t - this.dopplerPrevT;
+      if (dtS > 0.005 && dtS < 0.5 && this.dopplerPrevD >= 0) {
+        const vRaw = (d - this.dopplerPrevD) / dtS;
+        this.dopplerV += (vRaw - this.dopplerV) * (1 - Math.exp(-dtS / 0.12));
+      } else {
+        this.dopplerV = 0;
+      }
+      this.dopplerPrevD = d; this.dopplerPrevT = t;
+      ph.doppler = dopplerFactor(this.dopplerV);
+      // ---- the exhaust tap, at the stacks' own position ----
+      dx = this.exhX - lx; dy = this.exhY - ly; dz = this.exhZ - lz;
+      let dX = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (!(dX > 0.2)) dX = 0.2;
+      ph.dExhaust = dX;
+      const cosX = (-dy * STACK_AXIS_Y - dz * STACK_AXIS_Z) / (dX * STACK_LEN);
+      ph.exhaust = spreadCorrection(dX) * stackDirectivity(cosX);
+      // ---- the four contact patches: each its own 1/r correction ----
+      for (let i = 0; i < 4; i++) {
+        const wx = this.wheelPos[i * 3] - lx, wy = this.wheelPos[i * 3 + 1] - ly, wz = this.wheelPos[i * 3 + 2] - lz;
+        let dw = Math.sqrt(wx * wx + wy * wy + wz * wz);
+        if (!(dw > 0.2)) dw = 0.2;
+        this.wheelSpread[i] = spreadCorrection(dw);
+        if (dw < dT) dT = dw;
+      }
+      ph.dTyre = dT;
+      ph.wheel = spreadCorrection(dT);
+      ph.wheelDb = airAbsorptionDb(dT);
+      ph.tick++;
+      // ---- the two shelves that carry the absorption (the engine path, the tyre bus) ----
+      const c = SPATIAL_CAL.eq[this.eqKind];
+      this.setShelf(this.engineEqHi, (this.model !== 'off' ? c.hi : 0) + ph.eqHiDb, t);
+      this.setShelf(this.wheelEq, (this.hrtfNear ? SPATIAL_CAL.wheelShelfDb : 0) + ph.wheelDb, t);
+    }
+    // ---- the tyre gains: normalised weight x the trim x that wheel's own 1/r correction ----
+    for (let i = 0; i < 4; i++) {
+      const g = Math.max(0, this.wheelWLast[i]) * SPATIAL_CAL.wheelTrim * this.wheelSpread[i];
+      this.wheelGain[i].gain.setTargetAtTime(g, t, tc);
+    }
+  }
+
+  /** One shelf write (the shot's absorption rides these two nodes). */
+  private setShelf(filter: BiquadFilterNode, db: number, t: number): void {
+    if (!Number.isFinite(db)) return;
+    try { filter.gain.setTargetAtTime(db, t, 0.08); } catch { filter.gain.value = db; }
   }
 
   /** Rotate a truck-frame offset into world space (three's Vector3.applyQuaternion, in scalars). */

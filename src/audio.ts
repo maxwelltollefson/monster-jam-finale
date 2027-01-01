@@ -96,7 +96,7 @@ import {
 } from './audioEngine';
 import { SampleBank, loadSampleBank, loadCrowdBank, CrowdBankLoad } from './audioSamples';
 import { WORLD_RECIPES, crowdRate, WorldBank } from './audioWorld';
-import { SpatialMix, SpatialDebug, SpatialModel, SPATIAL_CAL, REPLAY_SHOT_MIX } from './audioSpatial';
+import { SpatialMix, SpatialDebug, SpatialModel, SPATIAL_CAL, replayShotMix } from './audioSpatial';
 import { TRUCK } from './truck';
 // type-only: the replay's shot names, owned by src/replayCam.ts
 import type { ReplayCamMode } from './replayCam';
@@ -768,6 +768,8 @@ export class EngineAudio {
   /** THE REPLAY SHOT the mix is wearing right now (null = the live mix). See setReplayShot. */
   private replayShot: ReplayCamMode | null = null;
   private replayShotChanges = 0;
+  /** The shot's Doppler factor (c/(c+v) from the mic's radial speed) — 1 with no shot. */
+  private shotDoppler = 1;
   private camPollAt = 0;
   /** App-level crackle trim (the debug API's popGain()); the camera mix multiplies into it. */
   private popUserTrim = 1;
@@ -1726,7 +1728,8 @@ export class EngineAudio {
    */
   private effectiveMix(): CameraMixKind {
     if (this.vrPresenting) return 'interior';
-    if (this.replayShot) return REPLAY_SHOT_MIX[this.replayShot].cabin ? 'interior' : 'exterior';
+    const shot = this.replayShot ? replayShotMix(this.replayShot) : null;
+    if (shot) return shot.cabin ? 'interior' : 'exterior';
     return cameraMixOf(this.camModeSeen);
   }
 
@@ -1753,6 +1756,7 @@ export class EngineAudio {
     if (next === this.replayShot) return;
     this.replayShot = next;
     this.replayShotChanges++;
+    this.shotDoppler = 1;          // a cut starts with no Doppler; the next physics tick sets it
     // the positional half of the profile FIRST (engine path biquads, tyre trim + shelf, crowd trim
     // + the four crowd delays, the outside stage) — applyCamera below then applies the rest, and
     // spatial.setEngineEq reads the shot this call just installed
@@ -2255,7 +2259,7 @@ export class EngineAudio {
     const dur = Math.max(0, ramp);
     // THE REPLAY SHOT's own deltas on top of the measured camera mix (see REPLAY_SHOT_MIX). With
     // no shot on, every multiplier is 1 and every number here is the live value bit-for-bit.
-    const shot = this.replayShot ? REPLAY_SHOT_MIX[this.replayShot] : null;
+    const shot = this.replayShot ? replayShotMix(this.replayShot) : null;
     // The engine's branches now end on an HRTF panner, which is not neutral: the kernel's own
     // response depends on where the engine sits relative to the head, so each mix carries the trim
     // and the EQ that put its engine back on the level and the octave-band balance its flat A/B
@@ -2399,11 +2403,25 @@ export class EngineAudio {
     }
 
     // ---- engine ----
-    if (this.voice) this.voice.update(r, thr, load);
+    // THE REPLAY SHOT'S DOPPLER. A lens that moves relative to the truck (or, far more often, a
+    // lens standing still while the truck drives past it — trackside, low, wide) hears the note
+    // shifted by c/(c+v) where v is the radial speed, which the spatial layer measures from the
+    // distance's own rate of change. It is folded in HERE, on the two things that set PITCH and
+    // nothing else: the synth voice (its firing frequency IS the note) and the recording bank
+    // (band choice + playbackRate), so the two layers stay in tune with each other. The load, the
+    // limiter, the blower and the pop scheduler still read the true rpm. Held off inside the
+    // rev-limiter band: there the recorded engine is bouncing off the fuel cut and a 3 % shift
+    // would move it off the cut and kill the bounce that makes it sound like a monster truck.
+    let rd = r;
+    if (this.shotDoppler !== 1 && r < REDLINE_RPM * 0.96) {
+      const rdopp = r * this.shotDoppler;
+      if (rdopp > 1) rd = rdopp;
+    }
+    if (this.voice) this.voice.update(rd, thr, load);
 
     // ---- real-recording texture bank (rpm-mapped, crossfaded, throttle/load driven) ----
     // It is a LAYER: the synth above is still the pitch reference, this is the body.
-    if (this.sampleBank) this.sampleBank.update(r, thr, load);
+    if (this.sampleBank) this.sampleBank.update(rd, thr, load);
 
     // ---- rev limiter (native path only; the worklet bounces on its own audio clock) ----
     // The crowd duck rides the same gain: a big move pulls the engine under the roar for ~1 s,
@@ -2560,6 +2578,43 @@ export class EngineAudio {
       this.spatial.setWheelWeights(w0, w1, w2, w3);
       this.spatial.update(t, dt);
     }
+    // ---- the REPLAY shot's distance, written onto the graph (see applyReplayPhysics) ----
+    if (this.replayShot) this.applyReplayPhysics(t);
+  }
+
+  /**
+   * THE REPLAY SHOT'S DISTANCE, ON THE GRAPH — the half of the shot that cannot be decided at the
+   * cut because the lens MOVES inside the shot (src/audioSpatial.ts `updateShotPhysics` measures
+   * the distances at 15 Hz and holds the four results in `spatial.phys`).
+   *
+   * What it writes, and why each one is a distance:
+   *   · the engine branch gain = the camera mix's own branch x the HRTF trim x `phys.engine`,
+   *     where phys.engine is the REST of 1/r (the panner applies P(d) itself) x the stack
+   *     directivity — so the engine's level follows 14/d from the lens;
+   *   · the exhaust tap the same, at the stacks' own position;
+   *   · the arrival slap's delay = d/343 m/s: the sound from 24 m away is 72 ms late;
+   *   · `shotDoppler`, which update() folds into the pitch feed (see the engine block).
+   * Every value is a setTargetAtTime ramp on a node that already exists: no allocation, no node,
+   * nothing created per frame. With no shot on this is not called at all, so the live mix is
+   * bit-for-bit what it was.
+   */
+  private applyReplayPhysics(t: number): void {
+    const s = this.replayShot ? replayShotMix(this.replayShot) : null;
+    const sp = this.spatial;
+    if (!s || !sp) { this.shotDoppler = 1; return; }
+    const ph = sp.phys;
+    const p = CAM_MIX[this.camKind];
+    const trim = sp.engineTrimFor(this.camKind);
+    const eng = p.engine * trim * ph.engine;
+    const tc = 0.05;
+    const onb = this.camKind !== 'exterior';
+    try {
+      this.camExtIn.gain.setTargetAtTime(onb ? 0 : eng, t, tc);
+      this.camOnbIn.gain.setTargetAtTime(onb ? eng : 0, t, tc);
+      if (this.exhGain) this.exhGain.gain.setTargetAtTime(SPATIAL_CAL.exhaustGain * ph.exhaust, t, tc);
+      this.camRefl.delayTime.setTargetAtTime(Math.max(0.001, ph.delayMs / 1000), t, tc);
+    } catch { /* a context that refuses the write keeps the cut's own values */ }
+    this.shotDoppler = ph.doppler;
   }
 
   /**
