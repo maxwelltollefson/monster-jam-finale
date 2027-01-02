@@ -1490,13 +1490,33 @@ const YAW_STAB_MU = DIRT_MU_LAT;
 // the truck is back in that pocket, adds yaw it is short of.
 //
 // Straight line is untouched (|right| must be past 0.65). Airborne is untouched
-// (two wheels down). The tilt guard still owns a nose-up donut wheelie.
-const SPIN_PIVOT_V = 2.6;           // m/s (~5.8 mph) — above this the circle asks for more g than the tyres have at 2 rad/s
-const SPIN_PIVOT_DRAG_K = 160000;  // N per m/s over the cap (1st still pushes ~40-50 kN on the sliding tail)
+// (two wheels down). The tilt guard still owns a nose-up donut wheelie — but
+// only the SLOW one. A pinned pedal is allowed to climb, and past ~12-15 mph
+// the hold lets go so a real cyclone can roll onto its side and over.
+const SPIN_PIVOT_V = 2.6;           // m/s (~5.8 mph) — the slow-donut pocket
+const SPIN_PIVOT_DRAG_K = 160000;  // N per m/s over the pocket (1st still pushes ~40-50 kN on the sliding tail)
 const SPIN_PIVOT_DRAG_MAX = 75000; // N — applied at the ground, so it does not leave a nose-up couple
-const SPIN_PIVOT_YAW = 2.40;       // rad/s the hold aims at, only while speed is in the pocket
-const SPIN_PIVOT_YAW_K = 24000;    // N·m per rad/s short of that aim
-const SPIN_PIVOT_YAW_MAX = 60000;  // N·m — the sliding tyres scrub ~30-60 kN·m; this only fills the shortfall
+const SPIN_PIVOT_YAW = 2.40;       // rad/s the hold aims at, only while speed is in the pocket and the body is not rolling
+const SPIN_PIVOT_YAW_K = 100000;    // N·m per rad/s short of that aim — 24 kN·m settled a 0.68 pedal at 1.4 rad/s
+const SPIN_PIVOT_YAW_MAX = 140000; // N·m — fills the pocket up to the aim without a speed leash
+// A pinned donut past the release speed. Sliding μ on this dirt sits under the
+// static tip threshold (~1.0 g), so the inside tyres never unload on their own.
+// This roll moment is only that gap, about the forward axis, and it fades once
+// the body has left upright so gravity finishes the roll. A moderate pedal
+// never reaches this speed, and a centred wheel never enters applySpinPivot.
+const SPIN_ROLL_V0 = 5.8;          // m/s (~13 mph)
+const SPIN_ROLL_V1 = 7.2;          // m/s (~16 mph) — full roll moment
+const SPIN_ROLL_TQ = 52000;        // N·m
+const SPIN_ROLL_PEDAL = 0.88;      // pinned, not a held moderate donut
+// A moderate pedal is dragged back into the pocket. A pinned pedal keeps only
+// a fraction of that drag, so speed can climb instead of sitting at 6 mph
+// forever — that pin is why a fast donut could not unload the inside tyres.
+const SPIN_PIVOT_PEDAL_HOLD = 0.72; // full drag at or below this pedal
+const SPIN_PIVOT_PEDAL_PIN = 0.96;  // pinned — drag down to SPIN_PIVOT_PIN_DRAG
+const SPIN_PIVOT_PIN_DRAG = 0.10;   // fraction of the bleed left when the driver is flat out
+const SPIN_PIVOT_RELEASE_LO = 5.4;  // m/s (~12 mph) — remaining drag starts to let go
+const SPIN_PIVOT_RELEASE_HI = 6.7;  // m/s (~15 mph) — the hold is gone
+const SPIN_PIVOT_ROLL_OFF = 0.30;   // rad of body roll — stop the yaw add once a roll is underway
 
 // ------------------------------------------------------------- gas shocks ----
 //
@@ -2143,6 +2163,16 @@ const TILT_GUARD_PIVOT_LO = 0.03;     // pivot demand that also arms it (the don
 const TILT_GUARD_PIVOT_HI = 0.25;
 const TILT_GUARD_LOCK_LO = 0.40;      // |steer input| that arms it: a donut is a full-lock pivot
 const TILT_GUARD_LOCK_HI = 0.70;
+// A fast, pinned donut is allowed to roll. The guard cannot cheaply split a
+// developing roll from the old nose-up wheelie (both lower upY), so the stand-
+// down is the speed: above ~12-15 mph with the pedal pinned the damper lets
+// go, and a roll that is already leading pitch stands it down even sooner.
+// A moderate pedal — the slow donut — keeps the full guard, which is what
+// stops that donut pitching onto its nose. A straight run never arms the
+// guard (tiltSpin is 0), so a backflip approach is unchanged.
+const TILT_GUARD_FAST_V0 = 5.4;       // m/s (~12 mph)
+const TILT_GUARD_FAST_V1 = 6.7;       // m/s (~15 mph) — guard fully stood down
+const TILT_GUARD_FAST_PEDAL = 0.85;   // only a pinned pedal loses the guard to speed
 // ------------------------------------------------------------- wheel brakes ----
 //
 // 9000 N·m a wheel is 10.7 kN at the 0.8382 m tire radius — right ON the grip limit, so the wheels
@@ -4449,10 +4479,12 @@ export function createTruck(
   }
 
   /**
-   * Held full-lock spin: keep the pivot inside the tyre envelope (see SPIN_PIVOT_*).
-   * Drag opposes horizontal velocity once the truck is faster than the pocket, and a
-   * yaw torque is added only when the spin is SHORT of SPIN_PIVOT_YAW. Nothing here
-   * runs with the wheel centred, in the air, or once the body is already going over.
+   * Held full-lock spin. A moderate pedal is kept in the slow pocket (see
+   * SPIN_PIVOT_*): drag opposes horizontal speed and a yaw torque fills a
+   * spin that is short of SPIN_PIVOT_YAW. A pinned pedal is not dragged
+   * back to 6 mph — past ~12-15 mph the hold is gone, and the yaw torque
+   * stops once the body is rolling so it cannot fight the roll. Nothing
+   * here runs with the wheel centred or in the air.
    */
   function applySpinPivot(): void {
     const steer = truck.lastInput.right;
@@ -4466,15 +4498,22 @@ export function createTruck(
     const ux = 2 * (qx * qy + qw * qz);
     const uy = 1 - 2 * (qx * qx + qz * qz);
     const uz = 2 * (qy * qz - qw * qx);
+    // Already going over: the assist is done. Letting go here is what allows
+    // a fast donut's lean to pass ~0.7 and finish the roll.
     if (!(uy > 0.72)) return;
     const lv = body.GetLinearVelocity();
     const vx = lv.GetX(), vz = lv.GetZ();
     const v = Math.hypot(vx, vz);
     if (!(v < 16) || typeof body.AddForce !== 'function') return;
-    if (v > SPIN_PIVOT_V) {
+    const pedalBlend = smoothBlend(pedal, SPIN_PIVOT_PEDAL_HOLD, SPIN_PIVOT_PEDAL_PIN);
+    const hold = 1 - pedalBlend * (1 - SPIN_PIVOT_PIN_DRAG);
+    const release = 1 - smoothBlend(v, SPIN_PIVOT_RELEASE_LO, SPIN_PIVOT_RELEASE_HI);
+    const dragScale = hold * release;
+    if (v > SPIN_PIVOT_V && dragScale > 0.02) {
       const excess = v - SPIN_PIVOT_V;
-      let f = excess * SPIN_PIVOT_DRAG_K;
-      if (f > SPIN_PIVOT_DRAG_MAX) f = SPIN_PIVOT_DRAG_MAX;
+      let f = excess * SPIN_PIVOT_DRAG_K * dragScale;
+      const cap = SPIN_PIVOT_DRAG_MAX * dragScale;
+      if (f > cap) f = cap;
       const inv = 1 / v;
       yawStabVec.Set(-vx * inv * f, 0, -vz * inv * f);
       // At the ground, not the COM: a rearward force at axle height cancels the drive
@@ -4489,7 +4528,12 @@ export function createTruck(
     const av = body.GetAngularVelocity();
     const yawRate = av.GetX() * ux + av.GetY() * uy + av.GetZ() * uz;
     const dir = (Math.abs(yawRate) > 0.8 && Math.sign(yawRate) !== prefer) ? Math.sign(yawRate) : prefer;
-    if (v < SPIN_PIVOT_V + 2.0 && typeof body.AddTorque === 'function') {
+    // Roll about the body's forward axis. The yaw add is a pocket filler for
+    // an upright donut; once the body is rolling it would couple into the lean.
+    const fy = 2 * (qy * qz - qw * qx);
+    const pitch = Math.asin(Math.max(-1, Math.min(1, fy)));
+    const roll = Math.acos(Math.max(-1, Math.min(1, uy / Math.max(0.25, Math.cos(pitch)))));
+    if (v < SPIN_PIVOT_V + 2.0 && roll < SPIN_PIVOT_ROLL_OFF && typeof body.AddTorque === 'function') {
       const short = dir * SPIN_PIVOT_YAW - yawRate;
       if (short * dir > 0.12) {
         let tq = short * SPIN_PIVOT_YAW_K;
@@ -4498,6 +4542,31 @@ export function createTruck(
         yawStabVec.Set(ux * tq, uy * tq, uz * tq);
         body.AddTorque(yawStabVec);
       }
+    }
+    // Fast pinned donut: roll moment about the forward axis, in the direction
+    // the body is already leaning (centrifugal). Fades as upY falls so it
+    // cannot fight a roll that is already going over, and it is zero in the
+    // slow pocket.
+    const pin = smoothBlend(pedal, SPIN_ROLL_PEDAL, 0.98);
+    const fast = smoothBlend(v, SPIN_ROLL_V0, SPIN_ROLL_V1);
+    const stillUp = smoothBlend(uy, 0.72, 0.94);
+    const mag = SPIN_ROLL_TQ * pin * fast * stillUp;
+    if (mag > 800 && Math.abs(yawRate) > 0.35 && typeof body.AddTorque === 'function') {
+      const upX = 2 * (qx * qy - qw * qz);
+      const upZ = 2 * (qw * qx + qy * qz);
+      const fx = 2 * (qx * qz + qw * qy);
+      const fz = 1 - 2 * (qx * qx + qy * qy);
+      const rx = uy * fz - upZ * fy;
+      const ry = upZ * fx - upX * fz;
+      const rz = upX * fy - uy * fx;
+      const lean = upX * rx + uy * ry + upZ * rz;
+      const lvx = lv.GetX(), lvy = lv.GetY(), lvz = lv.GetZ();
+      const lat = lvx * rx + lvy * ry + lvz * rz;
+      const sgn = Math.sign(Math.abs(lean) > 0.04 ? lean : (lat || -steer));
+      // Positive torque about forward tilts +up toward -right, so oppose `lean`.
+      const tqR = -sgn * mag;
+      yawStabVec.Set(fx * tqR, fy * tqR, fz * tqR);
+      body.AddTorque(yawStabVec);
     }
   }
 
@@ -4956,8 +5025,23 @@ export function createTruck(
     // SPIN (|yaw| / pivot demand, see the TILT GUARD block): a truck in the air, on its flank,
     // parked, or driving STRAIGHT AT A RAMP is bit-identical to what it was; the deadzone is what
     // leaves a built-up cyclone lean alone and only kills the runaway.
+    // A pinned fast donut is the exception: above ~12-15 mph the guard stands down so the
+    // truck can roll over, and a roll that already leads pitch stands it down at once.
+    // A moderate pedal keeps the full damper — that is the slow donut's nose-up wheelie.
     if (tiltLean > 0.001) {
-      const tGate = (ROLL_DAMP_FLANK + (1 - ROLL_DAMP_FLANK) * side) * smoothBlend(loaded, 1, 2) * tiltSpin;
+      let guardKeep = 1;
+      {
+        const fyB = 2 * (qy * qz - qw * qx);
+        const pitchB = Math.asin(Math.max(-1, Math.min(1, fyB)));
+        const rollB = Math.acos(Math.max(-1, Math.min(1, upY / Math.max(0.25, Math.cos(pitchB)))));
+        const lvB = body.GetLinearVelocity();
+        const vB = Math.hypot(lvB.GetX(), lvB.GetZ());
+        const rollLed = vB > 4.5 && rollB > 0.45 && rollB > Math.abs(pitchB) + 0.15;
+        const fastSpin = smoothBlend(truck.lastInput.forward, 0.78, TILT_GUARD_FAST_PEDAL)
+          * smoothBlend(vB, TILT_GUARD_FAST_V0, TILT_GUARD_FAST_V1);
+        guardKeep = rollLed ? 0 : (1 - fastSpin);
+      }
+      const tGate = (ROLL_DAMP_FLANK + (1 - ROLL_DAMP_FLANK) * side) * smoothBlend(loaded, 1, 2) * tiltSpin * guardKeep;
       if (tGate > 0.001 && typeof body.AddTorque === 'function') {
         const av = body.GetAngularVelocity();
         const wx = av.GetX(), wy = av.GetY(), wz = av.GetZ();

@@ -240,6 +240,146 @@ const DRAPE_MIN_STRIP = 0.75;
 const DRAPE_MAX_STRIPS = 16;
 const DRAPE_MAX_DEPTH = Math.log2(DRAPE_MAX_STRIPS);
 
+/**
+ * Paint ribbons are draped once, on the undug height field. A rut dug under them leaves that
+ * sheet as a lid: the camera sees flat paint and only the berms poke through. `followPaintHeight`
+ * drops just the vertices in the dirty rect onto the new triangles and fades the ones in the
+ * floor, so the ripped paint does not hide the concrete. No extra draw call.
+ */
+const PAINT_CELL = 2;
+interface PaintSheet {
+  pos: Float32Array;
+  col: Float32Array;
+  posAttr: THREE.BufferAttribute;
+  colAttr: THREE.BufferAttribute;
+  alpha0: Float32Array;
+  ox: number;
+  oz: number;
+  cols: number;
+  rows: number;
+  cell: number;
+  head: Int32Array;
+  next: Int32Array;
+  lift: number;
+}
+let paintSheets: PaintSheet[] = [];
+
+/** 0 on undug / berm, 1 once the floor is deep enough that the paint should be gone. */
+const paintFade = (dig: number): number => {
+  const t = (dig - 0.045) / 0.12;
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  const s = t * t * (3 - 2 * t);
+  return s;
+};
+
+function indexPaintSheet(geo: THREE.BufferGeometry, lift: number): void {
+  const posAttr = geo.getAttribute('position') as THREE.BufferAttribute;
+  const colAttr = geo.getAttribute('color') as THREE.BufferAttribute;
+  posAttr.setUsage(THREE.DynamicDrawUsage);
+  colAttr.setUsage(THREE.DynamicDrawUsage);
+  const pos = posAttr.array as Float32Array;
+  const col = colAttr.array as Float32Array;
+  const n = posAttr.count;
+  const alpha0 = new Float32Array(n);
+  let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+  for (let i = 0; i < n; i++) {
+    alpha0[i] = col[i * 4 + 3];
+    const x = pos[i * 3], z = pos[i * 3 + 2];
+    if (x < minX) minX = x;
+    if (z < minZ) minZ = z;
+    if (x > maxX) maxX = x;
+    if (z > maxZ) maxZ = z;
+  }
+  const cell = PAINT_CELL;
+  const ox = minX - cell;
+  const oz = minZ - cell;
+  const cols = Math.max(1, Math.ceil((maxX - ox) / cell) + 2);
+  const rows = Math.max(1, Math.ceil((maxZ - oz) / cell) + 2);
+  const head = new Int32Array(cols * rows);
+  head.fill(-1);
+  const next = new Int32Array(n);
+  next.fill(-1);
+  for (let i = 0; i < n; i++) {
+    const cx = Math.floor((pos[i * 3] - ox) / cell);
+    const cz = Math.floor((pos[i * 3 + 2] - oz) / cell);
+    if (cx < 0 || cz < 0 || cx >= cols || cz >= rows) continue;
+    const c = cz * cols + cx;
+    next[i] = head[c];
+    head[c] = i;
+  }
+  paintSheets.push({
+    pos, col, posAttr, colAttr, alpha0, ox, oz, cols, rows, cell, head, next, lift,
+  });
+}
+
+function pushRanges(attr: THREE.BufferAttribute, verts: number[], item: number): void {
+  if (!verts.length) return;
+  let start = verts[0];
+  let end = verts[0];
+  const flush = (): void => {
+    attr.addUpdateRange(start * item, (end - start + 1) * item);
+  };
+  for (let k = 1; k < verts.length; k++) {
+    const v = verts[k];
+    if (v <= end + 8) end = v;
+    else { flush(); start = v; end = v; }
+  }
+  flush();
+}
+
+/**
+ * Re-seat ribbon vertices inside the world rect onto the live dirt (rut included).
+ * Only the buckets the rect touches are walked — not the whole track, not every frame
+ * unless a rut is actually dirty. `sample` is the drawn triangle, not the original drape.
+ */
+export function followPaintHeight(
+  minX: number, maxX: number, minZ: number, maxZ: number,
+  sample: (x: number, z: number) => { y: number; dig: number },
+): void {
+  if (!paintSheets.length) return;
+  const pad = 1;
+  const x0 = minX - pad, x1 = maxX + pad, z0 = minZ - pad, z1 = maxZ + pad;
+  for (let s = 0; s < paintSheets.length; s++) {
+    const sh = paintSheets[s];
+    let i0 = Math.floor((x0 - sh.ox) / sh.cell);
+    let i1 = Math.floor((x1 - sh.ox) / sh.cell);
+    let j0 = Math.floor((z0 - sh.oz) / sh.cell);
+    let j1 = Math.floor((z1 - sh.oz) / sh.cell);
+    if (i0 < 0) i0 = 0;
+    if (j0 < 0) j0 = 0;
+    if (i1 >= sh.cols) i1 = sh.cols - 1;
+    if (j1 >= sh.rows) j1 = sh.rows - 1;
+    if (i1 < i0 || j1 < j0) continue;
+    const touched: number[] = [];
+    const pos = sh.pos, col = sh.col;
+    for (let j = j0; j <= j1; j++) {
+      const row = j * sh.cols;
+      for (let i = i0; i <= i1; i++) {
+        for (let v = sh.head[row + i]; v >= 0; v = sh.next[v]) {
+          const x = pos[v * 3], z = pos[v * 3 + 2];
+          if (x < x0 || x > x1 || z < z0 || z > z1) continue;
+          const sm = sample(x, z);
+          const y = sm.y + sh.lift;
+          const a = sh.alpha0[v] * (1 - paintFade(sm.dig));
+          const ySame = Math.abs(pos[v * 3 + 1] - y) < 0.004;
+          const aSame = Math.abs(col[v * 4 + 3] - a) < 0.015;
+          if (ySame && aSame) continue;
+          pos[v * 3 + 1] = y;
+          col[v * 4 + 3] = a;
+          touched.push(v);
+        }
+      }
+    }
+    if (!touched.length) continue;
+    touched.sort((p, q) => p - q);
+    pushRanges(sh.posAttr, touched, 3);
+    pushRanges(sh.colAttr, touched, 4);
+    sh.posAttr.needsUpdate = true;
+    sh.colAttr.needsUpdate = true;
+  }
+}
+
 export interface TrackDecalOpts {
   /** The shared terrain grid: ribbons are draped onto it, so pass it AFTER terrain.json loaded. */
   grid: TerrainGrid;
@@ -305,6 +445,7 @@ export async function buildTrackDecals(
   const step = opts.step ?? 0.9;
   const aniso = opts.anisotropy ?? 8;
   const url = opts.url ?? DECALS_URL;
+  paintSheets = [];
 
   // decals.json + the atlas PNGs come from the shared preload (main.ts starts it while the
   // arena is still building, so this is usually a promise that is already settling). The doc is
@@ -405,6 +546,9 @@ export async function buildTrackDecals(
     geo.setIndex(acc.verts > 65535 ? new THREE.Uint32BufferAttribute(acc.idx, 1)
                                    : new THREE.Uint16BufferAttribute(acc.idx, 1));
     geo.computeBoundingSphere();
+    // A rut drops these verts by up to ~0.3 m. The sphere was fit to the undug drape.
+    if (geo.boundingSphere) geo.boundingSphere.radius += 0.55;
+    indexPaintSheet(geo, yOffset);
 
     const mat = new THREE.MeshStandardMaterial({
       map: textures[a],

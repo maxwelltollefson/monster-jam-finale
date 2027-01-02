@@ -868,8 +868,13 @@ function loadSkinTexture(url: string, aniso: number, like?: any): Promise<THREE.
  *   ORM     R = AO, G = roughness, B = metalness (the glTF packing), 1024 both tiers
  *
  * TIERING is off `deviceClass` (src/quality.ts detectDevice()), never off the preset: a 2048
- * RGBA map is 21.3 MiB of VRAM with mips and an iPhone tab is killed near 1.5 GB of whole-page
+ * RGBA map is 21.3 MiB of VRAM and an iPhone tab is killed near 1.5 GB of whole-page
  * memory with WebGL textures charged to the page. `?pbr=desktop|phone` overrides it for probes.
+ *
+ * FIRST PAINT is always the phone-size set, even on desktop. The larger desktop maps (and the
+ * wheel bead PNGs, which have no smaller sibling) start downloading only after the boot splash
+ * is gone — a cold load must not wait on multi-megabyte 4K PNGs before the truck is on screen.
+ * Other families are not touched here: a manifest is fetched only when THAT family's body is parsed.
  *
  * AO: three r187 samples `aoMap` on `texture.channel` (0 = `uv`, the default), so the pack's
  * occlusion channel works on the body's single UV set with no second UV attribute — the old
@@ -909,6 +914,92 @@ export function pbrTier(): PbrTier {
   try { dev = detectDevice(); } catch { /* keep desktop */ }
   pbrTierCache = dev === 'desktop' ? 'desktop' : 'phone';
   return pbrTierCache;
+}
+
+/**
+ * Run `fn` once the truck can already be on screen: the boot splash is down, then ~50 ms so the
+ * phone-size maps have painted. Until then nothing in `fn` may touch the network — a fetch
+ * started while the splash is up still finishes inside the cold-load budget.
+ */
+const afterShownQueue: Array<() => void> = [];
+let afterShownWaiting = false;
+
+function bootSplashDown(): boolean {
+  try {
+    if (typeof document === 'undefined') return true;
+    const el = document.getElementById('boot');
+    if (!el) return true;
+    const st = getComputedStyle(el);
+    return st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) < 0.05;
+  } catch {
+    return true;
+  }
+}
+
+function afterTruckOnScreen(fn: () => void): void {
+  afterShownQueue.push(fn);
+  if (afterShownWaiting) return;
+  afterShownWaiting = true;
+  const now = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  const started = now();
+  // setTimeout, not rAF. A hidden tab freezes requestAnimationFrame, which would leave the
+  // desktop maps unloaded for the whole session; a timer still fires (clamped, but it fires).
+  const wait = (): void => {
+    if (!bootSplashDown() && now() - started < 8000) {
+      setTimeout(wait, 100);
+      return;
+    }
+    setTimeout(() => {
+      const q = afterShownQueue.splice(0);
+      afterShownWaiting = false;
+      for (const f of q) {
+        try { f(); } catch (e) { console.warn('[trucks] deferred map upgrade failed', e); }
+      }
+      if (afterShownQueue.length) {
+        const more = afterShownQueue.splice(0);
+        for (const f of more) afterTruckOnScreen(f);
+      }
+    }, 50);
+  };
+  setTimeout(wait, 50);
+}
+
+const upgradeImage = new Map<string, Promise<HTMLImageElement | null>>();
+
+function loadUpgradeImage(url: string): Promise<HTMLImageElement | null> {
+  const hit = upgradeImage.get(url);
+  if (hit) return hit;
+  const pending = fetch(url).then(async (res): Promise<HTMLImageElement | null> => {
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    const obj = URL.createObjectURL(blob);
+    return await new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => { URL.revokeObjectURL(obj); resolve(img); };
+      img.onerror = () => { URL.revokeObjectURL(obj); resolve(null); };
+      img.src = obj;
+    });
+  }).catch(() => null);
+  upgradeImage.set(url, pending);
+  return pending;
+}
+
+/** Replace a live texture's pixels with a larger file. One download per URL, shared by every
+ *  material that holds a texture we upgrade. Image, not ImageBitmap: this layer's UVs depend on
+ *  three's flipY upload, which ImageBitmap ignores. A 404 leaves the phone-size map in place. */
+function upgradeTexture(tex: THREE.Texture, url: string): Promise<boolean> {
+  if (tex.name === url) return Promise.resolve(true);
+  return loadUpgradeImage(url).then((img) => {
+    if (!img) return false;
+    try {
+      tex.image = img;
+      tex.needsUpdate = true;
+      tex.name = url;
+      return true;
+    } catch {
+      return false;
+    }
+  });
 }
 
 /** Family directory of a body URL (`.../bodies/chevy/body.glb?v=…` -> `chevy`). */
@@ -1021,12 +1112,26 @@ export async function attachPbrMaps(
   const manifest = await loadPbrManifest(family);
   const out: Array<{ material: string; normal: string | null; orm: string | null; clearcoat: number }> = [];
   if (!manifest?.materials) return out;
-  const tier = pbrTier();
-  const fallback: PbrTier = tier === 'desktop' ? 'phone' : 'desktop';
-  const pick = (slot: PbrSlot, kind: string): { url: string; size: number } | null => {
+  const deviceTier = pbrTier();
+  // First paint waits on the phone-size file. Desktop's larger file is the same slot, started
+  // only after the splash is down. A missing phone file falls through to the other tier.
+  const paintTier: PbrTier = 'phone';
+  const choose = (slot: PbrSlot, kind: string, want: PbrTier): { url: string; size: number } | null => {
     const t = slot.maps?.[kind];
     if (!t) return null;
-    return t[tier] ?? t[fallback] ?? null;
+    const other: PbrTier = want === 'phone' ? 'desktop' : 'phone';
+    return t[want] ?? t[other] ?? null;
+  };
+  const upgrades: Array<{ tex: THREE.Texture; from: string; to: string }> = [];
+  const queueHi = (
+    tex: THREE.Texture | null,
+    lo: { url: string } | null,
+    hi: { url: string } | null,
+  ): void => {
+    if (!tex || !lo || !hi || deviceTier === paintTier) return;
+    if (hi.url === lo.url) return;
+    if (upgrades.some((u) => u.tex === tex)) return;
+    upgrades.push({ tex, from: lo.url, to: hi.url });
   };
 
   const remap = new Map<any, any>();
@@ -1049,10 +1154,14 @@ export async function attachPbrMaps(
       continue;
     }
     const like = m.map ?? m.normalMap ?? null;
-    const nrm = pick(slot, 'normal');
-    const orm = pick(slot, 'orm');
+    const nrm = choose(slot, 'normal', paintTier);
+    const orm = choose(slot, 'orm', paintTier);
+    const nrmHi = choose(slot, 'normal', deviceTier);
+    const ormHi = choose(slot, 'orm', deviceTier);
     const normalTex = nrm ? await loadDataTexture(assetUrl(nrm.url), aniso, like) : null;
     const ormTex = orm ? await loadDataTexture(assetUrl(orm.url), aniso, like) : null;
+    queueHi(normalTex, nrm, nrmHi);
+    queueHi(ormTex, orm, ormHi);
     if (!normalTex && !ormTex && !slot.flat) {
       applyRoleDefaults(m, name);
       continue;
@@ -1105,7 +1214,7 @@ export async function attachPbrMaps(
     // That scales the ORM's metal channel to nothing, so the in-game body loses the
     // variation the garage clone still has. Pin the factor at 1 on the phone only;
     // desktop keeps the 0.05 clamp and its current un-blown grade.
-    if (isPaint && ormTex && tier === 'phone') ud.mjMetalFloor = 1;
+    if (isPaint && ormTex && deviceTier === 'phone') ud.mjMetalFloor = 1;
     mat.userData = ud;
     applyRoleDefaults(mat, name);
     mat.needsUpdate = true;
@@ -1120,9 +1229,24 @@ export async function attachPbrMaps(
     });
   }
   if (out.length) {
-    console.info(`[trucks] PBR ${family} (${tier} tier): ` +
+    console.info(`[trucks] PBR ${family} (${paintTier} set, device ${deviceTier}): ` +
       out.map((p) => `${p.material}[${p.normal ? 'N' : '-'}${p.orm ? 'O' : '-'}` +
         `${p.clearcoat ? 'C' : ''}]`).join(' '));
+  }
+  if (upgrades.length) {
+    const familyUpgrades = upgrades.slice();
+    afterTruckOnScreen(() => {
+      console.info(`[trucks] PBR ${family}: ${familyUpgrades.length} larger map(s) after first paint`);
+      for (const u of familyUpgrades) {
+        void upgradeTexture(u.tex, assetUrl(u.to)).then((ok) => {
+          if (!ok) return;
+          for (const row of out) {
+            if (row.normal === u.from) row.normal = u.to;
+            if (row.orm === u.from) row.orm = u.to;
+          }
+        });
+      }
+    });
   }
   return out;
 }
@@ -1189,8 +1313,8 @@ function installClonePbr(mat: any): void {
 const WHEEL_BEAD_N = 'assets/tex/pbr/wheels/bead-n-2048.png';
 const WHEEL_BEAD_ORM = 'assets/tex/pbr/wheels/bead-orm-2048.png';
 
-function tireAlbedoUrl(): string {
-  return 'assets/tex/pbr/wheels/tire-b-' + (pbrTier() === 'desktop' ? '4096' : '2048') + '.jpg';
+function tireAlbedoUrl(size: 2048 | 4096): string {
+  return 'assets/tex/pbr/wheels/tire-b-' + size + '.jpg';
 }
 
 /**
@@ -1225,8 +1349,6 @@ async function dressWheelGltf(gltf: any, url: string): Promise<any> {
   const tire = /firestone\.glb/i.test(url);
   const bead = /beadlock\.glb/i.test(url);
   const hub = /hub\.glb/i.test(url);
-  const beadN = bead ? await loadDataTexture(assetUrl(WHEEL_BEAD_N), 8) : null;
-  const beadOrm = bead ? await loadDataTexture(assetUrl(WHEEL_BEAD_ORM), 8) : null;
   const mats: any[] = [];
   scene.traverse((o: any) => {
     if (!o.isMesh || !o.material) return;
@@ -1234,13 +1356,15 @@ async function dressWheelGltf(gltf: any, url: string): Promise<any> {
     for (const m of list) if (m) mats.push(m);
   });
   const seen = new Set<any>();
+  let tireTex: THREE.Texture | null = null;
   for (const m of mats) {
     if (seen.has(m)) continue;
     seen.add(m);
     const name = String(m.name ?? '');
     if (tire) {
-      const tex = await loadWheelColor(assetUrl(tireAlbedoUrl()), m.map ?? null);
-      if (tex) m.map = tex;
+      // 2048 on the critical path. Desktop's 4096 arrives after the truck is on screen.
+      const tex = await loadWheelColor(assetUrl(tireAlbedoUrl(2048)), m.map ?? null);
+      if (tex) { m.map = tex; tireTex = tex; }
       const ao = m.metalnessMap || m.roughnessMap;
       if (ao?.isTexture) {
         ao.channel = 0;
@@ -1254,30 +1378,47 @@ async function dressWheelGltf(gltf: any, url: string): Promise<any> {
       if (m.color && typeof m.color.setRGB === 'function') m.color.setRGB(0.72, 0.72, 0.72);
       m.userData = { ...(m.userData ?? {}), mjRubber: true };
     } else if (bead) {
-      if (beadN) {
-        beadN.flipY = m.normalMap ? !!m.normalMap.flipY : false;
-        m.normalMap = beadN;
-        m.normalScale = new THREE.Vector2(1, 1);
-      }
-      if (beadOrm) {
-        beadOrm.channel = 0;
-        beadOrm.flipY = m.roughnessMap ? !!m.roughnessMap.flipY : false;
-        m.roughnessMap = beadOrm;
-        m.metalnessMap = beadOrm;
-        m.aoMap = beadOrm;
-        m.aoMapIntensity = 1;
-        m.roughness = 1;
-        m.metalness = 1;
-      } else {
-        m.metalness = Math.max(Number(m.metalness) || 0, 0.85);
-        m.roughness = Math.min(Number(m.roughness) || 1, 0.45);
-      }
+      // Scalars now, so the ring reads as metal on the first frame. The 2048 PNGs are
+      // multi-megabyte and have no smaller sibling — they download after the splash.
+      m.metalness = Math.max(Number(m.metalness) || 0, 0.85);
+      m.roughness = Math.min(Number(m.roughness) || 1, 0.45);
     } else if (hub) {
       const chrome = /chrome/i.test(name);
       m.metalness = chrome ? 1 : 0.82;
       m.roughness = chrome ? 0.18 : 0.36;
     }
     m.needsUpdate = true;
+  }
+  if (tire && tireTex && pbrTier() === 'desktop') {
+    const live = tireTex;
+    afterTruckOnScreen(() => { void upgradeTexture(live, assetUrl(tireAlbedoUrl(4096))); });
+  }
+  if (bead) {
+    const beadMats = [...seen];
+    afterTruckOnScreen(() => {
+      void (async () => {
+        const beadN = await loadDataTexture(assetUrl(WHEEL_BEAD_N), 8);
+        const beadOrm = await loadDataTexture(assetUrl(WHEEL_BEAD_ORM), 8);
+        for (const m of beadMats) {
+          if (beadN) {
+            beadN.flipY = m.normalMap ? !!m.normalMap.flipY : false;
+            m.normalMap = beadN;
+            m.normalScale = new THREE.Vector2(1, 1);
+          }
+          if (beadOrm) {
+            beadOrm.channel = 0;
+            beadOrm.flipY = m.roughnessMap ? !!m.roughnessMap.flipY : false;
+            m.roughnessMap = beadOrm;
+            m.metalnessMap = beadOrm;
+            m.aoMap = beadOrm;
+            m.aoMapIntensity = 1;
+            m.roughness = 1;
+            m.metalness = 1;
+          }
+          m.needsUpdate = true;
+        }
+      })();
+    });
   }
   return gltf;
 }
@@ -1297,17 +1438,20 @@ function installWheelPbrHook(): void {
 installWheelPbrHook();
 
 /**
- * The tier-sized sibling of a livery URL: `assets/tex/skins/gravedigger.jpg?v=…` ->
- * `assets/tex/skins/gravedigger-4k.jpg` (desktop) / `-2k.jpg` (phone).
+ * A livery URL at a given size. `assets/tex/skins/gravedigger.jpg?v=…` →
+ * `…/gravedigger-2k.jpg` or `-4k.jpg`.
  *
  * The `?v=` stamp is deliberately dropped: it is the 1024 px file's hash, and public/sw.js
  * answers an unstamped `/assets/` URL network-first with a cache fallback — correct (never
  * stale) and still instant on a repeat load.
+ *
+ * First paint uses `-2k` (the phone set). Desktop's `-4k` is fetched only after the truck is
+ * on screen. A missing file falls through; it never blanks the truck.
  */
-function tieredSkinUrl(url: string): string {
+function skinSizedUrl(url: string, suffix: '-2k' | '-4k'): string {
   const m = /^(.*)\.jpg(\?.*)?$/i.exec(url);
   if (!m) return url;
-  return m[1] + (pbrTier() === 'desktop' ? '-4k' : '-2k') + '.jpg';
+  return m[1] + suffix + '.jpg';
 }
 
 // ---------------------------------------------------------------- skin swap ----
@@ -1377,16 +1521,23 @@ export async function applyTruckSkin(
       continue;
     }
     const like = hit.map ?? null;
-    // TIERED LIVERY: the 1024 px JPEG stays the instant fallback, `tools/convert_truck_pbr.py
-    // skins` writes a 2048 px copy for every roster row and a 4096 px one for the hero trucks.
-    // A missing tier file 404s and falls straight back to the 1024 (never a blank truck).
-    let tex = await loadSkinTexture(tieredSkinUrl(url), aniso, like);
+    // First paint is the 2K JPEG (phone set). Desktop's 4K file, when one exists, replaces
+    // those pixels only after the truck is on screen. A missing 2K falls back to the 1024.
+    let tex = await loadSkinTexture(skinSizedUrl(url, '-2k'), aniso, like);
     if (!tex) tex = await loadSkinTexture(url, aniso, like);
     if (!tex) continue;
     hit.map = tex;
     if (hit.color && typeof hit.color.setRGB === 'function') hit.color.setRGB(1, 1, 1);  // the livery IS the colour
     hit.needsUpdate = true;
     applied.push({ material: baseMatName(hit), url });
+    if (pbrTier() === 'desktop') {
+      const hi = skinSizedUrl(url, '-4k');
+      const lo = skinSizedUrl(url, '-2k');
+      if (hi !== lo && hi !== url) {
+        const live = tex;
+        afterTruckOnScreen(() => { void upgradeTexture(live, hi); });
+      }
+    }
   }
   if (applied.length && root.userData) root.userData.mjSkin = applied.map((a) => a.url);
   return applied;
@@ -1506,10 +1657,9 @@ async function loadBodyProto(url: string): Promise<BodyProto | null> {
       console.warn(`[trucks] body merge skipped for ${url}`, e);
     }
 
-    // ---- real PBR maps: the pack's 4096 px normal + ORM (AO/roughness/metalness), tiered ----
-    // Done here, in the PROTOTYPE, so every clone inherits it and the maps are fetched once per
-    // family.  A missing manifest (44 of the 49 families have maps; the CRC pack has none) is a
-    // quiet no-op: the body keeps the maps baked into its GLB.
+    // ---- real PBR maps: phone-size set now, desktop-size after the splash is down ----
+    // Only THIS family's manifest is fetched. The catalog is never walked, so the other
+    // families' normals, ORMs and skins stay on disk until that truck is actually shown.
     try {
       const applied = await attachPbrMaps(model, familyOfBodyUrl(url), 8);
       if (applied.length) pbrSummary.set(url, applied);

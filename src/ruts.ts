@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Materials } from './assets';
+import { followPaintHeight } from './trackDecals';
 import { TerrainGrid, makeDirtMaterial } from './trackTerrain';
 
 /** Deformable dirt: the real terrain mesh, whose vertices drop where tires spin. */
@@ -88,6 +89,14 @@ export interface DirtPhys {
 const TILE_M = 4.5;
 /** Deepest a rut can dig below the base terrain (metres). */
 const RUT_DEPTH = 0.26;
+/**
+ * Centreline a working tyre opens in one pass (metres). A cruise stays at ~2 cm (`inc` ≈ 0.02);
+ * this is the burnout trench — inside RUT_DEPTH, deep enough that the concrete floor and the
+ * lip pile read from a chase camera. The collider still clamps at PHYS_DEPTH.
+ */
+const BURNOUT_OPEN = 0.24;
+/** `inc` of a rolling pass. Above this the tyre is scrubbing, and the trench opens toward BURNOUT_OPEN. */
+const ROLL_PASS = 0.030;
 /**
  * Deepest rut the COLLIDER gets, metres. The drawn furrow can be 26 cm; the physical one stops at
  * 22 cm because a height field sampled every 0.5 m turns anything deeper into a wall the tyre has
@@ -602,6 +611,9 @@ export function buildDirt(
     const L = Math.sqrt(L2);
     const disc = L < 0.02;
     const inc = disc ? amount : amount * (TRENCH_REACH / Math.max(L, 0.05));
+    // hard^2: a light scrub stays a furrow; a burnout (inc ~2–3× a roll) opens the slab.
+    const hard = inc <= ROLL_PASS ? 0 : Math.min(1, (inc - ROLL_PASS) / 0.055);
+    const openM = inc + hard * hard * (BURNOUT_OPEN - inc);
     const ref = disc ? 0 : depthNear(ax, az);
     const outer = R * 3.85 + 0.05;
     const pad = outer + (disc ? 0 : TRENCH_NOSE);
@@ -619,18 +631,16 @@ export function buildDirt(
     const digAt = (k: number, dig: number, freshOnlyFloor: boolean): void => {
       const have = -delta[k];
       const dug = have > 0 ? have : 0;
-      const one = inc * dig;
-      const fresh = dug < one * 0.92;
-      const next = fresh ? one : dug + one;
-      const d = -Math.min(RUT_DEPTH, next);
+      const add = inc * dig;
+      const open = openM * dig;
+      const fresh = dug < add * 0.92;
+      const next = Math.min(RUT_DEPTH, Math.max(fresh ? add : dug + add, open));
+      const d = -next;
       if (d < delta[k] - 1e-7) {
         delta[k] = d;
         dirty = true;
       }
-      if (freshOnlyFloor && fresh && dig > 0.85) {
-        const wrote = Math.min(RUT_DEPTH, one);
-        if (wrote > endFloor) endFloor = wrote;
-      }
+      if (freshOnlyFloor && dig > 0.85 && next > endFloor) endFloor = next;
     };
     for (let j = j0; j <= j1; j++) {
       const wz = oz + j * cellZ;
@@ -658,9 +668,10 @@ export function buildDirt(
         } else {
           const berm = trenchBerm(v, R);
           if (berm > 0.02 && delta[k] > -0.02) {
-            const expect = Math.min(BERM_CEIL, inc * 0.62 * berm);
-            const one = inc * 0.62 * berm;
-            const d = delta[k] < expect * 0.92 ? Math.max(delta[k], expect) : Math.min(BERM_CEIL, delta[k] + one);
+            // The lip piles with the hole, not with the 2 cm cruise increment, so a burnout
+            // throws a spoil ridge on the first pass.
+            const pile = Math.min(BERM_CEIL, Math.max(inc, openM) * 0.62 * berm);
+            const d = delta[k] < pile * 0.92 ? Math.max(delta[k], pile) : Math.min(BERM_CEIL, delta[k] + pile);
             if (d > delta[k] + 1e-7) {
               delta[k] = d;
               dirty = true;
@@ -755,6 +766,34 @@ export function buildDirt(
     attr.needsUpdate = true;
   };
 
+  /**
+   * Height of the drawn triangle at (x, z), same diagonal as the mesh index buffer
+   * (a-c-b / b-c-e), plus how deep that point sits below the base. Paint ribbons
+   * re-seat from this so a quad cannot lid the trench.
+   */
+  const paintSample = (x: number, z: number): { y: number; dig: number } => {
+    const fx = (x - ox) / cellX;
+    const fz = (z - oz) / cellZ;
+    if (!(fx >= 0 && fz >= 0 && fx <= NX && fz <= NZ)) return { y: 0, dig: 0 };
+    const i = Math.min(NX - 1, fx | 0);
+    const j = Math.min(NZ - 1, fz | 0);
+    const tx = fx - i;
+    const tz = fz - j;
+    const a = j * cols + i;
+    const b = a + 1;
+    const c = a + cols;
+    const e = c + 1;
+    const lower = tx + tz <= 1;
+    const wA = lower ? 1 - tx - tz : 0;
+    const wB = lower ? tx : 1 - tz;
+    const wC = lower ? tz : 1 - tx;
+    const wE = lower ? 0 : tx + tz - 1;
+    const bary = (arr: ArrayLike<number>): number =>
+      arr[a] * wA + arr[b] * wB + arr[c] * wC + arr[e] * wE;
+    const d = bary(delta);
+    return { y: bary(grid.heights) + d, dig: d < 0 ? -d : 0 };
+  };
+
   const flush: Dirt['flush'] = () => {
     stepRoost();
     if (!dirty) return;
@@ -781,6 +820,13 @@ export function buildDirt(
         delAttr.needsUpdate = true;
       }
     }
+    // Ribbons that cross this rect were draped on the undug field. Drop them onto the
+    // new triangles (and fade the ones in the floor) or they form a lid over the hole.
+    followPaintHeight(
+      ox + i0 * cellX, ox + i1 * cellX,
+      oz + j0 * cellZ, oz + j1 * cellZ,
+      paintSample,
+    );
     dirty = false;
     minI = NX; maxI = 0; minJ = NZ; maxJ = 0;
   };

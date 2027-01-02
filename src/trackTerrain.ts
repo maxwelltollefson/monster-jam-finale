@@ -539,11 +539,15 @@ export function makeDirtMaterial(mats: Materials): THREE.MeshStandardMaterial {
     finish();
   });
 
-  // The tile normal map is fine grit. It does not erase a slope by itself, but a 15 cm rut on
-  // a 0.5 m grid is a gentle bowl: under stadium fill it shades like the untouched plane and the
-  // only thing left is the vertex tint (a brown scribble on a gray-brown tile). One material, no
-  // second draw: where aDelta is non-zero, drop the tile normal and use the displaced triangle's
-  // own normal, darken the compacted centre and lift the lip. aDelta is written by ruts.ts.
+  // The tile normal map is fine grit. It does not erase a slope by itself, but a rut on a 0.5 m
+  // grid shades like the untouched plane if the only cue is a vertex tint. One material, no
+  // second draw: where aDelta goes negative, blend these dirt maps out and the EXISTING concrete
+  // set in (mats.concrete — no new download). Full depth is the slab, the lip stays loose dirt,
+  // untouched ground is unchanged. aDelta is written by ruts.ts.
+  const concMap = mats.concrete.map;
+  const concNor = mats.concrete.normalMap;
+  const concRough = mats.concrete.roughnessMap;
+  const hasConc = !!(concMap && concNor && concRough);
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -556,21 +560,40 @@ export function makeDirtMaterial(mats: Materials): THREE.MeshStandardMaterial {
         vDelta = aDelta;
         vDirtW = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
       );
+    if (hasConc) {
+      shader.uniforms.uConcMap = { value: concMap };
+      shader.uniforms.uConcNor = { value: concNor };
+      shader.uniforms.uConcRough = { value: concRough };
+    }
+    const concDecl = hasConc
+      ? 'uniform sampler2D uConcMap;\nuniform sampler2D uConcNor;\nuniform sampler2D uConcRough;\n'
+      : '';
+    // World-space concrete tile, metres. Independent of the shared texture's repeat, so the
+    // apron and the stadium keep their own UV scale.
+    const cuv = 'vDirtW.xz * 0.40';
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nvarying float vDelta;\nvarying vec3 vDirtW;',
+        `#include <common>\nvarying float vDelta;\nvarying vec3 vDirtW;\n${concDecl}`,
       )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
         {
-          float dig = smoothstep(0.0, 0.065, -vDelta);
+          float depth = max(0.0, -vDelta);
+          float dig = smoothstep(0.0, 0.08, depth);
           float lip = smoothstep(0.008, 0.055, vDelta);
-          // Compacted centre keeps the grain but goes dark; the lip is paler dry soil.
-          diffuseColor.rgb *= mix(vec3(1.0), vec3(0.30, 0.20, 0.13), dig);
-          diffuseColor.rgb *= mix(vec3(1.0), vec3(1.38, 1.18, 0.90), lip);
-          diffuseColor.rgb *= mix(1.0, 0.78, dig * dig);
+          float reveal = smoothstep(0.06, 0.20, depth);
+          vec3 dirtRgb = diffuseColor.rgb;
+          dirtRgb *= mix(vec3(1.0), vec3(0.48, 0.34, 0.22), dig * (1.0 - reveal));
+          dirtRgb *= mix(vec3(1.0), vec3(1.55, 1.30, 0.95), lip);
+          dirtRgb *= mix(1.0, 0.86, dig * dig * (1.0 - reveal));
+          ${hasConc ? `if (reveal > 0.004) {
+            vec3 concRgb = texture2D(uConcMap, ${cuv}).rgb;
+            diffuseColor.rgb = mix(dirtRgb, concRgb, reveal);
+          } else {
+            diffuseColor.rgb = dirtRgb;
+          }` : 'diffuseColor.rgb = dirtRgb;'}
         }`,
       )
       .replace(
@@ -586,6 +609,14 @@ export function makeDirtMaterial(mats: Materials): THREE.MeshStandardMaterial {
             nFace = normalize(mix(nGeo, nFace, 0.72));
             float w = smoothstep(0.006, 0.028, abs(vDelta));
             normal = normalize(mix(normal, nFace, w));
+            ${hasConc ? `float reveal = smoothstep(0.06, 0.20, max(0.0, -vDelta));
+            if (reveal > 0.004) {
+              vec3 mapC = texture2D(uConcNor, ${cuv}).xyz * 2.0 - 1.0;
+              mapC.xy *= 0.9;
+              vec3 nConc = normalize(tbn * mapC);
+              float floorish = smoothstep(0.35, 0.82, nW.y / nl);
+              normal = normalize(mix(normal, nConc, reveal * floorish));
+            }` : ''}
           }
         }`,
       )
@@ -593,14 +624,20 @@ export function makeDirtMaterial(mats: Materials): THREE.MeshStandardMaterial {
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
         {
-          float dig = smoothstep(0.0, 0.06, -vDelta);
+          float depth = max(0.0, -vDelta);
+          float dig = smoothstep(0.0, 0.06, depth);
           float lip = smoothstep(0.008, 0.05, vDelta);
-          roughnessFactor = mix(roughnessFactor, 0.98, dig);
-          roughnessFactor = mix(roughnessFactor, 0.62, lip);
+          float reveal = smoothstep(0.06, 0.20, depth);
+          roughnessFactor = mix(roughnessFactor, 0.98, dig * (1.0 - reveal));
+          roughnessFactor = mix(roughnessFactor, 0.68, lip);
+          ${hasConc ? `if (reveal > 0.004) {
+            float concR = texture2D(uConcRough, ${cuv}).g;
+            roughnessFactor = mix(roughnessFactor, clamp(concR, 0.35, 0.92), reveal);
+          }` : ''}
         }`,
       );
   };
-  mat.customProgramCacheKey = () => 'mj-dirt-rut-n2';
+  mat.customProgramCacheKey = () => (hasConc ? 'mj-dirt-rut-conc1' : 'mj-dirt-rut-n2');
   return mat;
 }
 
