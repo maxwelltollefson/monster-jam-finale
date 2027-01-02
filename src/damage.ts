@@ -228,14 +228,14 @@ export const DAMAGE = {
   // sideways slide on one tyre latches it FLAT for the rest of the run. The wheel stays on.
   // Losing the hub is the worse failure and replaces the flat if the wear later crosses 1.
   pop: {
-    hitDrop: 0.50,        // dropMag (body vy past dropFloor/dropRef): ~2.1 m. A kerb is 0.
+    hitDrop: 0.92,        // dropMag: ~4.3 m free fall on one corner. A 2 m jump is ~0.47 and does not pop.
     maxCarrying: 2,       // corners carrying the truck: 3-4 = a flat landing, no pop
-    slideSpeed: 12,       // m/s road speed the slide has to be at (~27 mph)
-    slideLat: 4.5,        // m/s of sideways speed — a drift, not a straight-line launch
-    slideSlip: 0.45,      // slip ratio on the tyre that is actually sliding
-    slideRate: 0.18,      // per second of that slide => ~5.5 s pops the one tyre
-    flatRadius: 0.62,     // rolling radius: the corner sits down, the tyre is still a tyre
-    flatTravel: 0.68,     // cap suspension droop so the radius loss is not swallowed by travel
+    slideSpeed: 18,       // m/s (~40 mph). A slow donut does not qualify.
+    slideLat: 7.5,        // m/s of sideways speed — a real drift, not a turn
+    slideSlip: 0.70,      // slip ratio on the tyre that is actually sliding
+    slideRate: 0.05,      // per second of that slide => ~20 s pops the one tyre
+    flatRadius: 0.70,     // rolling radius only. The mesh stays full size; this drops the hub ~a foot
+    flatTravel: 0.80,     // cap droop so the suspension does not swallow the whole drop
     grip: 0.15,           // almost no traction; the wheel still rolls
   },
 
@@ -380,7 +380,8 @@ export interface TruckDamageHooks {
   rearSplit: number;
   /** Front diff left/right split (0.5 = stock). A failed front axle hops this. */
   frontSplit: number;
-  /** Per-wheel radius multiplier (1 = stock). A fallen wheel is a tiny radius; a flat is ~0.62. */
+  /** Per-wheel radius multiplier (1 = stock). A fallen wheel shrinks. A flat does NOT:
+   *  the mesh stays full size and the hub drops (flatRadius) so the carcass folds under the rim. */
   radiusScale: number[];
   /** Per-wheel friction multiplier (1 = stock). */
   gripScale: number[];
@@ -390,6 +391,8 @@ export interface TruckDamageHooks {
   drag: number[];
   /** True once a wheel's visual must be thrown outboard and stopped spinning. */
   wheelLost: boolean[];
+  /** True while this tyre is popped and the wheel is still on. The mesh is not scaled down. */
+  tireFlat: boolean[];
   /** rad added to BOTH rear wheels' steer angle: a bent 4-link's axle skew (0 = stock). */
   linkSteer: number;
   /** N·m of constant yaw torque about the body's up axis: the pull a bent 4-link leaves (0 = none). */
@@ -556,6 +559,7 @@ export class DamageModel {
     radiusScale: [1, 1, 1, 1], gripScale: [1, 1, 1, 1],
     travelScale: [1, 1, 1, 1], drag: [0, 0, 0, 0],
     wheelLost: [false, false, false, false],
+    tireFlat: [false, false, false, false],
     linkSteer: 0, linkYaw: 0,
     popBurst: [0, 0, 0, 0],
     grind: 0, sputter: 0, backfire: 0,
@@ -707,6 +711,7 @@ export class DamageModel {
     for (let i = 0; i < 4; i++) {
       x.radiusScale[i] = 1; x.gripScale[i] = 1; x.travelScale[i] = 1; x.drag[i] = 0;
       x.wheelLost[i] = false;
+      x.tireFlat[i] = false;
       x.popBurst[i] = 0;
     }
     x.linkSteer = 0; x.linkYaw = 0;
@@ -1238,6 +1243,9 @@ export class DamageModel {
         e.radiusScale[i] = Math.min(e.radiusScale[i], T.pop.flatRadius);
         e.travelScale[i] = Math.min(e.travelScale[i], T.pop.flatTravel);
         e.gripScale[i] = Math.min(e.gripScale[i], T.pop.grip);
+        e.tireFlat[i] = true;
+      } else {
+        e.tireFlat[i] = false;
       }
     }
 

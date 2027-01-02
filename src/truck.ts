@@ -4186,6 +4186,7 @@ export function createTruck(
     radiusScale: [1, 1, 1, 1], gripScale: [1, 1, 1, 1],
     travelScale: [1, 1, 1, 1], drag: [0, 0, 0, 0],
     wheelLost: [false, false, false, false],
+    tireFlat: [false, false, false, false],
     linkSteer: 0, linkYaw: 0,
     popBurst: [0, 0, 0, 0],
     grind: 0, sputter: 0, backfire: 0,
@@ -5258,6 +5259,18 @@ export function createTruck(
 
     for (let i = 0; i < 4; i++) {
       wheelWorlds[i].copy(wheelGroups[i].position).applyQuaternion(root.quaternion).add(root.position);
+    }
+    // A popped tyre keeps its full carcass. Fold only the rubber that is currently
+    // under the hub, in world space, so the spin does not turn the flat into an oval.
+    for (let i = 0; i < 4; i++) {
+      if (damage.tireFlat[i] && !flatFold[i]) armFlatFold(i);
+      const fold = flatFold[i];
+      if (!fold) continue;
+      fold.uFlat.value = damage.tireFlat[i] ? 1 : 0;
+      if (!damage.tireFlat[i]) continue;
+      fold.uHub.value.copy(wheelWorlds[i]);
+      const rollR = baseRadius[i] * Math.max(0.2, damage.radiusScale[i]);
+      fold.uGround.value = wheelWorlds[i].y - rollR;
     }
 
     // ---- THE TYRE'S ANGLE FOLLOWS THE AXLE HOUSING'S ANGLE --------------------------------
@@ -6524,6 +6537,44 @@ export function createTruck(
   // The wheel is scaled by tireRadius(psi) / TRUCK.wheelRadius (exactly 1.0 at the stock 8 psi),
   // so the visible diameter keeps matching the radius Jolt rolls on when tire pressure is tuned.
   const wheelModels: THREE.Object3D[] = [];
+  /** Per-wheel fold uniforms. Null until that tyre pops and the carcass mesh is armed. */
+  const flatFold: ({ uFlat: { value: number }; uHub: { value: THREE.Vector3 }; uGround: { value: number } } | null)[] = [null, null, null, null];
+  const armFlatFold = (i: number): void => {
+    const root = wheelModels[i];
+    const tireRoot = root?.children[0];
+    if (!tireRoot || flatFold[i]) return;
+    const u = { uFlat: { value: 1 }, uHub: { value: new THREE.Vector3() }, uGround: { value: 0 } };
+    tireRoot.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const src = mesh.material as THREE.MeshStandardMaterial;
+      if (!src || Array.isArray(src) || !src.isMaterial) return;
+      const mat = src.clone();
+      mat.customProgramCacheKey = () => 'mj-flat-tire';
+      mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uFlat = u.uFlat;
+        shader.uniforms.uHub = u.uHub;
+        shader.uniforms.uGround = u.uGround;
+        shader.vertexShader =
+          'uniform float uFlat;\nuniform vec3 uHub;\nuniform float uGround;\n' +
+          shader.vertexShader.replace(
+          '#include <project_vertex>',
+          `vec4 mjWp = modelMatrix * vec4(transformed, 1.0);
+           float mjUnder = (uGround + 0.02) - mjWp.y;
+           if (uFlat > 0.5 && mjUnder > 0.0) {
+             vec3 mjDw = vec3(0.0, mjUnder, 0.0);
+             vec2 mjAway = mjWp.xz - uHub.xz;
+             float mjAl = length(mjAway);
+             if (mjAl > 0.02) mjDw.xz += (mjAway / mjAl) * mjUnder * 0.85;
+             transformed += vec3(dot(modelMatrix[0].xyz, mjDw), dot(modelMatrix[1].xyz, mjDw), dot(modelMatrix[2].xyz, mjDw));
+           }
+           #include <project_vertex>`,
+        );
+      };
+      mesh.material = mat;
+    });
+    flatFold[i] = u;
+  };
   const wheelVisualScale = (i: number): number => {
     const front = i === WHEEL_FL || i === WHEEL_FR;
     const psi = front ? tuning.tirePressureFront : tuning.tirePressureRear;
@@ -6532,7 +6583,7 @@ export function createTruck(
     // on, so the wheel guard's tyre profile matches the hub and does not lift the whole truck.
     // A wheel that has come OFF stays full size: it is thrown outboard, and that pose is what
     // keeps the guard from reading a shrunken tyre under the dirt.
-    if (!damage.wheelLost[i]) {
+    if (!damage.wheelLost[i] && !damage.tireFlat[i]) {
       const rs = damage.radiusScale[i];
       if (rs > 0 && rs < 0.999) s *= rs;
     }
