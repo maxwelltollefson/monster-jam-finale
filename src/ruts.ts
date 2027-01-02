@@ -96,7 +96,7 @@ const RUT_DEPTH = 0.26;
  */
 const BURNOUT_OPEN = 0.24;
 /** `inc` of a rolling pass. Above this the tyre is scrubbing, and the trench opens toward BURNOUT_OPEN. */
-const ROLL_PASS = 0.030;
+const ROLL_PASS = 0.050;
 /**
  * Deepest rut the COLLIDER gets, metres. The drawn furrow can be 26 cm; the physical one stops at
  * 22 cm because a height field sampled every 0.5 m turns anything deeper into a wall the tyre has
@@ -614,8 +614,10 @@ export function buildDirt(
     // hard^2: a light scrub stays a furrow; a burnout (inc ~2–3× a roll) opens the slab.
     const hard = inc <= ROLL_PASS ? 0 : Math.min(1, (inc - ROLL_PASS) / 0.055);
     const openM = inc + hard * hard * (BURNOUT_OPEN - inc);
+    // A cruise stays a tyre-width furrow. Only a real scrub opens the full channel.
+    const shapeR = R * (0.48 + 0.52 * hard);
     const ref = disc ? 0 : depthNear(ax, az);
-    const outer = R * 3.85 + 0.05;
+    const outer = shapeR * 3.85 + 0.05;
     const pad = outer + (disc ? 0 : TRENCH_NOSE);
     const minX = Math.min(ax, bx) - pad, maxX = Math.max(ax, bx) + pad;
     const minZ = Math.min(az, bz) - pad, maxZ = Math.max(az, bz) + pad;
@@ -660,13 +662,13 @@ export function buildDirt(
         }
         if (v > outer) continue;
         const k = row + i;
-        const dig = trenchDig(v, R);
+        const dig = trenchDig(v, shapeR);
         if (dig > 0.02) {
           const before = delta[k];
           digAt(k, dig, true);
           if (delta[k] !== before) mark(i, j);
         } else {
-          const berm = trenchBerm(v, R);
+          const berm = trenchBerm(v, shapeR);
           if (berm > 0.02 && delta[k] > -0.02) {
             // The lip piles with the hole, not with the 2 cm cruise increment, so a burnout
             // throws a spoil ridge on the first pass.
@@ -696,7 +698,7 @@ export function buildDirt(
         if (v > outer) continue;
         const k = row + i;
         const f = 0.72 * (1 - smooth(along / TRENCH_NOSE));
-        const dig = trenchDig(v, R);
+        const dig = trenchDig(v, shapeR);
         if (dig > 0.02) {
           const target = -Math.min(RUT_DEPTH, endFloor * dig * f);
           if (target < delta[k] - 1e-7) {
@@ -705,7 +707,7 @@ export function buildDirt(
             mark(i, j);
           }
         } else {
-          const berm = trenchBerm(v, R);
+          const berm = trenchBerm(v, shapeR);
           if (berm > 0.02 && delta[k] > -0.02) {
             const target = Math.min(BERM_CEIL, endFloor * 0.62 * berm * f);
             if (target > delta[k] + 1e-7) {

@@ -253,6 +253,10 @@ interface PaintSheet {
   posAttr: THREE.BufferAttribute;
   colAttr: THREE.BufferAttribute;
   alpha0: Float32Array;
+  /** 0..1, how much a tyre has already rubbed this vertex out. Stays after the truck leaves. */
+  wear: Float32Array;
+  /** 1 once the vertex has been kicked sideways so a scuffed line looks broken, not just faint. */
+  torn: Uint8Array;
   ox: number;
   oz: number;
   cols: number;
@@ -282,6 +286,8 @@ function indexPaintSheet(geo: THREE.BufferGeometry, lift: number): void {
   const col = colAttr.array as Float32Array;
   const n = posAttr.count;
   const alpha0 = new Float32Array(n);
+  const wear = new Float32Array(n);
+  const torn = new Uint8Array(n);
   let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
   for (let i = 0; i < n; i++) {
     alpha0[i] = col[i * 4 + 3];
@@ -309,7 +315,7 @@ function indexPaintSheet(geo: THREE.BufferGeometry, lift: number): void {
     head[c] = i;
   }
   paintSheets.push({
-    pos, col, posAttr, colAttr, alpha0, ox, oz, cols, rows, cell, head, next, lift,
+    pos, col, posAttr, colAttr, alpha0, wear, torn, ox, oz, cols, rows, cell, head, next, lift,
   });
 }
 
@@ -361,7 +367,19 @@ export function followPaintHeight(
           if (x < x0 || x > x1 || z < z0 || z > z1) continue;
           const sm = sample(x, z);
           const y = sm.y + sh.lift;
-          const a = sh.alpha0[v] * (1 - paintFade(sm.dig));
+          let w = sh.wear[v];
+          // Any real tyre mark rubs the chalk. A cruise scuffs it. A deep rut takes it out.
+          if (sm.dig > 0.008) {
+            const hit = Math.min(0.78, 0.36 + sm.dig * 3.0);
+            if (hit > w) w = hit;
+            sh.wear[v] = w;
+          }
+          if (w >= 0.22 && sh.torn[v] === 0) {
+            sh.torn[v] = 1;
+            pos[v * 3] += (((v * 17) % 9) - 4) * 0.016;
+            pos[v * 3 + 2] += (((v * 13) % 9) - 4) * 0.016;
+          }
+          const a = sh.alpha0[v] * (1 - Math.max(paintFade(sm.dig), w));
           const ySame = Math.abs(pos[v * 3 + 1] - y) < 0.004;
           const aSame = Math.abs(col[v * 4 + 3] - a) < 0.015;
           if (ySame && aSame) continue;

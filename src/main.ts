@@ -304,7 +304,7 @@ const WHEEL_LOAD_INV = 1 / WHEEL_LOAD_REF;
  * A rolling tyre leaves ~2 cm on its first pass at DIG_ROLL_M 0.05; a spinning one scrubs 5x the
  * metres at twice the rate, which is what carves a burnout hole.
  */
-const DIG_ROLL_M = 0.05;
+const DIG_ROLL_M = 0.030;
 const DIG_SLIP_M = 0.10;
 /** Metres a hard-stop touch digs before the impulse scaling, and what a full bottom-out adds. */
 const DIG_STOP_BASE = 0.012;
