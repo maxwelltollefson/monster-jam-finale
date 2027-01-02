@@ -4529,7 +4529,7 @@ export function createTruck(
   function applySpinPivot(): void {
     const steer = truck.lastInput.right;
     const pedal = truck.lastInput.forward;
-    if (!(Math.abs(steer) > 0.92 && pedal > 0.82)) return;
+    if (!(Math.abs(steer) > 0.85 && pedal > 0.40)) return;
     let n = 0;
     for (let i = 0; i < 4; i++) if (constraint.GetWheel(i).HasContact()) n++;
     if (n < 2) return;
@@ -4545,7 +4545,9 @@ export function createTruck(
     const vx = lv.GetX(), vz = lv.GetZ();
     const v = Math.hypot(vx, vz);
     if (typeof body.AddForce !== 'function') return;
-    const pedalBlend = smoothBlend(pedal, SPIN_PIVOT_PEDAL_HOLD, SPIN_PIVOT_PEDAL_PIN);
+    const pedalAmt = smoothBlend(pedal, 0.40, 1.0);
+    const steerAmt = smoothBlend(Math.abs(steer), 0.85, 1.0);
+    const pedalBlend = pedalAmt;
     const hold = 1 - pedalBlend * (1 - SPIN_PIVOT_PIN_DRAG);
     const release = 1 - smoothBlend(v, SPIN_PIVOT_RELEASE_LO, SPIN_PIVOT_RELEASE_HI);
     const dragScale = hold * release;
@@ -4553,7 +4555,7 @@ export function createTruck(
     // is up, nothing pulls it back — there is no yaw-rate cap and no 6 mph wall.
     if (v > SPIN_PIVOT_V && v < 8 && dragScale > 0.02) {
       const excess = v - SPIN_PIVOT_V;
-      let f = excess * SPIN_PIVOT_DRAG_K * dragScale;
+      let f = excess * SPIN_PIVOT_DRAG_K * dragScale * pedalAmt * steerAmt;
       const cap = SPIN_PIVOT_DRAG_MAX * dragScale;
       if (f > cap) f = cap;
       const inv = 1 / v;
@@ -4576,11 +4578,20 @@ export function createTruck(
     const pitch = Math.asin(Math.max(-1, Math.min(1, fy)));
     const roll = Math.acos(Math.max(-1, Math.min(1, uy / Math.max(0.25, Math.cos(pitch)))));
     if (roll < SPIN_PIVOT_ROLL_OFF && typeof body.AddTorque === 'function') {
-      const short = dir * 12 - yawRate;
-      if (short * dir > 0.05) {
-        let tq = short * SPIN_PIVOT_YAW_K;
-        if (tq > SPIN_PIVOT_YAW_MAX) tq = SPIN_PIVOT_YAW_MAX;
-        else if (tq < -SPIN_PIVOT_YAW_MAX) tq = -SPIN_PIVOT_YAW_MAX;
+      // Only a little ahead of the spin already happening. From a stop that
+      // lead is a nudge; it grows as the truck is rotating and as the pedal
+      // goes down. It never closes the whole gap to the ceiling in one step.
+      const spin = Math.max(0, yawRate * dir);
+      const lead = (0.22 + 1.05 * pedalAmt) * (0.12 + 0.88 * Math.min(1, spin / 4));
+      const aimCap = 1.6 + 8.5 * pedalAmt;
+      const wanted = Math.min(aimCap, spin + lead);
+      const short = dir * wanted - yawRate;
+      if (short * dir > 0.04) {
+        const gain = (9000 + 28000 * pedalAmt) * steerAmt;
+        let tq = short * gain;
+        const cap = (14000 + 70000 * pedalAmt) * steerAmt;
+        if (tq > cap) tq = cap;
+        else if (tq < -cap) tq = -cap;
         yawStabVec.Set(ux * tq, uy * tq, uz * tq);
         body.AddTorque(yawStabVec);
       }
