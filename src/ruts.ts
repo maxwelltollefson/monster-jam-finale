@@ -110,6 +110,27 @@ const PHYS_DEPTH = 0.22;
 const PHYS_MAX_SAMPLES = 1024;
 /** Highest a berm can pile up above the base terrain (metres). Tall enough that the lip reads. */
 const BERM_CEIL = 0.13;
+/**
+ * Visual subdivision of each terrain cell. 2 turns Allegiant's 0.5 m samples into
+ * 0.25 m (4× the triangles) on the SAME mesh — one draw call, not a second grid.
+ * The height-field collider stays coarse: trackTerrain owns that shape, and a
+ * fine SetHeights is a different cost.
+ *
+ * How the tyre stays on the dirt it sees:
+ *   - Every coarse sample is a drawn vertex at the collider's height. The base
+ *     height is the Jolt-diagonal barycentric of `grid.heights`, so undug dirt
+ *     (ramps included) is the collider surface, not a second interpolation.
+ *   - Between samples the drawn rut is the tyre cross-section (trenchDig /
+ *     trenchBerm) evaluated on the fine grid, then clamped to within VIS_BOW of
+ *     the collider triangle. A tyre on the height field cannot fall through a
+ *     drawn berm or float in a drawn trench by more than that (20 mm). The wheel
+ *     guard closes whatever penetration is left.
+ * VIS_SUB must stay 2 or 1. 2 makes the performance index stride land back on
+ * the coarse samples; 1 is the unsplit grid if 0.25 m misses the frame budget.
+ */
+const VIS_SUB = 2;
+/** Max metres the drawn surface may leave the collider triangle. */
+const VIS_BOW = 0.02;
 /** Rut depth at which the vertex tint is fully "wet, compacted" dirt. */
 const WET_AT = -0.06;
 /** Berm height at which the vertex tint is fully "dry, dusty" dirt. */
@@ -160,11 +181,13 @@ const trenchBerm = (v: number, R: number): number => {
 };
 
 /**
- * Builds the dirt floor from the real Allegiant terrain grid: one vertex per terrain sample
- * (161 x 261 = 42 021 verts, indexed, ~84k tris), heights straight out of `grid`, plus a deformable
- * rut layer (a delta array) that stamp() digs into and flush() pushes to the GPU.
- * `grid` is held by reference, so terrain.json can still be in flight: rebase() re-seats every
- * vertex (and re-drops the clods) once the real heights have been copied in.
+ * Builds the dirt floor from the real terrain grid. The collider and the rut
+ * accumulator stay one vertex per terrain sample; the DRAWN mesh subdivides each
+ * cell by VIS_SUB (Allegiant: 161×261 → 321×521, ~83k tris → ~333k) so a dug
+ * trench and its berm follow the tyre cross-section instead of a 0.5 m staircase.
+ * Still one indexed mesh, one draw call. `grid` is held by reference, so
+ * terrain.json can still be in flight: rebase() re-seats every vertex (and
+ * re-drops the clods) once the real heights have been copied in.
  */
 export function buildDirt(
   scene: THREE.Scene, mats: Materials, grid: TerrainGrid,
@@ -176,20 +199,29 @@ export function buildDirt(
   const ox = grid.originX, oz = grid.originZ;
   const count = cols * rows;
 
-  /** rut delta on top of the base terrain (negative = dug, positive = berm). */
-  const delta = new Float32Array(count);
-  const pos = new Float32Array(count * 3);
-  const uv = new Float32Array(count * 2);
-  const col = new Float32Array(count * 3);
-  const nrm = new Float32Array(count * 3);
+  // Drawn mesh. vSub 2 → one vertex per half-cell. Physics never reads these.
+  const vSub = VIS_SUB;
+  const vNX = NX * vSub, vNZ = NZ * vSub;
+  const vCols = vNX + 1, vRows = vNZ + 1;
+  const vCount = vCols * vRows;
+  const vCellX = cellX / vSub, vCellZ = cellZ / vSub;
 
-  for (let j = 0; j < rows; j++) {
-    for (let i = 0; i < cols; i++) {
-      const k = j * cols + i;
-      const x = ox + i * cellX;
-      const z = oz + j * cellZ;
+  /** rut delta on top of the base terrain (negative = dug, positive = berm). Coarse = collider. */
+  const delta = new Float32Array(count);
+  /** Visual rut. Coincident with `delta` on coarse samples; the cross-section in between. */
+  const fineDelta = new Float32Array(vCount);
+  const pos = new Float32Array(vCount * 3);
+  const uv = new Float32Array(vCount * 2);
+  const col = new Float32Array(vCount * 3);
+  const nrm = new Float32Array(vCount * 3);
+
+  for (let j = 0; j < vRows; j++) {
+    const z = oz + j * vCellZ;
+    for (let i = 0; i < vCols; i++) {
+      const k = j * vCols + i;
+      const x = ox + i * vCellX;
       pos[k * 3 + 0] = x;
-      pos[k * 3 + 1] = grid.heights[k];
+      pos[k * 3 + 1] = 0;
       pos[k * 3 + 2] = z;
       // UVs in world metres / TILE_M: one texture tile every TILE_M, so the 1k dirt maps stay
       // crisp instead of collapsing into moire across the whole floor.
@@ -204,13 +236,16 @@ export function buildDirt(
   let spawnClearX = opts.spawnX ?? 0;
   let spawnClearZ = opts.spawnZ ?? -12;
 
-  const idx = new Uint32Array(NX * NZ * 6);
+  // Jolt's diagonal (a–e), not b–c. alignDirtMeshToHeightField looks for b–c and
+  // rewrites it; writing a–e here means the drawn quads already ARE the collider
+  // triangles, including after a stride-2 LOD rebuild.
+  const idx = new Uint32Array(vNX * vNZ * 6);
   let t = 0;
-  for (let j = 0; j < NZ; j++) {
-    for (let i = 0; i < NX; i++) {
-      const a = j * cols + i, b = a + 1, c = a + cols, e = c + 1;
-      idx[t++] = a; idx[t++] = c; idx[t++] = b;   // wound so the face normal points up
-      idx[t++] = b; idx[t++] = c; idx[t++] = e;
+  for (let j = 0; j < vNZ; j++) {
+    for (let i = 0; i < vNX; i++) {
+      const a = j * vCols + i, b = a + 1, c = a + vCols, e = c + 1;
+      idx[t++] = a; idx[t++] = c; idx[t++] = e;
+      idx[t++] = a; idx[t++] = e; idx[t++] = b;
     }
   }
 
@@ -227,8 +262,8 @@ export function buildDirt(
   nrmAttr.setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute('normal', nrmAttr);
   // Metres of rut (negative = dug). The dirt shader reads it to darken the centre and to stop
-  // the flat normal map from erasing the lip. Same values as `delta`; not a second height.
-  const deltA = new Float32Array(count);
+  // the flat normal map from erasing the lip. The drawn value, after the VIS_BOW clamp.
+  const deltA = new Float32Array(vCount);
   const delAttr = new THREE.BufferAttribute(deltA, 1);
   delAttr.setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute('aDelta', delAttr);
@@ -236,34 +271,39 @@ export function buildDirt(
 
   const mesh = new THREE.Mesh(geo, makeDirtMaterial(mats));
   mesh.name = 'terrain';
-  mesh.receiveShadow = true;      // receive only: 84k tris in the shadow pass is not free
+  mesh.receiveShadow = true;      // receive only: the dirt is not a shadow caster
   mesh.castShadow = false;
   mesh.frustumCulled = false;
   scene.add(mesh);
 
-  // ---- normals straight from the height grid ----------------------------------------
-  // Analytic central differences instead of geo.computeVertexNormals(): a rut flush then only
-  // re-shades the dirty rect instead of re-averaging 84k faces every frame.
-  const surf = (k: number): number => grid.heights[k] + delta[k];
-  const writeNormals = (i0: number, i1: number, j0: number, j1: number): void => {
-    for (let j = j0; j <= j1; j++) {
-      const ja = j > 0 ? j - 1 : 0, jb = j < NZ ? j + 1 : NZ;
-      for (let i = i0; i <= i1; i++) {
-        const ia = i > 0 ? i - 1 : 0, ib = i < NX ? i + 1 : NX;
-        const dx = (surf(j * cols + ib) - surf(j * cols + ia)) / ((ib - ia) * cellX);
-        const dz = (surf(jb * cols + i) - surf(ja * cols + i)) / ((jb - ja) * cellZ);
-        const inv = 1 / Math.sqrt(dx * dx + 1 + dz * dz);
-        const k = (j * cols + i) * 3;
-        nrm[k] = -dx * inv;
-        nrm[k + 1] = inv;
-        nrm[k + 2] = -dz * inv;
-      }
-    }
+  // Collider height of one sample, clamped into the grid.
+  const sampleIJ = (arr: ArrayLike<number>, i: number, j: number): number => {
+    if (i < 0) i = 0; else if (i > NX) i = NX;
+    if (j < 0) j = 0; else if (j > NZ) j = NZ;
+    return arr[j * cols + i];
+  };
+  /**
+   * Height on the collider's triangle. `fx`/`fz` are in coarse cells.
+   * Diagonal is a–e (tx ? tz), the split Jolt's height field uses.
+   */
+  const bary = (arr: ArrayLike<number>, fx: number, fz: number): number => {
+    let i: number, j: number, tx: number, tz: number;
+    if (fx <= 0) { i = 0; tx = 0; }
+    else if (fx >= NX) { i = NX - 1; tx = 1; }
+    else { i = fx | 0; tx = fx - i; }
+    if (fz <= 0) { j = 0; tz = 0; }
+    else if (fz >= NZ) { j = NZ - 1; tz = 1; }
+    else { j = fz | 0; tz = fz - j; }
+    const a = sampleIJ(arr, i, j);
+    const b = sampleIJ(arr, i + 1, j);
+    const c = sampleIJ(arr, i, j + 1);
+    const e = sampleIJ(arr, i + 1, j + 1);
+    if (tx <= tz) return a * (1 - tz) + c * (tz - tx) + e * tx;
+    return a * (1 - tx) + b * (tx - tz) + e * tz;
   };
 
   /** Base dirt tint (low-frequency, breaks up the 4.5 m tiling) times the rut tint. */
-  const shade = (k: number): void => {
-    const d = delta[k];
+  const shadeAt = (k: number, fx: number, fz: number, d: number): void => {
     let r = 1, g = 1, b = 1;
     if (d < 0) {
       const s = smooth(Math.min(1, -d / -WET_AT));
@@ -276,12 +316,65 @@ export function buildDirt(
       g = 1 + (DRY[1] - 1) * s;
       b = 1 + (DRY[2] - 1) * s;
     }
-    const i = k % cols, j = (k / cols) | 0;
-    // Warm soil, not a gray multiply. The rut's dark centre / pale lip is the shader.
-    const n = 0.74 + 0.18 * Math.sin(i * 0.07) * Math.cos(j * 0.055) + 0.08 * Math.sin((i + j) * 0.021);
+    // Same noise the coarse grid used, sampled in coarse-cell coordinates so a
+    // midpoint continues the pattern instead of doubling its frequency.
+    const n = 0.74 + 0.18 * Math.sin(fx * 0.07) * Math.cos(fz * 0.055) + 0.08 * Math.sin((fx + fz) * 0.021);
     col[k * 3 + 0] = r * n * 1.14;
     col[k * 3 + 1] = g * n * 0.80;
     col[k * 3 + 2] = b * n * 0.56;
+  };
+
+  /**
+   * Write drawn positions for a visual rect. Coarse samples (bow 0) sit on the
+   * collider; interior vertices keep the fine cross-section, clamped to VIS_BOW.
+   */
+  const seatVisual = (i0: number, i1: number, j0: number, j1: number): void => {
+    const ia = i0 < 0 ? 0 : i0;
+    const ib = i1 > vNX ? vNX : i1;
+    const ja = j0 < 0 ? 0 : j0;
+    const jb = j1 > vNZ ? vNZ : j1;
+    for (let j = ja; j <= jb; j++) {
+      const fz = j / vSub;
+      const row = j * vCols;
+      for (let i = ia; i <= ib; i++) {
+        const fx = i / vSub;
+        const base = bary(grid.heights, fx, fz);
+        const lin = bary(delta, fx, fz);
+        let d = fineDelta[row + i];
+        const bow = d - lin;
+        if (bow > VIS_BOW) d = lin + VIS_BOW;
+        else if (bow < -VIS_BOW) d = lin - VIS_BOW;
+        const k = row + i;
+        pos[k * 3 + 1] = base + d;
+        deltA[k] = d;
+        shadeAt(k, fx, fz, d);
+      }
+    }
+  };
+
+  // Analytic central differences on the DRAWN grid, dirty rect only.
+  const writeNormals = (i0: number, i1: number, j0: number, j1: number): void => {
+    const ia0 = i0 < 0 ? 0 : i0;
+    const ib0 = i1 > vNX ? vNX : i1;
+    const ja0 = j0 < 0 ? 0 : j0;
+    const jb0 = j1 > vNZ ? vNZ : j1;
+    for (let j = ja0; j <= jb0; j++) {
+      const ja = j > 0 ? j - 1 : 0, jb = j < vNZ ? j + 1 : vNZ;
+      for (let i = ia0; i <= ib0; i++) {
+        const ia = i > 0 ? i - 1 : 0, ib = i < vNX ? i + 1 : vNX;
+        const yR = pos[(j * vCols + ib) * 3 + 1];
+        const yL = pos[(j * vCols + ia) * 3 + 1];
+        const yU = pos[(jb * vCols + i) * 3 + 1];
+        const yD = pos[(ja * vCols + i) * 3 + 1];
+        const dx = (yR - yL) / ((ib - ia) * vCellX);
+        const dz = (yU - yD) / ((jb - ja) * vCellZ);
+        const inv = 1 / Math.sqrt(dx * dx + 1 + dz * dz);
+        const k = (j * vCols + i) * 3;
+        nrm[k] = -dx * inv;
+        nrm[k + 1] = inv;
+        nrm[k + 2] = -dz * inv;
+      }
+    }
   };
 
   // ---- instanced dirt clods: cheap silhouette break-up across the floor --------
@@ -557,8 +650,8 @@ export function buildDirt(
   };
 
   // ---- initial build -----------------------------------------------------------
-  for (let k = 0; k < count; k++) shade(k);
-  writeNormals(0, NX, 0, NZ);
+  seatVisual(0, vNX, 0, vNZ);
+  writeNormals(0, vNX, 0, vNZ);
   seatClods();
 
   let dirty = false;
@@ -685,7 +778,101 @@ export function buildDirt(
         }
       }
     }
-    if (disc) return;
+    // Visual samples of the same cross-section. Coarse vertices are skipped here
+    // and copied from `delta` afterwards, so a collider sample and the drawn
+    // vertex on it are the same height. vSub 1 has no interior, so this is a no-op.
+    const markFine = (vi: number, vj: number): void => {
+      const ci = Math.floor(vi / vSub);
+      const cj = Math.floor(vj / vSub);
+      const c1 = ci + 1 > NX ? NX : ci + 1;
+      const r1 = cj + 1 > NZ ? NZ : cj + 1;
+      mark(ci < 0 ? 0 : ci, cj < 0 ? 0 : cj);
+      mark(c1 < 0 ? 0 : c1, r1 < 0 ? 0 : r1);
+    };
+    const writeFine = (nose: boolean): void => {
+      if (vSub < 2) return;
+      const fi0 = Math.max(0, Math.floor((minX - ox) / vCellX));
+      const fi1 = Math.min(vNX, Math.ceil((maxX - ox) / vCellX));
+      const fj0 = Math.max(0, Math.floor((minZ - oz) / vCellZ));
+      const fj1 = Math.min(vNZ, Math.ceil((maxZ - oz) / vCellZ));
+      for (let j = fj0; j <= fj1; j++) {
+        const wz = oz + j * vCellZ;
+        const row = j * vCols;
+        for (let i = fi0; i <= fi1; i++) {
+          if ((i % vSub) === 0 && (j % vSub) === 0) continue;
+          const wx = ox + i * vCellX;
+          let v = 0;
+          let along = 0;
+          if (disc) {
+            if (nose) continue;
+            const dx = wx - ax, dz = wz - az;
+            v = Math.sqrt(dx * dx + dz * dz);
+          } else {
+            const tt = ((wx - ax) * abx + (wz - az) * abz) / L2;
+            if (!nose) {
+              if (tt < open0 || tt > 1) continue;
+              const cx = ax + abx * tt, cz = az + abz * tt;
+              const dx = wx - cx, dz = wz - cz;
+              v = Math.sqrt(dx * dx + dz * dz);
+            } else {
+              if (tt <= 1) continue;
+              along = (tt - 1) * L;
+              if (along > TRENCH_NOSE) continue;
+              const dx = wx - bx, dz = wz - bz;
+              v = Math.sqrt(dx * dx + dz * dz);
+            }
+          }
+          if (v > outer) continue;
+          const k = row + i;
+          const dig = trenchDig(v, shapeR);
+          if (dig > 0.02) {
+            let d: number;
+            if (!nose) {
+              const have = -fineDelta[k];
+              const dug = have > 0 ? have : 0;
+              const add = inc * dig;
+              const open = openM * dig;
+              const fresh = dug < add * 0.92;
+              d = -Math.min(RUT_DEPTH, Math.max(fresh ? add : dug + add, open));
+            } else {
+              const f = 0.72 * (1 - smooth(along / TRENCH_NOSE));
+              d = -Math.min(RUT_DEPTH, endFloor * dig * f);
+            }
+            if (d < fineDelta[k] - 1e-7) {
+              fineDelta[k] = d;
+              dirty = true;
+              markFine(i, j);
+            }
+          } else {
+            const berm = trenchBerm(v, shapeR);
+            if (berm > 0.02 && fineDelta[k] > -0.02) {
+              let d: number;
+              if (!nose) {
+                const pile = Math.min(BERM_CEIL, Math.max(inc, openM) * 0.62 * berm);
+                d = fineDelta[k] < pile * 0.92 ? Math.max(fineDelta[k], pile) : Math.min(BERM_CEIL, fineDelta[k] + pile);
+              } else {
+                const f = 0.72 * (1 - smooth(along / TRENCH_NOSE));
+                d = Math.min(BERM_CEIL, endFloor * 0.62 * berm * f);
+              }
+              if (d > fineDelta[k] + 1e-7) {
+                fineDelta[k] = d;
+                dirty = true;
+                markFine(i, j);
+              }
+            }
+          }
+        }
+      }
+    };
+    const copyCoarseOntoFine = (): void => {
+      for (let j = j0; j <= j1; j++) {
+        const vr = j * vSub * vCols;
+        const row = j * cols;
+        for (let i = i0; i <= i1; i++) fineDelta[vr + i * vSub] = delta[row + i];
+      }
+    };
+    writeFine(false);
+    if (disc) { copyCoarseOntoFine(); return; }
     for (let j = j0; j <= j1; j++) {
       const wz = oz + j * cellZ;
       const row = j * cols;
@@ -721,6 +908,8 @@ export function buildDirt(
         }
       }
     }
+    writeFine(true);
+    copyCoarseOntoFine();
   };
 
   const stamp: Dirt['stamp'] = (x, z, amount, radius) => {
@@ -751,84 +940,81 @@ export function buildDirt(
   };
 
   /**
-   * Upload only the rows that changed.
+   * Upload only the visual rows that changed.
    *
-   * `attr.needsUpdate = true` re-sends the WHOLE buffer: 42,021 vertices x 3 floats x 3 attributes
-   * = 1.5 MB through bufferSubData for a rut a couple of cells wide (docs/PERF.md P0 #2). The
-   * dirty rect spans rows minJ..maxJ and every row of the grid is contiguous, so the changed
-   * vertices are one contiguous slice of the array: [minJ * cols, (maxJ+1) * cols). One
-   * addUpdateRange() per attribute narrows the upload to those rows — typically a few hundred
-   * floats instead of 126 k. three clears the ranges once it has uploaded them.
+   * `attr.needsUpdate = true` re-sends the WHOLE buffer. The dirty rect is a
+   * run of visual rows, contiguous in the array, so one addUpdateRange per
+   * attribute uploads that slice. `j0`/`j1` are visual row indices. The count
+   * is in floats (three's 5-arg bufferSubData), hence the ×3 on vec3 attrs.
    */
   const uploadRows = (attr: THREE.BufferAttribute, j0: number, j1: number): void => {
     const from = Math.max(0, j0);
-    const to = Math.min(NZ, j1);
+    const to = Math.min(vNZ, j1);
     if (to < from) return;
-    const start = from * cols * 3;
-    const count = (to - from + 1) * cols * 3;
-    attr.addUpdateRange(start, count);
+    const start = from * vCols * 3;
+    const n = (to - from + 1) * vCols * 3;
+    attr.addUpdateRange(start, n);
     attr.needsUpdate = true;
   };
 
   /**
-   * Height of the drawn triangle at (x, z), same diagonal as the mesh index buffer
-   * (a-c-b / b-c-e), plus how deep that point sits below the base. Paint ribbons
-   * re-seat from this so a quad cannot lid the trench.
+   * Height of the drawn triangle at (x, z), Jolt diagonal (a–e) on the visual
+   * grid, plus how deep that point sits below the base. Paint ribbons re-seat
+   * from this so a quad cannot lid the trench.
    */
   const paintSample = (x: number, z: number): { y: number; dig: number } => {
-    const fx = (x - ox) / cellX;
-    const fz = (z - oz) / cellZ;
-    if (!(fx >= 0 && fz >= 0 && fx <= NX && fz <= NZ)) return { y: 0, dig: 0 };
-    const i = Math.min(NX - 1, fx | 0);
-    const j = Math.min(NZ - 1, fz | 0);
+    const fx = (x - ox) / vCellX;
+    const fz = (z - oz) / vCellZ;
+    if (!(fx >= 0 && fz >= 0 && fx <= vNX && fz <= vNZ)) return { y: 0, dig: 0 };
+    const i = Math.min(vNX - 1, fx | 0);
+    const j = Math.min(vNZ - 1, fz | 0);
     const tx = fx - i;
     const tz = fz - j;
-    const a = j * cols + i;
+    const a = j * vCols + i;
     const b = a + 1;
-    const c = a + cols;
+    const c = a + vCols;
     const e = c + 1;
-    const lower = tx + tz <= 1;
-    const wA = lower ? 1 - tx - tz : 0;
-    const wB = lower ? tx : 1 - tz;
-    const wC = lower ? tz : 1 - tx;
-    const wE = lower ? 0 : tx + tz - 1;
-    const bary = (arr: ArrayLike<number>): number =>
-      arr[a] * wA + arr[b] * wB + arr[c] * wC + arr[e] * wE;
-    const d = bary(delta);
-    return { y: bary(grid.heights) + d, dig: d < 0 ? -d : 0 };
+    const py = (k: number): number => pos[k * 3 + 1];
+    let y: number, d: number;
+    if (tx <= tz) {
+      const wE = tx, wC = tz - tx, wA = 1 - tz;
+      y = py(a) * wA + py(c) * wC + py(e) * wE;
+      d = deltA[a] * wA + deltA[c] * wC + deltA[e] * wE;
+    } else {
+      const wE = tz, wB = tx - tz, wA = 1 - tx;
+      y = py(a) * wA + py(b) * wB + py(e) * wE;
+      d = deltA[a] * wA + deltA[b] * wB + deltA[e] * wE;
+    }
+    return { y, dig: d < 0 ? -d : 0 };
   };
 
   const flush: Dirt['flush'] = () => {
     stepRoost();
     if (!dirty) return;
     const j0 = minJ, j1 = maxJ, i0 = minI, i1 = maxI;
-    for (let j = j0; j <= j1; j++) {
-      for (let i = i0; i <= i1; i++) {
-        const k = j * cols + i;
-        pos[k * 3 + 1] = grid.heights[k] + delta[k];
-        deltA[k] = delta[k];
-        shade(k);
-      }
-    }
-    // normals one cell wider than the vertices that moved, so the rut edge slopes correctly
-    const n0 = Math.max(0, j0 - 1), n1 = Math.min(NZ, j1 + 1);
-    writeNormals(Math.max(0, i0 - 1), Math.min(NX, i1 + 1), n0, n1);
-    uploadRows(posAttr, j0, j1);
-    uploadRows(colAttr, j0, j1);
+    // One coarse cell of padding: the fine cross-section and its normals reach
+    // the neighbouring cell, and paint has to drop onto that too.
+    const ci0 = Math.max(0, i0 - 1), ci1 = Math.min(NX, i1 + 1);
+    const cj0 = Math.max(0, j0 - 1), cj1 = Math.min(NZ, j1 + 1);
+    const vi0 = ci0 * vSub, vi1 = ci1 * vSub;
+    const vj0 = cj0 * vSub, vj1 = cj1 * vSub;
+    seatVisual(vi0, vi1, vj0, vj1);
+    const n0 = vj0 - 1, n1 = vj1 + 1;
+    writeNormals(vi0 - 1, vi1 + 1, n0, n1);
+    uploadRows(posAttr, vj0, vj1);
+    uploadRows(colAttr, vj0, vj1);
     uploadRows(nrmAttr, n0, n1);
     {
-      const from = Math.max(0, j0);
-      const to = Math.min(NZ, j1);
+      const from = Math.max(0, vj0);
+      const to = Math.min(vNZ, vj1);
       if (to >= from) {
-        delAttr.addUpdateRange(from * cols, (to - from + 1) * cols);
+        delAttr.addUpdateRange(from * vCols, (to - from + 1) * vCols);
         delAttr.needsUpdate = true;
       }
     }
-    // Ribbons that cross this rect were draped on the undug field. Drop them onto the
-    // new triangles (and fade the ones in the floor) or they form a lid over the hole.
     followPaintHeight(
-      ox + i0 * cellX, ox + i1 * cellX,
-      oz + j0 * cellZ, oz + j1 * cellZ,
+      ox + ci0 * cellX, ox + ci1 * cellX,
+      oz + cj0 * cellZ, oz + cj1 * cellZ,
       paintSample,
     );
     dirty = false;
@@ -994,25 +1180,26 @@ export function buildDirt(
       if (fullIndex) geo.setIndex(fullIndex);
       return geo.index ? (geo.index as any).count : 0;
     }
-    // coarse column/row positions: every s-th vertex, always ending on the last one so the
-    // drawn surface still covers the whole grid to its edge
+    // Every s-th VISUAL vertex, always ending on the last one. Stride 2 with
+    // VIS_SUB 2 lands on the coarse samples, so the performance preset draws the
+    // collider surface (those vertices are unbowed) and drops the extra tris.
     const cs: number[] = [];
-    for (let i = 0; i <= NX; i += s) cs.push(i);
-    if (cs[cs.length - 1] !== NX) cs.push(NX);
+    for (let i = 0; i <= vNX; i += s) cs.push(i);
+    if (cs[cs.length - 1] !== vNX) cs.push(vNX);
     const rs: number[] = [];
-    for (let j = 0; j <= NZ; j += s) rs.push(j);
-    if (rs[rs.length - 1] !== NZ) rs.push(NZ);
+    for (let j = 0; j <= vNZ; j += s) rs.push(j);
+    if (rs[rs.length - 1] !== vNZ) rs.push(vNZ);
     const n = (cs.length - 1) * (rs.length - 1);
-    const out = new (count > 65535 ? Uint32Array : Uint16Array)(n * 6);
+    const out = new (vCount > 65535 ? Uint32Array : Uint16Array)(n * 6);
     let t = 0;
     for (let r = 0; r < rs.length - 1; r++) {
       const j0 = rs[r], j1 = rs[r + 1];
       for (let c = 0; c < cs.length - 1; c++) {
         const i0 = cs[c], i1 = cs[c + 1];
-        const a = j0 * cols + i0, b = j0 * cols + i1, cc = j1 * cols + i0, e = j1 * cols + i1;
-        // the same winding + diagonal as the full mesh (Jolt's height field diagonal)
-        out[t++] = a; out[t++] = cc; out[t++] = b;
-        out[t++] = b; out[t++] = cc; out[t++] = e;
+        const a = j0 * vCols + i0, b = j0 * vCols + i1, cc = j1 * vCols + i0, e = j1 * vCols + i1;
+        // Jolt diagonal a–e, same winding as the full mesh.
+        out[t++] = a; out[t++] = cc; out[t++] = e;
+        out[t++] = a; out[t++] = e; out[t++] = b;
       }
     }
     const attr = new THREE.BufferAttribute(out, 1);
@@ -1036,12 +1223,12 @@ export function buildDirt(
   };
 
   const rebase: Dirt['rebase'] = () => {
-    for (let k = 0; k < count; k++) pos[k * 3 + 1] = grid.heights[k] + delta[k];
-    writeNormals(0, NX, 0, NZ);
-    for (let k = 0; k < count; k++) shade(k);
+    seatVisual(0, vNX, 0, vNZ);
+    writeNormals(0, vNX, 0, vNZ);
     posAttr.needsUpdate = true;
     colAttr.needsUpdate = true;
     nrmAttr.needsUpdate = true;
+    delAttr.needsUpdate = true;
     seatClods();
     for (let h = 0; h < TRAIL_N; h++) trails[h].live = 0;
     dirty = false;
