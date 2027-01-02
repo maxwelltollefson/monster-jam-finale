@@ -1101,6 +1101,11 @@ export async function attachPbrMaps(
     // cannot knock their metalness down to 0.05.
     const ud: any = { ...(mat.userData ?? {}), mjPbr: true };
     if (isPaint && ormTex) ud.mjRoughBias = { mul: PBR_PAINT_ROUGH_MUL, add: PBR_PAINT_ROUGH_ADD };
+    // tuneHeroMaterials (heroModel) does metalness = min(m, 0.05) after the clone.
+    // That scales the ORM's metal channel to nothing, so the in-game body loses the
+    // variation the garage clone still has. Pin the factor at 1 on the phone only;
+    // desktop keeps the 0.05 clamp and its current un-blown grade.
+    if (isPaint && ormTex && tier === 'phone') ud.mjMetalFloor = 1;
     mat.userData = ud;
     applyRoleDefaults(mat, name);
     mat.needsUpdate = true;

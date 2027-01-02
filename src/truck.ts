@@ -1477,6 +1477,27 @@ const YAW_STAB_V1 = 12;          // m/s — full strength from here
 /** Lateral μ the tyres can hold at the stock setting: μ 0.90 on the loose dirt (see TYRE GRIP). */
 const YAW_STAB_MU = DIRT_MU_LAT;
 
+// ------------------------------------------------ a held donut stays a pivot ----
+//
+// A full-lock full-throttle spin in 1st does not lack rpm. Measured on the flat patch
+// (x -5, z -35, live press('w')+press('a'), 120 Hz): gear stays 1 and the crank sits
+// at 7000-7300, but the truck lunges. Yaw spikes (3.3 rad/s at 6 mph) and then dies
+// as speed runs out to 16-22 mph and body slip goes to ~90°. At 15 mph, 2 rad/s
+// already wants ~1.4 g and the tyres do not have it, so speed and yaw fall together.
+// The sustainable pocket is the tight one: ~6 mph, where 2 rad/s is inside the
+// lateral grip. A damper that only trimmed yaw above 2.6 was measured to make the
+// median worse — this one never removes yaw. It only bleeds the run-out and, once
+// the truck is back in that pocket, adds yaw it is short of.
+//
+// Straight line is untouched (|right| must be past 0.65). Airborne is untouched
+// (two wheels down). The tilt guard still owns a nose-up donut wheelie.
+const SPIN_PIVOT_V = 2.6;           // m/s (~5.8 mph) — above this the circle asks for more g than the tyres have at 2 rad/s
+const SPIN_PIVOT_DRAG_K = 160000;  // N per m/s over the cap (1st still pushes ~40-50 kN on the sliding tail)
+const SPIN_PIVOT_DRAG_MAX = 75000; // N — applied at the ground, so it does not leave a nose-up couple
+const SPIN_PIVOT_YAW = 2.40;       // rad/s the hold aims at, only while speed is in the pocket
+const SPIN_PIVOT_YAW_K = 24000;    // N·m per rad/s short of that aim
+const SPIN_PIVOT_YAW_MAX = 60000;  // N·m — the sliding tyres scrub ~30-60 kN·m; this only fills the shortfall
+
 // ------------------------------------------------------------- gas shocks ----
 //
 // The truck has NO COIL SPRINGS. Like a real monster truck it rides on EIGHT nitrogen-charged
@@ -4376,6 +4397,8 @@ export function createTruck(
 
   /** Reused Jolt Vec3 for the yaw-stability torque. */
   const yawStabVec = new Jolt.Vec3(0, 0, 0);
+  /** Ground point under the COM for the donut speed bleed (see applySpinPivot). */
+  const spinPivotPoint = new Jolt.RVec3(0, 0, 0);
   /**
    * Yaw stability (see the YAW_STAB block): when the truck yaws faster than the tyres could hold,
    * a torque about its own up axis takes the excess back out. Nothing is applied below 6 m/s, in
@@ -4423,6 +4446,59 @@ export function createTruck(
     const tq = -Math.max(-YAW_STAB_MAX, Math.min(YAW_STAB_MAX, err * YAW_STAB_K)) * blend;
     yawStabVec.Set(ux * tq, uy * tq, uz * tq);
     body.AddTorque(yawStabVec);
+  }
+
+  /**
+   * Held full-lock spin: keep the pivot inside the tyre envelope (see SPIN_PIVOT_*).
+   * Drag opposes horizontal velocity once the truck is faster than the pocket, and a
+   * yaw torque is added only when the spin is SHORT of SPIN_PIVOT_YAW. Nothing here
+   * runs with the wheel centred, in the air, or once the body is already going over.
+   */
+  function applySpinPivot(): void {
+    const steer = truck.lastInput.right;
+    const pedal = truck.lastInput.forward;
+    if (!(Math.abs(steer) > 0.65 && pedal > 0.55)) return;
+    let n = 0;
+    for (let i = 0; i < 4; i++) if (constraint.GetWheel(i).HasContact()) n++;
+    if (n < 2) return;
+    const bq = body.GetRotation();
+    const qx = bq.GetX(), qy = bq.GetY(), qz = bq.GetZ(), qw = bq.GetW();
+    const ux = 2 * (qx * qy + qw * qz);
+    const uy = 1 - 2 * (qx * qx + qz * qz);
+    const uz = 2 * (qy * qz - qw * qx);
+    if (!(uy > 0.72)) return;
+    const lv = body.GetLinearVelocity();
+    const vx = lv.GetX(), vz = lv.GetZ();
+    const v = Math.hypot(vx, vz);
+    if (!(v < 16) || typeof body.AddForce !== 'function') return;
+    if (v > SPIN_PIVOT_V) {
+      const excess = v - SPIN_PIVOT_V;
+      let f = excess * SPIN_PIVOT_DRAG_K;
+      if (f > SPIN_PIVOT_DRAG_MAX) f = SPIN_PIVOT_DRAG_MAX;
+      const inv = 1 / v;
+      yawStabVec.Set(-vx * inv * f, 0, -vz * inv * f);
+      // At the ground, not the COM: a rearward force at axle height cancels the drive
+      // force's nose-up couple instead of leaving the tilt guard to catch a wheelie.
+      const com = body.GetCenterOfMassPosition();
+      spinPivotPoint.Set(com.GetX(), com.GetY() - 1.15, com.GetZ());
+      body.AddForce(yawStabVec, spinPivotPoint);
+    }
+    // A (right < 0) measured as +yaw on the flat patch. Follow a spin that is
+    // already clearly the other way so a one-frame sign glitch cannot reverse it.
+    const prefer = -Math.sign(steer);
+    const av = body.GetAngularVelocity();
+    const yawRate = av.GetX() * ux + av.GetY() * uy + av.GetZ() * uz;
+    const dir = (Math.abs(yawRate) > 0.8 && Math.sign(yawRate) !== prefer) ? Math.sign(yawRate) : prefer;
+    if (v < SPIN_PIVOT_V + 2.0 && typeof body.AddTorque === 'function') {
+      const short = dir * SPIN_PIVOT_YAW - yawRate;
+      if (short * dir > 0.12) {
+        let tq = short * SPIN_PIVOT_YAW_K;
+        if (tq > SPIN_PIVOT_YAW_MAX) tq = SPIN_PIVOT_YAW_MAX;
+        else if (tq < -SPIN_PIVOT_YAW_MAX) tq = -SPIN_PIVOT_YAW_MAX;
+        yawStabVec.Set(ux * tq, uy * tq, uz * tq);
+        body.AddTorque(yawStabVec);
+      }
+    }
   }
 
   // ---- hard-stop scratch (solved after the corner loop, see applyHardStops) ---------------------
@@ -6122,6 +6198,7 @@ export function createTruck(
       applyDamageLevers();
       updateSteering(right);
       applyYawStability();
+      applySpinPivot();
       controller.SetDriverInput(cmd, 1, brake, handbrake);
 
       // ---- engine braking: one EQUAL force at every contact patch (see the converter note) ----

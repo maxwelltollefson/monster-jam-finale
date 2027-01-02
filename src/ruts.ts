@@ -124,6 +124,31 @@ const CLOD_MAX = 1600;
 const smooth = (t: number): number => t * t * (3 - 2 * t);
 
 /**
+ * Cross-section of a rut, in metres off the tyre centreline. `R` is the stamp radius the caller
+ * passes (0.55 for a tyre — about half the 43 in tread). The old stamp used that as the radius of
+ * a cone, so on a 0.5 m grid only the vertex under the hub went deep and the berm was a ring: a
+ * dotted scar. This is a channel: a flat floor, a wall, one lip, then a toe that is zero at the
+ * outer edge so the displaced dirt meets the untouched grid on a slope instead of a cliff.
+ */
+const trenchDig = (v: number, R: number): number => {
+  const floor = R * 1.05;
+  const lipIn = R * 1.65;
+  if (v <= floor) {
+    const t = v / floor;
+    return 1 - 0.10 * t * t;
+  }
+  if (v >= lipIn) return 0;
+  const t = (v - floor) / (lipIn - floor);
+  return 0.90 * (1 - t * t * (3 - 2 * t));
+};
+const trenchBerm = (v: number, R: number): number => {
+  const lipIn = R * 1.65;
+  const lipOut = R * 3.85;
+  if (v < lipIn || v >= lipOut) return 0;
+  return Math.sin(((v - lipIn) / (lipOut - lipIn)) * Math.PI);
+};
+
+/**
  * Builds the dirt floor from the real Allegiant terrain grid: one vertex per terrain sample
  * (161 x 261 = 42 021 verts, indexed, ~84k tris), heights straight out of `grid`, plus a deformable
  * rut layer (a delta array) that stamp() digs into and flush() pushes to the GPU.
@@ -214,12 +239,8 @@ export function buildDirt(
       const ja = j > 0 ? j - 1 : 0, jb = j < NZ ? j + 1 : NZ;
       for (let i = i0; i <= i1; i++) {
         const ia = i > 0 ? i - 1 : 0, ib = i < NX ? i + 1 : NX;
-        const dC = Math.abs(delta[j * cols + i]);
-        // Visual only: steepen the shading at a rut so the lip catches the key. The vertex
-        // POSITION (and therefore the collider) stays the real delta.
-        const gain = 1 + 4.2 * Math.min(1, dC / 0.035);
-        const dx = ((surf(j * cols + ib) - surf(j * cols + ia)) / ((ib - ia) * cellX)) * gain;
-        const dz = ((surf(jb * cols + i) - surf(ja * cols + i)) / ((jb - ja) * cellZ)) * gain;
+        const dx = (surf(j * cols + ib) - surf(j * cols + ia)) / ((ib - ia) * cellX);
+        const dz = (surf(jb * cols + i) - surf(ja * cols + i)) / ((jb - ja) * cellZ);
         const inv = 1 / Math.sqrt(dx * dx + 1 + dz * dz);
         const k = (j * cols + i) * 3;
         nrm[k] = -dx * inv;
@@ -538,62 +559,179 @@ export function buildDirt(
     if (j > maxJ) maxJ = j;
   };
 
-  const stamp: Dirt['stamp'] = (x, z, amount, radius) => {
-    const i0 = Math.max(0, Math.floor((x - radius - ox) / cellX));
-    const i1 = Math.min(NX, Math.ceil((x + radius - ox) / cellX));
-    const j0 = Math.max(0, Math.floor((z - radius - oz) / cellZ));
-    const j1 = Math.min(NZ, Math.ceil((z + radius - oz) / cellZ));
+  // One trail per tyre. A stamp links to the closest recent one within TRAIL_LINK (longer than a
+  // wheel radius, shorter than the 2.72 m track) and digs the whole segment, so a straight roll is
+  // one trench and a turn is a polyline of chords. Slots are reused when a wheel teleports.
+  const TRAIL_N = 8;
+  const TRAIL_LINK = 1.75;
+  const TRAIL_LINK2 = TRAIL_LINK * TRAIL_LINK;
+  const TRENCH_REACH = 0.42;
+  const TRENCH_NOSE = 1.15;
+  const trails = Array.from({ length: TRAIL_N }, () => ({ x: 0, z: 0, live: 0 }));
+  let trailClock = 1;
+
+  /** Deepest dig already in the ground within a cell of (x, z). Ignores berms. */
+  const depthNear = (x: number, z: number): number => {
+    const i = Math.round((x - ox) / cellX);
+    const j = Math.round((z - oz) / cellZ);
+    let deep = 0;
+    for (let jj = j - 1; jj <= j + 1; jj++) {
+      if (jj < 0 || jj > NZ) continue;
+      const row = jj * cols;
+      for (let ii = i - 1; ii <= i + 1; ii++) {
+        if (ii < 0 || ii > NX) continue;
+        const d = -delta[row + ii];
+        if (d > deep) deep = d;
+      }
+    }
+    return deep;
+  };
+
+  /**
+   * Dig a channel from A to B (or a round pit when the tyre has not moved). Every vertex whose
+   * projection lies on the segment gets the same cross-section, so neighbouring 0.5 m cells join
+   * up — including when the next stamp is a wheel-radius away. Depth added on fresh dirt is this
+   * step's own dig (`inc`), not a copy of the hole behind the tyre, so a burnout does not extrude
+   * itself down the whole straight. A second pass over the same ground digs deeper. The metre past
+   * B is a provisional slope (at most 72 % of this step) that the next segment replaces, so the
+   * tip is not a cliff and the centreline does not wave.
+   */
+  const carve = (ax: number, az: number, bx: number, bz: number, amount: number, R: number): void => {
+    const abx = bx - ax, abz = bz - az;
+    const L2 = abx * abx + abz * abz;
+    const L = Math.sqrt(L2);
+    const disc = L < 0.02;
+    const inc = disc ? amount : amount * (TRENCH_REACH / Math.max(L, 0.05));
+    const ref = disc ? 0 : depthNear(ax, az);
+    const outer = R * 3.85 + 0.05;
+    const pad = outer + (disc ? 0 : TRENCH_NOSE);
+    const minX = Math.min(ax, bx) - pad, maxX = Math.max(ax, bx) + pad;
+    const minZ = Math.min(az, bz) - pad, maxZ = Math.max(az, bz) + pad;
+    const i0 = Math.max(0, Math.floor((minX - ox) / cellX));
+    const i1 = Math.min(NX, Math.ceil((maxX - ox) / cellX));
+    const j0 = Math.max(0, Math.floor((minZ - oz) / cellZ));
+    const j1 = Math.min(NZ, Math.ceil((maxZ - oz) / cellZ));
     if (i1 < i0 || j1 < j0) return;
-    // Inner loop: Math.hypot is a variadic, overflow-safe helper (3-5x the cost of a sqrt on V8)
-    // and world coordinates here are single-digit metres, so the plain form is exact. The world
-    // x/z are stepped instead of recomputed: this runs once per wheel per physics step (8 stamps
-    // a frame on a phone) and measured 0.55 ms/frame at 4x CPU throttle on Allegiant.
-    const r2 = radius * radius;
+    // Half-open once a trench exists, so the joint vertex is not dug twice. The first segment
+    // still includes its start, or the disc that opened the rut stays a dimple.
+    const open0 = !disc && ref >= inc * 0.5 ? 0.02 : -0.001;
+    let endFloor = inc;
+    const digAt = (k: number, dig: number, freshOnlyFloor: boolean): void => {
+      const have = -delta[k];
+      const dug = have > 0 ? have : 0;
+      const one = inc * dig;
+      const fresh = dug < one * 0.92;
+      const next = fresh ? one : dug + one;
+      const d = -Math.min(RUT_DEPTH, next);
+      if (d < delta[k] - 1e-7) {
+        delta[k] = d;
+        dirty = true;
+      }
+      if (freshOnlyFloor && fresh && dig > 0.85) {
+        const wrote = Math.min(RUT_DEPTH, one);
+        if (wrote > endFloor) endFloor = wrote;
+      }
+    };
     for (let j = j0; j <= j1; j++) {
       const wz = oz + j * cellZ;
-      const dz = wz - z;
-      const dz2 = dz * dz;
       const row = j * cols;
       for (let i = i0; i <= i1; i++) {
-        const dx = ox + i * cellX - x;
-        const d2 = dx * dx + dz2;
-        if (d2 > r2) continue;
-        const f = 1 - Math.sqrt(d2) / radius;
+        const wx = ox + i * cellX;
+        let v: number;
+        if (disc) {
+          const dx = wx - ax, dz = wz - az;
+          v = Math.sqrt(dx * dx + dz * dz);
+        } else {
+          const t = ((wx - ax) * abx + (wz - az) * abz) / L2;
+          if (t < open0 || t > 1) continue;
+          const cx = ax + abx * t, cz = az + abz * t;
+          const dx = wx - cx, dz = wz - cz;
+          v = Math.sqrt(dx * dx + dz * dz);
+        }
+        if (v > outer) continue;
         const k = row + i;
-        const next = Math.max(-RUT_DEPTH, delta[k] - amount * f * f);
-        if (next < delta[k]) {
-          delta[k] = next;
-          dirty = true;
-          mark(i, j);
+        const dig = trenchDig(v, R);
+        if (dig > 0.02) {
+          const before = delta[k];
+          digAt(k, dig, true);
+          if (delta[k] !== before) mark(i, j);
+        } else {
+          const berm = trenchBerm(v, R);
+          if (berm > 0.02 && delta[k] > -0.02) {
+            const expect = Math.min(BERM_CEIL, inc * 0.62 * berm);
+            const one = inc * 0.62 * berm;
+            const d = delta[k] < expect * 0.92 ? Math.max(delta[k], expect) : Math.min(BERM_CEIL, delta[k] + one);
+            if (d > delta[k] + 1e-7) {
+              delta[k] = d;
+              dirty = true;
+              mark(i, j);
+            }
+          }
         }
       }
     }
-    // small berm around the rim so the rut reads in 3D
-    const rb = radius * 1.35;
-    const b0 = Math.max(0, Math.floor((x - rb - ox) / cellX));
-    const b1 = Math.min(NX, Math.ceil((x + rb - ox) / cellX));
-    const e0 = Math.max(0, Math.floor((z - rb - oz) / cellZ));
-    const e1 = Math.min(NZ, Math.ceil((z + rb - oz) / cellZ));
-    const rIn2 = (radius * 0.85) * (radius * 0.85);
-    const rb2 = rb * rb;
-    for (let j = e0; j <= e1; j++) {
-      const dz = oz + j * cellZ - z;
-      const dz2 = dz * dz;
+    if (disc) return;
+    for (let j = j0; j <= j1; j++) {
+      const wz = oz + j * cellZ;
       const row = j * cols;
-      for (let i = b0; i <= b1; i++) {
-        const dx = ox + i * cellX - x;
-        const d2 = dx * dx + dz2;
-        if (d2 < rIn2 || d2 > rb2) continue;
-        const dist = Math.sqrt(d2);
-        const f = Math.sin(((dist - radius * 0.85) / (rb - radius * 0.85)) * Math.PI);
+      for (let i = i0; i <= i1; i++) {
+        const wx = ox + i * cellX;
+        const t = ((wx - ax) * abx + (wz - az) * abz) / L2;
+        if (t <= 1) continue;
+        const along = (t - 1) * L;
+        if (along > TRENCH_NOSE) continue;
+        const dx = wx - bx, dz = wz - bz;
+        const v = Math.sqrt(dx * dx + dz * dz);
+        if (v > outer) continue;
         const k = row + i;
-        const next = Math.min(BERM_CEIL, delta[k] + amount * 0.48 * f);
-        if (next === delta[k]) continue;   // already capped: nothing to upload
-        delta[k] = next;
-        dirty = true;
-        mark(i, j);
+        const f = 0.72 * (1 - smooth(along / TRENCH_NOSE));
+        const dig = trenchDig(v, R);
+        if (dig > 0.02) {
+          const target = -Math.min(RUT_DEPTH, endFloor * dig * f);
+          if (target < delta[k] - 1e-7) {
+            delta[k] = target;
+            dirty = true;
+            mark(i, j);
+          }
+        } else {
+          const berm = trenchBerm(v, R);
+          if (berm > 0.02 && delta[k] > -0.02) {
+            const target = Math.min(BERM_CEIL, endFloor * 0.62 * berm * f);
+            if (target > delta[k] + 1e-7) {
+              delta[k] = target;
+              dirty = true;
+              mark(i, j);
+            }
+          }
+        }
       }
     }
+  };
+
+  const stamp: Dirt['stamp'] = (x, z, amount, radius) => {
+    if (!(amount > 0) || !(radius > 0)) return;
+    let best = -1;
+    let bestD = TRAIL_LINK2;
+    for (let h = 0; h < TRAIL_N; h++) {
+      if (trails[h].live === 0) continue;
+      const dx = trails[h].x - x, dz = trails[h].z - z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestD) { bestD = d2; best = h; }
+    }
+    if (best >= 0) carve(trails[best].x, trails[best].z, x, z, amount, radius);
+    else carve(x, z, x, z, amount, radius);
+    let slot = best;
+    if (slot < 0) {
+      slot = 0;
+      let oldest = trails[0].live;
+      for (let h = 0; h < TRAIL_N; h++) {
+        if (trails[h].live === 0) { slot = h; break; }
+        if (trails[h].live < oldest) { oldest = trails[h].live; slot = h; }
+      }
+    }
+    trails[slot].x = x;
+    trails[slot].z = z;
+    trails[slot].live = ++trailClock;
     launchRoost(x, z, amount);
   };
 
@@ -848,6 +986,7 @@ export function buildDirt(
     colAttr.needsUpdate = true;
     nrmAttr.needsUpdate = true;
     seatClods();
+    for (let h = 0; h < TRAIL_N; h++) trails[h].live = 0;
     dirty = false;
     minI = NX; maxI = 0; minJ = NZ; maxJ = 0;
   };

@@ -22,6 +22,7 @@
  *   - SpotLights cooler than neutral-> `rim`         (the cool back spot)
  */
 import * as THREE from 'three';
+import { detectDevice } from './quality';
 
 export interface LightRig {
   /**
@@ -121,7 +122,8 @@ export const LIGHT_RIG: LightRig = {
   // 1.06 put this camera (10.5, 4.6, -23.5) at mean luma ~159 and parked the
   // right-hand dirt in the AgX shoulder. 0.62, with the floods back at authored
   // candela, lands that frame near 110 — still a night bowl, not a cave.
-  // The phone uses the same exposure; it has no bloom or haze pass.
+  // DESKTOP only. The phone has no film grade to pull that shoulder, so
+  // applyLightRig substitutes PHONE_EXPOSURE / PHONE_KEY (see below).
   exposure: 0.62,
   // 3/4 key, not an overhead wash. aimSubjectKey() drops the elevation to ~34 deg so the
   // flank facing the camera takes the light and the far flank falls off; the ground only
@@ -160,6 +162,28 @@ export const LIGHT_RIG: LightRig = {
   /** Desktop bowl haze (half-res march). A hint of shafts, not a veil. Phone never builds the pass. */
   hazeGain: 0.20,
 };
+
+/**
+ * Phone exposure and key. AgX on the desktop is followed by the film grade, which
+ * crushes the shoulder; the phone renders the tone-mapped frame directly, so the
+ * desktop key (4.4 at exposure 0.62) lifts the dirt and flattens the gelcoat.
+ * These are what applyLightRig writes when detectDevice() is not desktop.
+ * A live setLightRig() that moves off the authored desktop numbers is honoured
+ * as given, so a probe can still sweep the phone.
+ */
+const PHONE_EXPOSURE = 0.50;
+const PHONE_KEY = 3.15;
+/**
+ * envMapIntensity for the mounted hero's clearcoat on the phone. The boot-time
+ * punch runs before the body exists, and tuneHero then writes 0.55 — with no
+ * envMap of its own the gelcoat never gets the studio sheen the garage shows.
+ * Below the desktop heroEnvironment (2.8), which would white the hood out here.
+ */
+const PHONE_HERO_ENV = 1.55;
+
+function isPhoneClass(): boolean {
+  try { return detectDevice() !== 'desktop'; } catch { return false; }
+}
 
 /** The lights this rig drives, resolved out of the scene graph. */
 export interface RigLights {
@@ -222,10 +246,15 @@ export function applyLightRig(
   const found = lights ?? findRigLights(scene);
   const r = targets.renderer;
 
-  if (r) r.toneMappingExposure = rig.exposure;
+  // Phone substitutes its own exposure and key unless a probe already moved
+  // them off the authored desktop pair. Desktop high stays on rig.exposure / rig.key.
+  const phone = isPhoneClass();
+  const exposure = phone && rig.exposure === LIGHT_RIG.exposure ? PHONE_EXPOSURE : rig.exposure;
+  const key = phone && rig.key === LIGHT_RIG.key ? PHONE_KEY : rig.key;
+  if (r) r.toneMappingExposure = exposure;
 
   for (const l of found.key) {
-    l.intensity = rig.key;
+    l.intensity = key;
     // Only ever SHRINK the shadow map: quality.ts owns the ceiling (4096 / 2048 / 1024 per preset),
     // so a 1024 px 'performance' preset on a phone is never raised back to the desktop value here.
     const sh: any = (l as any).shadow;
@@ -575,3 +604,57 @@ export function punchHeroReflections(root: THREE.Object3D, env: THREE.Texture | 
   });
   return n;
 }
+
+/**
+ * The hero GLB mounts after punchHeroReflections (boot punches the scene, then the
+ * body arrives async). On the phone, hand that body the stadium env so the clearcoat
+ * lobe the garage already shows has something to reflect, and keep the intensity
+ * under the desktop punch so the hood stays paint.
+ */
+function bindLiveHeroEnv(body: THREE.Object3D): void {
+  if (!isPhoneClass()) return;
+  let node: THREE.Object3D | null = body;
+  let scene: THREE.Scene | null = null;
+  while (node) {
+    if ((node as THREE.Scene).isScene) { scene = node as THREE.Scene; break; }
+    node = node.parent;
+  }
+  const env = scene?.environment ?? null;
+  if (!env) return;
+  const seen = new Set<THREE.Material>();
+  body.traverse((o: any) => {
+    const mats = o && o.material;
+    const list: any[] = Array.isArray(mats) ? mats : mats ? [mats] : [];
+    for (const m of list) {
+      if (!m || seen.has(m) || !m.userData || m.userData.mjPbr !== true) continue;
+      seen.add(m);
+      const coat = typeof m.clearcoat === 'number' ? m.clearcoat : 0;
+      if (coat < 0.25) continue;
+      if (m.envMap !== env) {
+        m.envMap = env;
+        m.needsUpdate = true;
+      }
+      m.envMapIntensity = PHONE_HERO_ENV;
+    }
+  });
+}
+
+/** heroModel names the mounted GLB 'heroBody' and adds it after tuneHeroMaterials. */
+function installHeroEnvHook(): void {
+  const proto = THREE.Object3D.prototype as any;
+  if (proto.__mjHeroEnv) return;
+  const orig = proto.add;
+  if (typeof orig !== 'function') return;
+  proto.add = function (this: THREE.Object3D, ...objs: THREE.Object3D[]) {
+    const ret = orig.apply(this, objs);
+    for (const o of objs) {
+      if (o && o.name === 'heroBody') {
+        const body = o;
+        queueMicrotask(() => { try { bindLiveHeroEnv(body); } catch { /* ignore */ } });
+      }
+    }
+    return ret;
+  };
+  proto.__mjHeroEnv = 1;
+}
+installHeroEnvHook();

@@ -386,9 +386,10 @@ const HIGH: QualityPreset = {
  *    bounding spheres so the frustum can drop the two thirds of the bowl behind the camera.
  *  - dustFraction 0.5: half the dust pool (the CSS/dust cap needs `setCap` in dust.ts, see the
  *    PATCHES note in docs/PERF.md — until then main.ts just updates the pool at half rate).
- *  - anisotropy 8: the dirt and apron maps are authored at 8 (trackTerrain.ts loadTrackMap) and
- *    a 4 cap was throwing that away — at a dpr-2 render the ground is the largest textured
- *    surface in frame and grazing-angle mip blur was a visible part of the softness.
+ *  - anisotropy 16: the arena sets (mud, concrete, steel) are loaded at the hardware max of 16
+ *    and the dirt/apron maps are authored at 8, so a cap of 8 was throwing the arena
+ *    detail away and a cap of 16 gives it back without touching the dirt. It is a sampler
+ *    state, not a pass — the phone frame is submission-bound, so the extra taps cost ~0 ms.
  */
 const BALANCED: QualityPreset = {
   name: 'balanced',
@@ -424,7 +425,13 @@ const BALANCED: QualityPreset = {
   film: false,
   volumetric: false,
   crowdFraction: 0.22,
-  anisotropy: 8,
+  /**
+   * 16 (was 8). 40 live textures sat exactly on the cap of 8, including the arena sets
+   * `loadMaterials` uploads at `min(16, maxAnisotropy)`. The dirt colour/normal/rough maps are
+   * authored at 8 and stay at 8 (`min(authored, cap)`). No new draw, no new pass: the write is
+   * `texParameterf`, and a dpr sweep on this preset already showed the frame is not fill-bound.
+   */
+  anisotropy: 16,
   dynamicResolution: true,
   /**
    * 0.5 -> 0.6 (pass 6). The scaler's floor is a FLOOR ON HOW FAR THE PICTURE MAY POP: at 2.5 cap
@@ -446,14 +453,14 @@ const BALANCED: QualityPreset = {
    *  the next frame over: the budget was never the limit, the scene cost was. Kept at 12. */
   physicsBudgetMs: 12,
   terrainLod: 1,
-  /** 40 m (pass 9; was 85, and 68 was measured a no-op in pass 6 — but only on the STADIUM,
-   *  where all 20 wrecks sit inside 46 m of the spawn camera so the radius never bound).
-   *  Measured on the imported arenas instead (iPhone proxy, docs/PERF-pass9.md): a wreck is
-   *  8-10 draw calls and at 40 m from the camera it is 42 px tall on the 844 px viewport
-   *  (0.5 % of the frame); the wrecks past 40 m were 54 of the Fargo pile frame's 170 calls and
-   *  36 of its menu camera's 115. Colliders are untouched — this is `group.visible` only, so a
-   *  wreck that is hidden at 40 m cannot be hit either (the truck is ~27 m short of it). */
-  propCull: 40,
+  /** 28 m (was 40). On the Allegiant chase view at 390x844 the 40 m radius was not binding:
+   *  every wreck in the colour pass sat inside it, and the frame was 58 colour draws of which
+   *  the wrecks past 28 m of the camera were 6 (52 draws once they dropped, shadow pass 87 → 81).
+   *  At 32 m the same frame lost 0 draws — those wrecks were already out of the frustum — so 28
+   *  is the first radius that gives the calls back. The truck, the rut mesh and the decals are
+   *  not in this list. A wreck at 28 m is ~60 px on the 844 px viewport (the old 40 m line was
+   *  42 px). Colliders are untouched — `group.visible` only. */
+  propCull: 28,
   /** 15 m of the shadow box centre (`shadowCullRadius` clamps it to the box itself, which at
    *  shadowFrustum 0.35 is 16.1 m of inscribed radius — so the value is the one that binds).
    *  Measured on the Fargo pile frame: the depth pass is 94 calls / 503 716 tris of the frame's
