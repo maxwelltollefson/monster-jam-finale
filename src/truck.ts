@@ -3260,6 +3260,12 @@ const UP = new THREE.Vector3(0, 1, 0);
 const WHEEL_LOST_OUT = 0.56;
 const lostV = new THREE.Vector3();
 const WHEEL_LOST_Q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.16, 0.62, 0.72, 'YXZ'));
+const looseWheelPos = new THREE.Vector3();
+const looseWheelQuat = new THREE.Quaternion();
+/** A wheel that has left the truck. It is in the scene, not parented to the chassis. */
+interface LooseWheel { mesh: THREE.Object3D; vx: number; vy: number; vz: number; ground: number }
+const looseWheels: (LooseWheel | null)[] = [null, null, null, null];
+let looseClock = 0;
 const _va = new THREE.Vector3();
 const _vb = new THREE.Vector3();
 
@@ -5272,6 +5278,7 @@ export function createTruck(
       const rollR = baseRadius[i] * Math.max(0.2, damage.radiusScale[i]);
       fold.uGround.value = wheelWorlds[i].y - rollR;
     }
+    writeVisibleFlat();
 
     // ---- THE TYRE'S ANGLE FOLLOWS THE AXLE HOUSING'S ANGLE --------------------------------
     // Jolt's wheel local transform (readHubs) carries the STEER angle and the SPIN and nothing
@@ -6574,6 +6581,70 @@ export function createTruck(
       mesh.material = mat;
     });
     flatFold[i] = u;
+  };
+  /** The tire the player actually sees. The source mesh above is hidden once the wheels are instanced. */
+  let tireInst: THREE.InstancedMesh | null = null;
+  let tireFlatAttr: THREE.InstancedBufferAttribute | null = null;
+  const armVisibleFlat = (): void => {
+    if (tireInst) return;
+    let best: THREE.InstancedMesh | null = null;
+    let bestR = 0;
+    root.traverse((o) => {
+      const im = o as THREE.InstancedMesh;
+      if (!im.isInstancedMesh) return;
+      if (!im.geometry.boundingSphere) im.geometry.computeBoundingSphere();
+      const r = im.geometry.boundingSphere?.radius ?? 0;
+      if (r > bestR) { bestR = r; best = im; }
+    });
+    // The carcass is the biggest wheel part. The rim and the hub stay round.
+    if (!best || bestR < 0.35) return;
+    const geo = best.geometry.clone();
+    best.geometry = geo;
+    const attr = new THREE.InstancedBufferAttribute(new Float32Array(best.count), 1);
+    attr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aFlat', attr);
+    const src = best.material as THREE.MeshStandardMaterial;
+    if (!src || Array.isArray(src)) return;
+    const mat = src.clone();
+    mat.customProgramCacheKey = () => 'mj-flat-tire-inst';
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTireR = { value: TRUCK.wheelRadius };
+      shader.vertexShader =
+        'attribute float aFlat;\nuniform float uTireR;\n' +
+        shader.vertexShader.replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+           if (aFlat > 0.5) {
+             vec4 mjHub = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+             float mjDown = mjHub.y - worldPosition.y;
+             float mjT = clamp((mjDown - uTireR * 0.22) / (uTireR * 0.78), 0.0, 1.0);
+             mjT = mjT * mjT * (3.0 - 2.0 * mjT);
+             float mjLift = max(0.0, (mjHub.y - uTireR * 0.78) - worldPosition.y);
+             if (mjT > 0.001 && mjLift > 0.0) {
+               worldPosition.y += mjLift;
+               vec2 mjAway = worldPosition.xz - mjHub.xz;
+               float mjAl = length(mjAway);
+               if (mjAl > 0.02) worldPosition.xz += (mjAway / mjAl) * mjLift * 1.45;
+               mvPosition = viewMatrix * worldPosition;
+               gl_Position = projectionMatrix * mvPosition;
+             }
+           }`,
+        );
+    };
+    best.material = mat;
+    tireInst = best;
+    tireFlatAttr = attr;
+  };
+  const writeVisibleFlat = (): void => {
+    if (!tireFlatAttr) armVisibleFlat();
+    if (!tireFlatAttr) return;
+    const a = tireFlatAttr.array as Float32Array;
+    let dirty = false;
+    for (let i = 0; i < 4 && i < a.length; i++) {
+      const v = damage.tireFlat[i] && !damage.wheelLost[i] ? 1 : 0;
+      if (a[i] !== v) { a[i] = v; dirty = true; }
+    }
+    if (dirty) tireFlatAttr.needsUpdate = true;
   };
   const wheelVisualScale = (i: number): number => {
     const front = i === WHEEL_FL || i === WHEEL_FR;
