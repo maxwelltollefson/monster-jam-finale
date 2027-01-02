@@ -1,0 +1,60 @@
+{
+ "family": "tmnt",
+ "generated": "2027-01-01",
+ "materials": {
+  "Meents8_fiberglass": {
+   "flat": {
+    "metal": 0,
+    "rough": 228
+   },
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/d728b520/n-2048.png?v=fd4b24afe5"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/d728b520/n-1024.png?v=9fef1543c4"
+     }
+    }
+   },
+   "source": {
+    "ao": null,
+    "metal": "Willman_fiberglass_M.data.dds",
+    "normal": "Willman_fiberglass_N.normal.dds",
+    "rough": "Willman_fiberglass_R.data.dds"
+   }
+  },
+  "Willman_lexan": {
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/cd29f1b6/n-2048.png?v=53c12ffd72"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/cd29f1b6/n-1024.png?v=4202cd1f19"
+     }
+    },
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/cd29f1b6/orm-1024.png?v=7f6fb6e856"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/cd29f1b6/orm-1024.png?v=7f6fb6e856"
+     }
+    }
+   },
+   "source": {
+    "ao": null,
+    "metal": "Meents8_rimA_M.data.dds",
+    "normal": "Meents8_rimA_N.normal.dds",
+    "rough": "Meents8_rimA_R.data.dds"
+   }
+  }
+ }
+}

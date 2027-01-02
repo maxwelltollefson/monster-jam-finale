@@ -164,8 +164,13 @@ export const TH = {
   DONUT_YAW: 0.85,
   DONUT_RADIUS: 5.6,
   DONUT_MIN_SPEED: 4,
-  /** Total-speed ceiling (mph): above this it is a corner, not a spin. */
-  DONUT_SPEED: 26,
+  /**
+   * Total-speed ceiling (mph). It was 26, and that is a cliff under a real cyclone: the glossary
+   * defines a cyclone as a donut at a HIGHER speed, and a 28.9 mph spin (record pace at 2.8 m)
+   * scored zero because of this line. 35 covers that spin (30.8 mph at a 3 m radius) and the
+   * radius gate plus the rotation ladder still throw a corner out — speed is not what excludes it.
+   */
+  DONUT_SPEED: 35,
   /** How far (m) the truck may stray from the centroid of its own spin before the run is dropped.
    *  The truck SLIDES outward while it spins, and on this driveline it slides a LOT: measured
    *  through the REAL input path (press('w')+press('a'), 120 Hz, damage off) a plain 10 s power
@@ -206,11 +211,11 @@ export const TH = {
    */
   CYCLONE_LEAN: 17,
   /**
-   * The other route, kept from the sport's "as quickly as possible" reading: the mean yaw rate
-   * inside the rotation. A plain donut measures 1.67-2.53 rad/s per rotation, so the old 2.0
-   * sat INSIDE that band and handed the cyclone to an ordinary donut on its own (measured: the
-   * 2.06 and 2.19 rad/s plain rotations). 2.6 is above every plain rotation measured. A cyclone
-   * still needs CYCLONE_SPEED **and** one of these two — a speed constant on its own is not one.
+   * NOT A CREDIT ROUTE. It used to be an OR with CYCLONE_LEAN: mean yaw >= 2.6 banked a cyclone
+   * with no lean at all. 2.6 rad/s is below a real fast donut (Guinness pace is 4.6), so an
+   * 8°-lean trace at record pace scored dozens of cyclones. Lean is the separator — speed and
+   * yaw overlap a donut and a cyclone on this truck. The constant stays so a probe can still
+   * read the old number; the classifier does not.
    */
   CYCLONE_YAW: 2.6,
   /** Seconds the spin may drop out (a bump, a bounce) and still be the same spin. */
@@ -977,12 +982,13 @@ export class RunTracker {
           const meanYaw = run.turnT > 0 ? run.turnYawSum / run.turnT : 0;
           const meanR = meanYaw > 1e-3 ? (meanSpeed * 0.44704) / meanYaw : Infinity;
           // Monster Jam's own split: a CYCLONE is "similar to a Donut, but done at a higher
-          // speed" — and MEASURED, speed is no longer what tells them apart on this truck (the
-          // up-on-the-side rotations run at the same 12-13 mph as a plain one). The LEAN is the
-          // split (TH.CYCLONE_LEAN), with the yaw rate as the second route (TH.CYCLONE_YAW);
-          // TH.CYCLONE_SPEED is only the floor that says the rotation was driven.
+          // speed" — and MEASURED, speed and yaw do NOT tell them apart (a plain donut already
+          // yaws past 2.6, and the up-on-the-side rotations run at the same 12-13 mph). The LEAN
+          // is the only split (TH.CYCLONE_LEAN). Yaw is not an OR route: that labelled an
+          // 8°-lean record-pace donut as a cyclone. TH.CYCLONE_SPEED is only the floor that
+          // says the rotation was driven.
           const cyc = meanSpeed >= TH.CYCLONE_SPEED
-            && (run.turnLeanPeak >= TH.CYCLONE_LEAN || meanYaw >= TH.CYCLONE_YAW);
+            && run.turnLeanPeak >= TH.CYCLONE_LEAN;
           const n = run.rot;
           let id = cyc ? 'cyclone' : 'donut';
           if (n === 2) id = cyc ? 'double_cyclone' : 'double_donut';

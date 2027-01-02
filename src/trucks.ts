@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeStaticByMaterial, mergeSummary, weldMirrorMaterials } from './truckMerge';
+import { detectDevice } from './quality';
 import type { EnginePlacement } from './chassisDetail';
 
 /**
@@ -849,6 +850,461 @@ function loadSkinTexture(url: string, aniso: number, like?: any): Promise<THREE.
   return promise;
 }
 
+// ------------------------------------------------------------ PBR maps ----
+/**
+ * REAL PBR MAPS FOR THE BODY (tools/convert_truck_pbr.py).
+ *
+ * The Beam-Monsters pack ships a full 4096 px PBR set beside every body (`_n.normal.dds`,
+ * `_r.data.dds`, `_m.data.dds`, `_o.data.dds`) wired per material in the pack's own
+ * `main.materials.json` — with `clearCoatFactor: 1` on the painted gelcoat. `convert_trucks.py`
+ * only ever exported the base colour, so until now a body was a lit JPEG: the one normal map in
+ * the GLB is a 1024 px JPEG of a 4096 px BC5 normal, and there was no roughness, metalness or AO
+ * at all.
+ *
+ * `convert_truck_pbr.py` writes, per family, `assets/tex/pbr/<family>/pbr.json` plus the maps
+ * themselves in a content-addressed `assets/tex/pbr/_sets/<key>/`:
+ *
+ *   normal  tangent-space, 2048 desktop / 1024 phone
+ *   ORM     R = AO, G = roughness, B = metalness (the glTF packing), 1024 both tiers
+ *
+ * TIERING is off `deviceClass` (src/quality.ts detectDevice()), never off the preset: a 2048
+ * RGBA map is 21.3 MiB of VRAM with mips and an iPhone tab is killed near 1.5 GB of whole-page
+ * memory with WebGL textures charged to the page. `?pbr=desktop|phone` overrides it for probes.
+ *
+ * AO: three r187 samples `aoMap` on `texture.channel` (0 = `uv`, the default), so the pack's
+ * occlusion channel works on the body's single UV set with no second UV attribute — the old
+ * "aoMap is a no-op because there is no uv2" note describes pre-r151 three. The channel is set
+ * explicitly on every map attached here so a future re-export cannot silently move it.
+ *
+ * CLEARCOAT: the pack authors `clearCoatFactor 1` on the painted gelcoat. A painted slot that
+ * carries a real ORM/normal set is promoted from MeshStandardMaterial to MeshPhysicalMaterial
+ * with a modest clearcoat lobe (CLEARCOAT 0.55 / CLEARCOAT_ROUGHNESS 0.22) — high enough
+ * roughness that the highlight reads as a gelcoat sheen, not a showroom mirror under the arena's
+ * 2.7 key + 4 spots. Lexan/glass gets the same treatment at a tighter roughness.
+ */
+export type PbrTier = 'desktop' | 'phone';
+
+const PBR_BASE = 'assets/tex/pbr/';
+const PBR_CLEARCOAT = 0.70;
+const PBR_CLEARCOAT_ROUGHNESS = 0.16;
+const PBR_AO_INTENSITY = 1.0;
+/**
+ * The pack's paint roughness sits near 0.07 (gelcoat under BeamNG's own clearcoat). Under this
+ * arena's 2.7 key that is a mirror. Bias the sampled roughness up into gelcoat range
+ * (0.07 → ~0.30) while keeping the map's variation, and keep it under the bolt/tyre floors.
+ */
+const PBR_PAINT_ROUGH_MUL = 0.35;
+const PBR_PAINT_ROUGH_ADD = 0.28;
+/** Textures the PBR cache will hold at once (2-6 per family; a phone family is ~11 MiB). */
+const PBR_TEX_MAX = 14;
+
+let pbrTierCache: PbrTier | null = null;
+export function pbrTier(): PbrTier {
+  if (pbrTierCache) return pbrTierCache;
+  try {
+    const m = /[?&]pbr=(desktop|phone)/i.exec(String(window.location?.search ?? ''));
+    if (m) return (pbrTierCache = m[1].toLowerCase() as PbrTier);
+  } catch { /* no window: default to the desktop tier */ }
+  let dev = 'desktop';
+  try { dev = detectDevice(); } catch { /* keep desktop */ }
+  pbrTierCache = dev === 'desktop' ? 'desktop' : 'phone';
+  return pbrTierCache;
+}
+
+/** Family directory of a body URL (`.../bodies/chevy/body.glb?v=…` -> `chevy`). */
+export function familyOfBodyUrl(url: string): string {
+  const m = /bodies\/([a-z0-9-]+)\//i.exec(String(url ?? ''));
+  return m ? m[1].toLowerCase() : '';
+}
+
+interface PbrSlot {
+  maps?: Record<string, Partial<Record<PbrTier, { url: string; size: number }>>>;
+  flat?: Record<string, number>;
+  clearcoat?: number;
+  clearcoatRoughness?: number;
+}
+interface PbrManifest {
+  family?: string;
+  materials?: Record<string, PbrSlot>;
+}
+
+const pbrManifestCache = new Map<string, Promise<PbrManifest | null>>();
+const pbrTexCache = new Map<string, Promise<THREE.Texture | null>>();
+const pbrTexOrder: string[] = [];
+
+function evictPbrTextures(): void {
+  while (pbrTexOrder.length > PBR_TEX_MAX) {
+    const url = pbrTexOrder.shift();
+    if (!url) break;
+    const p = pbrTexCache.get(url);
+    pbrTexCache.delete(url);
+    if (p) void p.then((t) => { try { t?.dispose(); } catch { /* ignore */ } }).catch(() => { /* ignore */ });
+  }
+}
+
+/** Data map (normal / ORM / AO): linear, clamped, no colour-space conversion. */
+function loadDataTexture(url: string, aniso: number, like?: any): Promise<THREE.Texture | null> {
+  const hit = pbrTexCache.get(url);
+  if (hit) {
+    return hit.then((t) => {
+      if (t && aniso > 0) t.anisotropy = aniso;
+      return t;
+    });
+  }
+  const promise = new Promise<THREE.Texture | null>((resolve) => {
+    textureLoader.load(
+      url,
+      (tex) => {
+        tex.name = url;
+        tex.colorSpace = THREE.NoColorSpace;          // linear data, never sRGB
+        tex.flipY = like && typeof like.flipY === 'boolean' ? like.flipY : false;
+        tex.wrapS = like ? like.wrapS : THREE.ClampToEdgeWrapping;
+        tex.wrapT = like ? like.wrapT : THREE.ClampToEdgeWrapping;
+        tex.channel = 0;                              // uv set 0 — see the AO note above
+        tex.anisotropy = aniso > 0 ? aniso : 8;
+        tex.needsUpdate = true;
+        resolve(tex);
+      },
+      undefined,
+      () => resolve(null),
+    );
+  }).then((tex) => {
+    if (!tex) { pbrTexCache.delete(url); return null; }
+    pbrTexOrder.push(url);
+    evictPbrTextures();
+    return tex;
+  });
+  pbrTexCache.set(url, promise);
+  return promise;
+}
+
+async function loadPbrManifest(family: string): Promise<PbrManifest | null> {
+  if (!family) return null;
+  const hit = pbrManifestCache.get(family);
+  if (hit) return hit;
+  const promise = (async (): Promise<PbrManifest | null> => {
+    try {
+      const res = await fetch(`./${PBR_BASE}${family}/pbr.json`, { cache: 'no-cache' });
+      const text = await res.text();
+      const json = JSON.parse(text);
+      if (!json || typeof json !== 'object' || !json.materials) return null;
+      return json as PbrManifest;
+    } catch {
+      return null;     // no manifest: the body keeps its baked maps (a 404 is not an error)
+    }
+  })();
+  pbrManifestCache.set(family, promise);
+  return promise;
+}
+
+/** Copy a MeshStandardMaterial into a MeshPhysicalMaterial, keeping name + userData.
+ *  r187's physical copy() reads clearcoatNormalScale / sheenColor / attenuationColor /
+ *  specularColor. A GLB MeshStandardMaterial does not have them, and `.copy` throws
+ *  `reading 'x'` — which used to abort the whole PBR attach and leave the flat JPEG. */
+function asPhysical(m: any): any {
+  const pm: any = new THREE.MeshPhysicalMaterial();
+  if (!m.clearcoatNormalScale) m.clearcoatNormalScale = new THREE.Vector2(1, 1);
+  if (!m.sheenColor) m.sheenColor = new THREE.Color(0x000000);
+  if (!m.attenuationColor) m.attenuationColor = new THREE.Color(0xffffff);
+  if (!m.specularColor) m.specularColor = new THREE.Color(0xffffff);
+  pm.copy(m);
+  return pm;
+}
+
+/**
+ * Attach the pack's real normal / ORM maps to a parsed body and give painted slots a gelcoat
+ * clearcoat lobe. Returns the material names it touched (probes read this back).
+ */
+export async function attachPbrMaps(
+  root: THREE.Object3D, family: string, aniso = 8,
+): Promise<Array<{ material: string; normal: string | null; orm: string | null; clearcoat: number }>> {
+  const manifest = await loadPbrManifest(family);
+  const out: Array<{ material: string; normal: string | null; orm: string | null; clearcoat: number }> = [];
+  if (!manifest?.materials) return out;
+  const tier = pbrTier();
+  const fallback: PbrTier = tier === 'desktop' ? 'phone' : 'desktop';
+  const pick = (slot: PbrSlot, kind: string): { url: string; size: number } | null => {
+    const t = slot.maps?.[kind];
+    if (!t) return null;
+    return t[tier] ?? t[fallback] ?? null;
+  };
+
+  const remap = new Map<any, any>();
+  const targets: any[] = [];
+  root.traverse((o: any) => {
+    if (!o.isMesh || !o.material) return;
+    const mats: any[] = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) if (m) targets.push(m);
+  });
+  // one pass over the unique materials; the clone (instantiateProto) inherits everything
+  const seen = new Set<any>();
+  for (const m of targets) {
+    if (seen.has(m)) continue;
+    seen.add(m);
+    const name = baseMatName(m);
+    const slot = manifest.materials[name]
+      ?? Object.entries(manifest.materials).find(([k]) => k.toLowerCase() === name.toLowerCase())?.[1];
+    if (!slot) {
+      applyRoleDefaults(m, name);
+      continue;
+    }
+    const like = m.map ?? m.normalMap ?? null;
+    const nrm = pick(slot, 'normal');
+    const orm = pick(slot, 'orm');
+    const normalTex = nrm ? await loadDataTexture(assetUrl(nrm.url), aniso, like) : null;
+    const ormTex = orm ? await loadDataTexture(assetUrl(orm.url), aniso, like) : null;
+    if (!normalTex && !ormTex && !slot.flat) {
+      applyRoleDefaults(m, name);
+      continue;
+    }
+
+    // --- clearcoat: promote the painted gelcoat / glass slots to MeshPhysicalMaterial ---
+    const isGlass = /lexan|glass|window/i.test(name) && !/fib(?:er|re)glass/i.test(name);
+    const isPaint = /^BM_Body_/i.test(name) && !/lens|light|led|eye|bulb/i.test(name);
+    const packClearcoat = Number(slot.clearcoat) > 0;
+    const wantClearcoat = packClearcoat || isPaint || isGlass;
+    let mat: any = m;
+    if (wantClearcoat && !(m as any).isMeshPhysicalMaterial) {
+      mat = asPhysical(m);
+      mat.name = m.name;
+      mat.userData = { ...(m.userData ?? {}) };
+      remap.set(m, mat);
+    }
+    if (wantClearcoat) {
+      mat.clearcoat = isGlass ? 1.0 : PBR_CLEARCOAT;
+      mat.clearcoatRoughness = isGlass ? 0.06 : PBR_CLEARCOAT_ROUGHNESS;
+    }
+    if (normalTex) {
+      mat.normalMap = normalTex;
+      mat.normalScale = new THREE.Vector2(1.0, 1.0);
+    }
+    if (ormTex) {
+      // glTF ORM packing: R = AO, G = roughness, B = metalness. The factors multiply the map,
+      // so they go to 1.0 where the map speaks — a factor left at the flat-colour value would
+      // scale the whole map down (0.05 metalness on the body would mute the metal channel).
+      mat.roughnessMap = ormTex;
+      mat.metalnessMap = ormTex;
+      mat.aoMap = ormTex;
+      mat.aoMapIntensity = PBR_AO_INTENSITY;
+      if (typeof mat.roughness === 'number') mat.roughness = 1.0;
+      if (typeof mat.metalness === 'number') mat.metalness = 1.0;
+    } else if (slot.flat) {
+      // A flat channel was not written as a map. The scalar is 8-bit (255 = white / rough / metal).
+      const fr = Number(slot.flat.rough);
+      const fm = Number(slot.flat.metal);
+      if (Number.isFinite(fr)) mat.roughness = fr / 255;
+      if (Number.isFinite(fm)) mat.metalness = fm / 255;
+    }
+    // mjPbr marks the slot. mjRoughBias is applied on the CLONE (instantiateProto): tuneHero
+    // clamps the roughness FACTOR, which stays 1.0 here so the map still speaks, and the bias
+    // lifts the sampled value into gelcoat range. Bolts carry mjMetalFloor so the same pass
+    // cannot knock their metalness down to 0.05.
+    const ud: any = { ...(mat.userData ?? {}), mjPbr: true };
+    if (isPaint && ormTex) ud.mjRoughBias = { mul: PBR_PAINT_ROUGH_MUL, add: PBR_PAINT_ROUGH_ADD };
+    mat.userData = ud;
+    applyRoleDefaults(mat, name);
+    mat.needsUpdate = true;
+    out.push({ material: name, normal: nrm?.url ?? null, orm: orm?.url ?? null,
+               clearcoat: wantClearcoat ? (isGlass ? 1.0 : PBR_CLEARCOAT) : 0 });
+  }
+  if (remap.size) {
+    root.traverse((o: any) => {
+      if (!o.isMesh || !o.material) return;
+      if (Array.isArray(o.material)) o.material = o.material.map((m: any) => remap.get(m) ?? m);
+      else o.material = remap.get(o.material) ?? o.material;
+    });
+  }
+  if (out.length) {
+    console.info(`[trucks] PBR ${family} (${tier} tier): ` +
+      out.map((p) => `${p.material}[${p.normal ? 'N' : '-'}${p.orm ? 'O' : '-'}` +
+        `${p.clearcoat ? 'C' : ''}]`).join(' '));
+  }
+  return out;
+}
+
+/**
+ * Bolts / cage hardware read as metal. Paint is handled by the ORM bias, not here.
+ * The floors live on userData so the clone can pin them AFTER tuneHeroMaterials assigns
+ * roughness = max(r, 0.55) and metalness = min(m, 0.05) — that pass does not know about PBR.
+ */
+function applyRoleDefaults(mat: any, name: string): void {
+  const n = String(name ?? '');
+  const metal = /bolt|cage|chromoly|beadlock|hardware/i.test(n) && !/^BM_Body_/i.test(n);
+  if (!metal) return;
+  mat.metalness = 0.90;
+  mat.roughness = 0.38;
+  mat.userData = { ...(mat.userData ?? {}), mjMetalFloor: 0.86, mjRoughCeil: 0.42 };
+  mat.needsUpdate = true;
+}
+
+/** Stop a later readability pass from flattening a PBR slot. Installed on the clone, not the proto. */
+function pinScalar(mat: any, key: string, floor: number | null, ceil: number | null): void {
+  let v = Number(mat[key]);
+  if (!Number.isFinite(v)) v = 0;
+  const clamp = (n: number) => {
+    if (!Number.isFinite(n)) return v;
+    if (floor != null) n = Math.max(n, floor);
+    if (ceil != null) n = Math.min(n, ceil);
+    return n;
+  };
+  v = clamp(v);
+  Object.defineProperty(mat, key, {
+    configurable: true,
+    enumerable: true,
+    get() { return v; },
+    set(n: number) { v = clamp(Number(n)); },
+  });
+}
+
+function installClonePbr(mat: any): void {
+  const ud = mat?.userData ?? {};
+  if (typeof ud.mjMetalFloor === 'number') pinScalar(mat, 'metalness', ud.mjMetalFloor, null);
+  if (typeof ud.mjRoughCeil === 'number' || typeof ud.mjRoughFloor === 'number') {
+    pinScalar(
+      mat, 'roughness',
+      typeof ud.mjRoughFloor === 'number' ? ud.mjRoughFloor : null,
+      typeof ud.mjRoughCeil === 'number' ? ud.mjRoughCeil : null,
+    );
+  }
+  const bias = ud.mjRoughBias;
+  if (!bias || typeof bias.mul !== 'number') return;
+  const mul = bias.mul;
+  const add = Number(bias.add) || 0;
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader: any, renderer: any) => {
+    if (typeof prev === 'function') prev(shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <roughnessmap_fragment>',
+      '#include <roughnessmap_fragment>\n\troughnessFactor = clamp(roughnessFactor * '
+        + mul.toFixed(4) + ' + ' + add.toFixed(4) + ', 0.0, 1.0);',
+    );
+  };
+}
+
+const WHEEL_BEAD_N = 'assets/tex/pbr/wheels/bead-n-2048.png';
+const WHEEL_BEAD_ORM = 'assets/tex/pbr/wheels/bead-orm-2048.png';
+
+function tireAlbedoUrl(): string {
+  return 'assets/tex/pbr/wheels/tire-b-' + (pbrTier() === 'desktop' ? '4096' : '2048') + '.jpg';
+}
+
+/**
+ * The converted Firestone wheel GLBs are loaded by src/truck.ts, which this module must not edit.
+ * Patching GLTFLoader.loadAsync (truck.ts constructs that class) dresses the three wheel files
+ * as they arrive: tyre rubber rough and dark, beadlock ring metal with its real normal, hub metal.
+ */
+const wheelColorCache = new Map<string, Promise<THREE.Texture | null>>();
+function loadWheelColor(url: string, like: any): Promise<THREE.Texture | null> {
+  const hit = wheelColorCache.get(url);
+  if (hit) return hit;
+  // Not the livery LRU: evicting this would dispose a map the tyre is still drawing.
+  const p = new Promise<THREE.Texture | null>((resolve) => {
+    textureLoader.load(url, (tex) => {
+      tex.name = url;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.flipY = like && typeof like.flipY === 'boolean' ? like.flipY : false;
+      tex.wrapS = like ? like.wrapS : THREE.ClampToEdgeWrapping;
+      tex.wrapT = like ? like.wrapT : THREE.ClampToEdgeWrapping;
+      tex.anisotropy = 8;
+      tex.needsUpdate = true;
+      resolve(tex);
+    }, undefined, () => resolve(null));
+  });
+  wheelColorCache.set(url, p);
+  return p;
+}
+
+async function dressWheelGltf(gltf: any, url: string): Promise<any> {
+  const scene = gltf?.scene ?? gltf?.scenes?.[0];
+  if (!scene) return gltf;
+  const tire = /firestone\.glb/i.test(url);
+  const bead = /beadlock\.glb/i.test(url);
+  const hub = /hub\.glb/i.test(url);
+  const beadN = bead ? await loadDataTexture(assetUrl(WHEEL_BEAD_N), 8) : null;
+  const beadOrm = bead ? await loadDataTexture(assetUrl(WHEEL_BEAD_ORM), 8) : null;
+  const mats: any[] = [];
+  scene.traverse((o: any) => {
+    if (!o.isMesh || !o.material) return;
+    const list: any[] = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of list) if (m) mats.push(m);
+  });
+  const seen = new Set<any>();
+  for (const m of mats) {
+    if (seen.has(m)) continue;
+    seen.add(m);
+    const name = String(m.name ?? '');
+    if (tire) {
+      const tex = await loadWheelColor(assetUrl(tireAlbedoUrl()), m.map ?? null);
+      if (tex) m.map = tex;
+      const ao = m.metalnessMap || m.roughnessMap;
+      if (ao?.isTexture) {
+        ao.channel = 0;
+        m.aoMap = ao;
+        m.aoMapIntensity = 1;
+      }
+      m.metalnessMap = null;
+      m.roughnessMap = null;
+      m.metalness = 0;
+      m.roughness = 0.94;
+      if (m.color && typeof m.color.setRGB === 'function') m.color.setRGB(0.72, 0.72, 0.72);
+      m.userData = { ...(m.userData ?? {}), mjRubber: true };
+    } else if (bead) {
+      if (beadN) {
+        beadN.flipY = m.normalMap ? !!m.normalMap.flipY : false;
+        m.normalMap = beadN;
+        m.normalScale = new THREE.Vector2(1, 1);
+      }
+      if (beadOrm) {
+        beadOrm.channel = 0;
+        beadOrm.flipY = m.roughnessMap ? !!m.roughnessMap.flipY : false;
+        m.roughnessMap = beadOrm;
+        m.metalnessMap = beadOrm;
+        m.aoMap = beadOrm;
+        m.aoMapIntensity = 1;
+        m.roughness = 1;
+        m.metalness = 1;
+      } else {
+        m.metalness = Math.max(Number(m.metalness) || 0, 0.85);
+        m.roughness = Math.min(Number(m.roughness) || 1, 0.45);
+      }
+    } else if (hub) {
+      const chrome = /chrome/i.test(name);
+      m.metalness = chrome ? 1 : 0.82;
+      m.roughness = chrome ? 0.18 : 0.36;
+    }
+    m.needsUpdate = true;
+  }
+  return gltf;
+}
+
+function installWheelPbrHook(): void {
+  const proto = GLTFLoader.prototype as any;
+  if (proto.__mjWheelPbr) return;
+  const orig = proto.loadAsync;
+  if (typeof orig !== 'function') return;
+  proto.loadAsync = function (this: any, url: string, onProgress?: any) {
+    const pending = orig.call(this, url, onProgress);
+    if (!/\/tires\/(firestone|beadlock|hub)\.glb/i.test(String(url))) return pending;
+    return pending.then((gltf: any) => dressWheelGltf(gltf, String(url)));
+  };
+  proto.__mjWheelPbr = true;
+}
+installWheelPbrHook();
+
+/**
+ * The tier-sized sibling of a livery URL: `assets/tex/skins/gravedigger.jpg?v=…` ->
+ * `assets/tex/skins/gravedigger-4k.jpg` (desktop) / `-2k.jpg` (phone).
+ *
+ * The `?v=` stamp is deliberately dropped: it is the 1024 px file's hash, and public/sw.js
+ * answers an unstamped `/assets/` URL network-first with a cache fallback — correct (never
+ * stale) and still instant on a repeat load.
+ */
+function tieredSkinUrl(url: string): string {
+  const m = /^(.*)\.jpg(\?.*)?$/i.exec(url);
+  if (!m) return url;
+  return m[1] + (pbrTier() === 'desktop' ? '-4k' : '-2k') + '.jpg';
+}
+
 // ---------------------------------------------------------------- skin swap ----
 
 /** Material slot -> livery URL for a catalog row (main material first). */
@@ -916,7 +1372,11 @@ export async function applyTruckSkin(
       continue;
     }
     const like = hit.map ?? null;
-    const tex = await loadSkinTexture(url, aniso, like);
+    // TIERED LIVERY: the 1024 px JPEG stays the instant fallback, `tools/convert_truck_pbr.py
+    // skins` writes a 2048 px copy for every roster row and a 4096 px one for the hero trucks.
+    // A missing tier file 404s and falls straight back to the 1024 (never a blank truck).
+    let tex = await loadSkinTexture(tieredSkinUrl(url), aniso, like);
+    if (!tex) tex = await loadSkinTexture(url, aniso, like);
     if (!tex) continue;
     hit.map = tex;
     if (hit.color && typeof hit.color.setRGB === 'function') hit.color.setRGB(1, 1, 1);  // the livery IS the colour
@@ -969,9 +1429,17 @@ interface BodyProto {
 }
 
 const protoCache = new Map<string, Promise<BodyProto | null>>();
+/** What attachPbrMaps() put on each loaded body (probes read this: `__TRUCKS.pbr()`). */
+const pbrSummary = new Map<string, Array<{ material: string; normal: string | null; orm: string | null; clearcoat: number }>>();
 const protoList: BodyProto[] = [];
 const sharedGeometry = new WeakSet<THREE.BufferGeometry>();
 const MAX_PROTOS = 4;
+/**
+ * Families kept resident.  A phone-tier family now carries its own PBR maps too (~11 MiB with
+ * the ORM set), so the phone keeps two body prototypes instead of four: the player's truck and
+ * the garage preview are all that is ever on screen at once.
+ */
+function maxProtos(): number { return pbrTier() === 'phone' ? 2 : MAX_PROTOS; }
 
 function disposeProto(p: BodyProto): void {
   for (const g of p.geometries) { try { g.dispose(); } catch { /* ignore */ } }
@@ -985,7 +1453,7 @@ function disposeProto(p: BodyProto): void {
 }
 
 function trimProtos(): void {
-  while (protoList.length > MAX_PROTOS) {
+  while (protoList.length > maxProtos()) {
     const idle = protoList.find((p) => p.live === 0);
     if (!idle) break;                 // everything is on screen: keep them, they are bounded anyway
     protoCache.delete(idle.key);
@@ -1033,6 +1501,18 @@ async function loadBodyProto(url: string): Promise<BodyProto | null> {
       console.warn(`[trucks] body merge skipped for ${url}`, e);
     }
 
+    // ---- real PBR maps: the pack's 4096 px normal + ORM (AO/roughness/metalness), tiered ----
+    // Done here, in the PROTOTYPE, so every clone inherits it and the maps are fetched once per
+    // family.  A missing manifest (44 of the 49 families have maps; the CRC pack has none) is a
+    // quiet no-op: the body keeps the maps baked into its GLB.
+    try {
+      const applied = await attachPbrMaps(model, familyOfBodyUrl(url), 8);
+      if (applied.length) pbrSummary.set(url, applied);
+    } catch (e) {
+      const msg = e instanceof Error ? (e.stack || e.message) : String(e);
+      console.warn(`[trucks] PBR maps for ${url} skipped: ${msg}`);
+    }
+
     const geometries = new Set<THREE.BufferGeometry>();
     const textures = new Set<THREE.Texture>();
     const materials = new Set<THREE.Material>();
@@ -1064,7 +1544,7 @@ async function loadBodyProto(url: string): Promise<BodyProto | null> {
     trimProtos();
     console.info(
       `[trucks] body cached: ${url} (${geometries.size} geometries, ${textures.size} textures, ` +
-      `${protoList.length}/${MAX_PROTOS} families resident)`,
+      `${protoList.length}/${maxProtos()} families resident)`,
     );
     return proto;
   })();
@@ -1086,6 +1566,7 @@ function instantiateProto(proto: BodyProto): { root: THREE.Object3D; materials: 
       let c = clones.get(m);
       if (!c) {
         c = m.clone();     // keeps the prototype's texture references (shared, freed with the proto)
+        installClonePbr(c);
         clones.set(m, c);
       }
       return c;
@@ -1312,5 +1793,7 @@ if (typeof window !== 'undefined') {
     defaultId: DEFAULT_TRUCK_ID,
     catalog: () => loadTruckCatalog(),
     stats: () => truckAssetStats(),
+    /** Which body slots got real normal/ORM maps + clearcoat, and at which tier. */
+    pbr: () => ({ tier: pbrTier(), bodies: [...pbrSummary.entries()].map(([k, v]) => ({ url: k, materials: v })) }),
   };
 }

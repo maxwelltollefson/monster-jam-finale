@@ -57,6 +57,34 @@ export interface QualityPreset {
   bloom: boolean;
   bloomScale: number;       // applied to the bloom render target size and its strength
   smaa: boolean;
+  /**
+   * ---- the per-pass post gates (src/postFx.ts) ---------------------------------------------
+   * The old `usePost` funnel was ONE boolean derived from bloom || smaa, so the whole composer
+   * was all-or-nothing: the desktop ran it, both phone presets skipped it, and no effect could
+   * be turned on for one tier alone. These are the per-pass gates that replace it, and
+   * `usePost` is now their OR. Every one of them defaults to false on the phones.
+   *
+   *  gtao  Ground-truth ambient occlusion. Desktop `high` only: it is fed the composer's own
+   *        depth texture (`PostFx` sets `GTAOPass.setGBuffer(depth, undefined)`), so it costs ZERO
+   *        extra scene draw calls — but it is still 4 fullscreen passes, and the phone frame is
+   *        submission-bound, so it stays off there.
+   *  ssr   Screen-space reflections. OFF everywhere by default: `SSRPass` re-renders the whole
+   *        scene twice before it ray-marches (beauty + a MeshNormalMaterial normal pass, and a
+   *        third time for metalness in selective mode) and it is loaded through a dynamic import
+   *        so the phone never even downloads it. Flip it on with `__MJ.post.enableSSR(true)`.
+   *  film  The film grade: contrast + saturation (AgX is flatter than ACES), a lens vignette, film
+   *        grain, and the 1-LSB triangular dither that kills the banding in the night bowl. One
+   *        fullscreen pass on the display image.
+   */
+  gtao: boolean;
+  ssr: boolean;
+  film: boolean;
+  /**
+   * Half-res ray-marched bowl haze (dust + the truss-lamp shafts). Desktop `high` only.
+   * The pass is not even constructed on the phone, and this gate stays false there so
+   * `usePost` does not flip on.
+   */
+  volumetric: boolean;
   crowdFraction: number;    // 1 | 0.6 | 0.35 — applied to every InstancedMesh.count handed in
   anisotropy: number;       // 16 | 8 | 4
   dynamicResolution: boolean;
@@ -240,6 +268,8 @@ export interface QualityTargets {
   composer?: any;
   bloomPass?: any;
   smaaPass?: any;
+  /** The post-processing graph (src/postFx.ts): the per-pass gate table lives there. */
+  postFx?: any;
   crowdInstances?: THREE.InstancedMesh[];
   dust?: { max?: number; setCap?: (n: number) => void };
   shadowLights?: THREE.Light[];
@@ -283,16 +313,23 @@ const HIGH: QualityPreset = {
   bloom: true,
   bloomScale: 1,
   smaa: true,
+  // the desktop-only post effects (see the field docs on QualityPreset)
+  gtao: true,
+  ssr: false,
+  film: true,
+  volumetric: true,
   crowdFraction: 1,
   anisotropy: 16,
   dynamicResolution: true,
   minScale: 0.75,
   maxScale: 1,
-  // authored rig: full shadow field, every frame — the desktop look is unchanged
+  // authored: full shadow field — but the box FOLLOWS the truck at 0.62 of the field extents, so
+  // the same 4096 px map puts 1.6x the texels on the truck (72 texels/m against 44.5) and the
+  // far half of the arena drops out of the depth pass. See the shadow note in the report.
   dustFraction: 1,
-  shadowFrustum: 1,
+  shadowFrustum: 0.62,
   shadowFar: 1,
-  shadowFollow: false,
+  shadowFollow: true,
   shadowEvery: 1,
   physicsBudgetMs: 120,
   terrainLod: 1,
@@ -379,6 +416,13 @@ const BALANCED: QualityPreset = {
   bloom: false,
   bloomScale: 0.5,
   smaa: false,
+  // No composer on the phone at all, exactly as before: every post gate is off, so `usePost`
+  // stays false and `render()` goes straight to `renderer.render()`. No new draw calls, no new
+  // fullscreen passes, no new programs.
+  gtao: false,
+  ssr: false,
+  film: false,
+  volumetric: false,
   crowdFraction: 0.22,
   anisotropy: 8,
   dynamicResolution: true,
@@ -452,6 +496,11 @@ const PERFORMANCE: QualityPreset = {
   bloom: false,
   bloomScale: 0.5,
   smaa: false,
+  // same rule as `balanced`: no post chain, no AO on the weak-phone preset
+  gtao: false,
+  ssr: false,
+  film: false,
+  volumetric: false,
   crowdFraction: 0.18,
   anisotropy: 2,
   dynamicResolution: true,
@@ -1521,6 +1570,23 @@ export class QualityManager {
     if (smaa && typeof smaa === 'object') {
       smaa.enabled = p.smaa !== false;
     }
+    // ---- the per-pass gate table (src/postFx.ts) -------------------------------------------
+    // Same policy, pushed in one call: booleans and numbers, so a preset step (the fps ladder,
+    // the GRAPHICS setting) cannot allocate or rebuild a render target.
+    const fx: any = this.t.postFx;
+    if (fx && typeof fx.applyGates === 'function') {
+      try {
+        fx.applyGates({
+          gtao: p.gtao === true,
+          ssr: p.ssr === true,
+          bloom: p.bloom !== false,
+          film: p.film === true,
+          smaa: p.smaa !== false,
+          volumetric: p.volumetric === true,
+          bloomScale: num(p.bloomScale, 1),
+        });
+      } catch { /* never let a gate break a preset step */ }
+    }
   }
 
   /** InstancedMesh.count = floor(original * crowdFraction), original captured once. */
@@ -2072,9 +2138,14 @@ export class QualityManager {
   /**
    * True when at least one fullscreen post effect is still enabled. When it is false
    * the parent can render straight to the canvas and skip the composer round trip.
+   *
+   * The OR of every per-pass gate (src/postFx.ts). On both phone presets bloom, SMAA, GTAO, SSR
+   * and the film grade are all false, so this stays exactly as false as it was when it was
+   * `bloom || smaa` — the phone still renders straight to the canvas and pays nothing.
    */
   get usePost(): boolean {
-    return this.preset.bloom !== false || this.preset.smaa !== false;
+    const p = this.preset;
+    return p.bloom !== false || p.smaa !== false || p.gtao === true || p.ssr === true || p.film === true || p.volumetric === true;
   }
 
   /** Hand the manager the object the shadow frustum should follow (call once the truck exists). */
@@ -2223,6 +2294,10 @@ export class QualityManager {
       bloom: p.bloom !== false,
       bloomScale: p.bloomScale,
       smaa: p.smaa !== false,
+      gtao: p.gtao === true,
+      ssr: p.ssr === true,
+      film: p.film === true,
+      volumetric: p.volumetric === true,
       crowdFraction: p.crowdFraction,
       dustFraction: p.dustFraction,
       anisotropy: p.anisotropy,

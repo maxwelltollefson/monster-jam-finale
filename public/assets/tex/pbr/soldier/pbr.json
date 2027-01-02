@@ -1,0 +1,57 @@
+{
+ "family": "soldier",
+ "generated": "2027-01-01",
+ "materials": {
+  "BM_Body_2015CustomMilitaryTruck": {
+   "clearcoat": 1.0,
+   "clearcoatRoughness": 1.0,
+   "flat": {
+    "metal": 25,
+    "normal": 113,
+    "rough": 172
+   },
+   "maps": {
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/9ce27816/orm-1024.png?v=a6a44a9306"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/9ce27816/orm-1024.png?v=a6a44a9306"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_2015CustomMilitaryTruck_a.data.dds",
+    "metal": "BM_Body_Base_M.data.dds",
+    "normal": "BM_Body_Base_N.normal.dds",
+    "rough": "BM_Body_Base_R.data.dds"
+   }
+  },
+  "BM_Fiberglass": {
+   "flat": {
+    "metal": 0,
+    "rough": 228
+   },
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/c250a188/n-2048.png?v=fd4b24afe5"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/c250a188/n-1024.png?v=9fef1543c4"
+     }
+    }
+   },
+   "source": {
+    "ao": null,
+    "metal": "BM_fiberglass_M.data.dds",
+    "normal": "BM_fiberglass_N.normal.dds",
+    "rough": "BM_fiberglass_R.data.dds"
+   }
+  }
+ }
+}

@@ -1,0 +1,121 @@
+{
+ "family": "mutt",
+ "generated": "2027-01-01",
+ "materials": {
+  "BM_Body_2016CustomMutt": {
+   "clearcoat": 1.0,
+   "clearcoatRoughness": 1.0,
+   "flat": {
+    "metal": 25,
+    "normal": 113,
+    "rough": 172
+   },
+   "maps": {
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/391a6d8d/orm-1024.png?v=72cc389fb4"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/391a6d8d/orm-1024.png?v=72cc389fb4"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_2016CustomMutt_A.data.dds",
+    "metal": "BM_Body_Base_M.data.dds",
+    "normal": "BM_Body_Base_N.normal.dds",
+    "rough": "BM_Body_Base_R.data.dds"
+   }
+  },
+  "BM_Body_2016CustomMutt_Extras": {
+   "clearcoat": 1.0,
+   "flat": {
+    "metal": 0
+   },
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/9402618c/n-2048.png?v=52f7c1528a"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/9402618c/n-1024.png?v=eb7cc4ac3c"
+     }
+    },
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/9402618c/orm-1024.png?v=430a14ec15"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/9402618c/orm-1024.png?v=430a14ec15"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_2016CustomMutt_Extras_a.data.dds",
+    "metal": "BM_2016CustomMutt_Extras_m.data.dds",
+    "normal": "BM_2016CustomMutt_Extras_n.normal.dds",
+    "rough": "BM_2016CustomMutt_Extras_r.data.dds"
+   }
+  },
+  "BM_Body_2016CustomMutt_Mounts": {
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/2bc203ce/n-2048.png?v=5f71319585"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/2bc203ce/n-1024.png?v=a70131d0dd"
+     }
+    },
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/2bc203ce/orm-1024.png?v=a657ce1400"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/2bc203ce/orm-1024.png?v=a657ce1400"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_2016CustomMutt_Mounts_a.data.dds",
+    "metal": "BM_2016CustomMutt_Mounts_m.data.dds",
+    "normal": "BM_2016CustomMutt_Mounts_n.normal.dds",
+    "rough": "BM_body_2016CustomMutt_r.data.dds"
+   }
+  },
+  "BM_Fiberglass": {
+   "flat": {
+    "metal": 0,
+    "rough": 228
+   },
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/c250a188/n-2048.png?v=fd4b24afe5"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/c250a188/n-1024.png?v=9fef1543c4"
+     }
+    }
+   },
+   "source": {
+    "ao": null,
+    "metal": "BM_fiberglass_M.data.dds",
+    "normal": "BM_fiberglass_N.normal.dds",
+    "rough": "BM_fiberglass_R.data.dds"
+   }
+  }
+ }
+}

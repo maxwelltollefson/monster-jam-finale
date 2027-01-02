@@ -87,13 +87,17 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
+// The post-processing GRAPH (per-pass gates, GTAO, the film grade, the sky) lives in its own
+// module; main.ts only builds it, owns the NaN scrub over its shaders and gates it per preset.
+import { createPostFx } from './postFx';
+import type { PostFx } from './postFx';
 import { Dust } from './dust';
 import { QualityManager, detectDevice, onGraphicsSettingChange, saveGraphicsSetting } from './quality';
 import { SimBudget } from './simBudget';
 import { PerfMonitor, installPerfHandle } from './perfMonitor';
 import { PhysicsProbe } from './physicsProbe';
 import { alignDirtMeshToHeightField, createWheelGuard } from './wheelGuard';
-import { LIGHT_RIG, LightRig, applyLightRig } from './lighting';
+import { LIGHT_RIG, LightRig, applyLightRig, installHeightFog, applyNightBackdrop, aimSubjectKey, lightTheBowl, punchHeroReflections } from './lighting';
 import { rolloverAssistStep } from './rolloverAssist';
 import { batchWheels, mergeStaticByMaterial, mergeSummary, weldMirrorMaterials } from './truckMerge';
 import type { WheelBatch } from './truckMerge';
@@ -289,6 +293,52 @@ const CAM_SHAKE_DECAY = 7;
 
 /** Knock-up dust budget: hot loops at 120 Hz must not flood the particle pool. */
 const MAX_PUFFS_PER_STEP = 2;
+// ---- ACTIVE DIRT: the normalisers the rut / roost / spray emitters read (afterStep) -----------
+// docs/GRAPHICS-DIRT.md §3. Each is a measured physical quantity, not a feel knob, so retuning
+// the vehicle does not silently retune the dirt.
+/** N: one corner's share of a parked 5.4 t truck (TRUCK.mass 5443 x g / 4). suspDiag.gas is in N. */
+const WHEEL_LOAD_REF = 13350;
+const WHEEL_LOAD_INV = 1 / WHEEL_LOAD_REF;
+/**
+ * RUT DEPTH PER METRE WORKED (metres of furrow per metre of dirt the tyre works, at load 1).
+ * A rolling tyre leaves ~2 cm on its first pass at DIG_ROLL_M 0.05; a spinning one scrubs 5x the
+ * metres at twice the rate, which is what carves a burnout hole.
+ */
+const DIG_ROLL_M = 0.05;
+const DIG_SLIP_M = 0.10;
+/** Metres a hard-stop touch digs before the impulse scaling, and what a full bottom-out adds. */
+const DIG_STOP_BASE = 0.012;
+const DIG_STOP = 0.05;
+/** The wider, shallower dish a bottom-out leaves around that hole (radius 1.1 m). */
+const DIG_STOP_WIDE = 0.03;
+/** N s of hard-stop impulse (suspDiag.stop) that counts as a full-strength bottom-out. Measured:
+ *  a 3 m drop onto the dirt put 3 545 N s into one corner, a re-contact on the bump stop 820 N s. */
+const STOP_REF = 600;
+const STOP_INV = 1 / STOP_REF;
+/** Refractory after a bottom-out burst, seconds (see the edge latch in afterStep). */
+const STOP_COOLDOWN = 0.35;
+/** shaftVel (m/s) x travel frac that reads as "this corner is being squashed" (1.0). */
+const SHEET_GAIN = 1.4;
+/** Below this a corner is not compressed enough for anything to sheet off it. */
+const SHEET_MIN = 0.12;
+/** Slip ratio above which a tyre is spinning rather than gripping, and the m/s gate for roost. */
+const ROOST_SLIP_MIN = 0.15;
+const ROOST_SPEED_MIN = 4;
+/** Roost strength: per unit of slip, for a fast rolling tyre, and per unit of load over 1.0. */
+const ROOST_SLIP = 0.55;
+const ROOST_ROLL = 0.20;
+const ROOST_LOAD = 0.25;
+/** Bottom-out + sheet-off particles a single step may add (the roost has its own MAX_PUFFS). */
+const MAX_EVENT_PUFFS = 8;
+/**
+ * Event emitters stand down above this share of the dust cap. The sheet-off is a continuous
+ * emitter so it yields early (0.8, the bar emitSpinRing already uses); a bottom-out is a rare
+ * EDGE event and only needs the pool to have room for 5-12 puffs, so it yields last (0.97) —
+ * measured: a sustained burnout fills all 1 400 slots, and the bottom-out burst has to still land
+ * while the truck is working the dirt hard.
+ */
+const DUST_ROOM = 0.8;
+const DUST_ROOM_EVENT = 0.97;
 /** Per-STEP -> per-SECOND conversions for the two visual things the fixed step drives, kept in
  *  step with `fixedDt` by syncStepRate(): `stepScale` scales the rut depth per stamp (1 at 120 Hz,
  *  2 at 60 Hz) and `puffPerWheel` the puffs a contacting tyre throws (so the roost is the same
@@ -742,8 +792,23 @@ async function main() {
   // Only the drawing buffer and the camera aspect follow the measurement, and the delayed
   // re-checks in requestViewportSync() settle those.
   renderer.setSize(vpBoot.w, vpBoot.h, false);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  // OutputPass does the tone mapping + sRGB encode now, so the exposure is applied there.
+  // ---- tone mapping: AgX, not ACES filmic ------------------------------------------------
+  // ACES filmic clips a saturated livery to white in the highlights and tints the whole arena
+  // with its own orange; AgX (three r187 has it, and OutputPass picks it up from this very
+  // setting) keeps the HUE through the highlight rolloff — Grave Digger's green and Megalodon's
+  // blue stay green and blue where ACES washed them out — and rolls the top end off instead of
+  // clipping it, which is what the "photoreal" highlight shoulder actually is. It is also the one
+  // change here that costs exactly nothing: same materials, same passes, same programs.
+  //
+  // The catch, and why LIGHT_RIG moved with it: AgX is a flatter curve (a 0.02 linear patch reads
+  // 41/255 under AgX against 24/255 under ACES) and it is not comparable to ACES at the same
+  // `toneMappingExposure` (ACES multiplies by exposure/0.6 inside its curve, AgX by exposure
+  // alone). src/lighting.ts holds the retuned exposure plus the contrast / saturation that put
+  // the dirt and the livery back where they were — measured against pixel means of the same
+  // camera pose, not by eye.
+  renderer.toneMapping = THREE.AgXToneMapping;
+  // OutputPass does the tone mapping + sRGB encode on the desktop (the phone's materials encode
+  // themselves), so the exposure is applied in both places from the same number.
   // The value lives in src/lighting.ts with the rest of the exposure decisions (see LIGHT_RIG);
   // installLightRig() below re-applies it together with every light's intensity.
   renderer.toneMappingExposure = LIGHT_RIG.exposure;
@@ -753,33 +818,53 @@ async function main() {
   document.getElementById('app')!.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x05070c);
-  scene.fog = new THREE.FogExp2(0x191620, 0.0125);
+  // Height fog is installed into three's fog chunks BEFORE any material compiles (phone included:
+  // it is a few ALU ops in the existing shader, not a fullscreen pass). The flat colour is only
+  // the first frame; loadMaterials' backdrop is replaced by the night bowl right after it loads.
+  installHeightFog(scene);
+  scene.background = new THREE.Color(0x07080e);
 
   const camera = new THREE.PerspectiveCamera(62, vpBoot.w / Math.max(1, vpBoot.h), 0.2, 400);
   camera.position.set(0, 6, -16);
 
-  // ---------- post-processing: render -> bloom -> tone map/sRGB -> SMAA ----------
-  // Order matters: OutputPass performs the ACES tone map + sRGB encode, so bloom must run
-  // on the linear HDR buffer before it, and SMAA anti-aliases the final display image.
+  // ---------- the post graph (src/postFx.ts): render -> GTAO -> bloom -> AgX/sRGB -> SMAA -> film
+  // One ordered chain with a per-pass gate table instead of the old `usePost` boolean, which was
+  // all-or-nothing (bloom || smaa) and could not turn a single effect on for a single tier. The
+  // order is not arbitrary: AO and bloom work on the linear HDR buffer that RenderPass leaves in
+  // the composer's read buffer, OutputPass is the tone map + sRGB encode, and SMAA + the film
+  // grade run on the display image (the 1-LSB dither has to be last, or the 8-bit output is
+  // re-quantised after it and the banding comes back).
+  //
+  // `usePost` is the OR of the gates and is still false on both phone presets, so the phone path
+  // is byte-for-byte what it was: `renderer.render()` straight to the canvas, MSAA from the
+  // context, no composer round trip, no new draw calls.
+  let postFx: PostFx | null = null;
   let composer: EffectComposer | null = null;
   let bloomPass: UnrealBloomPass | null = null;
   let smaaPass: SMAAPass | null = null;
   try {
-    const vw = vpBoot.w, vh = vpBoot.h;
-    const c = new EffectComposer(renderer);
-    c.addPass(new RenderPass(scene, camera));
-    // bloom strength / radius / threshold come from the lighting rig (src/lighting.ts)
-    bloomPass = new UnrealBloomPass(new THREE.Vector2(vw, vh), LIGHT_RIG.bloomStrength, LIGHT_RIG.bloomRadius, LIGHT_RIG.bloomThreshold);
-    c.addPass(bloomPass);
-    c.addPass(new OutputPass());
-    smaaPass = new SMAAPass();
-    c.addPass(smaaPass);
-    c.setPixelRatio(renderer.getPixelRatio());
-    c.setSize(vw, vh); // forwards the size to every pass, bloom and SMAA included
-    composer = c;
+    postFx = createPostFx({
+      renderer, scene, camera,
+      width: vpBoot.w, height: vpBoot.h,
+      pixelRatio: renderer.getPixelRatio(),
+      // The AO pass + the depth texture it reads are a DESKTOP-ONLY allocation: the phone never
+      // runs the composer, so it must not pay the VRAM for a depth attachment it never samples.
+      withAo: deviceClass === 'desktop',
+      withVolumetric: deviceClass === 'desktop',
+      bloom: { strength: LIGHT_RIG.bloomStrength, radius: LIGHT_RIG.bloomRadius, threshold: LIGHT_RIG.bloomThreshold },
+      tuning: {
+        filmContrast: LIGHT_RIG.filmContrast, filmSaturation: LIGHT_RIG.filmSaturation,
+        filmVignette: LIGHT_RIG.filmVignette, filmGrain: LIGHT_RIG.filmGrain, filmDither: LIGHT_RIG.filmDither,
+        gtaoRadius: LIGHT_RIG.gtaoRadius, gtaoBlend: LIGHT_RIG.gtaoBlend,
+        hazeGain: LIGHT_RIG.hazeGain,
+      },
+    });
+    composer = postFx.composer;
+    bloomPass = postFx.bloomPass;
+    smaaPass = postFx.smaaPass;
   } catch (e) {
     console.warn('[post] composer unavailable — rendering direct', e);
+    postFx = null;
     composer = null;
     bloomPass = null;
     smaaPass = null;
@@ -809,10 +894,10 @@ async function main() {
       renderer.render(scene, camera);
       return;
     }
-    // With bloom AND SMAA both off the composer is 2+ fullscreen copies for nothing, so the
-    // preset decides: `usePost` is false on the performance preset. The materials tone-map and
-    // sRGB-encode themselves (renderer.toneMapping / outputColorSpace), so the image matches.
-    if (composer && quality.usePost) composer.render();
+    // Every gate off means the composer is 2+ fullscreen copies for nothing, so the preset
+    // decides: `usePost` is false on both phone presets. The materials tone-map (AgX) and
+    // sRGB-encode themselves, so the image matches the desktop's OutputPass.
+    if (postFx && quality.usePost) postFx.render();
     else renderer.render(scene, camera);
   }
 
@@ -869,9 +954,11 @@ vec3 mjFinite3( vec3 c ) {
    */
   let postNaNGuard = false;
   function installNaNScrub(): boolean {
-    if (!bloomPass || !composer) return false;
+    if (!postFx || !composer) return false;
     let patchedBloom = false;
     let patchedOut = false;
+    const hasScrub = (m: any): boolean => !!(m && typeof m.fragmentShader === 'string'
+      && m.fragmentShader.indexOf('mjFinite3') >= 0);
     const tryPatch = (mat: any): boolean => {
       if (!mat || typeof mat.fragmentShader !== 'string') return false;
       if (mat.isRawShaderMaterial) return false;      // GLSL ES 1.00: no isnan, do not touch it
@@ -883,15 +970,43 @@ vec3 mjFinite3( vec3 c ) {
     };
     // the HDR buffer -> bloom mip 0: nothing non-finite can enter the blur chain
     patchedBloom = tryPatch((bloomPass as any).materialHighPassFilter);
-    // the last pass that writes the canvas (SMAA's blend; a plain forward render needs none)
+    // ---- which materials may be scrubbed ---------------------------------------------------
+    // An explicit allow-list, NOT a walk over every material in the chain. MEASURED: scrubbing
+    // GTAO's five materials and the two extra SMAA/bloom ones (a full property walk) took the
+    // WebGL context down on ANGLE/D3D11 — `internal error: invalid access of unbound variable`
+    // from the D3D shader compiler, then CONTEXT_LOST_WEBGL and a black canvas. `isnan`/`isinf`
+    // are the trigger: ANGLE expands them into a large expression and these post shaders are
+    // already branch-heavy. The three shaders below are the ones that carry the guard's
+    // guarantee, and they are the ones the guard was measured on:
+    //   - the bloom high-pass, where the HDR buffer enters the mip chain (no NaN can ever be
+    //     blurred, because every later tap is a linear combination of finite numbers);
+    //   - SMAA's blend, the pass that writes the canvas when SMAA is on;
+    //   - the film grade's material, which is the pass that writes the canvas when SMAA is off.
+    // The pass that writes the canvas is always the last ENABLED one, so both output cases are
+    // covered whichever way the gate table is set.
+    const SCRUB: Array<[string, string[]]> = [
+      ['SMAAPass', ['_materialBlend']],
+      ['ShaderPass', ['material']],
+    ];
     const passes: any[] = (composer as any).passes ?? [];
-    for (let i = passes.length - 1; i >= 0; i--) {
-      const p = passes[i];
+    for (let i = 0; i < passes.length; i++) {
+      const p: any = passes[i];
       if (!p) continue;
-      for (const key of ['_materialBlend', 'materialBlend', 'material']) {
-        if (tryPatch(p[key])) patchedOut = true;
+      const name = p.constructor && p.constructor.name;
+      for (const [match, keys] of SCRUB) {
+        if (name !== match) continue;
+        for (const key of keys) tryPatch(p[key]);
       }
-      if (patchedOut) break;
+    }
+    // ...and `postNaNGuard` still reports on the two ends that matter: the way INTO the blur chain
+    // (bloom's high-pass) and the material that WRITES THE CANVAS — the last enabled pass.
+    for (let i = passes.length - 1; i >= 0; i--) {
+      const p: any = passes[i];
+      if (!p || p.enabled === false) continue;
+      let hit = false;
+      for (const key of ['_materialBlend', 'materialBlend', 'material']) if (hasScrub(p[key])) hit = true;
+      patchedOut = hit;
+      break;
     }
     postNaNGuard = patchedBloom && patchedOut;
     if (!postNaNGuard) {
@@ -901,6 +1016,7 @@ vec3 mjFinite3( vec3 c ) {
   }
 
   const mats: Materials = await loadMaterials(renderer, scene);
+  applyNightBackdrop(scene);
   // arm the post-chain NaN scrub before anything renders with it (it recompiles two materials)
   installNaNScrub();
   const dust = new Dust(scene, mats.dustSprite);
@@ -1022,8 +1138,16 @@ vec3 mjFinite3( vec3 c ) {
     crowdTargets = (arena.crowdInstances ?? []).slice();
   }
 
+  // Subject key BEFORE the quality manager captures the shadow-follow direction, or follow
+  // puts the sun back overhead. Bowl emissive is the stands reading as a bowl, not a void.
+  // Neither adds a light that casts: still one shadow map.
+  lightTheBowl(scene);
+  aimSubjectKey(scene);
+
   const quality = new QualityManager({
     renderer, composer, bloomPass, smaaPass,
+    // the per-pass post gate table (src/postFx.ts) — a reference swap, no allocation
+    postFx,
     crowdInstances: crowdTargets,
     dust,                       // dust.setCap(n) — the real pool ceiling (src/dust.ts)
     scene,
@@ -1066,6 +1190,8 @@ vec3 mjFinite3( vec3 c ) {
   // so the terrain can take only a slice of the HDRI while the truck's metal paint keeps its sheen.
   const rigTargets = {
     renderer, bloomPass,
+    // the film grade + AO strength ride with the exposure (src/lighting.ts applyLightRig)
+    postFx,
     dirtMaterial: (arena.dirt.mesh.material as THREE.Material | null) ?? null,
   };
   let lightRig: LightRig = { ...LIGHT_RIG };
@@ -1098,6 +1224,9 @@ vec3 mjFinite3( vec3 c ) {
   setChassisTubeRadial(quality.detailLod >= 2 ? 5 : null);   // null = the authored 8
   const truck = createTruck(scene, ctx, mats, undefined, { spawn: arena.spawn });
   setPlayerTruck(truck);        // the manual gearbox is the PLAYER's: the AI keeps the automatic box
+  // Paint/chrome were ignoring their envMapIntensity (three stamps scene.environmentIntensity
+  // onto any material with a null envMap). Dirt keeps the low slice from applyLightRig.
+  punchHeroReflections(scene, scene.environment, lightRig.heroEnvironment);
 
   /**
    * THE CHASSIS FOLLOWS THE PICK (docs/ENGINE-LAYOUT-STALE.md). The physics truck is built ONCE,
@@ -1720,6 +1849,15 @@ vec3 mjFinite3( vec3 c ) {
   const droneCam = new DroneCam();
   let prevAirborne = false;
   let prevYVel = 0;
+  /**
+   * BOTTOM-OUT dirt burst latch (see the ACTIVE DIRT block in afterStep). `suspDiag.stop[i]` is the
+   * hard-stop impulse and stays non-zero for as long as that corner is ON its limit, so the burst
+   * fires on the 0 -> >0 EDGE only, with a refractory: a truck parked or crawling on its bump stops
+   * must not dig a hole every step (measured before the latch: the collider followed a flat per-step
+   * stamp and the truck floated 0.33 m up on the berms it had dug around itself).
+   */
+  const stopLatch = [0, 0, 0, 0];
+  const stopCool = [0, 0, 0, 0];
   /** The game phase the footage buffer was last cleared for (see the push site in afterStep). */
   let replayPhase = '';
   /**
@@ -3671,6 +3809,13 @@ vec3 mjFinite3( vec3 c ) {
     // RACE: the AI truck is driven into the SAME step as the player's (one Jolt world, one
     // fixed-step loop, real collisions between the two trucks).
     race.preStep(dt);
+    // REAL RUTS: push this step's dirty rut rect into Jolt's live height field — ONE coalesced
+    // HeightFieldShape::SetHeights, immediately BEFORE the step and never inside it (Jolt's own
+    // rule for editing a shape that is in use). The cost and the bound/err state are measured
+    // inside the call and read back through `arena.dirt.phys` (probed as __MJ.arena.dirt.phys).
+    // The phone presets patch every second step (a rut does not need 120 Hz fidelity):
+    // dustFullRate is the same per-preset flag the dust pool's update rate already rides.
+    arena.dirt.syncCollider(arena.terrain, ctx.Jolt, ctx.jolt, dustFullRate ? 1 : 2);
     const tJolt = perf.sectionsOn ? performance.now() : 0;
     if (tStep > 0) perf.mark('stepPre', tJolt - tStep);
     ctx.jolt.Step(dt, 1);
@@ -3789,6 +3934,27 @@ vec3 mjFinite3( vec3 c ) {
     const vxT = lv.GetX();
     const vzT = lv.GetZ();
     let puffs = 0;
+    let eventPuffs = 0;
+    // ---- ACTIVE DIRT (docs/GRAPHICS-DIRT.md §3) -------------------------------------------
+    // Two per-wheel signals, both live for the first time:
+    //
+    //  tel.wheelSlipRatio[i]  the REAL slip ratio |omega*R - v| / max(3, v). `tel.wheelSlip` is
+    //                         Jolt's own mLongitudinalSlip / mLateralSlip, which this binding
+    //                         NEVER writes (measured 0.00 through a full-throttle launch), so the
+    //                         old dig and roost were driven by a constant 0: a 12 mph cruise and a
+    //                         4x-slip burnout dug the exact same flat 0.00022*stepScale furrow.
+    //  truck.suspDiag         what the suspension just commanded on that corner (truck.ts):
+    //                         gas (N — the load), stop (N s — the hard-stop impulse, 0 unless the
+    //                         corner is ON a limit), shaftVel (m/s, + = compressing), frac (0..1
+    //                         travel used), contact (0..1 blend), path (0..1 load path).
+    //
+    // No new draw calls and no new pools: every particle below goes into the existing 1 400-slot
+    // dust pool through the existing cap (dust.capNow = pool x dustFraction: 700 on the iPhone
+    // preset), and the event emitters stand down when the pool is busy so a bottom-out can never
+    // starve the landing dust.
+    const sd = truck.suspDiag;
+    const poolRoom = dust.alive < dust.capNow * DUST_ROOM;
+    const poolRoomEvent = dust.alive < dust.capNow * DUST_ROOM_EVENT;
     // tire stamps: wheel x/z comes from the body transform + the fixed hub offsets
     const tDirt = perf.sectionsOn ? performance.now() : 0;
     for (let i = 0; i < 4; i++) {
@@ -3796,18 +3962,114 @@ vec3 mjFinite3( vec3 c ) {
       const sx = i % 2 === 0 ? 1 : -1;
       const sz = i < 2 ? 1 : -1;
       _wp.set(sx * TRUCK.track * 0.5, -0.7, sz * TRUCK.wheelbase * 0.5).applyQuaternion(_q).add(_bp);
-      const slip = tel.wheelSlip[i] ?? 0;
-      // The rut depth is a per-SECOND quantity: one stamp digs this much, so at a 60 Hz step the
-      // stamp is twice as deep and the furrow is the same depth per second (the visual ruts are
-      // driven by how the 4 tyres work the dirt, not by the step rate).
-      const dig = (0.00022 + Math.min(0.0024, slip * 0.0010)) * stepScale;
-      arena.dirt.stamp(_wp.x, _wp.z, dig, 0.55);
-
-      // roost: a contacting tire that is slipping or simply rolling fast throws dust
-      if (puffs >= maxPuffsPerStep) continue;
-      if (slip <= 0.15 && speedMps <= 4) continue;
-      const strength = Math.min(1, slip * 0.55 + (speedMps > 4 ? 0.2 : 0));
       const groundY = Math.max(0.05, _wp.y - TRUCK.wheelRadius);
+      const slip = tel.wheelSlipRatio[i] ?? 0;
+      // 1.0 = this corner is carrying its share of a parked 5.4 t truck (the shock's own load).
+      const load = Math.min(2.5, Math.max(0, (sd.gas[i] ?? 0) * WHEEL_LOAD_INV));
+      const ct = sd.contact[i] ?? 1;             // 0..1 contact blend (airborne gate)
+      const path = sd.path[i] ?? 1;              // 0..1 load path: a shock lying over carries nothing
+
+      // --- 1. THE RUT: load-aware, slip-aware, and proportional to GROUND COVERED ---------
+      // A tyre digs in proportion to the ground it works, not to the clock: `stepM` is the metres
+      // it travelled this step and `scrubM` the metres of tyre surface scrubbed over the dirt
+      // (slip ratio x the same speed denominator truck.ts used, so slip*denom IS |omega*R - v|, the
+      // real slip SPEED in m/s). A parked truck works 0 m of dirt and leaves it alone — the old
+      // per-step constant carved a flat 0.22 mm/step standing still, and once the collider follows
+      // the rut that becomes a truck floating up on the berms it dug around itself (measured
+      // +0.33 m of ride height after 250 idle steps).
+      //   rolling (slip 0): DIG_ROLL_M of furrow per metre travelled, scaled by the load on the
+      //                     corner, so an unloaded corner (a wheelie, a corner lifted by body roll)
+      //                     barely marks the dirt.
+      //   spinning        : DIG_SLIP_M per metre of SCRUB — a burnout carves a hole in a fraction
+      //                     of a second while a 30 mph cruise leaves a 2 cm track.
+      const vAbs = Math.abs(tel.fwdMps);
+      const stepM = vAbs * dt;
+      const scrubM = slip * Math.max(3, vAbs) * dt;
+      const digRoll = DIG_ROLL_M * stepM * (0.30 + 0.70 * load);
+      const digSlip = DIG_SLIP_M * scrubM * load;
+      arena.dirt.stamp(_wp.x, _wp.z, digRoll + digSlip, 0.55);
+
+      // --- 2. BOTTOM-OUT: the hard-stop IMPULSE, on its leading EDGE ---------------------
+      // `stop` is 0 unless the corner is actually ON a limit and stays non-zero while it sits
+      // there, so this is latched: a burst fires once when a corner arrives on its bump stop
+      // (0 -> >0) and not again for STOP_COOLDOWN. That is the crisp "it landed" event, and it
+      // cannot chatter the way a force threshold would.
+      const stopNow = sd.stop[i] ?? 0;
+      const onStop = stopNow > 0 ? 1 : 0;
+      const stopEdge = onStop !== 0 && stopLatch[i] === 0 && stopCool[i] <= 0;
+      stopLatch[i] = onStop;
+      if (stopCool[i] > 0) stopCool[i] = Math.max(0, stopCool[i] - dt);
+      if (stopEdge) {
+        stopCool[i] = STOP_COOLDOWN;
+        const hit = Math.min(1, stopNow * STOP_INV);
+        // A real bottom-out digs a hole where it landed. The radius is one GRID CELL (0.5 m): the
+        // mesh and the collider are sampled every 0.5 m, so a tighter stamp falls between samples
+        // and writes almost nothing (measured: a 0.35 m radius bottom-out stamp put 7 mm into the
+        // collider instead of 62 mm, because the nearest sample sat on the falloff's shoulder).
+        arena.dirt.stamp(_wp.x, _wp.z, DIG_STOP_BASE + DIG_STOP * hit, 0.5);
+        // ...and a wider, shallower dish under it, because ONE 0.5 m-radius stamp can land between
+        // two 0.5 m samples and write only a few millimetres into the collider (measured: 10 mm
+        // for a 5 136 N s landing). A hard landing compresses the ground over a couple of metres.
+        arena.dirt.stamp(_wp.x, _wp.z, DIG_STOP_WIDE * hit, 1.1);
+        if (poolRoomEvent && eventPuffs < MAX_EVENT_PUFFS) {
+          eventPuffs++;
+          // outboard direction: from the body centre out through that corner
+          const oX = _wp.x - _bp.x, oZ = _wp.z - _bp.z;
+          const oL = Math.sqrt(oX * oX + oZ * oZ) || 1;
+          const ux = oX / oL, uz = oZ / oL;
+          const n = 5 + Math.round(7 * hit);
+          for (let k = 0; k < n; k++) {
+            const a = Math.random() * Math.PI * 2;
+            const dx = Math.cos(a), dz = Math.sin(a);
+            const out = 1.1 + Math.random() * 1.8 + hit * 1.6;
+            dust.emit(
+              _wp.x + dx * 0.28, groundY + Math.random() * 0.14, _wp.z + dz * 0.28,
+              vxT * 0.45 + (dx * 0.7 + ux * 0.7) * out,
+              0.30 + Math.random() * 0.85 + hit * 1.35,
+              vzT * 0.45 + (dz * 0.7 + uz * 0.7) * out,
+              0.52 + Math.random() * 0.34 + hit * 0.5,
+              0.60 + Math.random() * 0.5 + hit * 0.55,
+            );
+          }
+        }
+      }
+
+      // --- 3. DIRT SHEETING OFF A COMPRESSED CORNER -------------------------------------
+      // Only while the shaft is COMPRESSING (shaftVel > 0, low-passed at tau ~15-30 ms in
+      // truck.ts so it cannot chatter) and weighted by how far into its travel the corner is: a
+      // corner squashing into its bypass zones sheets dirt out and down off the fender line.
+      const shaft = sd.shaftVel[i] ?? 0;
+      const frac = sd.frac[i] ?? 0;
+      const sheetAmt = shaft > 0 ? Math.min(1, shaft * frac * SHEET_GAIN) : 0;
+      if (sheetAmt > SHEET_MIN && poolRoom && eventPuffs < MAX_EVENT_PUFFS
+        && Math.random() < sheetAmt * stepScale) {
+        eventPuffs++;
+        const oX = _wp.x - _bp.x, oZ = _wp.z - _bp.z;
+        const oL = Math.sqrt(oX * oX + oZ * oZ) || 1;
+        const ux = oX / oL, uz = oZ / oL;
+        const out = 0.9 + 1.9 * sheetAmt + Math.random() * 0.7;
+        dust.emit(
+          _wp.x + ux * 0.35 + (Math.random() - 0.5) * 0.3,
+          groundY + 0.45 + Math.random() * 0.55,
+          _wp.z + uz * 0.35 + (Math.random() - 0.5) * 0.3,
+          vxT * 0.55 + ux * out + (Math.random() - 0.5) * 0.5,
+          0.15 + Math.random() * 0.55 - sheetAmt * 0.25,
+          vzT * 0.55 + uz * out + (Math.random() - 0.5) * 0.5,
+          0.38 + Math.random() * 0.3 + sheetAmt * 0.35,
+          0.55 + Math.random() * 0.45 + sheetAmt * 0.4,
+        );
+      }
+
+      // --- 4. ROOST: the tyre throwing what it just dug up ------------------------------
+      // Now genuinely slip-driven: a spinning tyre roosts hard, a rolling one at 30 mph throws
+      // the light load-scaled plume it always did, and a corner with no weight on it (or a shock
+      // lying on its side, path < 0.3) throws nothing.
+      if (puffs >= maxPuffsPerStep) continue;
+      if (slip <= ROOST_SLIP_MIN && speedMps <= ROOST_SPEED_MIN) continue;
+      if (path < 0.3) continue;
+      const strength = Math.min(1.6, Math.max(0, slip * ROOST_SLIP * ct
+        + (speedMps > ROOST_SPEED_MIN ? ROOST_ROLL * ct : 0)
+        + (load - 1) * ROOST_LOAD));
       for (let k = 0; k < puffPerWheel; k++) {
         dust.emit(
           _wp.x + (Math.random() - 0.5) * 0.5,
@@ -3842,7 +4104,8 @@ vec3 mjFinite3( vec3 c ) {
     // starve the landing dust.
     {
       let sl = 0;
-      for (let i = 0; i < 4; i++) sl += tel.wheelSlip[i] ?? 0;
+      // the REAL slip ratio (wheelSlip is Jolt's dead field — see the ACTIVE DIRT note above)
+      for (let i = 0; i < 4; i++) sl += tel.wheelSlipRatio[i] ?? 0;
       dust.emitSpinRing(_bp.x, Math.max(0.05, _bp.y - TRUCK.originHeight), _bp.z,
         _fwd.x, _fwd.z, snap.yawRate, sl / 4, speedMps, dt);
     }
@@ -3860,7 +4123,7 @@ vec3 mjFinite3( vec3 c ) {
       if (s >= RUMBLE_MIN_IMPACT) {
         let slip = 0, bottom = 0;
         for (let i = 0; i < 4; i++) {
-          slip += tel.wheelSlip[i] ?? 0;
+          slip += tel.wheelSlipRatio[i] ?? 0;
           const trav = tel.suspIn[i] ?? 0;
           if (trav > bottom) bottom = trav;
         }
@@ -5236,11 +5499,15 @@ vec3 mjFinite3( vec3 c ) {
       // event — a headset's own window chrome, a desktop window drag — must not resize it back.
       // The measurement is still recorded, so the flat size is right the moment the session ends.
       if (!(vr && vr.presenting)) renderer.setSize(m.w, m.h, false);
-      // composer.setSize pushes the pixel-ratio-scaled size down to every pass (bloom + SMAA)
+      // composer.setSize pushes the pixel-ratio-scaled size down to every pass (GTAO, bloom,
+      // SMAA, the film grade); PostFx.setSize also keeps the AO depth texture at canvas size.
       if (composer && !(vr && vr.presenting)) {
         try {
-          composer.setPixelRatio(renderer.getPixelRatio());
-          composer.setSize(m.w, m.h);
+          if (postFx) postFx.setSize(m.w, m.h, renderer.getPixelRatio());
+          else {
+            composer.setPixelRatio(renderer.getPixelRatio());
+            composer.setSize(m.w, m.h);
+          }
         } catch { /* ignore */ }
       }
       // quality owns the pixel ratio and the bloom target scale: re-run its pass so the mip sizes
@@ -6552,6 +6819,17 @@ vec3 mjFinite3( vec3 c ) {
     get postEnabled() { return composer !== null; },
     /** True when the bloom high-pass + OutputPass both carry the NaN scrub. */
     get postNaNGuard() { return postNaNGuard; },
+    /**
+     * The post-processing GRAPH (src/postFx.ts). Everything a graphics probe needs:
+     *  - `post.gates` = the live per-pass gate table, `post.summary()` the enabled passes in order
+     *  - `post.setTiming(true)` + `post.resetTimers()` + `post.passMs()` = per-pass ms, each pass
+     *    bracketed by gl.finish() so the number is the pass's own GPU+CPU cost and not submission
+     *  - `post.setTuning({...})` = live grade / AO tuning (numbers only, no allocation)
+     *  - `post.enableSSR(true)` = load three's SSRPass on demand (it re-renders the scene twice)
+     */
+    post: postFx,
+    /** Per-pass ms for the last measured window (see `post.setTiming`). */
+    postMs() { return postFx ? postFx.passMs() : null; },
     /** Frames whose body threw (the loop repainted instead of dropping to black). */
     get frameErrors() { return frameErrors; },
     /** Times the camera transform came out non-finite and had to be rebuilt. */
@@ -6719,6 +6997,8 @@ vec3 mjFinite3( vec3 c ) {
         latchPrevTransform(truck);
         truck.drive(inp.forward, inp.right, inp.brake, inp.handbrake);
         race.preStep(fixedDt);           // RACE: the AI truck is driven into the same step
+        // the same coalesced SetHeights the live loop does, so a probe sees real ruts too
+        arena.dirt.syncCollider(arena.terrain, ctx.Jolt, ctx.jolt, 1);
         ctx.jolt.Step(fixedDt, 1);
         readBodyTransform(truck);
         afterStep(fixedDt);              // ...and postStep() runs at its end, as in the live loop

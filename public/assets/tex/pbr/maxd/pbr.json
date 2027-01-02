@@ -1,0 +1,150 @@
+{
+ "family": "maxd",
+ "generated": "2027-01-01",
+ "materials": {
+  "Meents3_body_2000FuturisticSpikedSUV": {
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/e2561dea/n-2048.png?v=adbfde0f99"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/e2561dea/n-1024.png?v=068bab457b"
+     }
+    },
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/e2561dea/orm-1024.png?v=64595b6db9"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/e2561dea/orm-1024.png?v=64595b6db9"
+     }
+    }
+   },
+   "source": {
+    "ao": null,
+    "metal": "skin_MaxDBlackout_head_m.data.dds",
+    "normal": "skin_MaxDBlackout_head_n.normal.dds",
+    "rough": "skin_MaxDBlackout_head_r.data.dds"
+   }
+  },
+  "Meents3_body_2000FuturisticSpikedSUV_head": {
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/e2561dea/n-2048.png?v=adbfde0f99"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/e2561dea/n-1024.png?v=068bab457b"
+     }
+    },
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/e2561dea/orm-1024.png?v=64595b6db9"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/e2561dea/orm-1024.png?v=64595b6db9"
+     }
+    }
+   },
+   "source": {
+    "ao": null,
+    "metal": "skin_MaxDBlackout_head_m.data.dds",
+    "normal": "skin_MaxDBlackout_head_n.normal.dds",
+    "rough": "skin_MaxDBlackout_head_r.data.dds"
+   }
+  },
+  "Meents3_body_2000FuturisticSpikedSUV_lights": {
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/ec03a56d/n-2048.png?v=6708dd2d17"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/ec03a56d/n-1024.png?v=87a657e98e"
+     }
+    },
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/ec03a56d/orm-1024.png?v=d497d431df"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/ec03a56d/orm-1024.png?v=d497d431df"
+     }
+    }
+   },
+   "source": {
+    "ao": null,
+    "metal": "skin_MaxDBlackout_lights_m.data.dds",
+    "normal": "skin_MaxDBlackout_lights_n.normal.dds",
+    "rough": "skin_MaxDBlackout_lights_r.data.dds"
+   }
+  },
+  "Meents8_fiberglass": {
+   "flat": {
+    "metal": 0,
+    "rough": 228
+   },
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/d728b520/n-2048.png?v=fd4b24afe5"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/d728b520/n-1024.png?v=9fef1543c4"
+     }
+    }
+   },
+   "source": {
+    "ao": null,
+    "metal": "Willman_fiberglass_M.data.dds",
+    "normal": "Willman_fiberglass_N.normal.dds",
+    "rough": "Willman_fiberglass_R.data.dds"
+   }
+  },
+  "Willman_lexan": {
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/cd29f1b6/n-2048.png?v=53c12ffd72"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/cd29f1b6/n-1024.png?v=4202cd1f19"
+     }
+    },
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/cd29f1b6/orm-1024.png?v=7f6fb6e856"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/cd29f1b6/orm-1024.png?v=7f6fb6e856"
+     }
+    }
+   },
+   "source": {
+    "ao": null,
+    "metal": "Meents8_rimA_M.data.dds",
+    "normal": "Meents8_rimA_N.normal.dds",
+    "rough": "Meents8_rimA_R.data.dds"
+   }
+  }
+ }
+}

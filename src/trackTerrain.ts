@@ -350,6 +350,13 @@ export function heightFieldLayout(
   };
 }
 
+/**
+ * How far below the terrain datum the collider's declared height range reaches, metres — the
+ * headroom `ruts.ts` digs into with `HeightFieldShape::SetHeights` (it clamps to 0.22 m, so 0.30
+ * leaves margin). Must stay in step with `PHYS_DEPTH` in src/ruts.ts.
+ */
+const RUT_PHYS_HEADROOM = 0.30;
+
 export function buildTerrainCollider(ctx: PhysicsCtx, g: TerrainGrid): TerrainCollider | null {
   const { Jolt, bodyInterface } = ctx;
   try {
@@ -374,7 +381,14 @@ export function buildTerrainCollider(ctx: PhysicsCtx, g: TerrainGrid): TerrainCo
     settings.mBitsPerSample = 16;
     settings.mScale = new Jolt.Vec3(g.cellX, 1, g.cellZ);
     settings.mOffset = new Jolt.Vec3(ox, 0, oz);
-    settings.mMinHeightValue = 0;
+    // REAL RUTS (docs/GRAPHICS-DIRT.md §2.3): the height field is built with its declared range
+    // reaching RUT_PHYS_HEADROOM below the terrain datum so `ruts.ts` can DIG the collider with
+    // HeightFieldShape::SetHeights without ever leaving the shape's range. Jolt derives the static
+    // body's AABB from mMinHeightValue / mMaxHeightValue ("can be used to determine the allowed
+    // range when setting the height values with SetHeights"), so the broadphase box already
+    // contains every rut we can write and no NotifyShapeChanged / re-add is ever needed. It costs
+    // 0.30 m of AABB and 1/4 of a bit of sample precision (65536 levels over 0.30 + maxH).
+    settings.mMinHeightValue = -RUT_PHYS_HEADROOM;
     settings.mMaxHeightValue = maxH;
     const samples = new Jolt.ArrayFloat();
     samples.reserve(N * N);
@@ -524,6 +538,69 @@ export function makeDirtMaterial(mats: Materials): THREE.MeshStandardMaterial {
     mat.roughnessMap = t;
     finish();
   });
+
+  // The tile normal map is fine grit. It does not erase a slope by itself, but a 15 cm rut on
+  // a 0.5 m grid is a gentle bowl: under stadium fill it shades like the untouched plane and the
+  // only thing left is the vertex tint (a brown scribble on a gray-brown tile). One material, no
+  // second draw: where aDelta is non-zero, drop the tile normal and use the displaced triangle's
+  // own normal, darken the compacted centre and lift the lip. aDelta is written by ruts.ts.
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nattribute float aDelta;\nvarying float vDelta;\nvarying vec3 vDirtW;',
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vDelta = aDelta;
+        vDirtW = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying float vDelta;\nvarying vec3 vDirtW;',
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        {
+          float dig = smoothstep(0.0, 0.065, -vDelta);
+          float lip = smoothstep(0.008, 0.055, vDelta);
+          // Compacted centre keeps the grain but goes dark; the lip is paler dry soil.
+          diffuseColor.rgb *= mix(vec3(1.0), vec3(0.30, 0.20, 0.13), dig);
+          diffuseColor.rgb *= mix(vec3(1.0), vec3(1.38, 1.18, 0.90), lip);
+          diffuseColor.rgb *= mix(1.0, 0.78, dig * dig);
+        }`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        {
+          vec3 nW = cross(dFdx(vDirtW), dFdy(vDirtW));
+          float nl = length(nW);
+          if (nl > 1e-5) {
+            vec3 nFace = normalize((viewMatrix * vec4(nW / nl, 0.0)).xyz);
+            vec3 nGeo = normalize(vNormal);
+            if (dot(nFace, nGeo) < 0.0) nFace = -nFace;
+            nFace = normalize(mix(nGeo, nFace, 0.72));
+            float w = smoothstep(0.006, 0.028, abs(vDelta));
+            normal = normalize(mix(normal, nFace, w));
+          }
+        }`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        {
+          float dig = smoothstep(0.0, 0.06, -vDelta);
+          float lip = smoothstep(0.008, 0.05, vDelta);
+          roughnessFactor = mix(roughnessFactor, 0.98, dig);
+          roughnessFactor = mix(roughnessFactor, 0.62, lip);
+        }`,
+      );
+  };
+  mat.customProgramCacheKey = () => 'mj-dirt-rut-n2';
   return mat;
 }
 

@@ -1,0 +1,98 @@
+{
+ "family": "kraken",
+ "generated": "2027-01-01",
+ "materials": {
+  "BM_Body_2019CustomKraken": {
+   "flat": {
+    "metal": 255,
+    "rough": 255
+   },
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/0ac0144d/n-2048.png?v=08c9a6eb2a"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/0ac0144d/n-1024.png?v=0bf1f3641b"
+     }
+    },
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/0ac0144d/orm-1024.png?v=0709654dd1"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/0ac0144d/orm-1024.png?v=0709654dd1"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_body_2019CustomKraken_a.data.dds",
+    "metal": "BM_body_2019CustomKraken_m.data.dds",
+    "normal": "BM_body_2019CustomKraken_n.normal.dds",
+    "rough": "BM_body_2019CustomKraken_r.data.dds"
+   }
+  },
+  "BM_Fiberglass": {
+   "flat": {
+    "metal": 0,
+    "rough": 228
+   },
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/c250a188/n-2048.png?v=fd4b24afe5"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/c250a188/n-1024.png?v=9fef1543c4"
+     }
+    }
+   },
+   "source": {
+    "ao": null,
+    "metal": "BM_fiberglass_M.data.dds",
+    "normal": "BM_fiberglass_N.normal.dds",
+    "rough": "BM_fiberglass_R.data.dds"
+   }
+  },
+  "BM_body_2008CadillacEscalade": {
+   "flat": {
+    "metal": 255,
+    "rough": 255
+   },
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/52ee2fd4/n-2048.png?v=629e99daa5"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/52ee2fd4/n-1024.png?v=92264abe82"
+     }
+    },
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/52ee2fd4/orm-1024.png?v=077fb5a0b4"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/52ee2fd4/orm-1024.png?v=077fb5a0b4"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_body_2008CadillacEscalade_a.data.dds",
+    "metal": "BM_body_2008CadillacEscalade_m.data.dds",
+    "normal": "BM_body_2008CadillacEscalade_n.normal.dds",
+    "rough": "BM_body_2008CadillacEscalade_r.data.dds"
+   }
+  }
+ }
+}

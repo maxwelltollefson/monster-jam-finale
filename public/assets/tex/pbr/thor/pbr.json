@@ -1,0 +1,90 @@
+{
+ "family": "thor",
+ "generated": "2027-01-01",
+ "materials": {
+  "BM_Body_2023CustomThor": {
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/8266257e/n-2048.png?v=3d59ce7396"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/8266257e/n-1024.png?v=a99814682e"
+     }
+    },
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/8266257e/orm-1024.png?v=bd7d8e42ab"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/8266257e/orm-1024.png?v=bd7d8e42ab"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_2023CustomThor_a.data.dds",
+    "metal": "BM_Body_2023CustomThor_m.data.dds",
+    "normal": "BM_Body_2023CustomThor_n.normal.dds",
+    "rough": "BM_Body_2023CustomThor_r.data.dds"
+   }
+  },
+  "BM_Body_2023CustomThor_Mjolnir": {
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/4c0663e0/n-2048.png?v=d69a9a9a8b"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/4c0663e0/n-1024.png?v=0bbced69eb"
+     }
+    },
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/4c0663e0/orm-1024.png?v=de91447aab"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/4c0663e0/orm-1024.png?v=de91447aab"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_2023CustomThor_Mjolnir_a.data.dds",
+    "metal": "BM_Body_2023CustomThor_Mjolnir_m.data.dds",
+    "normal": "BM_Body_2023CustomThor_Mjolnir_n.normal.dds",
+    "rough": "BM_Body_2023CustomThor_Mjolnir_r.data.dds"
+   }
+  },
+  "BM_Fiberglass": {
+   "flat": {
+    "metal": 0,
+    "rough": 228
+   },
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/c250a188/n-2048.png?v=fd4b24afe5"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/c250a188/n-1024.png?v=9fef1543c4"
+     }
+    }
+   },
+   "source": {
+    "ao": null,
+    "metal": "BM_fiberglass_M.data.dds",
+    "normal": "BM_fiberglass_N.normal.dds",
+    "rough": "BM_fiberglass_R.data.dds"
+   }
+  }
+ }
+}

@@ -10,6 +10,30 @@ export interface Dirt {
   /** Upload pending vertex changes to the GPU. */
   flush(): void;
   /**
+   * REAL RUTS (docs/GRAPHICS-DIRT.md §2.3, layer 0) — turn the rut the wheel just dug into a rut
+   * the wheel has to climb out of, by pushing the same `delta` array into Jolt's live
+   * `HeightFieldShape` with `SetHeights`.
+   *
+   * The collider's samples ARE the grid vertices (`H[padJ + j][padI + i] = heights[j*cols + i]`), so
+   * the mapping is the identity — no resampling, no second source of truth. Call it with the live
+   * terrain collider and the Jolt handles; **immediately before `jolt.Step`, never inside a step**
+   * (Jolt's own rule for editing a shape in use). One coalesced patch per dirty rect; the cost
+   * measured on this host is 0.012 ms for a 9x9 patch and 0.047 ms for 21x21.
+   *
+   * Silently does nothing when the binding has no `SetHeights`, when no collider has been bound
+   * yet, when nothing is dirty, or when the patch would exceed `PHYS_MAX_SAMPLES` — `phys.err`
+   * says which. Returns true when a patch was actually written.
+   */
+  syncCollider(collider: DirtColliderRef | null, Jolt: any, joltInterface: any, every?: number): boolean;
+  /** Live counters for the SetHeights layer (probed as `__MJ.arena.dirt.phys`). */
+  phys: DirtPhys;
+  /**
+   * VERIFY (probes only): the LIVE collider's height at grid sample (gi, gj), read straight back
+   * out of Jolt with `HeightFieldShape::GetPosition`. The honest check that a rut landed in the
+   * physics at the same sample the mesh drew it at. null = no collider bound, or off the field.
+   */
+  colliderHeightAt(gi: number, gj: number): number | null;
+  /**
    * Terrain MESH level of detail: index stride 1 = every vertex (the authored mesh), 2 = every
    * other row/col (a quarter of the triangles). Only the index buffer changes — the vertex
    * buffer, the heights, the rut deltas and above all Jolt's height-field collider are
@@ -28,21 +52,61 @@ export interface Dirt {
   spawnAt(x: number, z: number): void;
 }
 
+/** The bit of the live terrain collider the SetHeights layer needs (`arena.terrain`). */
+export interface DirtColliderRef {
+  /** Jolt static body of the height field; `GetShape()` gives the HeightFieldShape. */
+  body: any;
+  /** Samples per axis of the square shape. */
+  sampleCount: number;
+  /** Empty square samples on the low side of each axis: the grid's data sits at padI, padJ. */
+  padI: number;
+  padJ: number;
+}
+
+/** Measured cost + health of the collider-deformation layer. */
+export interface DirtPhys {
+  /** True once the live shape has been bound and can be written. */
+  bound: boolean;
+  /** SetHeights calls made, and how many samples they carried in total. */
+  calls: number;
+  samples: number;
+  /** Patches refused (too large / nothing dirty). */
+  skipped: number;
+  /** Last call's wall time in ms, a smoothed average of it, and the worst single call. */
+  ms: number;
+  emaMs: number;
+  maxMs: number;
+  /** Deepest physical rut written to the collider, metres (positive = dug). */
+  depth: number;
+  /** Why the layer is off, when it is. Empty string = working. */
+  err: string;
+}
+
+
 // ---- look tuning ------------------------------------------------------------
 /** World metres covered by one dirt-texture tile. UVs are metres / TILE_M and the map repeat is 1. */
 const TILE_M = 4.5;
 /** Deepest a rut can dig below the base terrain (metres). */
 const RUT_DEPTH = 0.26;
-/** Highest a berm can pile up above the base terrain (metres). */
-const BERM_CEIL = 0.10;
+/**
+ * Deepest rut the COLLIDER gets, metres. The drawn furrow can be 26 cm; the physical one stops at
+ * 22 cm because a height field sampled every 0.5 m turns anything deeper into a wall the tyre has
+ * to climb, and the truck would start launching off its own ruts (docs/GRAPHICS-DIRT.md §2.3:
+ * "cap RUT_PHYS_DEPTH at ~0.22 m ... a 1.75 m diameter tyre does not feel a 4 cm notch").
+ */
+const PHYS_DEPTH = 0.22;
+/** Largest SetHeights patch (samples) we will send in one call. 32x32 = 0.08 ms measured. */
+const PHYS_MAX_SAMPLES = 1024;
+/** Highest a berm can pile up above the base terrain (metres). Tall enough that the lip reads. */
+const BERM_CEIL = 0.13;
 /** Rut depth at which the vertex tint is fully "wet, compacted" dirt. */
 const WET_AT = -0.06;
 /** Berm height at which the vertex tint is fully "dry, dusty" dirt. */
 const DRY_AT = 0.03;
-/** Wet rut tint (linear multipliers on the material colour): darker, slightly cool. */
-const WET: [number, number, number] = [0.56, 0.60, 0.68];
-/** Dry berm tint: lighter, slightly warm. */
-const DRY: [number, number, number] = [1.16, 1.11, 1.04];
+/** Wet rut tint: backup for the shader. The per-pixel darkening lives in makeDirtMaterial. */
+const WET: [number, number, number] = [0.62, 0.52, 0.42];
+/** Dry berm tint: the lip, lighter than the field so the ridge is not the same brown as the hole. */
+const DRY: [number, number, number] = [1.32, 1.16, 0.96];
 /** Scattered static dirt clods on the floor. */
 const CLOD_RADIUS = 0.11;
 /** Keep the truck spawn area clear of clods. */
@@ -126,6 +190,12 @@ export function buildDirt(
   const nrmAttr = new THREE.BufferAttribute(nrm, 3);
   nrmAttr.setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute('normal', nrmAttr);
+  // Metres of rut (negative = dug). The dirt shader reads it to darken the centre and to stop
+  // the flat normal map from erasing the lip. Same values as `delta`; not a second height.
+  const deltA = new Float32Array(count);
+  const delAttr = new THREE.BufferAttribute(deltA, 1);
+  delAttr.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('aDelta', delAttr);
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
 
   const mesh = new THREE.Mesh(geo, makeDirtMaterial(mats));
@@ -144,8 +214,12 @@ export function buildDirt(
       const ja = j > 0 ? j - 1 : 0, jb = j < NZ ? j + 1 : NZ;
       for (let i = i0; i <= i1; i++) {
         const ia = i > 0 ? i - 1 : 0, ib = i < NX ? i + 1 : NX;
-        const dx = (surf(j * cols + ib) - surf(j * cols + ia)) / ((ib - ia) * cellX);
-        const dz = (surf(jb * cols + i) - surf(ja * cols + i)) / ((jb - ja) * cellZ);
+        const dC = Math.abs(delta[j * cols + i]);
+        // Visual only: steepen the shading at a rut so the lip catches the key. The vertex
+        // POSITION (and therefore the collider) stays the real delta.
+        const gain = 1 + 4.2 * Math.min(1, dC / 0.035);
+        const dx = ((surf(j * cols + ib) - surf(j * cols + ia)) / ((ib - ia) * cellX)) * gain;
+        const dz = ((surf(jb * cols + i) - surf(ja * cols + i)) / ((jb - ja) * cellZ)) * gain;
         const inv = 1 / Math.sqrt(dx * dx + 1 + dz * dz);
         const k = (j * cols + i) * 3;
         nrm[k] = -dx * inv;
@@ -171,10 +245,11 @@ export function buildDirt(
       b = 1 + (DRY[2] - 1) * s;
     }
     const i = k % cols, j = (k / cols) | 0;
-    const n = 0.94 + 0.08 * Math.sin(i * 0.11) * Math.cos(j * 0.09) + 0.05 * Math.sin((i + j) * 0.045);
-    col[k * 3 + 0] = r * n;
-    col[k * 3 + 1] = g * n * 0.995;
-    col[k * 3 + 2] = b * n * 0.985;
+    // Warm soil, not a gray multiply. The rut's dark centre / pale lip is the shader.
+    const n = 0.74 + 0.18 * Math.sin(i * 0.07) * Math.cos(j * 0.055) + 0.08 * Math.sin((i + j) * 0.021);
+    col[k * 3 + 0] = r * n * 1.14;
+    col[k * 3 + 1] = g * n * 0.80;
+    col[k * 3 + 2] = b * n * 0.56;
   };
 
   // ---- instanced dirt clods: cheap silhouette break-up across the floor --------
@@ -211,6 +286,7 @@ export function buildDirt(
   scene.add(clods);
 
   /** Drop the clods onto whatever the terrain currently is. Deterministic: same spots every call. */
+  const ROOST_N = CLOD_COUNT >= 320 ? 160 : 80;
   const seatClods = (): void => {
     let seed = 0x5eed1234;
     const rnd = (): number => {
@@ -227,11 +303,12 @@ export function buildDirt(
     const minX = ox + 0.35, maxX = ox + NX * cellX - 0.35;
     const minZ = oz + 0.35, maxZ = oz + NZ * cellZ - 0.35;
     let placed = 0, guard = 0;
-    while (placed < CLOD_COUNT && guard < CLOD_COUNT * 40) {
+    while (placed < CLOD_COUNT - ROOST_N && guard < CLOD_COUNT * 40) {
       guard++;
       const x = minX + rnd() * (maxX - minX);
       const z = minZ + rnd() * (maxZ - minZ);
-      const sc = 0.5 + rnd() * 1.3;                               // 0.5 .. 1.8
+      const sc = 0.45 + rnd() * 1.05;
+      const ys = sc * (0.42 + rnd() * 0.28);
       euler.set((rnd() - 0.5) * 0.6, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.6);
       const kt = 0.72 + rnd() * 0.34;
       // keep the spawn clear, and skip the steep ramp faces where a clod would hang off the slope
@@ -248,15 +325,201 @@ export function buildDirt(
       if (slope > 0.35) continue;                                 // ~19 degrees
       if (dx * dx + dz * dz < clearSq) continue;
       quat.setFromEuler(euler);
-      vPos.set(x, here - 0.015 + rnd() * 0.03, z);                // half-buried
-      vScale.set(sc * (0.8 + rnd() * 0.45), sc * (0.55 + rnd() * 0.4), sc * (0.8 + rnd() * 0.45));
+      // Sit IN the dirt: the icosahedron's centre is below the surface by most of its height,
+      // so a resting clod reads as a lump, not a rock hovering on the plane.
+      vPos.set(x, here - ys * CLOD_RADIUS * 0.62, z);
+      vScale.set(sc * (0.75 + rnd() * 0.4), ys, sc * (0.75 + rnd() * 0.4));
       m4.compose(vPos, quat, vScale);
       clods.setMatrixAt(placed, m4);
       tint.setRGB(kt, kt * 0.96, kt * 0.9);
       clods.setColorAt(placed, tint);
       placed++;
     }
-    clods.count = placed;
+    // The tail of the instance buffer is the roost: chunks thrown by a working tyre. Same
+    // InstancedMesh, so a burnout cloud costs no extra draw call. Parked at scale ~0 until launched.
+    const hide = new THREE.Matrix4().makeScale(0.001, 0.001, 0.001);
+    hide.setPosition(0, -40, 0);
+    for (let i = placed; i < CLOD_COUNT; i++) clods.setMatrixAt(i, hide);
+    clods.count = CLOD_COUNT;
+    clods.instanceMatrix.needsUpdate = true;
+    if (clods.instanceColor) clods.instanceColor.needsUpdate = true;
+  };
+
+  // Roost volume: the last ROOST_N clod instances are ballistic chunks of THIS mesh (no new draw).
+  // Phone keeps the same fall-and-land behaviour and only uses fewer of the tail slots.
+  const roost0 = CLOD_COUNT - ROOST_N;
+  const roostUse = (() => {
+    try {
+      const ua = typeof navigator !== 'undefined' ? (navigator.userAgent || '') : '';
+      if (/iPhone|iPad|Android/i.test(ua)) return Math.min(ROOST_N, 64);
+    } catch { /* desktop pool */ }
+    return ROOST_N;
+  })();
+  const roostBudget = roostUse > 100 ? 10 : 5;
+  const rPx = new Float32Array(ROOST_N);
+  const rPy = new Float32Array(ROOST_N);
+  const rPz = new Float32Array(ROOST_N);
+  const rVx = new Float32Array(ROOST_N);
+  const rVy = new Float32Array(ROOST_N);
+  const rVz = new Float32Array(ROOST_N);
+  const rLife = new Float32Array(ROOST_N);
+  const rSc = new Float32Array(ROOST_N);
+  const rSpin = new Float32Array(ROOST_N);
+  const rSim = new Float64Array(ROOST_N);
+  const rAlive = new Uint8Array(ROOST_N); // 0 dead, 1 in flight, 2 resting on the dirt
+  let roostLive = 0;
+  let roostBurstT = 0;
+  let roostBurstN = 0;
+  const roostM = new THREE.Matrix4();
+  const roostQ = new THREE.Quaternion();
+  const roostE = new THREE.Euler();
+  const roostP = new THREE.Vector3();
+  const roostS = new THREE.Vector3();
+  const roostTint = new THREE.Color();
+
+  const groundAt = (x: number, z: number): number => {
+    const ci = Math.max(0, Math.min(NX, Math.round((x - ox) / cellX)));
+    const cj = Math.max(0, Math.min(NZ, Math.round((z - oz) / cellZ)));
+    const k = cj * cols + ci;
+    return grid.heights[k] + delta[k];
+  };
+  const hideRoost = (i: number): void => {
+    roostM.makeScale(0.001, 0.001, 0.001);
+    roostM.setPosition(0, -40, 0);
+    clods.setMatrixAt(roost0 + i, roostM);
+  };
+  const seatY = (gy: number, sc: number): number => gy + CLOD_RADIUS * sc * 0.62 * 0.28;
+
+  const claimRoost = (): number => {
+    let rest = -1;
+    let restAge = -1;
+    let fly = -1;
+    let flyAge = -1;
+    for (let t = 0; t < roostUse; t++) {
+      if (!rAlive[t]) return t;
+      if (rAlive[t] === 2 && rLife[t] > restAge) { restAge = rLife[t]; rest = t; }
+      else if (rAlive[t] === 1 && rLife[t] > flyAge) { flyAge = rLife[t]; fly = t; }
+    }
+    return rest >= 0 ? rest : fly;
+  };
+
+  const launchRoost = (x: number, z: number, amount: number): void => {
+    // A cruise furrow is the dust haze. Chunks leave the tyre when it is actually working
+    // the dirt (spin, a loaded corner, a bottom-out — those stamps are the big amounts).
+    if (amount < 0.008) return;
+    const now = (typeof performance !== 'undefined' ? performance.now() : 0);
+    const nowS = now * 0.001;
+    if (nowS - roostBurstT > 0.016) { roostBurstT = nowS; roostBurstN = 0; }
+    if (roostBurstN >= roostBudget) return;
+    const want = amount > 0.028 ? 6 : amount > 0.014 ? 3 : 2;
+    const n = Math.min(want, roostBudget - roostBurstN);
+    if (n <= 0) return;
+    roostBurstN += n;
+    const gy0 = groundAt(x, z);
+    for (let k = 0; k < n; k++) {
+      const i = claimRoost();
+      if (i < 0) return;
+      if (!rAlive[i]) roostLive++;
+      const ang = Math.random() * Math.PI * 2;
+      const sp = 1.1 + Math.random() * 2.6 + Math.min(2.2, amount * 28);
+      const up = 1.8 + Math.random() * 2.4 + Math.min(2.4, amount * 32);
+      rPx[i] = x + Math.cos(ang) * (0.06 + Math.random() * 0.22);
+      rPy[i] = gy0 + 0.04 + Math.random() * 0.06;
+      rPz[i] = z + Math.sin(ang) * (0.06 + Math.random() * 0.22);
+      rVx[i] = Math.cos(ang) * sp;
+      rVz[i] = Math.sin(ang) * sp;
+      rVy[i] = up;
+      rLife[i] = 0;
+      rSc[i] = 0.38 + Math.random() * 0.55;
+      rSpin[i] = Math.random() * Math.PI * 2;
+      rSim[i] = now;
+      rAlive[i] = 1;
+    }
+  };
+
+  const writeRoost = (i: number, flying: boolean): void => {
+    const sc = rSc[i];
+    const u = flying ? Math.min(1, rLife[i] / 0.45) : 1;
+    roostE.set(rSpin[i] + (flying ? u * 2.2 : 0), rSpin[i] * 1.3, rSpin[i] * 0.4);
+    roostQ.setFromEuler(roostE);
+    roostP.set(rPx[i], rPy[i], rPz[i]);
+    roostS.set(sc, sc * 0.62, sc);
+    roostM.compose(roostP, roostQ, roostS);
+    clods.setMatrixAt(roost0 + i, roostM);
+    const k = flying ? 0.62 : 0.48;
+    roostTint.setRGB(k * 0.85, k * 0.58, k * 0.36);
+    clods.setColorAt(roost0 + i, roostTint);
+  };
+
+  const integrateRoost = (i: number, dt: number): void => {
+    if (rAlive[i] !== 1) return;
+    rLife[i] += dt;
+    rVy[i] -= 14 * dt;
+    const drag = Math.exp(-1.15 * dt);
+    rVx[i] *= drag;
+    rVz[i] *= drag;
+    rPx[i] += rVx[i] * dt;
+    rPy[i] += rVy[i] * dt;
+    rPz[i] += rVz[i] * dt;
+    const gy = groundAt(rPx[i], rPz[i]);
+    const seat = seatY(gy, rSc[i]);
+    if (rVy[i] <= 0 && rPy[i] <= seat) {
+      rPx[i] = rPx[i];
+      rPy[i] = seat;
+      rPz[i] = rPz[i];
+      rVx[i] *= 0.15;
+      rVz[i] *= 0.15;
+      rVy[i] = 0;
+      rAlive[i] = 2;
+      rLife[i] = 0;
+    }
+  };
+
+  const stepRoost = (): void => {
+    if (roostLive <= 0) return;
+    const now = (typeof performance !== 'undefined' ? performance.now() : 0);
+    let live = 0;
+    for (let i = 0; i < roostUse; i++) {
+      const st = rAlive[i];
+      if (!st) continue;
+      if (st === 2) {
+        rLife[i] += Math.min(0.05, Math.max(0, (now - rSim[i]) / 1000));
+        rSim[i] = now;
+        if (rLife[i] > 2.4) {
+          rAlive[i] = 0;
+          hideRoost(i);
+          continue;
+        }
+        const gy = groundAt(rPx[i], rPz[i]);
+        rPy[i] = seatY(gy, rSc[i]);
+        writeRoost(i, false);
+        live++;
+        continue;
+      }
+      // Catch up to wall time in small steps so a stepSim burst still lands before the shot.
+      let guard = 0;
+      while (rAlive[i] === 1 && rSim[i] + 16 < now && guard < 36) {
+        integrateRoost(i, 0.016);
+        rSim[i] += 16;
+        guard++;
+      }
+      if (rAlive[i] === 1) {
+        const rem = Math.min(0.05, Math.max(0, (now - rSim[i]) / 1000));
+        if (rem > 1e-4) integrateRoost(i, rem);
+        rSim[i] = now;
+      }
+      if (!rAlive[i]) { hideRoost(i); continue; }
+      if (rAlive[i] === 1 && rLife[i] > 1.6) {
+        const gy = groundAt(rPx[i], rPz[i]);
+        rPy[i] = seatY(gy, rSc[i]);
+        rVy[i] = 0;
+        rAlive[i] = 2;
+        rLife[i] = 0;
+      }
+      writeRoost(i, rAlive[i] === 1);
+      live++;
+    }
+    roostLive = live;
     clods.instanceMatrix.needsUpdate = true;
     if (clods.instanceColor) clods.instanceColor.needsUpdate = true;
   };
@@ -324,13 +587,14 @@ export function buildDirt(
         const dist = Math.sqrt(d2);
         const f = Math.sin(((dist - radius * 0.85) / (rb - radius * 0.85)) * Math.PI);
         const k = row + i;
-        const next = Math.min(BERM_CEIL, delta[k] + amount * 0.28 * f);
+        const next = Math.min(BERM_CEIL, delta[k] + amount * 0.48 * f);
         if (next === delta[k]) continue;   // already capped: nothing to upload
         delta[k] = next;
         dirty = true;
         mark(i, j);
       }
     }
+    launchRoost(x, z, amount);
   };
 
   /**
@@ -354,12 +618,14 @@ export function buildDirt(
   };
 
   const flush: Dirt['flush'] = () => {
+    stepRoost();
     if (!dirty) return;
     const j0 = minJ, j1 = maxJ, i0 = minI, i1 = maxI;
     for (let j = j0; j <= j1; j++) {
       for (let i = i0; i <= i1; i++) {
         const k = j * cols + i;
         pos[k * 3 + 1] = grid.heights[k] + delta[k];
+        deltA[k] = delta[k];
         shade(k);
       }
     }
@@ -369,8 +635,156 @@ export function buildDirt(
     uploadRows(posAttr, j0, j1);
     uploadRows(colAttr, j0, j1);
     uploadRows(nrmAttr, n0, n1);
+    {
+      const from = Math.max(0, j0);
+      const to = Math.min(NZ, j1);
+      if (to >= from) {
+        delAttr.addUpdateRange(from * cols, (to - from + 1) * cols);
+        delAttr.needsUpdate = true;
+      }
+    }
     dirty = false;
     minI = NX; maxI = 0; minJ = NZ; maxJ = 0;
+  };
+
+  // ---- REAL RUTS: the collider, deformed -----------------------------------------------
+  /**
+   * LAYER 0 of the dirt (docs/GRAPHICS-DIRT.md §2.3). Everything above draws a furrow; this makes
+   * the furrow REAL by writing the same `delta` array into Jolt's live `HeightFieldShape`.
+   *
+   * Why it is safe: the collider is built from this exact grid (`H[padJ+j][padI+i] = heights[j*cols+i]`),
+   * so a rut delta is a height change of collider sample (padI+i, padJ+j) — the mapping is the
+   * identity, one source of truth. Jolt's own author confirms runtime height edits need no
+   * re-add: "Height fields can already be (partially) updated on the fly through
+   * HeightFieldShape::SetHeights without triggering allocations" (JoltPhysics.js#280). The shape is
+   * built with `mMinHeightValue = -PHYS_DEPTH` (src/trackTerrain.ts) so the static body's broadphase
+   * AABB already contains every height we can write, and no broadphase refresh is needed.
+   *
+   * Why it is cheap: `flush()` already knows the dirty rect, so this is ONE SetHeights per dirty
+   * rect — never per wheel, never per vertex. Measured on this host in Node against the shipped
+   * wasm: 9x9 = 0.012 ms, 21x21 = 0.047 ms, 41x41 = 0.128 ms. A frame's four tyre stamps touch
+   * ~10x10 samples, i.e. ~0.015 ms.
+   *
+   * Rules: call immediately BEFORE `jolt.Step` (never inside a step), align the patch to Jolt's
+   * block size (it asserts `inX % mBlockSize == 0`), and never write a height outside the shape's
+   * declared [min, max] range.
+   */
+  const phys: DirtPhys = {
+    bound: false, calls: 0, samples: 0, skipped: 0,
+    ms: 0, emaMs: 0, maxMs: 0, depth: 0, err: '',
+  };
+  let hfShape: any = null;
+  let hfBody: any = null;
+  let hfAlloc: any = null;
+  let hfN = 0;
+  let hfPadI = 0, hfPadJ = 0;
+  let patchBuf: any = null;
+  /** The FloatMemRef of `patchBuf` — `SetHeights` takes a memref, NOT the vector object itself
+   *  (passing the ArrayFloat writes a buffer of ZEROS: measured in Node, the values simply never
+   *  arrive). Cached because `data()` points at the vector's buffer: stable while it never
+   *  reallocates, so it is refreshed only when `reserve()` grows it. */
+  let patchMem: any = null;
+  let patchCap = 0;
+  let physTick = 0;
+
+  const syncCollider: Dirt['syncCollider'] = (collider, Jolt, joltInterface, every = 1) => {
+    if (!collider || !collider.body) return false;
+    if (hfBody !== collider.body) {
+      // (re)bind: a new collider means a new track / a fresh terrain.json
+      hfBody = collider.body;
+      hfShape = null;
+      patchBuf = null;
+      patchCap = 0;
+      phys.bound = false;
+      try {
+        const raw = collider.body.GetShape();
+        const cast = Jolt && typeof Jolt.castObject === 'function' && Jolt.HeightFieldShape
+          ? Jolt.castObject(raw, Jolt.HeightFieldShape) : raw;
+        if (!cast || typeof cast.SetHeights !== 'function') {
+          phys.err = 'this Jolt binding has no HeightFieldShape.SetHeights';
+          return false;
+        }
+        const n = cast.GetSampleCount();
+        if (!(n > 1) || n !== collider.sampleCount) {
+          phys.err = `height field sample count mismatch (${n} vs ${collider.sampleCount})`;
+          return false;
+        }
+        hfAlloc = joltInterface && typeof joltInterface.GetTempAllocator === 'function'
+          ? joltInterface.GetTempAllocator() : null;
+        if (!hfAlloc) { phys.err = 'no Jolt temp allocator (GetTempAllocator)'; return false; }
+        hfN = n;
+        hfPadI = collider.padI;
+        hfPadJ = collider.padJ;
+        hfShape = cast;
+        phys.bound = true;
+        phys.err = '';
+      } catch (e: any) {
+        phys.err = `bind failed: ${e && e.message ? e.message : e}`;
+        hfShape = null;
+        return false;
+      }
+    }
+    if (!hfShape) return false;
+    // phone presets patch every second/third step: a rut does not need 120 Hz fidelity
+    if (every > 1 && (physTick++ % every) !== 0) return false;
+    if (!dirty) return false;
+    const i0 = minI, i1 = maxI, j0 = minJ, j1 = maxJ;
+    if (i1 < i0 || j1 < j0) return false;
+    // grid -> collider sample space, then to Jolt's block boundary (mBlockSize 2)
+    let X0 = hfPadI + i0, Y0 = hfPadJ + j0;
+    let X1 = hfPadI + i1, Y1 = hfPadJ + j1;
+    X0 -= X0 & 1;
+    Y0 -= Y0 & 1;
+    if (X1 & 1) X1++;
+    if (Y1 & 1) Y1++;
+    if (X1 > hfN - 1) X1 = hfN - 1;
+    if (Y1 > hfN - 1) Y1 = hfN - 1;
+    let sizeX = X1 - X0 + 1;
+    let sizeY = Y1 - Y0 + 1;
+    if (sizeX > 0 && (sizeX & 1)) sizeX--;      // an odd size would straddle a block
+    if (sizeY > 0 && (sizeY & 1)) sizeY--;
+    if (X0 < 0 || Y0 < 0 || sizeX < 2 || sizeY < 2 || sizeX * sizeY > PHYS_MAX_SAMPLES) {
+      phys.skipped++;
+      return false;
+    }
+    try {
+      if (!patchBuf) { patchBuf = new Jolt.ArrayFloat(); patchMem = null; }
+      const total = sizeX * sizeY;
+      if (patchCap < total) { patchBuf.reserve(total); patchCap = total; patchMem = null; }
+      if (!patchMem) patchMem = patchBuf.data();
+      const t0 = performance.now();
+      patchBuf.clear();
+      let deepest = 0;
+      for (let y = 0; y < sizeY; y++) {
+        const gj = Y0 - hfPadJ + y;
+        const rowOk = gj >= 0 && gj < rows;
+        for (let x = 0; x < sizeX; x++) {
+          const gi = X0 - hfPadI + x;
+          let h = 0;
+          if (rowOk && gi >= 0 && gi < cols) {
+            const k = gj * cols + gi;
+            const d = delta[k];
+            const dc = d < -PHYS_DEPTH ? -PHYS_DEPTH : d > BERM_CEIL ? BERM_CEIL : d;
+            if (dc < deepest) deepest = dc;
+            h = grid.heights[k] + dc;
+          }
+          patchBuf.push_back(h);
+        }
+      }
+      hfShape.SetHeights(X0, Y0, sizeX, sizeY, patchMem, sizeX, hfAlloc);
+      const ms = performance.now() - t0;
+      phys.calls++;
+      phys.samples += total;
+      phys.ms = ms;
+      phys.emaMs = phys.emaMs > 0 ? phys.emaMs * 0.9 + ms * 0.1 : ms;
+      if (ms > phys.maxMs) phys.maxMs = ms;
+      if (-deepest > phys.depth) phys.depth = -deepest;
+      return true;
+    } catch (e: any) {
+      phys.err = `SetHeights failed: ${e && e.message ? e.message : e}`;
+      hfShape = null;
+      return false;
+    }
   };
 
   /** Full-resolution index as authored (or as the alignment pass left it). */
@@ -443,5 +857,12 @@ export function buildDirt(
     seatClods();
   };
 
-  return { mesh, stamp, flush, heightAt, rebase, spawnAt, setLod };
+  const colliderHeightAt: Dirt['colliderHeightAt'] = (gi, gj) => {
+    if (!hfShape) return null;
+    const i = hfPadI + gi, j = hfPadJ + gj;
+    if (i < 0 || j < 0 || i >= hfN || j >= hfN) return null;
+    try { return hfShape.GetPosition(i, j).GetY(); } catch { return null; }
+  };
+
+  return { mesh, stamp, flush, heightAt, rebase, spawnAt, setLod, syncCollider, phys, colliderHeightAt };
 }

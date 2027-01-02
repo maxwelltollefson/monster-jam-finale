@@ -1,0 +1,88 @@
+{
+ "family": "peterbilt",
+ "generated": "2027-01-01",
+ "materials": {
+  "BM_Body_2022CustomPeterbilt": {
+   "clearcoat": 1.0,
+   "clearcoatRoughness": 1.0,
+   "flat": {
+    "metal": 25,
+    "normal": 113,
+    "rough": 172
+   },
+   "maps": {
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/c8e65cd9/orm-1024.png?v=82c2df6c94"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/c8e65cd9/orm-1024.png?v=82c2df6c94"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_2022CustomPeterbilt_A.data.dds",
+    "metal": "BM_Body_Base_M.data.dds",
+    "normal": "BM_Body_Base_N.normal.dds",
+    "rough": "BM_Body_Base_R.data.dds"
+   }
+  },
+  "BM_Body_2022CustomPeterbilt_Lights": {
+   "clearcoat": 1.0,
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/c96a9161/n-2048.png?v=ae5bfa0af5"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/c96a9161/n-1024.png?v=448a78e369"
+     }
+    },
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/c96a9161/orm-1024.png?v=5b39e524c5"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/c96a9161/orm-1024.png?v=5b39e524c5"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_2022CustomPeterbilt_A.data.dds",
+    "metal": "BM_Body_2022CustomPeterbilt_M.data.dds",
+    "normal": "BM_Body_2022CustomPeterbilt_N.normal.dds",
+    "rough": "BM_Body_2022CustomPeterbilt_R.data.dds"
+   }
+  },
+  "BM_Fiberglass": {
+   "flat": {
+    "metal": 0,
+    "rough": 228
+   },
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/c250a188/n-2048.png?v=fd4b24afe5"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/c250a188/n-1024.png?v=9fef1543c4"
+     }
+    }
+   },
+   "source": {
+    "ao": null,
+    "metal": "BM_fiberglass_M.data.dds",
+    "normal": "BM_fiberglass_N.normal.dds",
+    "rough": "BM_fiberglass_R.data.dds"
+   }
+  }
+ }
+}

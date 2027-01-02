@@ -1,0 +1,153 @@
+{
+ "family": "shellshocked",
+ "generated": "2027-01-01",
+ "materials": {
+  "BM_Body_2025CustomTurtle": {
+   "clearcoat": 1.0,
+   "clearcoatRoughness": 1.0,
+   "flat": {
+    "metal": 25,
+    "normal": 113,
+    "rough": 172
+   },
+   "maps": {
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/ed04849e/orm-1024.png?v=d286420e39"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/ed04849e/orm-1024.png?v=d286420e39"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_2025CustomTurtle_A.data.dds",
+    "metal": "BM_Body_Base_M.data.dds",
+    "normal": "BM_Body_Base_N.normal.dds",
+    "rough": "BM_Body_Base_R.data.dds"
+   }
+  },
+  "BM_Body_2025CustomTurtle_Lens_L": {
+   "clearcoat": 1.0,
+   "flat": {
+    "rough": 172
+   },
+   "maps": {
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/dd780623/orm-1024.png?v=85af417578"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/dd780623/orm-1024.png?v=85af417578"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_2025CustomTurtle_A.data.dds",
+    "metal": null,
+    "normal": null,
+    "rough": "BM_Body_Base_R.data.dds"
+   }
+  },
+  "BM_Body_2025CustomTurtle_Lens_R": {
+   "clearcoat": 1.0,
+   "flat": {
+    "rough": 172
+   },
+   "maps": {
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/dd780623/orm-1024.png?v=85af417578"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/dd780623/orm-1024.png?v=85af417578"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_2025CustomTurtle_A.data.dds",
+    "metal": null,
+    "normal": null,
+    "rough": "BM_Body_Base_R.data.dds"
+   }
+  },
+  "BM_Body_2025CustomTurtle_Light_L": {
+   "clearcoat": 1.0,
+   "flat": {
+    "normal": 113
+   },
+   "maps": {
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/d89de1c7/orm-1024.png?v=a1e214022d"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/d89de1c7/orm-1024.png?v=a1e214022d"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_2025CustomTurtle_A.data.dds",
+    "metal": "BM_Body_2025CustomTurtle_M.data.dds",
+    "normal": "BM_Body_Base_N.normal.dds",
+    "rough": "BM_Body_2025CustomTurtle_R.data.dds"
+   }
+  },
+  "BM_Body_2025CustomTurtle_Light_R": {
+   "clearcoat": 1.0,
+   "flat": {
+    "normal": 113
+   },
+   "maps": {
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/d89de1c7/orm-1024.png?v=a1e214022d"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/d89de1c7/orm-1024.png?v=a1e214022d"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_2025CustomTurtle_A.data.dds",
+    "metal": "BM_Body_2025CustomTurtle_M.data.dds",
+    "normal": "BM_Body_Base_N.normal.dds",
+    "rough": "BM_Body_2025CustomTurtle_R.data.dds"
+   }
+  },
+  "BM_Fiberglass": {
+   "flat": {
+    "metal": 0,
+    "rough": 228
+   },
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/c250a188/n-2048.png?v=fd4b24afe5"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/c250a188/n-1024.png?v=9fef1543c4"
+     }
+    }
+   },
+   "source": {
+    "ao": null,
+    "metal": "BM_fiberglass_M.data.dds",
+    "normal": "BM_fiberglass_N.normal.dds",
+    "rough": "BM_fiberglass_R.data.dds"
+   }
+  }
+ }
+}

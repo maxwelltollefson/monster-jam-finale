@@ -1,0 +1,171 @@
+{
+ "family": "willys",
+ "generated": "2027-01-01",
+ "materials": {
+  "BM_Body_1948WillysPanelVan": {
+   "clearcoat": 1.0,
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/7d8779b3/n-2048.png?v=100fa3b65e"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/7d8779b3/n-1024.png?v=27c488f07b"
+     }
+    },
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/7d8779b3/orm-1024.png?v=0241f845a1"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/7d8779b3/orm-1024.png?v=0241f845a1"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_1948WillysPanelVan_A.data.dds",
+    "metal": "BM_Body_1948WillysPanelVan_m.data.dds",
+    "normal": "BM_Body_1948WillysPanelVan_n.normal.dds",
+    "rough": "BM_Body_1948WillysPanelVan_r.data.dds"
+   }
+  },
+  "BM_Body_1948WillysPanelVan_Lens_L": {
+   "clearcoat": 1.0,
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/7d8779b3/n-2048.png?v=100fa3b65e"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/7d8779b3/n-1024.png?v=27c488f07b"
+     }
+    },
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/7d8779b3/orm-1024.png?v=0241f845a1"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/7d8779b3/orm-1024.png?v=0241f845a1"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_1948WillysPanelVan_A.data.dds",
+    "metal": "BM_Body_1948WillysPanelVan_m.data.dds",
+    "normal": "BM_Body_1948WillysPanelVan_n.normal.dds",
+    "rough": "BM_Body_1948WillysPanelVan_r.data.dds"
+   }
+  },
+  "BM_Body_1948WillysPanelVan_Lens_R": {
+   "clearcoat": 1.0,
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/7d8779b3/n-2048.png?v=100fa3b65e"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/7d8779b3/n-1024.png?v=27c488f07b"
+     }
+    },
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/7d8779b3/orm-1024.png?v=0241f845a1"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/7d8779b3/orm-1024.png?v=0241f845a1"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_1948WillysPanelVan_A.data.dds",
+    "metal": "BM_Body_1948WillysPanelVan_m.data.dds",
+    "normal": "BM_Body_1948WillysPanelVan_n.normal.dds",
+    "rough": "BM_Body_1948WillysPanelVan_r.data.dds"
+   }
+  },
+  "BM_Body_1948WillysPanelVan_Lights_L": {
+   "clearcoat": 1.0,
+   "flat": {
+    "normal": 113
+   },
+   "maps": {
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/5c228dcc/orm-1024.png?v=e48cc6293f"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/5c228dcc/orm-1024.png?v=e48cc6293f"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_1948WillysPanelVan_A.data.dds",
+    "metal": null,
+    "normal": "BM_Body_Base_N.normal.dds",
+    "rough": null
+   }
+  },
+  "BM_Body_1948WillysPanelVan_Lights_R": {
+   "clearcoat": 1.0,
+   "flat": {
+    "normal": 113
+   },
+   "maps": {
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/5c228dcc/orm-1024.png?v=e48cc6293f"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/5c228dcc/orm-1024.png?v=e48cc6293f"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_1948WillysPanelVan_A.data.dds",
+    "metal": null,
+    "normal": "BM_Body_Base_N.normal.dds",
+    "rough": null
+   }
+  },
+  "BM_Fiberglass": {
+   "flat": {
+    "metal": 0,
+    "rough": 228
+   },
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/c250a188/n-2048.png?v=fd4b24afe5"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/c250a188/n-1024.png?v=9fef1543c4"
+     }
+    }
+   },
+   "source": {
+    "ao": null,
+    "metal": "BM_fiberglass_M.data.dds",
+    "normal": "BM_fiberglass_N.normal.dds",
+    "rough": "BM_fiberglass_R.data.dds"
+   }
+  }
+ }
+}

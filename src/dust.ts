@@ -33,11 +33,11 @@ const DEFAULT_HEIGHT = 1080;
 const LIFE_SCALE = 1.75;
 /** Absolute ceiling for one particle's life, seconds. */
 const MAX_LIFE = 5;
-/** Multiplies the `size` argument handed to emit(). */
-const SIZE_SCALE = 1.28;
+/** Multiplies the `size` argument handed to emit(). Kept small so a puff is dirt, not a fog bank. */
+const SIZE_SCALE = 0.62;
 /** Hard bounds on a particle's birth diameter, metres. */
-const MIN_SIZE = 0.12;
-const MAX_SIZE = 6.5;
+const MIN_SIZE = 0.08;
+const MAX_SIZE = 1.15;
 /** Constant velocity damping, s^-1. Deliberately low so old dust keeps drifting. */
 const DRAG_LIN = 0.85;
 /**
@@ -46,17 +46,17 @@ const DRAG_LIN = 0.85;
  * cost 40% of the plume height, 0.3 keeps the reach and still brakes the jet.
  */
 const DRAG_QUAD = 0.3;
-/** Downward pull on a fresh particle, m/s^2 (a per-particle multiplier varies it). */
-const GRAVITY = 0.8;
+/** Downward pull, m/s^2. Dirt falls and lands; it does not hang as a cloud. */
+const GRAVITY = 11;
 /** Extra horizontal damping once a particle is lying on the floor, s^-1. */
 const GROUND_DRAG = 3.4;
-/** Dust stops falling here: a hair above the arena floor. */
-const GROUND_Y = 0.04;
+/** Dust stops falling a couple of centimetres above the surface it sampled. */
+const GROUND_Y = 0.02;
 /** Slice of a particle's life spent fading in. */
 const FADE_IN = 0.08;
 /** Diameter multiplier at birth, and how much it grows across the particle's life. */
-const SIZE_BIRTH = 0.5;
-const SIZE_GROW = 1.45;
+const SIZE_BIRTH = 0.8;
+const SIZE_GROW = 0.28;
 
 // ---- donut / cyclone smoke ring (emitSpinRing) ----
 /** Yaw rate (rad/s) below which the ring stands down — the same bar the judges use for a spin. */
@@ -90,6 +90,9 @@ const FRAG = /* glsl */ `
   void main() {
     vec4 t = texture2D(uMap, gl_PointCoord);
     float a = t.a * vAlpha * uOpacity;
+    vec2 q = gl_PointCoord - vec2(0.5);
+    float disc = smoothstep(0.50, 0.16, length(q));
+    a *= disc;
     if (a < 0.004) discard;
     gl_FragColor = vec4(uColor * t.rgb, a);
   }
@@ -115,8 +118,19 @@ export class Dust {
   private readonly life0: Float32Array;
   private readonly size0: Float32Array;
   private readonly alpha0: Float32Array;
-  /** Per-particle gravity multiplier, so some puffs hang while others settle. */
+  /** Per-particle gravity multiplier, so the spray has some spread without anyone floating. */
   private readonly gravMul: Float32Array;
+  /** 1 once a grain has landed on the dirt. */
+  private readonly grounded: Uint8Array;
+  private readonly scene: THREE.Scene;
+  /** Live terrain positions (the dirt mesh). Null until the mesh exists. */
+  private groundPos: Float32Array | null = null;
+  private gCols = 0;
+  private gRows = 0;
+  private gX0 = 0;
+  private gZ0 = 0;
+  private gCellX = 1;
+  private gCellZ = 1;
 
   /** Slot indices of live particles, and the stack of reusable slots. */
   private readonly live: number[] = [];
@@ -152,6 +166,8 @@ export class Dust {
     this.size0 = new Float32Array(MAX_PARTICLES);
     this.alpha0 = new Float32Array(MAX_PARTICLES);
     this.gravMul = new Float32Array(MAX_PARTICLES);
+    this.grounded = new Uint8Array(MAX_PARTICLES);
+    this.scene = scene;
 
     for (let i = 0; i < MAX_PARTICLES; i++) {
       this.pos[i * 3 + 1] = PARK_Y;
@@ -171,8 +187,8 @@ export class Dust {
     const mat = new THREE.ShaderMaterial({
       uniforms: {
         uMap: { value: sprite },
-        uColor: { value: new THREE.Color(0xd9c6a8) },
-        uOpacity: { value: 0.55 },
+        uColor: { value: new THREE.Color(0x8d5a32) },
+        uOpacity: { value: 0.78 },
         uPixelsPerMeter: { value: 900 },
       },
       vertexShader: VERT,
@@ -267,10 +283,35 @@ export class Dust {
   /**
    * Spawn one particle. Silently dropped when the pool is full.
    * `size` is a diameter in metres and `life` is in seconds; both are multiplied by the
-   * module tuning constants before they take effect.
+   * module tuning constants before they take effect. One call throws a small cluster so a
+   * tyre reads as a volume of dirt, still inside this pool (the phone cap is the limit).
    */
   emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, life: number): void {
-    if (this.live.length >= this.cap) return;      // preset ceiling (see setCap), pool as fallback
+    this.spawn(x, y, z, vx, vy, vz, size, life);
+    if (this.live.length >= this.cap) return;
+    const jx = (Math.random() - 0.5) * 0.28;
+    const jz = (Math.random() - 0.5) * 0.28;
+    this.spawn(
+      x + jx, y + Math.random() * 0.06, z + jz,
+      vx + (Math.random() - 0.5) * 1.6,
+      vy * (0.55 + Math.random() * 0.5),
+      vz + (Math.random() - 0.5) * 1.6,
+      size * (0.42 + Math.random() * 0.22),
+      life * (0.65 + Math.random() * 0.3),
+    );
+    if (this.live.length >= this.cap) return;
+    this.spawn(
+      x - jx * 0.7, y + Math.random() * 0.1, z - jz * 0.7,
+      vx + (Math.random() - 0.5) * 1.8,
+      vy * (0.7 + Math.random() * 0.45),
+      vz + (Math.random() - 0.5) * 1.8,
+      size * (0.35 + Math.random() * 0.2),
+      life * (0.55 + Math.random() * 0.35),
+    );
+  }
+
+  private spawn(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, life: number): void {
+    if (this.live.length >= this.cap) return;
     const i = this.free.pop();
     if (i === undefined) return;
     const p3 = i * 3;
@@ -283,18 +324,17 @@ export class Dust {
 
     const s = Math.min(MAX_SIZE, Math.max(MIN_SIZE, size * SIZE_SCALE));
     this.size0[i] = s;
-    this.siz[i] = s * SIZE_BIRTH; // starts tight, blooms outward
+    this.siz[i] = s * SIZE_BIRTH;
 
     const l = Math.min(MAX_LIFE, Math.max(0.05, life * LIFE_SCALE));
     this.life0[i] = l;
     this.life[i] = l;
 
-    // a wide puff is more air than dirt: dim it a little so a big plume reads as haze
-    // instead of one opaque wall
-    const dim = 1 / (1 + 0.16 * Math.max(0, s - 0.9));
-    this.alpha0[i] = dim * (0.58 + Math.random() * 0.42);
+    const dim = 1 / (1 + 0.35 * Math.max(0, s - 0.55));
+    this.alpha0[i] = dim * (0.72 + Math.random() * 0.28);
     this.alp[i] = 0;
-    this.gravMul[i] = 0.55 + Math.random() * 0.7;
+    this.gravMul[i] = 0.88 + Math.random() * 0.28;
+    this.grounded[i] = 0;
     this.live.push(i);
     this.dirty = true;
   }
@@ -413,6 +453,7 @@ export class Dust {
   /** Integrate every live particle and upload the changed buffers. */
   update(dt: number, camera: THREE.Camera): void {
     this.syncPointScale(camera);
+    this.bindGround();
     const d = Math.min(Math.max(dt, 0), 0.1);
     if (d > 0 && this.live.length > 0) {
       const linDrag = Math.exp(-d * DRAG_LIN);
@@ -427,7 +468,7 @@ export class Dust {
           this.live[k] = this.live[this.live.length - 1];
           this.live.pop();
           this.free.push(i);
-          continue; // re-examine the slot we just swapped in
+          continue;
         }
         this.life[i] = l;
         const p3 = i * 3;
@@ -435,8 +476,6 @@ export class Dust {
         let vy = this.vel[p3 + 1];
         let vz = this.vel[p3 + 2];
 
-        // Weak linear damping keeps the cloud drifting; the quadratic term only bites on
-        // the fast initial jet, so a roost decelerates hard and then hangs in the air.
         const speed = Math.sqrt(vx * vx + vy * vy + vz * vz);
         const damp = linDrag / (1 + DRAG_QUAD * speed * d);
         vx *= damp;
@@ -446,12 +485,15 @@ export class Dust {
         const px = this.pos[p3] + vx * d;
         let py = this.pos[p3 + 1] + vy * d;
         const pz = this.pos[p3 + 2] + vz * d;
-        if (py < GROUND_Y) { // settle on the arena floor instead of sinking through it
-          py = GROUND_Y;
-          if (vy < 0) vy = 0;
-          // landed dust spreads and dies down rather than sliding off forever
+        const floor = this.groundY(px, pz) + 0.02;
+        if (py <= floor && vy <= 0.4) {
+          py = floor;
+          vy = 0;
           vx *= groundDrag;
           vz *= groundDrag;
+          this.grounded[i] = 1;
+        } else if (this.grounded[i] && py > floor + 0.12) {
+          this.grounded[i] = 0;
         }
         this.vel[p3] = vx;
         this.vel[p3 + 1] = vy;
@@ -460,12 +502,12 @@ export class Dust {
         this.pos[p3 + 1] = py;
         this.pos[p3 + 2] = pz;
 
-        const t = 1 - l / this.life0[i]; // 0 -> 1 over the particle's life
+        const t = 1 - l / this.life0[i];
         const fadeIn = t < FADE_IN ? t / FADE_IN : 1;
         const fadeOut = 1 - t;
-        // opacity holds up early then tails off gently, so long-lived dust stays readable
-        this.alp[i] = this.alpha0[i] * fadeIn * fadeOut * (0.35 + 0.65 * fadeOut);
-        this.siz[i] = this.size0[i] * (SIZE_BIRTH + SIZE_GROW * t); // expands as it thins
+        this.alp[i] = this.alpha0[i] * fadeIn * fadeOut * (0.45 + 0.55 * fadeOut);
+        const grow = this.size0[i] * (SIZE_BIRTH + SIZE_GROW * t);
+        this.siz[i] = this.grounded[i] ? Math.min(grow, this.size0[i] * 0.55) : grow;
         k++;
       }
       this.dirty = true;
@@ -517,6 +559,7 @@ export class Dust {
     this.life[i] = 0;
     this.life0[i] = 0;
     this.gravMul[i] = 1;
+    this.grounded[i] = 0;
   }
 
   private flush(): void {
@@ -524,6 +567,47 @@ export class Dust {
     this.posAttr.needsUpdate = true;
     this.sizeAttr.needsUpdate = true;
     this.alphaAttr.needsUpdate = true;
+  }
+
+  /** Sample the live dirt mesh. Nearest-cell bilinear, no allocation. */
+  private bindGround(): void {
+    if (this.groundPos) return;
+    const mesh = this.scene.getObjectByName('terrain') as THREE.Mesh | undefined;
+    const attr = mesh?.geometry?.getAttribute('position') as THREE.BufferAttribute | undefined;
+    if (!attr || attr.count < 4) return;
+    const p = attr.array as Float32Array;
+    const n = attr.count;
+    const z0 = p[2];
+    let cols = 1;
+    while (cols < n && Math.abs(p[cols * 3 + 2] - z0) < 1e-3) cols++;
+    if (cols < 2 || n % cols !== 0) return;
+    const cellX = p[3] - p[0];
+    const cellZ = p[cols * 3 + 2] - z0;
+    if (!(cellX > 1e-4) || !(cellZ > 1e-4)) return;
+    this.groundPos = p;
+    this.gCols = cols;
+    this.gRows = n / cols;
+    this.gX0 = p[0];
+    this.gZ0 = z0;
+    this.gCellX = cellX;
+    this.gCellZ = cellZ;
+  }
+
+  private groundY(x: number, z: number): number {
+    const p = this.groundPos;
+    if (!p) return GROUND_Y;
+    const fx = (x - this.gX0) / this.gCellX;
+    const fz = (z - this.gZ0) / this.gCellZ;
+    const i = Math.floor(fx);
+    const j = Math.floor(fz);
+    if (i < 0 || j < 0 || i >= this.gCols - 1 || j >= this.gRows - 1) return GROUND_Y;
+    const tx = fx - i;
+    const tz = fz - j;
+    const cols = this.gCols;
+    const h = (ii: number, jj: number): number => p[(jj * cols + ii) * 3 + 1];
+    const a = h(i, j) * (1 - tx) + h(i + 1, j) * tx;
+    const b = h(i, j + 1) * (1 - tx) + h(i + 1, j + 1) * tx;
+    return a * (1 - tz) + b * tz;
   }
 
   /** Keeps the metres -> pixels factor in step with camera FOV and framebuffer height. */

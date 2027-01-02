@@ -651,6 +651,29 @@ const DOWN_ALLOW_RPM = 1e6;
 const DOWN_BLOCK_RPM = -1;
 const LIMITER_CUT_TIME = 0.10;          // s of fuel cut at the limiter (~5 Hz bounce)
 const LIMITER_HYSTERESIS = 40;          // rpm below mMaxRPM the limiter re-arms at
+/**
+ * A HELD SPIN sits in the powerband instead of sawing the fuel cut.
+ *
+ * The 0.10 s cut is right when the crank is unloaded: a neutral free-rev, and the top of
+ * 2nd, where the cut drops only the crank and it bounces off 7600. It is wrong in a donut.
+ * There the converter is still absorbing engine torque when the cut fires, so 0.10 s of
+ * zero fuel dumps the crank 2000-3000 rpm (the wheels fall with it, the yaw goes with the
+ * wheels). Measured on the current truck the cut often never arms at all, because the box
+ * has already banged 2nd and the crank lives at 4000-6800 — under the 7220 rpm power peak.
+ *
+ * `spinShape` (full lock, full throttle, under ~31 mph, in gear) does three things, and a
+ * straight launch does none of them (the wheel is centred):
+ *   1. ease the fuel from 6800 rpm up so the crank holds against the shear near the power
+ *      peak, with a short cut that re-arms at 7100 if it still kisses 7600 — never a 0.10 s
+ *      dump, and never full torque parked on the clamp;
+ *   2. refuse the 1→2 bang, so the spin stays in the gear that multiplies torque;
+ *   3. kick back to 1st if the bang already happened before the lock ramped in.
+ */
+const SPIN_SOFT_LO = 6800;              // rpm — start easing fuel (power peak is 7220)
+const SPIN_SOFT_FLOOR = 0.12;           // throttle fraction left at the top of the soft band
+const SPIN_REARM_RPM = 7100;            // a spin's backstop cut releases here, not after 0.10 s
+const SPIN_SHAPE_MPS = 14;              // m/s (~31 mph) — above this it is not a donut
+const SPIN_KICK_RPM = 6500;             // in 2nd, below this the spin takes 1st back
 const CLUTCH_STRENGTH = 55;             // N m per rad/s of clutch slip at full engagement
 // Both are SHORTER since the 1500 N·m tune: a shift is dead time in the middle of the 0-28 and
 // 0-45 runs (the 1->2 change happens at ~24-25 mph, right inside the 0-28 window), and 0.14 s of
@@ -2771,7 +2794,24 @@ export interface TruckTelemetry {
   suspIn: number[];
   contact: boolean[];
   airTime: number;
+  /**
+   * Jolt's own `mLongitudinalSlip` / `mLateralSlip` — **always 0 in this binding** (the wasm build
+   * never writes them; measured 0.00 through a full-throttle launch). Kept because audio.ts still
+   * reads it as a fallback and the probes print it, but nothing should be DRIVEN by it. Use
+   * `wheelSlipRatio` below.
+   */
   wheelSlip: number[];
+  /**
+   * THE REAL SLIP RATIO, per wheel — `|omega * R - forwardSpeed| / max(3, |forwardSpeed|)`, 0 for a
+   * wheel that is not touching. 0 = the tyre surface rolls exactly as fast as the truck travels
+   * (gripping), 0.5 = half again as fast (light spin), 1+ = a burnout, and a wheel locked under
+   * braking reads 1. This is the number the dirt has to be driven by: the rut dig depth, the roost
+   * strength and the spin ring's jet all keyed off `wheelSlip` before, which is why a 12 mph cruise
+   * and a 4x-slip launch dug exactly the same flat 0.22 mm/step furrow.
+   *
+   * Allocates one 4-element array per call, exactly like `suspIn` / `contact` / `wheelSlip`.
+   */
+  wheelSlipRatio: number[];
   /**
    * What each contacting wheel is rolling on, 2 bits per wheel (shift 0/2/4/6):
    *   0 = the dirt height field (the terrain collider),
@@ -4144,6 +4184,8 @@ export function createTruck(
   let driverShiftT = 0;
   let driverShiftReleaseT = 0;
   let driverShiftReleaseDur = 0;
+  /** Gear the driver's shift is writing: 2 on the 1→2 bang, 1 when a held spin kicks back down. */
+  let driverShiftGear = 2;
   /** True while the crank is decoupled from the wheels (latched on a lift, cleared on re-coupling). */
   let converterOpen = false;
 
@@ -4352,10 +4394,19 @@ export function createTruck(
     if (uy < 0.5) return;                       // on its side / upside down: not this module's job
     const lv = body.GetLinearVelocity();
     const v = Math.hypot(lv.GetX(), lv.GetZ());
-    if (v < YAW_STAB_V0) return;
-    const blend = Math.min(1, (v - YAW_STAB_V0) / (YAW_STAB_V1 - YAW_STAB_V0));
     const av = body.GetAngularVelocity();
     const yawRate = av.GetX() * ux + av.GetY() * uy + av.GetZ() * uz;
+    // A held full-lock spin is a donut the driver is asking for. The cornering cap below
+    // pulls yaw back to μ g / v, which at 15-20 mph is ~1 rad/s — a lunge, not a spin.
+    // Measured with the cap left on: yaw peaked near 4 rad/s and collapsed as the truck
+    // ran out. Wheels straight is unchanged (the 30-45 mph slide this assist is for).
+    // Above 40 mph a locked-wheel slide is still governed. A damper that only trimmed the
+    // excess above 2.6 was measured too: the body slip still ran to 90° and the speed
+    // still died, and the median yaw got worse, so it is not applied.
+    if (Math.abs(truck.lastInput.right) > 0.60 && Math.abs(truck.lastInput.forward) > 0.50
+        && v < 18) return;
+    if (v < YAW_STAB_V0) return;
+    const blend = Math.min(1, (v - YAW_STAB_V0) / (YAW_STAB_V1 - YAW_STAB_V0));
     // what the driver asked for: the kinematic yaw rate of the front wheels, capped at what the
     // tyres can hold — a real turn never needs more than mu g / v, so anything above it is a slide
     const delta = constraint.GetWheel(WHEEL_FL).GetSteerAngle();
@@ -5633,11 +5684,27 @@ export function createTruck(
       // other branch writes its own decay, and the read-back at the end of drive() keeps this in
       // step — so `rpm` here IS the crank, not Jolt's one-step-stale copy of it.
       const rpm = impellerRpm;
+      // Full lock + full throttle under donut speed, and in a gear. A straight launch never
+      // matches (the wheel is centred), so its fuel cut and its 1→2 bang are untouched.
+      const spinShape = Math.abs(right) > 0.65 && Math.abs(pedal) > 0.65
+        && pvMps < SPIN_SHAPE_MPS
+        && (transmission ? transmission.GetCurrentGear() > 0 : false);
+      // Ease fuel across the top of the powerband so a loaded spin holds the crank there
+      // instead of climbing into a cut. Unloaded (neutral, top of 2nd) does not take this path.
+      if (spinShape && rpm > SPIN_SOFT_LO && cmd > 0) {
+        const span = (TRUCK.maxRPM - 80) - SPIN_SOFT_LO;
+        const u = Math.min(1, Math.max(0, (rpm - SPIN_SOFT_LO) / span));
+        const s = u * u * (3 - 2 * u);
+        cmd *= 1 - s * (1 - SPIN_SOFT_FLOOR);
+      }
       if (limiterCut > 0) {
         limiterCut = Math.max(0, limiterCut - SUSP_STEP_DT);
-        if (cmd > 0) cmd = 0;
+        // A spin's backstop releases as soon as the crank is back in the band. The 0.10 s
+        // cut stays for everything else — that is the bounce off 7600, not a park on it.
+        if (spinShape && rpm < SPIN_REARM_RPM) limiterCut = 0;
+        else if (cmd > 0) cmd = 0;
       } else if (rpm > TRUCK.maxRPM - LIMITER_HYSTERESIS && cmd > 0) {
-        limiterCut = LIMITER_CUT_TIME;
+        limiterCut = spinShape ? 0.04 : LIMITER_CUT_TIME;
         cmd = 0;
       }
       limiterCutActive = limiterCut > 0;
@@ -5944,7 +6011,10 @@ export function createTruck(
         // the tach and the landing rpm say so, and held until the crank falls KICK_HYST of the way
         // back down or the gear moves.
         if (gearNow === 1) {
-          if (rpm >= shiftUpRpm && landOk) shiftUpLatch = true;
+          // A held spin stays in 1st (see SPIN_SOFT_LO). A straight launch has spinShape
+          // false and still bangs 2nd on the tach.
+          if (spinShape) shiftUpLatch = false;
+          else if (rpm >= shiftUpRpm && landOk) shiftUpLatch = true;
           else if (rpm < shiftUpRpm * SHIFT_KICK_HYST) shiftUpLatch = false;
         } else shiftUpLatch = false;
         upSet = gearNow === 1 && shiftUpLatch ? UP_ALLOW_RPM : UP_BLOCK_RPM;
@@ -5971,15 +6041,26 @@ export function createTruck(
       if (!manualOn && transmission) {
         if (driverShiftT > 0) {
           driverShiftT = Math.max(0, driverShiftT - SUSP_STEP_DT);
-          transmission.Set(2, 0);
+          transmission.Set(driverShiftGear, 0);
           if (driverShiftT <= 0) driverShiftReleaseT = driverShiftReleaseDur;
         } else if (driverShiftReleaseT > 0) {
           driverShiftReleaseT = Math.max(0, driverShiftReleaseT - SUSP_STEP_DT);
-          transmission.Set(2, driverShiftReleaseDur > 0 ? 1 - driverShiftReleaseT / driverShiftReleaseDur : 1);
+          transmission.Set(driverShiftGear, driverShiftReleaseDur > 0 ? 1 - driverShiftReleaseT / driverShiftReleaseDur : 1);
           if (driverShiftReleaseT <= 0) {
             transmission.mMode = Jolt.ETransmissionMode_Auto;
             shiftUpSet = NaN; shiftDownSet = NaN;     // ...and rewrite the schedule straight away
           }
+        } else if (spinShape && gearNow === 2 && rpm < SPIN_KICK_RPM) {
+          // Lock ramped in after the 1→2 bang. 2nd at donut speed leaves the crank under
+          // the power peak; the auto box will not kick down while a tyre is slipping, so
+          // the gear is written the same way the upshift is.
+          driverShiftGear = 1;
+          driverShiftT = transmission.mSwitchTime;
+          driverShiftReleaseDur = transmission.mClutchReleaseTime;
+          driverShiftReleaseT = 0;
+          shiftUpLatch = false;
+          transmission.mMode = Jolt.ETransmissionMode_Manual;
+          transmission.Set(1, 0);
         } else if (upSet === UP_ALLOW_RPM && gearNow === 1) {
           // ON THE GROUND: two wheels loaded is enough — a monster truck launches on the rears with
           // the fronts in the air (measured: the fronts are off the dirt for the first 0.1 s of a
@@ -5988,6 +6069,7 @@ export function createTruck(
           let down = 0;
           for (let i = 0; i < 4; i++) if (constraint.GetWheel(i).HasContact()) down++;
           if (down >= 2) {
+            driverShiftGear = 2;
             driverShiftT = transmission.mSwitchTime;
             driverShiftReleaseDur = transmission.mClutchReleaseTime;
             driverShiftReleaseT = 0;
@@ -6155,6 +6237,7 @@ export function createTruck(
       const suspIn: number[] = [];
       const contact: boolean[] = [];
       const slip: number[] = [];
+      const slipRatio: number[] = [];
       let surfaceMask = 0;
       for (let i = 0; i < 4; i++) {
         const w = constraint.GetWheel(i);
@@ -6164,18 +6247,24 @@ export function createTruck(
         // Jolt's own slip getters are dead in this binding (always 0), so the slip ratio is the
         // one the damage model computes: tyre surface speed against road speed.
         slip.push(Math.abs(w.mLongitudinalSlip ?? 0) + Math.abs(w.mLateralSlip ?? 0));
+        let sr = 0;
         if (touching) {
           surfaceMask |= surfaceOfWheel(w) << (i * 2);
-          const sr = Math.abs((w.GetAngularVelocity() * wheelSettings[i].mRadius - fwdMps) / slipDenom);
+          // THE LIVE SIGNAL: the tyre's surface speed (omega * R) against the speed the truck is
+          // actually travelling. 0 while gripping, 1+ with the wheels spinning up, and a locked
+          // wheel under braking reads 1. Push it per wheel — the dirt (ruts, roost, spray) needs
+          // to know WHICH corner is spinning, not just the worst one.
+          sr = Math.abs((w.GetAngularVelocity() * wheelSettings[i].mRadius - fwdMps) / slipDenom);
           if (sr > slipMax) slipMax = sr;
         }
+        slipRatio.push(sr);
       }
       return {
         speedMph: speed * 2.23694,
         fwdMps,
         rpm: impellerRpm,
         gear: trans.GetCurrentGear(),
-        suspIn, contact, airTime: 0, wheelSlip: slip, surfaceMask, slipMax,
+        suspIn, contact, airTime: 0, wheelSlip: slip, wheelSlipRatio: slipRatio, surfaceMask, slipMax,
         // THE POWER-BRAKE (docs/CONVERTER-PRELOAD.md §5.3): `preload` is the 0..1 presentation
         // signal (it outlives the hold for 0.6 s so audio can hear the release), `preloadHold` is
         // the physics state — true only while the 36000 N·m/wheel brake is actually engaged.

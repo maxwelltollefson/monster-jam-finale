@@ -1,0 +1,56 @@
+{
+ "family": "backhoe",
+ "generated": "2027-01-01",
+ "materials": {
+  "BM_Body_2024CustomBackhoe": {
+   "flat": {
+    "metal": 25,
+    "normal": 113,
+    "rough": 172
+   },
+   "maps": {
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/711c609a/orm-1024.png?v=1699745292"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/711c609a/orm-1024.png?v=1699745292"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_2024CustomBackhoe_a.data.dds",
+    "metal": "BM_Body_Base_M.data.dds",
+    "normal": "BM_Body_Base_N.normal.dds",
+    "rough": "BM_Body_Base_R.data.dds"
+   }
+  },
+  "BM_Body_2024CustomBackhoe_Glass": {
+   "flat": {
+    "metal": 25,
+    "normal": 113,
+    "rough": 172
+   },
+   "maps": {
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/711c609a/orm-1024.png?v=1699745292"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/711c609a/orm-1024.png?v=1699745292"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_2024CustomBackhoe_a.data.dds",
+    "metal": "BM_Body_Base_M.data.dds",
+    "normal": "BM_Body_Base_N.normal.dds",
+    "rough": "BM_Body_Base_R.data.dds"
+   }
+  }
+ }
+}

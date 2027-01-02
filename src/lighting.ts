@@ -24,7 +24,16 @@
 import * as THREE from 'three';
 
 export interface LightRig {
-  /** renderer.toneMappingExposure. ACES filmic lives in OutputPass, so this scales the HDR buffer. */
+  /**
+   * renderer.toneMappingExposure. NOTE the tone map moved from **ACES filmic to AgX**: ACES
+   * multiplies the HDR buffer by `exposure / 0.6` inside its own curve while three's AgX
+   * multiplies by `exposure` alone and then maps through a log2 range, so the two are NOT
+   * comparable at the same number. AgX also lifts the shadows (measured on this game: a 0.02
+   * linear patch reads 41/255 under AgX against 24/255 under ACES at the same exposure) and
+   * rolls the highlights off instead of clipping them, which is the whole reason for the swap.
+   * The value below was re-tuned against pixel means of the same camera pose (see the table in
+   * docs/GRAPHICS-BASELINE.md §5 — the ACES baseline is dirt beside the truck (124,107,88)).
+   */
   exposure: number;
   /** Key directional light intensity (candela-equivalent, three r155+ physical units). */
   key: number;
@@ -55,6 +64,32 @@ export interface LightRig {
    * quarter of the depth-target memory and shadow-pass fill.
    */
   shadowMapSize: number;
+  /**
+   * ---- the film grade (src/postFx.ts) -------------------------------------------------------
+   * These live in the rig because they are part of the same decision as the exposure: AgX is a
+   * flatter curve than ACES filmic, and the numbers below are what puts the blacks and the colour
+   * back without giving up AgX's highlight rolloff. Desktop only — the phone renders straight to
+   * the canvas and has no post chain at all.
+   */
+  filmContrast: number;
+  filmSaturation: number;
+  filmVignette: number;
+  filmGrain: number;
+  filmDither: number;
+  /**
+   * GTAO radius in metres. 1.35 reaches under the chassis and into the wheel wells; the tyre
+   * contact is the inner part of that, not the whole effect. `gtaoBlend` is the composite.
+   */
+  gtaoRadius: number;
+  gtaoBlend: number;
+  /**
+   * envMapIntensity for paint, chrome and clearcoat once they carry their own envMap.
+   * `environment` is the scene-wide share (and what three stamps onto any material that has
+   * no envMap of its own). Dirt is `dirtEnvironment` and is not punched.
+   */
+  heroEnvironment: number;
+  /** Scale on the desktop bowl-haze pass. 0 disables the addition; the pass stays gated off on the phone. */
+  hazeGain: number;
 }
 
 /**
@@ -83,17 +118,47 @@ export interface LightRig {
  * the rig honest about what is actually lighting the stands.
  */
 export const LIGHT_RIG: LightRig = {
-  exposure: 0.98,
-  key: 2.40,
-  hemisphere: 0.30,
-  flood: 200,
-  rim: 200,
-  environment: 1.0,
-  dirtEnvironment: 0.16,
-  bloomStrength: 0.16,
-  bloomRadius: 0.62,
-  bloomThreshold: 0.95,
-  shadowMapSize: 2048,
+  // 1.06 put this camera (10.5, 4.6, -23.5) at mean luma ~159 and parked the
+  // right-hand dirt in the AgX shoulder. 0.62, with the floods back at authored
+  // candela, lands that frame near 110 — still a night bowl, not a cave.
+  // The phone uses the same exposure; it has no bloom or haze pass.
+  exposure: 0.62,
+  // 3/4 key, not an overhead wash. aimSubjectKey() drops the elevation to ~34 deg so the
+  // flank facing the camera takes the light and the far flank falls off; the ground only
+  // sees the cosine, which is what lifts the body off the dirt.
+  key: 4.4,
+  // A little cool sky so the upper stands aren't a void. The ground colour is crushed so this
+  // fill does not lift the wheel wells or wash out the key shadow.
+  hemisphere: 0.16,
+  // Authored candela (arena.ts ships 1500). 5200 washed the sideline dirt the
+  // elevated camera looks across — a white third of the bowl, seats included via bloom.
+  flood: 1400,
+  // Cool edge light from the far side, aimed at body height. One spot, no shadow.
+  rim: 1200,
+  environment: 1.05,
+  dirtEnvironment: 0.05,
+  /** Paint / chrome / clearcoat only. Dirt stays on dirtEnvironment. */
+  heroEnvironment: 2.8,
+  // Threshold above 1 so only lamp faces and chrome glints bloom. 0.88 was catching
+  // the lit dirt and the 0.38 radius smeared that into the right-hand stands.
+  bloomStrength: 0.06,
+  bloomRadius: 0.18,
+  bloomThreshold: 1.15,
+  // Never below the preset: applyLightRig only shrinks, and `high` is a 4096 map.
+  shadowMapSize: 4096,
+  // Split-tone grade (src/postFx.ts): toe crush on rubber, warm mid on the dirt, chroma
+  // held in the paint. Pivot is 0.46 inside the shader, so this is not a flat 1.10.
+  filmContrast: 1.18,
+  filmSaturation: 1.16,
+  filmVignette: 0.24,
+  filmGrain: 0.014,
+  filmDither: 0.004,
+  // ~a chassis width, so the AO reaches under the body and into the wheel wells,
+  // not just a tyre-radius kiss on the contact patch.
+  gtaoRadius: 1.35,
+  gtaoBlend: 1.05,
+  /** Desktop bowl haze (half-res march). A hint of shafts, not a veil. Phone never builds the pass. */
+  hazeGain: 0.20,
 };
 
 /** The lights this rig drives, resolved out of the scene graph. */
@@ -139,6 +204,12 @@ export interface RigTargets {
   bloomPass?: { strength?: number; radius?: number; threshold?: number } | null;
   /** The terrain mesh material whose `envMapIntensity` carries the dirt's own IBL share. */
   dirtMaterial?: THREE.Material | null;
+  /**
+   * The post-processing graph (src/postFx.ts). The grade (contrast/saturation/vignette/grain/
+   * dither) and the AO strength are part of the exposure decision, so `__MJ.setLightRig({...})`
+   * re-tunes them live with the lights instead of needing a second probe handle.
+   */
+  postFx?: { setTuning?: (p: Record<string, number>) => any } | null;
 }
 
 /**
@@ -161,9 +232,47 @@ export function applyLightRig(
     const cur = sh && sh.mapSize ? sh.mapSize.x : 0;
     resizeShadowMap(l, cur > 0 ? Math.min(rig.shadowMapSize, cur) : rig.shadowMapSize);
   }
-  for (const l of found.hemisphere) l.intensity = rig.hemisphere;
-  for (const l of found.floods) l.intensity = rig.flood;
-  for (const l of found.rim) l.intensity = rig.rim;
+  for (const l of found.hemisphere) {
+    l.intensity = rig.hemisphere;
+    // Sky is a readable night blue (the stands' up-faces catch it). Ground is nearly black so
+    // the underside of the chassis and the inner wheel wells are not filled back up.
+    l.color.set(0x3d4e68);
+    l.groundColor.set(0x040302);
+  }
+  for (const l of found.floods) {
+    l.intensity = rig.flood;
+    // A pool under the lamp, not a cone aimed at the middle of the field. Home position is
+    // captured once so a live re-tune cannot walk the lamp off the truss.
+    const home = homePos(l);
+    l.position.set(home.x, home.y, home.z);
+    // Narrower than the 0.5 rad cone: that one reached the sideline dirt and the
+    // lower seats, and at 5200 cd it clipped them. The pool stays on the infield.
+    l.angle = 0.36;
+    l.penumbra = 0.7;
+    l.decay = 1.85;
+    l.distance = 48;
+    if (l.target) {
+      // Toward the field centre (the authored aim is ~0.25 of the way out), not the
+      // sideline the elevated camera frames on the right.
+      l.target.position.set(home.x * 0.22, 0.35, home.z * 0.22);
+      touchTarget(l.target);
+    }
+  }
+  for (const l of found.rim) {
+    l.intensity = rig.rim;
+    const home = homePos(l);
+    // Low, from the authored side, skimming body height. Wide penumbra = an edge, not a spot.
+    l.position.set(home.x, 11.5, home.z);
+    l.angle = 0.62;
+    l.penumbra = 0.9;
+    l.decay = 1.35;
+    l.distance = 80;
+    if (l.target) {
+      const a = homeTarget(l.target);
+      l.target.position.set(a.x * 0.4, 2.7, a.z * 0.4);
+      touchTarget(l.target);
+    }
+  }
 
   scene.environmentIntensity = rig.environment;
   // The terrain takes its own slice of the HDRI. three replaces `material.envMapIntensity` with
@@ -185,5 +294,284 @@ export function applyLightRig(
     if (typeof b.radius === 'number') b.radius = rig.bloomRadius;
     if (typeof b.threshold === 'number') b.threshold = rig.bloomThreshold;
   }
+
+  // The grade and the AO strength ride with the rig: AgX's exposure and its contrast/saturation
+  // compensation are one decision, and a probe that moves the exposure wants both to move.
+  const fx = targets.postFx;
+  if (fx && typeof fx.setTuning === 'function') {
+    fx.setTuning({
+      bloomStrength: rig.bloomStrength,
+      filmContrast: rig.filmContrast,
+      filmSaturation: rig.filmSaturation,
+      filmVignette: rig.filmVignette,
+      filmGrain: rig.filmGrain,
+      filmDither: rig.filmDither,
+      gtaoRadius: rig.gtaoRadius,
+      gtaoBlend: rig.gtaoBlend,
+      hazeGain: rig.hazeGain,
+    });
+  }
+  const fxAny: any = targets.postFx;
+  if (fxAny && typeof fxAny.syncHaze === 'function') fxAny.syncHaze(scene);
   return found;
+}
+
+/** First-seen world position of a light, so retunes don't compound. */
+const lightHome = new WeakMap<THREE.Light, { x: number; y: number; z: number }>();
+const targetHome = new WeakMap<THREE.Object3D, THREE.Vector3>();
+
+function homePos(l: THREE.Light): { x: number; y: number; z: number } {
+  let h = lightHome.get(l);
+  if (!h) {
+    h = { x: l.position.x, y: l.position.y, z: l.position.z };
+    lightHome.set(l, h);
+  }
+  return h;
+}
+
+function homeTarget(t: THREE.Object3D): THREE.Vector3 {
+  let v = targetHome.get(t);
+  if (!v) {
+    v = t.position.clone();
+    targetHome.set(t, v);
+  }
+  return v;
+}
+
+function touchTarget(t: THREE.Object3D): void {
+  try {
+    t.updateMatrix();
+    t.matrixWorldNeedsUpdate = true;
+    t.updateMatrixWorld(true);
+  } catch { /* ignore */ }
+}
+
+/**
+ * Point the key at a 3/4 angle and tighten its shadow, BEFORE QualityManager captures the
+ * shadow-follow direction. Follow then tracks the truck without putting the sun back overhead.
+ * One directional, one shadow map — spots never cast.
+ */
+export function aimSubjectKey(scene: THREE.Scene): void {
+  scene.traverse((o: any) => {
+    if (!o || o.isDirectionalLight !== true) return;
+    // The hero camera sits at +X / -Z of the spawn and looks at the truck's tail. A key on that
+    // same side casts the shadow away from the lens, where the body hides it. Put the key on
+    // the far side (front-left) so the shadow falls toward the camera, across the dirt we see,
+    // and the near flank goes dark against a lit shoulder.
+    const tx = 0, ty = 2.2, tz = -12;
+    o.target.position.set(tx, ty, tz);
+    o.position.set(tx - 34, ty + 20, tz + 24);
+    touchTarget(o.target);
+    const sh = o.shadow;
+    if (sh) {
+      // Crisp contact, not a 3 px blur that lifts the truck off the dirt.
+      sh.radius = 1.35;
+      sh.bias = -0.00045;
+      sh.normalBias = 0.02;
+    }
+  });
+}
+
+const BOWL_FOG_MARKER = 'mjHeightFog';
+
+/**
+ * Analytic height fog, in three's own fog chunks so every lit material (phone included) gets it
+ * and no fullscreen pass is added. A dust layer on the floor, clearing toward the roof.
+ * Call once, before the first shader compile.
+ */
+export function installHeightFog(scene: THREE.Scene): void {
+  const chunk = THREE.ShaderChunk as unknown as Record<string, string>;
+  if (!chunk.fog_fragment || chunk.fog_fragment.indexOf(BOWL_FOG_MARKER) < 0) {
+    chunk.fog_pars_vertex = /* glsl */`
+#ifdef USE_FOG
+	varying float vFogDepth;
+	varying vec3 vFogWorldPos;
+#endif
+`;
+    chunk.fog_vertex = /* glsl */`
+#ifdef USE_FOG
+	vFogDepth = - mvPosition.z;
+	vec4 mjFogWP = vec4( transformed, 1.0 );
+	#ifdef USE_BATCHING
+		mjFogWP = batchingMatrix * mjFogWP;
+	#endif
+	#ifdef USE_INSTANCING
+		mjFogWP = instanceMatrix * mjFogWP;
+	#endif
+	vFogWorldPos = ( modelMatrix * mjFogWP ).xyz;
+#endif
+`;
+    chunk.fog_pars_fragment = /* glsl */`
+#ifdef USE_FOG
+	uniform vec3 fogColor;
+	varying float vFogDepth;
+	varying vec3 vFogWorldPos;
+	#ifdef FOG_EXP2
+		uniform float fogDensity;
+	#else
+		uniform float fogNear;
+		uniform float fogFar;
+	#endif
+#endif
+`;
+    chunk.fog_fragment = /* glsl */`
+#ifdef USE_FOG
+	// ${BOWL_FOG_MARKER}: integrate exp(-(y - base) / H) along the view ray.
+	// fogDensity is scene.fog (FogExp2). Clears above the bowl, holds on the dirt.
+	float mjH = 5.5;
+	float mjBase = 0.25;
+	float h0 = cameraPosition.y - mjBase;
+	float h1 = vFogWorldPos.y - mjBase;
+	float dh = h1 - h0;
+	float ray = length( vFogWorldPos - cameraPosition );
+	float rho = fogDensity * 1.25;
+	float tau;
+	if ( abs( dh ) < 0.02 ) {
+		tau = rho * exp( -max( h0, 0.0 ) / mjH ) * ray;
+	} else {
+		tau = rho * ray * mjH * ( exp( -h0 / mjH ) - exp( -h1 / mjH ) ) / dh;
+	}
+	float fogFactor = clamp( 1.0 - exp( -max( tau, 0.0 ) ), 0.0, 0.55 );
+	gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
+#endif
+`;
+  }
+  // Warm dust, not the old purple-grey wash. Density is low: ~8% at the truck, ~25% down the floor.
+  scene.fog = new THREE.FogExp2(0x2e261c, 0.0063);
+}
+
+/** Equirect that reads as a night bowl: dark roof, a stand band, rig-light blooms along the rim. */
+export function applyNightBackdrop(scene: THREE.Scene): void {
+  const cv = document.createElement('canvas');
+  cv.width = 1024;
+  cv.height = 512;
+  const g = cv.getContext('2d');
+  if (!g) return;
+  const sky = g.createLinearGradient(0, 0, 0, 512);
+  sky.addColorStop(0.0, '#07080e');
+  sky.addColorStop(0.28, '#101624');
+  sky.addColorStop(0.46, '#1a2233');
+  sky.addColorStop(0.58, '#2a241c');
+  sky.addColorStop(0.70, '#120e12');
+  sky.addColorStop(1.0, '#08070a');
+  g.fillStyle = sky;
+  g.fillRect(0, 0, 1024, 512);
+  // stand silhouette band
+  g.fillStyle = '#0c1018';
+  for (let i = 0; i < 28; i++) {
+    const x = (i + 0.5) * (1024 / 28);
+    g.fillRect(x - 14, 268, 22, 78);
+    g.fillStyle = i % 3 === 0 ? '#141a28' : '#0c1018';
+  }
+  // rig lights along the rim
+  const lamps = [80, 210, 340, 512, 690, 830, 960];
+  for (const x of lamps) {
+    const glw = g.createRadialGradient(x, 250, 2, x, 258, 70);
+    glw.addColorStop(0, 'rgba(180, 140, 90, 0.35)');
+    glw.addColorStop(0.25, 'rgba(120, 80, 40, 0.12)');
+    glw.addColorStop(1, 'rgba(20, 14, 10, 0)');
+    g.fillStyle = glw;
+    g.fillRect(x - 80, 180, 160, 160);
+  }
+  // a little haze sitting in the bowl
+  const hz = g.createLinearGradient(0, 300, 0, 430);
+  hz.addColorStop(0, 'rgba(70, 52, 36, 0)');
+  hz.addColorStop(0.5, 'rgba(90, 64, 40, 0.28)');
+  hz.addColorStop(1, 'rgba(20, 14, 12, 0)');
+  g.fillStyle = hz;
+  g.fillRect(0, 280, 1024, 160);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  const prev: any = scene.background;
+  scene.background = tex;
+  scene.backgroundIntensity = 1;
+  scene.backgroundBlurriness = 0;
+  if (prev && prev.isTexture === true && prev !== tex) {
+    try { prev.dispose(); } catch { /* ignore */ }
+  }
+}
+
+/**
+ * The generated seat decks are albedo ~0.01, so a night hemisphere cannot draw a row on them.
+ * A small cool emissive (the venue's own spill) makes the bowl read as stands, not a void.
+ * Matched by the authored hex, once. Does not touch the truck, the dirt or the rubber.
+ */
+export function lightTheBowl(scene: THREE.Scene): void {
+  const seen = new Set<THREE.Material>();
+  scene.traverse((o: any) => {
+    const mats = o && o.material;
+    const list: any[] = Array.isArray(mats) ? mats : mats ? [mats] : [];
+    if (o && o.name === 'stadium-apron') {
+      for (const m of list) {
+        if (m && m.color) { m.color.set(0x4e4942); m.needsUpdate = true; }
+      }
+    }
+    for (const m of list) {
+      if (!m || seen.has(m) || !m.color || typeof m.color.getHex !== 'function') continue;
+      seen.add(m);
+      const role0 = m.userData && m.userData.mjBowlRole;
+      const hex = m.color.getHex();
+      let role: string | null = typeof role0 === 'string' ? role0 : null;
+      if (hex === 0x1b2330 || role === 'seat') {
+        m.color.set(0x243044);
+        if ('emissive' in m) { m.emissive.set(0x101828); m.emissiveIntensity = 0.32; }
+        role = 'seat';
+      } else if (hex === 0x2b3038 || role === 'aisle') {
+        m.color.set(0x323844);
+        if ('emissive' in m) { m.emissive.set(0x0c1018); m.emissiveIntensity = 0.18; }
+        role = 'aisle';
+      } else if (hex === 0x2a2f37 || role === 'wall') {
+        m.color.set(0x2e343c);
+        if ('emissive' in m) { m.emissive.set(0x0a0e14); m.emissiveIntensity = 0.12; }
+        role = 'wall';
+      } else if (hex === 0x232b36 || role === 'roof') {
+        // The roof's authored emissive (0.9) was a flat white ceiling. Keep a little so it
+        // isn't a hole, not enough to light the bowl.
+        if ('emissive' in m) { m.emissive.set(0x0c1218); m.emissiveIntensity = 0.22; }
+        role = 'roof';
+      } else {
+        continue;
+      }
+      m.userData = m.userData || {};
+      m.userData.mjBowlLit = 1;
+      m.userData.mjBowlRole = role;
+      m.needsUpdate = true;
+    }
+  });
+}
+
+/**
+ * three overwrites `envMapIntensity` with `scene.environmentIntensity` whenever `envMap` is
+ * null, so the paint's authored 3.0 never landed. Hand the hero metals their own envMap at
+ * `heroEnvironment` and leave the dirt on the low slice applyLightRig already set.
+ */
+export function punchHeroReflections(root: THREE.Object3D, env: THREE.Texture | null, intensity: number): number {
+  if (!env) return 0;
+  const seen = new Set<THREE.Material>();
+  let n = 0;
+  root.traverse((o: any) => {
+    const mats = o && o.material;
+    const list: any[] = Array.isArray(mats) ? mats : mats ? [mats] : [];
+    for (const m of list) {
+      if (!m || seen.has(m)) continue;
+      seen.add(m);
+      if (!('envMapIntensity' in m) || !('metalness' in m)) continue;
+      // dirt (and anything else deliberately on a low slice) stays put
+      if (m.envMap && typeof m.envMapIntensity === 'number' && m.envMapIntensity <= 0.2) continue;
+      const metal = typeof m.metalness === 'number' ? m.metalness : 0;
+      const rough = typeof m.roughness === 'number' ? m.roughness : 1;
+      const coat = typeof m.clearcoat === 'number' ? m.clearcoat : 0;
+      if (metal < 0.28 && coat < 0.25) continue;
+      if (rough > 0.75 && coat < 0.25) continue;
+      if (m.envMap !== env) {
+        m.envMap = env;
+        m.needsUpdate = true;
+      }
+      m.envMapIntensity = intensity;
+      n++;
+    }
+  });
+  return n;
 }

@@ -1,0 +1,64 @@
+{
+ "family": "velociraptor",
+ "generated": "2027-01-01",
+ "materials": {
+  "BM_Body_2022CustomVelociraptor": {
+   "flat": {
+    "metal": 25,
+    "rough": 172
+   },
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/8bfe6665/n-2048.png?v=137ef82b65"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/8bfe6665/n-1024.png?v=0493bfa8a0"
+     }
+    },
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/8bfe6665/orm-1024.png?v=b1453cd535"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/8bfe6665/orm-1024.png?v=b1453cd535"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_2022CustomVelociraptor_A.data.dds",
+    "metal": "BM_Body_Base_M.data.dds",
+    "normal": "BM_Body_2022CustomVelociraptor_n.normal.dds",
+    "rough": "BM_Body_Base_R.data.dds"
+   }
+  },
+  "BM_Fiberglass": {
+   "flat": {
+    "metal": 0,
+    "rough": 228
+   },
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/c250a188/n-2048.png?v=fd4b24afe5"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/c250a188/n-1024.png?v=9fef1543c4"
+     }
+    }
+   },
+   "source": {
+    "ao": null,
+    "metal": "BM_fiberglass_M.data.dds",
+    "normal": "BM_fiberglass_N.normal.dds",
+    "rough": "BM_fiberglass_R.data.dds"
+   }
+  }
+ }
+}

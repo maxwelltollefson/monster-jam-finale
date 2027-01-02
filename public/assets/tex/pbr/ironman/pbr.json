@@ -1,0 +1,123 @@
+{
+ "family": "ironman",
+ "generated": "2027-01-01",
+ "materials": {
+  "BM_Body_2023CustomIronMan": {
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/a1633139/n-2048.png?v=a0cbfc38ef"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/a1633139/n-1024.png?v=18effdcd75"
+     }
+    },
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/a1633139/orm-1024.png?v=78f6aa9e16"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/a1633139/orm-1024.png?v=78f6aa9e16"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_2023CustomIronMan_a.data.dds",
+    "metal": "BM_Body_2023CustomIronMan_m.data.dds",
+    "normal": "BM_Body_2023CustomIronMan_n.normal.dds",
+    "rough": "BM_Body_2023CustomIronMan_r.data.dds"
+   }
+  },
+  "BM_Body_2023CustomIronMan_Emissive": {
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/3b8c67cf/n-2048.png?v=eea9d6ce49"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/3b8c67cf/n-1024.png?v=ac4d031367"
+     }
+    },
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/3b8c67cf/orm-1024.png?v=a11a58ba81"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/3b8c67cf/orm-1024.png?v=a11a58ba81"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_2023CustomIronMan_Lights_a.data.dds",
+    "metal": "BM_Body_2023CustomIronMan_Lights_m.data.dds",
+    "normal": "BM_Body_2023CustomIronMan_Plastics_n.normal.dds",
+    "rough": "BM_Body_2023CustomIronMan_Lights_r.data.dds"
+   }
+  },
+  "BM_Body_2023CustomIronMan_Plastics": {
+   "flat": {
+    "metal": 0
+   },
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/ee065feb/n-2048.png?v=eea9d6ce49"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/ee065feb/n-1024.png?v=ac4d031367"
+     }
+    },
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/ee065feb/orm-1024.png?v=5fa23939c4"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/ee065feb/orm-1024.png?v=5fa23939c4"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_2023CustomIronMan_Plastics_a.data.dds",
+    "metal": "BM_Body_2023CustomIronMan_Plastics_m.data.dds",
+    "normal": "BM_Body_2023CustomIronMan_Plastics_n.normal.dds",
+    "rough": "BM_Body_2023CustomIronMan_Plastics_r.data.dds"
+   }
+  },
+  "BM_Fiberglass": {
+   "flat": {
+    "metal": 0,
+    "rough": 228
+   },
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/c250a188/n-2048.png?v=fd4b24afe5"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/c250a188/n-1024.png?v=9fef1543c4"
+     }
+    }
+   },
+   "source": {
+    "ao": null,
+    "metal": "BM_fiberglass_M.data.dds",
+    "normal": "BM_fiberglass_N.normal.dds",
+    "rough": "BM_fiberglass_R.data.dds"
+   }
+  }
+ }
+}

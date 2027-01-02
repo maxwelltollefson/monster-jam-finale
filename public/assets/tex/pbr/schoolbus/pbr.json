@@ -1,0 +1,120 @@
+{
+ "family": "schoolbus",
+ "generated": "2027-01-01",
+ "materials": {
+  "BM_Body_2025CustomSchoolBus": {
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/ec9a7449/n-2048.png?v=066442ce14"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/ec9a7449/n-1024.png?v=ae63fab304"
+     }
+    },
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/ec9a7449/orm-1024.png?v=72be3fb32d"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/ec9a7449/orm-1024.png?v=72be3fb32d"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_2025CustomSchoolBus_a.data.dds",
+    "metal": "BM_Body_2025CustomSchoolBus_m.data.dds",
+    "normal": "BM_Body_2025CustomSchoolBus_n.normal.dds",
+    "rough": "BM_Body_2025CustomSchoolBus_r.data.dds"
+   }
+  },
+  "BM_Body_2025CustomSchoolBus_LightsA": {
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/ec9a7449/n-2048.png?v=066442ce14"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/ec9a7449/n-1024.png?v=ae63fab304"
+     }
+    },
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/ec9a7449/orm-1024.png?v=72be3fb32d"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/ec9a7449/orm-1024.png?v=72be3fb32d"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_2025CustomSchoolBus_a.data.dds",
+    "metal": "BM_Body_2025CustomSchoolBus_m.data.dds",
+    "normal": "BM_Body_2025CustomSchoolBus_n.normal.dds",
+    "rough": "BM_Body_2025CustomSchoolBus_r.data.dds"
+   }
+  },
+  "BM_Body_2025CustomSchoolBus_LightsB": {
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/ec9a7449/n-2048.png?v=066442ce14"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/ec9a7449/n-1024.png?v=ae63fab304"
+     }
+    },
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/ec9a7449/orm-1024.png?v=72be3fb32d"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/ec9a7449/orm-1024.png?v=72be3fb32d"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_2025CustomSchoolBus_a.data.dds",
+    "metal": "BM_Body_2025CustomSchoolBus_m.data.dds",
+    "normal": "BM_Body_2025CustomSchoolBus_n.normal.dds",
+    "rough": "BM_Body_2025CustomSchoolBus_r.data.dds"
+   }
+  },
+  "BM_Fiberglass": {
+   "flat": {
+    "metal": 0,
+    "rough": 228
+   },
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/c250a188/n-2048.png?v=fd4b24afe5"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/c250a188/n-1024.png?v=9fef1543c4"
+     }
+    }
+   },
+   "source": {
+    "ao": null,
+    "metal": "BM_fiberglass_M.data.dds",
+    "normal": "BM_fiberglass_N.normal.dds",
+    "rough": "BM_fiberglass_R.data.dds"
+   }
+  }
+ }
+}

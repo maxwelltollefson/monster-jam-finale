@@ -1,0 +1,60 @@
+{
+ "family": "bearfoot",
+ "generated": "2027-01-01",
+ "materials": {
+  "Harper_chassis": {
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/d7dbd368/n-2048.png?v=5532e5237c"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/d7dbd368/n-1024.png?v=1553f2487b"
+     }
+    },
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/d7dbd368/orm-1024.png?v=1008504c56"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/d7dbd368/orm-1024.png?v=1008504c56"
+     }
+    }
+   },
+   "source": {
+    "ao": null,
+    "metal": "Meents8_chassis_m.data.dds",
+    "normal": "Meents8_chassis_n.normal.dds",
+    "rough": "Meents8_chassis_r.data.dds"
+   }
+  },
+  "Meents8_fiberglass": {
+   "flat": {
+    "metal": 0,
+    "rough": 228
+   },
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/d728b520/n-2048.png?v=fd4b24afe5"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/d728b520/n-1024.png?v=9fef1543c4"
+     }
+    }
+   },
+   "source": {
+    "ao": null,
+    "metal": "Willman_fiberglass_M.data.dds",
+    "normal": "Willman_fiberglass_N.normal.dds",
+    "rough": "Willman_fiberglass_R.data.dds"
+   }
+  }
+ }
+}

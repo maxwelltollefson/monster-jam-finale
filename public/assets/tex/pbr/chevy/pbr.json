@@ -1,0 +1,171 @@
+{
+ "family": "chevy",
+ "generated": "2027-01-01",
+ "materials": {
+  "BM_Body_1950ChevyPanelVan": {
+   "clearcoat": 1.0,
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 4096,
+      "url": "assets/tex/pbr/_sets/0acfa77f/n-4096.png?v=267943d007"
+     },
+     "phone": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/0acfa77f/n-2048.png?v=b90b05da4f"
+     }
+    },
+    "orm": {
+     "desktop": {
+      "size": 4096,
+      "url": "assets/tex/pbr/_sets/0acfa77f/orm-4096.png?v=bc5cc81be5"
+     },
+     "phone": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/0acfa77f/orm-2048.png?v=d95ca928e8"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_1950ChevyPanelVan_A.data.dds",
+    "metal": "BM_Body_1950ChevyPanelVan_m.data.dds",
+    "normal": "BM_Body_1950ChevyPanelVan_n.normal.dds",
+    "rough": "BM_Body_1950ChevyPanelVan_r.data.dds"
+   }
+  },
+  "BM_Body_1950ChevyPanelVan_Lens_L": {
+   "clearcoat": 1.0,
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 4096,
+      "url": "assets/tex/pbr/_sets/0acfa77f/n-4096.png?v=267943d007"
+     },
+     "phone": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/0acfa77f/n-2048.png?v=b90b05da4f"
+     }
+    },
+    "orm": {
+     "desktop": {
+      "size": 4096,
+      "url": "assets/tex/pbr/_sets/0acfa77f/orm-4096.png?v=bc5cc81be5"
+     },
+     "phone": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/0acfa77f/orm-2048.png?v=d95ca928e8"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_1950ChevyPanelVan_A.data.dds",
+    "metal": "BM_Body_1950ChevyPanelVan_m.data.dds",
+    "normal": "BM_Body_1950ChevyPanelVan_n.normal.dds",
+    "rough": "BM_Body_1950ChevyPanelVan_r.data.dds"
+   }
+  },
+  "BM_Body_1950ChevyPanelVan_Lens_R": {
+   "clearcoat": 1.0,
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 4096,
+      "url": "assets/tex/pbr/_sets/0acfa77f/n-4096.png?v=267943d007"
+     },
+     "phone": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/0acfa77f/n-2048.png?v=b90b05da4f"
+     }
+    },
+    "orm": {
+     "desktop": {
+      "size": 4096,
+      "url": "assets/tex/pbr/_sets/0acfa77f/orm-4096.png?v=bc5cc81be5"
+     },
+     "phone": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/0acfa77f/orm-2048.png?v=d95ca928e8"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_1950ChevyPanelVan_A.data.dds",
+    "metal": "BM_Body_1950ChevyPanelVan_m.data.dds",
+    "normal": "BM_Body_1950ChevyPanelVan_n.normal.dds",
+    "rough": "BM_Body_1950ChevyPanelVan_r.data.dds"
+   }
+  },
+  "BM_Body_1950ChevyPanelVan_Lights_L": {
+   "clearcoat": 1.0,
+   "flat": {
+    "normal": 141
+   },
+   "maps": {
+    "orm": {
+     "desktop": {
+      "size": 4096,
+      "url": "assets/tex/pbr/_sets/a0a985b1/orm-4096.png?v=011e662358"
+     },
+     "phone": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/a0a985b1/orm-2048.png?v=473637595c"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_1950ChevyPanelVan_A.data.dds",
+    "metal": null,
+    "normal": "BM_Body_Base_N.normal.dds",
+    "rough": null
+   }
+  },
+  "BM_Body_1950ChevyPanelVan_Lights_R": {
+   "clearcoat": 1.0,
+   "flat": {
+    "normal": 141
+   },
+   "maps": {
+    "orm": {
+     "desktop": {
+      "size": 4096,
+      "url": "assets/tex/pbr/_sets/a0a985b1/orm-4096.png?v=011e662358"
+     },
+     "phone": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/a0a985b1/orm-2048.png?v=473637595c"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_1950ChevyPanelVan_A.data.dds",
+    "metal": null,
+    "normal": "BM_Body_Base_N.normal.dds",
+    "rough": null
+   }
+  },
+  "BM_Fiberglass": {
+   "flat": {
+    "metal": 0,
+    "rough": 228
+   },
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 4096,
+      "url": "assets/tex/pbr/_sets/c250a188/n-4096.png?v=f26ee1508c"
+     },
+     "phone": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/c250a188/n-2048.png?v=02f4a4ad25"
+     }
+    }
+   },
+   "source": {
+    "ao": null,
+    "metal": "BM_fiberglass_M.data.dds",
+    "normal": "BM_fiberglass_N.normal.dds",
+    "rough": "BM_fiberglass_R.data.dds"
+   }
+  }
+ }
+}

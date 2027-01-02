@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { LAYER_NON_MOVING, PhysicsCtx } from './physics';
 import { mergeStaticByMaterial, mergeSummary, MergeStats } from './truckMerge';
@@ -14,7 +13,7 @@ import {
 } from './trackTerrain';
 import { dressImportedProp, polishPropPlacement, floodLayout } from './trackPolish';
 import { buildTrackDecals } from './trackDecals';
-import { buildStadium, STADIUM_RISE, STADIUM_RUN, STADIUM_WALL_Y } from './stadium';
+import { buildStadium } from './stadium';
 import {
   TrackDef, DEFAULT_TRACK_ID, applyTrackShape, decalsUrl, loadTrackTerrain, propsUrl,
   vehiclesUrl,
@@ -36,7 +35,7 @@ const APRON = 4.5;                        // concrete strip between dirt and the
 // Measured against every terrain sample with height > 5 mm, the outermost one lands at
 // |x/42|^4 + |z/68|^4 = 0.958, so a 42 x 68 bowl puts the wall 1-4 m outside the dirt all the way
 // round and the apron fills the gap (the old 34.5 x 22.5 bowl was sized for the 60 x 36 m floor).
-const BOWL = { a: 42, b: 68, n: 4, rows: 26, rise: 0.84, run: 0.98, y0: 1.55, seg: 160 };
+const BOWL = { a: 42, b: 68, n: 4, rows: 26, rise: 0.84, run: 0.98, y0: 1.55, seg: 160, margin: 2 };
 
 // ------------------------------------------------------------------ physics ----
 
@@ -339,344 +338,6 @@ function attachSoftBoundary(ctx: PhysicsCtx, sb: SoftBoundary): void {
   } catch (err) {
     console.warn('[arena] soft boundary guard not installed, the velocity ramp still contains the truck', err);
   }
-}
-
-// ------------------------------------------------------------------ stadium ----
-
-/** Superellipse outline point at angle t, pushed out by `s` metres, at height y. */
-function ringPoint(t: number, s: number, y: number, out = new THREE.Vector3()) {
-  const c = Math.cos(t), sn = Math.sin(t);
-  const e = 2 / BOWL.n;
-  const px = Math.sign(c) * Math.pow(Math.abs(c), e) * (BOWL.a + s);
-  const pz = Math.sign(sn) * Math.pow(Math.abs(sn), e) * (BOWL.b + s);
-  return out.set(px, y, pz);
-}
-
-/** Horizontal strip (seat deck) between two outline offsets at height y. */
-function ringStrip(s0: number, s1: number, y: number, uvScale = 0.15): THREE.BufferGeometry {
-  const N = BOWL.seg;
-  const pos: number[] = [];
-  const uv: number[] = [];
-  const idx: number[] = [];
-  const A = new THREE.Vector3(), B = new THREE.Vector3();
-  let run = 0;
-  const prev = ringPoint(0, (s0 + s1) / 2, y, new THREE.Vector3());
-  for (let i = 0; i <= N; i++) {
-    const t = (i / N) * Math.PI * 2;
-    ringPoint(t, s0, y, A);
-    ringPoint(t, s1, y, B);
-    run += A.distanceTo(prev) * 0.5 + B.distanceTo(prev) * 0.5;
-    prev.copy(A);
-    pos.push(A.x, A.y, A.z, B.x, B.y, B.z);
-    uv.push(run * uvScale, 0, run * uvScale, (s1 - s0) * uvScale);
-    if (i < N) {
-      const a = i * 2;
-      idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  return g;
-}
-
-/** Vertical strip (riser) between two heights at outline offset s. */
-function ringRiser(s: number, y0: number, y1: number, uvScale = 0.15): THREE.BufferGeometry {
-  const N = BOWL.seg;
-  const pos: number[] = [];
-  const uv: number[] = [];
-  const idx: number[] = [];
-  const A = new THREE.Vector3(), B = new THREE.Vector3();
-  let run = 0;
-  const prev = ringPoint(0, s, y0, new THREE.Vector3());
-  for (let i = 0; i <= N; i++) {
-    const t = (i / N) * Math.PI * 2;
-    ringPoint(t, s, y0, A);
-    ringPoint(t, s, y1, B);
-    run += A.distanceTo(prev);
-    prev.copy(A);
-    pos.push(A.x, A.y, A.z, B.x, B.y, B.z);
-    uv.push(run * uvScale, 0, run * uvScale, (y1 - y0) * uvScale);
-    if (i < N) {
-      const a = i * 2;
-      idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  return g;
-}
-
-/** One seated spectator (very low poly: torso + head + legs), origin at seat height. */
-function spectatorGeometry(): THREE.BufferGeometry {
-  const torso = new THREE.BoxGeometry(0.44, 0.56, 0.34);
-  torso.translate(0, 0.28, 0);
-  const shoulders = new THREE.BoxGeometry(0.50, 0.16, 0.30);
-  shoulders.translate(0, 0.55, 0);
-  const head = new THREE.IcosahedronGeometry(0.125, 0);
-  head.scale(1, 1.15, 1);
-  head.translate(0, 0.78, 0);
-  const legs = new THREE.BoxGeometry(0.36, 0.22, 0.52);
-  legs.translate(0, 0.11, 0.22);
-  const parts = [torso, shoulders, head, legs].map((g) => (g.index ? g.toNonIndexed() : g));
-  const merged = mergeGeometries(parts, false)!;
-  merged.computeVertexNormals();
-  // skin-toned heads, clothes tinted per instance
-  const n = merged.attributes.position.count;
-  const col = new Float32Array(n * 3).fill(1);
-  const hIdx0 = parts[0].attributes.position.count + parts[1].attributes.position.count - 1; // head spans this range
-  const headStart = parts[0].attributes.position.count + parts[1].attributes.position.count;
-  const headCount = parts[2].attributes.position.count;
-  for (let i = headStart; i < Math.min(n, headStart + headCount); i++) {
-    col[i * 3 + 0] = 0.86; col[i * 3 + 1] = 0.66; col[i * 3 + 2] = 0.52;
-  }
-  merged.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  return merged;
-}
-
-function buildCrowd(scene: THREE.Scene, mats: Materials, density: number) {
-  const geo = spectatorGeometry();
-  const dummy = new THREE.Object3D();
-  const P = new THREE.Vector3();
-  const matrices: number[] = [];
-  const colors: number[] = [];
-  const shades = [0x2b3a52, 0x3b3e46, 0x6b2b30, 0x8d8577, 0x24402f, 0x4a3a5c, 0x7a5a34, 0x9aa0a8, 0x1f2733, 0x5c5348];
-  const aisles = 8;
-  const aisleHalf = 0.05;
-
-  for (let r = 0; r < BOWL.rows; r++) {
-    const y = BOWL.y0 + r * BOWL.rise;
-    const sMid = r * BOWL.run + BOWL.run * 0.54;
-    // perimeter of this row
-    let per = 0;
-    let prev = ringPoint(0, sMid, y, new THREE.Vector3());
-    for (let i = 1; i <= 48; i++) {
-      ringPoint((i / 48) * Math.PI * 2, sMid, y, P);
-      per += P.distanceTo(prev);
-      prev.copy(P);
-    }
-    const count = Math.max(8, Math.floor(per / (0.62 / density)));
-    // aisle centre points for this row (world space) so exclusion is measured in metres
-    const aislePts: THREE.Vector3[] = [];
-    for (let a = 0; a < aisles; a++) {
-      aislePts.push(ringPoint((a / aisles) * Math.PI * 2, sMid, y, new THREE.Vector3()));
-    }
-    for (let i = 0; i < count; i++) {
-      const t = (i / count) * Math.PI * 2 + (r % 2) * (Math.PI / count);
-      ringPoint(t, sMid + (Math.random() - 0.5) * 0.3, y, P);
-      let inAisle = false;
-      for (const ap of aislePts) {
-        if (Math.hypot(P.x - ap.x, P.z - ap.z) < 0.75) { inAisle = true; break; }
-      }
-      if (inAisle) continue;
-      if (Math.random() < 0.1) continue;        // some empty seats
-
-      dummy.position.copy(P);
-      dummy.lookAt(P.x * 0.2, y + 1.1, P.z * 0.2);
-      dummy.rotateY(Math.PI);
-      dummy.scale.setScalar(0.8 + Math.random() * 0.2);
-      dummy.updateMatrix();
-      matrices.push(...dummy.matrix.elements);
-      const c = new THREE.Color(shades[(Math.random() * shades.length) | 0]);
-      c.multiplyScalar((0.6 + Math.random() * 0.4) * (1 - 0.42 * (r / BOWL.rows)));
-      colors.push(c.r, c.g, c.b);
-    }
-  }
-
-  const count = colors.length / 3;
-  const inst = new THREE.InstancedMesh(geo, mats.crowd3d, count);
-  inst.instanceMatrix.array.set(matrices);
-  inst.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(colors), 3);
-  inst.instanceMatrix.needsUpdate = true;
-  inst.frustumCulled = false;
-  inst.castShadow = false;
-  inst.receiveShadow = false;
-  scene.add(inst);
-  return { count, inst };
-}
-
-function buildAllegiantStadium(scene: THREE.Scene, mats: Materials) {
-  // ---- apron ----
-  // Concrete surround, tiled with the Allegiant apron set (colour + normal + AO) and sized to
-  // reach behind the front wall so no gap can open between the dirt and the stands.
-  const apronMat = makeApronMaterial(mats, Math.round((BOWL.a + 2) * 2 / 6), Math.round((BOWL.b + 2) * 2 / 6));
-  // The apron plane runs under the whole dirt field, 20 mm below the terrain mesh — and 12.5 %
-  // of the terrain samples are at exactly y 0, so at 100 m+ (the camera near plane is 0.2 m, the
-  // depth step ~3 mm there) the two planes trade places and the far dirt shimmers. A positive
-  // polygon offset always loses the depth test to the terrain it sits under, with no geometric
-  // change and no gap at the dirt edge.
-  apronMat.polygonOffset = true;
-  apronMat.polygonOffsetFactor = 3;
-  apronMat.polygonOffsetUnits = 3;
-  const apron = new THREE.Mesh(
-    new THREE.PlaneGeometry((BOWL.a + 2) * 2, (BOWL.b + 2) * 2), apronMat);
-  apron.rotation.x = -Math.PI / 2;
-  apron.position.y = -0.02;
-  apron.receiveShadow = true;
-  apron.name = 'apron';
-  scene.add(apron);
-
-  // ---- front wall + LED ribbon around the field ----
-  const wall = new THREE.Mesh(ringRiser(0.2, 0.0, BOWL.y0, 0.2), mats.wallConcrete);
-  wall.receiveShadow = true;
-  scene.add(wall);
-  const ribbon = new THREE.Mesh(ringRiser(0.16, BOWL.y0 - 1.05, BOWL.y0 - 0.15, 0.06), mats.ledRibbon);
-  scene.add(ribbon);
-
-  // ---- seating bowl: rows of deck + riser ----
-  const seatGeos: THREE.BufferGeometry[] = [];
-  const riserGeos: THREE.BufferGeometry[] = [];
-  for (let r = 0; r < BOWL.rows; r++) {
-    const y = BOWL.y0 + r * BOWL.rise;
-    const s0 = r * BOWL.run, s1 = (r + 1) * BOWL.run;
-    seatGeos.push(ringStrip(s0, s1, y));
-    riserGeos.push(ringRiser(s1, y, y + BOWL.rise));
-  }
-  const seats = new THREE.Mesh(mergeGeometries(seatGeos, false)!, mats.seatDeck);
-  seats.receiveShadow = true;
-  scene.add(seats);
-  const risers = new THREE.Mesh(mergeGeometries(riserGeos, false)!, mats.riserConcrete);
-  risers.receiveShadow = true;
-  scene.add(risers);
-
-  // aisle strips (world-space ~1.1 m wide, scaled per row so the superellipse does not widen them)
-  const aisleGeos: THREE.BufferGeometry[] = [];
-  for (let a = 0; a < 8; a++) {
-    const t = (a / 8) * Math.PI * 2;
-    for (let r = 0; r < BOWL.rows; r++) {
-      const y = BOWL.y0 + r * BOWL.rise;
-      const s0 = r * BOWL.run, s1 = (r + 1) * BOWL.run;
-      const rr = (BOWL.a + BOWL.b) / 2 + r * BOWL.run;
-      const halfAng = Math.min(0.16, 0.55 / rr);
-      const A = ringPoint(t - halfAng, s0, y), B = ringPoint(t + halfAng, s0, y);
-      const C = ringPoint(t - halfAng, s1, y), D = ringPoint(t + halfAng, s1, y);
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute([
-        A.x, A.y + 0.03, A.z, B.x, B.y + 0.03, B.z, C.x, C.y + 0.03, C.z,
-        B.x, B.y + 0.03, B.z, D.x, D.y + 0.03, D.z, C.x, C.y + 0.03, C.z,
-      ], 3));
-      g.computeVertexNormals();
-      aisleGeos.push(g);
-    }
-  }
-  scene.add(new THREE.Mesh(mergeGeometries(aisleGeos, false)!, mats.aisleMat));
-
-  // ---- 3D crowd ----
-  // density 0.62 (was 1.15): the bowl perimeter roughly doubled when it grew to 42 x 68 to enclose
-  // the real 80 x 130 m dirt, so the per-metre density is scaled to keep the crowd at ~10k
-  // instances instead of ~19k.
-  const { count: crowdCount, inst: crowdInst } = buildCrowd(scene, mats, 0.62);
-
-  // ---- upper deck (textured ring) + suite band ----
-  const sTop = BOWL.rows * BOWL.run;
-  const yTop = BOWL.y0 + BOWL.rows * BOWL.rise;
-  scene.add(new THREE.Mesh(ringRiser(sTop + 0.2, yTop, yTop + 9), mats.crowd));
-  scene.add(new THREE.Mesh(ringRiser(sTop + 0.1, yTop - 2.0, yTop - 0.5, 0.1), mats.suiteGlow));
-
-  // ---- roof ring + trusses ----
-  // Everything concentric with the bowl or hung at the field centre is merged per material
-  // before it reaches the scene: roofMat (deck + soffit), trussMat (the truss ring, the
-  // videoboard frame, the hanger) and canopyLed (the two fascia strips) were six separate draw
-  // calls, and their bounding spheres are concentric — they are either all in the frustum or all
-  // out of it, so merging cannot lose a cull. Measured: the Allegiant bowl was 13 of the phone
-  // preset's 53 colour-pass draw calls, 3 of them these.
-  const roofGroup = new THREE.Group();
-  roofGroup.name = 'bowl#roof';
-  roofGroup.matrixAutoUpdate = false;
-  const roofDeck = new THREE.Mesh(mergeGeometries([ringStrip(sTop + 0.2, sTop + 27, yTop + 11)], false)!, mats.roofMat);
-  roofDeck.name = 'bowl-roofdeck';
-  roofGroup.add(roofDeck);
-  const soffit = new THREE.Mesh(mergeGeometries([ringStrip(sTop + 0.2, sTop + 27, yTop + 9.6)], false)!, mats.roofMat);
-  soffit.name = 'bowl-soffit';
-  roofGroup.add(soffit);
-
-  const trussGeos: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 16; i++) {
-    const t = (i / 16) * Math.PI * 2;
-    const a = ringPoint(t, 5, yTop + 10.6, new THREE.Vector3());
-    const b = ringPoint(t, sTop + 2, yTop + 10.6, new THREE.Vector3());
-    const dir = new THREE.Vector3().subVectors(b, a);
-    const len = dir.length();
-    const box = new THREE.BoxGeometry(0.42, 0.42, len);
-    const m = new THREE.Matrix4().lookAt(a, b, new THREE.Vector3(0, 1, 0));
-    m.setPosition(new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5));
-    box.applyMatrix4(m);
-    trussGeos.push(box);
-  }
-  for (const rr of [11, 25, sTop]) {
-    const p: number[] = [], idx: number[] = [];
-    const N = 72;
-    for (let i = 0; i <= N; i++) {
-      const t = (i / N) * Math.PI * 2;
-      const pt = ringPoint(t, rr, yTop + 10.2, new THREE.Vector3());
-      p.push(pt.x, pt.y - 0.25, pt.z, pt.x, pt.y + 0.25, pt.z);
-      if (i < N) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((p.length / 3) * 2), 2));
-    g.setIndex(idx);
-    g.computeVertexNormals();
-    trussGeos.push(g);
-  }
-  const trussMesh = new THREE.Mesh(mergeGeometries(trussGeos, false)!, mats.trussMat);
-  trussMesh.name = 'bowl-truss';
-  roofGroup.add(trussMesh);
-
-  // ---- canopy lighting: warm LED strips around the roof fascia and soffit ring ----
-  for (const [sOff, yOff, thick] of [[sTop + 0.4, yTop + 9.4, 0.55], [sTop + 8, yTop + 9.45, 0.4]] as [number, number, number][]) {
-    const strip = new THREE.Mesh(ringRiser(sOff, yTop + yOff, yTop + yOff + thick, 0.02), mats.canopyLed);
-    strip.name = 'bowl-canopyled';
-    roofGroup.add(strip);
-  }
-  // soft downlight panel ring under the canopy edge so the roof is never a black void
-  const soffitGlow = new THREE.Mesh(ringStrip(sTop + 2, sTop + 9, yTop + 9.5, 0.02), mats.canopyGlow);
-  scene.add(soffitGlow);
-
-  // ---- hanging videoboard ----
-  const board = new THREE.Mesh(new THREE.BoxGeometry(19, 8.4, 19), mats.videoboard);
-  board.position.y = yTop + 6.2;
-  scene.add(board);
-  const boardFrame = new THREE.Mesh(new THREE.BoxGeometry(20.4, 9.8, 20.4), mats.trussMat);
-  boardFrame.position.y = yTop + 6.2;
-  roofGroup.add(boardFrame);
-  const hanger = new THREE.Mesh(new THREE.BoxGeometry(1.2, 6.5, 1.2), mats.trussMat);
-  hanger.position.y = yTop + 10.6;
-  roofGroup.add(hanger);
-  // fold the six roof/truss/LED meshes into one draw per material (roofMat, trussMat, canopyLed)
-  try {
-    const roofStats = mergeStaticByMaterial(roofGroup);
-    if (roofStats.groups) console.info(mergeSummary('bowl roof', roofStats));
-  } catch (e) {
-    console.warn('[merge] bowl roof left as it was', e);
-  }
-  scene.add(roofGroup);
-
-  // ---- floodlight rigs + haze ----
-  const banks: [number, number][] = [[-24, -15], [24, -15], [-24, 15], [24, 15], [0, -19], [0, 19]];
-  for (const [bx, bz] of banks) {
-    const rig = new THREE.Group();
-    rig.add(new THREE.Mesh(new THREE.BoxGeometry(9, 0.5, 0.5), mats.trussMat));
-    for (let c = 0; c < 4; c++) {
-      const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.9, 0.9), mats.lampFace);
-      lamp.position.set((c - 1.5) * 2.2, -0.5, 0);
-      rig.add(lamp);
-      const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.1, 0.7, 12, 1, true), mats.trussMat);
-      shade.position.set((c - 1.5) * 2.2, -1.05, 0);
-      rig.add(shade);
-    }
-    rig.position.set(bx, yTop + 7.4, bz);
-    rig.lookAt(0, 1, 0);
-    scene.add(rig);
-
-  }
-
-  return { count: crowdCount, inst: crowdInst };
 }
 
 // ------------------------------------------------------------------ props ----
@@ -1230,58 +891,61 @@ export function createArena(
   const boundary = makeSoftBoundary(gb);
   attachSoftBoundary(ctx, boundary);
 
-  // The stadium. Allegiant has always had its own hand-fitted arena (the 42 x 68 superellipse below,
-  // built by buildAllegiantStadium), so it keeps it. EVERY OTHER TRACK gets one generated from its
-  // own footprint by src/stadium.ts (standing practice: a track without a stadium is not a
-  // track): same bowl, seat decks/risers/aisles, crowd, roof, videoboard and flood rigs, fitted to
-  // the dirt rectangle by superellipse order, with the seating starting on top of the level's own
-  // sculpted stands (meta.json["stadium"].edge). Its crowd arrives as 8 angular InstancedMeshes so
-  // the frustum can drop the sectors behind the camera.
+  // The venue. EVERY track gets the same BUILT bowl from src/stadium.ts - concrete, steel, LED,
+  // tunnels, upper deck, roof or open sky, and a crowd that reacts. Allegiant keeps the
+  // hand-fitted 42 x 68 superellipse it was always built from (the BOWL literal below) and the
+  // roofed archetype it shipped with; every other track fits its own dirt rectangle (meta.json
+  // ["stadium"], else derived from the bounds) and takes its dressing - archetype, row count, seat
+  // and LED colours, ribbon text - from a hash of its own venue id, so the 21 real venues do not
+  // all look like the same building. The crowd arrives as one InstancedMesh per 45 degree sector
+  // (frustum culled on its own sphere) plus ONE billboard mesh for every row above the near ring.
   let crowd: { count: number; inst: THREE.InstancedMesh[] };
   let stadiumInfo: Arena['stadium'] = null;
   let cameraBowl: Arena['cameraBowl'] = null;
-  if (isAllegiant) {
-    const a = buildAllegiantStadium(scene, mats);
-    crowd = { count: a.count, inst: a.inst ? [a.inst] : [] };
-    // Allegiant's own hand-fitted bowl: the literal its seats are built from (see BOWL above).
-    cameraBowl = { cx: 0, cz: 0, a: BOWL.a, b: BOWL.b, n: BOWL.n, rows: BOWL.rows, rise: BOWL.rise, run: BOWL.run, y0: BOWL.y0 };
-  } else {
-    try {
-      const built = buildStadium({ scene, mats }, gb, { fit: track?.stadium ?? null });
-      crowd = { count: built.crowdCount, inst: built.crowdInstances };
-      cameraBowl = {
+  try {
+    const built = buildStadium({ scene, mats }, gb, {
+      fit: isAllegiant
+        ? { cx: 0, cz: 0, a: BOWL.a, b: BOWL.b, n: BOWL.n, margin: BOWL.margin }
+        : (track?.stadium ?? null),
+      venueId: trackId,
+      venueName: track?.name || (isAllegiant ? 'Monster Jam World Finals' : trackId),
+      archetype: isAllegiant ? 'dome' : undefined,
+      rows: isAllegiant ? BOWL.rows : undefined,
+      seed: isAllegiant ? 0x51ad1c : undefined,
+    });
+    crowd = { count: built.crowdCount, inst: built.crowdInstances };
+    cameraBowl = {
+      cx: built.fit.cx, cz: built.fit.cz, a: built.fit.a, b: built.fit.b, n: built.fit.n,
+      rows: built.fit.rows, rise: built.fit.rise, run: built.fit.run, y0: built.fit.y0,
+    };
+    stadiumInfo = {
+      generated: true,
+      bowl: {
         cx: built.fit.cx, cz: built.fit.cz, a: built.fit.a, b: built.fit.b, n: built.fit.n,
-        rows: built.fit.rows, rise: STADIUM_RISE, run: STADIUM_RUN, y0: STADIUM_WALL_Y,
-      };
-      stadiumInfo = {
-        generated: true,
-        bowl: {
-          cx: built.fit.cx, cz: built.fit.cz, a: built.fit.a, b: built.fit.b, n: built.fit.n,
-          margin: built.fit.margin, rows: built.fit.rows, seg: built.fit.seg,
-          perimeter: built.fit.perimeter, yTop: built.fit.yTop, sTop: built.fit.sTop,
-        },
-        crowdCount: built.crowdCount,
-        crowdPerSector: built.crowdPerSector,
-        crowdTriangles: built.crowdTriangles,
-        structureTriangles: built.triangles,
-        drawCalls: built.meshes.length + built.crowdInstances.length,
-      };
-    } catch (err) {
-      // Never a dead end: a stadium that cannot be built leaves the old concrete apron and no crowd.
-      console.warn('[stadium] generation failed, keeping the bare apron', err);
-      const aw = gb.maxX - gb.minX + 40, ad = gb.maxZ - gb.minZ + 40;
-      const apronMat = makeApronMaterial(mats, Math.round(aw / 6), Math.round(ad / 6));
-      apronMat.polygonOffset = true;
-      apronMat.polygonOffsetFactor = 3;
-      apronMat.polygonOffsetUnits = 3;
-      const apron = new THREE.Mesh(new THREE.PlaneGeometry(aw, ad), apronMat);
-      apron.rotation.x = -Math.PI / 2;
-      apron.position.set((gb.minX + gb.maxX) / 2, -0.02, (gb.minZ + gb.maxZ) / 2);
-      apron.receiveShadow = true;
-      apron.name = 'apron';
-      scene.add(apron);
-      crowd = { count: 0, inst: [] };
-    }
+        margin: built.fit.margin, rows: built.fit.rows, seg: built.fit.seg,
+        perimeter: built.fit.perimeter, yTop: built.fit.yTop, sTop: built.fit.sTop,
+      },
+      crowdCount: built.crowdCount,
+      crowdPerSector: built.crowdPerSector,
+      crowdTriangles: built.crowdTriangles,
+      structureTriangles: built.triangles,
+      drawCalls: built.meshes.length + built.crowdInstances.length,
+    };
+  } catch (err) {
+    // Never a dead end: a stadium that cannot be built leaves the old concrete apron and no crowd.
+    console.warn('[stadium] generation failed, keeping the bare apron', err);
+    const aw = gb.maxX - gb.minX + 40, ad = gb.maxZ - gb.minZ + 40;
+    const apronMat = makeApronMaterial(mats, Math.round(aw / 6), Math.round(ad / 6));
+    apronMat.polygonOffset = true;
+    apronMat.polygonOffsetFactor = 3;
+    apronMat.polygonOffsetUnits = 3;
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(aw, ad), apronMat);
+    apron.rotation.x = -Math.PI / 2;
+    apron.position.set((gb.minX + gb.maxX) / 2, -0.02, (gb.minZ + gb.maxZ) / 2);
+    apron.receiveShadow = true;
+    apron.name = 'apron';
+    scene.add(apron);
+    crowd = { count: 0, inst: [] };
   }
 
   // ---------- lights ----------

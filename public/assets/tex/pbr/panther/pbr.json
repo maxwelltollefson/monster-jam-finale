@@ -1,0 +1,60 @@
+{
+ "family": "panther",
+ "generated": "2027-01-01",
+ "materials": {
+  "BM_Body_2023CustomPanther": {
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/ddbee54a/n-2048.png?v=9f05da3749"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/ddbee54a/n-1024.png?v=fdac3aa3ab"
+     }
+    },
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/ddbee54a/orm-1024.png?v=30bc67218c"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/ddbee54a/orm-1024.png?v=30bc67218c"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_2023CustomPanther_a.data.dds",
+    "metal": "BM_Body_2023CustomPanther_m.data.dds",
+    "normal": "BM_Body_2023CustomPanther_n.normal.dds",
+    "rough": "BM_Body_2023CustomPanther_r.data.dds"
+   }
+  },
+  "BM_Fiberglass": {
+   "flat": {
+    "metal": 0,
+    "rough": 228
+   },
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/c250a188/n-2048.png?v=fd4b24afe5"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/c250a188/n-1024.png?v=9fef1543c4"
+     }
+    }
+   },
+   "source": {
+    "ao": null,
+    "metal": "BM_fiberglass_M.data.dds",
+    "normal": "BM_fiberglass_N.normal.dds",
+    "rough": "BM_fiberglass_R.data.dds"
+   }
+  }
+ }
+}

@@ -1,0 +1,21 @@
+{
+ "files": {
+  "bead-n-2048.png": {
+   "bytes": 1627867,
+   "url": "assets/tex/pbr/wheels/bead-n-2048.png?v=913b37c9b4"
+  },
+  "bead-orm-2048.png": {
+   "bytes": 3542162,
+   "url": "assets/tex/pbr/wheels/bead-orm-2048.png?v=45544c608f"
+  },
+  "tire-b-2048.jpg": {
+   "bytes": 432745,
+   "url": "assets/tex/pbr/wheels/tire-b-2048.jpg?v=a2686ab5e3"
+  },
+  "tire-b-4096.jpg": {
+   "bytes": 1610530,
+   "url": "assets/tex/pbr/wheels/tire-b-4096.jpg?v=edb92c202f"
+  }
+ },
+ "note": "beadlock normal+ORM at the 2048 source size; tyre albedo 4K/2K. The cut Firestone normal has no tread (stddev ~1.8) \u2014 not re-exported."
+}

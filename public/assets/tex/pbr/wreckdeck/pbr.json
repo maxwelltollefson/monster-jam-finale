@@ -1,0 +1,80 @@
+{
+ "family": "wreckdeck",
+ "generated": "2027-01-01",
+ "materials": {
+  "BM_Body_2025CustomSkateBoard": {
+   "flat": {
+    "metal": 25,
+    "normal": 113,
+    "rough": 172
+   },
+   "maps": {
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/2b048a02/orm-1024.png?v=19850b8d18"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/2b048a02/orm-1024.png?v=19850b8d18"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_2025CustomSkateBoard_A.data.dds",
+    "metal": "BM_Body_Base_M.data.dds",
+    "normal": "BM_Body_Base_N.normal.dds",
+    "rough": "BM_Body_Base_R.data.dds"
+   }
+  },
+  "BM_Body_2025CustomSkateBoard_Extras": {
+   "flat": {
+    "metal": 25,
+    "normal": 113,
+    "rough": 172
+   },
+   "maps": {
+    "orm": {
+     "desktop": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/596ac9dd/orm-1024.png?v=b7d996ad78"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/596ac9dd/orm-1024.png?v=b7d996ad78"
+     }
+    }
+   },
+   "source": {
+    "ao": "BM_Body_2025CustomSkateBoard_Extras_A.data.dds",
+    "metal": "BM_Body_Base_M.data.dds",
+    "normal": "BM_Body_Base_N.normal.dds",
+    "rough": "BM_Body_Base_R.data.dds"
+   }
+  },
+  "BM_Fiberglass": {
+   "flat": {
+    "metal": 0,
+    "rough": 228
+   },
+   "maps": {
+    "normal": {
+     "desktop": {
+      "size": 2048,
+      "url": "assets/tex/pbr/_sets/c250a188/n-2048.png?v=fd4b24afe5"
+     },
+     "phone": {
+      "size": 1024,
+      "url": "assets/tex/pbr/_sets/c250a188/n-1024.png?v=9fef1543c4"
+     }
+    }
+   },
+   "source": {
+    "ao": null,
+    "metal": "BM_fiberglass_M.data.dds",
+    "normal": "BM_fiberglass_N.normal.dds",
+    "rough": "BM_fiberglass_R.data.dds"
+   }
+  }
+ }
+}
