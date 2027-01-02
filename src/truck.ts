@@ -7,6 +7,7 @@ import { tryHeroBody } from './heroModel';
 import { buildChassisDetail, type EnginePlacement } from './chassisDetail';
 import { selectedEnginePlacement, selectedTruckName, getSelectedTruckId } from './trucks';
 import type { TruckDamageHooks, DamageInput } from './damage';
+import { puffTirePop } from './dust';
 import { shiftAdoptGear, shiftGear, shiftIsManual, shiftNoteShifting, shiftNoteSpeed } from './shift';
 
 // ══════════════════════════════════════════════════════════════════════════════════════════════
@@ -4181,11 +4182,12 @@ export function createTruck(
   let damage: TruckDamageHooks = {
     power: 1, misfireGate: 1, rpmDip: 0, stalled: false,
     steerOffset: [0, 0, 0, 0], steerAuthority: 1,
-    clutchScale: 1, shiftScale: 1, rearTorqueRatio: 0.5, rearSplit: 0.5,
+    clutchScale: 1, shiftScale: 1, rearTorqueRatio: 0.5, rearSplit: 0.5, frontSplit: 0.5,
     radiusScale: [1, 1, 1, 1], gripScale: [1, 1, 1, 1],
     travelScale: [1, 1, 1, 1], drag: [0, 0, 0, 0],
     wheelLost: [false, false, false, false],
     linkSteer: 0, linkYaw: 0,
+    popBurst: [0, 0, 0, 0],
     grind: 0, sputter: 0, backfire: 0,
   };
   /** The tyre radius the tuning asks for, per wheel — damage scales this, never the reverse. */
@@ -4195,6 +4197,7 @@ export function createTruck(
   const dl = {
     power: -1, clutch: -1, shift: -1, rearRatio: -1, split: -1,
     radius: [-1, -1, -1, -1], grip: [-1, -1, -1, -1], travel: [-1, -1, -1, -1],
+    frontSplit: -1,
   };
   /** Set by drive(): true while the limiter's fuel cut is active (the damage model counts hits). */
   let limiterCutActive = false;
@@ -4300,11 +4303,18 @@ export function createTruck(
         diffs.at(1).mLeftRightSplit = split;
         dl.split = split;
       }
+      const frontSplit = Math.max(0.05, Math.min(0.95, d.frontSplit));
+      if (Math.abs(frontSplit - dl.frontSplit) > 1e-4) {
+        diffs.at(0).mLeftRightSplit = frontSplit;
+        dl.frontSplit = frontSplit;
+      }
     }
     // ---- wheels: a collapsed hub is a tiny radius (the corner drops onto the dirt) and no grip ----
+    let visDirty = false;
     for (let i = 0; i < 4; i++) {
       const rs = Math.max(0.05, Math.min(1, d.radiusScale[i]));
       if (Math.abs(rs - dl.radius[i]) > 1e-3) {
+        visDirty = true;
         const radius = baseRadius[i] * rs;
         wheelSettings[i].mRadius = radius;
         wheelSettings[i].mInertia = 0.5 * TRUCK.wheelMass * radius * radius;
@@ -4326,6 +4336,31 @@ export function createTruck(
         writeFrictionCurve(wheelSettings[i].mLateralFriction, FRICTION_LATERAL_ORIGINAL, grip * surfaceFrictionScale(tuning.surfaceGrip, false));
         dl.grip[i] = gs;
       }
+    }
+    // a flat draws smaller so the wheel guard does not lift the truck to clear a full tyre
+    if (visDirty) applyWheelVisualScale();
+  }
+
+  /** One smoke puff at a hub on the step that tyre pops. Cleared here so it fires once. */
+  const popQ = new THREE.Quaternion();
+  const popL = new THREE.Vector3();
+  function emitTirePops(): void {
+    const bursts = damage.popBurst;
+    if (!bursts) return;
+    let any = false;
+    for (let i = 0; i < 4; i++) if (bursts[i] > 0) { any = true; break; }
+    if (!any) return;
+    const bq = body.GetRotation();
+    const bp = body.GetPosition();
+    popQ.set(bq.GetX(), bq.GetY(), bq.GetZ(), bq.GetW());
+    const px = bp.GetX(), py = bp.GetY(), pz = bp.GetZ();
+    for (let i = 0; i < 4; i++) {
+      if (!(bursts[i] > 0)) continue;
+      bursts[i] = 0;
+      const trn = constraint.GetWheelLocalTransform(i, wheelRight, wheelUp);
+      const tr = trn.GetTranslation();
+      popL.set(tr.GetX(), tr.GetY(), tr.GetZ()).applyQuaternion(popQ);
+      puffTirePop(px + popL.x, py + popL.y + 0.2, pz + popL.z);
     }
   }
 
@@ -4494,7 +4529,7 @@ export function createTruck(
   function applySpinPivot(): void {
     const steer = truck.lastInput.right;
     const pedal = truck.lastInput.forward;
-    if (!(Math.abs(steer) > 0.65 && pedal > 0.55)) return;
+    if (!(Math.abs(steer) > 0.92 && pedal > 0.82)) return;
     let n = 0;
     for (let i = 0; i < 4; i++) if (constraint.GetWheel(i).HasContact()) n++;
     if (n < 2) return;
@@ -4509,12 +4544,14 @@ export function createTruck(
     const lv = body.GetLinearVelocity();
     const vx = lv.GetX(), vz = lv.GetZ();
     const v = Math.hypot(vx, vz);
-    if (!(v < 16) || typeof body.AddForce !== 'function') return;
+    if (typeof body.AddForce !== 'function') return;
     const pedalBlend = smoothBlend(pedal, SPIN_PIVOT_PEDAL_HOLD, SPIN_PIVOT_PEDAL_PIN);
     const hold = 1 - pedalBlend * (1 - SPIN_PIVOT_PIN_DRAG);
     const release = 1 - smoothBlend(v, SPIN_PIVOT_RELEASE_LO, SPIN_PIVOT_RELEASE_HI);
     const dragScale = hold * release;
-    if (v > SPIN_PIVOT_V && dragScale > 0.02) {
+    // Speed bleed only while the truck is still slow and upright. Once the spin
+    // is up, nothing pulls it back — there is no yaw-rate cap and no 6 mph wall.
+    if (v > SPIN_PIVOT_V && v < 8 && dragScale > 0.02) {
       const excess = v - SPIN_PIVOT_V;
       let f = excess * SPIN_PIVOT_DRAG_K * dragScale;
       const cap = SPIN_PIVOT_DRAG_MAX * dragScale;
@@ -4527,20 +4564,20 @@ export function createTruck(
       spinPivotPoint.Set(com.GetX(), com.GetY() - 1.15, com.GetZ());
       body.AddForce(yawStabVec, spinPivotPoint);
     }
-    // A (right < 0) measured as +yaw on the flat patch. Follow a spin that is
-    // already clearly the other way so a one-frame sign glitch cannot reverse it.
-    const prefer = -Math.sign(steer);
+    // The wheels pick the direction. A (steer < 0) yaws positive on this truck.
+    // Never follow a slide that started the other way — that is the spin that
+    // ran opposite the tyres.
+    const dir = -Math.sign(steer);
     const av = body.GetAngularVelocity();
     const yawRate = av.GetX() * ux + av.GetY() * uy + av.GetZ() * uz;
-    const dir = (Math.abs(yawRate) > 0.8 && Math.sign(yawRate) !== prefer) ? Math.sign(yawRate) : prefer;
-    // Roll about the body's forward axis. The yaw add is a pocket filler for
-    // an upright donut; once the body is rolling it would couple into the lean.
+    // Roll about the body's forward axis. The yaw add keeps pushing in the
+    // wheel direction with no speed ceiling, and it stops once the body is rolling.
     const fy = 2 * (qy * qz - qw * qx);
     const pitch = Math.asin(Math.max(-1, Math.min(1, fy)));
     const roll = Math.acos(Math.max(-1, Math.min(1, uy / Math.max(0.25, Math.cos(pitch)))));
-    if (v < SPIN_PIVOT_V + 2.0 && roll < SPIN_PIVOT_ROLL_OFF && typeof body.AddTorque === 'function') {
-      const short = dir * SPIN_PIVOT_YAW - yawRate;
-      if (short * dir > 0.12) {
+    if (roll < SPIN_PIVOT_ROLL_OFF && typeof body.AddTorque === 'function') {
+      const short = dir * 12 - yawRate;
+      if (short * dir > 0.05) {
         let tq = short * SPIN_PIVOT_YAW_K;
         if (tq > SPIN_PIVOT_YAW_MAX) tq = SPIN_PIVOT_YAW_MAX;
         else if (tq < -SPIN_PIVOT_YAW_MAX) tq = -SPIN_PIVOT_YAW_MAX;
@@ -5383,7 +5420,7 @@ export function createTruck(
       if (!hooks) return;
       damage = hooks;
       // everything cached as "already written" is now unknown: re-push the whole lever set
-      dl.power = -1; dl.clutch = -1; dl.shift = -1; dl.rearRatio = -1; dl.split = -1;
+      dl.power = -1; dl.clutch = -1; dl.shift = -1; dl.rearRatio = -1; dl.split = -1; dl.frontSplit = -1;
       for (let i = 0; i < 4; i++) { dl.radius[i] = -1; dl.grip[i] = -1; dl.travel[i] = -1; }
     },
 
@@ -6306,6 +6343,7 @@ export function createTruck(
       // wheel's mMaxSteerAngle (see updateSteering), which is the only way to steer four wheels
       // by different amounts. `right` itself is consumed by updateSteering().
       applyDamageLevers();
+      emitTirePops();
       updateSteering(right);
       applyYawStability();
       applySpinPivot();
@@ -6478,7 +6516,16 @@ export function createTruck(
   const wheelVisualScale = (i: number): number => {
     const front = i === WHEEL_FL || i === WHEEL_FR;
     const psi = front ? tuning.tirePressureFront : tuning.tirePressureRear;
-    return tireRadius(psi) / TRUCK.wheelRadius;
+    let s = tireRadius(psi) / TRUCK.wheelRadius;
+    // A flat (or a collapsing hub that is still on the truck) draws at the radius it rolls
+    // on, so the wheel guard's tyre profile matches the hub and does not lift the whole truck.
+    // A wheel that has come OFF stays full size: it is thrown outboard, and that pose is what
+    // keeps the guard from reading a shrunken tyre under the dirt.
+    if (!damage.wheelLost[i]) {
+      const rs = damage.radiusScale[i];
+      if (rs > 0 && rs < 0.999) s *= rs;
+    }
+    return s;
   };
   const applyWheelVisualScale = (): void => {
     for (let i = 0; i < wheelModels.length; i++) {
