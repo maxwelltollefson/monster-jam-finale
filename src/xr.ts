@@ -408,6 +408,8 @@ export class VrMode {
   private panelCtx: CanvasRenderingContext2D | null = null;
   private panelTexture: THREE.CanvasTexture | null = null;
   private dashOn = readDashParam();
+  /** Flat DRIVER camera has the cab parented to the truck. Never true while a session is presenting. */
+  private flatDriver = false;
   private panelAt = 0;
   private panelDraws = 0;
   private panelHzPeak = 0;
@@ -504,6 +506,8 @@ export class VrMode {
   private elMsg: HTMLElement | null = null;
   private elBanner: HTMLElement | null = null;
   private elPen: HTMLElement | null = null;
+  /** The flat HUD clock (`#clock .t`), copied onto the cluster while the driver camera is up. */
+  private elClock: Element | null = null;
   private domAt = 0;
 
   constructor(private d: VrDeps) {
@@ -572,6 +576,47 @@ export class VrMode {
     this.cabEyeY = this.eyeY;
     this.cabEyeZ = this.eyeZ;
     this.cab.placeBody(this.eyeY, this.eyeZ);
+  }
+
+  /**
+   * Flat DRIVER camera: the same cab the headset sits in, parented to the truck so the
+   * instrument panel, the wheel and the hands are in frame. VR owns the cab while a
+   * session is up; this only runs on the flat path.
+   */
+  driverView(on: boolean, truckRoot: THREE.Object3D | null, dt: number): void {
+    // A live session owns the cab (it is parented to the rig). Reparenting it here would pull
+    // the cockpit off the headset.
+    if (this.active) return;
+    const cab = this.cab;
+    if (!cab) return;
+    if (on && truckRoot) {
+      this.flatDriver = true;
+      if (cab.body.parent !== truckRoot) {
+        cab.body.position.set(0, 0, 0);
+        cab.body.rotation.set(0, 0, 0);
+        cab.body.updateMatrix();
+        truckRoot.add(cab.body);
+      }
+      cab.body.visible = true;
+      cab.setPanelVisible(this.dashOn);
+      // The HUD tick only calls setDash while presenting, so the flat path paints its own cluster.
+      this.tick(performance.now());
+      const tl = this.d.inputs;
+      const truck = (window as any).__MJ?.truck;
+      const li = truck && truck.lastInput ? truck.lastInput : null;
+      const steer = li && typeof li.right === 'number' ? li.right : tl.xr.steer;
+      const hb = li && typeof li.handbrake === 'number' ? li.handbrake : 0;
+      const gear = ShiftMod.shiftIsManual() ? ShiftMod.shiftGear() : this.telGear;
+      cab.update(dt, steer, gear, tl.lastRearSteerOut, hb, 0, 0);
+    } else if (this.flatDriver || (cab.body.parent && cab.body.parent !== this.rig)) {
+      this.flatDriver = false;
+      cab.setPanelVisible(false);
+      cab.body.visible = false;
+      if (cab.body.parent !== this.rig) {
+        this.rig.add(cab.body);
+        this.placeCab(true);
+      }
+    }
   }
 
   // ------------------------------------------------------------------ the instrument panel
@@ -781,7 +826,7 @@ export class VrMode {
 
   setDashVisible(on: boolean): boolean {
     this.dashOn = on === true;
-    if (this.cab) this.cab.setPanelVisible(this.dashOn && this.presenting);
+    if (this.cab) this.cab.setPanelVisible(this.dashOn && (this.presenting || this.flatDriver));
     return this.dashOn;
   }
 
@@ -877,7 +922,9 @@ export class VrMode {
     renderer.xr.setFoveation(this.foveation);
     this.d.scene.add(this.rig);
     if (this.cab) {
+      this.flatDriver = false;
       if (this.cab.body.parent !== this.rig) this.rig.add(this.cab.body);
+      this.cab.body.visible = true;
       this.cab.setPanelVisible(this.dashOn);
       this.placeCab(true);
     }
@@ -1232,7 +1279,9 @@ export class VrMode {
    * then rate-limits itself) and from setDash (main.ts's 10 Hz HUD tick) — so it runs at 10 Hz.
    */
   private tick(nowMs: number): void {
-    if (!this.presenting) return;
+    // Flat driver view paints the same cluster; haptics and the VR scaler stay session-only.
+    const flat = this.flatDriver && !this.presenting;
+    if (!this.presenting && !flat) return;
     if (nowMs - this.panelAt < 1000 / PANEL_HZ) return;
     this.panelAt = nowMs;
 
@@ -1263,6 +1312,12 @@ export class VrMode {
     }
     this.telContact = contacted;
     this.telGear = gear;
+    // Flat path has no setDash() (main only calls it while presenting), so the cluster's
+    // speed and gear come straight off the telemetry this tick just read.
+    if (flat) {
+      this.hudSpeed = speedMph;
+      this.hudGear = gear;
+    }
 
     // ---- the DOM banners (3 textContent reads at 2.5 Hz; the elements are found once) ----
     if (nowMs - this.domAt > 400) {
@@ -1271,6 +1326,11 @@ export class VrMode {
         if (!this.elMsg) this.elMsg = document.getElementById('msg');
         if (!this.elBanner) this.elBanner = document.getElementById('mjRaceBanner');
         if (!this.elPen) this.elPen = document.getElementById('rhYouPen');
+        if (flat) {
+          if (!this.elClock) this.elClock = document.querySelector('#clock .t');
+          const clockTxt = this.elClock && this.elClock.textContent ? this.elClock.textContent.trim() : '';
+          if (clockTxt) this.hudClock = clockTxt;
+        }
         const m = this.elMsg && this.elMsg.textContent ? this.elMsg.textContent.trim() : '';
         let b = '';
         if (this.elBanner && this.elBanner.classList.contains('on') && this.elBanner.textContent) {
@@ -1283,14 +1343,15 @@ export class VrMode {
       } catch { /* no DOM: the panel shows the fallback line */ }
     }
 
-    // ---- the haptics ----
-    this.hapticTick(nowMs, gear, speedMph, contacted);
+    // ---- the haptics and the VR scaler: a headset session only. The flat driver camera must
+    //      not touch either (the scaler moves the quality preset). ----
+    if (this.presenting) {
+      this.hapticTick(nowMs, gear, speedMph, contacted);
+      this.adaptiveTick(nowMs);
+    }
 
     // ---- the panel ----
     if (this.dashOn) this.drawPanel();
-
-    // ---- the adaptive resolution window ----
-    this.adaptiveTick(nowMs);
   }
 
   /**
@@ -1730,7 +1791,8 @@ export class VrMode {
       framebufferScale: this.stats.framebufferScale, foveation: this.stats.foveation,
       views: xc && xc.cameras ? xc.cameras.length : 0, frames: this.stats.frames,
       frameMs: this.stats.lastFramesMs, frameMsEma: this.stats.frameMsEma, slowFrames: this.stats.slowFrames,
-      dash: this.dashOn, dashInRig: !!(cab && cab.panel.parent === cab.panel.parent && cab.body.parent === this.rig),
+      dash: this.dashOn, flatDriver: this.flatDriver,
+      dashInRig: !!(cab && cab.panel.parent === cab.panel.parent && cab.body.parent === this.rig),
       panel: {
         on: this.dashOn, hz: PANEL_HZ, draws: this.panelDraws, hzPeak: this.panelHzPeak,
         size: `${PANEL_W}x${PANEL_H}`, hasTexture: !!this.panelTexture,

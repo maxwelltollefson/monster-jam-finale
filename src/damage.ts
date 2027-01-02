@@ -320,10 +320,10 @@ export const DAMAGE = {
   // ---------------------------------------------------------------- rear axle ----
   // Tail-down landings (rear corners bottoming) and reversing into something solid.
   rear: {
-    tailUp: 0.12,         // +sin(pitch) that counts as tail-down (7 deg)
-    tailWear: 0.0375,     // per tail-down rear hit at full magnitude. Was 0.075 => ~14 big
-                          // tail-down landings (measured 0.0769 per 5 m landing). Halved, so the
-                          // same landing is ~28 to failure — clearly more abuse than before.
+    tailUp: 0.30,         // +sin(pitch) that counts as tail-down (~17 deg). 0.12 was 7 deg, so a
+                          // nearly level landing — and the pitch-back of a nose hit — counted.
+    tailWear: 0.019,      // per tail-down rear hit at full magnitude. Half of 0.0375: a session of
+                          // real tail-down landings can still fail it, one or two jumps cannot.
     revDecel: 18.0,       // m/s² of deceleration while reversing that counts as a shock
     revDecelRef: 28.0,    // the value that counts as a full hit
     revWear: 0.025,       // per reverse shock (was 0.05, and 0.10 before that) — scaled with tailWear
@@ -575,6 +575,10 @@ export class DamageModel {
   /** Latched flat tyres, and the slide accumulator that fills one of them (0..1). */
   private readonly popped = [false, false, false, false];
   private readonly popSlide = [0, 0, 0, 0];
+  /** One wheel already left on this landing. Cleared only after the truck has been airborne. */
+  private wheelThrown = false;
+  /** Seconds with no tyre on the dirt. A gap between axles is not this. */
+  private wheelAirT = 0;
   /** Tie rods are BINARY: intact or SNAPPED. There is no wear value for them at all. */
   private readonly tieBroken = [false, false];
   /** 4-link wear, and the side it bent towards (+1 = pulls LEFT, -1 = pulls RIGHT, latched). */
@@ -658,6 +662,8 @@ export class DamageModel {
    */
   reset(keepLink = false): void {
     this.wRing = 0; this.wTrans = 0; this.wEngine = 0; this.wRear = 0; this.wFront = 0;
+    this.wheelThrown = false;
+    this.wheelAirT = 0;
     for (let i = 0; i < 4; i++) {
       this.wWheel[i] = 0; this.wander[i] = 0; this.wanderTarget[i] = 0; this.gap[i] = 0;
       // a popped tyre stays popped for the rest of the run (the R-key respawn passes keepLink)
@@ -927,10 +933,20 @@ export class DamageModel {
      * takes the whole hit, a flat landing shares it.
      */
     let loadedCount = 0;
+    let endFront = 0;
     for (let j = 0; j < 4; j++) {
       if (s.loaded[j] >= Wt.loadFloor && s.suspLen[j] <= Wt.deepLen) loadedCount++;
+      // Front tyres on the dirt. A nose arrival must not charge the rear while these are still down.
+      if (j < 2 && s.loaded[j] >= Wt.loadFloor) endFront++;
     }
-/** A corner taking the whole hit ALONE is worse than its proportional share (measured: a 3 m
+    // Ride height is loadedCount === 0 (suspLen is past deepLen) with every tyre still
+    // on the dirt, and a jump's second axle arrives after the first has unloaded.
+    // Clearing on that threw the other three wheels of the same landing. Only a
+    // stretch with no tyre down — the truck actually in the air — opens the gate.
+    if (contactN === 0) this.wheelAirT = this.wheelAirT < 1 ? this.wheelAirT + dt : 1;
+    else this.wheelAirT = 0;
+    if (this.wheelAirT > 0.18) this.wheelThrown = false;
+    /** A corner taking the whole hit ALONE is worse than its proportional share (measured: a 3 m
      *  drop at 30 deg roll puts 0.10-0.13 on the corner that lands first). */
     const share = loadedCount <= 1 ? Wt.shareSolo : loadedCount === 2 ? Wt.share2 : Wt.share4;
 
@@ -955,6 +971,12 @@ export class DamageModel {
         if (s.loaded[j] >= Wt.loadFloor && sv > slideV) { slideV = sv; slideI = j; }
       }
     }
+    const dropSpdGate = -this.vyMin;
+    // The one corner this landing is allowed to throw, or -1. Computed once so a
+    // wheel earlier in the loop cannot spend the slot before the nasty corner.
+    const nastySlot = (!this.wheelThrown && popCand >= 0 && loadedCount === 1
+      && dropSpdGate >= Wt.nastyDrop && Math.abs(s.rollSin) >= Wt.nastyRoll) ? popCand : -1;
+    let threwThisStep = this.wheelThrown || nastySlot >= 0;
     for (let i = 0; i < 4; i++) {
       if (this.gap[i] > 0) this.gap[i] -= dt;
       const loaded = s.loaded[i] >= Wt.loadFloor;
@@ -962,24 +984,36 @@ export class DamageModel {
       // armed by a real drop, or by a shaft spike well past what ordinary driving produces
       const shockMag = v > Wt.compSpeed ? (v - Wt.compSpeed) / Wt.refSpeed : 0;
       const hitRaw = Math.min(Wt.maxMag, Math.max(dropMag, (shockMag - Wt.shockDead) * Wt.shockGain));
-      // ---- wheel / hub: the hit this corner just took ----
-      if (driving && settled && loaded && this.gap[i] <= 0 && hitRaw > Wt.minMag) {
+      // Wheel / pop / 4-link stay on `driving` (upY > 0.5): a steep nose-down arrival
+      // must not throw a wheel just because the truck is pitched. The AXLE is the
+      // opposite — that arrival is exactly when the front housing takes the hit, and
+      // upY > 0.5 shut the gate until the truck had already pitched back onto the rear.
+      const axleOk = upY > 0.12;
+      if ((driving || axleOk) && settled && loaded && this.gap[i] <= 0 && hitRaw > Wt.minMag) {
         const bottomed = s.suspLen[i] <= TRUCK.suspMin + Wt.bottomZone;
         const raw = hitRaw;
         const mag = raw * (bottomed ? Wt.bottomBonus : 0.8);
         this.gap[i] = Wt.cooldown;
+        if (driving) {
         const beforeW = this.wWheel[i];
-        const dropSpd = -this.vyMin;
-        // One nasty landing throws the hub: fast (about a 4.5 m fall), rolled, and only one
-        // or two corners carrying it. A flat landing has no roll. A kerb is under dropFloor
-        // so dropSpd never reaches nastyDrop. Bottoming is NOT required — the hit is often
-        // counted a frame before the front bump stop, and that was swallowing the whole gate.
-        const nasty = dropSpd >= Wt.nastyDrop && loadedCount <= 2
-          && Math.abs(s.rollSin) >= Wt.nastyRoll;
+        // One wheel, and only the corner that is actually alone. A jump lands an axle
+        // (two tyres) and used to mark both of those, then the other axle, so all four
+        // left on one jump. A flat landing has no roll. A kerb is under dropFloor.
+        const nasty = i === nastySlot;
         const baseW = Wt.wearPerHit * mag * share;
-        const addW = nasty ? Math.max(baseW * Wt.nastyMul, 1.05) : baseW;
+        let addW = nasty ? Math.max(baseW * Wt.nastyMul, 1.05) : baseW;
+        // At most one wheel leaves per landing. The others still take wear, but they
+        // stop just short of the line until the truck has been in the air again.
+        if (threwThisStep && !nasty && beforeW < T.failed) {
+          const room = T.failed - 0.001 - beforeW;
+          if (addW > room) addW = room > 0 ? room : 0;
+        }
         this.wWheel[i] = Math.min(1.2, beforeW + addW);
-        if (beforeW < T.failed && this.wWheel[i] >= T.failed) this.events.wheelOffs++;
+        if (beforeW < T.failed && this.wWheel[i] >= T.failed) {
+          this.events.wheelOffs++;
+          this.wheelThrown = true;
+          threwThisStep = true;
+        }
         this.events.cornerHits++;
         // Tyre POP, and only if the hub did not just come off. One corner per landing.
         if (this.wWheel[i] < T.failed && i === popCand && dropMag >= T.pop.hitDrop
@@ -1021,25 +1055,37 @@ export class DamageModel {
             if (this.wLink >= T.failed) this.events.linkBent = 1;
           }
         }
-        if (!front && s.fwdY >= T.rear.tailUp) {
-          // ---- rear axle: tail-down landing ----
+        }
+        // Axles. Proven, do not flip these:
+        //   wheels 0/1 are FL/FR at local +Z (Jolt mForward), 2/3 are BL/BR at -Z.
+        //   fwdY is body +Z · world up. A +X rotation points the nose down and gives
+        //   fwdY = -sin(θ), so fwdY < 0 is nose-down (shellDamage hits the hood on
+        //   that sign). A nose-down drop on the front wheels charges wFront only.
+        //   A tail-down drop on the rear wheels charges wRear only. One landing does
+        //   not write both unless that end is actually loaded, and a nose arrival
+        //   does not become a tail hit while the front is still on the dirt.
+        const front = i < 2;
+        const noseDown = -s.fwdY;
+        const noseArmed = Math.max(noseDown, this.nosePeak);
+        const tailNow = s.fwdY >= T.rear.tailUp;
+        const noseArrival = noseArmed >= T.front.noseDown;
+        if (front && noseArrival && !tailNow) {
+          this.wFront = Math.min(1.2, this.wFront + T.front.noseWear * mag);
+          this.events.noseDowns++;
+        }
+        if (!front && tailNow && !(noseArrival && endFront > 0)) {
           this.wRear = Math.min(1.2, this.wRear + T.rear.tailWear * mag);
           this.events.tailDowns++;
-        }
-        if (front) {
-          // ---- front axle: nose-down landing (the mirror of the tail-down above) ----
-          // The attitude is the steeper of this step and the recent nose-down peak: a nose
-          // landing pitches back up within a frame or two of the wheels arriving.
-          const noseArmed = Math.max(noseDown, this.nosePeak);
-          if (noseArmed >= T.front.noseDown) {
-            this.wFront = Math.min(1.2, this.wFront + T.front.noseWear * mag);
-            this.events.noseDowns++;
-          }
         }
       }
       // ---- wheel / hub: a loaded corner dragged sideways ----
       if (driving && settled && loaded && latAbs > Wt.latSpeed && Math.abs(s.slip[i]) > Wt.latSlipMin) {
-        this.wWheel[i] = Math.min(1.2, this.wWheel[i] + Wt.latSlipRate * dt);
+        let add = Wt.latSlipRate * dt;
+        if (threwThisStep && this.wWheel[i] < T.failed) {
+          const room = T.failed - 0.001 - this.wWheel[i];
+          if (add > room) add = room > 0 ? room : 0;
+        }
+        this.wWheel[i] = Math.min(1.2, this.wWheel[i] + add);
       }
       // ---- tyre pop: a long high-speed sideways slide on the one tyre that is sliding ----
       if (i === slideI && slideV >= T.pop.slideSlip && !this.popped[i] && this.wWheel[i] < T.failed) {
@@ -1394,7 +1440,11 @@ export class DamageModel {
     else if (which === 'engine') this.wEngine = v;
     else if (which === 'rear') this.wRear = v;
     else if (which === 'front') this.wFront = v;
-    else if (which === 'wheel') this.wWheel[Math.max(0, Math.min(3, index | 0))] = v;
+    else if (which === 'wheel') {
+      const i = Math.max(0, Math.min(3, index | 0));
+      this.wWheel[i] = v;
+      if (v >= DAMAGE.failed) this.wheelThrown = true;
+    }
     else if (which === 'pop') {
       const i = Math.max(0, Math.min(3, index | 0));
       if (v >= DAMAGE.failed) {

@@ -68,6 +68,14 @@ const CROWD_SECTORS = 8;
 const CROWD_MIN_SPACING = 0.62;
 /** Aisles that cut through the seating (and stay clear of spectators). */
 const AISLES = 8;
+/**
+ * Half-width of an aisle, in metres along the wall. Stored as metres because a
+ * parameter angle cannot name a few metres on a flat: the speed is singular there,
+ * and `2.35 / ringSpeed` comes back as a 30–45 m grey stripe (an empty side).
+ */
+const AISLE_HALF_M = 2.35;
+/** Vomitory mouth half-width (m). The old 0.09 rad window was ~45 m of the -x wall. */
+const VOMITORY_HALF_M = 3.6;
 /** Truck tunnels through the barrier wall, at these bowl angles (0 = +x side). */
 const TUNNELS: number[] = [0, Math.PI / 2, Math.PI, Math.PI * 1.5];
 const TUNNEL_HALF_W = 2.0;      // metres either side of the tunnel centre
@@ -267,6 +275,124 @@ function ringPerimeter(r: Ring, s: number, samples = 180): number {
     A.copy(B);
   }
   return per;
+}
+
+interface RingLoop { x: Float64Array; z: Float64Array; cum: Float64Array; }
+
+/** Project a local xz onto |x/A|^n + |z/B|^n = 1 (same curve as ringPoint). */
+function onBowl(A: number, B: number, n: number, x: number, z: number): { x: number; z: number } {
+  let X = x / A, Z = z / B;
+  const h = Math.hypot(X, Z) || 1;
+  X /= h; Z /= h;
+  const p = Math.pow(Math.abs(X), n) + Math.pow(Math.abs(Z), n);
+  const k = Math.pow(Math.max(p, 1e-30), -1 / n);
+  return { x: k * X * A, z: k * Z * B };
+}
+
+/** Unit tangent, CCW, so +t walks the flats instead of jumping them. */
+function bowlTangent(A: number, B: number, n: number, x: number, z: number): { x: number; z: number } {
+  const ax = Math.abs(x / A), az = Math.abs(z / B);
+  const gx = n * Math.pow(ax, n - 1) * Math.sign(x || 1) / A;
+  const gz = az === 0 ? 0 : n * Math.pow(az, n - 1) * Math.sign(z) / B;
+  let tx = -gz, tz = gx;
+  const L = Math.hypot(tx, tz) || 1;
+  return { x: tx / L, z: tz / L };
+}
+
+/**
+ * World-xz polyline of one seating ring, cumulative metres in `cum`.
+ * A uniform-t table cannot do this. On a boxy bowl (n ≥ 12, which is most
+ * imported venues) |sin t|^(2/n) leaves the flat in the first fraction of a
+ * degree, and even a 4096-sample table still dumps the side into one chord —
+ * measured 6× the people per metre on the corners, and the middles of the
+ * four walls nearly empty. Walking a short chord and projecting back on the
+ * superellipse stays on the wall the whole way around.
+ */
+function walkRing(r: Ring, s: number, maxChord: number): RingLoop {
+  const A = r.fit.a + s, B = r.fit.b + s, n = r.fit.n;
+  const cx = r.fit.cx, cz = r.fit.cz;
+  let x = A, z = 0;
+  const xs: number[] = [cx + x], zs: number[] = [cz + z], cs: number[] = [0];
+  let prev = 0, unwrapped = 0;
+  for (let step = 0; step < 40000; step++) {
+    const tan = bowlTangent(A, B, n, x, z);
+    const nxt = onBowl(A, B, n, x + tan.x * maxChord, z + tan.z * maxChord);
+    let ang = Math.atan2(nxt.z, nxt.x);
+    let dAng = ang - prev;
+    if (dAng < -Math.PI) dAng += Math.PI * 2;
+    if (dAng > Math.PI) dAng -= Math.PI * 2;
+    if (unwrapped > 1 && unwrapped + dAng >= Math.PI * 2 - 1e-3) break;
+    const chord = Math.hypot(nxt.x - x, nxt.z - z);
+    if (!(chord > 1e-6)) break;
+    unwrapped += dAng;
+    prev = ang;
+    x = nxt.x; z = nxt.z;
+    xs.push(cx + x); zs.push(cz + z); cs.push(cs[cs.length - 1] + chord);
+  }
+  const close = Math.hypot(xs[0] - (cx + x), zs[0] - (cz + z));
+  xs.push(xs[0]); zs.push(zs[0]); cs.push(cs[cs.length - 1] + close);
+  return { x: Float64Array.from(xs), z: Float64Array.from(zs), cum: Float64Array.from(cs) };
+}
+
+function pointOnRing(loop: RingLoop, dist: number, y: number, out: THREE.Vector3): THREE.Vector3 {
+  const cum = loop.cum;
+  const last = cum.length - 1;
+  const per = cum[last] || 1;
+  let d = dist % per;
+  if (d < 0) d += per;
+  let lo = 0, hi = last;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (cum[mid] < d) lo = mid + 1;
+    else hi = mid;
+  }
+  const i = Math.max(1, Math.min(last, lo));
+  const span = cum[i] - cum[i - 1] || 1;
+  const u = Math.min(1, Math.max(0, (d - cum[i - 1]) / span));
+  return out.set(
+    loop.x[i - 1] + (loop.x[i] - loop.x[i - 1]) * u,
+    y,
+    loop.z[i - 1] + (loop.z[i] - loop.z[i - 1]) * u,
+  );
+}
+
+/** A point `metres` along the wall from parameter t (positive = CCW). */
+function alongBowl(r: Ring, t: number, s: number, y: number, metres: number, out: THREE.Vector3): THREE.Vector3 {
+  ringPoint(r, t, s, y, out);
+  const A = r.fit.a + s, B = r.fit.b + s, n = r.fit.n;
+  const x0 = out.x - r.fit.cx, z0 = out.z - r.fit.cz;
+  const tan = bowlTangent(A, B, n, x0, z0);
+  const dir = metres < 0 ? -1 : 1;
+  const hit = onBowl(A, B, n, x0 + tan.x * dir * Math.abs(metres), z0 + tan.z * dir * Math.abs(metres));
+  return out.set(r.fit.cx + hit.x, y, r.fit.cz + hit.z);
+}
+
+/**
+ * Slot i draws source (i * step) % n. QualityManager keeps a PREFIX of the instance
+ * buffer (`count` / `instanceCount`), so the prefix has to already be a uniform
+ * subsample or a phone fraction empties the tail of every bay.
+ */
+function spreadOrder(n: number): Int32Array {
+  const order = new Int32Array(n);
+  if (n <= 1) return order;
+  let step = Math.round(n * 0.618033988749895) % n;
+  if (step < 1) step = 1;
+  const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
+  let guard = 0;
+  while (gcd(step, n) !== 1 && guard++ < n + 2) step = step >= n - 1 ? 1 : step + 1;
+  for (let i = 0; i < n; i++) order[i] = (i * step) % n;
+  return order;
+}
+
+function takeSpread(src: number[], stride: number, order: Int32Array): number[] {
+  const n = order.length;
+  const out = new Array<number>(n * stride);
+  for (let i = 0; i < n; i++) {
+    const s = order[i] * stride;
+    const d = i * stride;
+    for (let k = 0; k < stride; k++) out[d + k] = src[s + k];
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- geometry builder
@@ -731,26 +857,25 @@ export function buildStadium(ctx: StadiumCtx, bounds: TerrainBounds, opts: Stadi
     }
   }
 
-  // aisles: world-space ~1.1 m strips at the eight angles, with a handrail up the middle
+  // aisles: ~4.7 m strips (AISLE_HALF_M each side) at the eight angles, handrail up the middle
   const aisleT = (a: number) => (a / AISLES) * Math.PI * 2;
   for (let a = 0; a < AISLES; a++) {
     const t = aisleT(a);
     for (let r = 0; r < rows; r++) {
       const y = yRow[r], s0 = sRow[r], s1 = s0 + STADIUM_RUN;
-      const halfAng = Math.min(0.14, 2.35 / Math.max(12, ringSpeed(ring, t, s0)));
       const vom = a === 4 && r >= 1 && r <= 6;
       const stair: RGB = vom ? PAL.dark : PAL.aisle;
-      ringPoint(ring, t - halfAng, s0, y + 0.04, V0);
-      ringPoint(ring, t + halfAng, s0, y + 0.04, V1);
-      ringPoint(ring, t + halfAng, s1, y + 0.04, V2);
-      ringPoint(ring, t - halfAng, s1, y + 0.04, V3);
+      alongBowl(ring, t, s0, y + 0.04, -AISLE_HALF_M, V0);
+      alongBowl(ring, t, s0, y + 0.04, AISLE_HALF_M, V1);
+      alongBowl(ring, t, s1, y + 0.04, AISLE_HALF_M, V2);
+      alongBowl(ring, t, s1, y + 0.04, -AISLE_HALF_M, V3);
       flatQuad(cb, V0, V1, V2, V3, stair, 0.2);
       // the riser face of the aisle (so it reads as a stepped channel, not a floating ribbon)
       const h = (r === mid ? STADIUM_RISE + FASCIA_H : STADIUM_RISE);
-      ringPoint(ring, t - halfAng, s1, y + 0.04, V0);
-      ringPoint(ring, t + halfAng, s1, y + 0.04, V1);
-      ringPoint(ring, t + halfAng, s1, y + h + 0.02, V2);
-      ringPoint(ring, t - halfAng, s1, y + h + 0.02, V3);
+      alongBowl(ring, t, s1, y + 0.04, -AISLE_HALF_M, V0);
+      alongBowl(ring, t, s1, y + 0.04, AISLE_HALF_M, V1);
+      alongBowl(ring, t, s1, y + h + 0.02, AISLE_HALF_M, V2);
+      alongBowl(ring, t, s1, y + h + 0.02, -AISLE_HALF_M, V3);
       flatQuad(cb, V0, V1, V2, V3, stair, 0.2);
     }
     // handrail: a steel tube along the aisle line, 0.95 m above the tread
@@ -780,21 +905,35 @@ export function buildStadium(ctx: StadiumCtx, bounds: TerrainBounds, opts: Stadi
     const sBack = sRow[6] + STADIUM_RUN + 6.5;
     const y0 = yRow[1];
     const y1 = yRow[6] + STADIUM_RISE;
-    const half = Math.min(0.12, 3.6 / Math.max(12, ringSpeed(ring, t, sMouth)));
-    band(cb, ring, t - half, t + half, 4, sBack, y0, sBack, y1, PAL.dark, PAL.dark, 0.2);
-    band(cb, ring, t - half, t + half, 4, sMouth, y1, sBack, y1, PAL.dark, PAL.dark, 0.2);
-    band(cb, ring, t - half, t + half, 4, sMouth, y0 - 0.2, sBack, y0 - 0.2, PAL.dark, PAL.dark, 0.2);
-    for (const tt of [t - half, t + half]) {
-      ringPoint(ring, tt, sMouth, y0 - 0.2, V0);
-      ringPoint(ring, tt, sMouth, y1, V1);
-      ringPoint(ring, tt, sBack, y1, V2);
-      ringPoint(ring, tt, sBack, y0 - 0.2, V3);
+    const halfM = VOMITORY_HALF_M;
+    // back wall, ceiling, floor — metres along the flat, not a parameter window
+    alongBowl(ring, t, sBack, y0, -halfM, V0);
+    alongBowl(ring, t, sBack, y0, halfM, V1);
+    alongBowl(ring, t, sBack, y1, halfM, V2);
+    alongBowl(ring, t, sBack, y1, -halfM, V3);
+    flatQuad(cb, V0, V1, V2, V3, PAL.dark, 0.2);
+    alongBowl(ring, t, sMouth, y1, -halfM, V0);
+    alongBowl(ring, t, sBack, y1, -halfM, V1);
+    alongBowl(ring, t, sBack, y1, halfM, V2);
+    alongBowl(ring, t, sMouth, y1, halfM, V3);
+    flatQuad(cb, V0, V1, V2, V3, PAL.dark, 0.2);
+    alongBowl(ring, t, sMouth, y0 - 0.2, -halfM, V0);
+    alongBowl(ring, t, sBack, y0 - 0.2, -halfM, V1);
+    alongBowl(ring, t, sBack, y0 - 0.2, halfM, V2);
+    alongBowl(ring, t, sMouth, y0 - 0.2, halfM, V3);
+    flatQuad(cb, V0, V1, V2, V3, PAL.dark, 0.2);
+    for (const side of [-halfM, halfM]) {
+      alongBowl(ring, t, sMouth, y0 - 0.2, side, V0);
+      alongBowl(ring, t, sMouth, y1, side, V1);
+      alongBowl(ring, t, sBack, y1, side, V2);
+      alongBowl(ring, t, sBack, y0 - 0.2, side, V3);
       flatQuad(cb, V0, V1, V2, V3, PAL.dark, 0.2);
     }
-    ringPoint(ring, t - half * 0.86, sMouth - 0.08, y1 - 0.05, V0);
-    ringPoint(ring, t + half * 0.86, sMouth - 0.08, y1 - 0.05, V1);
-    ringPoint(ring, t + half * 0.86, sMouth - 0.08, y1 + 0.42, V2);
-    ringPoint(ring, t - half * 0.86, sMouth - 0.08, y1 + 0.42, V3);
+    const sign = halfM * 0.86;
+    alongBowl(ring, t, sMouth - 0.08, y1 - 0.05, -sign, V0);
+    alongBowl(ring, t, sMouth - 0.08, y1 - 0.05, sign, V1);
+    alongBowl(ring, t, sMouth - 0.08, y1 + 0.42, sign, V2);
+    alongBowl(ring, t, sMouth - 0.08, y1 + 0.42, -sign, V3);
     flatQuad(glowB, V0, V1, V2, V3, [2.2, 1.15, 0.28]);
   }
 
@@ -1111,20 +1250,31 @@ export function buildStadium(ctx: StadiumCtx, bounds: TerrainBounds, opts: Stadi
   const aislePts: THREE.Vector3[] = [];
 
   const seat = (row: number, y: number, sMid: number, per: number, near: boolean, sp: number): void => {
-    const count = Math.max(8, Math.floor(per / sp));
+    // metres along the wall. A t-table still clumps the corners: the flat is one chord.
+    const loop = walkRing(ring, sMid, 0.4);
+    const arcPer = loop.cum[loop.cum.length - 1] || per;
+    const count = Math.max(12, Math.floor(arcPer / sp));
+    const stagger = (row & 1) * (arcPer / count) * 0.5;
     aislePts.length = 0;
     for (let a = 0; a < AISLES; a++) {
       aislePts.push(ringPoint(ring, (a / AISLES) * Math.PI * 2, sMid, y, new THREE.Vector3()));
     }
+    const mouth = new THREE.Vector3();
+    if (row >= 1 && row <= 6) ringPoint(ring, Math.PI, sMid, y, mouth);
     for (let i = 0; i < count; i++) {
-      const t = (i / count) * Math.PI * 2 + (row % 2) * (Math.PI / count);
-      const tt = ((t % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-      // keep the vomitory mouth empty
-      if (row >= 1 && row <= 6) {
-        let vd = Math.abs(((tt - Math.PI) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI);
-        if (vd < 0.09) continue;
-      }
-      ringPoint(ring, tt, sMid + (rnd() - 0.5) * 0.3, y, P);
+      let d = ((i + 0.5) / count) * arcPer + stagger;
+      d = d % arcPer;
+      if (d < 0) d += arcPer;
+      pointOnRing(loop, d, y, P);
+      // the mouth only — 0.09 rad of t was the whole side the wide camera looks at
+      if (row >= 1 && row <= 6 && Math.hypot(P.x - mouth.x, P.z - mouth.z) < VOMITORY_HALF_M) continue;
+      const jitter = (rnd() - 0.5) * 0.3;
+      const rx = P.x - fit.cx, rz = P.z - fit.cz;
+      const rl = Math.hypot(rx, rz) || 1;
+      P.x += (rx / rl) * jitter;
+      P.z += (rz / rl) * jitter;
+      let tt = Math.atan2(P.z - fit.cz, P.x - fit.cx);
+      if (tt < 0) tt += Math.PI * 2;
       if (near) {
         let inAisle = false;
         for (const ap of aislePts) {
@@ -1170,6 +1320,16 @@ export function buildStadium(ctx: StadiumCtx, bounds: TerrainBounds, opts: Stadi
     seat(rows + u, yUpper0 + u * UPPER_RISE, sUpper0 + u * UPPER_RUN + UPPER_RUN * 0.5, upperRow[u], false, farSp);
   }
 
+  // prefix of each buffer is a uniform subsample, so crowdFraction thins without opening a gap
+  for (let s = 0; s < CROWD_SECTORS; s++) {
+    const n = secCol[s].length / 3;
+    if (n <= 1) continue;
+    const order = spreadOrder(n);
+    secMat[s] = takeSpread(secMat[s], 16, order);
+    secCol[s] = takeSpread(secCol[s], 3, order);
+    secReact[s] = takeSpread(secReact[s], 4, order);
+  }
+
   // ---- near crowd: one InstancedMesh per sector, frustum culled on its own sphere -----------
   const nearMeshes: THREE.InstancedMesh[] = [];
   const perSector: number[] = [];
@@ -1198,16 +1358,26 @@ export function buildStadium(ctx: StadiumCtx, bounds: TerrainBounds, opts: Stadi
 
   // ---- far crowd: ONE draw call for every row above NEAR_ROWS plus the upper deck ------------
   const farCount = farData.length / 4;
+  let farOffA: number[] = farOff, farDataA: number[] = farData, farColA: number[] = farCol;
+  if (farCount > 1) {
+    const order = spreadOrder(farCount);
+    farOffA = takeSpread(farOff, 3, order);
+    farDataA = takeSpread(farData, 4, order);
+    farColA = takeSpread(farCol, 3, order);
+  }
   const farMesh = buildImpostors(
     {
-      offsets: new Float32Array(farOff),
-      data: new Float32Array(farData),
-      colors: new Float32Array(farCol),
+      offsets: new Float32Array(farOffA),
+      data: new Float32Array(farDataA),
+      colors: new Float32Array(farColA),
     },
     farMat, 'crowd-far',
   );
   group.add(farMesh);
   meshes.push(farMesh);
+  // Same list the near sectors are on, so crowdFraction thins the upper deck too.
+  // It is a Mesh + InstancedBufferGeometry; quality.ts writes geometry.instanceCount.
+  nearMeshes.push(farMesh as unknown as THREE.InstancedMesh);
   tris += farCount * 2;
 
   scene.add(group);

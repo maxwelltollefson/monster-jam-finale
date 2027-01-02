@@ -3260,12 +3260,18 @@ const UP = new THREE.Vector3(0, 1, 0);
 const WHEEL_LOST_OUT = 0.56;
 const lostV = new THREE.Vector3();
 const WHEEL_LOST_Q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.16, 0.62, 0.72, 'YXZ'));
-const looseWheelPos = new THREE.Vector3();
-const looseWheelQuat = new THREE.Quaternion();
-/** A wheel that has left the truck. It is in the scene, not parented to the chassis. */
-interface LooseWheel { mesh: THREE.Object3D; vx: number; vy: number; vz: number; ground: number }
-const looseWheels: (LooseWheel | null)[] = [null, null, null, null];
-let looseClock = 0;
+/** A wheel that has left the truck. It lives in the scene, not under the chassis. */
+interface LooseWheel {
+  mesh: THREE.Object3D;
+  vx: number;
+  vy: number;
+  vz: number;
+  /** World Y the tyre bottom rests on: hub world Y at release, minus the tyre radius. */
+  ground: number;
+  /** Horizontal unit the wheel was thrown along. Roll is about the axle perpendicular to this. */
+  fx: number;
+  fz: number;
+}
 const _va = new THREE.Vector3();
 const _vb = new THREE.Vector3();
 
@@ -5234,9 +5240,11 @@ export function createTruck(
     // ---- a wheel that has come off (src/damage.ts) ----
     // Jolt's wheel cannot be deleted out of the vehicle, so the hub is collapsed in the physics
     // (radius 0.13 m, no grip, no drive, its travel pulled in — the corner of the truck drops
-    // onto the dirt) and the DRAWING is thrown outboard and laid over: the truck visibly runs on
-    // three wheels, and the wheel no longer spins because its transform is written here, not
-    // read from the hub.
+    // onto the dirt). The DRAWING of that hub is hidden (scale 0) and a loose copy rolls away
+    // in the scene. This pose still parks the hub at the healthy wheels' height: the wheel
+    // guard measures a full tyre under each hub (`scale 0` reads as full size) and would lift
+    // the whole truck if the collapsed hub were the one it measured. The loose wheel is not
+    // a child of `wheel-i`, so the guard never sees it.
     let lostTargetY = 0;
     let lostN = 0;
     for (let i = 0; i < 4; i++) {
@@ -5430,6 +5438,13 @@ export function createTruck(
       return 1;
     } catch { return 0; }
   };
+
+  /** Physics-hub world position captured before a lost wheel's guard pose shoves it. */
+  const looseHubAt = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const looseWheels: (LooseWheel | null)[] = [null, null, null, null];
+  let looseClock = 0;
+  /** Filled in after the wheel models exist. A no-op until then. */
+  let syncLooseWheels: () => void = () => {};
 
   const truck: Truck = {
     root, body, constraint, controller,
@@ -6420,8 +6435,14 @@ export function createTruck(
     updateWheels() {
       let lost = 0;
       for (let i = 0; i < 4; i++) if (damage.wheelLost[i]) lost |= 1 << i;
-      readHubs();                        // Jolt -> the four hub groups
-      poseChassisFromHubs(lost);         // hubs -> fallen tyres, tyres, axles, shocks, links, detail
+      readHubs();
+      // The guard pose below shoves a lost hub outboard. The loose wheel needs the
+      // corner it actually left, so keep that world position first.
+      for (let i = 0; i < 4; i++) {
+        looseHubAt[i].copy(wheelGroups[i].position).applyQuaternion(root.quaternion).add(root.position);
+      }
+      poseChassisFromHubs(lost);
+      syncLooseWheels();
     },
 
     /**
@@ -6592,11 +6613,13 @@ export function createTruck(
     root.traverse((o) => {
       const im = o as THREE.InstancedMesh;
       if (!im.isInstancedMesh) return;
+      const name = im.name || '';
+      if (!/tire/i.test(name)) return;
       if (!im.geometry.boundingSphere) im.geometry.computeBoundingSphere();
       const r = im.geometry.boundingSphere?.radius ?? 0;
       if (r > bestR) { bestR = r; best = im; }
     });
-    // The carcass is the biggest wheel part. The rim and the hub stay round.
+    // Name, not size. The 4-link mesh is larger than the carcass and was eating the fold.
     if (!best || bestR < 0.35) return;
     const geo = best.geometry.clone();
     best.geometry = geo;
@@ -6647,23 +6670,156 @@ export function createTruck(
     if (dirty) tireFlatAttr.needsUpdate = true;
   };
   const wheelVisualScale = (i: number): number => {
+    // A lost wheel's attached draw is scaled to nothing. The instanced tyre reads that
+    // scale, so the hub copy vanishes. The wheel the player sees is the loose one in
+    // the scene (syncLooseWheels). Scale 0 is not a hub the wheel guard can sink:
+    // the guard treats a zero scale as a full tyre (`|| 1`) and the hub pose above
+    // keeps that full tyre at the healthy hubs' height, not under the dirt.
+    if (damage.wheelLost[i]) return 0;
     const front = i === WHEEL_FL || i === WHEEL_FR;
     const psi = front ? tuning.tirePressureFront : tuning.tirePressureRear;
     let s = tireRadius(psi) / TRUCK.wheelRadius;
-    // A flat (or a collapsing hub that is still on the truck) draws at the radius it rolls
-    // on, so the wheel guard's tyre profile matches the hub and does not lift the whole truck.
-    // A wheel that has come OFF stays full size: it is thrown outboard, and that pose is what
-    // keeps the guard from reading a shrunken tyre under the dirt.
-    if (!damage.wheelLost[i] && !damage.tireFlat[i]) {
+    // A collapsing hub that is still on the truck draws at the radius it rolls on,
+    // so the wheel guard's tyre profile matches the hub. A popped tyre does NOT:
+    // the carcass stays full size and the flat shader folds the rubber.
+    if (!damage.tireFlat[i]) {
       const rs = damage.radiusScale[i];
       if (rs > 0 && rs < 0.999) s *= rs;
     }
     return s;
   };
+  /** Full carcass for a wheel that has come off. Never the collapsed physics radius. */
+  const looseDrawScale = (i: number): number => {
+    const front = i === WHEEL_FL || i === WHEEL_FR;
+    const psi = front ? tuning.tirePressureFront : tuning.tirePressureRear;
+    const s = tireRadius(psi) / TRUCK.wheelRadius;
+    return s > 0.2 ? s : 1;
+  };
   const applyWheelVisualScale = (): void => {
     for (let i = 0; i < wheelModels.length; i++) {
       const w = wheelModels[i];
       if (w) w.scale.setScalar(wheelVisualScale(i));
+    }
+  };
+  const looseAxle = new THREE.Vector3();
+  const looseUp = new THREE.Vector3(0, 1, 0);
+  const looseFwd = new THREE.Vector3();
+  const looseBasis = new THREE.Matrix4();
+  /** 180° about Y: the left hubs' outboard face, same as the mounted wheel. */
+  const looseY180 = new THREE.Quaternion(0, 1, 0, 0);
+  const attachedVisual = (i: number): THREE.Object3D | null => wheelModels[i] || wheelFallback[i] || null;
+  const makeLooseMesh = (i: number): THREE.Object3D | null => {
+    const src = wheelModels[i] || wheelFallback[i];
+    if (!src) return null;
+    const mesh = src.clone(true);
+    mesh.name = 'loose-wheel';
+    mesh.userData.fromProcedural = !wheelModels[i];
+    mesh.visible = true;
+    mesh.traverse((o) => {
+      o.visible = true;
+      const m = o as THREE.Mesh;
+      if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; }
+    });
+    // The attached draw may already be scaled to 0. The loose tyre stays full size.
+    mesh.scale.setScalar(looseDrawScale(i));
+    return mesh;
+  };
+  const spawnLoose = (i: number): void => {
+    if (looseWheels[i]) return;
+    const mesh = makeLooseMesh(i);
+    if (!mesh) return;
+    const q = root.quaternion;
+    const rx = 1 - 2 * (q.y * q.y + q.z * q.z);
+    const rz = 2 * (q.x * q.z - q.w * q.y);
+    const side = i % 2 === 0 ? 1 : -1;
+    let ox = rx * side;
+    let oz = rz * side;
+    if (Math.hypot(ox, oz) < 0.35) {
+      ox = looseHubAt[i].x - root.position.x;
+      oz = looseHubAt[i].z - root.position.z;
+    }
+    const h = Math.hypot(ox, oz);
+    if (!(h > 1e-4)) { ox = side; oz = 0; }
+    else { ox /= h; oz /= h; }
+    const R = TRUCK.wheelRadius * looseDrawScale(i);
+    // The posed hub sits at the healthy wheels' height. Rest the tyre a radius under that,
+    // which is the ground the truck is standing on — not the collapsed ray under the dirt.
+    const ground = wheelWorlds[i].y - R;
+    mesh.position.set(looseHubAt[i].x + ox * 0.55, ground + R, looseHubAt[i].z + oz * 0.55);
+    looseFwd.set(ox, 0, oz);
+    looseAxle.set(oz, 0, -ox);
+    looseBasis.makeBasis(looseAxle, looseUp, looseFwd);
+    mesh.quaternion.setFromRotationMatrix(looseBasis);
+    if (i === WHEEL_FL || i === WHEEL_BL) mesh.quaternion.multiply(looseY180);
+    const lv = body.GetLinearVelocity();
+    scene.add(mesh);
+    looseWheels[i] = {
+      mesh,
+      vx: lv.GetX() + ox * 6.5,
+      vy: lv.GetY() + 2.8,
+      vz: lv.GetZ() + oz * 6.5,
+      ground,
+      fx: ox,
+      fz: oz,
+    };
+  };
+  const retargetLoose = (i: number): void => {
+    const w = looseWheels[i];
+    if (!w || !w.mesh.userData.fromProcedural || !wheelModels[i]) return;
+    const mesh = makeLooseMesh(i);
+    if (!mesh) return;
+    mesh.position.copy(w.mesh.position);
+    mesh.quaternion.copy(w.mesh.quaternion);
+    w.mesh.removeFromParent();
+    scene.add(mesh);
+    w.mesh = mesh;
+  };
+  const stepLoose = (w: LooseWheel, dt: number): void => {
+    const R = TRUCK.wheelRadius * (Math.abs(w.mesh.scale.x) || 1);
+    w.vy -= 9.81 * dt;
+    const p = w.mesh.position;
+    p.x += w.vx * dt;
+    p.y += w.vy * dt;
+    p.z += w.vz * dt;
+    const rest = w.ground + R;
+    if (p.y <= rest) {
+      p.y = rest;
+      if (w.vy < 0) {
+        w.vy = -w.vy * 0.34;
+        if (w.vy < 0.65) w.vy = 0;
+      }
+      const sp = Math.hypot(w.vx, w.vz);
+      if (sp > 1e-4) {
+        const drop = Math.min(sp, 3.4 * dt);
+        const k = (sp - drop) / sp;
+        w.vx *= k;
+        w.vz *= k;
+      }
+    }
+    const along = w.vx * w.fx + w.vz * w.fz;
+    if (Math.abs(along) > 0.02) w.mesh.rotateX((along * dt) / R);
+  };
+  syncLooseWheels = (): void => {
+    const now = typeof performance !== 'undefined' ? performance.now() : 0;
+    let dt = looseClock > 0 ? (now - looseClock) * 0.001 : 1 / 60;
+    if (now > 0) looseClock = now;
+    if (!(dt > 0)) dt = 0;
+    else if (dt > 0.05) dt = 0.05;
+    for (let i = 0; i < 4; i++) {
+      const vis = attachedVisual(i);
+      if (damage.wheelLost[i]) {
+        if (vis && (vis.scale.x !== 0 || vis.scale.y !== 0 || vis.scale.z !== 0)) vis.scale.setScalar(0);
+        if (!looseWheels[i]) spawnLoose(i);
+        else retargetLoose(i);
+        const w = looseWheels[i];
+        if (w && dt > 0) stepLoose(w, dt);
+      } else if (looseWheels[i]) {
+        looseWheels[i]!.mesh.removeFromParent();
+        looseWheels[i] = null;
+        if (vis) vis.scale.setScalar(wheelVisualScale(i));
+      } else if (vis && vis.scale.x === 0 && vis.scale.y === 0 && vis.scale.z === 0) {
+        vis.scale.setScalar(wheelVisualScale(i));
+      }
     }
   };
   void loadWheelPrototype().then((proto) => {
@@ -6676,6 +6832,9 @@ export function createTruck(
       wheelGroups[i].add(wheel);
       wheelModels[i] = wheel;
     }
+    // A wheel that came off before the GLB landed is still the procedural clone.
+    // Swap it before those geometries are disposed.
+    for (let i = 0; i < 4; i++) retargetLoose(i);
     console.info('[truck] converted Firestone wheels mounted on all four hubs');
     // the procedural tire/rim/ring geometry is now referenced by nothing: give its buffers back
     tireGeo.dispose(); rimGeo.dispose(); ringGeo.dispose();

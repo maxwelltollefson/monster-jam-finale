@@ -60,6 +60,7 @@ import type { PauseApi, PauseContext } from './pauseUi';
 // quality tier. Everything the flat game pays for it is one `if (vr && vr.active)` per frame and
 // one Group + one 512x128 canvas that sit out of the scene graph until a headset asks for them.
 import { VrMode, mountVrEntries } from './xr';
+import { CAB_EYE_Y, CAB_EYE_Z } from './xrCab';
 // THE BUILD STAMP (src/version.ts): the commit this bundle was built from (generated from git by
 // tools/stamp_version.mjs, never typed by hand), the menu + settings-sheet lines that show it, and
 // the quiet "a newer build is published" check against version.json.
@@ -1884,6 +1885,8 @@ vec3 mjFinite3( vec3 c ) {
   const replayDebris = new Float32Array(8 * 9);
   const replayLiveBody = {
     panels: new Uint8Array(8), linkSteer: 0, debris: new Float32Array(8 * 9), ok: false,
+    /** Popped-tyre bits and the four rolling-radius scales, captured when the replay starts. */
+    flat: 0, radiusScale: [1, 1, 1, 1], flatSaved: false,
   };
   /**
    * Footage-step road speed (m/s) for the replay's audio, read out of the recorded body
@@ -2663,9 +2666,9 @@ vec3 mjFinite3( vec3 c ) {
    * camera (src/replayCam.ts DroneCam) — a camera and nothing else: no assist, no input rule and
    * no audio mode outside the exterior mix reads it as anything other than a camera.
    */
-  let camMode: 'chase' | 'onboard' | 'free' | 'drone' = 'chase';
+  let camMode: 'chase' | 'onboard' | 'driver' | 'free' | 'drone' = 'chase';
   /** The mode the drone parked (so turning it off restores the player's own camera exactly). */
-  let dronePrevMode: 'chase' | 'onboard' | 'free' = 'chase';
+  let dronePrevMode: 'chase' | 'onboard' | 'driver' | 'free' = 'chase';
   /** Landscape-and-touch flag for the chase rig, recomputed ONLY on a viewport change (a
    *  per-frame `window.innerWidth` read is a layout flush — see updateCamera). */
   let wideViewCached = false;
@@ -2685,7 +2688,9 @@ vec3 mjFinite3( vec3 c ) {
       // ...otherwise it is the player's camera: chase ↔ onboard, and any press gets you out of the
       // spectator drone (back to the mode it parked).
       if (camMode === 'drone') camMode = dronePrevMode;
-      else camMode = camMode === 'chase' ? 'onboard' : 'chase';
+      else if (camMode === 'chase') camMode = 'onboard';
+      else if (camMode === 'onboard') camMode = 'driver';
+      else camMode = 'chase';
     }
     if (a === 'steerMode') {
       steerModeIdx = (steerModeIdx + 1) % steerModes.length;
@@ -4193,12 +4198,13 @@ vec3 mjFinite3( vec3 c ) {
     // The fibreglass shell's per-panel stage and wear goes in as ONE BYTE per panel (stage*16 +
     // wear*15 — the netplay wire's own packing, `peerPanelByte`), plus the 4-link's pull lever in
     // rad, plus a pose sample for every torn-off piece (15 Hz, and one at rest, then nothing).
-    // 9 byte writes and no allocation per step; the pieces only cost anything while one is falling.
+    // 10 byte writes and no allocation per step; the pieces only cost anything while one is falling.
     // Read straight off the live shell, BEFORE this step's `damageModel.step()` advances it, so the
     // footage holds the state at the end of the previous step (1/120 s behind the pose — below one
-    // recorded frame, and the same lag the pose itself has).
+    // recorded frame, and the same lag the pose itself has). The flat byte is the same instant:
+    // bit i set once tyre i is popped and the wheel is still on.
     shellPanelBytes(replayPanelBytes);
-    replay.pushShell(replayPanelBytes, damageModel.effects.linkSteer);
+    replay.pushShell(replayPanelBytes, damageModel.effects.linkSteer, replayFlatMask());
     if (shellDebrisSnapshot(replayDebris) > 0) {
       for (let i = 0; i < 8; i++) {
         const o = i * 9;
@@ -4443,6 +4449,21 @@ vec3 mjFinite3( vec3 c ) {
     if (tmpF.lengthSq() < 1e-4) tmpF.set(0, 0, 1);
     tmpF.normalize();
 
+    if (vr) vr.driverView(camMode === 'driver' && !camFollow, truck.root, dt);
+
+    if (camMode === 'driver' && !camFollow) {
+      // The VR seat, on a flat screen: the eye is CAB_EYE, low enough that the wheel,
+      // the hands and the instrument cluster sit in the frame. Same cab mesh as the headset.
+      tmpV.set(0, CAB_EYE_Y, CAB_EYE_Z).applyQuaternion(truck.root.quaternion).add(p);
+      camera.position.copy(tmpV);
+      camera.quaternion.copy(truck.root.quaternion);
+      const flipD = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+      camera.quaternion.multiply(flipD);
+      camera.rotation.x += 0.42;
+      relaxFov(dt, 78);
+      return;
+    }
+
     if (camMode === 'onboard' && !camFollow) {
       // Driver's eye line: AT THE WINDSCREEN, above the dash and below the headliner (the shell
       // spans local y 0.41-1.90). The old eye (0, 1.58, 0.50) sat mid-cab, so the truck's own
@@ -4637,7 +4658,7 @@ vec3 mjFinite3( vec3 c ) {
   const replayMid: ReplayFrame =
     { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1,
       panels: [0, 0, 0, 0, 0, 0, 0, 0], linkSteer: 0, debris: new Float32Array(64),
-      susp: [0, 0, 0, 0], steer: [0, 0, 0, 0], spin: [0, 0, 0, 0], lost: 0, rpm: 0, throttle: 0 };
+      susp: [0, 0, 0, 0], steer: [0, 0, 0, 0], spin: [0, 0, 0, 0], lost: 0, flat: 0, rpm: 0, throttle: 0 };
 
   /**
    * Start a replay (the 'V' key, `__MJ.startReplay(seconds)`). `replay.start()` decides whether
@@ -4657,6 +4678,16 @@ vec3 mjFinite3( vec3 c ) {
     if (replayLiveBody.ok) {
       replayLiveBody.linkSteer = damageModel.effects.linkSteer;
       shellDebrisSnapshot(replayLiveBody.debris);
+    }
+    // THE LIVE TYRES, same reason: playback overwrites tireFlat / radiusScale so a scrub can show
+    // a round carcass before the pop and a flat one after. A second startReplay while one is
+    // already playing must not snapshot the playback values over the real ones.
+    if (!replayLiveBody.flatSaved) {
+      const e = damageModel.effects;
+      const src = e.radiusScale, dst = replayLiveBody.radiusScale;
+      dst[0] = src[0]; dst[1] = src[1]; dst[2] = src[2]; dst[3] = src[3];
+      replayLiveBody.flat = replayFlatMask();
+      replayLiveBody.flatSaved = true;
     }
     // the cue sheet the director cuts on, read out of the footage by Replay.start()
     replayCam.begin(replay.events, replay.eventCount, replay.duration);
@@ -4766,6 +4797,32 @@ vec3 mjFinite3( vec3 c ) {
   }
 
   /**
+   * Bit i = tyre i is popped and the wheel is still on. The recorder writes this into the shell
+   * byte, and startReplay saves the same mask so the live tyres can be put back.
+   */
+  function replayFlatMask(): number {
+    const e = damageModel.effects;
+    let m = 0;
+    for (let i = 0; i < 4; i++) if (e.tireFlat[i] && !e.wheelLost[i]) m |= 1 << i;
+    return m;
+  }
+
+  /**
+   * Snap the drawn flat to this footage frame. Bit set → the pop's rolling radius; bit clear →
+   * a round tyre. A pop is an event, so it never interpolates (same rule as the wheel-lost mask).
+   */
+  function applyReplayFlat(mask: number): void {
+    const e = damageModel.effects;
+    const flatR = DAMAGE.pop.flatRadius;
+    const m = mask | 0;
+    for (let i = 0; i < 4; i++) {
+      const on = (m & (1 << i)) !== 0;
+      e.tireFlat[i] = on;
+      e.radiusScale[i] = on ? flatR : 1;
+    }
+  }
+
+  /**
    * PUT THE TRUCK'S BODY INTO THE STATE THE FOOTAGE HAS AT THIS INSTANT.
    *
    * The replayed truck IS the hero truck, so it has ONE fibreglass shell (src/shellDamage.ts `cur`)
@@ -4804,6 +4861,19 @@ vec3 mjFinite3( vec3 c ) {
    * the player is left with whatever panel state the last replayed frame had.
    */
   function restoreReplayBody(): void {
+    // The tyres come back even when the shell capture failed: playback has already overwritten
+    // them, and a replay that ends on a scrubbed playhead must not leave a flat (or a round)
+    // carcass that the live truck did not have.
+    if (replayLiveBody.flatSaved) {
+      replayLiveBody.flatSaved = false;
+      const e = damageModel.effects;
+      const m = replayLiveBody.flat;
+      const rs = replayLiveBody.radiusScale;
+      for (let i = 0; i < 4; i++) {
+        e.tireFlat[i] = (m & (1 << i)) !== 0;
+        e.radiusScale[i] = rs[i];
+      }
+    }
     if (!replayLiveBody.ok) return;
     replayLiveBody.ok = false;
     replayShellApply(replayLiveBody.panels);
@@ -4856,6 +4926,10 @@ vec3 mjFinite3( vec3 c ) {
     setReplayBanner(replayBannerWant);   // a comparison, not a DOM write, when nothing changed
     truck.root.position.set(fr.x, fr.y, fr.z);
     truck.root.quaternion.set(fr.qx, fr.qy, fr.qz, fr.qw);
+    // A popped tyre snaps with the frame, in both directions. writeVisibleFlat runs inside
+    // ghostWheels → poseChassisFromHubs (the call below, and that call is before syncWheelBatch),
+    // so the mask has to land first or this frame draws the previous fold. Bit clear = round.
+    applyReplayFlat(fr.flat);
     // ---- THE RUNNING GEAR (the player: "the wheels and suspension did not work") --------------
     // The SAME call the netplay ghost uses (src/netplay.ts applyGhost -> ghost.ghostWheels): the
     // four Jolt wheels get their recorded steer angle and spin angle, each drawn hub goes to its
@@ -7058,7 +7132,7 @@ vec3 mjFinite3( vec3 c ) {
       steerModeIdx = steerModes.indexOf(m);
       truck.setSteerMode(m);
     },
-    setCamera(m: 'chase' | 'onboard' | 'free' | 'drone', p?: number[], l?: number[]) {
+    setCamera(m: 'chase' | 'onboard' | 'driver' | 'free' | 'drone', p?: number[], l?: number[]) {
       // 'drone' is the spectator camera (the same path the B key takes, so it parks the mode it
       // came from and seeds its orbit behind the truck).
       if (m === 'drone') { setDroneCam(true); return; }

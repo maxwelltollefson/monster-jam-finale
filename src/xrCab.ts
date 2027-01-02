@@ -125,7 +125,7 @@ const PANEL_TILT = 0.052;
 const C = {
   dash: 0x2f343c, dashTop: 0x3b4149, panel: 0x1a1f26,
   steel: 0x8d949c, chrome: 0xd6dbe2, alu: 0xb4bac1, aluDark: 0x858c94,
-  glove: 0x9aa1ab, gloveBack: 0xb6bcc5, cuff: 0x3a4048,   // pale Nomex gloves: they must READ on a dark rim
+  glove: 0x2e343c, gloveBack: 0x3a414a, cuff: 0x23272c,   // charcoal Nomex — a pale glove blew out to a white block
   rubber: 0x22262c, red: 0xd03024, redDark: 0xa02419,
   wire1: 0xc94436, wire2: 0xd9b334, wire3: 0x3f74c4,
   blue: 0x3a7de8, white: 0xe6eaf0, amber: 0xe09a22,
@@ -200,6 +200,47 @@ function sphere(r: number, seg: number, rings: number, hex: number, x: number, y
   tint(g, hex, shade);
   g.translate(x, y, z);
   return g;
+}
+
+/** A sphere squashed into an ellipsoid (palm, heel). `scale` keeps the normals. */
+function ellipsoid(rx: number, ry: number, rz: number, seg: number, rings: number, hex: number,
+  x: number, y: number, z: number, shade = 1): THREE.BufferGeometry {
+  const g = new THREE.SphereGeometry(1, seg, rings);
+  tint(g, hex, shade);
+  g.scale(rx, ry, rz);
+  g.translate(x, y, z);
+  return g;
+}
+
+/**
+ * One gloved finger curled over the near face of the rim tube. `y` is the station along the rim
+ * (wheel local, before the other hand is turned around).
+ *
+ * From the flat driver camera the far side of the tube (+Z) is hidden behind the rim. The face
+ * you actually see is inward and toward -Z, so the finger runs from the palm across that face
+ * and the tip hooks toward the hub. Four of those, with a gap between them, read as digits;
+ * a curl on the hidden side fused into one mitt.
+ */
+function gloveFinger(y: number, rad: number, curl: number): THREE.BufferGeometry[] {
+  const yaw = Math.atan2(y, RIM_R);
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  const x0 = c * RIM_R, y0 = s * RIM_R;
+  const P = (out: number, along: number, z: number): THREE.Vector3 => new THREE.Vector3(
+    x0 + out * c - along * s,
+    y0 + out * s + along * c,
+    z,
+  );
+  const knuckle = P(-0.006, -0.004, -0.016);
+  const mid = P(-0.020, 0.008 + curl * 0.01, -0.028);
+  const tip = P(-0.040, 0.016 + curl * 0.012, -0.018);
+  const curve = new THREE.CatmullRomCurve3([knuckle, mid, tip], false, 'catmullrom', 0.45);
+  const g = new THREE.TubeGeometry(curve, 5, rad, 6, false);
+  tint(g, C.glove, 1);
+  return [
+    g,
+    sphere(rad * 1.05, 6, 4, C.gloveBack, knuckle.x, knuckle.y, knuckle.z, 1),
+    sphere(rad * 0.95, 6, 4, C.glove, tip.x, tip.y, tip.z, 0.94),
+  ];
 }
 
 /** Merge a part list into one geometry (position/normal/uv/color on every part). */
@@ -393,7 +434,7 @@ function buildControlBases(parts: THREE.BufferGeometry[]): void {
 function buildWheel(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   // the rim
-  const rim = new THREE.TorusGeometry(RIM_R, RIM_T, 8, 22);
+  const rim = new THREE.TorusGeometry(RIM_R, RIM_T, 12, 32);
   tint(rim, C.rubber);
   parts.push(rim);
   // NO CENTRE DISC. The hub below already encloses the blockout's hub (r 0.05 x 40 mm), so a disc
@@ -410,24 +451,40 @@ function buildWheel(): THREE.BufferGeometry {
   parts.push(cyl(0.058, 0.052, 0.062, 12, C.steel, 1, 0, 0, -0.010, Math.PI / 2, 0, 0));
   parts.push(cyl(0.032, 0.032, 0.026, 10, C.chrome, 1, 0, 0, 0.030, Math.PI / 2, 0, 0));
 
-  // ---- the hands. Local frame: +X is the DRIVER'S LEFT, +Y is up the wheel, +Z is away from the
-  // driver (the wheel's axis points up and forward on this tilted wheel).
-  // NINE AND THREE, NOT TEN AND TWO: at 10-and-2 the two fists sat exactly over the instrument
-  // panel in the driver's view (measured: the panel is at 20 deg below the eye, the hands at 8 deg
-  // up-left/up-right of the rim's centre) and hid it. At 9-and-3 they frame the panel at +-27 deg
-  // horizontally and leave every readout clear.
+  // ---- the gloves. Nine and three, so they frame the cluster instead of covering it.
+  // Wheel local, before the second hand is turned around: +X out along the rim, +Y toward the
+  // top of the wheel, -Z toward the driver. Each glove is a palm, a thumb lying across the
+  // INSIDE of the tube, and four separate fingers curled over the near face. `sy` pre-flips Y on
+  // the second hand so the rotateZ(π) that carries it to nine-o'clock does not point its thumb
+  // at the floor — both thumbs stay toward the top of the wheel, short of the cluster.
   for (const s of [1, -1]) {
-    const ang = s > 0 ? 0 : Math.PI;                           // +X (left hand) 0 deg, -X (right) 180
+    const sy = s;
     const hand: THREE.BufferGeometry[] = [];
-    // the back of the glove, on the driver's side of the rim
-    hand.push(box(0.078, 0.105, 0.050, C.gloveBack, 1, RIM_R, 0, -0.044));
-    // the curled fingers over the rim: a roll whose AXIS IS THE RIM'S TANGENT (local Y at 0 deg)
-    hand.push(cyl(0.022, 0.022, 0.098, 8, C.glove, 1, RIM_R, 0, 0.002));
-    // the thumb, on the inboard side of the grip
-    hand.push(box(0.030, 0.060, 0.030, C.glove, 0.92, RIM_R - 0.052, 0.006, -0.030));
-    // the glove cuff running back toward the arm
-    hand.push(box(0.088, 0.108, 0.075, C.cuff, 1, RIM_R + 0.010, 0, -0.105));
-    for (const h of hand) { h.rotateZ(ang); parts.push(h); }
+    // palm on the near side of the rim; the thin axis is the depth so it reads as a hand, not a ball
+    hand.push(ellipsoid(0.022, 0.050, 0.014, 12, 8, C.glove, RIM_R + 0.006, -0.006 * sy, -0.020, 1));
+    hand.push(ellipsoid(0.016, 0.014, 0.011, 8, 6, C.gloveBack, RIM_R + 0.004, -0.034 * sy, -0.024, 0.96));
+    const fingers: Array<[number, number, number]> = [
+      [0.040, 0.0070, 0.15],
+      [0.012, 0.0076, 0.28],
+      [-0.016, 0.0072, 0.05],
+      [-0.042, 0.0062, -0.15],
+    ];
+    for (const [y, rad, curl] of fingers) {
+      for (const g of gloveFinger(y * sy, rad, curl)) hand.push(g);
+    }
+    // thumb across the inside of the rim, pad toward the hub, tip up the tube — short of the cluster
+    const t0 = new THREE.Vector3(RIM_R - 0.004, 0.008 * sy, -0.012);
+    const t1 = new THREE.Vector3(RIM_R - 0.024, 0.030 * sy, -0.024);
+    const t2 = new THREE.Vector3(RIM_R - 0.038, 0.050 * sy, -0.016);
+    const thumb = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([t0, t1, t2]), 5, 0.012, 6, false);
+    tint(thumb, C.glove, 1);
+    hand.push(thumb);
+    hand.push(sphere(0.014, 7, 5, C.glove, t2.x, t2.y, t2.z, 0.92));
+    // a short cuff, not a forearm stick
+    hand.push(tube(RIM_R - 0.002, -0.012 * sy, -0.044, RIM_R + 0.004, -0.020 * sy, -0.078, 0.017, 7, C.cuff, 1));
+    hand.push(sphere(0.015, 6, 4, C.cuff, RIM_R + 0.004, -0.020 * sy, -0.078, 0.9));
+    if (s < 0) for (const h of hand) h.rotateZ(Math.PI);
+    for (const h of hand) parts.push(h);
   }
   return merge(parts);
 }
@@ -510,7 +567,7 @@ export class VrCab {
       vertexColors: true, emissive: new THREE.Color(0x1b1e22),
     });
     this.matPanel = new THREE.MeshBasicMaterial({
-      map: panelTexture, toneMapped: false, fog: false, depthWrite: false,
+      map: panelTexture, toneMapped: false, fog: false,
     });
 
     // ---- static shell ----

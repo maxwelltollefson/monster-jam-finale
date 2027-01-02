@@ -153,8 +153,10 @@ export interface ReplayFrame {
   susp: number[];
   steer: number[];
   spin: number[];
-  /** Bit i = wheel i had come off (the fallen-tyre / blown-hub layout). 0 = all four on. */
+  /** Bit i = wheel i had come off. Snaps to the earlier frame, never interpolates. */
   lost: number;
+  /** Bit i = wheel i is popped (flat, still on). Snaps like `lost` — a pop is an event. */
+  flat: number;
   /**
    * THE SOUND OF THE MOMENT (the replay's audio is driven from the footage, so it follows what is
    * on screen instead of freezing at whatever the live engine was doing when the replay started):
@@ -204,12 +206,15 @@ export const REPLAY_FRAME_FLOATS = 22;
  *   0..7  one byte per panel (`stage * 16 + round(wear * 15)`, `PANEL_IDS` order) — the netplay
  *         wire's own packing (`peerPanelByte`), so the two paths agree by construction
  *   8     the 4-link's pull lever in rad, 1 mm-rad steps around 0 (its range is ±0.055 rad)
+ *   9     popped-tyre bits: bit i set once tyre i is flat and the wheel is still on. Snaps
+ *         (a pop is an event, same rule as the wheel-lost mask — never interpolated).
  *
- * 9 bytes/frame × 21 600 frames (180 s at 120 Hz) = 194 400 B = 0.19 MiB. The debris log below
+ * 10 bytes/frame × 21 600 frames (180 s at 120 Hz) = 216 000 B = 0.21 MiB. The debris log below
  * adds 5.5 kB TOTAL (it is a per-piece log, not a per-frame one — see REPLAY_DEBRIS_SAMPLES).
- * Record cost per step: 9 byte writes, no allocation, no Jolt call.
+ * Record cost per step: 10 byte writes, no allocation, no Jolt call.
  */
-export const REPLAY_SHELL_BYTES = 9;
+/** 8 panel bytes + the 4-link lever + one byte of popped-tyre bits. */
+export const REPLAY_SHELL_BYTES = 10;
 /**
  * BYTES PER RECORDED FRAME OF THE FOOTAGE CLOCK — a THIRD ring next to the float one and the body
  * bytes, indexed by the same slot: 4 B/frame, one float = the CUMULATIVE FOOTAGE SECONDS that
@@ -349,7 +354,7 @@ export class Replay {
   private readonly out: ReplayFrame = {
     x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1,
     panels: [0, 0, 0, 0, 0, 0, 0, 0], linkSteer: 0, debris: new Float32Array(REPLAY_DEBRIS_SLOTS * 8),
-    susp: [0, 0, 0, 0], steer: [0, 0, 0, 0], spin: [0, 0, 0, 0], lost: 0, rpm: 0, throttle: 0,
+    susp: [0, 0, 0, 0], steer: [0, 0, 0, 0], spin: [0, 0, 0, 0], lost: 0, flat: 0, rpm: 0, throttle: 0,
   };
 
   /**
@@ -375,7 +380,7 @@ export class Replay {
   get capacitySec(): number { return this.cap / this.hz; }
   /**
    * Bytes the footage buffer occupies (the whole cost of the recording: body damage + footage clock
-   * included). 180 s x 120 Hz: 1 900 800 + 194 400 + 86 400 + 5 568 = 2 187 168 B = 2.09 MiB.
+   * included). 180 s x 120 Hz: 1 900 800 + 216 000 + 86 400 + 5 568 = 2 208 768 B = 2.11 MiB.
    */
   get bytes(): number { return this.buf.byteLength + this.sbuf.byteLength + this.tbuf.byteLength + this.dbg.byteLength; }
   /** Frames recorded right now (0 after `clear()`). */
@@ -415,9 +420,10 @@ export class Replay {
    * never drift out of step with the float one.
    *
    * `panels` = 8 bytes, `PANEL_IDS` order (`src/shellDamage.ts shellPanelBytes()` fills it without
-   * allocating); `linkSteer` = the 4-link's pull lever in rad. Cost: 9 byte writes.
+   * allocating); `linkSteer` = the 4-link's pull lever in rad; `flatMask` = bit i set once tyre i
+   * has popped and the wheel is still on. Cost: 10 byte writes.
    */
-  pushShell(panels: ArrayLike<number>, linkSteer: number): void {
+  pushShell(panels: ArrayLike<number>, linkSteer: number, flatMask = 0): void {
     if (this.playing) return;
     const s = this.sbuf, o = this.lastSlot * REPLAY_SHELL_BYTES;
     for (let i = 0; i < 8; i++) {
@@ -426,6 +432,7 @@ export class Replay {
     }
     const ls = Number.isFinite(linkSteer) ? linkSteer : 0;
     s[o + 8] = Math.max(0, Math.min(255, Math.round(128 + ls * 1000)));
+    s[o + 9] = flatMask & 15;
   }
 
   /**
@@ -760,6 +767,7 @@ export class Replay {
     const so = a * REPLAY_SHELL_BYTES, sb = this.sbuf;
     for (let i = 0; i < 8; i++) o.panels[i] = sb[so + i];
     o.linkSteer = (sb[so + 8] - 128) / 1000;
+    o.flat = sb[so + 9] & 15;
     // ---- and the torn-off pieces, interpolated to this instant ------------------------------
     const dr = o.debris;
     for (let i = 0; i < REPLAY_DEBRIS_SLOTS; i++) dr[i * 8] = 0;

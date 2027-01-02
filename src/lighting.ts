@@ -172,7 +172,20 @@ export const LIGHT_RIG: LightRig = {
  * as given, so a probe can still sweep the phone.
  */
 const PHONE_EXPOSURE = 0.50;
-const PHONE_KEY = 3.15;
+const PHONE_KEY = 5.4;
+/**
+ * Phone floods and hemisphere. Neither casts, so they fill the key shadow.
+ * Desktop keeps the authored rig. On the phone the key has to be most of
+ * the light on the dirt or the truck's shadow is a blush you cannot see.
+ */
+const PHONE_FLOOD = 160;
+const PHONE_HEMI = 0.05;
+/**
+ * The cool rim is a spot, so it does not cast. At the desktop 1200 cd it
+ * fills the dirt the key shadow lands on and the phone chase shows no truck
+ * shadow at all. Keep a hint of an edge, not a second key.
+ */
+const PHONE_RIM = 180;
 /**
  * envMapIntensity for the mounted hero's clearcoat on the phone. The boot-time
  * punch runs before the body exists, and tuneHero then writes 0.55 — with no
@@ -251,7 +264,13 @@ export function applyLightRig(
   const phone = isPhoneClass();
   const exposure = phone && rig.exposure === LIGHT_RIG.exposure ? PHONE_EXPOSURE : rig.exposure;
   const key = phone && rig.key === LIGHT_RIG.key ? PHONE_KEY : rig.key;
-  if (r) r.toneMappingExposure = exposure;
+  const flood = phone && rig.flood === LIGHT_RIG.flood ? PHONE_FLOOD : rig.flood;
+  const hemi = phone && rig.hemisphere === LIGHT_RIG.hemisphere ? PHONE_HEMI : rig.hemisphere;
+  const rim = phone && rig.rim === LIGHT_RIG.rim ? PHONE_RIM : rig.rim;
+  if (r) {
+    r.toneMappingExposure = exposure;
+    shadowRenderer = r;
+  }
 
   for (const l of found.key) {
     l.intensity = key;
@@ -262,14 +281,14 @@ export function applyLightRig(
     resizeShadowMap(l, cur > 0 ? Math.min(rig.shadowMapSize, cur) : rig.shadowMapSize);
   }
   for (const l of found.hemisphere) {
-    l.intensity = rig.hemisphere;
+    l.intensity = hemi;
     // Sky is a readable night blue (the stands' up-faces catch it). Ground is nearly black so
     // the underside of the chassis and the inner wheel wells are not filled back up.
     l.color.set(0x3d4e68);
     l.groundColor.set(0x040302);
   }
   for (const l of found.floods) {
-    l.intensity = rig.flood;
+    l.intensity = flood;
     // A pool under the lamp, not a cone aimed at the middle of the field. Home position is
     // captured once so a live re-tune cannot walk the lamp off the truss.
     const home = homePos(l);
@@ -288,7 +307,7 @@ export function applyLightRig(
     }
   }
   for (const l of found.rim) {
-    l.intensity = rig.rim;
+    l.intensity = rim;
     const home = homePos(l);
     // Low, from the authored side, skimming body height. Wide penumbra = an edge, not a spot.
     l.position.set(home.x, 11.5, home.z);
@@ -367,6 +386,17 @@ function homeTarget(t: THREE.Object3D): THREE.Vector3 {
   return v;
 }
 
+/** Last renderer applyLightRig saw, so a shell that lands after boot can refresh the one shadow map. */
+let shadowRenderer: THREE.WebGLRenderer | null = null;
+
+function kickShadowMap(scene: THREE.Scene): void {
+  const r: any = shadowRenderer;
+  if (r && r.shadowMap) r.shadowMap.needsUpdate = true;
+  scene.traverse((o: any) => {
+    if (o && o.isDirectionalLight === true && o.shadow) o.shadow.needsUpdate = true;
+  });
+}
+
 function touchTarget(t: THREE.Object3D): void {
   try {
     t.updateMatrix();
@@ -381,22 +411,62 @@ function touchTarget(t: THREE.Object3D): void {
  * One directional, one shadow map — spots never cast.
  */
 export function aimSubjectKey(scene: THREE.Scene): void {
+  // The depth pass otherwise draws only the back faces of a FrontSide shell. Those
+  // faces sit on the far side of the body, past the dirt, so the ground beside the
+  // tires compares as lit and the chase view has no truck shadow. Draw the faces
+  // the key actually sees. The painted shell is attached when the body GLB lands,
+  // which can be after this call, so keep stamping until it shows up.
+  const stampShadowSide = (): boolean => {
+    let shell = false;
+    scene.traverse((o: any) => {
+      if (!o || o.isMesh !== true || o.castShadow !== true) return;
+      if (typeof o.name === 'string' && o.name.indexOf('shellSkin:paint') === 0) shell = true;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (m && m.shadowSide == null) m.shadowSide = THREE.FrontSide;
+      }
+    });
+    return shell;
+  };
+  if (stampShadowSide()) kickShadowMap(scene);
+  else {
+    let tries = 0;
+    const again = () => {
+      if (stampShadowSide()) { kickShadowMap(scene); return; }
+      if (++tries > 150) return;
+      setTimeout(again, 100);
+    };
+    setTimeout(again, 100);
+  }
   scene.traverse((o: any) => {
     if (!o || o.isDirectionalLight !== true) return;
-    // The hero camera sits at +X / -Z of the spawn and looks at the truck's tail. A key on that
-    // same side casts the shadow away from the lens, where the body hides it. Put the key on
-    // the far side (front-left) so the shadow falls toward the camera, across the dirt we see,
-    // and the near flank goes dark against a lit shoulder.
-    const tx = 0, ty = 2.2, tz = -12;
+    // Chase sits 12 m behind a +Z truck and the phone wheels do not cast, so a
+    // sun in front of the truck throws the body shadow straight back under the
+    // chassis — the dirt beside the tires stays lit. Put the key on the left,
+    // about 48° up, so that one shadow falls just outside the tires,
+    // where the chase lens actually sees dirt. A little +Z keeps the near flank lit.
+    const tx = 0, ty = 1.7, tz = -12;
+    const horiz = 16;
+    const rise = 18;
+    const ux = -0.95, uz = 0.28; // light stands -X / slight +Z; shadow falls +X, beside the tires
+    const ul = Math.hypot(ux, uz);
     o.target.position.set(tx, ty, tz);
-    o.position.set(tx - 34, ty + 20, tz + 24);
+    o.position.set(tx + (ux / ul) * horiz, ty + rise, tz + (uz / ul) * horiz);
     touchTarget(o.target);
     const sh = o.shadow;
     if (sh) {
-      // Crisp contact, not a 3 px blur that lifts the truck off the dirt.
-      sh.radius = 1.35;
-      sh.bias = -0.00045;
-      sh.normalBias = 0.02;
+      // Tight depth range so a small bias actually holds the contact on the dirt
+      // instead of lifting it off (the old 170 m far made -0.00045 a blur).
+      sh.camera.near = 4;
+      sh.camera.far = 72;
+      sh.camera.updateProjectionMatrix();
+      // One texel of PCF on the phone's 1024 map (about 3 cm). radius 0 was a
+      // hairline the chase lens lost; 1.35 on the old 170 m range smeared the
+      // contact off the dirt. Bias stays under a centimetre so the shadow sits
+      // on the ground instead of floating.
+      sh.radius = 1;
+      sh.bias = -0.00012;
+      sh.normalBias = 0.002;
     }
   });
 }

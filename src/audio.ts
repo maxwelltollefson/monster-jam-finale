@@ -535,7 +535,7 @@ export type CameraMixKind = 'exterior' | 'interior';
 
 /** Map a game camera mode ('chase' | 'onboard' | 'free' | anything) onto a mix. */
 export function cameraMixOf(mode: string | null | undefined): CameraMixKind {
-  return mode === 'onboard' ? 'interior' : 'exterior';
+  return mode === 'onboard' || mode === 'driver' ? 'interior' : 'exterior';
 }
 
 export interface CameraMixSpec {

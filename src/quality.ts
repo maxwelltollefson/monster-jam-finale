@@ -1387,6 +1387,14 @@ export class QualityManager {
 
   /** Translate a light + its target so the shadow box is centred on (x, y, z), direction kept. */
   private parkShadowRig(l: any, rig: { dir: Float32Array; span: number; pos: Float32Array; targetPos: Float32Array }, x: number, y: number, z: number): void {
+    // The contact shadow lands down-light of the root, not on it. A phone box only
+    // ±16 m wide clips that blob off the map when the sun is low, and the dirt then
+    // has no truck shadow at all. Shift the box a couple of metres along the ray.
+    const hx = rig.dir[0], hz = rig.dir[2];
+    const hlen = Math.hypot(hx, hz) || 1;
+    const shift = 4.6;
+    x += (hx / hlen) * shift;
+    z += (hz / hlen) * shift;
     // the box's centre, recorded for `shadowAnchor()` (the distance cull in main.ts reads it)
     this.shadowCentre.x = x; this.shadowCentre.y = y; this.shadowCentre.z = z;
     const dx = rig.dir[0], dy = rig.dir[1], dz = rig.dir[2];
@@ -1596,19 +1604,34 @@ export class QualityManager {
     }
   }
 
-  /** InstancedMesh.count = floor(original * crowdFraction), original captured once. */
+  /**
+   * InstancedMesh.count = floor(original * crowdFraction), original captured once.
+   * The far bowl is one InstancedBufferGeometry (not an InstancedMesh) so the same
+   * fraction has to land on `geometry.instanceCount`, or the upper deck stays at
+   * desktop density on the phone. Seats are stride-ordered so the prefix that
+   * survives is still a full ring, not the first corner of each sector.
+   */
   private applyCrowd(): void {
     const list = this.t.crowdInstances;
     if (!Array.isArray(list)) return;
     const f = clamp(num(this.preset.crowdFraction, 1), 0, 1);
     for (let i = 0; i < list.length; i++) {
       const m: any = list[i];
-      if (!m || m.isInstancedMesh !== true) continue;
-      const c = Math.floor(num(m.count, 0));
-      if (this.crowdOrig[i] === undefined) this.crowdOrig[i] = c;
+      if (!m) continue;
+      if (m.isInstancedMesh === true) {
+        const c = Math.floor(num(m.count, 0));
+        if (this.crowdOrig[i] === undefined) this.crowdOrig[i] = c;
+        const orig = this.crowdOrig[i];
+        const next = Math.max(0, Math.min(orig, Math.floor(orig * f)));
+        if (m.count !== next) m.count = next;
+        continue;
+      }
+      const geo: any = m.geometry;
+      if (!geo || geo.isInstancedBufferGeometry !== true || typeof geo.instanceCount !== 'number') continue;
+      if (this.crowdOrig[i] === undefined) this.crowdOrig[i] = Math.floor(geo.instanceCount);
       const orig = this.crowdOrig[i];
       const next = Math.max(0, Math.min(orig, Math.floor(orig * f)));
-      if (m.count !== next) m.count = next;
+      if (geo.instanceCount !== next) geo.instanceCount = next;
     }
   }
 
@@ -2159,6 +2182,9 @@ export class QualityManager {
   setFollowTarget(target: QualityTargets['followTarget']): void {
     this.t.followTarget = target;
     this.updateShadowCamera();
+    // The depth target may already have been filled while the truck was not in the
+    // scene (menu idle freezes the map). One redraw puts the truck into it.
+    this.forceShadowUpdate();
   }
 
   /** Physics catch-up ceiling for this preset (ms per frame). */

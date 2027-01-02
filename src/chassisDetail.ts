@@ -951,7 +951,10 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
   const instShock = new THREE.InstancedMesh(geoShockBody, matShock, 4 * EYE_Z.length);
   const instRes = new THREE.InstancedMesh(geoReservoir, matAnod, 4);
   const instShaft = new THREE.InstancedMesh(geoUnitShaft, matShaft, 4 * EYE_Z.length + 2);
-  const instLink = new THREE.InstancedMesh(geoUnitLink, matChrome, 25);
+  // 32, not 25: the four spare slots are the buckled 4-link drawn as two halves each
+  // (lower + upper on the failed side). Same InstancedMesh, no extra draw call.
+  const LINK_CAP = 32;
+  const instLink = new THREE.InstancedMesh(geoUnitLink, matChrome, LINK_CAP);
   const instAxle = new THREE.InstancedMesh(geoAxle, matAxle, 2);
   const instanced: THREE.InstancedMesh[] = [instShock, instRes, instShaft, instLink, instAxle];
   const names = ['chassis-shocks', 'chassis-reservoirs', 'chassis-shafts', 'chassis-links', 'chassis-axles'];
@@ -1066,6 +1069,11 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
     both?: boolean;
     l2x?: number; l2y?: number; l2z?: number;
     r: number;
+    /**
+     * Body +X sign of a REAR 4-link trailing arm that buckles when the link fails.
+     * 0 (or absent) = hardware that stays straight. +1 = left bar, -1 = right bar.
+     */
+    buckle?: number;
   }
   const links: LinkRef[] = [];
 
@@ -1075,15 +1083,18 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
     const sgn = front ? 1 : -1;      // the rear instance is turned 180 deg about Y
     for (const side of [1, -1]) {
       const sx = sgn * side;         // which side of the housing this corner's bracket is on
-      // lower trailing arm: frame floor to the bottom link bracket on the tube
+      // lower trailing arm: frame floor to the bottom link bracket on the tube.
+      // Only the REAR pair buckles — the damage model bends the rear 4-link.
       links.push({
         a: new THREE.Vector3(side * 0.58, -0.10, dir * 0.62), axle: end,
         lx: sx * 0.58, ly: -0.095, lz: -0.10, r: 0.030,
+        buckle: front ? 0 : side,
       });
       // upper trailing arm: belt rail to the top link bracket
       links.push({
         a: new THREE.Vector3(side * 0.56, 0.24, dir * 0.80), axle: end,
         lx: sx * 0.52, ly: 0.125, lz: 0, r: 0.030,
+        buckle: front ? 0 : side,
       });
       // sway bar end link: frame rail to the sway arm on the housing
       links.push({
@@ -1126,9 +1137,12 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
   links.push({
     a: new THREE.Vector3(), axle: 0, lx: TIE_X, ly: TIE_Y, lz: TIE_Z, r: 0.018,
   });
-  if (links.length > 25) throw new Error(`chassisDetail: ${links.length} link instances, 25 allocated`);
-  // exact instance count: an unwritten instance would sit at the origin at unit scale
-  instLink.count = links.length;
+  // Two spare pairs (lower + upper on the failed side), each drawn as two halves when
+  // the bar is kinked. An unwritten instance would sit at the origin at unit scale, so
+  // `count` stays at the straight rods until a bend actually claims the spare slots.
+  const KINK0 = links.length;
+  if (KINK0 + 4 > LINK_CAP) throw new Error(`chassisDetail: ${KINK0} link instances plus a kink, ${LINK_CAP} allocated`);
+  instLink.count = KINK0;
 
   // ---- per-frame scratch (no allocation in update) ---------------------------------------
   const lenM = [0, 0, 0, 0];
@@ -1147,6 +1161,14 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
   const _yA = new THREE.Vector3();
   const _zA = new THREE.Vector3();
   const _basis = new THREE.Matrix4();
+  /** Kink joint, and the body-space bow applied at the middle of a buckled bar. */
+  const _mid = new THREE.Vector3();
+  const _bend = new THREE.Vector3();
+  /**
+   * Readback for probes. `midCm` is how far the buckled bar's midpoint sits off the straight
+   * chord; `axleYawDeg` is the rear housing's yaw (it equals linkSteer). Mutated in place.
+   */
+  const bendRead = { midCm: 0, axleYawDeg: 0, side: 0 };
   // The static pose the detail draws before it is ever handed live telemetry: the ride length the
   // truck actually rests at (0.553 m on both axles at the stock travel — see SUSP_RIDE_LEN).
   const REST_SUSP = opts.rideLen ?? 0.553;
@@ -1211,7 +1233,12 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
     // Bent 4-link: the rear housing is held in yaw by its four links, so a bent set really does
     // turn the TUBE (both rear wheels carry that toe). 4WS / CRAB rear steer does NOT — a
     // steering angle on a solid axle pivots the outer knuckle, never the housing.
+    // Negative linkSteer is a LEFT pull (src/damage.ts): the axle toes the other way. This yaw
+    // is that skew exactly — both rear hubs rotate about their midpoint, so the housing sits
+    // cocked and the truck turns toward the bend. 4WS / CRAB never reaches this path.
     const skew = tel && typeof tel.linkSteer === 'number' && isFinite(tel.linkSteer) ? tel.linkSteer : 0;
+    const pullSide = skew < 0 ? 1 : skew > 0 ? -1 : 0;
+    const skewAbs = Math.abs(skew);
     if (skew !== 0) {
       _a.copy(attach[2]).add(attach[3]).multiplyScalar(0.5);
       _q.setFromAxisAngle(UP, skew);
@@ -1283,6 +1310,19 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
     // 6. links, panhard bars, sway links, limit straps, driveshafts, ram bodies: every moving
     // end is a mount ON THE AXLE, so it is a constant point in axle space and it rolls, pitches
     // and yaws with the housing — nothing floats above the dirt or hangs off a tyre.
+    //
+    // A failed rear 4-link buckles the lower AND upper bar on the pull side. The straight
+    // instance would still be a chord between the eyes, so those two rods are hidden and the
+    // spare slots draw each as two halves meeting off the chord — a kink, same draw call.
+    // 18 cm outboard and 10 cm down at 0.055 rad, so it still reads when the skew is only a
+    // few degrees. It scales with linkSteer but stops short of the tyre's inner sidewall
+    // (the cocked axle already walks the eye outboard).
+    _xA.set(1, 0, 0).applyQuaternion(axQuat[1]);
+    bendRead.side = pullSide;
+    bendRead.axleYawDeg = Math.atan2(_xA.z, -_xA.x) * (180 / Math.PI);
+    bendRead.midCm = 0;
+    let kinkN = 0;
+    const kinkWant = pullSide === 0 ? 0 : Math.min(0.20, (skewAbs / 0.055) * 0.18);
     for (let i = 0; i < links.length; i++) {
       if (i === TIE_ROD_IDX) continue;
       const l = links[i];
@@ -1293,9 +1333,24 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
         _a.copy(l.a);
         axlePoint(l.axle, l.lx, l.ly, l.lz, _b);
       }
-      setSpan(instLink, i, _a, _b, l.r);
+      const room = 0.78 - Math.abs((_a.x + _b.x) * 0.5);
+      const kinkLat = Math.min(kinkWant, Math.max(0, room));
+      if (l.buckle && l.buckle === pullSide && kinkLat > 0.012) {
+        _bend.set(pullSide * kinkLat, -kinkLat * (0.10 / 0.18), 0);
+        _mid.copy(_a).add(_b).multiplyScalar(0.5).add(_bend);
+        setSpan(instLink, KINK0 + kinkN, _a, _mid, l.r);
+        setSpan(instLink, KINK0 + kinkN + 1, _mid, _b, l.r);
+        kinkN += 2;
+        // A zero scale makes the instance normal matrix singular (normalize(0) → NaN → bloom
+        // smears the frame). A 1 mm stub at the eye is invisible and stays finite.
+        setInstance(instLink, i, _a, _q, l.r, 0.001, l.r);
+        if (bendRead.midCm === 0) bendRead.midCm = _bend.length() * 100;
+      } else {
+        setSpan(instLink, i, _a, _b, l.r);
+      }
     }
     setSpan(instLink, TIE_ROD_IDX, tieEnd[0], tieEnd[1], links[TIE_ROD_IDX].r);
+    instLink.count = kinkN > 0 ? KINK0 + kinkN : KINK0;
 
     // 7. ram rods: from the gland on the ram body (bolted to the tube) out to the tie rod, and
     // the point they reach is the one AT THE RAM'S OWN STATION along the bar — so the rod stays
@@ -1329,7 +1384,7 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
   triangles += triCount(geoShockBody, SHOCK_SLOTS);
   triangles += triCount(geoReservoir, 4);
   triangles += triCount(geoUnitShaft, SHOCK_SLOTS + RAM_SLOTS);
-  triangles += triCount(geoUnitLink, links.length);
+  triangles += triCount(geoUnitLink, KINK0 + 4);
   triangles += triCount(geoAxle, 2);
   drawCalls += instanced.length;
 
@@ -1338,7 +1393,7 @@ export function buildChassisDetail(mats: Materials, opts: ChassisOptions = {}): 
     enginePlacement: PLACEMENT, engineZ: EZ, radiatorZ: RZ,
   };
   // handy for probes: the live object is reachable from the scene graph
-  group.userData.chassis = { update, stats, shocks, links, group };
+  group.userData.chassis = { update, stats, shocks, links, group, bend: bendRead };
 
   /**
    * Release everything this build owns. Geometries are deduped (a geometry shared between a
