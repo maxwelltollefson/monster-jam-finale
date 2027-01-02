@@ -52,6 +52,10 @@ const GRAVITY = 11;
 const GROUND_DRAG = 3.4;
 /** Dust stops falling a couple of centimetres above the surface it sampled. */
 const GROUND_Y = 0.02;
+/** Dirt brown (the roost). Tyre-pop smoke uses SMOKE_* so one pool can do both. */
+const DIRT_R = 0.553, DIRT_G = 0.353, DIRT_B = 0.196;
+/** Grey-white tyre smoke. Same draw call as the dirt — a per-particle colour, not a second material. */
+const SMOKE_R = 0.86, SMOKE_G = 0.86, SMOKE_B = 0.84;
 /** Slice of a particle's life spent fading in. */
 const FADE_IN = 0.08;
 /** Diameter multiplier at birth, and how much it grows across the particle's life. */
@@ -67,11 +71,14 @@ const SPIN_RING_R = 1.95;
 const VERT = /* glsl */ `
   attribute float aSize;
   attribute float aAlpha;
+  attribute vec3 aColor;
   uniform float uPixelsPerMeter;
   varying float vAlpha;
+  varying vec3 vColor;
 
   void main() {
     vAlpha = aAlpha;
+    vColor = aColor;
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * mv;
     // world-space diameter -> screen pixels at this depth (big puffs near the camera
@@ -83,9 +90,9 @@ const VERT = /* glsl */ `
 
 const FRAG = /* glsl */ `
   uniform sampler2D uMap;
-  uniform vec3 uColor;
   uniform float uOpacity;
   varying float vAlpha;
+  varying vec3 vColor;
 
   void main() {
     vec4 t = texture2D(uMap, gl_PointCoord);
@@ -94,9 +101,21 @@ const FRAG = /* glsl */ `
     float disc = smoothstep(0.50, 0.16, length(q));
     a *= disc;
     if (a < 0.004) discard;
-    gl_FragColor = vec4(uColor * t.rgb, a);
+    gl_FragColor = vec4(vColor * t.rgb, a);
   }
 `;
+
+/** The Dust the page constructed. truck.ts calls puffTirePop on a tyre pop — no main.ts hook. */
+let boundDust: Dust | null = null;
+
+/**
+ * One smoke puff at a world point. Used when a tyre pops: truck.ts already runs every
+ * physics step and calls this; dust.update() (main.ts) integrates it. No new draw call.
+ * Returns how many particles the pool took (0 if dust is not constructed yet).
+ */
+export function puffTirePop(x: number, y: number, z: number): number {
+  return boundDust ? boundDust.emitPop(x, y, z) : 0;
+}
 
 export class Dust {
   /** The Points object added to the scene. */
@@ -109,6 +128,7 @@ export class Dust {
   private readonly posAttr: THREE.BufferAttribute;
   private readonly sizeAttr: THREE.BufferAttribute;
   private readonly alphaAttr: THREE.BufferAttribute;
+  private readonly colAttr: THREE.BufferAttribute;
 
   private readonly pos: Float32Array;
   private readonly siz: Float32Array;
@@ -118,6 +138,8 @@ export class Dust {
   private readonly life0: Float32Array;
   private readonly size0: Float32Array;
   private readonly alpha0: Float32Array;
+  /** Per-particle RGB. Dirt by default; a tyre pop writes grey so the puff reads as smoke. */
+  private readonly col: Float32Array;
   /** Per-particle gravity multiplier, so the spray has some spread without anyone floating. */
   private readonly gravMul: Float32Array;
   /** 1 once a grain has landed on the dirt. */
@@ -165,12 +187,16 @@ export class Dust {
     this.life0 = new Float32Array(MAX_PARTICLES);
     this.size0 = new Float32Array(MAX_PARTICLES);
     this.alpha0 = new Float32Array(MAX_PARTICLES);
+    this.col = new Float32Array(MAX_PARTICLES * 3);
     this.gravMul = new Float32Array(MAX_PARTICLES);
     this.grounded = new Uint8Array(MAX_PARTICLES);
     this.scene = scene;
 
     for (let i = 0; i < MAX_PARTICLES; i++) {
       this.pos[i * 3 + 1] = PARK_Y;
+      this.col[i * 3] = DIRT_R;
+      this.col[i * 3 + 1] = DIRT_G;
+      this.col[i * 3 + 2] = DIRT_B;
       this.free.push(MAX_PARTICLES - 1 - i); // slot 0 is popped first
     }
 
@@ -178,16 +204,17 @@ export class Dust {
     geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('aSize', new THREE.BufferAttribute(this.siz, 1).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('aAlpha', new THREE.BufferAttribute(this.alp, 1).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('aColor', new THREE.BufferAttribute(this.col, 3).setUsage(THREE.DynamicDrawUsage));
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 1e5);
     this.geo = geo;
     this.posAttr = geo.getAttribute('position') as THREE.BufferAttribute;
     this.sizeAttr = geo.getAttribute('aSize') as THREE.BufferAttribute;
     this.alphaAttr = geo.getAttribute('aAlpha') as THREE.BufferAttribute;
+    this.colAttr = geo.getAttribute('aColor') as THREE.BufferAttribute;
 
     const mat = new THREE.ShaderMaterial({
       uniforms: {
         uMap: { value: sprite },
-        uColor: { value: new THREE.Color(0x8d5a32) },
         uOpacity: { value: 0.78 },
         uPixelsPerMeter: { value: 900 },
       },
@@ -213,6 +240,7 @@ export class Dust {
       this.vpHeight = window.innerHeight || DEFAULT_HEIGHT;
       this.vpPixelRatio = Math.min(window.devicePixelRatio || 1, 2);
     }
+    boundDust = this;
   }
 
   /** Tell the system how big the framebuffer is so point sizes stay in metres. */
@@ -310,7 +338,7 @@ export class Dust {
     );
   }
 
-  private spawn(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, life: number): void {
+  private spawn(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, life: number, cr = DIRT_R, cg = DIRT_G, cb = DIRT_B): void {
     if (this.live.length >= this.cap) return;
     const i = this.free.pop();
     if (i === undefined) return;
@@ -333,6 +361,9 @@ export class Dust {
     const dim = 1 / (1 + 0.35 * Math.max(0, s - 0.55));
     this.alpha0[i] = dim * (0.72 + Math.random() * 0.28);
     this.alp[i] = 0;
+    this.col[i * 3] = cr;
+    this.col[i * 3 + 1] = cg;
+    this.col[i * 3 + 2] = cb;
     this.gravMul[i] = 0.88 + Math.random() * 0.28;
     this.grounded[i] = 0;
     this.live.push(i);
@@ -384,6 +415,31 @@ export class Dust {
         sa * out,
         (0.7 + 0.55 * s) * (0.8 + Math.random() * 0.65),
         (0.95 + 0.85 * s) * (0.8 + Math.random() * 0.5),
+      );
+    }
+    return this.live.length - before;
+  }
+
+  /**
+   * TYRE POP — one grey puff at the hub. A handful of particles, mostly upward, short-lived,
+   * so it reads as the tyre letting go and not as a dirt roost. Same Points object as the
+   * dirt (no second draw call). The truck calls this once, on the step the tyre pops.
+   */
+  emitPop(x: number, y: number, z: number): number {
+    const before = this.live.length;
+    for (let n = 0; n < 8; n++) {
+      const a = Math.random() * Math.PI * 2;
+      const out = 0.35 + Math.random() * 1.15;
+      this.spawn(
+        x + Math.cos(a) * 0.12,
+        y + 0.15 + Math.random() * 0.2,
+        z + Math.sin(a) * 0.12,
+        Math.cos(a) * out,
+        2.4 + Math.random() * 2.2,
+        Math.sin(a) * out,
+        1.05 + Math.random() * 0.55,
+        0.42 + Math.random() * 0.28,
+        SMOKE_R, SMOKE_G, SMOKE_B,
       );
     }
     return this.live.length - before;
@@ -567,6 +623,7 @@ export class Dust {
     this.posAttr.needsUpdate = true;
     this.sizeAttr.needsUpdate = true;
     this.alphaAttr.needsUpdate = true;
+    this.colAttr.needsUpdate = true;
   }
 
   /** Sample the live dirt mesh. Nearest-cell bilinear, no allocation. */

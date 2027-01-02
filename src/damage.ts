@@ -11,12 +11,17 @@
  *   ring    ring & pinion (rear axle / drivetrain)   repeated forward<->reverse slams, spin shock
  *   trans   transmission + clutch                    clutch-slipping launches, 1st-gear shock
  *   engine  engine                                   limiter hits, sustained over-rev / heat
- *   wheel   wheel / hub / unit bearing (per wheel)   stuffing one corner, landing hard on it
+ *   wheel   wheel / hub / unit bearing (per wheel)   stuffing one corner, landing hard on it.
+ *                                                    The WORSE failure: the hub leaves the truck.
+ *   pop     tyre (per wheel, LATCHED)                a hard hit on one corner, or a long
+ *                                                    high-speed slide on that tyre. The wheel
+ *                                                    STAYS ON — it just goes flat.
  *   tie     tie rod (front, per side)                 BINARY: intact or SNAPPED. One single
  *                                                    near-vertical nose-first drop from height
  *                                                    clears the bar or nothing happens at all —
  *                                                    no wear, no accumulation, no partial damage.
  *   rear    rear axle (housing / bearings)            tail-down landings, reversing into things
+ *   front   front axle (housing / bearings)           hard NOSE-DOWN landings (the mirror of rear)
  *   link    4-link (locates the rear axle)            NOSE-FIRST landings on ONE front corner
  *                                                    with the body rolled / sliding sideways
  *
@@ -32,15 +37,21 @@
  *   engine  it misfires: firing events are skipped (deterministic LCG, ~45 % of them at failure),
  *           torque falls ~30 %, the idle lurches, it backfires on lift-off and while running,
  *           and it will stall — the starter cranks it back after ~1.4 s.
- *   wheel   that hub collapses: the wheel's radius drops to ~0.24 (the corner of the truck drops
+ *   wheel   that hub collapses: the wheel's radius drops to ~0.15 (the corner of the truck drops
  *           onto the dirt), its grip and drive go to ~0, the visual wheel is thrown outboard and
- *           laid over, and the truck drags and pulls hard to that side.
+ *           laid over, and the truck drags and pulls hard to that side. Harder to reach than a
+ *           pop, easier than the old 22-landing bar: a brutal run can throw one.
+ *   pop     that tyre goes FLAT and stays flat: one smoke puff at the hub, the rolling radius
+ *           drops so the corner sits down, grip goes to ~0.15. The wheel stays attached. A pop
+ *           is not a lost wheel — losing the wheel is the failure above, and it wins if both happen.
  *   tie     a rod is SNAPPED: the two front wheels FLOAT: each gets an independent wandering steer
  *           offset (±0.25 rad, slow random walk with occasional flops) and the driver's steering
  *           authority drops to 35 %. The truck darts left and right with the wheels. Binary — it
  *           either happens or it does not, and there is no worn-but-working middle.
  *   rear    the rear axle hops: the rear diff's left/right torque split oscillates (3.5 Hz) and the
  *           rear tyres lose 35 % of their grip, so the truck wobbles and steps out.
+ *   front   the front axle hops: the front diff's left/right split oscillates and the front tyres
+ *           lose grip, so the nose darts and washes out. Nose-down landings, not tail-down ones.
  *   link    the 4-link is bent: the rear axle is skewed (dog-track / crab look) and the truck takes
  *           on a PERMANENT pull to the side the link bent towards — it will not drive straight any
  *           more for the rest of the run. Bending it is not repairable mid-run (only `reset()`,
@@ -71,8 +82,10 @@ export const DAMAGE_KEY = 'mj-damage-v1';
  * the abuse it did before, and the per-event floors are raised so ordinary hard driving adds
  * nothing at all. Measured events-to-fail (same scenario suite before/after, see the block
  * comments per subsystem), BEFORE -> AFTER: ring 7 -> 19 reverse slams, trans 9 -> 22 launches,
- * engine 61 s -> 167 s of pinned throttle, wheel 10 -> 22 corner landings, rear axle 5 -> 14
- * tail-down landings, 4-link 5 -> 15 bad one-corner landings, tie rod 7 nose-first slams ->
+ * engine 61 s -> 167 s of pinned throttle, wheel 10 -> 22 corner landings (then lowered again:
+ * a brutal run can throw a wheel, see wheel.wearPerHit), rear axle 5 -> 14 -> ~28 tail-down
+ * landings (tailWear halved again — it was failing too eagerly), 4-link 5 -> 15 bad one-corner
+ * landings, tie rod 7 nose-first slams ->
  * BINARY: intact until one near-vertical drop over 10.6 m/s (and every big ramp jump in the
  * game measures under that, so nothing but a pile-driver breaks it).
  */
@@ -179,9 +192,12 @@ export const DAMAGE = {
     dropFloor: 3.2,       // m/s — 0.5 m of free fall; a kerb-hop or a rut is below this
     dropRef: 6.5,         // m/s — ~2.2 m drop = one "full" hit (3 m reads 0.8, 4 m 0.98)
     vyWindow: 0.22,       // s the touchdown speed stays armed
-    wearPerHit: 0.05,     // per full-magnitude hit => 22 hard landings on one corner fail it
-                          // (measured 0.0463 per 5.5 m rolled landing, 0.0509 flat; was 0.1073 /
-                          // 0.1160 = 10 / 9 landings before the retune)
+    wearPerHit: 0.16,     // per full-magnitude hit. Was 0.05 = 22 hard landings on one corner,
+                          // which is why a wheel never came off in a real run. 0.16 is ~7 of
+                          // those same landings (22 * 0.05/0.16). A kerb stays under dropFloor.
+    nastyDrop: 9.4,       // m/s of drop speed (~4.5 m) that counts as ONE nasty corner landing
+    nastyRoll: 0.22,      // |sin roll| the truck must be carrying (~13 deg) — a flat landing is not nasty
+    nastyMul: 4.2,        // that one bottomed, rolled, solo landing can finish the hub by itself
     maxMag: 2.0,          // cap on one hit's magnitude
     bottomZone: 0.10,     // m above suspMin that counts as bottomed
     bottomBonus: 1.35,    // a fully bottomed hit is this much worse than a half-travel one
@@ -204,6 +220,23 @@ export const DAMAGE = {
     lostGrip: 0.12,       // grip multiplier of a fallen wheel
     dragK: 1800,          // N per m/s of corner slip (bare hub dragging in the dirt)
     dragCap: 9000,        // N cap on that drag force
+  },
+
+  // ---------------------------------------------------------------- tyre pop ----
+  // SEPARATE from the hub coming off. A hard hit on ONE corner (the corner actually carrying
+  // the truck — a flat four-wheel landing does not pop every tyre) or a long high-speed
+  // sideways slide on one tyre latches it FLAT for the rest of the run. The wheel stays on.
+  // Losing the hub is the worse failure and replaces the flat if the wear later crosses 1.
+  pop: {
+    hitDrop: 0.50,        // dropMag (body vy past dropFloor/dropRef): ~2.1 m. A kerb is 0.
+    maxCarrying: 2,       // corners carrying the truck: 3-4 = a flat landing, no pop
+    slideSpeed: 12,       // m/s road speed the slide has to be at (~27 mph)
+    slideLat: 4.5,        // m/s of sideways speed — a drift, not a straight-line launch
+    slideSlip: 0.45,      // slip ratio on the tyre that is actually sliding
+    slideRate: 0.18,      // per second of that slide => ~5.5 s pops the one tyre
+    flatRadius: 0.62,     // rolling radius: the corner sits down, the tyre is still a tyre
+    flatTravel: 0.68,     // cap suspension droop so the radius loss is not swallowed by travel
+    grip: 0.15,           // almost no traction; the wheel still rolls
   },
 
   // ---------------------------------------------------------------- tie rod ----
@@ -276,7 +309,10 @@ export const DAMAGE = {
     magRef: 0.90,         // ...and the magnitude that counts as full (drop speed ~8.4 m/s, 3.6 m)
     wear: 0.19,           // per bad landing at full magnitude (was 0.28)
     fxLo: 0.34,           // wear where the truck starts to pull
-    pullSteer: 0.055,     // rad the rear axle is skewed at failure (crab / dog-track look, 3.2 deg)
+    pullSteer: 0.175,     // rad the rear axle is skewed at failure (10 deg — was 0.055 / 3.2 deg,
+                          // too small to read). 8-12 deg is the band where the housing is
+                          // obviously shifted. Sign is unchanged: the side that landed is the
+                          // side the truck pulls toward (see updateEffects).
     pullYaw: 3200,        // N·m of constant yaw torque at failure (see truck.ts: speed-scaled)
     yawRefSpeed: 9.0,     // m/s of forward speed at which that torque is fully applied
   },
@@ -285,20 +321,34 @@ export const DAMAGE = {
   // Tail-down landings (rear corners bottoming) and reversing into something solid.
   rear: {
     tailUp: 0.12,         // +sin(pitch) that counts as tail-down (7 deg)
-    tailWear: 0.075,      // per tail-down rear hit at full magnitude  => 14 big tail-down landings
-                          // (measured 0.0769 per 5 m tail-down landing, 0.163 for the 8.9 m/s
-                          // monster landing off the mound; was 0.2036 / 0.41 = 5 before)
+    tailWear: 0.0375,     // per tail-down rear hit at full magnitude. Was 0.075 => ~14 big
+                          // tail-down landings (measured 0.0769 per 5 m landing). Halved, so the
+                          // same landing is ~28 to failure — clearly more abuse than before.
     revDecel: 18.0,       // m/s² of deceleration while reversing that counts as a shock
     revDecelRef: 28.0,    // the value that counts as a full hit
-    revWear: 0.05,        // per reverse shock (was 0.10)
+    revWear: 0.025,       // per reverse shock (was 0.05, and 0.10 before that) — scaled with tailWear
     fxLo: 0.34,
     hopHz: 3.5,           // Hz the broken rear diff's torque split oscillates at
     hopSplit: 0.30,       // ± left/right split at failure (0.5 -> 0.20..0.80)
     gripLoss: 0.35,       // fraction of rear grip lost at failure
   },
 
-  /** Bit per subsystem in `failed()`. */
-  bits: { ring: 1, trans: 2, engine: 4, rear: 8, tieFL: 16, tieFR: 32, wheel: [64, 128, 256, 512], link: 1024 },
+  // ---------------------------------------------------------------- front axle ----
+  // The mirror of the rear axle: hard NOSE-DOWN landings on the front corners, not tail-down
+  // ones and not a kerb. `noseWear` is per front corner that actually takes the hit, so a
+  // two-wheel nose landing adds it twice. Sized so a session of hard jumps can fail it and one
+  // curb (or one landing) cannot — the same hit gate as the wheels (dropFloor, minMag).
+  front: {
+    noseDown: 0.12,       // -sin(pitch), or the nose-down peak over tie.window, that counts (7 deg)
+    noseWear: 0.055,      // per nose-down front hit at full magnitude => ~9 two-wheel landings
+    fxLo: 0.34,
+    hopHz: 4.0,           // Hz the broken front diff's torque split oscillates at (not the rear's 3.5)
+    hopSplit: 0.28,       // ± left/right split at failure
+    gripLoss: 0.35,       // fraction of front grip lost at failure
+  },
+
+  /** Bit per subsystem in `failed()`. `pop` is per wheel; failedNames() reports one 'pop'. */
+  bits: { ring: 1, trans: 2, engine: 4, rear: 8, tieFL: 16, tieFR: 32, wheel: [64, 128, 256, 512], link: 1024, front: 2048, pop: [4096, 8192, 16384, 32768] },
 } as const;
 
 // --------------------------------------------------------------------------- types ----
@@ -328,7 +378,9 @@ export interface TruckDamageHooks {
   rearTorqueRatio: number;
   /** Rear diff left/right split (0.5 = stock). */
   rearSplit: number;
-  /** Per-wheel radius multiplier (1 = stock). A fallen wheel is a tiny radius. */
+  /** Front diff left/right split (0.5 = stock). A failed front axle hops this. */
+  frontSplit: number;
+  /** Per-wheel radius multiplier (1 = stock). A fallen wheel is a tiny radius; a flat is ~0.62. */
   radiusScale: number[];
   /** Per-wheel friction multiplier (1 = stock). */
   gripScale: number[];
@@ -342,6 +394,11 @@ export interface TruckDamageHooks {
   linkSteer: number;
   /** N·m of constant yaw torque about the body's up axis: the pull a bent 4-link leaves (0 = none). */
   linkYaw: number;
+  /**
+   * 1 on the step a tyre pops. truck.ts emits one smoke puff at that hub and clears it.
+   * Not a physics lever — a one-shot the dust pool consumes.
+   */
+  popBurst: number[];
   // ---- audio / HUD only (never read by the physics) ----
   /** 0..1 gear whine / grind level (ring & pinion, transmission). */
   grind: number;
@@ -414,17 +471,19 @@ export interface DamageState {
   /** 1 = failed (see DAMAGE.bits). */
   failed: number;
   /** Wear per subsystem. `tie` is BINARY: 1 = SNAPPED, 0 = intact. */
-  wear: { ring: number; trans: number; engine: number; rear: number; wheel: number[]; tie: number[]; link: number };
-  stage: { ring: string; trans: string; engine: string; rear: string; wheel: string[]; tie: string[]; link: string };
+  wear: { ring: number; trans: number; engine: number; rear: number; front: number; wheel: number[]; tie: number[]; link: number; pop: number[] };
+  stage: { ring: string; trans: string; engine: string; rear: string; front: string; wheel: string[]; tie: string[]; link: string };
   /** The tie rods' binary state: [left, right], true = SNAPPED. */
   tieBroken: boolean[];
   /** 4-link bend direction: +1 = pulls LEFT, -1 = pulls RIGHT, 0 = not bent yet. */
   linkSide: number;
+  /** Per-wheel tyre pop: 1 = flat for the rest of the run, 0 = up. */
+  tirePopped: boolean[];
   worst: number;
   events: Record<string, number>;
   effects: {
     power: number; steerAuthority: number; clutchScale: number; shiftScale: number;
-    rearTorqueRatio: number; rearSplit: number; radiusScale: number[]; gripScale: number[];
+    rearTorqueRatio: number; rearSplit: number; frontSplit: number; radiusScale: number[]; gripScale: number[];
     travelScale: number[]; drag: number[]; linkSteer: number; linkYaw: number;
     grind: number; sputter: number;
   };
@@ -461,6 +520,7 @@ export function failedSubsystems(mask: number): string[] {
   if (m & B.trans) out.push('trans');
   if (m & B.ring) out.push('ring');
   if (m & B.rear) out.push('rear');
+  if (m & B.front) out.push('front');
   if (m & B.link) out.push('link');
   if (m & B.tieFL) out.push('tieFL');
   if (m & B.tieFR) out.push('tieFR');
@@ -468,6 +528,9 @@ export function failedSubsystems(mask: number): string[] {
   if (m & B.wheel[1]) out.push('wheelFR');
   if (m & B.wheel[2]) out.push('wheelBL');
   if (m & B.wheel[3]) out.push('wheelBR');
+  // one name however many tyres are flat — career counts each string as its own subsystem,
+  // and a pop is not a lost wheel (normaliseSubsystem treats a 'wheel*' name as one)
+  if ((m & B.pop[0]) || (m & B.pop[1]) || (m & B.pop[2]) || (m & B.pop[3])) out.push('pop');
   return out;
 }
 
@@ -489,11 +552,12 @@ export class DamageModel {
   readonly effects: TruckDamageHooks = {
     power: 1, misfireGate: 1, rpmDip: 0, stalled: false,
     steerOffset: [0, 0, 0, 0], steerAuthority: 1,
-    clutchScale: 1, shiftScale: 1, rearTorqueRatio: 0.5, rearSplit: 0.5,
+    clutchScale: 1, shiftScale: 1, rearTorqueRatio: 0.5, rearSplit: 0.5, frontSplit: 0.5,
     radiusScale: [1, 1, 1, 1], gripScale: [1, 1, 1, 1],
     travelScale: [1, 1, 1, 1], drag: [0, 0, 0, 0],
     wheelLost: [false, false, false, false],
     linkSteer: 0, linkYaw: 0,
+    popBurst: [0, 0, 0, 0],
     grind: 0, sputter: 0, backfire: 0,
   };
 
@@ -502,7 +566,11 @@ export class DamageModel {
   private wTrans = 0;
   private wEngine = 0;
   private wRear = 0;
+  private wFront = 0;
   private readonly wWheel = [0, 0, 0, 0];
+  /** Latched flat tyres, and the slide accumulator that fills one of them (0..1). */
+  private readonly popped = [false, false, false, false];
+  private readonly popSlide = [0, 0, 0, 0];
   /** Tie rods are BINARY: intact or SNAPPED. There is no wear value for them at all. */
   private readonly tieBroken = [false, false];
   /** 4-link wear, and the side it bent towards (+1 = pulls LEFT, -1 = pulls RIGHT, latched). */
@@ -515,9 +583,10 @@ export class DamageModel {
     slams: 0, spinShocks: 0,
     launches: 0,
     limiterHits: 0, overrevS: 0, stalls: 0, bangs: 0,
-    cornerHits: 0, stuffs: 0, landings: 0,
+    cornerHits: 0, stuffs: 0, landings: 0, wheelOffs: 0,
     tieSnaps: 0,
-    tailDowns: 0, reverseShocks: 0,
+    tailDowns: 0, reverseShocks: 0, noseDowns: 0,
+    tirePops: 0,
     linkHits: 0, linkBent: 0,
   };
 
@@ -554,6 +623,7 @@ export class DamageModel {
   private bangT = 0;
   private flopT = 0;
   private hopT = 0;
+  private frontHopT = 0;
   private wander = [0, 0, 0, 0];
   private wanderTarget = [0, 0, 0, 0];
   /** Deterministic LCG state (never Math.random — the model must replay identically). */
@@ -583,22 +653,27 @@ export class DamageModel {
    * so only a fresh run clears it. `__MJ.damage.reset()` and `Game.onRunStart` pass nothing.
    */
   reset(keepLink = false): void {
-    this.wRing = 0; this.wTrans = 0; this.wEngine = 0; this.wRear = 0;
-    for (let i = 0; i < 4; i++) { this.wWheel[i] = 0; this.wander[i] = 0; this.wanderTarget[i] = 0; this.gap[i] = 0; }
+    this.wRing = 0; this.wTrans = 0; this.wEngine = 0; this.wRear = 0; this.wFront = 0;
+    for (let i = 0; i < 4; i++) {
+      this.wWheel[i] = 0; this.wander[i] = 0; this.wanderTarget[i] = 0; this.gap[i] = 0;
+      // a popped tyre stays popped for the rest of the run (the R-key respawn passes keepLink)
+      if (!keepLink) { this.popped[i] = false; this.popSlide[i] = 0; }
+    }
     this.tieBroken[0] = false; this.tieBroken[1] = false;
     // a bent 4-link is only straightened between runs — this is the ONLY place it clears
     if (!keepLink) { this.wLink = 0; this.linkSide = 0; this.linkLatched = false; }
     const e = this.events;
     e.slams = 0; e.spinShocks = 0; e.launches = 0; e.limiterHits = 0; e.overrevS = 0; e.stalls = 0;
-    e.bangs = 0; e.cornerHits = 0; e.stuffs = 0; e.landings = 0; e.tieSnaps = 0;
-    e.tailDowns = 0; e.reverseShocks = 0;
+    e.bangs = 0; e.cornerHits = 0; e.stuffs = 0; e.landings = 0; e.wheelOffs = 0; e.tieSnaps = 0;
+    e.tailDowns = 0; e.reverseShocks = 0; e.noseDowns = 0;
+    if (!keepLink) e.tirePops = 0;
     e.linkHits = 0; if (!keepLink) e.linkBent = 0;
     this.prevGear = 0; this.gearDir = 0;
     this.prevFwd = 0; this.prevThr = 0; this.prevLimiter = false; this.prevStalled = false;
     this.launching = false; this.spinPeak = 0; this.spinT = 0;
     this.vyMin = 0; this.vyT = 0;
     this.nosePeak = 0; this.noseT = 0;
-    this.settleT = 0; this.stallT = 0; this.crankT = 0; this.bangT = 0; this.flopT = 0; this.hopT = 0;
+    this.settleT = 0; this.stallT = 0; this.crankT = 0; this.bangT = 0; this.flopT = 0; this.hopT = 0; this.frontHopT = 0;
     this.killed = false;                 // a fresh truck is never still shut down by the RII
     this.rng = 0x9e3779b9;
     this.steps = 0;
@@ -628,10 +703,11 @@ export class DamageModel {
     x.power = 1; x.misfireGate = 1; x.rpmDip = 0; x.stalled = false;
     x.steerOffset[0] = x.steerOffset[1] = x.steerOffset[2] = x.steerOffset[3] = 0;
     x.steerAuthority = 1; x.clutchScale = 1; x.shiftScale = 1;
-    x.rearTorqueRatio = 0.5; x.rearSplit = 0.5;
+    x.rearTorqueRatio = 0.5; x.rearSplit = 0.5; x.frontSplit = 0.5;
     for (let i = 0; i < 4; i++) {
       x.radiusScale[i] = 1; x.gripScale[i] = 1; x.travelScale[i] = 1; x.drag[i] = 0;
       x.wheelLost[i] = false;
+      x.popBurst[i] = 0;
     }
     x.linkSteer = 0; x.linkYaw = 0;
     x.grind = 0; x.sputter = 0; x.backfire = 0;
@@ -656,10 +732,14 @@ export class DamageModel {
     if (this.wTrans >= F) m |= B.trans;
     if (this.wEngine >= F) m |= B.engine;
     if (this.wRear >= F) m |= B.rear;
+    if (this.wFront >= F) m |= B.front;
     if (this.tieBroken[0]) m |= B.tieFL;
     if (this.tieBroken[1]) m |= B.tieFR;
     if (this.wLink >= F) m |= B.link;
-    for (let i = 0; i < 4; i++) if (this.wWheel[i] >= F) m |= B.wheel[i];
+    for (let i = 0; i < 4; i++) {
+      if (this.wWheel[i] >= F) m |= B.wheel[i];
+      if (this.popped[i]) m |= B.pop[i];
+    }
     return m;
   }
 
@@ -672,6 +752,15 @@ export class DamageModel {
   private rand01(): number {
     this.rng = (Math.imul(this.rng, 1664525) + 1013904223) >>> 0;
     return this.rng / 4294967296;
+  }
+
+  /** Latch one tyre flat. A wheel that has already come off is the worse failure — no pop. */
+  private latchPop(i: number): void {
+    if (this.popped[i] || this.wWheel[i] >= DAMAGE.failed) return;
+    this.popped[i] = true;
+    this.popSlide[i] = 1;
+    this.events.tirePops++;
+    this.effects.popBurst[i] = 1;
   }
 
   // ------------------------------------------------------------------ the step ----
@@ -841,6 +930,26 @@ export class DamageModel {
     const share = loadedCount <= 1 ? Wt.shareSolo : loadedCount === 2 ? Wt.share2 : Wt.share4;
 
     const latAbs = Math.abs(s.latMps);
+    // The one corner a hard landing is allowed to pop: the most compressed tyre that is
+    // actually on the ground. A flat landing still has a "most compressed" tyre, but the
+    // carrying-count gate below keeps a four-wheel landing from popping it.
+    let popCand = -1;
+    let popLen = 1e9;
+    for (let j = 0; j < 4; j++) {
+      if (s.loaded[j] >= Wt.loadFloor && s.suspLen[j] < popLen) {
+        popLen = s.suspLen[j];
+        popCand = j;
+      }
+    }
+    // The one tyre a long sideways slide wears toward a pop (the one actually sliding).
+    let slideI = -1;
+    let slideV = 0;
+    if (driving && settled && spd >= T.pop.slideSpeed && latAbs >= T.pop.slideLat) {
+      for (let j = 0; j < 4; j++) {
+        const sv = Math.abs(s.slip[j]);
+        if (s.loaded[j] >= Wt.loadFloor && sv > slideV) { slideV = sv; slideI = j; }
+      }
+    }
     for (let i = 0; i < 4; i++) {
       if (this.gap[i] > 0) this.gap[i] -= dt;
       const loaded = s.loaded[i] >= Wt.loadFloor;
@@ -854,8 +963,24 @@ export class DamageModel {
         const raw = hitRaw;
         const mag = raw * (bottomed ? Wt.bottomBonus : 0.8);
         this.gap[i] = Wt.cooldown;
-        this.wWheel[i] = Math.min(1.2, this.wWheel[i] + Wt.wearPerHit * mag * share);
+        const beforeW = this.wWheel[i];
+        const dropSpd = -this.vyMin;
+        // One nasty landing throws the hub: fast (about a 4.5 m fall), rolled, and only one
+        // or two corners carrying it. A flat landing has no roll. A kerb is under dropFloor
+        // so dropSpd never reaches nastyDrop. Bottoming is NOT required — the hit is often
+        // counted a frame before the front bump stop, and that was swallowing the whole gate.
+        const nasty = dropSpd >= Wt.nastyDrop && loadedCount <= 2
+          && Math.abs(s.rollSin) >= Wt.nastyRoll;
+        const baseW = Wt.wearPerHit * mag * share;
+        const addW = nasty ? Math.max(baseW * Wt.nastyMul, 1.05) : baseW;
+        this.wWheel[i] = Math.min(1.2, beforeW + addW);
+        if (beforeW < T.failed && this.wWheel[i] >= T.failed) this.events.wheelOffs++;
         this.events.cornerHits++;
+        // Tyre POP, and only if the hub did not just come off. One corner per landing.
+        if (this.wWheel[i] < T.failed && i === popCand && dropMag >= T.pop.hitDrop
+          && loadedCount <= T.pop.maxCarrying) {
+          this.latchPop(i);
+        }
         this.probe.loaded = loadedCount;
         this.probe.dropMag = dropMag;
         this.probe.shockMag = shockMag;
@@ -896,10 +1021,25 @@ export class DamageModel {
           this.wRear = Math.min(1.2, this.wRear + T.rear.tailWear * mag);
           this.events.tailDowns++;
         }
+        if (front) {
+          // ---- front axle: nose-down landing (the mirror of the tail-down above) ----
+          // The attitude is the steeper of this step and the recent nose-down peak: a nose
+          // landing pitches back up within a frame or two of the wheels arriving.
+          const noseArmed = Math.max(noseDown, this.nosePeak);
+          if (noseArmed >= T.front.noseDown) {
+            this.wFront = Math.min(1.2, this.wFront + T.front.noseWear * mag);
+            this.events.noseDowns++;
+          }
+        }
       }
       // ---- wheel / hub: a loaded corner dragged sideways ----
       if (driving && settled && loaded && latAbs > Wt.latSpeed && Math.abs(s.slip[i]) > Wt.latSlipMin) {
         this.wWheel[i] = Math.min(1.2, this.wWheel[i] + Wt.latSlipRate * dt);
+      }
+      // ---- tyre pop: a long high-speed sideways slide on the one tyre that is sliding ----
+      if (i === slideI && slideV >= T.pop.slideSlip && !this.popped[i] && this.wWheel[i] < T.failed) {
+        this.popSlide[i] = Math.min(1.2, this.popSlide[i] + T.pop.slideRate * dt);
+        if (this.popSlide[i] >= 1) this.latchPop(i);
       }
     }
 
@@ -1091,6 +1231,14 @@ export class DamageModel {
       e.gripScale[i] = 1 - (1 - T.wheel.lostGrip) * r;
       e.drag[i] = r;
       e.wheelLost[i] = w >= T.failed;
+      // A popped tyre is a FLAT, not a missing wheel. The hub coming off (w >= failed) is worse
+      // and keeps the collapse above. Otherwise the radius drops, droop is capped so the corner
+      // actually sits down, and grip goes to ~0.15. The wheel stays attached.
+      if (this.popped[i] && !e.wheelLost[i]) {
+        e.radiusScale[i] = Math.min(e.radiusScale[i], T.pop.flatRadius);
+        e.travelScale[i] = Math.min(e.travelScale[i], T.pop.flatTravel);
+        e.gripScale[i] = Math.min(e.gripScale[i], T.pop.grip);
+      }
     }
 
     // ---- rear axle: the diff's split hops, and the rear tyres go off ----
@@ -1106,6 +1254,20 @@ export class DamageModel {
     if (rearR > 0.001) {
       const g = 1 - T.rear.gripLoss * rearR;
       for (let i = 2; i < 4; i++) e.gripScale[i] *= g;
+    }
+
+    // ---- front axle: the diff's split hops, and the front tyres go off ----
+    const frontR = ramp(this.wFront, T.front.fxLo, T.failed);
+    if (frontR > 0.001) {
+      this.frontHopT += dt;
+      const hopF = Math.sin(this.frontHopT * 2 * Math.PI * T.front.hopHz) * T.front.hopSplit * frontR;
+      e.frontSplit = 0.5 + hopF;
+      const gf = 1 - T.front.gripLoss * frontR;
+      e.gripScale[0] *= gf;
+      e.gripScale[1] *= gf;
+    } else {
+      this.frontHopT = 0;
+      e.frontSplit = 0.5;
     }
 
     // ---- 4-link: the rear axle is skewed and the truck PULLS to the side it bent towards ----
@@ -1131,14 +1293,16 @@ export class DamageModel {
   /** Full snapshot for the HUD / probes. Allocates — never call it per physics step. */
   state(): DamageState {
     const f = this.failed();
+    const popW = [0, 1, 2, 3].map((i) => this.popped[i] ? 1 : this.popSlide[i]);
     const w = {
-      ring: this.wRing, trans: this.wTrans, engine: this.wEngine, rear: this.wRear,
+      ring: this.wRing, trans: this.wTrans, engine: this.wEngine, rear: this.wRear, front: this.wFront,
       wheel: [this.wWheel[0], this.wWheel[1], this.wWheel[2], this.wWheel[3]],
       // tie rods are binary: 1 = SNAPPED, 0 = intact. There is nothing in between.
       tie: [this.tieBroken[0] ? 1 : 0, this.tieBroken[1] ? 1 : 0],
       link: this.wLink,
+      pop: popW,
     };
-    const worst = Math.max(w.ring, w.trans, w.engine, w.rear, w.wheel[0], w.wheel[1], w.wheel[2], w.wheel[3], w.tie[0], w.tie[1], w.link);
+    const worst = Math.max(w.ring, w.trans, w.engine, w.rear, w.front, w.wheel[0], w.wheel[1], w.wheel[2], w.wheel[3], w.tie[0], w.tie[1], w.link, popW[0], popW[1], popW[2], popW[3]);
     const e = this.effects;
     return {
       enabled: this.enabled,
@@ -1146,12 +1310,14 @@ export class DamageModel {
       wear: w,
       stage: {
         ring: stageOf(w.ring), trans: stageOf(w.trans), engine: stageOf(w.engine), rear: stageOf(w.rear),
+        front: stageOf(w.front),
         wheel: [stageOf(w.wheel[0]), stageOf(w.wheel[1]), stageOf(w.wheel[2]), stageOf(w.wheel[3])],
         tie: [stageOf(w.tie[0]), stageOf(w.tie[1])],
         link: stageOf(w.link),
       },
       linkSide: this.linkSide,
       tieBroken: [this.tieBroken[0], this.tieBroken[1]],
+      tirePopped: [this.popped[0], this.popped[1], this.popped[2], this.popped[3]],
       worst,
       events: { ...this.events },
       // the fibreglass shell rides along for the readout (null while the procedural shell is on)
@@ -1159,6 +1325,7 @@ export class DamageModel {
       effects: {
         power: e.power, steerAuthority: e.steerAuthority, clutchScale: e.clutchScale,
         shiftScale: e.shiftScale, rearTorqueRatio: e.rearTorqueRatio, rearSplit: e.rearSplit,
+        frontSplit: e.frontSplit,
         radiusScale: [e.radiusScale[0], e.radiusScale[1], e.radiusScale[2], e.radiusScale[3]],
         gripScale: [e.gripScale[0], e.gripScale[1], e.gripScale[2], e.gripScale[3]],
         travelScale: [e.travelScale[0], e.travelScale[1], e.travelScale[2], e.travelScale[3]],
@@ -1173,6 +1340,7 @@ export class DamageModel {
   hud(): {
     enabled: boolean; worst: number; pips: number[]; failed: number; stages: number[];
     link: number; linkStage: number; linkSide: number;
+    front: number; pop: number[];
     /** The fibreglass shell: how many panels are off intact and how much debris is on the dirt. */
     shell?: { worst: number; damaged: number; gone: number; debris: number } | null;
   } {
@@ -1189,6 +1357,8 @@ export class DamageModel {
       stages.push(v >= DAMAGE.failed ? 3 : v >= DAMAGE.critical ? 2 : v >= DAMAGE.worn ? 1 : 0);
     }
     if (this.wLink > worst) worst = this.wLink;
+    if (this.wFront > worst) worst = this.wFront;
+    for (let i = 0; i < 4; i++) if (this.popped[i] && worst < 1) worst = 1;
     if (this.enabled) failed = this.failed();
     const sh = shellSummary();
     return {
@@ -1196,6 +1366,8 @@ export class DamageModel {
       link: this.wLink,
       linkStage: this.wLink >= DAMAGE.failed ? 3 : this.wLink >= DAMAGE.critical ? 2 : this.wLink >= DAMAGE.worn ? 1 : 0,
       linkSide: this.linkSide,
+      front: this.wFront,
+      pop: [this.popped[0] ? 1 : this.popSlide[0], this.popped[1] ? 1 : this.popSlide[1], this.popped[2] ? 1 : this.popSlide[2], this.popped[3] ? 1 : this.popSlide[3]],
       shell: sh ? { worst: sh.worst, damaged: sh.damaged, gone: sh.gone, debris: sh.debris } : null,
     };
   }
@@ -1207,13 +1379,25 @@ export class DamageModel {
    * 'tie' is BINARY: anything at or above `DAMAGE.failed` SNAPS both rods, anything below leaves
    * them intact — there is no partial tie-rod damage to stage.
    */
-  forceWear(which: 'ring' | 'trans' | 'engine' | 'rear' | 'wheel' | 'tie' | 'link', value: number, index = 0): void {
+  forceWear(which: 'ring' | 'trans' | 'engine' | 'rear' | 'front' | 'wheel' | 'tie' | 'link' | 'pop', value: number, index = 0): void {
     const v = Math.max(0, Math.min(1.2, Number.isFinite(value) ? value : 0));
     if (which === 'ring') this.wRing = v;
     else if (which === 'trans') this.wTrans = v;
     else if (which === 'engine') this.wEngine = v;
     else if (which === 'rear') this.wRear = v;
+    else if (which === 'front') this.wFront = v;
     else if (which === 'wheel') this.wWheel[Math.max(0, Math.min(3, index | 0))] = v;
+    else if (which === 'pop') {
+      const i = Math.max(0, Math.min(3, index | 0));
+      if (v >= DAMAGE.failed) {
+        this.wWheel[i] = Math.min(this.wWheel[i], DAMAGE.failed - 0.05);
+        this.latchPop(i);
+      } else {
+        this.popped[i] = false;
+        this.popSlide[i] = v;
+        this.effects.popBurst[i] = 0;
+      }
+    }
     else if (which === 'tie') {
       const snap = v >= DAMAGE.failed;
       this.tieBroken[0] = snap;
