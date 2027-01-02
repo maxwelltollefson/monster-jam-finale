@@ -2937,6 +2937,11 @@ export interface Truck {
   setRearSteer(u: number | null): void;
   steerMode: SteerMode;
   drive(forward: number, right: number, brake: number, handbrake: number): void;
+  /**
+   * Grip scale for the patch under wheel `i`. 1 is loose dirt. The concrete under a deep rut
+   * is a bit lower, and lower sideways than in drive. Applied on the next suspension step.
+   */
+  setPatchGrip(i: number, long: number, lat: number): void;
   updateWheels(): void;
   /**
    * NET GHOST: pose the four hubs (and everything that hangs off them) from a peer's streamed
@@ -4762,6 +4767,11 @@ export function createTruck(
   let pivotNow = 0;
   const pivotMulW = [1, 1, 1, 1];
   const pivotBaseW = [-2, -2, -2, -2];
+  /** Per-wheel grip scale from the surface under that tyre. 1 = dirt. The slab is lower. */
+  const patchLong = [1, 1, 1, 1];
+  const patchLat = [1, 1, 1, 1];
+  const patchLongW = [1, 1, 1, 1];
+  const patchLatW = [1, 1, 1, 1];
 
   function updateSuspension(): void {
     syncFilterAlphas();
@@ -4845,14 +4855,22 @@ export function createTruck(
       // re-wrote the base, which is tracked so the two never fight).
       const mul = 1 + PIVOT_MU * pivot;
       for (let i = 0; i < 4; i++) {
-        if (Math.abs(mul - pivotMulW[i]) > 0.02 || dl.grip[i] !== pivotBaseW[i]) {
+        const surfL = patchLong[i];
+        const surfA = patchLat[i];
+        if (Math.abs(mul - pivotMulW[i]) > 0.02 || dl.grip[i] !== pivotBaseW[i]
+          || Math.abs(surfL - patchLongW[i]) > 0.012 || Math.abs(surfA - patchLatW[i]) > 0.012) {
           const front = i === WHEEL_FL || i === WHEEL_FR;
           const psi = front ? tuning.tirePressureFront : tuning.tirePressureRear;
           const dmgGrip = dl.grip[i] > 0 ? dl.grip[i] : 1;
+          const psiG = gripScale(psi) * dmgGrip;
           writeFrictionCurve(wheelSettings[i].mLateralFriction, FRICTION_LATERAL_ORIGINAL,
-            gripScale(psi) * dmgGrip * mul * surfaceFrictionScale(tuning.surfaceGrip, false));
+            psiG * mul * surfA * surfaceFrictionScale(tuning.surfaceGrip, false));
+          writeFrictionCurve(wheelSettings[i].mLongitudinalFriction, FRICTION_LONGITUDINAL_ORIGINAL,
+            psiG * surfL * surfaceFrictionScale(tuning.surfaceGrip, true));
           pivotMulW[i] = mul;
           pivotBaseW[i] = dl.grip[i];
+          patchLongW[i] = surfL;
+          patchLatW[i] = surfA;
         }
       }
     }
@@ -5654,6 +5672,14 @@ export function createTruck(
         rebuilds: layoutRebuilds,
         lastRebuildMs: layoutLastMs,
       };
+    },
+
+    setPatchGrip(i: number, long: number, lat: number) {
+      if (i < 0 || i > 3) return;
+      const L = long > 0 && long <= 1 ? long : 1;
+      const A = lat > 0 && lat <= 1 ? lat : 1;
+      patchLong[i] = L;
+      patchLat[i] = A;
     },
 
     drive(forward, right, brake, handbrake) {

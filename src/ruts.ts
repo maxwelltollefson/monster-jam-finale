@@ -44,6 +44,8 @@ export interface Dirt {
   setLod(stride: number, force?: boolean): number;
   /** Deformed ground height at world (x,z): base terrain plus whatever the tires did to it. */
   heightAt(x: number, z: number): number;
+  /** How deep the rut is at world (x, z), metres. 0 on undug dirt or off the field. */
+  digAt(x: number, z: number): number;
   /**
    * Re-seat every vertex on the (possibly just-fetched) base terrain and re-drop the clods.
    * Called once after terrain.json has been copied into the shared grid.
@@ -1026,6 +1028,13 @@ export function buildDirt(
     return grid.heights[k] + delta[k];
   };
 
+  const digAt: Dirt['digAt'] = (x, z) => {
+    const i = Math.round((x - ox) / cellX), j = Math.round((z - oz) / cellZ);
+    if (i < 0 || j < 0 || i > NX || j > NZ) return 0;
+    const d = -delta[j * cols + i];
+    return d > 0 ? d : 0;
+  };
+
   const rebase: Dirt['rebase'] = () => {
     for (let k = 0; k < count; k++) pos[k * 3 + 1] = grid.heights[k] + delta[k];
     writeNormals(0, NX, 0, NZ);
@@ -1051,5 +1060,5 @@ export function buildDirt(
     try { return hfShape.GetPosition(i, j).GetY(); } catch { return null; }
   };
 
-  return { mesh, stamp, flush, heightAt, rebase, spawnAt, setLod, syncCollider, phys, colliderHeightAt };
+  return { mesh, stamp, flush, heightAt, digAt, rebase, spawnAt, setLod, syncCollider, phys, colliderHeightAt };
 }

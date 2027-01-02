@@ -8,7 +8,7 @@ import {
   Rii, RII, RII_BINDS, buildZone, boundsFromLimit, mountRiiHud, paintRiiHud, padRefire, riiHoldPointer,
 } from './rii';
 import { preloadTrackDecals } from './trackDecals';
-import { awaitTrackMaps, trackMapList, trackMapProgress } from './trackTerrain';
+import { awaitTrackMaps, trackMapList, trackMapProgress, concreteGrip } from './trackTerrain';
 import type { Arena } from './arena';
 import {
   DEFAULT_TRACK_ID,
@@ -3763,6 +3763,14 @@ vec3 mjFinite3( vec3 c ) {
     const inp = inputs.sample(dt);
     const tel = truck.telemetry();
     const speedMps = tel.speedMph * 0.44704;
+    // The slab under a deep rut grips a little less than the loose dirt, per wheel.
+    {
+      const ww = truck.wheelWorlds;
+      for (let i = 0; i < 4; i++) {
+        const g = concreteGrip(arena.dirt.digAt(ww[i].x, ww[i].z));
+        truck.setPatchGrip(i, g.long, g.lat);
+      }
+    }
     // signed: inputs.ts compares this against the reverse input (>0.8 m/s rolling forward → brake)
     inputs.lastSpeed = tel.fwdMps ?? speedMps;
     // Independent rear steer (A/D on the keyboard, the right stick on a pad): while it is held the

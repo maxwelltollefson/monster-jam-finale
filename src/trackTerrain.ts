@@ -506,6 +506,31 @@ function loadTrackMap(
 }
 
 /**
+ * Metres of rut before the concrete starts to show, and where the floor is fully the slab.
+ * The dirt shader and the tyre grip use the same two numbers.
+ */
+export const CONC_LO = 0.10;
+export const CONC_HI = 0.27;
+
+/** 0 on dirt, 1 once the dug floor is the slab. */
+export function concreteMix(depthM: number): number {
+  const t = (depthM - CONC_LO) / (CONC_HI - CONC_LO);
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Grip scale for a wheel standing on a dug patch. A dirt tyre on the hard slab has a little
+ * less bite than it does in loose dirt, and it lets go sideways first.
+ * 1 = dirt. Full slab = 0.90 drive, 0.84 lateral.
+ */
+export function concreteGrip(depthM: number): { long: number; lat: number } {
+  const r = concreteMix(depthM);
+  return { long: 1 - r * 0.10, lat: 1 - r * 0.16 };
+}
+
+/**
  * Dirt for the real terrain mesh: the Monster Jam base dirt set in public/assets/tex/track
  * (colour + OpenGL normal + roughness, used as-is). Seeded from `mats.dirt` so the mesh is never
  * untextured while the 1k maps are still downloading, and vertexColors stays on for the rut tint.
@@ -583,7 +608,7 @@ export function makeDirtMaterial(mats: Materials): THREE.MeshStandardMaterial {
           float depth = max(0.0, -vDelta);
           float dig = smoothstep(0.0, 0.08, depth);
           float lip = smoothstep(0.008, 0.055, vDelta);
-          float reveal = smoothstep(0.06, 0.20, depth);
+          float reveal = smoothstep(${CONC_LO.toFixed(2)}, ${CONC_HI.toFixed(2)}, depth);
           vec3 dirtRgb = diffuseColor.rgb;
           dirtRgb *= mix(vec3(1.0), vec3(0.48, 0.34, 0.22), dig * (1.0 - reveal));
           dirtRgb *= mix(vec3(1.0), vec3(1.55, 1.30, 0.95), lip);
@@ -609,7 +634,7 @@ export function makeDirtMaterial(mats: Materials): THREE.MeshStandardMaterial {
             nFace = normalize(mix(nGeo, nFace, 0.72));
             float w = smoothstep(0.006, 0.028, abs(vDelta));
             normal = normalize(mix(normal, nFace, w));
-            ${hasConc ? `float reveal = smoothstep(0.06, 0.20, max(0.0, -vDelta));
+            ${hasConc ? `float reveal = smoothstep(${CONC_LO.toFixed(2)}, ${CONC_HI.toFixed(2)}, max(0.0, -vDelta));
             if (reveal > 0.004) {
               vec3 mapC = texture2D(uConcNor, ${cuv}).xyz * 2.0 - 1.0;
               mapC.xy *= 0.9;
@@ -627,7 +652,7 @@ export function makeDirtMaterial(mats: Materials): THREE.MeshStandardMaterial {
           float depth = max(0.0, -vDelta);
           float dig = smoothstep(0.0, 0.06, depth);
           float lip = smoothstep(0.008, 0.05, vDelta);
-          float reveal = smoothstep(0.06, 0.20, depth);
+          float reveal = smoothstep(${CONC_LO.toFixed(2)}, ${CONC_HI.toFixed(2)}, depth);
           roughnessFactor = mix(roughnessFactor, 0.98, dig * (1.0 - reveal));
           roughnessFactor = mix(roughnessFactor, 0.68, lip);
           ${hasConc ? `if (reveal > 0.004) {
@@ -637,7 +662,7 @@ export function makeDirtMaterial(mats: Materials): THREE.MeshStandardMaterial {
         }`,
       );
   };
-  mat.customProgramCacheKey = () => (hasConc ? 'mj-dirt-rut-conc1' : 'mj-dirt-rut-n2');
+  mat.customProgramCacheKey = () => (hasConc ? 'mj-dirt-rut-conc2' : 'mj-dirt-rut-n2');
   return mat;
 }
 
